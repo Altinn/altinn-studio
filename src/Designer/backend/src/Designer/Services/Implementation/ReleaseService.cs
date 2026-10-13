@@ -39,6 +39,7 @@ public class ReleaseService : IReleaseService
     private readonly IAppScopesService _appScopesService;
     private readonly IReleaseAcceptor _releaseAcceptor;
     private readonly AppContract _contract;
+    private readonly IApplicationMetadataService _applicationMetadataService;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly GeneralSettings _generalSettings;
     private readonly IApiKeyService _apiKeyService;
@@ -54,6 +55,7 @@ public class ReleaseService : IReleaseService
         IAppScopesService appScopesService,
         IReleaseAcceptor releaseAcceptor,
         AppContract contract,
+        IApplicationMetadataService applicationMetadataService,
         AzureDevOpsSettings azureDevOpsOptions,
         GeneralSettings generalSettings,
         IApiKeyService apiKeyService,
@@ -66,6 +68,7 @@ public class ReleaseService : IReleaseService
         _appScopesService = appScopesService;
         _releaseAcceptor = releaseAcceptor;
         _contract = contract;
+        _applicationMetadataService = applicationMetadataService;
         _httpContextAccessor = httpContextAccessor;
         _generalSettings = generalSettings;
         _apiKeyService = apiKeyService;
@@ -73,7 +76,7 @@ public class ReleaseService : IReleaseService
     }
 
     /// <inheritdoc/>
-    public async Task<ReleaseEntity> CreateAsync(ReleaseEntity release)
+    public async Task<ReleaseEntity> CreateAsync(ReleaseEntity release, AppStatus? appStatus = null)
     {
         var httpContext = _httpContextAccessor.HttpContext;
         var cancellationToken = httpContext.RequestAborted;
@@ -81,6 +84,20 @@ public class ReleaseService : IReleaseService
         release.PopulateBaseProperties(release.Org, release.App, httpContext);
 
         await ValidateUniquenessOfRelease(release, cancellationToken);
+
+        if (appStatus is not null)
+        {
+            // The app serves applicationmetadata.json from its image, so the status is committed before the commit is
+            // accepted and built
+            release.TargetCommitish = await _applicationMetadataService.CommitAppStatusAsync(
+                release.Org,
+                release.App,
+                release.TargetCommitish,
+                appStatus.Value,
+                cancellationToken
+            );
+        }
+
         // The release and its build are of the commit the target names now, also when it names a branch.
         AcceptedCommit acceptedCommit = await _releaseAcceptor.Accept(
             release.Org,
