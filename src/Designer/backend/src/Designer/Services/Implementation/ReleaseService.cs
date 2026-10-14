@@ -7,6 +7,7 @@ using System.Net;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Helpers;
@@ -88,7 +89,9 @@ public class ReleaseService : IReleaseService
         if (appStatus is not null)
         {
             // The app serves applicationmetadata.json from its image, so the status is committed before the commit is
-            // accepted and built
+            // accepted and built. The commit stays on master if accepting it or queuing the build fails below. A retry then finds the status in place
+            // and makes no new commit. Gitea commits on top of the head of master when the update is made, and only
+            // checks that this file is unchanged, so a push to another file just before that ends up in the build.
             release.TargetCommitish = await _applicationMetadataService.CommitAppStatusAsync(
                 release.Org,
                 release.App,
