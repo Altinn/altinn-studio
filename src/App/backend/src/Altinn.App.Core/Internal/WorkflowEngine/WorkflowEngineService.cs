@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
@@ -110,11 +111,78 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             cancellationToken
         );
 
+    public async Task<AcquireWorkflowResult> EnqueueAndWaitForAcquire(
+        Instance instance,
+        StorageVersionMetadata instanceVersions,
+        string state,
+        ProcessStateChange processStateChange,
+        Actor actor,
+        CancellationToken cancellationToken = default
+    )
+    {
+        (Guid acquireWorkflowId, string collectionKey) = await SubmitWorkflow(
+            () =>
+                Task.FromResult(
+                    _processNextRequestFactory.CreateAcquire(
+                        instance,
+                        processStateChange,
+                        state,
+                        CreateProcessNextIdempotencyKey(instance, instanceVersions),
+                        actor
+                    )
+                ),
+            cancellationToken
+        );
+
+        WorkflowStatusResponse? acquireWorkflow = await WaitForWorkflowToFinish(
+            acquireWorkflowId,
+            collectionKey,
+            cancellationToken
+        );
+        if (acquireWorkflow is null || IsActiveWorkflowStatus(acquireWorkflow))
+        {
+            return new AcquireWorkflowResult.NotCompleted(new WorkflowFailure { Kind = WorkflowFailureKind.Timeout });
+        }
+
+        // Only a completed acquire compared the instance. One that failed, such as one the acquirer rejected or one
+        // condemned by an earlier failed workflow, says nothing about whether the instance changed.
+        if (BuildWorkflowFailure([acquireWorkflow]) is { } failure)
+        {
+            return new AcquireWorkflowResult.NotCompleted(failure);
+        }
+
+        return new AcquireWorkflowResult.Completed(
+            await _instanceClient.GetInstanceWithStorageMetadata(
+                instance,
+                StorageAuthenticationMethod.ServiceOwner(),
+                cancellationToken
+            )
+        );
+    }
+
     /// <param name="instance">The instance the workflow is enqueued for.</param>
     /// <param name="createEnvelope">Builds the enqueue request.</param>
     /// <param name="cancellationToken">Cancels the enqueue and the wait.</param>
     internal async Task<ProcessNextWorkflowResult> EnqueueAndWaitForWorkflow(
         Instance instance,
+        Func<Task<WorkflowEnqueueEnvelope>> createEnvelope,
+        CancellationToken cancellationToken
+    )
+    {
+        (Guid enqueuedWorkflowId, string collectionKey) = await SubmitWorkflow(createEnvelope, cancellationToken);
+
+        return await WaitForWorkflowCollectionAndRefetchInstance(
+            instance,
+            collectionKey,
+            sinceWorkflowId: enqueuedWorkflowId,
+            cancellationToken
+        );
+    }
+
+    /// <summary>
+    /// Builds and submits the workflow, and returns once the engine has accepted it.
+    /// </summary>
+    private async Task<(Guid WorkflowId, string CollectionKey)> SubmitWorkflow(
         Func<Task<WorkflowEnqueueEnvelope>> createEnvelope,
         CancellationToken cancellationToken
     )
@@ -169,12 +237,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             );
         }
 
-        return await WaitForWorkflowCollectionAndRefetchInstance(
-            instance,
-            collectionKey,
-            sinceWorkflowId: enqueuedWorkflowId,
-            cancellationToken
-        );
+        return (enqueuedWorkflowId, collectionKey);
     }
 
     public async Task<WorkflowTaskStatus> ResolveWorkflowTaskStatus(
@@ -446,6 +509,52 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         cancellationToken.ThrowIfCancellationRequested();
         LogFailedStreamAttempts(collectionKey, events, decided: false);
         return await CreateTimeoutResult(instance, collectionKey, sinceWorkflowId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Follows the collection's event stream until the workflow is no longer active, or until
+    /// <see cref="WorkflowWaitTimeoutMs"/> has passed or the stream has fallen silent a second time.
+    /// </summary>
+    /// <returns>The workflow as it was last read, or null if it was not read or the engine did not find it.</returns>
+    private async Task<WorkflowStatusResponse?> WaitForWorkflowToFinish(
+        Guid workflowId,
+        string collectionKey,
+        CancellationToken cancellationToken
+    )
+    {
+        var events = new CollectionEventFollower(
+            _workflowEngineClient,
+            GetNamespace(),
+            collectionKey,
+            _timeProvider,
+            _logger
+        );
+        using var deadline = new CancellationTokenSource(
+            TimeSpan.FromMilliseconds(WorkflowWaitTimeoutMs),
+            _timeProvider
+        );
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+
+        WorkflowStatusResponse? workflow = null;
+        await foreach (WorkflowCollectionDetailResponse collection in events.Follow(waiting.Token))
+        {
+            // An active head is the workflow still running. Once it ends it may have successors as heads instead.
+            if (collection.Heads.Any(head => head.DatabaseId == workflowId && IsActiveCollectionHeadStatus(head)))
+            {
+                continue;
+            }
+
+            workflow = await _workflowEngineClient.GetWorkflow(GetNamespace(), workflowId, cancellationToken);
+            if (workflow is not null && !IsActiveWorkflowStatus(workflow))
+            {
+                LogFailedStreamAttempts(collectionKey, events, decided: true);
+                return workflow;
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        LogFailedStreamAttempts(collectionKey, events, decided: false);
+        return workflow;
     }
 
     private void LogFailedStreamAttempts(string collectionKey, CollectionEventFollower events, bool decided)
