@@ -25,13 +25,20 @@ internal static class SemanticScannerFactory
             .ToList()
     );
 
-    /// <summary>Compiles <paramref name="source"/> into an in-memory assembly reference named <paramref name="assemblyName"/>.</summary>
-    public static MetadataReference EmitStubAssembly(string assemblyName, string source)
+    /// <summary>
+    /// Compiles <paramref name="source"/> into an in-memory assembly reference named <paramref name="assemblyName"/>,
+    /// against the runtime and <paramref name="references"/>, such as the stub SDK a package stub builds on.
+    /// </summary>
+    public static MetadataReference EmitStubAssembly(
+        string assemblyName,
+        string source,
+        params MetadataReference[] references
+    )
     {
         var compilation = CSharpCompilation.Create(
             assemblyName,
             [CSharpSyntaxTree.ParseText(source)],
-            _runtimeReferences.Value,
+            _runtimeReferences.Value.Concat(references),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 

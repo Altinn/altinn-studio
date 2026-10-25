@@ -11,6 +11,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- `studioctl app upgrade v9` converts v8 task and process hooks to separate v9 handlers and keeps their registration order, even when several run for the same task. The upgrade requires Altinn.App 9.0.0-preview.18 or later. ([#21014](https://github.com/Altinn/altinn-studio/issues/21014))
 - Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 - `studioctl app upgrade v9` renames an app's assembly from `Altinn.App` to `Altinn.Application`, the name the template has, together with the Dockerfile and VS Code launch configuration that start it, and C# code that loads it by name. Namespaces stay `Altinn.App`. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
 - `studioctl app upgrade v9` reports each use of `IAppEvents`, which version 9 removes, and says which version 9 handler the code moves to. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
@@ -34,6 +35,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- `studioctl app upgrade v9` preserves the UTF-8 byte order mark in C# files it rewrites. ([#21488](https://github.com/Altinn/altinn-studio/pull/21488))
 - On Windows, `studioctl app upgrade` stops before changing any files if another program has locked a file it needs to replace or delete. Close the named file and try again. ([#22595](https://github.com/Altinn/altinn-studio/pull/22595))
 - `studioctl app upgrade v9` no longer misses text resource files whose `resources`, `id`, or `value` JSON property names use different casing (such as `Resources` or `Id`). ([#22594](https://github.com/Altinn/altinn-studio/pull/22594))
 - `studioctl app upgrade v9` gives the `data` task type to a task that only has the old `altinn:tasktype="data"` attribute, and warns you to check it. v8 ignored the attribute and ran the task without a type. v9 stops at startup while a task has no type. The upgrade lists other tasks without a type for you to fix.

@@ -234,7 +234,7 @@ internal static class GeneratedTypeReferenceFinalizer
                 continue;
             }
 
-            edits.Add(AppFile.RewriteCSharp(file.Path, inputBytes, proposedText));
+            edits.Add(AppFile.ReplaceSource(file.Path, inputBytes, proposedText));
             for (var i = 0; i < projects.Length; i++)
             {
                 projects[i] = proposals[i].Project;

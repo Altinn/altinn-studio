@@ -264,7 +264,7 @@ internal sealed class CSharpSourceScanner
         WorkspaceEdit.WriteFile edit;
         if (file.IsUtf8)
         {
-            edit = AppFile.RewriteCSharp(file.Path, file.Content, newRoot.ToFullString());
+            edit = AppFile.ReplaceSource(file.Path, file.Content, newRoot.ToFullString());
         }
         else if (!AsciiSourceEdits.TryRewrite(file, newRoot, out var asciiEdit))
         {

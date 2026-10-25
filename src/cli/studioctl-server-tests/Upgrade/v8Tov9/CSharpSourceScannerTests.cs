@@ -76,7 +76,7 @@ public sealed class CSharpSourceScannerTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void RewritesMatchTheExistingUtf8OutputAndLocateEvidenceInTheInput(bool semantic)
+    public void RewritesPreserveTheUtf8BomAndLocateEvidenceInTheInput(bool semantic)
     {
         using var app = new TempAppFolder();
         var file = app.Write("Review.cs", "");
@@ -111,7 +111,7 @@ public sealed class CSharpSourceScannerTests
         Assert.Equal(second.Content, edit.Proposed);
         UpgradeWorkspace.ApplyDirect([edit]);
         Assert.Equal(second.Content, File.ReadAllBytes(file));
-        Assert.False(File.ReadAllBytes(file).AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
+        Assert.True(File.ReadAllBytes(file).AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
     }
 
     [Fact]
