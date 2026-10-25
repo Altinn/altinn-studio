@@ -43,9 +43,11 @@ public sealed class ProcessHookPortMigrationTests : IDisposable
             """
         );
 
-    private static MigrationResult Migrate(CSharpSourceScanner scanner) =>
+    private MigrationResult Migrate(CSharpSourceScanner scanner) =>
         scanner.RunAndApply(source =>
-            new ProcessHookPortMigration(source).Migrate(TestContext.Current.CancellationToken)
+            new ProcessHookPortMigration(source, ProcessHookPortContext.Read(AppFolder)).Migrate(
+                TestContext.Current.CancellationToken
+            )
         );
 
     /// <summary>The run is offline and has no compilation of the app, so the step says it ported nothing.</summary>
@@ -98,16 +100,13 @@ public sealed class ProcessHookPortMigrationTests : IDisposable
         WriteProject();
         _app.Write(HookPath, _hook);
         _app.Write(
-            "logic/Storage.cs",
+            "logic/Blocked.cs",
             InApp(
                 """
-                public class Storage(Altinn.App.Core.Internal.Instances.IInstanceClient instanceClient) : IProcessTaskEnd
+                public class Blocked : IProcessTaskStart
                 {
-                    public async Task End(string taskId, Instance instance)
-                    {
-                        if (taskId != "Task_2") return;
-                        await instanceClient.UpdateDataValues(instance, new() { ["Fagsystem"] = "hego" });
-                    }
+                    public virtual Task Start(string taskId, Instance instance, Dictionary<string, string> prefill) =>
+                        Task.CompletedTask;
                 }
                 """
             )
@@ -116,7 +115,7 @@ public sealed class ProcessHookPortMigrationTests : IDisposable
             "Program.cs",
             Program(
                 "services.AddTransient<IProcessTaskEnd, Hook>();",
-                "services.AddTransient<IProcessTaskEnd, Storage>();"
+                "services.AddTransient<IProcessTaskStart, Blocked>();"
             )
         );
         var scanner = SemanticScannerFactory.CreateScanner(AppFolder, V8);
@@ -124,8 +123,8 @@ public sealed class ProcessHookPortMigrationTests : IDisposable
 
         var result = CSharpMigrations.RemovedApis(scanner, Path.Combine(AppFolder, "App.csproj"));
         var text = string.Join("\n", result.Findings.Select(f => f.Message)).Replace('\\', '/');
-        Assert.Contains("logic/Storage.cs:11: Storage : IProcessTaskEnd", text);
-        Assert.Contains("Program.cs:12: IProcessTaskEnd", text);
+        Assert.Contains("logic/Blocked.cs:11: Blocked : IProcessTaskStart", text);
+        Assert.Contains("Program.cs:12: IProcessTaskStart", text);
         Assert.DoesNotContain("Hook : IProcessTaskEnd", text);
         Assert.DoesNotContain("Program.cs:11: IProcessTaskEnd", text);
     }

@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration.ProcessHooks;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.CodeAnalysis;
@@ -545,6 +546,27 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     public void ThePrefill_ReadsTheUserIdFromTheAuthenticationContext_InPlaceOfTheAccessorNothingElseUses()
     {
         AssertRewritten(Sdk.V8, Prefill, Prefilled, Warning(Prefill, Read, Replaced));
+    }
+
+    [Theory]
+    [InlineData(Sdk.V8WithAuthenticationContext)]
+    [InlineData(Sdk.V9)]
+    public void TheHookPortDoesNotAskForOnBehalfOfOnTheRewrittenPrefill(Sdk sdk)
+    {
+        _app.Write(
+            "config/applicationmetadata.json",
+            """{"dataTypes":[{"id":"form","appLogic":{"autoCreate":true}}]}"""
+        );
+        var scanner = Scanner(sdk, ProcessorPath, Prefill);
+        Apply(scanner);
+
+        var result = scanner.RunAndApply(source =>
+            new ProcessHookPortMigration(source, ProcessHookPortContext.Read(AppFolder)).Migrate(
+                TestContext.Current.CancellationToken
+            )
+        );
+
+        Assert.Empty(result.Messages);
     }
 
     private const string TraceMethod = """

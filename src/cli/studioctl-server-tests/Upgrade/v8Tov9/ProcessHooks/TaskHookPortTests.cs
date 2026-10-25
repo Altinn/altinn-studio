@@ -765,21 +765,96 @@ public sealed class TaskHookPortTests : IDisposable
         );
     }
 
+    private const string AccessCheck =
+        "In v9 this fails the workflow step and may trigger retries. To reject the request before the workflow starts, "
+        + "move access checks to IUserActionAuthorizer or an authorization policy and business validation to a task validator.";
+
+    private const string Retry =
+        "If the exception escapes, v9 discards the step's pending changes and may retry it. "
+        + "Use a task validator to reject invalid input before the transition is accepted. "
+        + "Reserve HandlerResult.FailedPermanent(message) for permanent technical failures.";
+
     [Fact]
-    public void AThrowInAPortedHook_IsReportedWhereItThrows()
+    public void AThrowInACalledHelper_IsReportedAtTheCheckEvenAcrossFiles()
+    {
+        var source = InApp(
+            """
+            public class Hook : IProcessTaskEnd
+            {
+                public Task End(string taskId, Instance instance)
+                {
+                    Func<Task> later = Checks.Unused;
+                    return Checks.Submit(instance);
+                }
+            }
+            """
+        );
+        _app.Write(HookPath, source);
+        var checks = InApp(
+            """
+            public static class Checks
+            {
+                public static Task Submit(Instance instance)
+                {
+                    CheckMunicipality(instance);
+                    return Task.CompletedTask;
+                }
+
+                private static void CheckMunicipality(Instance instance)
+                {
+                    if (instance.Id.Length == 0) throw new InvalidOperationException();
+                }
+
+                public static Task Unused() => throw new UnauthorizedAccessException();
+            }
+            """
+        );
+        _app.Write("logic/Checks.cs", checks);
+        _app.Write("Program.cs", Program("services.AddTransient<IProcessTaskEnd, Hook>();"));
+
+        var result = Port(AppFolder);
+
+        Assert.Equal(
+            [
+                Warning("Program.cs:11: registered Hook as IOnTaskEndingHandler."),
+                Warning(
+                    $"logic/Checks.cs:{LineOf(checks, "throw new")}: Checks.CheckMunicipality throws here when called from Hook.End. {Retry}"
+                ),
+                Ported($"{HookPath}:{LineOf(source, "public class Hook")}", "Hook", "IOnTaskEndingHandler"),
+            ],
+            result.Messages
+        );
+    }
+
+    [Theory]
+    [InlineData("new UnauthorizedAccessException()", "TODO", AccessCheck)]
+    [InlineData("new ServiceException(HttpStatusCode.Forbidden, reason)", "TODO", AccessCheck)]
+    [InlineData("new ServiceException(message: reason, statusCode: HttpStatusCode.Unauthorized)", "TODO", AccessCheck)]
+    [InlineData("new ServiceException(HttpStatusCode.InternalServerError, reason)", "WARN", Retry)]
+    [InlineData("new ServiceException((HttpStatusCode)instance.Id.Length, reason)", "WARN", Retry)]
+    [InlineData("new InvalidOperationException(reason)", "WARN", Retry)]
+    public void AThrowInAPortedHook_DistinguishesAccessChecksFromRetryWarnings(
+        string exception,
+        string level,
+        string advice
+    )
     {
         // skd/formueinntekt-skattemelding-v2 App/logic/TaskProcessing/MyTaskEndHandler.cs:23.
         var source = InApp(
-            """
+            $$"""
+            using Altinn.App.Core.Helpers;
+            using System.Net;
+
             public class MyTaskEndHandler : IProcessTaskEnd
             {
                 public Task End(string taskId, Instance instance)
                 {
                     if (taskId == "Task_2" && instance.Id.Length == 0)
                     {
-                        throw new InvalidOperationException("User must be authenticated through ID-porten");
+                        const string reason = "User must be authenticated through ID-porten";
+                        throw {{exception}};
                     }
-                    Func<Task> later = () => throw new InvalidOperationException("not the hook's own throw");
+                    Func<Task> later = () => throw new UnauthorizedAccessException();
                     return Task.CompletedTask;
                 }
             }
@@ -792,38 +867,16 @@ public sealed class TaskHookPortTests : IDisposable
 
         Assert.Equal(
             [
-                $"{HookPath}:{LineOf(source, "throw new")}: MyTaskEndHandler throws here. "
-                    + "If the exception escapes, v9 discards the step's pending changes and may retry it. "
-                    + "Use a task validator to reject invalid input before the transition is accepted. "
-                    + "Reserve HandlerResult.FailedPermanent(message) for permanent technical failures.",
+                Warning("Program.cs:11: registered MyTaskEndHandler as IOnTaskEndingHandler."),
+                Ported(
+                    $"{HookPath}:{LineOf(source, "public class MyTaskEndHandler")}",
+                    "MyTaskEndHandler",
+                    "IOnTaskEndingHandler"
+                ),
+                new($"{HookPath}:{LineOf(source, "throw new")}: MyTaskEndHandler throws here. {advice}", level),
             ],
-            result.Warnings.Where(static warning => warning.Contains("throws", StringComparison.Ordinal))
+            result.Messages
         );
-    }
-
-    [Fact]
-    public void AHookThatCallsStorage_IsLeftAsItIs_WithoutAMessage()
-    {
-        var source = InApp(
-            """
-            public class Hook(Altinn.App.Core.Internal.Instances.IInstanceClient instanceClient) : IProcessTaskEnd
-            {
-                public async Task End(string taskId, Instance instance)
-                {
-                    if (taskId != "Task_1") return;
-                    await instanceClient.UpdateDataValues(instance, new() { ["Fagsystem"] = "hego" });
-                }
-            }
-            """
-        );
-        _app.Write(HookPath, source);
-        var program = Program("services.AddTransient<IProcessTaskEnd, Hook>();");
-        _app.Write("Program.cs", program);
-
-        var result = Port(AppFolder);
-
-        Assert.Empty(result.Messages);
-        Assert.Equal(source, _app.Read(HookPath));
-        Assert.Equal(program, _app.Read("Program.cs"));
+        AssertCompilesAgainstV9(AppFolder);
     }
 }

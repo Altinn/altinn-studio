@@ -23,6 +23,7 @@ internal static class ProcessHookStubs
     public const string OnTaskAbandoningContext = "global::Altinn.App.Core.Features.Process.OnTaskAbandoningContext";
     public const string OnProcessEndedContext = "global::Altinn.App.Core.Features.Process.OnProcessEndedContext";
     public const string HandlerResult = "global::Altinn.App.Core.Features.Process.HandlerResult";
+    public const string IInstanceDataMutator = "global::Altinn.App.Core.Features.IInstanceDataMutator";
 
     /// <summary>The usings a fixture's hook class needs; the v8 app template has no implicit usings.</summary>
     public const string Usings = """
@@ -139,6 +140,14 @@ internal static class ProcessHookStubs
             using System.Net.Http;
             using System.Threading.Tasks;
             using Altinn.App.Core.Features;
+
+            namespace Altinn.App.Core.Helpers
+            {
+                public class ServiceException : Exception
+                {
+                    public ServiceException(System.Net.HttpStatusCode statusCode, string message) : base(message) { }
+                }
+            }
 
             namespace Altinn.Platform.Storage.Interface.Models
             {
@@ -287,7 +296,9 @@ internal static class ProcessHookStubs
         SemanticScannerFactory
             .CreateScanner(appFolder, [V8, .. references])
             .RunAndApply(scanner =>
-                new ProcessHookPortMigration(scanner).Migrate(TestContext.Current.CancellationToken)
+                new ProcessHookPortMigration(scanner, ProcessHookPortContext.Read(appFolder)).Migrate(
+                    TestContext.Current.CancellationToken
+                )
             );
 
     /// <summary>Asserts the app compiles against the v9 stub.</summary>

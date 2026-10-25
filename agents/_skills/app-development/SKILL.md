@@ -83,8 +83,20 @@ Check that each converted handler is registered once per hook, in the original o
 A retry runs the entire hook again. All handlers in the step share a `StepId`. Build each outbound call's
 idempotency key from `StepId` and a stable name unique across handlers.
 
+To reject a request before the workflow starts, put access checks in an authorization policy or
+`IUserActionAuthorizer` and business validation in `ITaskValidator`. Throwing from a hook fails the workflow step.
+
+The mutator saves after the hook returns. A failed step discards pending corrections. Persist them in a
+successful write before submission. Consider removing a `try/catch` that only handled Storage save failures.
+
+A PDF renders stored data. Verify that any masking is in effect when the PDF is rendered and that archiving
+uses the resulting document. A change staged and reversed in one step never reaches the renderer.
+
 A process-ended handler runs after the process has ended. Validate user input before the final transition is
 accepted. A permanent workflow failure does not let the user correct a submission.
+
+The upgrade leaves `IDataClient.UpdateBinaryData` calls in process hooks and service tasks for manual review.
+Use `IInstanceDataMutator.UpdateBinaryDataElement` only when the filename and content type stay the same.
 
 For navigation validation TODOs, keep the reported settings until you have reviewed the intended behavior. In v9,
 explicit component settings take priority over page, task and app validation. Keep a component setting if its
