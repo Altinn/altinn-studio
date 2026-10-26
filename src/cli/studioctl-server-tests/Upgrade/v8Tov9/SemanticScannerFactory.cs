@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -121,11 +122,17 @@ internal static class SemanticScannerFactory
             .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), parseOptions, path: path))
             .ToList();
 
+        // An app is an executable, which only matters to the compiler when its Program has top-level statements.
+        var outputKind = trees.Exists(static tree =>
+            tree.GetCompilationUnitRoot().Members.OfType<GlobalStatementSyntax>().Any()
+        )
+            ? OutputKind.ConsoleApplication
+            : OutputKind.DynamicallyLinkedLibrary;
         return CSharpCompilation.Create(
             "Altinn.Application",
             trees,
             _runtimeReferences.Value.Concat(sdkReferences),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            new CSharpCompilationOptions(outputKind)
         );
     }
 }
