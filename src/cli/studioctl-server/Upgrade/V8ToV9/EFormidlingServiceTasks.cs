@@ -388,6 +388,18 @@ internal sealed class EFormidlingServiceTasks : IMigration
         MigrationRun run
     )
     {
+        if (layoutSets is not null)
+        {
+            var parser = new V8LayoutSetsParser(layoutSets.Document);
+            foreach (var entry in layoutSets.Document.Sets)
+            {
+                if (parser.TryParse(entry, out var set, out _) && set.Tasks.Contains(taskId))
+                    return string.IsNullOrWhiteSpace(set.DataType) ? null : set.DataType;
+            }
+
+            return null;
+        }
+
         if (IsPlainFolderName(taskId))
         {
             var expectedPath = $"{AppPaths.Ui}/{taskId}/{AppPaths.TaskSettingsFileName}";
@@ -412,16 +424,6 @@ internal sealed class EFormidlingServiceTasks : IMigration
                     return parsed.DefaultDataType;
                 }
             }
-        }
-
-        if (layoutSets is null)
-            return null;
-
-        var parser = new V8LayoutSetsParser(layoutSets.Document);
-        foreach (var entry in layoutSets.Document.Sets)
-        {
-            if (parser.TryParse(entry, out var set, out _) && set.Tasks.Contains(taskId))
-                return string.IsNullOrWhiteSpace(set.DataType) ? null : set.DataType;
         }
 
         return null;

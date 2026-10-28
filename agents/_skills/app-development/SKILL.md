@@ -101,6 +101,10 @@ successful write before submission. Consider removing a `try/catch` that only ha
 A PDF renders stored data. Verify that any masking is in effect when the PDF is rendered and that archiving
 uses the resulting document. A change staged and reversed in one step never reaches the renderer.
 
+If the upgrade cannot identify the data model for a gateway after a PDF or eFormidling task, check its
+conditions. Set `<altinn:connectedDataTypeId>` on the gateway if a condition reads form data without naming
+the data type. Use the model the condition needs, which can differ from the one used for the PDF.
+
 A process-ended handler runs after the process has ended. Validate user input before the final transition is
 accepted. A permanent workflow failure does not let the user correct a submission.
 

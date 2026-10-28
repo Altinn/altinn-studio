@@ -786,8 +786,8 @@ public sealed class EFormidlingServiceTasksTests
     [InlineData("""{ "DefaultDataType": "second" }""", null)]
     [InlineData(null, """{ "sets": [{ "id": "form", "dataType": "second", "tasks": ["Task_1"] }] }""")]
     [InlineData(
-        """{ "defaultDataType": "second" }""",
-        """{ "sets": [{ "id": "form", "dataType": "first", "tasks": ["Task_1"] }] }"""
+        """{ "defaultDataType": "first" }""",
+        """{ "sets": [{ "id": "form", "dataType": "second", "tasks": ["Task_1"] }] }"""
     )]
     [InlineData("{}", """{ "sets": [{ "id": "form", "dataType": "second", "tasks": ["Task_1"] }] }""")]
     [InlineData(
@@ -836,10 +836,15 @@ public sealed class EFormidlingServiceTasksTests
         Assert.Contains(run.Step(Id).Findings, f => f.Code == "eformidling.unknownGatewayModel");
     }
 
-    [Fact]
-    public async Task Gateway_WithNoDataModelInTheTasksUiSettings_IsLeftToTheDeveloper()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("""{"sets":[{"id":"form","tasks":["Task_1"]}]}""")]
+    public async Task Gateway_WithNoDataModelInTheTasksUiSettings_IsLeftToTheDeveloper(string? layoutSets)
     {
         var app = AppWithGatewayAfterTask1("first", "second");
+        if (layoutSets is not null)
+            app = app.WithFile(AppPaths.LayoutSets, layoutSets)
+                .WithFile("App/ui/Task_1/Settings.json", """{"defaultDataType":"first"}""");
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
 

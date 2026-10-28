@@ -59,9 +59,12 @@ internal sealed class PdfUiIndex
     public V8LayoutSet? FirstLayoutSetForTask(string taskId) =>
         _parsedSets.FirstOrDefault(set => set.Tasks.Contains(taskId));
 
-    public string? FindDataTypeForTask(string taskId) => FindDataType(taskId, isTask: true);
+    // While the v8 mapping exists, a folder named after the task can block the move and belong to another layout set.
+    public string? FindDataTypeForTask(string taskId) =>
+        LayoutSetsFile is null ? FolderDataType(taskId) : LayoutSetDataType(FirstLayoutSetForTask(taskId));
 
-    public string? FindDataTypeForLayoutSet(string layoutSetId) => FindDataType(layoutSetId, isTask: false);
+    public string? FindDataTypeForLayoutSet(string layoutSetId) =>
+        FolderDataType(layoutSetId) ?? LayoutSetDataType(_parsedSets.FirstOrDefault(s => s.Id == layoutSetId));
 
     public bool TryGetLayout(
         string folderName,
@@ -167,7 +170,7 @@ internal sealed class PdfUiIndex
     public static bool IsPlainFolderName(string name) =>
         name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\']) < 0;
 
-    private string? FindDataType(string name, bool isTask)
+    private string? FolderDataType(string name)
     {
         if (IsPlainFolderName(name) && SettingsByFolder.TryGetValue(name, out var settingsFile))
         {
@@ -176,12 +179,9 @@ internal sealed class PdfUiIndex
                 return settings.DefaultDataType;
         }
 
-        if (LayoutSetsFile is null)
-            return null;
-
-        var set = isTask
-            ? _parsedSets.FirstOrDefault(s => s.Tasks.Contains(name))
-            : _parsedSets.FirstOrDefault(s => s.Id == name);
-        return string.IsNullOrWhiteSpace(set?.DataType) ? null : set.DataType;
+        return null;
     }
+
+    private static string? LayoutSetDataType(V8LayoutSet? set) =>
+        string.IsNullOrWhiteSpace(set?.DataType) ? null : set.DataType;
 }

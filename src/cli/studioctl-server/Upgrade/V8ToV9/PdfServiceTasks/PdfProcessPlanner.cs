@@ -72,7 +72,7 @@ internal static class PdfProcessPlanner
     public static PdfProcessRewriteResult InsertPdfServiceTasks(
         OpenFile<FormsProcessDocument> processFile,
         V9ProcessGraph graph,
-        IReadOnlyList<(string TaskId, string DataTypeId)> tasks,
+        IReadOnlyList<PdfTaskPlan> tasks,
         IReadOnlySet<string> tasksWithOwnUiFolder
     )
     {
@@ -90,7 +90,7 @@ internal static class PdfProcessPlanner
         var pinnedGateways = new HashSet<string>(StringComparer.Ordinal);
         var addedShapes = false;
 
-        foreach (var (taskId, dataTypeId) in tasks)
+        foreach (var (taskId, gatewayDataTypeId, _) in tasks)
         {
             var hasOwnUiFolder = tasksWithOwnUiFolder.Contains(taskId);
             var matching = graph.ElementsWithId(taskId);
@@ -256,21 +256,26 @@ internal static class PdfProcessPlanner
                     graph,
                     writer,
                     originalTarget,
-                    dataTypeId,
+                    gatewayDataTypeId,
                     pinnedGateways
                 )
             )
             {
                 findings.Add(
-                    Finding.Warning(
-                        "pdf.pinnedGatewayModel",
-                        $"Gateway '{pin.GatewayId}' evaluates expressions and previously inferred its data model "
-                            + $"from task '{taskId}', which the inserted PDF service task now precedes. Set "
-                            + $"<altinn:connectedDataTypeId>{dataTypeId}</altinn:connectedDataTypeId> on the "
-                            + "gateway to preserve that behavior - adjust it if the gateway expressions target "
-                            + "a different data model.",
-                        [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
-                    )
+                    pin.Pinned
+                        ? Finding.Warning(
+                            "pdf.pinnedGatewayModel",
+                            $"Gateway '{pin.GatewayId}' now has <altinn:connectedDataTypeId>{gatewayDataTypeId}</altinn:connectedDataTypeId> "
+                                + $"so its expressions still use the data model from the UI settings of task '{taskId}' "
+                                + "after the PDF service task was inserted.",
+                            [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
+                        )
+                        : Finding.Warning(
+                            "pdf.unknownGatewayModel",
+                            $"The UI settings of task '{taskId}' name no data model. Set <altinn:connectedDataTypeId> "
+                                + $"on gateway '{pin.GatewayId}' if its expressions read the data model without naming a data type.",
+                            [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
+                        )
                 );
             }
 

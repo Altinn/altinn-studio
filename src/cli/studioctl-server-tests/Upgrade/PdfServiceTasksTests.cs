@@ -398,43 +398,6 @@ public sealed class PdfServiceTasksTests
     }
 
     [Fact]
-    public async Task DownstreamGatewayWithConditions_GetsConnectedDataTypeIdPinned()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(AppPaths.Metadata, Metadata(FormDataType("model", "Task_1", enablePdfCreation: true)))
-            .WithFile(
-                AppPaths.Process,
-                Process(
-                    Task("Task_1", "data"),
-                    Gateway("Gateway_1"),
-                    Flow("Flow_to_gw", "Task_1", "Gateway_1"),
-                    ConditionalFlow(
-                        "Flow_yes",
-                        "Gateway_1",
-                        "EndEvent_1",
-                        "[\"equals\", [\"dataModel\", \"model.done\"], true]"
-                    ),
-                    ConditionalFlow(
-                        "Flow_no",
-                        "Gateway_1",
-                        "EndEvent_2",
-                        "[\"equals\", [\"dataModel\", \"model.done\"], false]"
-                    ),
-                    EndEvent("EndEvent_1"),
-                    EndEvent("EndEvent_2")
-                )
-            );
-
-        var run = await Migrate(app);
-        var step = run.Step("app.pdfServiceTasks");
-
-        var gateway = ElementById(ProcessOf(run), "Gateway_1");
-        Assert.Equal("model", gateway?.Descendants().Single(e => e.Name.LocalName == "connectedDataTypeId").Value);
-        Assert.Contains(step.Findings, f => f.Code == "pdf.pinnedGatewayModel");
-    }
-
-    [Fact]
     public async Task GatewayWithExplicitDataType_IsLeftUntouched()
     {
         var app = TestApp
@@ -477,7 +440,53 @@ public sealed class PdfServiceTasksTests
     )]
     public async Task DownstreamGateway_IsPinnedToTheDataModelOfTheTasksUiSettings(string file, string content)
     {
-        var app = TestApp
+        var run = await Migrate(AppWithConditionalGateway().WithFile(file, content));
+
+        Assert.Equal("model", PinnedDataType(run));
+        Assert.Contains(run.Step("app.pdfServiceTasks").Findings, f => f.Code == "pdf.pinnedGatewayModel");
+    }
+
+    [Theory]
+    [InlineData("""{"sets":[{"id":"form","tasks":["Task_1"]}]}""")]
+    [InlineData("""{"sets":[{"id":"form","dataType":"model","tasks":["Task_2"]}]}""")]
+    public async Task DownstreamGateway_IgnoresTheTaskFolderWhenTheLayoutSetsNameNoModelForTheTask(string layoutSets)
+    {
+        var app = AppWithConditionalGateway()
+            .WithFile(AppPaths.LayoutSets, layoutSets)
+            .WithFile("App/ui/Task_1/Settings.json", """{"defaultDataType":"receipt"}""");
+
+        var run = await Migrate(app);
+
+        Assert.Null(PinnedDataType(run));
+        Assert.Contains(run.Findings, f => f.Code == "pdf.unknownGatewayModel");
+    }
+
+    [Fact]
+    public async Task GatewayKeepsTheLayoutSetModelAfterResolvingATaskFolderCollision()
+    {
+        const string settings = "App/ui/Task_1/Settings.json";
+        var app = AppWithConditionalGateway()
+            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
+            .WithFile("App/ui/form/layouts/Page.json", Layout())
+            .WithFile(settings, """{"defaultDataType":"receipt"}""");
+        var upgrade = new V8ToV9Upgrade();
+        var first = await UpgradeRun.Of(V8App.Upgradable(app), [.. upgrade.Migrations()]);
+        Assert.Contains(first.Step("layouts.tasks").Findings, f => f.Code == "layouts.destinationCollision");
+        Assert.Equal("model", PinnedDataType(first));
+
+        var again = await UpgradeRun.Of(first.Result.Without(AppPath.Parse(settings)), [.. upgrade.Migrations()]);
+        Assert.False(again.Has(AppPaths.LayoutSets));
+        Assert.Equal("model", PinnedDataType(again));
+    }
+
+    private static string? PinnedDataType(UpgradeRun run) =>
+        (ElementById(ProcessOf(run), "Gateway_1") ?? throw new InvalidOperationException("No gateway"))
+            .Descendants()
+            .SingleOrDefault(e => e.Name.LocalName == "connectedDataTypeId")
+            ?.Value;
+
+    private static TestApp AppWithConditionalGateway() =>
+        TestApp
             .Empty()
             .WithFile(
                 AppPaths.Metadata,
@@ -486,7 +495,6 @@ public sealed class PdfServiceTasksTests
                     FormDataType("model", "Task_1", enablePdfCreation: false)
                 )
             )
-            .WithFile(file, content)
             .WithFile(
                 AppPaths.Process,
                 Process(
@@ -509,54 +517,25 @@ public sealed class PdfServiceTasksTests
                     EndEvent("EndEvent_2")
                 )
             );
-
-        var run = await Migrate(app);
-        var gateway = ElementById(ProcessOf(run), "Gateway_1");
-        Assert.Equal("model", gateway?.Descendants().Single(e => e.Name.LocalName == "connectedDataTypeId").Value);
-    }
 
     [Theory]
     [InlineData(" ")]
     [InlineData("")]
-    public async Task WhitespaceOrEmptyDefaultDataType_FallsBackToMetadataDataTypeForGatewayAndPdfFolder(
-        string blankDataType
-    )
+    [InlineData(null)]
+    public async Task MissingDefaultDataType_UsesMetadataForThePdfFolderOnly(string? blankDataType)
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(AppPaths.Metadata, Metadata(FormDataType("form", "Task_1", enablePdfCreation: true)))
+        var app = AppWithConditionalGateway()
             .WithFile("App/ui/Task_1/Settings.json", LayoutSettings(defaultDataType: blankDataType))
-            .WithFile("App/ui/Task_1/layouts/pdfReceipt.json", Layout(_pdfReceiptComponents))
-            .WithFile(
-                AppPaths.Process,
-                Process(
-                    Task("Task_1", "data"),
-                    Gateway("Gateway_1"),
-                    Flow("Flow_to_gw", "Task_1", "Gateway_1"),
-                    ConditionalFlow(
-                        "Flow_yes",
-                        "Gateway_1",
-                        "EndEvent_1",
-                        "[\"equals\", [\"dataModel\", \"done\"], true]"
-                    ),
-                    ConditionalFlow(
-                        "Flow_no",
-                        "Gateway_1",
-                        "EndEvent_2",
-                        "[\"equals\", [\"dataModel\", \"done\"], false]"
-                    ),
-                    EndEvent("EndEvent_1"),
-                    EndEvent("EndEvent_2")
-                )
-            );
+            .WithFile("App/ui/Task_1/layouts/pdfReceipt.json", Layout(_pdfReceiptComponents));
 
         var run = await Migrate(app);
 
-        var gateway = ElementById(ProcessOf(run), "Gateway_1");
-        Assert.Equal("form", gateway?.Descendants().Single(e => e.Name.LocalName == "connectedDataTypeId").Value);
+        Assert.Null(PinnedDataType(run));
+        var warning = Assert.Single(run.Step("app.pdfServiceTasks").Findings, f => f.Code == "pdf.unknownGatewayModel");
+        Assert.Contains("connectedDataTypeId", warning.Message, StringComparison.Ordinal);
         var pdfSettings = JsonNode.Parse(run.Text($"{PdfTaskFolder}/Settings.json"))?.AsObject();
         Assert.NotNull(pdfSettings);
-        Assert.Equal("form", pdfSettings["defaultDataType"]?.GetValue<string>());
+        Assert.Equal("receipt", pdfSettings["defaultDataType"]?.GetValue<string>());
     }
 
     [Theory]

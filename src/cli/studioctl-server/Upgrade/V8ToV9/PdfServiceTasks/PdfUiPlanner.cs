@@ -47,13 +47,13 @@ internal static class PdfUiPlanner
     public static Dictionary<string, PdfPlannedUi> PlanTasks(
         MigrationRun run,
         V9ProcessGraph process,
-        IReadOnlyList<(string TaskId, string DataTypeId)> tasks,
+        IReadOnlyList<PdfTaskPlan> tasks,
         PdfUiIndex uiIndex,
         HashSet<string> blockedTasks
     )
     {
         var pdfTaskUis = new Dictionary<string, PdfPlannedUi>(StringComparer.Ordinal);
-        foreach (var (taskId, dataTypeId) in tasks)
+        foreach (var (taskId, _, pdfDataTypeId) in tasks)
         {
             run.Token.ThrowIfCancellationRequested();
             void Block(Finding finding)
@@ -91,7 +91,7 @@ internal static class PdfUiPlanner
 
                     break;
                 case PdfCustomSource custom:
-                    if (PlanPdfTaskUi(taskId, dataTypeId, custom, uiIndex, out var planned) is { } problem)
+                    if (PlanPdfTaskUi(taskId, pdfDataTypeId, custom, uiIndex, out var planned) is { } problem)
                         Block(problem);
                     else if (planned is not null)
                         pdfTaskUis[taskId] = planned;
