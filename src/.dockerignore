@@ -62,6 +62,10 @@
 !common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj
 !common/dotnet/Altinn.Studio.Common/src/**
 !common/go/**
+!core/operator/cmd/**
+!core/operator/go.mod
+!core/operator/go.sum
+!core/operator/internal/**
 !core/preview/Directory.Packages.props
 !core/preview/src/Altinn.Studio.Preview/**
 **/.DS_Store
