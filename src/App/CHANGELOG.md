@@ -18,6 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- Rejecting a runtime delegated signing task after someone has signed no longer fails and retries when the signee state data type has `actionRequiredToRead` or `actionRequiredToWrite`, as the signing guide sets them. More generally, a process step can now change data of a type with a `ServiceOwner()` authentication override together with data of a type without one. ([#21936](https://github.com/Altinn/altinn-studio/pull/21936))
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 
 ### Removed
