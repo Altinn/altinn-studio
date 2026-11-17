@@ -24,6 +24,8 @@ dependencies = [
 
     # Observability
     "langfuse>=5.2.0,<6",
+    "opentelemetry-instrumentation-fastapi>=0.66b2",
+    "opentelemetry-instrumentation-logging>=0.66b2",
 
     # JSON repair for malformed LLM outputs
     "json-repair>=0.58.7",
