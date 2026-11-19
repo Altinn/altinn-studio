@@ -44,7 +44,6 @@ internal sealed class StorageCallRewriter(
     {
         var targets = calls.ToDictionary(static call => call, flow.Target);
         var refused = Refused(rewrite, calls, targets);
-        var kept = calls.Where(call => refused.Keys.Any(write => StaysWith(rewrite, call, write, calls))).ToHashSet();
         // A write with another token stays, so it cannot be the write back of a live read; nor can a refused one.
         var writes = calls
             .Where(call =>
@@ -58,6 +57,21 @@ internal sealed class StorageCallRewriter(
         var everyWrite = calls
             .Where(static call => call.Client == StorageClient.Data && _formWrites.Contains(call.Name))
             .ToList();
+
+        // AddFormDataElement returns a FormDataChange. Any write that still needs the DataElement must keep the insert.
+        foreach (var write in everyWrite)
+        {
+            if (AddOf(write, calls) is { } add && (!writes.Contains(write) || !WritesAddedModel(add, write)))
+            {
+                refused.TryAdd(
+                    add,
+                    $"{add.DisplayName} returns a DataElement used by {write.DisplayName}. ReplaceFormData cannot "
+                        + "target a newly added form. Update the model passed to AddFormDataElement instead."
+                );
+            }
+        }
+
+        var kept = calls.Where(call => refused.Keys.Any(write => StaysWith(rewrite, call, write, calls))).ToHashSet();
         var removed = new HashSet<StorageClientCall>();
         var decisions = new Dictionary<StorageClientCall, ReadDecision>();
         foreach (
@@ -230,6 +244,15 @@ internal sealed class StorageCallRewriter(
         return refused;
     }
 
+    private static bool WritesAddedModel(StorageClientCall add, StorageClientCall write) =>
+        write.Use.Kind is CallUseKind.Statement or CallUseKind.Discard
+        && !ReadSemantics.InLambda(write.Syntax)
+        && ReadSemantics.Model(add) is { } inserted
+        && Unwrapped(inserted) is ILocalReferenceOperation model
+        && ReadSemantics.Model(write) is { } updated
+        && Unwrapped(updated) is ILocalReferenceOperation other
+        && SymbolEqualityComparer.Default.Equals(model.Local, other.Local);
+
     /// <summary>The add in the method whose element the call's element argument is, held in a local.</summary>
     private static StorageClientCall? AddOf(StorageClientCall call, IReadOnlyList<StorageClientCall> calls) =>
         Element(call) is ILocalReferenceOperation { Local: var local }
@@ -381,7 +404,7 @@ internal sealed class StorageCallRewriter(
         {
             "InsertFormData" => $"{rewrite.Mutator}.AddFormDataElement",
             "InsertBinaryData" => $"{rewrite.Mutator}.AddBinaryDataElement",
-            "UpdateData" or "UpdateFormData" => $"the object {rewrite.Mutator}.GetFormData returns",
+            "UpdateData" or "UpdateFormData" => $"{rewrite.Mutator}.ReplaceFormData",
             "UpdateBinaryData" =>
                 $"{rewrite.Mutator}.UpdateBinaryDataElement only for an unchanged filename and content type",
             "DeleteData" or "DeleteBinaryData" => $"{rewrite.Mutator}.RemoveDataElement",
@@ -702,7 +725,6 @@ internal sealed class StorageCallRewriter(
                 rewrite,
                 call,
                 dataType,
-                (Unwrapped(model.Value) as ILocalReferenceOperation)?.Local,
                 $"{call.DisplayName} now adds the form with {rewrite.Mutator}.AddFormDataElement; the transition saves "
                     + $"{modelExpression} as it is when the step ends."
             )
@@ -742,7 +764,6 @@ internal sealed class StorageCallRewriter(
                 rewrite,
                 call,
                 dataType,
-                null,
                 $"{call.DisplayName} now adds the element with {rewrite.Mutator}.AddBinaryDataElement."
             )
             is not { } added
@@ -789,7 +810,6 @@ internal sealed class StorageCallRewriter(
         MethodRewrite rewrite,
         StorageClientCall call,
         ExpressionSyntax dataType,
-        ILocalSymbol? model,
         string message
     )
     {
@@ -812,7 +832,7 @@ internal sealed class StorageCallRewriter(
 
                 return add =>
                 {
-                    rewrite.Added.Add(new AddedElement(local, call, dataType, model));
+                    rewrite.Added.Add(new AddedElement(local, call, dataType));
                     rewrite.ReplaceStatement(declaration, Piece.Statement($"var {local.Name} = $0;", add));
                     rewrite.MovedWrites.Add(call);
                     rewrite.Moved(call.Syntax, message);
@@ -957,35 +977,23 @@ internal sealed class StorageCallRewriter(
     private void FormWrite(MethodRewrite rewrite, StorageClientCall call)
     {
         var model = call.Argument("dataToSerialize");
-        if (model is null || StorageClientCall.Expression(model) is not { } modelExpression || ElementId(call) is null)
+        if (
+            model is null
+            || StorageClientCall.Expression(model) is not { } modelExpression
+            || ElementId(call) is not { } id
+        )
         {
             Unported(rewrite, call, "the upgrade did not recognize its arguments");
             return;
         }
 
-        if (AddedElement(rewrite, call) is { } added)
+        if (AddedElement(rewrite, call) is { } added && call.Use.Statement is { } addedStatement)
         {
-            if (
-                Unwrapped(model.Value) is ILocalReferenceOperation local
-                && SymbolEqualityComparer.Default.Equals(local.Local, added.Model)
-                && call.Use.Statement is { } addedStatement
-                && call.Use.Kind is CallUseKind.Statement or CallUseKind.Discard
-            )
-            {
-                rewrite.Edits.Remove(addedStatement);
-                rewrite.Moved(
-                    call.Syntax,
-                    $"removed {call.DisplayName} of the form added at line {rewrite.File.At(added.Add.Syntax).Line}: the "
-                        + "mutator saves the added object as it is when the step ends."
-                );
-                return;
-            }
-
-            rewrite.Todo(
+            rewrite.Edits.Remove(addedStatement);
+            rewrite.Moved(
                 call.Syntax,
-                $"{call.DisplayName} writes {added.DataType} right after {rewrite.Entry.Name} added it; in v9 an added "
-                    + "element is saved as it is at the end of the step. Change the object passed to AddFormDataElement "
-                    + "instead."
+                $"removed {call.DisplayName} of the form added at line {rewrite.File.At(added.Add.Syntax).Line}: the "
+                    + "mutator saves the added object as it is when the step ends."
             );
             return;
         }
@@ -1005,18 +1013,59 @@ internal sealed class StorageCallRewriter(
                 $"{rewrite.Method.ContainingType.Name}.{rewrite.Method.Name} writes {dataType?.ToString() ?? "a form"} "
                     + $"right after {earlier.Entry.Name} added it"
                     + (others.Count > 0 ? $", and also from {string.Join(", ", others)}" : "")
-                    + "; in v9 an added element is saved as it is at the end of the step. Give the add path its own code "
-                    + "that changes the object it passes to AddFormDataElement."
+                    + "; in v9 an added element is saved as it is at the end of the step, and ReplaceFormData cannot "
+                    + "target it. Give the add path its own code that changes the object it passes to AddFormDataElement."
             );
             return;
         }
 
-        Unported(
-            rewrite,
-            call,
-            $"the mutator has no member that replaces a form. If {modelExpression} is the object "
-                + $"{rewrite.Mutator}.GetFormData returned for this element, remove the call, since the transition saves "
-                + "its changes; otherwise copy the values into that object"
+        if (ReadSemantics.InLambda(call.Syntax))
+        {
+            Unported(
+                rewrite,
+                call,
+                "move the write out of the nested function and await ReplaceFormData in the enclosing method"
+            );
+            return;
+        }
+
+        // ReplaceFormData stages the model but cannot return the element metadata from the later save.
+        var use = call.Use;
+        var unusedLocal =
+            use is { Kind: CallUseKind.Declaration, Awaited: true, Target: ILocalSymbol localResult }
+            && !ReadSemantics.References(rewrite.Body.Operation, localResult).Any();
+        if (
+            use.Statement is not { } statement
+            || (use.Kind is not (CallUseKind.Statement or CallUseKind.Discard) && !unusedLocal)
+        )
+        {
+            Unported(
+                rewrite,
+                call,
+                "ReplaceFormData returns no DataElement. Review how the result is used before replacing the write"
+            );
+            return;
+        }
+
+        var replace = Piece.Expression(
+            "$0.ReplaceFormData($1, $2, $3)",
+            Piece.Type("Altinn.App.Core.Features.IInstanceDataMutatorExtensions"),
+            Piece.Fixed(rewrite.MutatorExpression()),
+            id,
+            Piece.Of(modelExpression)
+        );
+        rewrite.ReplaceStatement(
+            statement,
+            rewrite.IsAsync
+                ? Piece.Statement("await $0;", replace)
+                : Piece.Statement("$0.GetAwaiter().GetResult();", replace)
+        );
+        rewrite.MovedWrites.Add(call);
+        rewrite.Moved(
+            call.Syntax,
+            $"{call.DisplayName} now makes {modelExpression} the element's form with {rewrite.Mutator}.ReplaceFormData. "
+                + $"v8 saved {modelExpression} as it was here; v9 saves it as it is when the step ends, so later changes "
+                + "to it are saved too."
         );
     }
 

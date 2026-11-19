@@ -9,15 +9,12 @@ namespace Studioctl.Tests.Upgrade.v8Tov9.ProcessHooks;
 
 /// <summary>
 /// <c>Altinn.App.Core</c> with the Storage clients the call rewrite binds to, in their v8 shape, and the instance data
-/// mutator with the members of PR B (#21485) in its v9 shape. The v9 stub keeps the v8 clients and service task, which
+/// mutator with the members the v9 upgrade uses. The v9 stub keeps the v8 clients and service task, which
 /// v9 still has or which other upgrade steps move; it lacks the v8 hooks and <c>GenerateAndStorePdf</c>.
 /// </summary>
 internal static class StorageCallStubs
 {
     public const string HookPath = "logic/Hook.cs";
-
-    /// <summary>The reason a form write that stays is a to-do.</summary>
-    public const string NoReplaceFormData = "the mutator has no member that replaces a form";
     public const string MetadataPath = "config/applicationmetadata.json";
 
     public const string IOnTaskStartingHandler = ProcessHookStubs.IOnTaskStartingHandler;
@@ -28,6 +25,8 @@ internal static class StorageCallStubs
     public const string OnProcessEndedContext = ProcessHookStubs.OnProcessEndedContext;
     public const string HandlerResult = ProcessHookStubs.HandlerResult;
     public const string IInstanceDataMutator = ProcessHookStubs.IInstanceDataMutator;
+    public const string IInstanceDataMutatorExtensions =
+        "global::Altinn.App.Core.Features.IInstanceDataMutatorExtensions";
     public const string DataElementIdentifier = "global::Altinn.App.Core.Models.DataElementIdentifier";
     public const string MemoryStreamType = "global::System.IO.MemoryStream";
 
@@ -359,6 +358,11 @@ internal static class StorageCallStubs
                 BinaryDataChange AddBinaryDataElement(string dataTypeId, string contentType, string? filename, ReadOnlyMemory<byte> bytes, string? generatedFromTask = null, List<KeyValueEntry>? metadata = null);
                 BinaryDataChange UpdateBinaryDataElement(DataElementIdentifier dataElementIdentifier, string contentType, ReadOnlyMemory<byte> bytes);
                 void RemoveDataElement(DataElementIdentifier dataElementIdentifier);
+            }
+
+            public static class IInstanceDataMutatorExtensions
+            {
+                public static Task ReplaceFormData(this IInstanceDataMutator dataMutator, DataElementIdentifier dataElementIdentifier, object model) => Task.CompletedTask;
             }
 
             public interface IInstantiationProcessor

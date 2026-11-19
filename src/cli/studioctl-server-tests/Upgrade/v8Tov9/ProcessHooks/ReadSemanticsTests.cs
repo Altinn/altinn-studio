@@ -15,12 +15,13 @@ public sealed class ReadSemanticsTests : IDisposable
 
     private string AppFolder => Path.Combine(_app.Root, "App");
 
-    public static TheoryData<string, string, string> Rewrites =>
+    public static TheoryData<string, bool, string, string> Rewrites =>
         new()
         {
             {
                 // brg/aarsregnskap-bank-202404 App/logic/DataProcessing/ProcessTaskEnd.cs:63-70.
                 "a read that only reads values, live",
+                false,
                 """
                     public class Model { public Inner? Skjemainnhold { get; set; } }
                     public class Inner { public string? regnskapsaar { get; set; } }
@@ -60,8 +61,55 @@ public sealed class ReadSemanticsTests : IDisposable
                     """
             },
             {
+                // dsb/elvirksomhet App/logic/TaskProcessing/ProcessTaskEnd.cs:27-43.
+                "a read that is changed and written with the obsolete overloads: the write stays",
+                false,
+                """
+                    public class Form { public string? Name { get; set; } }
+
+                    public class ProcessTaskEnd(IDataClient iData) : IProcessTaskEnd
+                    {
+                        public async Task End(string taskId, Instance instance)
+                        {
+                            var instanceOwnerPartyId = int.Parse(instance.InstanceOwner.PartyId);
+                            var dataElement = instance.Data.Find(d => d.DataType == "datamodel")!;
+                            var form = await GetForm(instanceOwnerPartyId, dataElement);
+                            form.Name = "x";
+                            await iData.UpdateData(form, new Guid(dataElement.InstanceGuid), typeof(Form), instance.Org, instance.AppId, instanceOwnerPartyId, Guid.Parse(dataElement.Id));
+                        }
+
+                        private async Task<Form> GetForm(int partyId, DataElement dataElement) =>
+                            (Form)await iData.GetFormData(new Guid(dataElement.InstanceGuid), typeof(Form), "org", "app", partyId, Guid.Parse(dataElement.Id));
+                    }
+                    """,
+                $$"""
+                    public class Form { public string? Name { get; set; } }
+
+                    public class ProcessTaskEnd : {{IOnTaskEndingHandler}}
+                    {
+                        public bool ShouldRunForTask(string taskId) => true;
+
+                        public async Task<{{HandlerResult}}> Execute({{OnTaskEndingContext}} context)
+                        {
+                            {{IInstanceDataMutator}} dataMutator = context.InstanceDataMutator;
+                            Instance instance = dataMutator.Instance;
+                            var instanceOwnerPartyId = int.Parse(instance.InstanceOwner.PartyId);
+                            var dataElement = instance.Data.Find(d => d.DataType == "datamodel")!;
+                            var form = await GetForm(dataMutator, instanceOwnerPartyId, dataElement);
+                            form.Name = "x";
+                            await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, dataElement, form);
+                            return {{HandlerResult}}.Success();
+                        }
+
+                        private async Task<Form> GetForm({{IInstanceDataMutator}} dataMutator, int partyId, DataElement dataElement) =>
+                            (Form)await dataMutator.GetFormData(dataElement);
+                    }
+                    """
+            },
+            {
                 // dmf/maling-rapportering App/logic/ArkivMetadataPopulationOnTaskEnd.cs:25-32.
                 "read, change and write back, with a return before the change (W4)",
+                false,
                 """
                     public class model { public string? A { get; set; } }
 
@@ -112,6 +160,7 @@ public sealed class ReadSemanticsTests : IDisposable
             {
                 // krt/krt-1027a-1 App/logic/Dataprocessing/ProcessEndHandler.cs:30-35.
                 "read, change and write back, then a value read",
+                false,
                 """
                     public class Model { public string? Sak { get; set; } }
 
@@ -145,72 +194,6 @@ public sealed class ReadSemanticsTests : IDisposable
                     }
                     """
             },
-        };
-
-    [Theory]
-    [MemberData(nameof(Rewrites))]
-    public void TheRead_ReadsTheModelTheTransitionSaves(string label, string before, string after)
-    {
-        _ = label;
-        _app.Write(HookPath, InApp(before));
-
-        var result = Port(AppFolder);
-
-        Assert.Equal(InApp(after), _app.Read(HookPath));
-        Assert.Empty(result.Todos);
-        AssertCompilesAgainstV9(AppFolder);
-    }
-
-    /// <summary>A write that the read does not make redundant stays, since the mutator cannot replace a form.</summary>
-    public static TheoryData<string, bool, string, string> WritesThatStay =>
-        new()
-        {
-            {
-                // dsb/elvirksomhet App/logic/TaskProcessing/ProcessTaskEnd.cs:27-43.
-                "a read that is changed and written with the obsolete overloads: the write stays",
-                false,
-                """
-                    public class Form { public string? Name { get; set; } }
-
-                    public class ProcessTaskEnd(IDataClient iData) : IProcessTaskEnd
-                    {
-                        public async Task End(string taskId, Instance instance)
-                        {
-                            var instanceOwnerPartyId = int.Parse(instance.InstanceOwner.PartyId);
-                            var dataElement = instance.Data.Find(d => d.DataType == "datamodel")!;
-                            var form = await GetForm(instanceOwnerPartyId, dataElement);
-                            form.Name = "x";
-                            await iData.UpdateData(form, new Guid(dataElement.InstanceGuid), typeof(Form), instance.Org, instance.AppId, instanceOwnerPartyId, Guid.Parse(dataElement.Id));
-                        }
-
-                        private async Task<Form> GetForm(int partyId, DataElement dataElement) =>
-                            (Form)await iData.GetFormData(new Guid(dataElement.InstanceGuid), typeof(Form), "org", "app", partyId, Guid.Parse(dataElement.Id));
-                    }
-                    """,
-                $$"""
-                    public class Form { public string? Name { get; set; } }
-
-                    public class ProcessTaskEnd(IDataClient iData) : {{IOnTaskEndingHandler}}
-                    {
-                        public bool ShouldRunForTask(string taskId) => true;
-
-                        public async Task<{{HandlerResult}}> Execute({{OnTaskEndingContext}} context)
-                        {
-                            {{IInstanceDataMutator}} dataMutator = context.InstanceDataMutator;
-                            Instance instance = dataMutator.Instance;
-                            var instanceOwnerPartyId = int.Parse(instance.InstanceOwner.PartyId);
-                            var dataElement = instance.Data.Find(d => d.DataType == "datamodel")!;
-                            var form = await GetForm(dataMutator, instanceOwnerPartyId, dataElement);
-                            form.Name = "x";
-                            await iData.UpdateData(form, new Guid(dataElement.InstanceGuid), typeof(Form), instance.Org, instance.AppId, instanceOwnerPartyId, Guid.Parse(dataElement.Id));
-                            return {{HandlerResult}}.Success();
-                        }
-
-                        private async Task<Form> GetForm({{IInstanceDataMutator}} dataMutator, int partyId, DataElement dataElement) =>
-                            (Form)await dataMutator.GetFormData(dataElement);
-                    }
-                    """
-            },
             {
                 // krt/krt-3010a-1 App/logic/ProcessTaskEnd.cs:43-51.
                 "a change outside the block of the write: the write stays",
@@ -236,7 +219,7 @@ public sealed class ReadSemanticsTests : IDisposable
                 $$"""
                     public class Model { public string? A { get; set; } public string? B { get; set; } }
 
-                    public class ProcessTaskEnd(IDataClient dataClient) : {{IOnTaskEndingHandler}}
+                    public class ProcessTaskEnd : {{IOnTaskEndingHandler}}
                     {
                         public bool ShouldRunForTask(string taskId) => true;
 
@@ -251,7 +234,7 @@ public sealed class ReadSemanticsTests : IDisposable
                             if (taskId == "Task_1")
                             {
                                 dataModel.B = "b";
-                                await dataClient.UpdateFormData(instance, dataModel, dataElement);
+                                await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, dataElement, dataModel);
                             }
                             return {{HandlerResult}}.Success();
                         }
@@ -280,7 +263,7 @@ public sealed class ReadSemanticsTests : IDisposable
                 $$"""
                     public class Form { public string? A { get; set; } }
 
-                    public class ProcessTaskEnd(IDataClient dataClient) : {{IOnTaskEndingHandler}}
+                    public class ProcessTaskEnd : {{IOnTaskEndingHandler}}
                     {
                         public bool ShouldRunForTask(string taskId) => true;
 
@@ -294,7 +277,7 @@ public sealed class ReadSemanticsTests : IDisposable
                             form.A = "a";
                             if (taskId != "Task_1")
                                 return {{HandlerResult}}.Success();
-                            await dataClient.UpdateFormData(instance, form, dataElement);
+                            await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, dataElement, form);
                             return {{HandlerResult}}.Success();
                         }
                     }
@@ -335,7 +318,7 @@ public sealed class ReadSemanticsTests : IDisposable
                 $$"""
                     public class Skjema { public string? A { get; set; } }
 
-                    public class ProcessTaskEnd(IDataClient dataClient) : {{IOnTaskEndingHandler}}
+                    public class ProcessTaskEnd : {{IOnTaskEndingHandler}}
                     {
                         public bool ShouldRunForTask(string taskId) => true;
 
@@ -351,7 +334,7 @@ public sealed class ReadSemanticsTests : IDisposable
                             {
                                 s.A = "x";
                                 Validate(s);
-                                await dataClient.UpdateFormData(instance, s, el);
+                                await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, el, s);
                             }
                             catch (InvalidOperationException)
                             {
@@ -369,13 +352,8 @@ public sealed class ReadSemanticsTests : IDisposable
         };
 
     [Theory]
-    [MemberData(nameof(WritesThatStay))]
-    public void AWriteThatStays_IsATodo_AndTheReadReadsTheModelTheTransitionSaves(
-        string label,
-        bool skipsWrite,
-        string before,
-        string after
-    )
+    [MemberData(nameof(Rewrites))]
+    public void TheRead_ReadsTheModelTheTransitionSaves(string label, bool skipsWrite, string before, string after)
     {
         _ = label;
         _app.Write(HookPath, InApp(before));
@@ -387,8 +365,7 @@ public sealed class ReadSemanticsTests : IDisposable
             skipsWrite,
             result.Todos.Any(todo => todo.Contains("This return skips the write of form.", StringComparison.Ordinal))
         );
-        Assert.Equal(skipsWrite ? 2 : 1, result.Todos.Count);
-        Assert.Contains(result.Todos, todo => todo.Contains(NoReplaceFormData, StringComparison.Ordinal));
+        Assert.Equal(skipsWrite ? 1 : 0, result.Todos.Count);
         AssertCompilesAgainstV9(AppFolder);
     }
 
@@ -425,8 +402,7 @@ public sealed class ReadSemanticsTests : IDisposable
             ),
             result.Messages
         );
-        var todo = Assert.Single(result.Todos);
-        Assert.Contains(NoReplaceFormData, todo, StringComparison.Ordinal);
+        Assert.Empty(result.Todos);
         AssertCompilesAgainstV9(AppFolder);
     }
 
