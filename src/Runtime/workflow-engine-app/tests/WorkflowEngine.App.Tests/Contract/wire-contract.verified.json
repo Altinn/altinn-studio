@@ -403,6 +403,11 @@
     "Name": "ErrorEntry",
     "Fields": [
       {
+        "Name": "errorType",
+        "Kind": "string",
+        "Nullable": true
+      },
+      {
         "Name": "httpStatusCode",
         "Kind": "int",
         "Nullable": true

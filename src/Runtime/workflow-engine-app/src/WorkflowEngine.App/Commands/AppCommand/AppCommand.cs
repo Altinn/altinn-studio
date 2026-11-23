@@ -208,6 +208,7 @@ internal sealed class AppCommand : Command<AppCommandData, AppWorkflowContext>
 
         var statusCode = (int)response.StatusCode;
         var errorBody = await response.GetContentOrDefault("<no body content>", cancellationToken);
+        var errorType = ProblemTitle(errorBody);
 
         // A v9 app sets the marker on its permanent failures, including the 404 for a command key it does not have.
         // An unmarked 404 means no callback route matched: a pod on an app version without callbacks, during a
@@ -223,7 +224,8 @@ internal sealed class AppCommand : Command<AppCommandData, AppWorkflowContext>
             );
             return ExecutionResult.RetryableError(
                 $"AppCommand failed with {response.StatusCode} and no '{NonRetryableMarker}' marker, so no callback route matched: {errorBody}",
-                httpStatusCode: statusCode
+                httpStatusCode: statusCode,
+                errorType: errorType
             );
         }
 
@@ -232,13 +234,15 @@ internal sealed class AppCommand : Command<AppCommandData, AppWorkflowContext>
         {
             return ExecutionResult.CriticalError(
                 $"AppCommand failed with client error {response.StatusCode}: {errorBody}",
-                httpStatusCode: statusCode
+                httpStatusCode: statusCode,
+                errorType: errorType
             );
         }
 
         return ExecutionResult.RetryableError(
             $"AppCommand execution failed with status code {response.StatusCode}: {errorBody}",
-            httpStatusCode: statusCode
+            httpStatusCode: statusCode,
+            errorType: errorType
         );
     }
 
@@ -259,6 +263,30 @@ internal sealed class AppCommand : Command<AppCommandData, AppWorkflowContext>
         catch (JsonException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The <c>title</c> of a problem details body, which the engine stores as the failure's error type. The app's
+    /// callback controller puts the exception type there when a command throws, and a fixed title on its own
+    /// failures, so the title is the same for every failure with the same cause. The <c>detail</c> is not: it can
+    /// name an instance. <c>null</c> for an empty body, HTML, invalid JSON or a body without a title.
+    /// </summary>
+    private static string? ProblemTitle(string errorBody)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(errorBody);
+            return
+                document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("title", out var title)
+                && title.ValueKind == JsonValueKind.String
+                ? title.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

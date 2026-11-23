@@ -700,6 +700,45 @@ public class WorkflowHandlerTests
         Assert.True(entry.WasRetryable);
     }
 
+    [Theory]
+    [InlineData("System.NullReferenceException", "System.NullReferenceException")]
+    [InlineData("  Padded  ", "Padded")]
+    [InlineData("   ", null)]
+    [InlineData(null, null)]
+    public async Task Handle_Error_ErrorHistory_KeepsTheCommandsErrorType(string? errorType, string? expected)
+    {
+        var retryable = MockExecutor(ExecutionResult.RetryableError("oops", errorType: errorType));
+        var critical = MockExecutor(ExecutionResult.CriticalError("oops", errorType: errorType));
+        var settings = _defaultSettings with
+        {
+            DefaultStepRetryStrategy = RetryStrategy.Constant(TimeSpan.FromMilliseconds(100), maxRetries: 3),
+        };
+        var retried = CreateWorkflow(CreateStep());
+        var failed = CreateWorkflow(CreateStep());
+
+        await CreateHandler(retryable.Object, settings).Handle(retried, CancellationToken.None);
+        await CreateHandler(critical.Object, settings).Handle(failed, CancellationToken.None);
+
+        Assert.Equal(expected, Assert.Single(retried.Steps[0].ErrorHistory).ErrorType);
+        Assert.Equal(expected, Assert.Single(failed.Steps[0].ErrorHistory).ErrorType);
+    }
+
+    [Fact]
+    public async Task Handle_Error_ErrorHistory_CutsALongErrorType()
+    {
+        var executor = MockExecutor(
+            ExecutionResult.CriticalError("oops", errorType: new string('x', ErrorEntry.MaxErrorTypeLength + 1))
+        );
+        var workflow = CreateWorkflow(CreateStep());
+
+        await CreateHandler(executor.Object, _defaultSettings).Handle(workflow, CancellationToken.None);
+
+        Assert.Equal(
+            new string('x', ErrorEntry.MaxErrorTypeLength),
+            Assert.Single(workflow.Steps[0].ErrorHistory).ErrorType
+        );
+    }
+
     [Fact]
     public async Task Handle_RetryableError_RecordsTheFailureTimeToTheMicrosecond()
     {
