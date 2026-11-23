@@ -108,7 +108,7 @@ internal sealed partial class EngineRepository
             updated_at = @now
         FROM numbered n
         WHERE w.id = n.id
-        RETURNING w.id, w.backoff_until
+        RETURNING w.id, w.backoff_until, n.position
         """;
 
     private const string CountSelectedSql = $"""
@@ -208,7 +208,7 @@ internal sealed partial class EngineRepository
                     await using var conn = await dataSource.OpenConnectionAsync(ct);
                     await using var tx = await conn.BeginTransactionAsync(ct);
 
-                    List<(Guid Id, DateTimeOffset ReleaseAt)> released = [];
+                    List<(Guid Id, DateTimeOffset ReleaseAt, long Position)> released = [];
                     await using (var cmd = new NpgsqlCommand(ResumeSelectedSql, conn, tx))
                     {
                         AddSelection(cmd, ns, selection);
@@ -219,12 +219,18 @@ internal sealed partial class EngineRepository
 
                         await using var reader = await cmd.ExecuteReaderAsync(ct);
                         while (await reader.ReadAsync(ct))
-                            released.Add((reader.GetGuid(0), await reader.GetFieldValueAsync<DateTimeOffset>(1, ct)));
+                            released.Add(
+                                (
+                                    reader.GetGuid(0),
+                                    await reader.GetFieldValueAsync<DateTimeOffset>(1, ct),
+                                    reader.GetInt64(2)
+                                )
+                            );
                     }
 
                     if (released.Count > 0)
                     {
-                        released.Sort((first, second) => first.ReleaseAt.CompareTo(second.ReleaseAt));
+                        released.Sort((first, second) => first.Position.CompareTo(second.Position));
                         resumed.AddRange(released.Select(row => row.Id));
                         lastReleaseAt = released[^1].ReleaseAt;
 
