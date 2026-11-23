@@ -47,6 +47,16 @@ internal interface IEngine
     );
 
     /// <summary>
+    /// Resumes the failed workflows the request selects, up to its limit, with the dependents they left in
+    /// DependencyFailed. Each selected workflow becomes runnable at its own instant when the request sets a pace.
+    /// </summary>
+    Task<ResumeFailedWorkflowsResult> ResumeFailedWorkflows(
+        string ns,
+        ResumeFailedWorkflowsRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Marks an unsuccessful terminal workflow as Abandoned, writing off its failure so it
     /// no longer condemns dependents evaluated after the marking.
     /// </summary>
@@ -385,6 +395,113 @@ internal sealed class Engine(
             return new ResumeWorkflowResult.NotFound();
 
         return new ResumeWorkflowResult.NotResumable(status.Value);
+    }
+
+    /// <inheritdoc/>
+    public async Task<ResumeFailedWorkflowsResult> ResumeFailedWorkflows(
+        string ns,
+        ResumeFailedWorkflowsRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var now = timeProvider.GetUtcNow();
+
+        var (selection, limit, problem) = ReadResumeFailedWorkflows(request, now);
+        if (selection is null)
+            return new ResumeFailedWorkflowsResult.Invalid(problem ?? "The request is invalid.");
+
+        var interval = request.PerMinute is { } perMinute ? TimeSpan.FromMinutes(1) / perMinute : TimeSpan.Zero;
+        var releaseFrom =
+            request.ReleaseAfter is { } releaseAfter && releaseAfter + interval > now ? releaseAfter + interval : now;
+
+        var result = await repository.ResumeFailedWorkflows(
+            ns,
+            selection,
+            limit,
+            resumedAt: now,
+            releaseFrom,
+            interval,
+            cancellationToken
+        );
+
+        var resumedCount = result.Resumed.Count + result.CascadeResumed.Count;
+        if (resumedCount > 0)
+        {
+            Metrics.WorkflowsResumed.Add(resumedCount);
+            workflowSignal.Signal();
+        }
+
+        return new ResumeFailedWorkflowsResult.Resumed(
+            now,
+            result.Resumed,
+            result.CascadeResumed,
+            result.LastReleaseAt,
+            result.Remaining
+        );
+    }
+
+    /// <summary>
+    /// Reads the selection and limit out of a bulk resume request. Without a selection, the problem says what is
+    /// wrong with the request.
+    /// </summary>
+    private static (WorkflowFailureSelection? Selection, int Limit, string? Problem) ReadResumeFailedWorkflows(
+        ResumeFailedWorkflowsRequest request,
+        DateTimeOffset now
+    )
+    {
+        static (WorkflowFailureSelection?, int, string?) Refuse(string problem) => (null, 0, problem);
+
+        if (string.IsNullOrWhiteSpace(request.StepOperationId))
+            return Refuse("stepOperationId is required.");
+
+        if (request.ErrorType is { Length: > ErrorEntry.MaxErrorTypeLength })
+            return Refuse($"errorType is longer than {ErrorEntry.MaxErrorTypeLength} characters.");
+
+        if (request.MessageContains is { Length: 0 or > ResumeFailedWorkflowsRequest.MaxMessageContainsLength })
+            return Refuse(
+                $"messageContains must be 1 to {ResumeFailedWorkflowsRequest.MaxMessageContainsLength} characters."
+            );
+
+        if (request.FailedBefore is not { } failedBefore)
+            return Refuse("failedBefore is required.");
+
+        if (failedBefore > now)
+            return Refuse(
+                $"failedBefore ({failedBefore:O}) is after the engine's clock ({now:O}). It must not be in the future."
+            );
+
+        if (request.FailedFrom >= failedBefore)
+            return Refuse("failedFrom must be before failedBefore.");
+
+        if (request.Limit is not { } limit || limit < 1 || limit > ResumeFailedWorkflowsRequest.MaxLimit)
+            return Refuse($"limit is required and must be from 1 to {ResumeFailedWorkflowsRequest.MaxLimit}.");
+
+        if (request.PerMinute is < 1)
+            return Refuse("perMinute must be at least 1.");
+
+        if (request.ReleaseAfter is { } releaseAfter)
+        {
+            if (request.PerMinute is null)
+                return Refuse("releaseAfter needs perMinute.");
+
+            if (releaseAfter > now + ResumeFailedWorkflowsRequest.MaxReleaseDelay)
+                return Refuse(
+                    $"releaseAfter is more than {ResumeFailedWorkflowsRequest.MaxReleaseDelay.TotalHours:0} hours ahead."
+                );
+        }
+
+        return (
+            new WorkflowFailureSelection(
+                request.StepOperationId,
+                request.HttpStatusCode,
+                request.ErrorType,
+                request.MessageContains,
+                request.FailedFrom,
+                failedBefore
+            ),
+            limit,
+            null
+        );
     }
 
     /// <inheritdoc/>

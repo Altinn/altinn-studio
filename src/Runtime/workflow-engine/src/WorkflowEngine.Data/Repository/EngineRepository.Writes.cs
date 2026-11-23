@@ -1972,74 +1972,10 @@ internal sealed partial class EngineRepository
                         return;
                     }
 
-                    // Cascade: resume transitively dependent DependencyFailed workflows
                     if (cascade)
-                    {
-                        const string cascadeSql = """
-                            WITH RECURSIVE dependents AS (
-                                SELECT wd.workflow_id AS id
-                                FROM engine.workflow_dependency wd
-                                JOIN engine.workflows w ON w.id = wd.workflow_id
-                                WHERE wd.depends_on_workflow_id = @id
-                                  AND w.status = @depFailed
-                                UNION
-                                SELECT wd.workflow_id
-                                FROM engine.workflow_dependency wd
-                                JOIN engine.workflows w ON w.id = wd.workflow_id
-                                JOIN dependents d ON wd.depends_on_workflow_id = d.id
-                                WHERE w.status = @depFailed
-                            )
-                            UPDATE engine.workflows w
-                            SET status = @enqueued,
-                                cancellation_requested_at = NULL,
-                                backoff_until = NULL,
-                                throttled_until = NULL,
-                                execution_started_at = NULL,
-                                heartbeat_at = NULL,
-                                lease_token = NULL,
-                                reclaim_count = 0,
-                                resumed_at = @now,
-                                updated_at = @now
-                            FROM dependents d
-                            WHERE w.id = d.id
-                            RETURNING w.id
-                            """;
-                        await using var cmd = new NpgsqlCommand(cascadeSql, conn, tx);
-                        cmd.Parameters.Add(new NpgsqlParameter<Guid>("id", workflowId));
-                        cmd.Parameters.Add(
-                            new NpgsqlParameter<int>("depFailed", (int)PersistentItemStatus.DependencyFailed)
-                        );
-                        cmd.Parameters.Add(new NpgsqlParameter<int>("enqueued", (int)PersistentItemStatus.Enqueued));
-                        cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", resumedAt));
+                        resumedIds.AddRange(await ResumeDependents(conn, tx, [workflowId], resumedAt, ct));
 
-                        await using var reader = await cmd.ExecuteReaderAsync(ct);
-                        while (await reader.ReadAsync(ct))
-                            resumedIds.Add(reader.GetGuid(0));
-                    }
-
-                    // Reset non-completed steps for all resumed workflows
-                    const string resetStepsSql = """
-                        UPDATE engine.steps
-                        SET status = @enqueued,
-                            requeue_count = 0,
-                            first_failed_at = NULL,
-                            defer_count = 0,
-                            first_deferred_at = NULL,
-                            last_deferred_at = NULL,
-                            last_defer_reason = NULL,
-                            execution_started_at = NULL,
-                            updated_at = @now
-                        WHERE job_id = ANY(@ids)
-                          AND status != @completed
-                        """;
-                    await using (var cmd = new NpgsqlCommand(resetStepsSql, conn, tx))
-                    {
-                        cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", [.. resumedIds]));
-                        cmd.Parameters.Add(new NpgsqlParameter<int>("enqueued", (int)PersistentItemStatus.Enqueued));
-                        cmd.Parameters.Add(new NpgsqlParameter<int>("completed", (int)PersistentItemStatus.Completed));
-                        cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", resumedAt));
-                        await cmd.ExecuteNonQueryAsync(ct);
-                    }
+                    await ResetUnfinishedSteps(conn, tx, [.. resumedIds], resumedAt, ct);
 
                     await tx.CommitAsync(ct);
 

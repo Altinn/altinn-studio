@@ -96,6 +96,11 @@ clock. Both reset when the step defers or is resumed.
 When a step exhausts its retries, the engine records the error in the step's `ErrorHistory`, marks the step and the
 workflow `Failed`, and marks the workflows that depend on it `DependencyFailed`.
 
+Each entry in `ErrorHistory` carries the command's message, the HTTP status it got and an `errorType`. The message
+often differs between two failures with the same cause, since it can hold a response body with a trace id. The error
+type is the command's short name for the kind of failure and must not differ, so it holds no identifiers.
+[Failure groups](#resuming-a-failure-group) are built from it. A command that names none leaves it out.
+
 ## Deferral (durable yield)
 
 Some work starts now and is confirmed later: an eFormidling shipment, a payment capture, a signing order. The step can
@@ -243,6 +248,35 @@ With `cascade=true`, the engine also resumes every workflow that transitively de
 `DependencyFailed`, so resuming the failed parent fixes the whole chain.
 
 `409 Conflict` means the workflow is not in a resumable state, such as `Completed` or `Processing`.
+
+### Resuming a failure group
+
+After a bug has failed many workflows and a fix is deployed, a caller resumes the workflows that bug failed, and only
+those. It does so in two calls.
+
+[List failure groups](#list-failure-groups) counts the namespace's `Failed` workflows by cause: the failed step, and
+the HTTP status and error type of its last error. [Resume failed workflows](#resume-failed-workflows) then resumes
+one group by that key, as a single resume with `cascade=true` would resume each of its workflows.
+
+Only `Failed` counts. `Canceled` and `Abandoned` were a caller's decision, and a `DependencyFailed` workflow has no
+failed step of its own. It follows the workflow it depends on through the cascade.
+
+Three rules keep a bulk resume from doing harm:
+
+- **It needs a cutoff.** `failedBefore` is required and cannot be in the future. A workflow that the resume revives
+  and that fails again fails after the cutoff, so repeating the request never resumes it twice. Failures with another
+  cause that arrive later are left alone for the same reason. The group list returns `evaluatedAt` for this.
+- **It takes a limit.** A caller resumes a few workflows first and watches how they end. If the fix is not in place,
+  a few workflows fail again instead of all of them.
+- **It queues behind new work.** The processor takes workflows without a `backoff_until` first, oldest first. A
+  single resume clears `backoff_until`, so the resumed workflow runs ahead of everything enqueued after it. A bulk
+  resume sets it instead, to now or later, so thousands of old workflows do not delay the work users are waiting for.
+  With `perMinute`, each workflow gets its own instant, a fixed interval after the one before it, and the processor
+  releases them at that rate.
+
+Two causes can share a step, a status and an error type. `messageContains` and `failedFrom` tell them apart. A resume
+runs the failed step again with the steps the workflow was enqueued with, so it cannot repair a workflow whose steps
+were wrong from the start.
 
 ## Abandon
 
@@ -825,6 +859,36 @@ raw directive, returned only when the enqueue request set one; read `role` inste
 app's state payloads, `initialState` and every step's `stateOut`, out of the response. The default is `true`; a status
 reader with no use for them, such as Studio's admin panel, passes `false`.
 
+### List failure groups
+
+`GET /api/v1/{namespace}/workflows/failures` returns the [failure groups](#resuming-a-failure-group) of the
+namespace, largest first. `failedFrom` and `failedBefore` limit the count to the workflows that failed in that window.
+A group with a null `httpStatusCode` or `errorType` holds the failures that recorded none. `204 No Content` means no
+workflow is `Failed`.
+
+### Resume failed workflows
+
+`POST /api/v1/{namespace}/workflows/resume` resumes one failure group, oldest failure first. The body carries the
+group's key, `failedBefore` and `limit`. The engine compares all three parts of the key, so a null `httpStatusCode` or
+`errorType` selects the failures that recorded none, not every failure on the step.
+
+`202 Accepted` means the call resumed at least one workflow, and `200 OK` that it resumed none. `remaining` counts the
+failed workflows that still match, so a caller repeats the request until it is zero. To keep one pace across requests,
+pass a response's `lastReleaseAt` as the next request's `releaseAfter`. A workflow that another request holds at that
+moment is skipped and stays in `remaining`.
+
+```http
+POST /api/v1/ttd%2Fmy-app/workflows/resume
+
+{
+  "stepOperationId": "ExecuteServiceTask",
+  "httpStatusCode": 500,
+  "errorType": "System.NullReferenceException",
+  "failedBefore": "2026-11-23T10:15:00Z",
+  "limit": 5
+}
+```
+
 ### List collections
 
 `GET /api/v1/{namespace}/collections` is the per-collection health view, in a stable key order with an opaque cursor.
@@ -983,6 +1047,8 @@ runs a step by calling back to the app.
   step's retry budget, a day by default, where it used to fail at once. The command logs each unmarked 404 as a
   warning with the host it called. The retry strategy's `NonRetryableHttpStatusCodes` plays no part here: only
   `WebhookCommand` reads it.
+- **Error type**: the `title` of the app's problem details, which is the exception type when a command throws. The
+  app must keep instance ids and other per-request values out of it, or its failures stop grouping.
 - **State**: the command reads `state` from the response body and returns it as the step's output. The next step's
   callback receives it as `state`.
 - **Validation**: the engine validates every context field at enqueue, so an invalid request never enters the queue.

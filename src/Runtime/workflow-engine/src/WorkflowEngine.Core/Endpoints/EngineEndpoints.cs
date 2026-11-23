@@ -82,6 +82,48 @@ internal static class EngineEndpoints
             );
 
         workflowGroup
+            .MapGet("/failures", EngineRequestHandlers.ListWorkflowFailureGroups)
+            .WithName("ListWorkflowFailureGroups")
+            .WithSummary("List failure groups")
+            .WithDescription(
+                """
+                Groups the namespace's Failed workflows by how they failed: the failed step, and the HTTP status and
+                error type of its last error. Largest group first, at most 100 groups, each with a count, the time of
+                its first and last failure, and the newest failure's message and workflow as a sample.
+
+                Canceled, DependencyFailed and Abandoned workflows are not counted. Optionally limited to the
+                workflows that failed from failedFrom (inclusive) to failedBefore (exclusive).
+
+                The response's evaluatedAt is the failedBefore to pass to the bulk resume.
+                Returns 204 No Content when no workflow matches.
+                """
+            );
+
+        workflowGroup
+            .MapPost("/resume", EngineRequestHandlers.ResumeFailedWorkflows)
+            .WithName("ResumeFailedWorkflows")
+            .WithSummary("Resume failed workflows")
+            .WithDescription(
+                """
+                Resumes the Failed workflows of one failure group, oldest failure first, up to limit (at most 1000),
+                and the workflows they left in DependencyFailed. The body names the group by its key from the failure
+                group list: stepOperationId, httpStatusCode and errorType. All three are compared, so a null status
+                or type selects the failures that recorded none.
+
+                failedBefore is required and may not be in the future, so a workflow that fails again after this
+                resume never matches the same request twice. messageContains and failedFrom narrow the group.
+
+                With perMinute, each workflow becomes runnable a fixed interval after the one before it. Pass a
+                response's lastReleaseAt as the next request's releaseAfter to keep the pace across requests.
+                Resumed workflows queue behind new work whether or not a pace is set.
+
+                202 Accepted when at least one workflow was resumed, 200 OK when none matched or all that matched
+                were held by another request. remaining counts the failed workflows that still match.
+                400 Bad Request when the body is invalid.
+                """
+            );
+
+        workflowGroup
             .MapPost("/{workflowId:guid}/resume", EngineRequestHandlers.ResumeWorkflow)
             .WithName("ResumeWorkflow")
             .WithSummary("Resume workflow")
@@ -641,6 +683,95 @@ internal static class EngineRequestHandlers
             ),
             _ => throw new UnreachableException(),
         };
+    }
+
+    /// <summary>
+    /// Most groups the failure group list returns.
+    /// </summary>
+    internal const int MaxFailureGroups = 100;
+
+    public static async Task<Results<Ok<WorkflowFailureGroupListResponse>, NoContent>> ListWorkflowFailureGroups(
+        [FromRoute] string @namespace,
+        [FromQuery] DateTimeOffset? failedFrom,
+        [FromQuery] DateTimeOffset? failedBefore,
+        [FromServices] IEngineRepository repository,
+        [FromServices] TimeProvider timeProvider,
+        CancellationToken cancellationToken
+    )
+    {
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "failure_groups"));
+
+        var ns = NormalizeNamespace(@namespace);
+        var evaluatedAt = timeProvider.GetUtcNow();
+        var groups = await repository.GetFailureGroups(
+            ns,
+            failedFrom,
+            failedBefore,
+            MaxFailureGroups,
+            cancellationToken
+        );
+
+        if (groups.Count == 0)
+            return TypedResults.NoContent();
+
+        return TypedResults.Ok(
+            new WorkflowFailureGroupListResponse(
+                evaluatedAt,
+                groups
+                    .Select(group => new WorkflowFailureGroupResponse(
+                        group.StepOperationId,
+                        group.HttpStatusCode,
+                        group.ErrorType,
+                        group.Count,
+                        group.FirstFailedAt,
+                        group.LastFailedAt,
+                        group.SampleMessage,
+                        group.SampleWorkflowId
+                    ))
+                    .ToList()
+            )
+        );
+    }
+
+    public static async Task<
+        Results<Accepted<ResumeFailedWorkflowsResponse>, Ok<ResumeFailedWorkflowsResponse>, BadRequest<ProblemDetails>>
+    > ResumeFailedWorkflows(
+        [FromRoute] string @namespace,
+        [FromBody] ResumeFailedWorkflowsRequest request,
+        [FromServices] IEngine engine,
+        CancellationToken cancellationToken
+    )
+    {
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "resume_failed"));
+
+        var ns = NormalizeNamespace(@namespace);
+        var result = await engine.ResumeFailedWorkflows(ns, request, cancellationToken);
+
+        switch (result)
+        {
+            case ResumeFailedWorkflowsResult.Resumed r:
+                var response = new ResumeFailedWorkflowsResponse(
+                    r.ResumedAt,
+                    r.WorkflowIds,
+                    r.CascadeResumed,
+                    r.LastReleaseAt,
+                    r.Remaining
+                );
+                return r.WorkflowIds.Count > 0
+                    ? TypedResults.Accepted((string?)null, response)
+                    : TypedResults.Ok(response);
+            case ResumeFailedWorkflowsResult.Invalid r:
+                return TypedResults.BadRequest(
+                    new ProblemDetails
+                    {
+                        Title = "Invalid bulk resume request",
+                        Detail = r.Message,
+                        Status = StatusCodes.Status400BadRequest,
+                    }
+                );
+            default:
+                throw new UnreachableException();
+        }
     }
 
     public static async Task<
