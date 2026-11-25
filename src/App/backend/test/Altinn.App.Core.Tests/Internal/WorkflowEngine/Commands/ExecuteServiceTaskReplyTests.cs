@@ -211,7 +211,13 @@ public class ExecuteServiceTaskReplyTests
             Delivery = new AppCallbackMailboxDelivery
             {
                 IdempotencyKey = "fiks-message-42",
-                Payload = _envelope.Wrap(body, _mailboxId, "archiving", "fiks-message-42"),
+                Payload = _envelope.Wrap(
+                    body,
+                    _mailboxId,
+                    PipelineId.ServiceTask("archiving"),
+                    "fiks-message-42",
+                    sender: null
+                ),
                 AcceptedAt = new DateTimeOffset(2026, 8, 19, 9, 30, 0, TimeSpan.Zero),
             },
         };
@@ -388,7 +394,13 @@ public class ExecuteServiceTaskReplyTests
         {
             Delivery = sealedReply.Delivery with
             {
-                Payload = _envelope.Wrap("<receipt>ok</receipt>", sealedForMailbox, sealedForTask, sealedForKey),
+                Payload = _envelope.Wrap(
+                    "<receipt>ok</receipt>",
+                    sealedForMailbox,
+                    PipelineId.ServiceTask(sealedForTask),
+                    sealedForKey,
+                    sender: null
+                ),
             },
         };
 
@@ -445,7 +457,7 @@ public class ExecuteServiceTaskReplyTests
             success.ServiceTaskContinuation
         );
         Assert.Equal(_mailboxId, awaiting.MailboxId);
-        Assert.Equal("archiving", awaiting.ServiceTaskType);
+        Assert.Equal(PipelineId.ServiceTask("archiving"), awaiting.Pipeline);
         Assert.Equal(StageIndex, awaiting.StageIndex);
         Assert.Equal(4, awaiting.Position);
         Assert.Same(_stageOptions, awaiting.HandlerStepOptions);

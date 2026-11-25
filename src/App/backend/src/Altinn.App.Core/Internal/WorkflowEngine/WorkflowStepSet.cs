@@ -72,7 +72,9 @@ internal sealed class WorkflowStepSet
 
             // The primary workflow carries the first item only, so it ends on that item's step, whose completion
             // starts the next item's workflow or ends the task.
-            group.AddPrimaryPostCommitSteps(PlanItem(serviceTask.Type, serviceTask.Pipeline, itemIndex: 0));
+            group.AddPrimaryPostCommitSteps(
+                PlanItem(PipelineId.ServiceTask(serviceTask.Type), serviceTask.Pipeline, itemIndex: 0)
+            );
         }
 
         if (context.IsInstantiation && context.RegisterEvents)
@@ -226,13 +228,13 @@ internal sealed class WorkflowStepSet
     /// it. An <strong>external stage</strong>'s send is preceded by its <c>MintMailbox</c> step.
     /// </summary>
     internal static IReadOnlyList<PlannedStep> PlanItem(
-        string serviceTaskType,
+        PipelineId pipelineId,
         ServiceTaskPipeline pipeline,
         int itemIndex
     )
     {
         ServiceTaskItem item = pipeline.Items[itemIndex];
-        PlannedStep step = CreateItemStep(serviceTaskType, itemIndex, item.StepOptions, item.DisplayName);
+        PlannedStep step = CreateItemStep(pipelineId, itemIndex, item.StepOptions, item.DisplayName);
         return item switch
         {
             // The mint hugs the send on both sides: the deadline clock starts here, and the send must never go
@@ -241,7 +243,7 @@ internal sealed class WorkflowStepSet
             [
                 CreateStep(
                     MintMailbox.Key,
-                    new MintMailboxPayload(serviceTaskType, itemIndex),
+                    new MintMailboxPayload(pipelineId.TaskType, itemIndex, pipelineId.Action),
                     operationId: $"{MintMailbox.Key}: {itemIndex.ToString(CultureInfo.InvariantCulture)}"
                 ),
                 step,
@@ -260,10 +262,10 @@ internal sealed class WorkflowStepSet
     /// the mailbox, and the receipt is what tells it apart from the send.
     /// </summary>
     internal static PlannedStep PlanReceive(
-        string serviceTaskType,
+        PipelineId pipelineId,
         ServiceTaskItem.ExternalStage stage,
         int stageIndex
-    ) => CreateItemStep(serviceTaskType, stageIndex, stage.StepOptions, stage.ReplyDisplayName);
+    ) => CreateItemStep(pipelineId, stageIndex, stage.StepOptions, stage.ReplyDisplayName);
 
     /// <summary>
     /// One pipeline item's engine step — a stage's, an external stage's send or a reply's alike. The item's
@@ -274,14 +276,14 @@ internal sealed class WorkflowStepSet
     /// runs, never what runs after it.
     /// </summary>
     internal static PlannedStep CreateItemStep(
-        string serviceTaskType,
+        PipelineId pipelineId,
         int itemIndex,
         ProcessStepOptions? declaredOptions,
         string? stepName
     ) =>
         CreateStep(
             ExecuteServiceTask.Key,
-            new ExecuteServiceTaskPayload(serviceTaskType, ItemIndex: itemIndex),
+            new ExecuteServiceTaskPayload(pipelineId.TaskType, itemIndex, pipelineId.Action),
             operationId: $"{ExecuteServiceTask.Key}: {itemIndex.ToString(CultureInfo.InvariantCulture)}",
             declaredOptions: declaredOptions,
             stepName: stepName

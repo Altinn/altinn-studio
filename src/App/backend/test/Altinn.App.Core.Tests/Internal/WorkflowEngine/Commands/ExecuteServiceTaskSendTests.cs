@@ -200,7 +200,11 @@ public class ExecuteServiceTaskSendTests
         FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("MailboxIdMissingFromState", failed.ExceptionType);
-        Assert.Contains($"The external stage at index {SendStageIndex}", failed.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains(
+            $"from the external stage at index {SendStageIndex}",
+            failed.ErrorMessage,
+            StringComparison.Ordinal
+        );
         Assert.Contains(
             "enqueued before the item was an external stage",
             failed.ErrorMessage,

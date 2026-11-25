@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
@@ -17,6 +18,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
+using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -82,6 +84,22 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
             Task.FromResult(onSend is null ? ServiceTaskResult.Completed() : onSend(context, address));
     }
 
+    /// <summary>An action pipeline of a user task type, composed by the test.</summary>
+    private sealed class ActionPipelineProbeTask(Action<PipelineBuilder.ServiceTask> definePipeline)
+        : IActionPipelineTask
+    {
+        public string Type => ServiceTaskType;
+
+        public string StartAction => ActionPipelineAction;
+
+        public void DefineActionPipeline(PipelineBuilder.ServiceTask pipeline) => definePipeline(pipeline);
+
+        public ValidationIssue ProcessNextRefusal(string taskId) =>
+            new() { Code = "ProbeNotFinished", Severity = ValidationIssueSeverity.Error };
+    }
+
+    private const string ActionPipelineAction = "probe";
+
     /// <summary>Every engine call the callback makes, in the order it made them.</summary>
     private sealed class CallRecorder
     {
@@ -128,6 +146,12 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
                 }
             );
         }
+
+        public Task<MailboxResponse?> GetMailbox(
+            string ns,
+            Guid mailboxId,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
 
         public Task<MailboxResponse?> CloseMailbox(
             string ns,
@@ -223,7 +247,9 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
         Func<StageContext, ReplyAddress, ServiceTaskResult>? onSend,
         Exception? engineThrowsOnEnqueue = null,
         CallRecorder? recorder = null,
-        bool trailingStage = false
+        bool trailingStage = false,
+        IActionPipelineTask? actionPipelineTask = null,
+        bool carriesMailbox = true
     )
     {
         var instanceGuid = Guid.NewGuid();
@@ -235,14 +261,21 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
             App,
             configureServices: services =>
             {
-                services.AddSingleton<IServiceTask>(
-                    new RelayProbeTask(
-                        onReply ?? ((_, _) => throw new InvalidOperationException("Unexpected reply handler")),
-                        onTimeout,
-                        onSend,
-                        trailingStage
-                    )
-                );
+                if (actionPipelineTask is not null)
+                {
+                    services.AddSingleton<IProcessTask>(actionPipelineTask);
+                }
+                else
+                {
+                    services.AddSingleton<IServiceTask>(
+                        new RelayProbeTask(
+                            onReply ?? ((_, _) => throw new InvalidOperationException("Unexpected reply handler")),
+                            onTimeout,
+                            onSend,
+                            trailingStage
+                        )
+                    );
+                }
 
                 services.AddSingleton<IWorkflowEngineClient>(new RecordingClient(recorder, engineThrowsOnEnqueue));
 
@@ -288,6 +321,7 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
             "Bearer",
             Services.GenerateCallbackToken(instanceGuid, commandKeys: [ExecuteServiceTask.Key])
         );
+        client.DefaultRequestHeaders.Add("Collection-Key", instanceGuid.ToString());
         var signer = Services.GetRequiredService<WorkflowStateSigner>();
 
         var incoming = new WorkflowCallbackState
@@ -296,14 +330,16 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
             InstanceVersion = 9,
             ProcessStateVersion = 4,
             FormData = [],
-            Mailboxes = new Dictionary<string, CarriedMailbox>
-            {
-                ["0"] = new CarriedMailbox
+            Mailboxes = carriesMailbox
+                ? new Dictionary<string, CarriedMailbox>
                 {
-                    Id = _mailboxId,
-                    Deadline = new DateTimeOffset(2026, 8, 30, 12, 0, 0, TimeSpan.Zero),
-                },
-            },
+                    ["0"] = new CarriedMailbox
+                    {
+                        Id = _mailboxId,
+                        Deadline = new DateTimeOffset(2026, 8, 30, 12, 0, 0, TimeSpan.Zero),
+                    },
+                }
+                : null,
         };
         var payload = new AppCallbackPayload
         {
@@ -314,7 +350,7 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
             StepId = stepId,
             Mailbox = mailbox?.Invoke(Services),
             Payload = CommandPayloadSerializer.Serialize(
-                new ExecuteServiceTaskPayload(ServiceTaskType, ItemIndex: StageIndex)
+                new ExecuteServiceTaskPayload(ServiceTaskType, ItemIndex: StageIndex, actionPipelineTask?.StartAction)
             ),
             State = signer.Sign(JsonSerializer.Serialize(incoming), SigningDomain.CallbackState),
         };
@@ -367,7 +403,7 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
                 IdempotencyKey = key,
                 Payload = services
                     .GetRequiredService<MailboxDeliveryEnvelope>()
-                    .Wrap("<receipt/>", _mailboxId, ServiceTaskType, key),
+                    .Wrap("<receipt/>", _mailboxId, PipelineId.ServiceTask(ServiceTaskType), key, sender: null),
                 AcceptedAt = DateTimeOffset.UnixEpoch,
             },
         };
@@ -650,6 +686,56 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
         Assert.Equal("reject", Assert.Single(outcome.Recorder.AfterWorkflowActions));
         Assert.NotNull(outcome.Returned);
         Assert.Null(outcome.Returned.Mailboxes);
+    }
+
+    [Fact]
+    public async Task ActionPipelineRelease_FromTheTimeoutHandler_ClosesTheMailboxBeforeTheReleaseWorkflow()
+    {
+        var task = new ActionPipelineProbeTask(builder =>
+            builder.ExternalStage(
+                (_, _) => Task.FromResult(ServiceTaskResult.Completed()),
+                (_, _) => Task.FromResult<ServiceTaskReplyResult>(ActionPipelineResult.Release()),
+                timeout: TimeSpan.FromDays(1),
+                onTimeout: _ => Task.FromResult(ActionPipelineResult.Release())
+            )
+        );
+
+        CallbackOutcome outcome = await RunCallback(
+            Closed,
+            onReply: null,
+            onTimeout: null,
+            onSend: null,
+            actionPipelineTask: task
+        );
+
+        Assert.Equal(HttpStatusCode.OK, outcome.Status);
+        Assert.Equal(["close", "enqueue"], outcome.Recorder.Calls);
+        Assert.Equal(outcome.StepId.ToString(), Assert.Single(outcome.Recorder.EnqueueKeys));
+        WorkflowRequest release = Assert.Single(Assert.Single(outcome.Recorder.EnqueueRequests).Workflows);
+        Assert.Equal(ReleaseProcessingStatus.Key, Assert.Single(release.Steps).OperationId);
+    }
+
+    [Fact]
+    public async Task ActionPipelineRelease_FromAStage_EnqueuesTheReleaseWorkflowFromTheController()
+    {
+        var task = new ActionPipelineProbeTask(builder =>
+            builder.Stage(_ => Task.FromResult(ActionPipelineResult.Release()))
+        );
+
+        CallbackOutcome outcome = await RunCallback(
+            mailbox: null,
+            onReply: null,
+            onTimeout: null,
+            onSend: null,
+            actionPipelineTask: task,
+            carriesMailbox: false
+        );
+
+        Assert.Equal(HttpStatusCode.OK, outcome.Status);
+        Assert.Equal(["enqueue"], outcome.Recorder.Calls);
+        Assert.Equal(outcome.StepId.ToString(), Assert.Single(outcome.Recorder.EnqueueKeys));
+        WorkflowRequest release = Assert.Single(Assert.Single(outcome.Recorder.EnqueueRequests).Workflows);
+        Assert.Equal(ReleaseProcessingStatus.Key, Assert.Single(release.Steps).OperationId);
     }
 
     [Fact]

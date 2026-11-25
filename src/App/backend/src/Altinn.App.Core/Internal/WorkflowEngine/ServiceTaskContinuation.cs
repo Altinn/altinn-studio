@@ -7,8 +7,8 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 /// member that enqueues a receiver or the next item has a path to a closure it did not name.
 /// </summary>
 /// <remarks>
-/// <see cref="CloseAndEndTask"/> always travels with the next transition's action on the same result: the task ends,
-/// so its open mailbox closes first.
+/// <see cref="CloseAndEndTask"/> always travels with the next transition's action, or an action pipeline's release, on
+/// the same result: the task or the pipeline ends, so its open mailbox closes first.
 /// </remarks>
 internal abstract record ServiceTaskContinuation
 {
@@ -19,7 +19,7 @@ internal abstract record ServiceTaskContinuation
     {
         public AwaitNextMessage(
             Guid mailboxId,
-            string serviceTaskType,
+            PipelineId pipeline,
             int stageIndex,
             long position,
             ProcessStepOptions? handlerStepOptions = null,
@@ -27,7 +27,7 @@ internal abstract record ServiceTaskContinuation
         )
         {
             MailboxId = mailboxId;
-            ServiceTaskType = serviceTaskType;
+            Pipeline = pipeline;
             StageIndex = stageIndex;
             Position = position;
             HandlerStepOptions = handlerStepOptions;
@@ -37,8 +37,8 @@ internal abstract record ServiceTaskContinuation
         /// <summary>The mailbox the replies arrive in, read from the receipt.</summary>
         public Guid MailboxId { get; }
 
-        /// <summary>The service task whose pipeline composes the external stage.</summary>
-        public string ServiceTaskType { get; }
+        /// <summary>The pipeline that composes the external stage.</summary>
+        public PipelineId Pipeline { get; }
 
         /// <summary>
         /// The external stage's position in the pipeline — what the successor's step names. Sourced from the
@@ -78,7 +78,8 @@ internal abstract record ServiceTaskContinuation
     }
 
     /// <summary>
-    /// The task ends with a mailbox open: close it, then start the after-workflow.
+    /// The task ends with a mailbox open: close it, then start the after-workflow, or, when an action pipeline
+    /// releases the instance, the release workflow.
     /// </summary>
     internal sealed record CloseAndEndTask : ServiceTaskContinuation
     {
@@ -124,8 +125,9 @@ internal sealed record ServiceTaskHandover
     /// <summary>
     /// Hands over to the workflow of the next item.
     /// </summary>
-    public ServiceTaskHandover(int afterItemIndex, IReadOnlyList<PlannedStep> steps)
+    public ServiceTaskHandover(PipelineId pipeline, int afterItemIndex, IReadOnlyList<PlannedStep> steps)
     {
+        Pipeline = pipeline;
         AfterItemIndex = afterItemIndex;
         Steps = steps;
     }
@@ -135,12 +137,16 @@ internal sealed record ServiceTaskHandover
     /// the engine hands the mailbox receipt to a workflow's first step only, so a second step would run without it,
     /// as the send.
     /// </summary>
-    public ServiceTaskHandover(int afterItemIndex, PlannedStep replyStep, MailboxTarget target)
+    public ServiceTaskHandover(PipelineId pipeline, int afterItemIndex, PlannedStep replyStep, MailboxTarget target)
     {
+        Pipeline = pipeline;
         AfterItemIndex = afterItemIndex;
         Steps = [replyStep];
         Target = target;
     }
+
+    /// <summary>The pipeline the steps belong to, which labels the workflow they run in.</summary>
+    public PipelineId Pipeline { get; }
 
     /// <summary>
     /// The item the steps follow — the stage that completed, or the external stage that sent or was done with its

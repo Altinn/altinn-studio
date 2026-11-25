@@ -285,12 +285,18 @@ public class WorkflowStepSetTests
 
         // The step that mints the mailbox stays unnamed; the send goes by its method, and a receive step by both
         // handlers, since it runs one or the other.
-        Assert.Equal([null, "Send to archive"], WorkflowStepSet.PlanItem("archiving", pipeline, 0).Select(StepName));
+        Assert.Equal(
+            [null, "Send to archive"],
+            WorkflowStepSet.PlanItem(PipelineId.ServiceTask("archiving"), pipeline, 0).Select(StepName)
+        );
         Assert.Equal(
             "On archive reply / On archive timeout",
-            StepName(WorkflowStepSet.PlanReceive("archiving", archive, 0))
+            StepName(WorkflowStepSet.PlanReceive(PipelineId.ServiceTask("archiving"), archive, 0))
         );
-        Assert.Equal("Final work", StepName(Assert.Single(WorkflowStepSet.PlanItem("archiving", pipeline, 1))));
+        Assert.Equal(
+            "Final work",
+            StepName(Assert.Single(WorkflowStepSet.PlanItem(PipelineId.ServiceTask("archiving"), pipeline, 1)))
+        );
     }
 
     [Fact]
@@ -338,10 +344,10 @@ public class WorkflowStepSetTests
         var workflows = new List<IReadOnlyList<PlannedStep>>();
         for (int index = 0; index < pipeline.Items.Count; index++)
         {
-            workflows.Add(WorkflowStepSet.PlanItem("archiving", pipeline, index));
+            workflows.Add(WorkflowStepSet.PlanItem(PipelineId.ServiceTask("archiving"), pipeline, index));
             if (pipeline.Items[index] is ServiceTaskItem.ExternalStage external)
             {
-                workflows.Add([WorkflowStepSet.PlanReceive("archiving", external, index)]);
+                workflows.Add([WorkflowStepSet.PlanReceive(PipelineId.ServiceTask("archiving"), external, index)]);
             }
         }
         return workflows;
@@ -458,8 +464,28 @@ public class WorkflowStepSetTests
                 "{\"$type\":\"executeServiceTask\",\"serviceTaskType\":\"archiving\",\"itemIndex\":1}",
                 "{\"$type\":\"executeServiceTask\",\"serviceTaskType\":\"archiving\",\"itemIndex\":1}",
             ],
-            StepPayloadJson(WorkflowStepSet.PlanItem("archiving", pipeline, 1))
-                .Concat(StepPayloadJson([WorkflowStepSet.PlanReceive("archiving", archive, 1)]))
+            StepPayloadJson(WorkflowStepSet.PlanItem(PipelineId.ServiceTask("archiving"), pipeline, 1))
+                .Concat(StepPayloadJson([WorkflowStepSet.PlanReceive(PipelineId.ServiceTask("archiving"), archive, 1)]))
+        );
+    }
+
+    [Fact]
+    public void PlanItem_ForAnActionPipeline_PayloadsNameTheTaskTypeAndTheAction()
+    {
+        var pipelineId = PipelineId.ActionPipeline("archiving", "archive");
+        ServiceTaskPipeline pipeline = new PipelineBuilder.ServiceTask()
+            .ExternalStage(SendToArchive, OnArchiveReply)
+            .ToPipeline();
+        var archive = Assert.IsType<ServiceTaskItem.ExternalStage>(pipeline.Items[0]);
+
+        Assert.Equal(
+            [
+                "{\"$type\":\"mintMailbox\",\"serviceTaskType\":\"archiving\",\"stageIndex\":0,\"action\":\"archive\"}",
+                "{\"$type\":\"executeServiceTask\",\"serviceTaskType\":\"archiving\",\"itemIndex\":0,\"action\":\"archive\"}",
+                "{\"$type\":\"executeServiceTask\",\"serviceTaskType\":\"archiving\",\"itemIndex\":0,\"action\":\"archive\"}",
+            ],
+            StepPayloadJson(WorkflowStepSet.PlanItem(pipelineId, pipeline, 0))
+                .Concat(StepPayloadJson([WorkflowStepSet.PlanReceive(pipelineId, archive, 0)]))
         );
     }
 }

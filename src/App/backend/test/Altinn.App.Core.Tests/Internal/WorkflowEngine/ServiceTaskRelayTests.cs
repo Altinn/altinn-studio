@@ -28,6 +28,7 @@ public class ServiceTaskRelayTests
     private static readonly DateTimeOffset _mailboxDeadline = new(2026, 8, 30, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid _stepId = new("018f4e00-0000-7000-8000-0000000000fe");
     private const string ServiceTaskType = "archiving";
+    private static readonly PipelineId ArchivingPipeline = PipelineId.ServiceTask(ServiceTaskType);
 
     /// <summary>
     /// One log of every engine call the relay makes, in the order it made them — across both the engine client and
@@ -53,8 +54,17 @@ public class ServiceTaskRelayTests
             string CollectionKey,
             string State,
             string? Action,
-            string? IdempotencyKey
+            string? IdempotencyKey,
+            Actor Actor
         )> AfterWorkflows { get; } = [];
+
+        public List<(
+            Guid DependsOn,
+            string CollectionKey,
+            string State,
+            Actor Actor,
+            string IdempotencyKey
+        )> Releases { get; } = [];
     }
 
     private sealed class RecordingEngineClient(RelayRecorder recorder) : IWorkflowEngineClient
@@ -79,6 +89,12 @@ public class ServiceTaskRelayTests
                 }
             );
         }
+
+        public Task<MailboxResponse?> GetMailbox(
+            string ns,
+            Guid mailboxId,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
 
         public Task<MailboxResponse?> CloseMailbox(
             string ns,
@@ -170,10 +186,32 @@ public class ServiceTaskRelayTests
                 string?,
                 CancellationToken
             >(
-                (_, _, dependsOn, collectionKey, state, _, action, idempotencyKey, _) =>
+                (_, actor, dependsOn, collectionKey, state, _, action, idempotencyKey, _) =>
                 {
                     recorder.Calls.Add("enqueue-after-workflow");
-                    recorder.AfterWorkflows.Add((dependsOn, collectionKey, state, action, idempotencyKey));
+                    recorder.AfterWorkflows.Add((dependsOn, collectionKey, state, action, idempotencyKey, actor));
+                }
+            )
+            .Returns(Task.CompletedTask);
+
+        var workflowEngineService = new Mock<IWorkflowEngineService>(MockBehavior.Strict);
+        workflowEngineService
+            .Setup(x =>
+                x.EnqueueRelease(
+                    It.IsAny<Instance>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<Actor>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<Instance, Guid, string, string, Actor, string, CancellationToken>(
+                (_, dependsOn, collectionKey, state, actor, idempotencyKey, _) =>
+                {
+                    recorder.Calls.Add("enqueue-release");
+                    recorder.Releases.Add((dependsOn, collectionKey, state, actor, idempotencyKey));
                 }
             )
             .Returns(Task.CompletedTask);
@@ -182,7 +220,8 @@ public class ServiceTaskRelayTests
             new RecordingEngineClient(recorder),
             recorder.Tokens,
             new ProcessStepOptionsResolver([]),
-            processEngine.Object
+            processEngine.Object,
+            workflowEngineService.Object
         );
     }
 
@@ -234,7 +273,13 @@ public class ServiceTaskRelayTests
     private static ServiceTaskItem.ExternalStage External(ServiceTaskPipeline pipeline, int index) =>
         Assert.IsType<ServiceTaskItem.ExternalStage>(pipeline.Items[index]);
 
-    private static ServiceTaskRelayRequest CreateRequest(Guid stepId, Guid? workflowId = null, string? action = null) =>
+    private static ServiceTaskRelayRequest CreateRequest(
+        Guid stepId,
+        Guid? workflowId = null,
+        string? action = null,
+        Actor? advanceActor = null,
+        bool release = false
+    ) =>
         new()
         {
             AppId = new AppIdentifier("ttd", "test-app"),
@@ -265,7 +310,8 @@ public class ServiceTaskRelayTests
                 language: null
             ),
             State = "published-state",
-            AutoAdvanceAction = action,
+            Advance = release ? null : new ProcessNextContinuation(action, advanceActor),
+            Release = release,
         };
 
     /// <summary>
@@ -275,9 +321,10 @@ public class ServiceTaskRelayTests
     private static ServiceTaskContinuation.ContinueAfterStage FirstReceiver() =>
         new(
             new ServiceTaskHandover(
+                ArchivingPipeline,
                 ArchiveIndex,
                 WorkflowStepSet.PlanReceive(
-                    ServiceTaskType,
+                    ArchivingPipeline,
                     External(_archiveRecordJournal, ArchiveIndex),
                     ArchiveIndex
                 ),
@@ -292,8 +339,9 @@ public class ServiceTaskRelayTests
     ) =>
         new(
             new ServiceTaskHandover(
+                ArchivingPipeline,
                 afterItemIndex,
-                WorkflowStepSet.PlanItem(ServiceTaskType, pipeline, afterItemIndex + 1)
+                WorkflowStepSet.PlanItem(ArchivingPipeline, pipeline, afterItemIndex + 1)
             )
         );
 
@@ -308,14 +356,15 @@ public class ServiceTaskRelayTests
         new(
             _mailboxId,
             new ServiceTaskHandover(
+                ArchivingPipeline,
                 afterItemIndex,
-                WorkflowStepSet.PlanItem(ServiceTaskType, pipeline ?? _archiveRecordJournal, afterItemIndex + 1)
+                WorkflowStepSet.PlanItem(ArchivingPipeline, pipeline ?? _archiveRecordJournal, afterItemIndex + 1)
             )
         );
 
     /// <summary>The archive's reply handler waiting for the reply after <paramref name="position"/>.</summary>
     private static ServiceTaskContinuation.AwaitNextMessage AwaitNext(long position) =>
-        new(_mailboxId, ServiceTaskType, ArchiveIndex, position, _archiveOptions, ArchiveReplyStepName);
+        new(_mailboxId, ArchivingPipeline, ArchiveIndex, position, _archiveOptions, ArchiveReplyStepName);
 
     private static List<string> StepOperationIds(WorkflowRequest workflow) =>
         workflow.Steps.Select(step => step.OperationId).ToList();
@@ -371,7 +420,7 @@ public class ServiceTaskRelayTests
 
         Assert.Equal(["close-mailbox", "enqueue-after-workflow"], recorder.Calls);
         Assert.Equal(_mailboxId, Assert.Single(recorder.Closes));
-        (Guid dependsOn, string collectionKey, string state, string? action, string? key) = Assert.Single(
+        (Guid dependsOn, string collectionKey, string state, string? action, string? key, _) = Assert.Single(
             recorder.AfterWorkflows
         );
         Assert.Equal(workflowId, dependsOn);
@@ -379,6 +428,51 @@ public class ServiceTaskRelayTests
         Assert.Equal("published-state", state);
         Assert.Equal("reject", action);
         Assert.Equal(_stepId.ToString(), key);
+    }
+
+    [Fact]
+    public async Task ReleasingEnd_ClosesTheMailboxBeforeEnqueueingTheReleaseKeyedOnTheStep()
+    {
+        var workflowId = Guid.NewGuid();
+        var recorder = new RelayRecorder();
+
+        await CreateRelay(recorder)
+            .Continue(
+                new ServiceTaskContinuation.CloseAndEndTask(_mailboxId),
+                CreateRequest(_stepId, workflowId, release: true),
+                CancellationToken.None
+            );
+
+        Assert.Equal(["close-mailbox", "enqueue-release"], recorder.Calls);
+        (Guid dependsOn, string collectionKey, string state, Actor actor, string idempotencyKey) = Assert.Single(
+            recorder.Releases
+        );
+        Assert.Equal(workflowId, dependsOn);
+        Assert.Equal(_instanceGuid.ToString(), collectionKey);
+        Assert.Equal("published-state", state);
+        Assert.Equal(new Actor { UserId = 1337 }, actor);
+        Assert.Equal(_stepId.ToString(), idempotencyKey);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AfterWorkflow_RunsAsTheEndingActor_OrTheWorkflowsActorWithoutOne(bool withEndingActor)
+    {
+        var endingActor = new Actor { OrgId = "ttd", Language = "en" };
+        var recorder = new RelayRecorder();
+
+        await CreateRelay(recorder)
+            .Continue(
+                new ServiceTaskContinuation.CloseAndEndTask(_mailboxId),
+                CreateRequest(_stepId, advanceActor: withEndingActor ? endingActor : null),
+                CancellationToken.None
+            );
+
+        Assert.Equal(
+            withEndingActor ? endingActor : new Actor { UserId = 1337 },
+            Assert.Single(recorder.AfterWorkflows).Actor
+        );
     }
 
     [Fact]
@@ -538,6 +632,55 @@ public class ServiceTaskRelayTests
     /// no mailbox, and that item's own options. Completing that item is what starts the workflow after it, so the
     /// continuation cannot settle before its successor exists.
     /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("archive")]
+    public async Task SuccessorReceiver_IsLabelledWithTheActionThatStartedItsActionPipeline(string? action)
+    {
+        var recorder = new RelayRecorder();
+
+        await CreateRelay(recorder)
+            .Continue(
+                new ServiceTaskContinuation.AwaitNextMessage(
+                    _mailboxId,
+                    new PipelineId(ServiceTaskType, action),
+                    ArchiveIndex,
+                    position: 2
+                ),
+                CreateRequest(Guid.NewGuid()),
+                CancellationToken.None
+            );
+
+        Dictionary<string, string> labels = Assert.Single(recorder.Enqueues).Request.Labels!;
+        Assert.Equal(action, labels.GetValueOrDefault(ProcessNextRequestFactory.ActionPipelineLabel));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("archive")]
+    public async Task Continuation_IsLabelledWithTheActionThatStartedItsActionPipeline(string? action)
+    {
+        var recorder = new RelayRecorder();
+        var pipelineId = new PipelineId(ServiceTaskType, action);
+
+        await CreateRelay(recorder)
+            .Continue(
+                new ServiceTaskContinuation.CloseAndContinue(
+                    _mailboxId,
+                    new ServiceTaskHandover(
+                        pipelineId,
+                        ArchiveIndex,
+                        WorkflowStepSet.PlanItem(pipelineId, _archiveRecordJournal, ArchiveIndex + 1)
+                    )
+                ),
+                CreateRequest(Guid.NewGuid()),
+                CancellationToken.None
+            );
+
+        Dictionary<string, string> labels = Assert.Single(recorder.Enqueues).Request.Labels!;
+        Assert.Equal(action, labels.GetValueOrDefault(ProcessNextRequestFactory.ActionPipelineLabel));
+    }
+
     [Fact]
     public async Task Continuation_AfterAnExternalStage_RunsTheNextItemAlone()
     {
@@ -711,7 +854,7 @@ public class ServiceTaskRelayTests
 
         WorkflowEngineCommandResult result = ServiceTaskRelay.DecideStage(
             byCompletingTheLastItem ? ServiceTaskResult.Completed() : ServiceTaskResult.EndTask(action),
-            ServiceTaskType,
+            ArchivingPipeline,
             _stepId,
             carry,
             RecordIndex,
@@ -801,7 +944,7 @@ public class ServiceTaskRelayTests
         {
             "stage completed mid-pipeline" => ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.Completed(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 carry,
                 RecordIndex,
@@ -809,7 +952,7 @@ public class ServiceTaskRelayTests
             ),
             "stage completed on the last item" => ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.Completed(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 new WorkflowCallbackStateCarry(),
                 RecordIndex,
@@ -817,7 +960,7 @@ public class ServiceTaskRelayTests
             ),
             "stage ended with a mailbox carried" => ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.EndTask("reject"),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 carry,
                 RecordIndex,
@@ -825,7 +968,7 @@ public class ServiceTaskRelayTests
             ),
             "stage completed the last item with a mailbox carried" => ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.Completed(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 carry,
                 RecordIndex,
@@ -833,7 +976,7 @@ public class ServiceTaskRelayTests
             ),
             "stage ended with nothing carried" => ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.EndTask("reject"),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 new WorkflowCallbackStateCarry(),
                 RecordIndex,
@@ -841,7 +984,7 @@ public class ServiceTaskRelayTests
             ),
             "send completed" => ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.Completed(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 carry,
                 _carried,
@@ -850,7 +993,7 @@ public class ServiceTaskRelayTests
             ),
             "send ended" => ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.EndTask(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 carry,
                 _carried,
@@ -859,7 +1002,7 @@ public class ServiceTaskRelayTests
             ),
             "send deferred" => ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.Defer(TimeSpan.FromMinutes(1)),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 carry,
                 _carried,
@@ -868,7 +1011,7 @@ public class ServiceTaskRelayTests
             ),
             "reply awaits the next" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.AwaitNextReply(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 Delivered(),
                 carry,
@@ -878,7 +1021,7 @@ public class ServiceTaskRelayTests
             ),
             "reply completed mid-pipeline" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.Completed(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 Delivered(),
                 carry,
@@ -888,7 +1031,7 @@ public class ServiceTaskRelayTests
             ),
             "reply completed on the last item" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.Completed(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 Delivered(),
                 carry,
@@ -898,7 +1041,7 @@ public class ServiceTaskRelayTests
             ),
             "reply ended" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.EndTask("reject"),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 Delivered(),
                 carry,
@@ -908,7 +1051,7 @@ public class ServiceTaskRelayTests
             ),
             "reply failed permanently" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.FailedPermanent("the archive rejected the record"),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 Delivered(),
                 carry,
@@ -918,7 +1061,7 @@ public class ServiceTaskRelayTests
             ),
             "reply failed retryably" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.FailedRetryable("the archive is down"),
-                ServiceTaskType,
+                ArchivingPipeline,
                 stepId,
                 Delivered(),
                 carry,
