@@ -14,6 +14,13 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Breaking: The `TooFewDataElementsOfType` and `TooManyDataElementsOfType` validation issues no longer have the data type in `field`. It is in `customTextParameters.dataType`. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
+- Breaking: Every stage, send and handler of a service task saves its result to Storage when it completes, also when it changed no data. This needs a Storage and LocalTest that keep a save's `callerResult`. With an older one, such a step fails. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
+- Breaking: A service task step that the previous version saved, and that runs again after the upgrade, fails, also when resumed. To finish it, resume it on the previous version. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
+- Breaking: A service task step that saves through `OverrideAuthenticationMethod`, with a token that does not carry the organization that owns the instance, now fails. Storage lets only that organization store a step's result. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
+
+### Fixed
+
+- A service task step that the workflow engine runs again, after a lost answer or while an earlier run is still going, now goes on as the run that saved first decided, also when its handler decides differently. Before, Storage could keep one run's data while the process went on from another run's result. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 
 ## [9.0.0-preview.17] - 2026-12-03
 

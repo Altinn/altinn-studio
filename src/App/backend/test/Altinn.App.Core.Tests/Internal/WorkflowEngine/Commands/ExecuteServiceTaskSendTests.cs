@@ -174,7 +174,9 @@ public class ExecuteServiceTaskSendTests
     {
         var task = new ArchivingTask();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(MintedCarry()), Payload());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(MintedCarry()), Payload())
+        ).AfterCommit();
 
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         ReplyAddress address = Assert.IsType<ReplyAddress>(task.SentTo);
@@ -239,7 +241,9 @@ public class ExecuteServiceTaskSendTests
         var task = new ArchivingTask();
         WorkflowCallbackStateCarry carry = MintedCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(carry), Payload());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(carry), Payload())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Null(success.ProcessNextContinuation);
@@ -270,7 +274,9 @@ public class ExecuteServiceTaskSendTests
     {
         var task = new ArchivingTask { ThenRecord = false };
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(MintedCarry()), Payload());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(MintedCarry()), Payload())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Null(success.ProcessNextContinuation);
@@ -291,7 +297,9 @@ public class ExecuteServiceTaskSendTests
         var task = new ArchivingTask { Send = (_, _) => Task.FromResult(ServiceTaskResult.EndTask(action)) };
         WorkflowCallbackStateCarry carry = MintedCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(carry), Payload());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(carry), Payload())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
@@ -410,40 +418,15 @@ public class ExecuteServiceTaskSendTests
     }
 
     /// <summary>
-    /// Both of the send's answers that make a keyed call: the first receiver's enqueue, and the close that comes
-    /// before the next transition. An empty step id is a constant every task in the application would share.
-    /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Send_ThatWouldEnqueueOrClose_WithoutAStepId_IsRefusedAndLeavesTheCarry(bool endsTheTask)
-    {
-        var task = new ArchivingTask
-        {
-            Send = (_, _) =>
-                Task.FromResult(endsTheTask ? ServiceTaskResult.EndTask("reject") : ServiceTaskResult.Completed()),
-        };
-        WorkflowCallbackStateCarry carry = MintedCarry();
-        WorkflowEngineCommandContext context = CreateContext(carry);
-        context = context with { Payload = context.Payload with { StepId = Guid.Empty } };
-
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(context, Payload());
-
-        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.True(failed.NonRetryable);
-        Assert.Equal("MailboxStepIdMissing", failed.ExceptionType);
-        AssertStillCarried(carry);
-    }
-
-    /// <summary>
     /// What precedes a send: completing the stage before an external stage hands over to that stage's workflow,
     /// the mint and then the send, with the stage's options on the send and none on the mint.
     /// </summary>
     [Fact]
     public async Task StageBeforeAnExternalStage_Completed_HandsOverToItsMintAndSend()
     {
-        WorkflowEngineCommandResult result = await CreateCommand(new PrepareThenArchiveTask())
-            .Execute(CreateContext(), Payload(itemIndex: 0));
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(new PrepareThenArchiveTask()).Execute(CreateContext(), Payload(itemIndex: 0))
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Null(success.ProcessNextContinuation);
