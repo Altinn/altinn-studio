@@ -246,7 +246,7 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask();
         WorkflowEngineCommandContext context = CreateContext(Delivered(seq: 3));
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(context, Step());
+        WorkflowEngineCommandResult result = (await CreateCommand(task).Execute(context, Step())).AfterCommit();
 
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         ServiceTaskReply reply = Assert.IsType<ServiceTaskReply>(task.Reply);
@@ -333,7 +333,9 @@ public class ExecuteServiceTaskReplyTests
             },
         };
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(receipt), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(receipt), Step())
+        ).AfterCommit();
 
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(task.Reply);
@@ -436,8 +438,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask { OnReply = _ => Task.FromResult(ServiceTaskReplyResult.AwaitNextReply()) };
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task)
-            .Execute(CreateContext(Delivered(seq: 4), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Delivered(seq: 4), carry), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Null(success.ProcessNextContinuation);
@@ -463,8 +466,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask();
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task)
-            .Execute(CreateContext(Delivered(), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Delivered(), carry), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Null(success.ProcessNextContinuation);
@@ -485,8 +489,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask { ThenRecord = false };
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task)
-            .Execute(CreateContext(Delivered(), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Delivered(), carry), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
@@ -510,8 +515,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask { OnReply = _ => Task.FromResult(ServiceTaskReplyResult.EndTask(action)) };
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task)
-            .Execute(CreateContext(Delivered(), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Delivered(), carry), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
@@ -654,8 +660,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask { OnTimeout = () => Task.FromResult(ServiceTaskResult.Completed()) };
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task)
-            .Execute(CreateContext(Closed(reason), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Closed(reason), carry), Step())
+        ).AfterCommit();
 
         Assert.Equal(["HandleArchiveTimeout"], task.Ran);
         Assert.Null(task.Reply);
@@ -679,7 +686,9 @@ public class ExecuteServiceTaskReplyTests
             OnTimeout = () => Task.FromResult(ServiceTaskResult.Completed()),
         };
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(Closed()), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Closed()), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
@@ -696,7 +705,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask { OnTimeout = () => Task.FromResult(ServiceTaskResult.EndTask("reject")) };
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(Closed(), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Closed(), carry), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Equal("reject", success.ProcessNextContinuation?.Action);

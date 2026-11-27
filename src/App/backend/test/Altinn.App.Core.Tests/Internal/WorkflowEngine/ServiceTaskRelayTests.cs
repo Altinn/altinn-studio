@@ -708,14 +708,15 @@ public class ServiceTaskRelayTests
     {
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = ServiceTaskRelay.DecideStage(
-            byCompletingTheLastItem ? ServiceTaskResult.Completed() : ServiceTaskResult.EndTask(action),
-            ServiceTaskType,
-            _stepId,
-            carry,
-            RecordIndex,
-            byCompletingTheLastItem ? _archiveThenRecord : _archiveRecordJournal
-        );
+        WorkflowEngineCommandResult result = ServiceTaskRelay
+            .DecideStage(
+                byCompletingTheLastItem ? ServiceTaskResult.Completed() : ServiceTaskResult.EndTask(action),
+                ServiceTaskType,
+                carry,
+                RecordIndex,
+                byCompletingTheLastItem ? _archiveThenRecord : _archiveRecordJournal
+            )
+            .AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
@@ -728,71 +729,39 @@ public class ServiceTaskRelayTests
     }
 
     /// <summary>
-    /// The decisions that make a keyed call: an enqueue, or a close before the next transition. An empty step id
-    /// is a constant every task in the application would share, so each is refused before anything is recorded,
-    /// and a fixed engine replays the step against the carry as it was.
+    /// A verdict that another run of the step committed under another shape of the pipeline, which this item cannot
+    /// return. It closes nothing, so the mailbox stays carried for a resume on the code that enqueued it.
     /// </summary>
-    public static TheoryData<string> KeyedDecisions =>
-        new()
-        {
-            "stage completed mid-pipeline",
-            "stage ended with a mailbox carried",
-            "stage completed the last item with a mailbox carried",
-            "send completed",
-            "send ended",
-            "reply awaits the next",
-            "reply completed mid-pipeline",
-            "reply completed on the last item",
-            "reply ended",
-        };
-
     [Theory]
-    [MemberData(nameof(KeyedDecisions))]
-    public void KeyedDecision_WithoutAStepId_IsRefusedAndLeavesTheCarry(string decision)
+    [InlineData("stage completed mid-pipeline")]
+    [InlineData("send completed")]
+    public void CommittedVerdictTheItemCannotReturn_FailsPermanentlyAsAMismatchAndLeavesTheCarry(string decision)
     {
         WorkflowCallbackStateCarry carry = OpenCarry();
+        DecidedWorkflowEngineCommandResult decided = Assert.IsType<DecidedWorkflowEngineCommandResult>(
+            Decide(decision, carry)
+        );
 
-        WorkflowEngineCommandResult result = Decide(decision, Guid.Empty, carry);
+        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(
+            decided.Derive(new ServiceTaskVerdict.AwaitNextReply())
+        );
 
-        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
-        Assert.Equal("MailboxStepIdMissing", failed.ExceptionType);
+        Assert.Equal("ServiceTaskResultMismatch", failed.ExceptionType);
         Assert.Equal(_mailboxId, carry.FindMailbox(ArchiveIndex)?.Id);
     }
 
-    public static TheoryData<string> UnkeyedDecisions =>
-        new()
-        {
-            "stage completed on the last item",
-            "stage ended with nothing carried",
-            "send deferred",
-            "reply failed permanently",
-            "reply failed retryably",
-        };
-
-    /// <summary>The decisions that make no keyed call are not refused for want of a step id.</summary>
+    /// <summary>A failure or deferral is not committed, so a run after it decides again.</summary>
     [Theory]
-    [MemberData(nameof(UnkeyedDecisions))]
-    public void UnkeyedDecision_WithoutAStepId_IsUnaffected(string decision)
+    [InlineData("send deferred")]
+    [InlineData("reply failed permanently")]
+    [InlineData("reply failed retryably")]
+    public void FailureOrDeferral_IsNoVerdict(string decision)
     {
-        WorkflowEngineCommandResult result = Decide(decision, Guid.Empty, OpenCarry());
-
-        if (result is FailedWorkflowEngineCommandResult failed)
-        {
-            Assert.Equal(ExecuteServiceTask.FailedReasonCode, failed.ExceptionType);
-        }
-        else if (result is SuccessfulWorkflowEngineCommandResult success)
-        {
-            Assert.NotNull(success.ProcessNextContinuation);
-            Assert.Null(success.ServiceTaskContinuation);
-        }
-        else
-        {
-            Assert.IsType<DeferredWorkflowEngineCommandResult>(result);
-        }
+        Assert.IsNotType<DecidedWorkflowEngineCommandResult>(Decide(decision, OpenCarry()));
     }
 
-    private static WorkflowEngineCommandResult Decide(string decision, Guid stepId, WorkflowCallbackStateCarry carry)
+    private static WorkflowEngineCommandResult Decide(string decision, WorkflowCallbackStateCarry carry)
     {
         ServiceTaskItem.ExternalStage archive = External(_archiveRecordJournal, ArchiveIndex);
         ServiceTaskItem.ExternalStage journal = External(_archiveRecordJournal, JournalIndex);
@@ -801,7 +770,6 @@ public class ServiceTaskRelayTests
             "stage completed mid-pipeline" => ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                stepId,
                 carry,
                 RecordIndex,
                 _archiveRecordJournal
@@ -809,7 +777,6 @@ public class ServiceTaskRelayTests
             "stage completed on the last item" => ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                stepId,
                 new WorkflowCallbackStateCarry(),
                 RecordIndex,
                 new PipelineBuilder.ServiceTask().Stage(RecordArchived).Stage(RecordArchived).ToPipeline()
@@ -817,7 +784,6 @@ public class ServiceTaskRelayTests
             "stage ended with a mailbox carried" => ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.EndTask("reject"),
                 ServiceTaskType,
-                stepId,
                 carry,
                 RecordIndex,
                 _archiveRecordJournal
@@ -825,7 +791,6 @@ public class ServiceTaskRelayTests
             "stage completed the last item with a mailbox carried" => ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                stepId,
                 carry,
                 RecordIndex,
                 _archiveThenRecord
@@ -833,7 +798,6 @@ public class ServiceTaskRelayTests
             "stage ended with nothing carried" => ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.EndTask("reject"),
                 ServiceTaskType,
-                stepId,
                 new WorkflowCallbackStateCarry(),
                 RecordIndex,
                 _archiveRecordJournal
@@ -841,7 +805,6 @@ public class ServiceTaskRelayTests
             "send completed" => ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                stepId,
                 carry,
                 _carried,
                 archive,
@@ -850,7 +813,6 @@ public class ServiceTaskRelayTests
             "send ended" => ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.EndTask(),
                 ServiceTaskType,
-                stepId,
                 carry,
                 _carried,
                 archive,
@@ -859,7 +821,6 @@ public class ServiceTaskRelayTests
             "send deferred" => ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.Defer(TimeSpan.FromMinutes(1)),
                 ServiceTaskType,
-                stepId,
                 carry,
                 _carried,
                 archive,
@@ -868,7 +829,6 @@ public class ServiceTaskRelayTests
             "reply awaits the next" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.AwaitNextReply(),
                 ServiceTaskType,
-                stepId,
                 Delivered(),
                 carry,
                 archive,
@@ -878,7 +838,6 @@ public class ServiceTaskRelayTests
             "reply completed mid-pipeline" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.Completed(),
                 ServiceTaskType,
-                stepId,
                 Delivered(),
                 carry,
                 archive,
@@ -888,7 +847,6 @@ public class ServiceTaskRelayTests
             "reply completed on the last item" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.Completed(),
                 ServiceTaskType,
-                stepId,
                 Delivered(),
                 carry,
                 journal,
@@ -898,7 +856,6 @@ public class ServiceTaskRelayTests
             "reply ended" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.EndTask("reject"),
                 ServiceTaskType,
-                stepId,
                 Delivered(),
                 carry,
                 archive,
@@ -908,7 +865,6 @@ public class ServiceTaskRelayTests
             "reply failed permanently" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.FailedPermanent("the archive rejected the record"),
                 ServiceTaskType,
-                stepId,
                 Delivered(),
                 carry,
                 archive,
@@ -918,7 +874,6 @@ public class ServiceTaskRelayTests
             "reply failed retryably" => ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.FailedRetryable("the archive is down"),
                 ServiceTaskType,
-                stepId,
                 Delivered(),
                 carry,
                 archive,
