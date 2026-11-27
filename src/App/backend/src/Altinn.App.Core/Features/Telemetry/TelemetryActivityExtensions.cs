@@ -15,6 +15,21 @@ namespace Altinn.App.Core.Features;
 /// </summary>
 public static class TelemetryActivityExtensions
 {
+    private const string AlwaysSampleValue = "always";
+
+    /// <summary>
+    /// <para>Sets <see cref="Labels.Sampling"/> to <c>always</c>, so that the collectors keep the span's whole trace.</para>
+    /// <para>Mark only units of work that are rare and where each one matters, such as a payment or a shipment that
+    /// failed in an unusual way, never an app's ordinary traffic.</para>
+    /// </summary>
+    /// <param name="activity">Activity</param>
+    /// <returns>Activity</returns>
+    public static Activity SetAlwaysSample(this Activity activity)
+    {
+        activity.SetTag(Labels.Sampling, AlwaysSampleValue);
+        return activity;
+    }
+
     /// <summary>
     /// Sets the user ID as a tag/attribute on the activity/span
     /// </summary>
