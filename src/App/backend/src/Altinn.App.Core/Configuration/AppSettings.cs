@@ -117,15 +117,4 @@ public class AppSettings
     /// the app does not recognize.
     /// </summary>
     public bool? CacheFormDataInWorkflowState { get; set; }
-
-    /// <summary>
-    /// Enables OpenTelemetry as a substitute for Application Insights SDK
-    /// Improves instrumentation throughout the Altinn app libraries.
-    /// </summary>
-    public bool UseOpenTelemetry { get; set; }
-
-    /// <summary>
-    /// Use OpenTelemetry collector via OTLP exporter instead of Azure Monitor exporters.
-    /// </summary>
-    public bool UseOpenTelemetryCollector { get; set; }
 }
