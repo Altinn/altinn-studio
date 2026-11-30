@@ -3,8 +3,6 @@
 import subprocess
 from datetime import datetime
 
-# Longer than the 8 digits of a Norwegian phone number, so that the mask on the Langfuse traces
-# leaves a hash with only digits readable.
 SHORT_HASH_LENGTH = 10
 
 
