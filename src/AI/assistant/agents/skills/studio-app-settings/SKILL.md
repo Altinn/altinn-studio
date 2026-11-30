@@ -18,8 +18,7 @@ anything, read [references/v8.md](references/v8.md) for a v8 app or [references/
   app, such as Storage and the inbox, use that copy. A change reaches TT02 or production only with the next deploy.
 - The model is `Altinn.App.Core.Models.ApplicationMetadata`. It extends `Application` from the NuGet package
   `Altinn.Platform.Storage.Interface`, which holds most of the properties. For the full list, read that package in
-  the version the app references, or the [field list in the docs](https://docs.altinn.studio/nb/api/models/app-metadata/),
-  which lacks several newer settings.
+  the version the app references, or the [field list in the docs](https://docs.altinn.studio/nb/api/models/app-metadata/).
 - The file's `$schema` lags behind the model. It has no `promptForParty`, so an editor flags that key although the app
   reads it.
 - Keep `id` as `<org>/<app>` and `org` as the owner. Do not write `features`, `altinnNugetVersion` or
@@ -173,5 +172,4 @@ Secrets go in the organization's Azure Key Vault:
 ## Docs
 
 - [Applikasjonsmetadata](https://docs.altinn.studio/nb/api/models/app-metadata/): the properties of
-  `applicationmetadata.json` and their sub-objects. Parts of it are wrong. The app does use `presentationFields`, it
-  also reads `allowedContributors`, and `onEntry.show` can also name a stateless UI.
+  `applicationmetadata.json` and their sub-objects.
