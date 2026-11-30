@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"sync"
 	"testing"
 	"time"
 
@@ -560,4 +561,18 @@ func TestProcessPendingMaskinportenRotationRollouts_StopsOnCancellation(t *testi
 	g.Expect(deploymentLists).To(Equal(1))
 	g.Expect(logs.FilterLevelExact(zap.ErrorLevel).Len()).To(BeZero())
 	g.Expect(logs.FilterMessage("Controller run canceled").Len()).To(Equal(1))
+}
+
+func TestRandomizeDurationIsSafeForConcurrentUse(t *testing.T) {
+	// Reconciles run in parallel and share the generator. Run with -race to check.
+	reconciler := newReconcilerWithDeterministicRandom()
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 100 {
+				reconciler.randomizeDuration(time.Hour, 10.0)
+			}
+		})
+	}
+	wg.Wait()
 }

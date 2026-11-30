@@ -547,11 +547,16 @@ func handleClientPut(state *fakes.State, clientId string, w http.ResponseWriter,
 		return
 	}
 
-	if !state.GetDb().Delete(clientId) {
+	// Keys are a separate resource in the self-service API, so updating a client keeps them.
+	// Take them before Delete, which reuses the record's slot in the fake DB.
+	existing := state.GetDb().Get(clientId)
+	if existing == nil {
 		w.WriteHeader(http.StatusBadRequest)
 		log.Printf("couldn't read request: client does not exist")
 		return
 	}
+	jwks := existing.Jwks
+	state.GetDb().Delete(clientId)
 
 	addReq := &maskinporten.AddClientRequest{
 		ClientId:                          client.ClientId,
@@ -577,7 +582,7 @@ func handleClientPut(state *fakes.State, clientId string, w http.ResponseWriter,
 		SsoDisabled:                       client.SsoDisabled,
 		CodeChallengeMethod:               client.CodeChallengeMethod,
 	}
-	updatedRecord, err := state.GetDb().Insert(addReq, nil, clientId)
+	updatedRecord, err := state.GetDb().Insert(addReq, jwks, clientId)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		log.Printf("couldn't insert client: %v", err)

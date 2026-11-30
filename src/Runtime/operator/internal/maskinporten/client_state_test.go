@@ -323,6 +323,40 @@ func TestReconcile_ApiExistsSecretLost(t *testing.T) {
 	g.Expect(findUpdateSecretContentCommand(commands).RotationFingerprint).NotTo(BeEmpty())
 }
 
+func TestReconcile_NewClientAfterEarlierOne(t *testing.T) {
+	g := NewWithT(t)
+	deps := newFixture()
+
+	// Status names an earlier client, for example one deleted in the self-service portal, whose
+	// settings were removed from the secret as docs/maintenance.md describes.
+	crd := createCrd(WithFinalizer())
+	crd.Status.ClientId = "deleted-client-id"
+	state, err := NewClientState(crd, nil, nil, createSecret("ttd-"+testAppId), nil)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	g.Expect(commands.Strings()).To(Equal([]string{"CreateClientInApiCommand", "UpdateSecretContentCommand"}))
+	g.Expect(findUpdateSecretContentCommand(commands).RotationFingerprint).
+		NotTo(BeEmpty(), "apps that don't reload the secret must get the new client through a rollout")
+}
+
+func TestReconcile_DeletionHeldByAnotherFinalizer(t *testing.T) {
+	g := NewWithT(t)
+	deps := newFixture()
+
+	// Cleanup is done and our finalizer removed, but another finalizer keeps the CRD.
+	crd := createCrd(WithDeletionTimestamp(deps.clock.Now()))
+	crd.Finalizers = []string{"example.com/other"}
+	state, err := NewClientState(crd, nil, nil, nil, nil)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(commands).To(BeEmpty())
+}
+
 func TestFindClientByName(t *testing.T) {
 	name := "altinnstudiooperator-ttd-localtest-app"
 	other := "altinnstudiooperator-ttd-localtest-other"

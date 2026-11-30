@@ -558,6 +558,18 @@ var _ = Describe("controller", Ordered, func() {
 			By("triggering pod secret volume sync")
 			err = TriggerPodSecretSync(k8sClient, clientNamespace, "ttd-localtestapp-deployment")
 			Expect(err).NotTo(HaveOccurred())
+
+			By("getting a token for the remaining scope, with the same keys")
+			Eventually(func() error {
+				resp, err := FetchToken("altinn:serviceowner/instances.read")
+				if err != nil {
+					return err
+				}
+				if !resp.Success {
+					return fmt.Errorf("%w: %s", errTokenRequestFailed, resp.Error)
+				}
+				return nil
+			}, time.Second*30, time.Second).Should(Succeed())
 		})
 
 		It("should handle manual JWK rotation via annotation", func() {

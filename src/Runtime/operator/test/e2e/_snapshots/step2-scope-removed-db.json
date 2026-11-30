@@ -56,7 +56,18 @@
         "token_endpoint_auth_method": "private_key_jwt"
       },
       "ClientId": "<client-id-1>",
-      "Jwks": null
+      "Jwks": {
+        "keys": [
+          {
+            "alg": "RS512",
+            "e": "AQAB",
+            "kid": "<key-uuid>.0",
+            "kty": "RSA",
+            "n": "<rsa-modulus>",
+            "use": "sig"
+          }
+        ]
+      }
     }
   ]
 }

@@ -310,6 +310,19 @@ func (s *ClientState) Reconcile(
 
 	commands := make([]Command, 0, 4)
 
+	if s.Crd.DeletionTimestamp != nil && !controllerutil.ContainsFinalizer(s.Crd, FinalizerName) {
+		// Cleanup is done and our finalizer removed, but another finalizer keeps the CRD around.
+		return commands, nil
+	}
+
+	forceRotate := s.Crd.Annotations[AnnotationRotateJwk] == "true"
+	// The branches below that create new keys satisfy a forced rotation request by themselves.
+	removeRotateAnnotation := func() {
+		if forceRotate {
+			commands = append(commands, NewRemoveRotateAnnotationCommand())
+		}
+	}
+
 	// Ensure finalizer is present before any other operations
 	if s.Crd.DeletionTimestamp == nil && !controllerutil.ContainsFinalizer(s.Crd, FinalizerName) {
 		commands = append(commands, NewAddFinalizerCommand())
@@ -325,10 +338,8 @@ func (s *ClientState) Reconcile(
 		}
 		commands = append(commands, NewRemoveFinalizerCommand())
 	} else if s.Api == nil {
-		// The initial case, where we have to create everything
-		// There may be the case that the `api` resource is null,
-		// but the secret output exists, in which case we just overwrite it
-		// TODO: handle if someone deleted the API but the secret exists? I.e. blunder in self-service portal?
+		// The initial case, where we have to create everything.
+		removeRotateAnnotation()
 		req := s.buildApiReq(opCtx)
 		jwks, err := cryptoService.CreateJwks(
 			s.getCertSubject(opCtx),
@@ -359,7 +370,15 @@ func (s *ClientState) Reconcile(
 			secretStateContent.ClientId = resp.Resp.ClientId
 			return nil
 		}))
-		commands = append(commands, NewUpdateSecretContentCommand(secretStateContent))
+		if s.Crd.Status.ClientId != "" {
+			// The app had a client before, for example one deleted in the self-service portal and then
+			// recovered as docs/maintenance.md describes. Apps on app-lib before v8.12.5, which don't
+			// reload the secret, may hold its credentials and need the nightly rollout. The fingerprint
+			// is computed before the client ID is known, but the new key IDs make it unique.
+			commands = append(commands, NewUpdateSecretContentCommandForRotation(secretStateContent))
+		} else {
+			commands = append(commands, NewUpdateSecretContentCommand(secretStateContent))
+		}
 	} else {
 		if s.Secret.Content == nil {
 			// In this case, there are two possible scenarios
@@ -383,6 +402,10 @@ func (s *ClientState) Reconcile(
 				Req:      nil, // signals no update
 				Jwks:     publicJwks,
 			}
+			if !scopesEqual(s.Crd.Spec.Scopes, s.Api.Req.Scopes) {
+				apiState.Req = s.buildApiReq(opCtx)
+			}
+			removeRotateAnnotation()
 			commands = append(commands, NewUpdateClientInApiCommand(apiState))
 			assert.That(len(jwks.Keys) > 0, "JWKS must have at least one key", "appId", s.AppId)
 			secretStateContent := &SecretStateContent{
@@ -399,7 +422,6 @@ func (s *ClientState) Reconcile(
 				configValue.MaskinportenApi.AuthorityUrl,
 			) != s.Secret.Content.Authority
 			scopesChanged := !scopesEqual(s.Crd.Spec.Scopes, s.Api.Req.Scopes)
-			forceRotate := s.Crd.Annotations[AnnotationRotateJwk] == "true"
 
 			needsRotation, err := shouldRotateJwk(
 				clock,

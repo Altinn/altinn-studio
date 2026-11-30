@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -60,6 +61,8 @@ type MaskinportenClientReconciler struct {
 	Scheme  *runtime.Scheme
 	runtime rt.Runtime
 	random  *rand.Rand
+	// randomMu guards random, which isn't safe for concurrent use by the parallel reconciles.
+	randomMu sync.Mutex
 }
 
 func NewReconciler(
@@ -278,6 +281,8 @@ func (r *MaskinportenClientReconciler) randomizeDuration(d time.Duration, perc f
 		return d
 	}
 	min := -max
+	r.randomMu.Lock()
+	defer r.randomMu.Unlock()
 	return d + time.Duration(r.random.Int64N(max-min)+min)
 }
 

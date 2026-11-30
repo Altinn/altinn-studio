@@ -76,6 +76,16 @@ var lifecycleScenarios = []lifecycleScenario{
 	{"create, then status write fails", []byte{opReconcileFailing, cmdStatusUpdate}},
 	{"secret settings emptied", []byte{opReconcile, opClearSecretSettings, opReconcile}},
 	{"secret settings emptied, then app deleted", []byte{opReconcile, opClearSecretSettings, opDeleteCrd}},
+	{"app deleted while another finalizer holds the CRD", []byte{
+		opAddForeignFinalizer, opReconcile, opDeleteCrd, opReconcile, opReconcile,
+	}},
+	{"secret settings lost while scopes change", []byte{opReconcile, opWipeSecretContent, opSetScopes, 1, opReconcile}},
+	{"forced rotation requested before the client exists", []byte{opSetRotateAnnotation, opReconcile}},
+	{"create fails between client and key upload", []byte{opReconcilePartial, cmdCreateClientInApi, opReconcile}},
+	{"scope change with rotation fails between scopes and keys", []byte{
+		opReconcile, opPodsLoadSecret, opSetScopes, 1, opSetRotateAnnotation,
+		opReconcilePartial, cmdUpdateClientInApi, opReconcile,
+	}},
 }
 
 func TestClientStateLifecycleScenarios(t *testing.T) {
@@ -119,28 +129,32 @@ const fuzzMaxScriptLen = 64
 
 // Actions. They are byte constants so scenarios read as scripts.
 const (
-	opReconcile           byte = iota // the controller reconciles and every command succeeds
-	opReconcileFailing                // the command of kind param fails; it and later commands have no effect
-	opReconcileAmbiguous              // the command of kind param takes effect, but the controller sees an error
-	opAdvanceClock                    // time passes (see advanceHours and advanceDays)
-	opSetScopes                       // the scopes change in Studio
-	opToggleAuthority                 // the operator config changes the Maskinporten authority URL
-	opSetRotateAnnotation             // someone requests a forced JWK rotation
-	opDeleteCrd                       // the MaskinportenClient is deleted (the app is undeployed)
-	opRecreateCrd                     // the app is deployed again after deletion
-	opWipeSecretContent               // the app secret is applied again without the Maskinporten settings
-	opDeleteSecret                    // the app secret is deleted (for example by a Flux prune)
-	opRecreateSecret                  // the app secret is created again, empty
-	opPortalReplacesJwks              // someone replaces the client's keys in the self-service portal
-	opPortalDeletesClient             // someone deletes the client in the self-service portal
-	opPodsLoadSecret                  // app pods load the current secret, by re-reading it or restarting
-	opClearSecretSettings             // the secret's Maskinporten settings are replaced with empty ones
+	opReconcile              byte = iota // the controller reconciles and every command succeeds
+	opReconcileFailing                   // the command of kind param fails; it and later commands have no effect
+	opReconcileAmbiguous                 // the command of kind param takes effect, but the controller sees an error
+	opAdvanceClock                       // time passes (see advanceHours and advanceDays)
+	opSetScopes                          // the scopes change in Studio
+	opToggleAuthority                    // the operator config changes the Maskinporten authority URL
+	opSetRotateAnnotation                // someone requests a forced JWK rotation
+	opDeleteCrd                          // the MaskinportenClient is deleted (the app is undeployed)
+	opRecreateCrd                        // the app is deployed again after deletion
+	opWipeSecretContent                  // the app secret is applied again without the Maskinporten settings
+	opDeleteSecret                       // the app secret is deleted (for example by a Flux prune)
+	opRecreateSecret                     // the app secret is created again, empty
+	opPortalReplacesJwks                 // someone replaces the client's keys in the self-service portal
+	opPortalDeletesClient                // someone deletes the client in the self-service portal
+	opPodsLoadSecret                     // app pods load the current secret, by re-reading it or restarting
+	opClearSecretSettings                // the secret's Maskinporten settings are replaced with empty ones
+	opAddForeignFinalizer                // another controller adds its finalizer to the CRD
+	opRemoveForeignFinalizer             // the other controller removes its finalizer
+	opReconcilePartial                   // the command of kind param fails after the first of its two API calls
 	opCount
 )
 
 func opTakesParam(op byte) bool {
 	switch op {
-	case opReconcileFailing, opReconcileAmbiguous, opAdvanceClock, opSetScopes, opPortalReplacesJwks:
+	case opReconcileFailing, opReconcileAmbiguous, opReconcilePartial, opAdvanceClock, opSetScopes,
+		opPortalReplacesJwks:
 		return true
 	}
 	return false
@@ -203,6 +217,8 @@ var fuzzScopeSets = [][]string{
 }
 
 const fuzzAltAuthority = "https://alt.test.maskinporten.no"
+
+const fuzzForeignFinalizer = "example.com/other"
 
 // fuzzKeySizeBits keeps key generation fast. Key material is irrelevant to the state machine.
 const fuzzKeySizeBits = 1024
@@ -290,7 +306,7 @@ func (w *fuzzWorld) clientName() string {
 
 func (w *fuzzWorld) step(op byte, param byte) {
 	switch op {
-	case opReconcile, opReconcileFailing, opReconcileAmbiguous:
+	case opReconcile, opReconcileFailing, opReconcileAmbiguous, opReconcilePartial:
 		before := w.snapshotSafety()
 		if err := w.reconcile(op, param); err != nil {
 			// Mid-script observe errors can be transient; checkConverges fails on stuck states.
@@ -390,6 +406,19 @@ func (w *fuzzWorld) step(op byte, param byte) {
 
 	case opPodsLoadSecret:
 		w.loadSecretInPods("pods load secret")
+
+	case opAddForeignFinalizer:
+		if w.crd != nil && w.crd.DeletionTimestamp == nil && controllerutil.AddFinalizer(w.crd, fuzzForeignFinalizer) {
+			w.logf("add foreign finalizer")
+		}
+
+	case opRemoveForeignFinalizer:
+		if w.crd != nil && controllerutil.RemoveFinalizer(w.crd, fuzzForeignFinalizer) {
+			w.logf("remove foreign finalizer")
+			if w.crd.DeletionTimestamp != nil && len(w.crd.Finalizers) == 0 {
+				w.crd = nil
+			}
+		}
 
 	case opClearSecretSettings:
 		// Only once the operator manages the app (the CRD has its finalizer). Settings written before
@@ -587,6 +616,9 @@ func (w *fuzzWorld) reconcile(op byte, failKind byte) error {
 	for i := range commands {
 		cmd := &commands[i]
 		if i == failIdx {
+			if op == opReconcilePartial {
+				w.applyFirstCall(cmd)
+			}
 			if op == opReconcileAmbiguous {
 				if _, err := w.apply(cmd, false); err != nil {
 					w.logf("  command %d error: %v", i, err)
@@ -609,6 +641,7 @@ func (w *fuzzWorld) reconcile(op byte, failKind byte) error {
 	if finalizerRemoved || w.crd == nil || statusWriteFails {
 		return nil
 	}
+	defer w.checkNothingLeft()
 	if w.crd.DeletionTimestamp == nil && state.Secret.Content != nil && state.Secret.Content.ClientId != "" {
 		w.crd.Status.ClientId = state.Secret.Content.ClientId // syncCredentialStatus
 	}
@@ -631,6 +664,47 @@ func (w *fuzzWorld) reconcile(op byte, failKind byte) error {
 	return nil
 }
 
+// applyFirstCall applies the first of the two API calls a command makes. CreateClient posts the
+// client and then uploads its keys; UpdateClientInApi puts the scopes and then uploads keys.
+func (w *fuzzWorld) applyFirstCall(cmd *Command) {
+	switch data := cmd.Data.(type) {
+	case *CreateClientInApiCommand:
+		w.nextId++
+		id := fmt.Sprintf("client-%d", w.nextId)
+		w.api[id] = &fuzzApiClient{
+			name:   *data.Api.Req.ClientName,
+			scopes: slices.Clone(data.Api.Req.Scopes),
+			jwks:   &crypto.Jwks{Keys: []*crypto.Jwk{}},
+		}
+		w.logf("  created %s without keys", id)
+	case *UpdateClientInApiCommand:
+		if c, ok := w.api[data.Api.ClientId]; ok && data.Api.Req != nil && data.Api.Jwks != nil {
+			c.scopes = slices.Clone(data.Api.Req.Scopes)
+			w.logf("  updated scopes of %s, not its keys", data.Api.ClientId)
+		}
+	}
+}
+
+// checkNothingLeft checks that a reconcile where every command succeeded left nothing to do.
+// Otherwise the remaining work waits for the next periodic reconcile, a day later.
+func (w *fuzzWorld) checkNothingLeft() {
+	w.t.Helper()
+	if w.crd == nil {
+		return
+	}
+	state, err := w.observe()
+	if err != nil {
+		return
+	}
+	commands, err := state.Reconcile(w.opCtx, w.cfg, w.crypto, w.clock)
+	if err != nil {
+		w.failf("Reconcile returned error: %v", err)
+	}
+	if len(commands) > 0 {
+		w.failf("a reconcile where every command succeeded left work: %v", commands.Strings())
+	}
+}
+
 // fuzzStatusEffect is what a successful command contributes to the CRD status (see updateStatus).
 type fuzzStatusEffect struct {
 	registered *bool
@@ -645,7 +719,9 @@ func (w *fuzzWorld) apply(cmd *Command, respond bool) (fuzzStatusEffect, error) 
 
 	switch data := cmd.Data.(type) {
 	case *AddFinalizerCommand:
-		controllerutil.AddFinalizer(w.crd, FinalizerName)
+		if !controllerutil.AddFinalizer(w.crd, FinalizerName) {
+			w.failf("AddFinalizerCommand while the finalizer is present: the controller exits on this assertion")
+		}
 		return eff{}, nil
 
 	case *CreateClientInApiCommand:
@@ -722,7 +798,9 @@ func (w *fuzzWorld) apply(cmd *Command, respond bool) (fuzzStatusEffect, error) 
 		return eff{}, nil
 
 	case *RemoveFinalizerCommand:
-		controllerutil.RemoveFinalizer(w.crd, FinalizerName)
+		if !controllerutil.RemoveFinalizer(w.crd, FinalizerName) {
+			w.failf("RemoveFinalizerCommand while the finalizer is absent: the controller exits on this assertion")
+		}
 		if w.crd.DeletionTimestamp != nil && len(w.crd.Finalizers) == 0 {
 			w.crd = nil
 		}
@@ -819,6 +897,15 @@ func (w *fuzzWorld) checkConverges() {
 		if w.crd == nil {
 			break
 		}
+		if w.crd.DeletionTimestamp != nil && !controllerutil.ContainsFinalizer(w.crd, FinalizerName) {
+			// Only another finalizer holds the CRD. The controller must leave it alone.
+			if err := w.reconcile(opReconcile, 0); err != nil {
+				w.failf("controller stuck: %v", err)
+			}
+			w.crd = nil
+			w.logf("other finalizer removed")
+			break
+		}
 		if w.secret == nil && w.crd.DeletionTimestamp == nil {
 			return // waiting for the app secret; nothing to converge on
 		}
@@ -886,9 +973,19 @@ func (w *fuzzWorld) checkConverges() {
 		w.failf("secret's active key is not accepted by Maskinporten")
 	case w.crd.Annotations[AnnotationRotateJwk] == "true":
 		w.failf("rotate annotation still present in steady state")
+	case content.Jwk != nil && !w.keyFresh(content.Jwk):
+		w.failf("secret's active key %s is due for rotation in steady state", content.Jwk.KeyID())
 	case w.crd.Status.ClientId != content.ClientId:
 		w.failf("status has client %q, secret has %q", w.crd.Status.ClientId, content.ClientId)
 	}
+}
+
+// keyFresh reports whether a key is younger than the rotation threshold and more than a day from expiry.
+func (w *fuzzWorld) keyFresh(key *crypto.Jwk) bool {
+	cert := key.Certificates()[0]
+	now := w.clock.Now()
+	return cert.NotAfter.Sub(now) > 24*time.Hour &&
+		now.Sub(cert.NotBefore) < w.cfg.MaskinportenController.JwkRotationThreshold
 }
 
 func (w *fuzzWorld) mustCreatePublicJwks() *crypto.Jwks {
