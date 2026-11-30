@@ -122,6 +122,56 @@ public class AdminAuditLoggerTests
         );
     }
 
+    [Fact]
+    public async Task LogWorkflowBulkActionRequestedAsync_WritesRequestedEntryWithTheDetailsAndNoInstance()
+    {
+        const string details = /*lang=json,strict*/
+            """{"request":{"stepOperationId":"ExecuteServiceTask: 2","limit":5}}""";
+        AdminAuditLogEntry capturedEntry = null;
+        _repositoryMock
+            .Setup(r => r.AddAsync(It.IsAny<AdminAuditLogEntry>(), It.IsAny<CancellationToken>()))
+            .Callback<AdminAuditLogEntry, CancellationToken>((entry, _) => capturedEntry = entry)
+            .ReturnsAsync(EntryId);
+        var auditLogger = CreateAuditLogger();
+
+        long entryId = await auditLogger.LogWorkflowBulkActionRequestedAsync(
+            Org,
+            Env,
+            App,
+            AdminAuditActions.ResumeFailedWorkflows,
+            details
+        );
+
+        Assert.Equal(EntryId, entryId);
+        Assert.NotNull(capturedEntry);
+        Assert.Equal(Org, capturedEntry.Org);
+        Assert.Equal(Env, capturedEntry.Env);
+        Assert.Equal(App, capturedEntry.App);
+        Assert.Null(capturedEntry.InstanceId);
+        Assert.Null(capturedEntry.WorkflowId);
+        Assert.Equal(AdminAuditActions.ResumeFailedWorkflows, capturedEntry.Action);
+        Assert.Equal(details, capturedEntry.Details?.ToString());
+        Assert.Equal(AdminAuditStatuses.Requested, capturedEntry.Status);
+        Assert.Equal(UserName, capturedEntry.UserName);
+    }
+
+    [Theory]
+    [InlineData(true, AdminAuditStatuses.Completed)]
+    [InlineData(false, AdminAuditStatuses.Failed)]
+    public async Task LogWorkflowBulkActionOutcomeAsync_UpdatesTheStatusAndTheDetails(bool succeeded, string status)
+    {
+        const string details = /*lang=json,strict*/
+            """{"request":{"limit":5},"response":{"statusCode":202,"resumed":5}}""";
+        var auditLogger = CreateAuditLogger();
+
+        await auditLogger.LogWorkflowBulkActionOutcomeAsync(EntryId, succeeded, details);
+
+        _repositoryMock.Verify(
+            r => r.UpdateStatusAsync(EntryId, status, details, It.IsAny<CancellationToken>()),
+            Times.Once
+        );
+    }
+
     private AdminAuditLogger CreateAuditLogger() =>
         new(_repositoryMock.Object, CreateHttpContextAccessorWithAuthenticatedUser(), _timeProvider);
 

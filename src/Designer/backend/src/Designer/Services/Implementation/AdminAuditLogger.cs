@@ -7,6 +7,7 @@ using Altinn.Studio.Designer.Repository;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Microsoft.AspNetCore.Http;
+using Newtonsoft.Json.Linq;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
 
@@ -92,6 +93,49 @@ public class AdminAuditLogger : IAdminAuditLogger
         };
 
         return await _repository.AddAsync(entry, cancellationToken);
+    }
+
+    public async Task<long> LogWorkflowBulkActionRequestedAsync(
+        string org,
+        string env,
+        string app,
+        string action,
+        string details,
+        CancellationToken cancellationToken = default
+    )
+    {
+        HttpContext httpContext = _httpContextAccessor.HttpContext ?? throw new InvalidOperationException();
+
+        string userName = AuthenticationHelper.GetDeveloperUserName(httpContext);
+
+        var entry = new AdminAuditLogEntry
+        {
+            Org = org,
+            Env = env,
+            App = app,
+            Action = action,
+            Details = new JRaw(details),
+            Status = AdminAuditStatuses.Requested,
+            UserName = userName,
+            Timestamp = _timeProvider.GetUtcNow(),
+        };
+
+        return await _repository.AddAsync(entry, cancellationToken);
+    }
+
+    public async Task LogWorkflowBulkActionOutcomeAsync(
+        long entryId,
+        bool succeeded,
+        string details,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await _repository.UpdateStatusAsync(
+            entryId,
+            succeeded ? AdminAuditStatuses.Completed : AdminAuditStatuses.Failed,
+            details,
+            cancellationToken
+        );
     }
 
     public async Task LogWorkflowActionCompletedAsync(long entryId, CancellationToken cancellationToken = default)

@@ -433,6 +433,56 @@ public class RuntimeGatewayClient : IRuntimeGatewayClient
     }
 
     /// <inheritdoc />
+    public Task<HttpResponseMessage> GetWorkflowFailureGroupsAsync(
+        string org,
+        string app,
+        AltinnEnvironment environment,
+        DateTimeOffset? failedFrom,
+        DateTimeOffset? failedBefore,
+        CancellationToken cancellationToken
+    )
+    {
+        var query = new QueryBuilder();
+        AddIfPresent(query, "failedFrom", failedFrom?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+        AddIfPresent(
+            query,
+            "failedBefore",
+            failedBefore?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)
+        );
+
+        return SendWorkflowRequestAsync(
+            HttpMethod.Get,
+            org,
+            app,
+            environment,
+            "/workflows/failures",
+            query,
+            cancellationToken
+        );
+    }
+
+    /// <inheritdoc />
+    public Task<HttpResponseMessage> ResumeFailedWorkflowsAsync(
+        string org,
+        string app,
+        AltinnEnvironment environment,
+        ResumeFailedWorkflowsRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        return SendWorkflowRequestAsync(
+            HttpMethod.Post,
+            org,
+            app,
+            environment,
+            "/workflows/resume",
+            query: null,
+            cancellationToken,
+            JsonContent.Create(request)
+        );
+    }
+
+    /// <inheritdoc />
     public Task<HttpResponseMessage> NudgeWorkflowAsync(
         string org,
         string app,

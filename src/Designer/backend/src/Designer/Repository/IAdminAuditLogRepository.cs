@@ -14,5 +14,11 @@ public interface IAdminAuditLogRepository
 
     Task UpdateStatusAsync(long entryId, string status, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Sets the status of an entry and replaces its details with <paramref name="details"/>, a JSON
+    /// object as text.
+    /// </summary>
+    Task UpdateStatusAsync(long entryId, string status, string details, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<AdminAuditLogEntry>> GetForOrgAsync(string org, CancellationToken cancellationToken = default);
 }

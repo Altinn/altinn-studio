@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Constants;
@@ -78,6 +80,11 @@ public class WorkflowsController : ControllerBase
     /// instance. App workflows always do: their collection key is the instance guid.
     /// </summary>
     internal const string UnknownInstanceId = "unknown";
+
+    private static readonly JsonSerializerOptions s_auditDetailsOptions = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
 
     private readonly IRuntimeGatewayClient _runtimeGatewayClient;
     private readonly IAdminAuditLogger _adminAuditLogger;
@@ -184,6 +191,58 @@ public class WorkflowsController : ControllerBase
         );
     }
 
+    [HttpGet("workflows/failures")]
+    public Task<IActionResult> GetWorkflowFailureGroups(
+        string org,
+        string env,
+        string app,
+        [FromQuery] DateTimeOffset? failedFrom,
+        [FromQuery] DateTimeOffset? failedBefore,
+        CancellationToken cancellationToken
+    )
+    {
+        return ForwardToGatewayAsync(
+            org,
+            env,
+            app,
+            (environment, ct) =>
+                _runtimeGatewayClient.GetWorkflowFailureGroupsAsync(
+                    org,
+                    app,
+                    environment,
+                    failedFrom,
+                    failedBefore,
+                    ct
+                ),
+            audit: null,
+            cancellationToken
+        );
+    }
+
+    /// <summary>
+    /// Resumes the failed workflows of one failure group. One entry in the admin audit log covers the
+    /// whole request: it records the group that was asked for and how many workflows the engine
+    /// resumed, and the engine's <c>resumedAt</c>, which every one of those workflows carries.
+    /// </summary>
+    [HttpPost("workflows/resume")]
+    public Task<IActionResult> ResumeFailedWorkflows(
+        string org,
+        string env,
+        string app,
+        [FromBody] ResumeFailedWorkflowsRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        return ForwardToGatewayAsync(
+            org,
+            env,
+            app,
+            (environment, ct) => _runtimeGatewayClient.ResumeFailedWorkflowsAsync(org, app, environment, request, ct),
+            new FailureGroupAudit("bulk resume", AdminAuditActions.ResumeFailedWorkflows, request),
+            cancellationToken
+        );
+    }
+
     [HttpGet("workflows/{workflowId:guid}")]
     public Task<IActionResult> GetWorkflow(
         string org,
@@ -219,7 +278,7 @@ public class WorkflowsController : ControllerBase
             app,
             (environment, ct) =>
                 _runtimeGatewayClient.ResumeWorkflowAsync(org, app, environment, workflowId, cascade is true, ct),
-            new AuditContext("resume", AdminAuditActions.ResumeWorkflow, workflowId),
+            new WorkflowAudit("resume", AdminAuditActions.ResumeWorkflow, workflowId),
             cancellationToken
         );
     }
@@ -238,7 +297,7 @@ public class WorkflowsController : ControllerBase
             env,
             app,
             (environment, ct) => _runtimeGatewayClient.NudgeWorkflowAsync(org, app, environment, workflowId, ct),
-            new AuditContext("nudge", AdminAuditActions.NudgeWorkflow, workflowId),
+            new WorkflowAudit("nudge", AdminAuditActions.NudgeWorkflow, workflowId),
             cancellationToken
         );
     }
@@ -264,16 +323,22 @@ public class WorkflowsController : ControllerBase
             env,
             app,
             (environment, ct) => _runtimeGatewayClient.FailWorkflowAsync(org, app, environment, workflowId, reason, ct),
-            new AuditContext("fail", AdminAuditActions.FailWorkflow, workflowId),
+            new WorkflowAudit("fail", AdminAuditActions.FailWorkflow, workflowId),
             cancellationToken
         );
     }
 
     /// <summary>
-    /// Verb and workflow id for the audit lines emitted on mutations, and the action recorded in the
-    /// admin audit log.
+    /// Verb for the audit lines emitted on mutations, and the action recorded in the admin audit log.
     /// </summary>
-    private sealed record AuditContext(string Verb, string Action, Guid WorkflowId);
+    private abstract record AuditContext(string Verb, string Action);
+
+    /// <summary>A mutation of one workflow.</summary>
+    private sealed record WorkflowAudit(string Verb, string Action, Guid WorkflowId) : AuditContext(Verb, Action);
+
+    /// <summary>A mutation of every workflow in a failure group.</summary>
+    private sealed record FailureGroupAudit(string Verb, string Action, ResumeFailedWorkflowsRequest Request)
+        : AuditContext(Verb, Action);
 
     private delegate Task<HttpResponseMessage> GatewayCall(
         AltinnEnvironment environment,
@@ -327,7 +392,18 @@ public class WorkflowsController : ControllerBase
         HttpResponseMessage response;
         try
         {
-            if (audit is not null)
+            if (audit is FailureGroupAudit groupAudit)
+            {
+                auditEntryId = await _adminAuditLogger.LogWorkflowBulkActionRequestedAsync(
+                    org,
+                    environment.Name,
+                    app,
+                    groupAudit.Action,
+                    BulkResumeDetails(groupAudit.Request),
+                    cancellationToken
+                );
+            }
+            else if (audit is WorkflowAudit workflowAudit)
             {
                 // The admin audit log names the instance the workflow belongs to, as the engine
                 // records it rather than as the client claims it, so the workflow is read first. A
@@ -337,7 +413,7 @@ public class WorkflowsController : ControllerBase
                     org,
                     app,
                     environment,
-                    audit.WorkflowId,
+                    workflowAudit.WorkflowId,
                     cancellationToken
                 );
                 if (!workflowRead.IsSuccessStatusCode)
@@ -354,8 +430,8 @@ public class WorkflowsController : ControllerBase
                     environment.Name,
                     app,
                     instanceId,
-                    audit.WorkflowId,
-                    audit.Action,
+                    workflowAudit.WorkflowId,
+                    workflowAudit.Action,
                     cancellationToken
                 );
             }
@@ -434,7 +510,7 @@ public class WorkflowsController : ControllerBase
         // gateway may have reached the engine before the connection or the time ran out.
         if (auditEntryId is { } entryId)
         {
-            await RecordMutationOutcomeAsync(entryId, response.IsSuccessStatusCode);
+            await RecordMutationOutcomeAsync(entryId, audit, response);
         }
 
         // Ownership of the buffered response moves to the result, which disposes it after MVC has
@@ -491,11 +567,21 @@ public class WorkflowsController : ControllerBase
     /// refused by then, so a failure to write the status is logged and leaves the entry at
     /// requested, rather than hiding the answer from the operator.
     /// </summary>
-    private async Task RecordMutationOutcomeAsync(long entryId, bool succeeded)
+    private async Task RecordMutationOutcomeAsync(long entryId, AuditContext? audit, HttpResponseMessage response)
     {
+        bool succeeded = response.IsSuccessStatusCode;
         try
         {
-            if (succeeded)
+            if (audit is FailureGroupAudit groupAudit)
+            {
+                await _adminAuditLogger.LogWorkflowBulkActionOutcomeAsync(
+                    entryId,
+                    succeeded,
+                    BulkResumeDetails(groupAudit.Request, await ReadBulkResumeAnswerAsync(response)),
+                    CancellationToken.None
+                );
+            }
+            else if (succeeded)
             {
                 await _adminAuditLogger.LogWorkflowActionCompletedAsync(entryId, CancellationToken.None);
             }
@@ -510,15 +596,89 @@ public class WorkflowsController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// What the admin audit log keeps of a bulk resume: the failure group that was asked for, and
+    /// once the engine has answered, what it answered.
+    /// </summary>
+    private static string BulkResumeDetails(ResumeFailedWorkflowsRequest request, JsonObject? answer = null)
+    {
+        var details = new JsonObject { ["request"] = JsonSerializer.SerializeToNode(request, s_auditDetailsOptions) };
+        if (answer is not null)
+        {
+            details["response"] = answer;
+        }
+
+        return details.ToJsonString();
+    }
+
+    /// <summary>
+    /// The engine's answer to a bulk resume, cut down to what the audit log keeps: the status, the
+    /// times, and how many workflows it resumed rather than which. They are found in the engine by
+    /// the <c>resumedAt</c> they share. The response is buffered, so reading it here leaves it
+    /// readable for the result that forwards it.
+    /// </summary>
+    private static async Task<JsonObject> ReadBulkResumeAnswerAsync(HttpResponseMessage response)
+    {
+        var answer = new JsonObject { ["statusCode"] = (int)response.StatusCode };
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return answer;
+            }
+
+            foreach (string name in new[] { "resumedAt", "lastReleaseAt", "remaining" })
+            {
+                if (
+                    root.TryGetProperty(name, out JsonElement value)
+                    && value.ValueKind is JsonValueKind.String or JsonValueKind.Number
+                )
+                {
+                    answer[name] = JsonNode.Parse(value.GetRawText());
+                }
+            }
+
+            foreach (string name in new[] { "resumed", "cascadeResumed" })
+            {
+                if (root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Array)
+                {
+                    answer[name] = value.GetArrayLength();
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // An answer that is not JSON, such as an empty body, leaves the status alone.
+        }
+
+        return answer;
+    }
+
     private bool IsClientDisconnect(CancellationToken cancellationToken) =>
         cancellationToken.IsCancellationRequested || HttpContext?.RequestAborted.IsCancellationRequested is true;
 
     private void LogAuditAttempt(AuditContext audit, string org, AltinnEnvironment environment, string app)
     {
+        if (audit is FailureGroupAudit groupAudit)
+        {
+            _auditLogger.LogInformation(
+                "Workflow mutation attempted: {Verb} on {Target} in {Org}/{App} ({Environment}) by Studio user {User}",
+                audit.Verb,
+                FailureGroupText(groupAudit),
+                org.WithoutLineBreaks(),
+                app.WithoutLineBreaks(),
+                environment.Name.WithoutLineBreaks(),
+                AuditedUser().WithoutLineBreaks()
+            );
+            return;
+        }
+
         _auditLogger.LogInformation(
             "Workflow mutation attempted: {Verb} on workflow {WorkflowId} in {Org}/{App} ({Environment}) by Studio user {User}",
             audit.Verb,
-            audit.WorkflowId,
+            ((WorkflowAudit)audit).WorkflowId,
             org.WithoutLineBreaks(),
             app.WithoutLineBreaks(),
             environment.Name.WithoutLineBreaks(),
@@ -534,10 +694,25 @@ public class WorkflowsController : ControllerBase
         string outcome
     )
     {
+        if (audit is FailureGroupAudit groupAudit)
+        {
+            _auditLogger.LogInformation(
+                "Workflow mutation: {Verb} on {Target} in {Org}/{App} ({Environment}) by Studio user {User}, outcome: {Outcome}",
+                audit.Verb,
+                FailureGroupText(groupAudit),
+                org.WithoutLineBreaks(),
+                app.WithoutLineBreaks(),
+                environment.Name.WithoutLineBreaks(),
+                AuditedUser().WithoutLineBreaks(),
+                outcome
+            );
+            return;
+        }
+
         _auditLogger.LogInformation(
             "Workflow mutation: {Verb} on workflow {WorkflowId} in {Org}/{App} ({Environment}) by Studio user {User}, outcome: {Outcome}",
             audit.Verb,
-            audit.WorkflowId,
+            ((WorkflowAudit)audit).WorkflowId,
             org.WithoutLineBreaks(),
             app.WithoutLineBreaks(),
             environment.Name.WithoutLineBreaks(),
@@ -545,6 +720,13 @@ public class WorkflowsController : ControllerBase
             outcome
         );
     }
+
+    /// <summary>
+    /// What a mutation of many workflows acted on, for an audit line. The failure group is written as
+    /// JSON, which escapes any line break in the caller's text.
+    /// </summary>
+    private static string FailureGroupText(FailureGroupAudit audit) =>
+        $"failure group {JsonSerializer.Serialize(audit.Request, s_auditDetailsOptions)}";
 
     // The gateway only sees Designer's shared Maskinporten client, so the audit lines here are the
     // ones that attribute the mutation to a human operator.
