@@ -195,8 +195,10 @@ internal sealed class CollectionEventHub(
             var size = Math.Min(_changed.Count + _swept.Count, _settings.MaxBatchSize);
 
             // Up to a quarter of the batch is the sweep's. Changes alone could otherwise fill every batch, and the
-            // idle streams would go silent.
+            // idle streams would go silent. A batch of one has no room for both, so they take turns.
             var sweepShare = Math.Min(_swept.Count, Math.Max(1, _settings.MaxBatchSize / 4));
+            if (_settings.MaxBatchSize == 1 && _batchesTaken % 2 == 0)
+                sweepShare = 0;
             var batch = new List<CollectionId>(size);
             _changed.TakeInto(batch, size - sweepShare);
             _swept.TakeInto(batch, size - batch.Count);

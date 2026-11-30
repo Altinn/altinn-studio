@@ -15,7 +15,7 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
     private static readonly CollectionId _collection = new("ns", "key");
     private static readonly TimeSpan _sweepInterval = TimeSpan.FromSeconds(5);
 
-    private readonly FakeTimeProvider _time = new(DateTimeOffset.UtcNow);
+    private readonly RecordingTimeProvider _time = new(DateTimeOffset.UtcNow);
     private readonly Mock<IEngineRepository> _repository = new();
     private readonly ConcurrentQueue<IReadOnlyList<CollectionId>> _reads = new();
     private readonly CollectionEventHub _hub;
@@ -146,26 +146,56 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
         // Arrange: the first read takes three of the four collections and leaves the last one dirty
         var collections = Enumerable.Range(0, 4).Select(i => new CollectionId("ns", $"key-{i}")).ToList();
         var subscriptions = collections.Select(c => _hub.TrySubscribe(c)!).ToList();
-        var (started, gates) = GateReads(1);
+        var (started, gates) = GateReads(2);
         await StartHub();
         await WaitFor(started[0]);
 
-        // Act: while that read is in flight a sweep marks all four, and notifications name two of them
+        // Act: while each of the first two reads is in flight a sweep marks all four, and notifications name two
         _hub.MarkAllDirty();
         _hub.MarkDirty(collections[1]);
         _hub.MarkDirty(collections[2]);
         gates[0].SetResult();
-        await WaitForReads(3);
+        await WaitFor(started[1]);
+        _hub.MarkAllDirty();
+        _hub.MarkDirty(collections[3]);
+        _hub.MarkDirty(collections[1]);
+        gates[1].SetResult();
+        await WaitForReads(4);
 
-        // Assert
+        // Assert: the second and the third read each leave a changed collection waiting and take a swept one
         Assert.Equal(
             [
                 [collections[0], collections[1], collections[2]],
                 [collections[3], collections[1], collections[0]],
-                [collections[2]],
+                [collections[2], collections[3], collections[0]],
+                [collections[1]],
             ],
             _reads
         );
+        subscriptions.ForEach(s => s.Dispose());
+    }
+
+    [Fact]
+    public async Task ChangedAndSweptCollections_TakeTurnsInBatchesOfOne()
+    {
+        // Arrange: the first reads of the three collections are taken, and the last of them is in flight
+        using var hub = CreateHub(maxBatchSize: 1, maxStreams: 4);
+        var collections = Enumerable.Range(0, 3).Select(i => new CollectionId("ns", $"key-{i}")).ToList();
+        var subscriptions = collections.Select(c => hub.TrySubscribe(c)!).ToList();
+        var (started, gates) = GateReads(3);
+        await hub.StartAsync(TestContext.Current.CancellationToken);
+        gates[0].SetResult();
+        gates[1].SetResult();
+        await WaitFor(started[2]);
+
+        // Act: a sweep marks all three, and a notification names the second
+        hub.MarkAllDirty();
+        hub.MarkDirty(collections[1]);
+        gates[2].SetResult();
+        await WaitForReads(6);
+
+        // Assert: the changed one is not left until the sweep's two are read
+        Assert.Equal([collections[0], collections[1], collections[2]], _reads.Skip(3).Select(Assert.Single));
         subscriptions.ForEach(s => s.Dispose());
     }
 
@@ -245,8 +275,8 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
     [Fact]
     public async Task FailedRead_KeepsTheCollectionDirty_AndIsRetriedAfterABackoffThatDoublesUpToFiveSeconds()
     {
-        // Arrange
-        var attempts = new ConcurrentQueue<DateTimeOffset>();
+        // Arrange: each attempt notes how many delays the hub had asked its clock for before it
+        var delaysBeforeAttempt = new ConcurrentQueue<int>();
         _repository
             .Setup(r =>
                 r.GetCollectionDetails(It.IsAny<IReadOnlyCollection<CollectionId>>(), It.IsAny<CancellationToken>())
@@ -254,8 +284,8 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
             .ReturnsAsync(
                 (IReadOnlyCollection<CollectionId> collections, CancellationToken _) =>
                 {
-                    attempts.Enqueue(_time.GetUtcNow());
-                    if (attempts.Count <= 4)
+                    delaysBeforeAttempt.Enqueue(_time.Delays.Count);
+                    if (delaysBeforeAttempt.Count <= 4)
                         throw new InvalidOperationException("database unavailable");
                     return collections.ToDictionary(c => c, c => Snapshot(c, version: 1));
                 }
@@ -264,20 +294,17 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
         var subscription = _hub.TrySubscribe(_collection)!;
         var retried = Next(subscription, TimeSpan.FromSeconds(30));
 
-        // Act: time moves on in steps, since the hub arms each delay only after the read before it has failed
-        for (int i = 0; !retried.IsCompleted && i < 200; i++)
-        {
-            _time.Advance(TimeSpan.FromMilliseconds(200));
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
+        // Act: the steps are shorter than the sweep interval, so the first retry is not the sweep's doing
+        await AdvanceUntilCompleted(retried, step: TimeSpan.FromSeconds(1));
 
-        // Assert: a delay shows up to a few steps longer when the hub was slow to arm it
+        // Assert: between two attempts the hub waits once, for the backoff. Had it let go of the collection, it
+        // would wait for the sweep as well.
         Assert.Equal(_collection.Key, (await retried)?.Key);
-        var times = attempts.ToArray();
+        var delays = _time.Delays.ToArray();
+        var attempts = delaysBeforeAttempt.Take(5).ToArray();
         Assert.Equal(
-            [1, 2, 4, 5],
-            times.Zip(times.Skip(1), (attempt, next) => (next - attempt).TotalSeconds),
-            (expected, actual) => actual >= expected && actual < expected + 1
+            new double[][] { [1], [2], [4], [5] },
+            attempts.Zip(attempts.Skip(1), (before, after) => delays[before..after].Select(d => d.TotalSeconds))
         );
         subscription.Dispose();
     }
@@ -291,12 +318,8 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
         await Next(subscription);
         var swept = Next(subscription);
 
-        // Act: the hub may not have armed its sweep timer yet, so time moves on until it fires
-        for (int i = 0; !swept.IsCompleted && i < 10; i++)
-        {
-            _time.Advance(_sweepInterval);
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
+        // Act
+        await AdvanceUntilCompleted(swept, step: _sweepInterval);
 
         // Assert
         Assert.Equal(2, (await swept)?.UpdatedAt?.Second);
@@ -465,6 +488,19 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
 
     private Task StartHub() => _hub.StartAsync(TestContext.Current.CancellationToken);
 
+    /// <summary>
+    /// Moves time on in steps until <paramref name="task"/> ends. The hub arms a delay only when it gets to it, so
+    /// one step could come before the delay it is meant to end.
+    /// </summary>
+    private async Task AdvanceUntilCompleted(Task task, TimeSpan step)
+    {
+        while (!task.IsCompleted)
+        {
+            _time.Advance(step);
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+    }
+
     private static async Task<WorkflowCollectionDetailResponse?> Next(
         CollectionEventSubscription subscription,
         TimeSpan? timeout = null
@@ -484,4 +520,16 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
             CreatedAt = DateTimeOffset.UnixEpoch,
             UpdatedAt = DateTimeOffset.UnixEpoch.AddSeconds(version),
         };
+
+    /// <summary>Records the length of every delay the hub asks for.</summary>
+    private sealed class RecordingTimeProvider(DateTimeOffset now) : FakeTimeProvider(now)
+    {
+        public ConcurrentQueue<TimeSpan> Delays { get; } = new();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Delays.Enqueue(dueTime);
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
+    }
 }

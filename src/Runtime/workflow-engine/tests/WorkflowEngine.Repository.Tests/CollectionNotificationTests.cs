@@ -372,14 +372,15 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
         }
 
         // The repository may not have started the retry's delay yet, so time moves on until it has passed
-        for (int i = 0; !failing.IsCompleted && i < 500; i++)
+        var failed = failing.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        while (!failed.IsCompleted)
         {
             time.Advance(retryDelay);
             await Task.Delay(10, TestContext.Current.CancellationToken);
         }
 
         // Assert
-        Assert.Null(await failing);
+        Assert.Null(await failed);
         Assert.Equal(PersistentItemStatus.Processing, (await fixture.GetWorkflow(parked.DatabaseId))?.Status);
     }
 

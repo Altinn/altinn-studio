@@ -48,9 +48,10 @@ internal sealed class CollectionEventStream : IAsyncDisposable
         while (true)
         {
             var left = TimeSpan.FromSeconds(30) - Stopwatch.GetElapsedTime(started);
-            var data =
-                await NextData(left > TimeSpan.Zero ? left : TimeSpan.Zero)
-                ?? throw new InvalidOperationException("The stream ended first.");
+            if (left <= TimeSpan.Zero)
+                throw new TimeoutException("No snapshot satisfied the predicate in 30 seconds.");
+
+            var data = await NextData(left) ?? throw new InvalidOperationException("The stream ended first.");
             var snapshot =
                 JsonSerializer.Deserialize<WorkflowCollectionDetailResponse>(data, JsonSerializerOptions.Web)
                 ?? throw new InvalidOperationException($"Not a collection snapshot: {data}");
