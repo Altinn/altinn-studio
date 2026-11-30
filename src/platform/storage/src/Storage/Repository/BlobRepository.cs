@@ -7,6 +7,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Platform.Storage.Configuration;
+using Altinn.Platform.Storage.Helpers;
 using Azure;
 using Azure.Core;
 using Azure.Identity;
@@ -45,7 +46,7 @@ public class BlobRepository(
 {
     private const string _authenticationFailedErrorCode = "AuthenticationFailed";
     private const int _blobBatchDeleteLimit = 256;
-    private const string _credsCacheKey = "creds";
+    private const string _credsCacheKey = MemoryCachePrefixes.AzureCredentials;
     private readonly AzureStorageConfiguration _storageConfiguration = storageConfiguration.Value;
     private readonly IMemoryCache _memoryCache = memoryCache;
     private readonly ILogger<BlobRepository> _logger = logger;
@@ -597,7 +598,7 @@ public class BlobRepository(
     )
     {
         Uri serviceUri = GetServiceUri(org, storageAccountNumber);
-        string cacheKey = $"user-delegation-key-{serviceUri}";
+        string cacheKey = MemoryCachePrefixes.UserDelegationKey + serviceUri;
         if (TryGetCachedUserDelegationKey(cacheKey, validUntil, out UserDelegationKey key))
         {
             return key;
@@ -694,6 +695,6 @@ public class BlobRepository(
 
     private static string GetClientCacheKey(string org, int? storageAccountNumber)
     {
-        return $"blob-{org}-{storageAccountNumber}";
+        return $"{MemoryCachePrefixes.BlobContainerClient}{org}-{storageAccountNumber}";
     }
 }

@@ -67,7 +67,7 @@ public class PgTextRepository : ITextRepository
     public async Task<TextResource> Get(string org, string app, string language)
     {
         ValidateArguments(org, app, language);
-        string cacheKey = $"tid:{GetTextId(org, app, language)}";
+        string cacheKey = MemoryCachePrefixes.TextResource + GetTextId(org, app, language);
         if (!_memoryCache.TryGetValue(cacheKey, out TextResource textResource))
         {
             await using NpgsqlCommand pgcom = _dataSource.CreateCommand(_readSql);

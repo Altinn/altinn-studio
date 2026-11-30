@@ -97,8 +97,8 @@ public class A2OndemandFormattingService : IA2OndemandFormattingService
                 obj
             );
 
-            string cacheKeyXslt = $"xslt:{printViewXslBE.Id}";
-            string cacheKeyPdfParams = $"pdf:{printViewXslBE.Id}";
+            string cacheKeyXslt = MemoryCachePrefixes.A2PrintXslt + printViewXslBE.Id;
+            string cacheKeyPdfParams = MemoryCachePrefixes.A2PrintPdfParameters + printViewXslBE.Id;
             if (
                 !_memoryCache.TryGetValue(
                     cacheKeyXslt,

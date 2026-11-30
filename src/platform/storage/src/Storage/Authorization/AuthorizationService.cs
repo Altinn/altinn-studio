@@ -765,6 +765,9 @@ public class AuthorizationService(
             }
         }
 
-        return subjectKey.ToString() + actionKey.ToString() + resourceKey.ToString();
+        return MemoryCachePrefixes.PdpDecision
+            + subjectKey.ToString()
+            + actionKey.ToString()
+            + resourceKey.ToString();
     }
 }

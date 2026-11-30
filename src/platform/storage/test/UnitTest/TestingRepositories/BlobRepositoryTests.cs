@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 using Altinn.Platform.Storage.Configuration;
+using Altinn.Platform.Storage.Helpers;
 using Altinn.Platform.Storage.Repository;
 using Altinn.Platform.Storage.UnitTest.Fixture;
 using Azure.Core;
@@ -403,7 +404,8 @@ public class BlobRepositoryAzuriteTests(BlobRepositoryAzuriteFixture fixture)
             lifetime
         );
         object cacheKey = Assert.Single(memoryCache.Keys, key =>
-            key is string name && name.StartsWith("user-delegation-key-", StringComparison.Ordinal)
+            key is string name
+            && name.StartsWith(MemoryCachePrefixes.UserDelegationKey, StringComparison.Ordinal)
         );
         UserDelegationKey cachedKey = memoryCache.Get<UserDelegationKey>(cacheKey)!;
         memoryCache.Set(

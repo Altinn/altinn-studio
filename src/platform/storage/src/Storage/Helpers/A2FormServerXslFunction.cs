@@ -213,7 +213,7 @@ public class A2FormServerXslFunction
     /// </returns>
     public XmlDocument GetDOM(string wsInputParams)
     {
-        string cacheKey = $"pa:{wsInputParams}";
+        string cacheKey = MemoryCachePrefixes.A2FormServerResponse + wsInputParams;
         if (!MemoryCache.TryGetValue(cacheKey, out XmlDocument xdoc))
         {
             const string XMLStart =

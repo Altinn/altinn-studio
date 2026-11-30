@@ -519,6 +519,19 @@ public class AuthorizationServiceTest
     }
 
     [Fact]
+    public async Task AuthorizeEnrichedInstanceAction_CachesDecisionUnderPepPrefix()
+    {
+        List<XacmlJsonRequestRoot> requests = [];
+        using MemoryCache cache = new(new MemoryCacheOptions());
+        AuthorizationService service = CreateRequestCapturingService(requests, memoryCache: cache);
+
+        await service.AuthorizeEnrichedInstanceAction(CreateDomainInstance(), "read");
+
+        string key = Assert.IsType<string>(Assert.Single(cache.Keys));
+        Assert.StartsWith("PEP:urn:", key, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AuthorizeAnyOfInstanceActions_MigratedDataValues_PreservesApprovedRequestShape()
     {
         InstanceInternal instance = CreateDomainInstance();

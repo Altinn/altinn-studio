@@ -216,6 +216,62 @@ public class ApplicationTests : IClassFixture<ApplicationFixture>
         int count = await PostgresUtil.RunCountQuery(sql);
         Assert.Equal(1, count);
     }
+
+    /// <summary>
+    /// FindOne returns the updated application after Update, not the cached one
+    /// </summary>
+    [Fact]
+    public async Task Application_FindOne_AfterUpdate_ReturnsUpdated()
+    {
+        // Arrange
+        await _applicationFixture.ApplicationRepo.Create(_a1);
+        await _applicationFixture.ApplicationRepo.FindOne(AppId1, "ttd");
+        _a1.VersionId = "v2";
+
+        // Act
+        await _applicationFixture.ApplicationRepo.Update(_a1);
+        Application a = await _applicationFixture.ApplicationRepo.FindOne(AppId1, "ttd");
+
+        // Assert
+        Assert.Equal("v2", a.VersionId);
+    }
+
+    /// <summary>
+    /// FindOne returns the new application after Create replaces an existing one, not the cached one
+    /// </summary>
+    [Fact]
+    public async Task Application_FindOne_AfterUpsert_ReturnsReplaced()
+    {
+        // Arrange
+        await _applicationFixture.ApplicationRepo.Create(_a1);
+        await _applicationFixture.ApplicationRepo.FindOne(AppId1, "ttd");
+        _a1.VersionId = "v3";
+
+        // Act
+        await _applicationFixture.ApplicationRepo.Create(_a1);
+        Application a = await _applicationFixture.ApplicationRepo.FindOne(AppId1, "ttd");
+
+        // Assert
+        Assert.Equal("v3", a.VersionId);
+    }
+
+    /// <summary>
+    /// FindOne returns null after Delete, not the cached application
+    /// </summary>
+    [Fact]
+    public async Task Application_FindOne_AfterDelete_ReturnsNull()
+    {
+        // Arrange
+        await _applicationFixture.ApplicationRepo.Create(_a1);
+        await _applicationFixture.ApplicationRepo.FindOne(AppId1, "ttd");
+
+        // Act
+        await _applicationFixture.ApplicationRepo.Delete(AppId1, "ttd");
+        Application a = await _applicationFixture.ApplicationRepo.FindOne(AppId1, "ttd");
+
+        // Assert
+        Assert.Null(a);
+    }
 }
 
 public class ApplicationFixture

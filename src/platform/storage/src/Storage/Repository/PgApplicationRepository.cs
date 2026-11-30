@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Platform.Storage.Configuration;
+using Altinn.Platform.Storage.Helpers;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
@@ -39,7 +40,7 @@ public class PgApplicationRepository : IApplicationRepository
     private readonly IMemoryCache _memoryCache;
     private readonly MemoryCacheEntryOptions _cacheEntryOptionsTitles;
     private readonly MemoryCacheEntryOptions _cacheEntryOptionsMetadata;
-    private readonly string _cacheKey = "allAppTitles";
+    private readonly string _cacheKey = MemoryCachePrefixes.ApplicationTitles;
     private readonly NpgsqlDataSource _dataSource;
 
     /// <summary>
@@ -106,7 +107,7 @@ public class PgApplicationRepository : IApplicationRepository
         CancellationToken cancellationToken = default
     )
     {
-        string cacheKey = $"aid:{appId}";
+        string cacheKey = GetCacheKey(appId);
         if (!_memoryCache.TryGetValue(cacheKey, out Application application))
         {
             await using NpgsqlCommand pgcom = _dataSource.CreateCommand(_readByIdSql);
@@ -142,6 +143,7 @@ public class PgApplicationRepository : IApplicationRepository
 
         await pgcom.ExecuteNonQueryAsync();
 
+        _memoryCache.Remove(GetCacheKey(item.Id));
         return item;
     }
 
@@ -158,7 +160,7 @@ public class PgApplicationRepository : IApplicationRepository
 
         await pgcom.ExecuteNonQueryAsync();
 
-        _memoryCache.Set(item.Id, item, _cacheEntryOptionsMetadata);
+        _memoryCache.Remove(GetCacheKey(item.Id));
         return item;
     }
 
@@ -170,6 +172,7 @@ public class PgApplicationRepository : IApplicationRepository
         pgcom.Parameters.AddWithValue(NpgsqlDbType.Text, org);
 
         var rc = await pgcom.ExecuteNonQueryAsync();
+        _memoryCache.Remove(GetCacheKey(appId));
         return rc == 1;
     }
 
@@ -203,4 +206,7 @@ public class PgApplicationRepository : IApplicationRepository
     {
         return appId.Split('/')[1];
     }
+
+    private static string GetCacheKey(string appId) =>
+        MemoryCachePrefixes.ApplicationMetadata + appId;
 }

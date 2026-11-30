@@ -526,7 +526,7 @@ public class MigrationController : ControllerBase
     {
         try
         {
-            string cacheKey = $"tid:{org}-{app}-{language}";
+            string cacheKey = $"{MemoryCachePrefixes.TextResource}{org}-{app}-{language}";
             if (_memoryCache.Get(cacheKey) != null)
             {
                 _memoryCache.Remove(cacheKey);

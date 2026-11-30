@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Platform.Storage.Configuration;
+using Altinn.Platform.Storage.Helpers;
 using Altinn.Platform.Storage.Models;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
@@ -17,7 +18,7 @@ namespace Altinn.Platform.Storage.Repository;
 /// </summary>
 public class AltinnCdnOrganisationRepository : IOrganisationRepository
 {
-    private const string _cacheKey = "altinnCdnOrgs";
+    private const string _cacheKey = MemoryCachePrefixes.CdnOrganisations;
 
     private static readonly SemaphoreSlim _cacheFillLock = new(1, 1);
 
