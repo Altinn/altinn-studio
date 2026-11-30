@@ -1364,7 +1364,7 @@ public class ProcessNextRequestFactoryTests
         Assert.DoesNotContain(ReleaseProcessingStatus.Key, keys);
 
         var payload = Assert.Single(ExtractExecuteServiceTaskPayloads(bundle));
-        Assert.Equal("signing", payload.ServiceTaskType);
+        Assert.Equal("signing", payload.TaskType);
 
         var step = Assert.Single(ExtractExecuteServiceTaskSteps(bundle));
         Assert.Equal($"{ExecuteServiceTask.Key}: 0", step.OperationId);
@@ -1454,7 +1454,7 @@ public class ProcessNextRequestFactoryTests
         var stageStep = Assert.Single(ExtractServiceTaskSteps(bundle));
         Assert.Equal(0, stageStep.Payload.ItemIndex);
         Assert.Equal($"{ExecuteServiceTask.Key}: 0", stageStep.OperationId);
-        Assert.Equal("signing", stageStep.Payload.ServiceTaskType);
+        Assert.Equal("signing", stageStep.Payload.TaskType);
 
         // Primary: in the primary workflow, after the commit boundary, and its last step.
         var keys = ExtractCommandKeys(bundle);
@@ -1614,7 +1614,7 @@ public class ProcessNextRequestFactoryTests
         Assert.True(operationIds.IndexOf($"{MintMailbox.Key}: 0") > operationIds.IndexOf(CommitProcessState.Key));
 
         MintMailboxPayload payload = ExtractMintPayload(bundle);
-        Assert.Equal("archiving", payload.ServiceTaskType);
+        Assert.Equal("archiving", payload.TaskType);
         Assert.Equal(0, payload.StageIndex);
     }
 

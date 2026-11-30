@@ -295,7 +295,8 @@ public class WorkflowEngineCallbackController : ControllerBase
                         payload,
                         instanceDataUnitOfWork,
                         updatedState,
-                        success.ProcessNextContinuation?.Action,
+                        success.ProcessNextContinuation,
+                        success.Release,
                         cancellationToken
                     );
 
@@ -321,6 +322,25 @@ public class WorkflowEngineCallbackController : ControllerBase
                             payload.ExecutionReferenceTime,
                             processNextContinuation.Action,
                             cancellationToken: cancellationToken
+                        );
+                }
+                else if (success.Release)
+                {
+                    if (GetCollectionKey() is not { } collectionKey)
+                    {
+                        return MissingCollectionKey(commandKey, instanceId, activity);
+                    }
+
+                    await _serviceProvider
+                        .GetRequiredService<IWorkflowEngineService>()
+                        .EnqueueRelease(
+                            instanceDataUnitOfWork.Instance,
+                            payload.WorkflowId,
+                            collectionKey,
+                            updatedState,
+                            payload.Actor,
+                            payload.StepId.ToString(),
+                            cancellationToken
                         );
                 }
 
@@ -556,7 +576,8 @@ public class WorkflowEngineCallbackController : ControllerBase
         AppCallbackPayload payload,
         InstanceDataUnitOfWork unitOfWork,
         string state,
-        string? autoAdvanceAction,
+        ProcessNextContinuation? advance,
+        bool release,
         CancellationToken cancellationToken
     )
     {
@@ -570,7 +591,8 @@ public class WorkflowEngineCallbackController : ControllerBase
                 Payload = payload,
                 DataAccessor = unitOfWork,
                 State = state,
-                AutoAdvanceAction = autoAdvanceAction,
+                Advance = advance,
+                Release = release,
             },
             cancellationToken
         );

@@ -37,6 +37,7 @@ public class ServiceTaskRelayFrontierTests
     private const string App = "test-app";
     private const string Namespace = "ttd/test-app";
     private const string ServiceTaskType = "archiving";
+    private static readonly PipelineId ArchivingPipeline = PipelineId.ServiceTask(ServiceTaskType);
     private const string TaskId = "Task_2";
 
     private static readonly Guid _instanceGuid = new("2b3e9260-24d9-4c0a-8b93-ef2c9c7dcbde");
@@ -155,6 +156,12 @@ public class ServiceTaskRelayFrontierTests
             string? collectionKey = null,
             Dictionary<string, string>? labels = null,
             IReadOnlyList<PersistentItemStatus>? statuses = null,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
+
+        public Task<MailboxResponse?> GetMailbox(
+            string ns,
+            Guid mailboxId,
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
 
@@ -288,7 +295,8 @@ public class ServiceTaskRelayFrontierTests
                 == "callback-token"
             ),
             new ProcessStepOptionsResolver([]),
-            processEngine.Object
+            processEngine.Object,
+            Mock.Of<IWorkflowEngineService>(MockBehavior.Strict)
         );
     }
 
@@ -341,7 +349,8 @@ public class ServiceTaskRelayFrontierTests
                 language: null
             ),
             State = "published-state",
-            AutoAdvanceAction = processNext?.Action,
+            Advance = processNext,
+            Release = false,
         };
 
     private static AppCallbackMailbox Delivered(Guid mailboxId, long seq) =>
@@ -414,7 +423,7 @@ public class ServiceTaskRelayFrontierTests
             collection,
             ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.Completed(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 Guid.NewGuid(),
                 carry,
                 PrepareIndex,
@@ -432,7 +441,7 @@ public class ServiceTaskRelayFrontierTests
             collection,
             ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.Completed(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 Guid.NewGuid(),
                 carry,
                 new CarriedMailbox { Id = _archiveMailboxId, Deadline = _deadline },
@@ -452,7 +461,7 @@ public class ServiceTaskRelayFrontierTests
                 collection,
                 ServiceTaskRelay.DecideReply(
                     ServiceTaskReplyResult.AwaitNextReply(),
-                    ServiceTaskType,
+                    ArchivingPipeline,
                     Guid.NewGuid(),
                     Delivered(_archiveMailboxId, seq),
                     carry,
@@ -472,7 +481,7 @@ public class ServiceTaskRelayFrontierTests
             collection,
             ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.Completed(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 Guid.NewGuid(),
                 Delivered(_archiveMailboxId, 2),
                 carry,
@@ -496,7 +505,7 @@ public class ServiceTaskRelayFrontierTests
             collection,
             ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.Completed(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 Guid.NewGuid(),
                 carry,
                 new CarriedMailbox { Id = _journalMailboxId, Deadline = _deadline },
@@ -514,7 +523,7 @@ public class ServiceTaskRelayFrontierTests
             collection,
             ServiceTaskRelay.DecideReply(
                 ServiceTaskResult.Completed(),
-                ServiceTaskType,
+                ArchivingPipeline,
                 Guid.NewGuid(),
                 Closed(_journalMailboxId, 0),
                 carry,
@@ -548,7 +557,7 @@ public class ServiceTaskRelayFrontierTests
             collection,
             ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.EndTask("reject"),
-                ServiceTaskType,
+                ArchivingPipeline,
                 Guid.NewGuid(),
                 carry,
                 new CarriedMailbox { Id = _archiveMailboxId, Deadline = _deadline },
@@ -589,7 +598,7 @@ public class ServiceTaskRelayFrontierTests
                 collection,
                 ServiceTaskRelay.DecideStage(
                     ServiceTaskResult.Completed(),
-                    ServiceTaskType,
+                    ArchivingPipeline,
                     Guid.NewGuid(),
                     new WorkflowCallbackStateCarry(),
                     stage,

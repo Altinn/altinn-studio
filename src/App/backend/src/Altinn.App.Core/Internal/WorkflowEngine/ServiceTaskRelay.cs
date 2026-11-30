@@ -33,27 +33,31 @@ internal sealed class ServiceTaskRelay
     private readonly IWorkflowCallbackTokenGenerator _callbackTokenGenerator;
     private readonly ProcessStepOptionsResolver _stepOptionsResolver;
     private readonly IProcessEngine _processEngine;
+    private readonly IWorkflowEngineService _workflowEngineService;
 
     public ServiceTaskRelay(
         IWorkflowEngineClient workflowEngineClient,
         IWorkflowCallbackTokenGenerator callbackTokenGenerator,
         ProcessStepOptionsResolver stepOptionsResolver,
-        IProcessEngine processEngine
+        IProcessEngine processEngine,
+        IWorkflowEngineService workflowEngineService
     )
     {
         _workflowEngineClient = workflowEngineClient;
         _callbackTokenGenerator = callbackTokenGenerator;
         _stepOptionsResolver = stepOptionsResolver;
         _processEngine = processEngine;
+        _workflowEngineService = workflowEngineService;
     }
 
     /// <summary>
     /// Maps a stage's result. Completing the stage starts the next item's workflow, or, after the last item, ends
-    /// the task with no action. Ending the task closes the open mailbox first, if one is.
+    /// the task with no action. Ending the task, or an action pipeline's release, closes the open mailbox first, if
+    /// one is.
     /// </summary>
     internal static WorkflowEngineCommandResult DecideStage(
         ServiceTaskResult result,
-        string serviceTaskType,
+        PipelineId pipelineId,
         Guid stepId,
         WorkflowCallbackStateCarry carry,
         int stageIndex,
@@ -61,9 +65,18 @@ internal sealed class ServiceTaskRelay
     ) =>
         result switch
         {
-            CompletedServiceTaskResult => CarryOn(serviceTaskType, stepId, carry, stageIndex, pipeline, closing: null),
-            EndedServiceTaskResult ended => EndTask(ended.Action, serviceTaskType, stepId, carry),
-            _ => DeferOrFail(result, serviceTaskType),
+            CompletedServiceTaskResult => CarryOn(
+                pipelineId,
+                stepId,
+                carry,
+                stageIndex,
+                pipeline,
+                closing: null,
+                endingActor: null
+            ),
+            EndedServiceTaskResult ended => EndTask(ended.Action, pipelineId, stepId, carry, endingActor: null),
+            ReleasedServiceTaskResult => Release(pipelineId, stepId, carry),
+            _ => DeferOrFail(result, pipelineId),
         };
 
     /// <summary>
@@ -72,7 +85,7 @@ internal sealed class ServiceTaskRelay
     /// </summary>
     internal static WorkflowEngineCommandResult DecideSend(
         ServiceTaskResult result,
-        string serviceTaskType,
+        PipelineId pipelineId,
         Guid stepId,
         WorkflowCallbackStateCarry carry,
         CarriedMailbox mailbox,
@@ -83,14 +96,15 @@ internal sealed class ServiceTaskRelay
         switch (result)
         {
             case CompletedServiceTaskResult:
-                if (StepIdMissing(stepId, serviceTaskType, "enqueue the stage's first receiver") is { } noKey)
+                if (StepIdMissing(stepId, pipelineId, "enqueue the stage's first receiver") is { } noKey)
                 {
                     return noKey;
                 }
 
                 var handover = new ServiceTaskHandover(
+                    pipelineId,
                     stageIndex,
-                    WorkflowStepSet.PlanReceive(serviceTaskType, stage, stageIndex),
+                    WorkflowStepSet.PlanReceive(pipelineId, stage, stageIndex),
                     new MailboxTarget(mailbox.Id, stageIndex)
                 );
                 return new SuccessfulWorkflowEngineCommandResult
@@ -99,10 +113,13 @@ internal sealed class ServiceTaskRelay
                 };
 
             case EndedServiceTaskResult ended:
-                return EndTask(ended.Action, serviceTaskType, stepId, carry);
+                return EndTask(ended.Action, pipelineId, stepId, carry, endingActor: null);
+
+            case ReleasedServiceTaskResult:
+                return Release(pipelineId, stepId, carry);
 
             default:
-                return DeferOrFail(result, serviceTaskType);
+                return DeferOrFail(result, pipelineId);
         }
     }
 
@@ -110,23 +127,25 @@ internal sealed class ServiceTaskRelay
     /// Maps an external stage's reply handler's or timeout handler's result: <paramref name="receipt"/> is the
     /// engine's rendezvous the step ran on, and the mailbox it names is the stage's. Awaiting the next reply
     /// enqueues the stage's next receiver. Completing closes the mailbox and carries on as a completed stage does;
-    /// ending the task closes it and ends the task.
+    /// ending the task closes it and ends the task. A process transition this starts runs as
+    /// <paramref name="endingActor"/>, or as the workflow's actor when it is null.
     /// </summary>
     internal static WorkflowEngineCommandResult DecideReply(
         ServiceTaskReplyResult result,
-        string serviceTaskType,
+        PipelineId pipelineId,
         Guid stepId,
         AppCallbackMailbox receipt,
         WorkflowCallbackStateCarry carry,
         ServiceTaskItem.ExternalStage stage,
         int stageIndex,
-        ServiceTaskPipeline pipeline
+        ServiceTaskPipeline pipeline,
+        Actor? endingActor = null
     )
     {
         switch (result)
         {
             case ServiceTaskAwaitNextReplyResult:
-                if (StepIdMissing(stepId, serviceTaskType, "enqueue the stage's next receiver") is { } noKey)
+                if (StepIdMissing(stepId, pipelineId, "enqueue the stage's next receiver") is { } noKey)
                 {
                     return noKey;
                 }
@@ -135,7 +154,7 @@ internal sealed class ServiceTaskRelay
                 {
                     ServiceTaskContinuation = new ServiceTaskContinuation.AwaitNextMessage(
                         receipt.Id,
-                        serviceTaskType,
+                        pipelineId,
                         stageIndex,
                         receipt.Seq,
                         stage.StepOptions,
@@ -144,13 +163,16 @@ internal sealed class ServiceTaskRelay
                 };
 
             case CompletedServiceTaskResult:
-                return CarryOn(serviceTaskType, stepId, carry, stageIndex, pipeline, closing: receipt.Id);
+                return CarryOn(pipelineId, stepId, carry, stageIndex, pipeline, closing: receipt.Id, endingActor);
 
             case EndedServiceTaskResult ended:
-                return EndTask(ended.Action, serviceTaskType, stepId, carry);
+                return EndTask(ended.Action, pipelineId, stepId, carry, endingActor);
+
+            case ReleasedServiceTaskResult:
+                return Release(pipelineId, stepId, carry);
 
             default:
-                return DeferOrFail(result, serviceTaskType);
+                return DeferOrFail(result, pipelineId);
         }
     }
 
@@ -160,27 +182,29 @@ internal sealed class ServiceTaskRelay
     /// with no action after the last item, as <see cref="EndTask"/> does.
     /// </summary>
     private static WorkflowEngineCommandResult CarryOn(
-        string serviceTaskType,
+        PipelineId pipelineId,
         Guid stepId,
         WorkflowCallbackStateCarry carry,
         int itemIndex,
         ServiceTaskPipeline pipeline,
-        Guid? closing
+        Guid? closing,
+        Actor? endingActor
     )
     {
         if (pipeline.IsLast(itemIndex))
         {
-            return EndTask(action: null, serviceTaskType, stepId, carry);
+            return EndTask(action: null, pipelineId, stepId, carry, endingActor);
         }
 
-        if (StepIdMissing(stepId, serviceTaskType, "start the pipeline's next item") is { } noKey)
+        if (StepIdMissing(stepId, pipelineId, "start the pipeline's next item") is { } noKey)
         {
             return noKey;
         }
 
         var handover = new ServiceTaskHandover(
+            pipelineId,
             itemIndex,
-            WorkflowStepSet.PlanItem(serviceTaskType, pipeline, itemIndex + 1)
+            WorkflowStepSet.PlanItem(pipelineId, pipeline, itemIndex + 1)
         );
         if (closing is not { } mailboxId)
         {
@@ -200,25 +224,27 @@ internal sealed class ServiceTaskRelay
     }
 
     /// <summary>
-    /// Ends the task and moves the process on with <paramref name="action"/>. With a mailbox open in
-    /// <paramref name="carry"/>, the relay closes it before it enqueues the next transition; with none, the callback
-    /// enqueues it directly, as for any step that ends a task.
+    /// Ends the task and moves the process on with <paramref name="action"/>, as <paramref name="endingActor"/> or,
+    /// when it is null, as the workflow's actor. With a mailbox open in <paramref name="carry"/>, the relay closes it
+    /// before it enqueues the next transition; with none, the callback enqueues it directly, as for any step that
+    /// ends a task.
     /// </summary>
     private static WorkflowEngineCommandResult EndTask(
         string? action,
-        string serviceTaskType,
+        PipelineId pipelineId,
         Guid stepId,
-        WorkflowCallbackStateCarry carry
+        WorkflowCallbackStateCarry carry,
+        Actor? endingActor
     )
     {
         // The carry holds the task's one open mailbox, whichever step ends the task: the send's and the reply
         // step's state carry the mailbox they publish or are parked on.
         if (carry.OpenMailbox is not { } open)
         {
-            return new SuccessfulWorkflowEngineCommandResult { ProcessNextContinuation = new(action) };
+            return new SuccessfulWorkflowEngineCommandResult { ProcessNextContinuation = new(action, endingActor) };
         }
 
-        if (StepIdMissing(stepId, serviceTaskType, "start the workflow that follows the task") is { } noKey)
+        if (StepIdMissing(stepId, pipelineId, "start the workflow that follows the task") is { } noKey)
         {
             return noKey;
         }
@@ -228,7 +254,44 @@ internal sealed class ServiceTaskRelay
         carry.RecordMailboxClosed();
         return new SuccessfulWorkflowEngineCommandResult
         {
-            ProcessNextContinuation = new(action),
+            ProcessNextContinuation = new(action, endingActor),
+            ServiceTaskContinuation = new ServiceTaskContinuation.CloseAndEndTask(open.Id),
+        };
+    }
+
+    /// <summary>
+    /// Ends an action pipeline and returns the instance to idle on the same task, closing the open mailbox first as
+    /// <see cref="EndTask"/> does. A service task that returns it fails permanently with nothing closed, as for an
+    /// unknown result: an idle instance in a service task reads as one whose task failed.
+    /// </summary>
+    private static WorkflowEngineCommandResult Release(
+        PipelineId pipelineId,
+        Guid stepId,
+        WorkflowCallbackStateCarry carry
+    )
+    {
+        if (!pipelineId.IsActionPipeline)
+        {
+            return FailedWorkflowEngineCommandResult.Permanent(
+                $"{pipelineId} returned the release ending, which only an action pipeline can return.",
+                "ReleaseOutsideActionPipeline"
+            );
+        }
+
+        if (StepIdMissing(stepId, pipelineId, "start the workflow that releases the instance") is { } noKey)
+        {
+            return noKey;
+        }
+
+        if (carry.OpenMailbox is not { } open)
+        {
+            return new SuccessfulWorkflowEngineCommandResult { Release = true };
+        }
+
+        carry.RecordMailboxClosed();
+        return new SuccessfulWorkflowEngineCommandResult
+        {
+            Release = true,
             ServiceTaskContinuation = new ServiceTaskContinuation.CloseAndEndTask(open.Id),
         };
     }
@@ -238,7 +301,7 @@ internal sealed class ServiceTaskRelay
     /// failure, which leaves any open mailbox open so that a resume runs the step against it again. Any other
     /// result is one this version cannot act on.
     /// </summary>
-    private static WorkflowEngineCommandResult DeferOrFail(ServiceTaskReplyResult result, string serviceTaskType) =>
+    private static WorkflowEngineCommandResult DeferOrFail(ServiceTaskReplyResult result, PipelineId pipelineId) =>
         result switch
         {
             DeferredServiceTaskResult deferred => new DeferredWorkflowEngineCommandResult
@@ -248,18 +311,18 @@ internal sealed class ServiceTaskRelay
             },
             FailedServiceTaskResult { Kind: FailureKind.Permanent } failed =>
                 FailedWorkflowEngineCommandResult.Permanent(
-                    ExecuteServiceTask.FailedMessage(serviceTaskType, failed.ErrorMessage),
+                    ExecuteServiceTask.FailedMessage(pipelineId, failed.ErrorMessage),
                     ExecuteServiceTask.FailedReasonCode
                 ),
             FailedServiceTaskResult failed => FailedWorkflowEngineCommandResult.Retryable(
-                ExecuteServiceTask.FailedMessage(serviceTaskType, failed.ErrorMessage),
+                ExecuteServiceTask.FailedMessage(pipelineId, failed.ErrorMessage),
                 ExecuteServiceTask.FailedReasonCode
             ),
             // Reachable from app code: the result roots declare no callable constructor, but they are records,
             // and C# forbids narrowing a record's synthesized copy constructor, so chaining it still compiles.
             // Permanent, not a throw — the outer catch in ExecuteServiceTask would retry an author error forever.
             _ => FailedWorkflowEngineCommandResult.Permanent(
-                $"Service task '{serviceTaskType}' returned {StageExecution.DescribeResult(result)}, which this "
+                $"{pipelineId} returned {StageExecution.DescribeResult(result)}, which this "
                     + "version of the app-lib cannot act on. Return one of the results the factory methods of "
                     + $"{nameof(ServiceTaskResult)} and {nameof(ServiceTaskReplyResult)} produce "
                     + $"({nameof(ServiceTaskResult.Completed)}, {nameof(ServiceTaskResult.EndTask)}, "
@@ -276,7 +339,7 @@ internal sealed class ServiceTaskRelay
     /// every service task in the application would collapse onto one enqueued workflow. Results that make no
     /// keyed call are not refused.
     /// </summary>
-    private static FailedWorkflowEngineCommandResult? StepIdMissing(Guid stepId, string serviceTaskType, string wouldDo)
+    private static FailedWorkflowEngineCommandResult? StepIdMissing(Guid stepId, PipelineId pipelineId, string wouldDo)
     {
         if (stepId != Guid.Empty)
         {
@@ -284,7 +347,7 @@ internal sealed class ServiceTaskRelay
         }
 
         return FailedWorkflowEngineCommandResult.Permanent(
-            $"Service task '{serviceTaskType}' must {wouldDo}, but the workflow engine supplied no step id to key "
+            $"{pipelineId} must {wouldDo}, but the workflow engine supplied no step id to key "
                 + "that on. An enqueue keyed on an empty id would be shared by every service task step in this "
                 + "application. Upgrade the workflow engine to a version that sends stepId.",
             "MailboxStepIdMissing"
@@ -307,13 +370,14 @@ internal sealed class ServiceTaskRelay
                     ),
                     [
                         WorkflowStepSet.CreateItemStep(
-                            awaitNext.ServiceTaskType,
+                            awaitNext.Pipeline,
                             awaitNext.StageIndex,
                             awaitNext.HandlerStepOptions,
                             awaitNext.HandlerStepName
                         ),
                     ],
                     awaitNext.MailboxId,
+                    awaitNext.Pipeline,
                     request,
                     cancellationToken
                 );
@@ -330,7 +394,15 @@ internal sealed class ServiceTaskRelay
                     conclude.MailboxId,
                     cancellationToken
                 );
-                await EnqueueAfterWorkflow(request, cancellationToken);
+                if (request.Advance is { } advance)
+                {
+                    await EnqueueAfterWorkflow(advance, request, cancellationToken);
+                }
+                else if (request.Release)
+                {
+                    await EnqueueReleaseWorkflow(request, cancellationToken);
+                }
+
                 return;
 
             case ServiceTaskContinuation.CloseAndContinue continuing:
@@ -366,6 +438,7 @@ internal sealed class ServiceTaskRelay
                 ReceiveOperationId(request, target.StageIndex.ToString(CultureInfo.InvariantCulture)),
                 handover.Steps,
                 target.MailboxId,
+                handover.Pipeline,
                 request,
                 cancellationToken
             )
@@ -375,6 +448,7 @@ internal sealed class ServiceTaskRelay
                     + (handover.AfterItemIndex + 1).ToString(CultureInfo.InvariantCulture),
                 handover.Steps,
                 mailboxId: null,
+                handover.Pipeline,
                 request,
                 cancellationToken
             );
@@ -390,6 +464,7 @@ internal sealed class ServiceTaskRelay
         string operationId,
         IReadOnlyList<PlannedStep> steps,
         Guid? mailboxId,
+        PipelineId pipelineId,
         ServiceTaskRelayRequest request,
         CancellationToken cancellationToken
     )
@@ -420,7 +495,7 @@ internal sealed class ServiceTaskRelay
 
         var enqueueRequest = new WorkflowEnqueueRequest
         {
-            Labels = CreateSuccessorLabels(request),
+            Labels = CreateSuccessorLabels(pipelineId, request),
             Context = JsonSerializer.SerializeToElement(context),
             Workflows = [workflow],
         };
@@ -441,24 +516,50 @@ internal sealed class ServiceTaskRelay
         request.DataAccessor.Instance.Process?.CurrentTask?.ElementId;
 
     // Target labels let workflow status reads identify the successor's destination.
-    private static Dictionary<string, string> CreateSuccessorLabels(ServiceTaskRelayRequest request) =>
-        ProcessNextRequestFactory.CreateProcessNextLabels(
+    private static Dictionary<string, string> CreateSuccessorLabels(
+        PipelineId pipelineId,
+        ServiceTaskRelayRequest request
+    )
+    {
+        Dictionary<string, string> labels = ProcessNextRequestFactory.CreateProcessNextLabels(
             request.InstanceId,
             sourceTask: null,
             request.DataAccessor.Instance.Process?.CurrentTask?.ElementId
         );
+        if (pipelineId.Action is { } action)
+        {
+            labels[ProcessNextRequestFactory.ActionPipelineLabel] = action;
+        }
 
-    private Task EnqueueAfterWorkflow(ServiceTaskRelayRequest request, CancellationToken cancellationToken) =>
+        return labels;
+    }
+
+    private Task EnqueueAfterWorkflow(
+        ProcessNextContinuation advance,
+        ServiceTaskRelayRequest request,
+        CancellationToken cancellationToken
+    ) =>
         _processEngine.EnqueueProcessNext(
             request.DataAccessor,
-            request.Payload.Actor,
+            advance.Actor ?? request.Payload.Actor,
             request.Payload.WorkflowId,
             // Derived, not read from the Collection-Key header: a header the engine forgot must not decide
             // whether the process advances.
             ProcessNextRequestFactory.CreateCollectionKey(request.InstanceId),
             request.State,
             request.Payload.ExecutionReferenceTime,
-            request.AutoAdvanceAction,
+            advance.Action,
+            request.Payload.StepId.ToString(),
+            cancellationToken
+        );
+
+    private Task EnqueueReleaseWorkflow(ServiceTaskRelayRequest request, CancellationToken cancellationToken) =>
+        _workflowEngineService.EnqueueRelease(
+            request.DataAccessor.Instance,
+            request.Payload.WorkflowId,
+            ProcessNextRequestFactory.CreateCollectionKey(request.InstanceId),
+            request.State,
+            request.Payload.Actor,
             request.Payload.StepId.ToString(),
             cancellationToken
         );
@@ -481,5 +582,9 @@ internal readonly record struct ServiceTaskRelayRequest
     /// </summary>
     public required string State { get; init; }
 
-    public required string? AutoAdvanceAction { get; init; }
+    /// <summary>The transition the step's result asked for, started after the close.</summary>
+    public required ProcessNextContinuation? Advance { get; init; }
+
+    /// <summary>Whether an action pipeline's ending asked to release the instance after the close.</summary>
+    public required bool Release { get; init; }
 }

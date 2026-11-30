@@ -1,4 +1,5 @@
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -144,6 +145,63 @@ public class ServiceTaskRegistrationValidatorTests
         Assert.Contains(typeof(EmptyDefineTask).FullName ?? "", exception.Message, StringComparison.Ordinal);
         Assert.Contains(
             "'emptyDefine' service task would have nothing to run",
+            exception.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    // ── Action pipelines ─────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task ActionPipelineTask_PassesValidation()
+    {
+        var exception = await Validate(s =>
+            s.AddSingleton<IProcessTask>(
+                new TestActionPipelineTask(pipeline => pipeline.ExternalStage(NoopSend, NoopReply))
+            )
+        );
+
+        Assert.Null(exception);
+    }
+
+    [Theory]
+    [InlineData("reject")]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task ActionPipelineTask_StartedByRejectOrNoAction_FailsStartup(string startAction)
+    {
+        var exception = await Validate(s =>
+            s.AddSingleton<IProcessTask>(
+                new TestActionPipelineTask(pipeline => pipeline.Stage(NoopStage)) { StartAction = startAction }
+            )
+        );
+
+        Assert.NotNull(exception);
+        Assert.Contains(nameof(TestActionPipelineTask), exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ActionPipelineTaskComposingNothing_FailsStartup()
+    {
+        var exception = await Validate(s => s.AddSingleton<IProcessTask>(new TestActionPipelineTask(_ => { })));
+
+        Assert.NotNull(exception);
+        Assert.Contains("defining the action pipeline failed", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("composes no step", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ActionPipelineTaskWithAnItemAfterItsExternalStage_FailsStartup()
+    {
+        var exception = await Validate(s =>
+            s.AddSingleton<IProcessTask>(
+                new TestActionPipelineTask(pipeline => pipeline.ExternalStage(NoopSend, NoopReply).Stage(NoopStage))
+            )
+        );
+
+        Assert.NotNull(exception);
+        Assert.Contains(
+            "can answer messages only with an ExternalStage that is its last item",
             exception.Message,
             StringComparison.Ordinal
         );
