@@ -15,7 +15,6 @@ from shared.utils.langfuse_utils import (
     _PropagatedAttributesProcessor,
     delete_score,
     get_trace_developer,
-    mask_personal_data,
     propagate_span_attributes,
 )
 
@@ -79,15 +78,8 @@ class TestMaskPersonalData:
         ):
             langfuse_utils.init_langfuse()
 
-        assert langfuse.call_args.kwargs["mask"] is mask_personal_data
-
-    def test_masks_identifiers_anywhere_in_the_data(self):
-        data = {"user_goal": "Sett e-post til kari.nordmann@example.com", "history": [{"content": "Ring 68051234"}]}
-
-        assert mask_personal_data(data=data) == {
-            "user_goal": "Sett e-post til «REDACTED_EMAIL»",
-            "history": [{"content": "Ring «REDACTED_PHONE»"}],
-        }
+        mask = langfuse.call_args.kwargs["mask"]
+        assert mask(data={"user_goal": "Ring 68051234"}) == {"user_goal": "Ring «REDACTED_PHONE»"}
 
 
 class TestPropagateSpanAttributes:

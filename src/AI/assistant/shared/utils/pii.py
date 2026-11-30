@@ -1,17 +1,19 @@
 """Finds and masks personal identifiers in text.
 
 It finds Norwegian national identity numbers (fødselsnummer) and D-numbers by
-their check digits, and email addresses and Norwegian phone numbers by their
-pattern. Synthetic test numbers from Tenor, whose month is increased by 80, are
-not personal data, so they pass unmasked.
+their check digits, and email addresses and phone numbers by their pattern.
+Synthetic test numbers from Tenor, whose month is increased by 80, are not
+personal data, so they pass unmasked.
 """
 
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from itertools import chain
 from typing import Any
 
 from pydantic import BaseModel
@@ -40,64 +42,70 @@ class PiiMatch:
 _PERSON_WEIGHTS_1 = (3, 7, 6, 1, 8, 9, 4, 5, 2)
 _PERSON_WEIGHTS_2 = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
 
-# Each pattern starts with a lookbehind, (?<!...), that rejects a match when a letter, digit or
-# underscore (\w) comes directly before it. The phone and person number patterns also end with a
-# lookahead, (?!...), that does the same for the character after the match. So digits inside a
-# longer token, such as a commit hash, do not match. The phone pattern also rejects a hyphen
-# before or after, as in the UUID 68051234-e89b-..., and the person number pattern a period
-# before, as in a decimal number.
-_PERSON_NUMBER = re.compile(r"(?<![\w.])[0-9]{6} ?[0-9]{5}(?!\w)")
-_PHONE = re.compile(
-    r"(?<![\w+-])(?:(?:\+|00)47[\s-]?)?"
+# A D-number adds 40 to the day.
+_DAYS = range(1, 32)
+_D_NUMBER_DAYS = range(41, 72)
+_MONTHS = range(1, 13)
+
+# Digits inside a longer token, such as a commit hash, are not an identifier. So each pattern
+# rejects a match with a letter, digit or underscore (\w) directly before it, and the number
+# patterns also one with such a character directly after it. The phone patterns also reject a
+# hyphen or slash on either side, as in a UUID or the URL path /BPMN/20100524/MODEL, and the
+# person number pattern a period before, as in a decimal number.
+_PERSON_NUMBER = re.compile(r"(?<![\w.])[0-9]{6}[ -]?[0-9]{5}(?!\w)")
+# A number with a country code after + or 00: 8 to 15 digits in all, the most that E.164 allows,
+# and the (0) that some countries write after the country code.
+_INTERNATIONAL_PHONE = re.compile(r"(?<![\w+/-])(?:\+|00)[1-9](?:[\s-]?(?:\(0\)\s?)?[0-9]){7,14}(?![\w/-])")
+# A Norwegian number without the country code has 8 digits and starts with 2 to 9.
+_NORWEGIAN_PHONE = re.compile(
+    r"(?<![\w+/-])"
     r"(?:[2-9][0-9]{7}|[2-9][0-9]{2}[\s-][0-9]{2}[\s-][0-9]{3}|[2-9][0-9][\s-][0-9]{2}[\s-][0-9]{2}[\s-][0-9]{2})"
-    r"(?![\w-])"
+    r"(?![\w/-])"
 )
-_EMAIL = re.compile(
-    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}"
-)
+_EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@[\w-]{1,63}(?:\.[\w-]{1,63}){0,8}\.[^\W\d_]{2,24}")
 
 
-def _check_digit(digits: list[int], weights: tuple[int, ...]) -> int | None:
-    """The check digit after the weighted digits, or None when it would be 10, which no issued number has."""
-    rest = 11 - sum(w * d for w, d in zip(weights, digits, strict=False)) % 11
-    if rest == 11:
-        return 0
-    return None if rest == 10 else rest
+def _check_digit(digits: list[int], weights: tuple[int, ...]) -> int:
+    """The check digit for the weighted digits. It is 10 for a number that is never issued, which no digit matches."""
+    return (11 - sum(weight * digit for weight, digit in zip(weights, digits, strict=False)) % 11) % 11
 
 
 def _person_number_category(value: str) -> PiiCategory | None:
-    digits = [int(c) for c in value if c.isdigit()]
-    if _check_digit(digits, _PERSON_WEIGHTS_1) != digits[9] or _check_digit(digits, _PERSON_WEIGHTS_2) != digits[10]:
+    digits = [int(char) for char in value if char.isdigit()]
+    if [_check_digit(digits, _PERSON_WEIGHTS_1), _check_digit(digits, _PERSON_WEIGHTS_2)] != digits[-2:]:
         return None
-    day = digits[0] * 10 + digits[1]
-    month = digits[2] * 10 + digits[3]
-    # Tenor's synthetic numbers have months 81 to 92, so they are left out here.
-    if not (1 <= month <= 12 or 41 <= month <= 52):
+    day, month = int(value[:2]), int(value[2:4])
+    if month not in _MONTHS:
         return None
-    if 1 <= day <= 31:
+    if day in _DAYS:
         return PiiCategory.NATIONAL_ID
-    if 41 <= day <= 71:
+    if day in _D_NUMBER_DAYS:
         return PiiCategory.D_NUMBER
     return None
 
 
 def find_pii(text: str) -> list[PiiMatch]:
-    """Return the identifiers in `text`, in order, without overlaps."""
+    """Return the identifiers in `text`, in order, without overlaps. The match found first wins an overlap."""
     found: list[PiiMatch] = []
 
-    def add(category: PiiCategory, m: re.Match[str]) -> None:
-        if not any(m.start() < f.end and f.start < m.end() for f in found):
-            found.append(PiiMatch(category, m.start(), m.end(), m.group()))
+    def add(category: PiiCategory, match: re.Match[str]) -> None:
+        # `found` stays sorted and without overlaps, so only the neighbors of the new match can overlap it.
+        index = bisect_left(found, match.start(), key=lambda pii: pii.start)
+        if index > 0 and found[index - 1].end > match.start():
+            return
+        if index < len(found) and found[index].start < match.end():
+            return
+        found.insert(index, PiiMatch(category, match.start(), match.end(), match.group()))
 
-    for m in _EMAIL.finditer(text):
-        add(PiiCategory.EMAIL, m)
-    for m in _PERSON_NUMBER.finditer(text):
-        category = _person_number_category(m.group())
+    for match in _EMAIL.finditer(text):
+        add(PiiCategory.EMAIL, match)
+    for match in _PERSON_NUMBER.finditer(text):
+        category = _person_number_category(match.group())
         if category:
-            add(category, m)
-    for m in _PHONE.finditer(text):
-        add(PiiCategory.PHONE, m)
-    return sorted(found, key=lambda f: f.start)
+            add(category, match)
+    for match in chain(_INTERNATIONAL_PHONE.finditer(text), _NORWEGIAN_PHONE.finditer(text)):
+        add(PiiCategory.PHONE, match)
+    return found
 
 
 def redact_text(text: str) -> str:

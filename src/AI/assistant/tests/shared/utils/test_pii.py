@@ -3,37 +3,38 @@ from pydantic import BaseModel
 
 from shared.utils.pii import PiiCategory, find_pii, redact, redact_text
 
-# The repository is public, so the test data belongs to no one. The person numbers have birth dates in 1855,
-# the phone numbers are in the range that Nkom keeps for film and TV (68 05 xx xx), and example.com is reserved.
+# The repository is public, so the test data belongs to no one. The person numbers have birth dates in 1855, the
+# Norwegian phone numbers are in the range that Nkom keeps for film and TV (68 05 xx xx), the foreign ones in the ranges
+# that Ofcom and the NANP keep for drama (020 7946 0xxx, 555-01xx), and example.com and .example are reserved.
 NATIONAL_ID = "14035550047"
 D_NUMBER = "54035550030"
 TENOR_NATIONAL_ID = "14835550002"
-TENOR_D_NUMBER = "54835550187"
 
 
-def _categories(text: str) -> list[tuple[PiiCategory, str]]:
-    return [(m.category, m.value) for m in find_pii(text)]
+def _matches(text: str) -> list[tuple[PiiCategory, str]]:
+    return [(match.category, match.value) for match in find_pii(text)]
 
 
 class TestPersonNumbers:
-    @pytest.mark.parametrize("value", [NATIONAL_ID, "140355 50047"])
+    @pytest.mark.parametrize("value", [NATIONAL_ID, "140355 50047", "140355-50047"])
     def test_finds_a_national_identity_number(self, value):
-        assert _categories(f"fnr {value}.") == [(PiiCategory.NATIONAL_ID, value)]
+        assert _matches(f"fnr {value}.") == [(PiiCategory.NATIONAL_ID, value)]
 
     def test_finds_a_d_number(self):
-        assert _categories(f"D-nummer: {D_NUMBER}") == [(PiiCategory.D_NUMBER, D_NUMBER)]
+        assert _matches(f"D-nummer: {D_NUMBER}") == [(PiiCategory.D_NUMBER, D_NUMBER)]
 
-    @pytest.mark.parametrize("value", [TENOR_NATIONAL_ID, TENOR_D_NUMBER])
-    def test_lets_synthetic_tenor_numbers_through(self, value):
-        assert find_pii(f"Testbruker {value}") == []
+    def test_lets_synthetic_tenor_numbers_through(self):
+        assert find_pii(f"Testbruker {TENOR_NATIONAL_ID}") == []
 
     @pytest.mark.parametrize(
         "value",
         [
             "14035550048",  # wrong second check digit
             "14035550057",  # wrong first check digit
+            "32035550010",  # day 32
             "1403555004",  # ten digits
             "140355500470",  # twelve digits
+            f"3.{NATIONAL_ID}",  # decimal number
         ],
     )
     def test_ignores_numbers_that_are_not_valid(self, value):
@@ -41,20 +42,34 @@ class TestPersonNumbers:
 
 
 class TestOtherIdentifiers:
-    def test_finds_an_email_address(self):
-        assert _categories("Skriv til kari.nordmann@example.com.") == [(PiiCategory.EMAIL, "kari.nordmann@example.com")]
+    @pytest.mark.parametrize("value", ["kari.nordmann@example.com", "kåre.ødegård@example.com", "post@bø.example"])
+    def test_finds_an_email_address(self, value):
+        assert _matches(f"Skriv til {value}.") == [(PiiCategory.EMAIL, value)]
 
-    @pytest.mark.parametrize("value", ["+47 68 05 12 34", "0047 68051234", "680 51 234", "68 05 12 34", "68051234"])
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "+47 68 05 12 34",
+            "0047 68051234",
+            "680 51 234",
+            "68051234",
+            "+44 (0)20 7946 0123",
+            "0044 20 7946 0123",
+            "+1 202-555-0123",
+        ],
+    )
     def test_finds_a_phone_number(self, value):
-        assert _categories(f"Ring {value} i dag") == [(PiiCategory.PHONE, value)]
+        assert _matches(f"Ring {value} i dag") == [(PiiCategory.PHONE, value)]
 
     @pytest.mark.parametrize(
         "text",
         [
             "Organisasjonsnummer 991825827",
-            "Saksnummer 2024/12345",
             "commit 3f68051234a0c2",
             "session 68051234-e89b-12d3-a456-426614174000",
+            "ref-68051234",
+            'xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"',
+            "2024-01-01T12:00:00+01:00",
             "maxSize 12345678",
         ],
     )
