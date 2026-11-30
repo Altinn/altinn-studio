@@ -335,6 +335,89 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
         Assert.Null(stored.Process.CurrentTask);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CommitMutation_DeleteOfAnInstanceAWorkflowHolds_RequiresVersionFences(
+        bool fenced
+    )
+    {
+        await using LocalStorageFixture storage = new();
+        Instance instance = await CreateInstanceInTask(
+            storage,
+            CurrentTaskId,
+            status: ProcessStatus.Processing
+        );
+        InstanceVersionResult versions = await storage.InstanceRepository.ReadVersions(
+            InstanceGuid(instance),
+            CancellationToken.None
+        );
+        Dictionary<string, string> headers = fenced
+            ? new()
+            {
+                [StorageHeaders.IdempotencyKey] = Guid.NewGuid().ToString(),
+                [StorageHeaders.IfInstanceVersionMatch] = versions.InstanceVersion.ToString(
+                    CultureInfo.InvariantCulture
+                ),
+                [StorageHeaders.IfProcessStateVersionMatch] =
+                    versions.ProcessStateVersion.ToString(CultureInfo.InvariantCulture),
+            }
+            : [];
+        var permitDelete = new Mock<IAuthorizationService>();
+        permitDelete
+            .Setup(service =>
+                service.AuthorizeAsync(
+                    It.IsAny<ClaimsPrincipal>(),
+                    It.IsAny<object>(),
+                    AuthzConstants.POLICY_INSTANCE_DELETE
+                )
+            )
+            .ReturnsAsync(AuthorizationResult.Success());
+        var instanceEventService = new Mock<IInstanceEventService>();
+        instanceEventService
+            .Setup(service =>
+                service.BuildInstanceEvent(InstanceEventType.Deleted, It.IsAny<Instance>())
+            )
+            .Returns(
+                new InstanceEvent
+                {
+                    EventType = InstanceEventType.Deleted.ToString(),
+                    InstanceId = instance.Id,
+                    InstanceOwnerPartyId = instance.InstanceOwner.PartyId,
+                }
+            );
+        InstanceMutationsController controller = CreateController(
+            storage,
+            new Mock<IAuthorization>().Object,
+            new InstanceMutationRequest
+            {
+                ExpectedProcessStatus = ProcessStatus.Processing,
+                DeleteInstance = new InstanceMutationDeleteInstance { Hard = true },
+            },
+            headers,
+            authorizationService: permitDelete.Object,
+            instanceEventService: instanceEventService.Object
+        );
+
+        ActionResult<InstanceMutationResponse> result = await controller.CommitMutation(
+            501337,
+            InstanceGuid(instance),
+            CancellationToken.None
+        );
+
+        Instance stored = await GetStoredInstance(storage, instance);
+        if (fenced)
+        {
+            Assert.IsType<OkObjectResult>(result.Result);
+            Assert.True(stored.Status.IsHardDeleted);
+        }
+        else
+        {
+            Assert.IsType<BadRequestObjectResult>(result.Result);
+            Assert.NotEqual(true, stored.Status?.IsHardDeleted);
+        }
+    }
+
     private static InstanceMutationRequest CreateMoveToNextTaskRequest(
         string flowType = "CompleteCurrentMoveToNext"
     ) =>
@@ -405,7 +488,9 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
         InstanceMutationRequest request,
         Dictionary<string, string>? headers = null,
         IInstanceMutationRepository? mutationRepository = null,
-        string? org = null
+        string? org = null,
+        IAuthorizationService? authorizationService = null,
+        IInstanceEventService? instanceEventService = null
     )
     {
         var applicationRepository = new Mock<IApplicationRepository>();
@@ -452,10 +537,10 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
             mutationRepository ?? storage.MutationRepository,
             applicationRepository.Object,
             Mock.Of<IDataService>(),
-            Mock.Of<IInstanceEventService>(),
+            instanceEventService ?? Mock.Of<IInstanceEventService>(),
             settings,
             authorization,
-            Mock.Of<IAuthorizationService>(),
+            authorizationService ?? Mock.Of<IAuthorizationService>(),
             new ProcessAuthorizer(
                 authorization,
                 Mock.Of<IClaimsPrincipalProvider>(provider =>
