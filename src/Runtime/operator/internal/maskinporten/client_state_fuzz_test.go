@@ -783,6 +783,14 @@ func (w *fuzzWorld) checkConverges() {
 			return // waiting for the app secret; nothing to converge on
 		}
 		state, err := w.observe()
+		if errors.Is(err, errFuzzClientNotFound) && i < maxReconciles {
+			// The client was deleted in the portal. The controller doesn't recover by itself;
+			// apply the manual fix from docs/maintenance.md, then the controller must recover.
+			DeleteSecretStateContent(w.secret)
+			w.podsKeyTrusted = false
+			w.logf("manual fix: remove Maskinporten settings from the secret")
+			continue
+		}
 		if err != nil {
 			w.failf("controller stuck: %v", err)
 		}

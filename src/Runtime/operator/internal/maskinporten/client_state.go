@@ -558,7 +558,8 @@ func (s *ClientState) buildApiReq(context *operatorcontext.Context) *AddClientRe
 	tokenEndpointMethod := TokenEndpointAuthMethodPrivateKeyJwt
 	clientName := GetFullClientName(context, s.AppId)
 	description := fmt.Sprintf(
-		"Altinn Studio Operator managed client for %s/%s/%s",
+		"Managed by Altinn Studio Operator for %s/%s/%s. Do not edit or delete: "+
+			"the operator manages its scopes and keys, and deleting it breaks the app's Maskinporten access.",
 		context.ServiceOwner.Id,
 		context.Environment,
 		s.AppId,
