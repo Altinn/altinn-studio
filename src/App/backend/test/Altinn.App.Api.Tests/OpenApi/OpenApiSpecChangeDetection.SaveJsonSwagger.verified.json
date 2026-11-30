@@ -8166,6 +8166,13 @@
         },
         "additionalProperties": false
       },
+      "ActionType": {
+        "enum": [
+          "ProcessAction",
+          "ServerAction"
+        ],
+        "type": "string"
+      },
       "Actor": {
         "type": "object",
         "properties": {
@@ -12087,11 +12094,7 @@
             "type": "boolean"
           },
           "type": {
-            "enum": [
-              "ProcessAction",
-              "ServerAction"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/ActionType"
           }
         },
         "additionalProperties": false
