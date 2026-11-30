@@ -343,7 +343,7 @@ export class ComponentConfig {
 
     const CompCategory = new CG.import({
       import: 'CompCategory',
-      from: '@app/layout-contract',
+      from: '@app/layout-contract/types',
     });
 
     const staticElements = [

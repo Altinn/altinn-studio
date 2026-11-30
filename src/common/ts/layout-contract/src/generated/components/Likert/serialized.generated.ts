@@ -1,4 +1,4 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -6,8 +6,8 @@ import {
   ISelectionComponent,
   LabeledComponentProps,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { IDataModelBindingsLikert } from '@app/layout-contract/generated/serialized-common.generated';
+} from '../../common.generated';
+import { IDataModelBindingsLikert } from '../../serialized-common.generated';
 
 export type ILikertFilter = { key: 'start' | 'stop'; value: string | number }[];
 
@@ -35,4 +35,4 @@ export type CompLikertSerialized = {
   LabeledComponentProps &
   ILikertColumnProperties;
 
-// Source hash: b28b03040987f54b1a81607f129c46ea54fdcd1f648b1a46612dc86f68532624
+// Source hash: 51d44790874cf292df0ed1447d1dcebff87d6540bd45ed8f49db5e6c3fc0bfd2

@@ -1,4 +1,5 @@
 import deepEqual from 'fast-deep-equal';
+import path from 'node:path';
 import type { JSONSchema7 } from 'json-schema';
 
 import type { MaybeSymbolizedCodeGenerator } from 'src/codegen/CodeGenerator';
@@ -143,6 +144,25 @@ export class CodeGeneratorContext {
   }
 }
 
+const LAYOUT_CONTRACT_PACKAGE_NAME = '@app/layout-contract';
+
+/**
+ * Returns the path that importingModule should use to import importedModule. Files inside a reusable package must
+ * import each other by relative path, so its consumers need no alias for it.
+ *
+ * @example
+ * getImportPath('@app/layout-contract/generated/a', '@app/layout-contract/b'); // '../b'
+ * getImportPath('src/layout/a', '@app/layout-contract/b'); // '@app/layout-contract/b'
+ */
+function getImportPath(importingModule: string, importedModule: string): string {
+  const packagePrefix = `${LAYOUT_CONTRACT_PACKAGE_NAME}/`;
+  if (!importingModule.startsWith(packagePrefix) || !importedModule.startsWith(packagePrefix)) {
+    return importedModule;
+  }
+  const relative = path.posix.relative(path.posix.dirname(importingModule), importedModule);
+  return relative.startsWith('.') ? relative : `./${relative}`;
+}
+
 type FileType = 'jsonSchema' | 'typeScript';
 type TypeScriptVariant = 'runtime' | 'serialized';
 type Imports = { [fileName: string]: Set<string> };
@@ -206,7 +226,7 @@ export class CodeGeneratorFileContext<T extends FileType> {
   getImportsAsTypeScript(): string {
     const importLines = Object.keys(this.imports).map((fileName) => {
       const symbols = Array.from(this.imports[fileName]).sort((a, b) => a.localeCompare(b));
-      return `import { ${symbols.join(', ')} } from '${fileName}';`;
+      return `import { ${symbols.join(', ')} } from '${getImportPath(this.targetFile, fileName)}';`;
     });
 
     this.imports = {};

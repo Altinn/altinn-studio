@@ -1,4 +1,4 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -6,7 +6,7 @@ import {
   LabeledComponentProps,
   TRBFormComp,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
 
 export type CompOrganizationLookupSerialized = {
   type: 'OrganizationLookup';
@@ -25,4 +25,4 @@ export type CompOrganizationLookupSerialized = {
   FormComponentProps &
   LabeledComponentProps;
 
-// Source hash: be2f529f0602f82a3d6165a272044d33f0b040f4f2bae044dce5b61885f75e11
+// Source hash: f8ca18384e070977e37483849da7742fb8a411dd8c551f47431a3061be83fbd0
