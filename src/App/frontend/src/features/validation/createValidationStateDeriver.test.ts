@@ -986,7 +986,7 @@ describe('validations on repeating arrays and row objects', () => {
       ...inputs,
       descendantScope: { nodeId: 'group', includeSelf: true, restriction: 1 },
     });
-    expect(scoped.repeatingGroupRowsByNode.get('group')?.map((row) => row.context.rowIndex)).toEqual([1]);
+    expect(scoped.repeatingRowsByNode.get('group')?.map((row) => row.context.rowIndex)).toEqual([1]);
     expect(
       getDeepNodeRefValidations(scoped, 'group', { mask: 'visible', includeSelf: false, rowIndex: 1 }).map(
         (v) => v.message.key,
