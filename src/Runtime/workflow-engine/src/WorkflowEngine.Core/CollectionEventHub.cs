@@ -20,9 +20,9 @@ namespace WorkflowEngine.Core;
 /// <remarks>
 /// A collection is marked dirty when a subscriber joins, when a <c>collection_changed</c> notification names it, when
 /// the listener reconnects and at every sweep. The loop reads the ones a subscriber joined or a notification named
-/// ahead of the others, so that a first snapshot and a change never wait behind a sweep. Every read is delivered,
-/// changed or not: an event is a snapshot, so a repeat is harmless, and the sweep's reads are what keep an idle
-/// stream alive.
+/// ahead of the others, apart from the sweep's share of each batch, so that a first snapshot and a change do not queue
+/// behind a large sweep. Every read is delivered, changed or not: an event is a snapshot, so a repeat is harmless, and
+/// the sweep's reads are what keep an idle stream alive.
 /// </remarks>
 internal sealed class CollectionEventHub(
     IServiceScopeFactory scopeFactory,

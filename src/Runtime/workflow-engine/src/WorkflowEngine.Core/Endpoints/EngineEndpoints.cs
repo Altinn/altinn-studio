@@ -299,9 +299,8 @@ internal static class EngineEndpoints
                 collection after the request arrived. Another follows whenever a workflow in the collection leaves
                 Processing (it settles, parks, is requeued or is canceled) or is resumed, failed, abandoned or
                 released by a mailbox, and at a fixed interval in any case, which also keeps the stream alive. Step
-                progress within a running workflow shows only with the next of those events. An event says that
-                something in the collection changed and shows its heads; a client that needs more lists the
-                collection's workflows when an event arrives.
+                progress within a running workflow shows only with the next of those events. An event shows the
+                collection's heads; a client that needs more lists the collection's workflows when an event arrives.
 
                 A snapshot can repeat the previous one, and the stream carries no event ids: a client that
                 reconnects, to this replica or another, starts from a fresh snapshot.

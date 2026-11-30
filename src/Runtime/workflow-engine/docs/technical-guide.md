@@ -629,11 +629,11 @@ for the frontier and the `isHead` directive.
 
 `GET /api/v1/{namespace}/collections/{key}/events` streams a collection as Server-Sent Events, for a caller that waits
 for its work to settle. Each event's data is the body [get collection](#get-collection) returns: the collection with
-its heads. An event means that something in the collection changed, and shows the frontier it has now. A caller that
-needs more, such as the failure of a workflow behind the heads, lists the collection's workflows when an event arrives.
-Polling get collection costs a database slot per call, so its cost grows with waiters times time. The stream's cost
-grows with the changes instead: all event streams on an instance share one read loop, and so at most one database
-slot.
+its heads. An event shows the frontier the collection has now. It does not say that anything changed, since the sweep
+sends the snapshot again. A caller that needs more, such as the failure of a workflow behind the heads, lists the
+collection's workflows when an event arrives. Polling get collection costs a database slot per call, so its cost grows
+with waiters times time. The streams read a collection when it changes and once per sweep, in batches: all event
+streams on an instance share one read loop, and so at most one database slot.
 
 A write sends a `collection_changed` notification naming the collection when it changes something a waiter acts on:
 the status write-back when it takes a workflow out of `Processing`, so when the workflow settles, parks, is requeued
@@ -673,20 +673,20 @@ The sweep marks every subscribed collection dirty every `CollectionEvents.SweepI
 covers lost notifications, the writes that send none, and instances of an older version that send none during a
 rolling deploy. Every read is delivered, also when nothing changed, so the sweep is also the stream's keepalive: a
 stream that stays silent for several intervals is broken, and the engine sends no heartbeat besides. The loop reads
-the collections that a notification or a new subscription marked ahead of the ones only the sweep marked, so a change
-never waits behind a sweep's reads. Up to a quarter of each batch stays the sweep's, so that it goes on when changes
-alone would fill every batch.
+the collections that a notification or a new subscription marked ahead of the ones only the sweep marked, so that a
+change does not queue behind a large sweep. Up to a quarter of each batch stays the sweep's all the same, and every
+other batch when a batch holds one collection, so that the sweep goes on when changes alone would fill every batch.
 
 A subscription marks its collection dirty, and its first snapshot comes from a read the loop takes after that, never
-from one already in flight. So the first event never predates the subscription, and the loop sends it with its next
-batch: normally at once, but only after the backoff while reads are failing. The loop clears a collection's mark
-before it reads it, so a notification that arrives during the read causes another. Like get collection, it reads the
-heads and their statuses from one database snapshot, so a head that a continuation replaces and that then completes
-never shows as a completed head. Each stream holds at most one pending snapshot, and a newer one replaces it: a slow
-client misses the snapshots in between and never holds up the loop or another client. A failed read keeps its
-collections dirty and is retried after a backoff that doubles from 1 second up to 5, while the streams stay open. The
-streams are silent while reads fail, and a client gives up a silent stream, so a longer backoff would keep clients
-reconnecting after the database is back.
+from one already in flight. So the first event never predates the subscription. It normally follows at once, but it
+waits its turn when more collections are marked than a batch holds, and for the backoff while reads are failing. The
+loop clears a collection's mark before it reads it, so a notification that arrives during the read causes another.
+Like get collection, it reads the heads and their statuses from one database snapshot, so a head that a continuation
+replaces and that then completes never shows as a completed head. Each stream holds at most one pending snapshot, and
+a newer one replaces it: a slow client misses the snapshots in between and never holds up the loop or another client.
+A failed read keeps its collections dirty and is retried after a backoff that doubles from 1 second up to 5, while the
+streams stay open. The streams are silent while reads fail, and a client gives up a silent stream, so a longer backoff
+would keep clients reconnecting after the database is back.
 
 The stream ends:
 
