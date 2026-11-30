@@ -12,9 +12,9 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- Creating an instance usually fails within the request when a step keeps failing: the workflow engine retries each step of the workflow that creates the instance for a minute. It retried for a day, while the request gave up after 100 seconds. The instance is kept, and the answer names the failed step and the `process/resume` endpoint. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
+- Creating an instance fails within the request when a step keeps failing: the workflow engine retries each step of the workflow that creates the instance for 45 seconds, not for a day. The request then deletes the instance, as in v8, and the answer names the failed step and `recommendedAction: retryInstanceCreation`. ([#22145](https://github.com/Altinn/altinn-studio/issues/22145))
 - An exception from `IInstantiationProcessor.DataCreation` in the workflow that creates an instance fails the request at once, as in v8, with no retries. At a later task start it is retried as before. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
-- When creating an instance takes longer than the request waits, the answer is a 504 with `initializationState: workflowStillRunning` and `recommendedAction: inspectInstance`. It was a 500 that said the workflow had failed and pointed to `process/resume`, while the workflow was still running. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
+- An instance that is not created within a minute is given up: the request cancels the workflow, deletes the instance and answers 504 with `initializationState: workflowTimedOut`. When only a service task as the first task is still running, the answer is a 504 with `workflowStillRunning`. It was a 500 that said the workflow had failed. ([#22145](https://github.com/Altinn/altinn-studio/issues/22145))
 
 ## [9.0.0-preview.16] - 2026-11-30
 
