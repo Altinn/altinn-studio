@@ -49,7 +49,10 @@ def propagate_span_attributes(attributes: dict[str, str]):
 
 
 def mask_personal_data(*, data: Any, **kwargs: Any) -> Any:
-    """The SDK calls this on the input, output and metadata of each observation before it sends them."""
+    """`redact` with the keyword-only signature that the SDK's `mask` option calls.
+
+    The SDK calls it on the input, output and metadata of each observation before it sends them.
+    """
     return redact(data)
 
 
