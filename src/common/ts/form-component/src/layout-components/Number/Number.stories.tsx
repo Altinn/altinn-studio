@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Number } from './Number';
 import type { PropCategories } from '../common/storybook';
 import type { NumberProps } from './Number';
@@ -21,6 +22,7 @@ export const NUMBER_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/Number',
   component: Number,
+  decorators: [withComponentGrid],
   excludeStories: ['NUMBER_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

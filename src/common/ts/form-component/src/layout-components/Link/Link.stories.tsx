@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Link } from './Link';
 import type { PropCategories } from '../common/storybook';
 import type { LinkProps } from './Link';
@@ -24,6 +25,7 @@ export const LINK_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/Link',
   component: Link,
+  decorators: [withComponentGrid],
   excludeStories: ['LINK_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

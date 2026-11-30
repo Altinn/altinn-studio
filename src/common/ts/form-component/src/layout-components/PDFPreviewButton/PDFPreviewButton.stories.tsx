@@ -1,6 +1,7 @@
 import { fn } from 'storybook/test';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { PDFPreviewButton } from './PDFPreviewButton';
 import type { PropCategories } from '../common/storybook';
 import type { PDFPreviewButtonProps } from './PDFPreviewButton';
@@ -23,6 +24,7 @@ const storybookGenerate: PDFPreviewButtonProps['onGenerate'] = async () => ({
 const meta = {
   title: 'LayoutComponents/PDFPreviewButton',
   component: PDFPreviewButton,
+  decorators: [withComponentGrid],
   excludeStories: ['PDF_PREVIEW_BUTTON_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

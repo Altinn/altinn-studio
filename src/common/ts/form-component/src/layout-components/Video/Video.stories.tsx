@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Video } from './Video';
 import type { PropCategories } from '../common/storybook';
 import type { VideoProps } from './Video';
@@ -18,6 +19,7 @@ export const VIDEO_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/Video',
   component: Video,
+  decorators: [withComponentGrid],
   excludeStories: ['VIDEO_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

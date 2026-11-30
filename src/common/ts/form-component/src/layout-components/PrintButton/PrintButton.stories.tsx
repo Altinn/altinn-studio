@@ -1,6 +1,7 @@
 import { fn } from 'storybook/test';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { PrintButton } from './PrintButton';
 import type { PropCategories } from '../common/storybook';
 import type { PrintButtonProps } from './PrintButton';
@@ -15,6 +16,7 @@ export const PRINT_BUTTON_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/PrintButton',
   component: PrintButton,
+  decorators: [withComponentGrid],
   excludeStories: ['PRINT_BUTTON_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

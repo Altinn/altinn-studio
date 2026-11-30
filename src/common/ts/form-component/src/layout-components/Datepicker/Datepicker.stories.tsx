@@ -2,6 +2,7 @@ import { useArgs } from 'storybook/preview-api';
 import { fn } from 'storybook/test';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Datepicker } from './Datepicker';
 import type { PropCategories } from '../common/storybook';
 import type { DatepickerProps } from './Datepicker';
@@ -37,6 +38,7 @@ export const DATEPICKER_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/Datepicker',
   component: Datepicker,
+  decorators: [withComponentGrid],
   // DATEPICKER_PROP_CATEGORIES is a docs helper, not a story — keep CSF from rendering it as one.
   excludeStories: ['DATEPICKER_PROP_CATEGORIES'],
   parameters: {

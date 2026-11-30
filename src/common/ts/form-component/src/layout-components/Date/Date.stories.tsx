@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Date } from './Date';
 import type { PropCategories } from '../common/storybook';
 import type { DateProps } from './Date';
@@ -20,6 +21,7 @@ export const DATE_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/Date',
   component: Date,
+  decorators: [withComponentGrid],
   excludeStories: ['DATE_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

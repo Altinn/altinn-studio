@@ -2,6 +2,7 @@ import fileTextIcon from '@navikt/aksel-icons/svg/FileText.svg';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { ParagraphText } from '../../app-components';
+import { withComponentGrid } from '../common/storybook';
 import { TabsLayout } from './TabsLayout';
 import type { PropCategories } from '../common/storybook';
 import type { TabsLayoutProps } from './TabsLayout';
@@ -25,6 +26,7 @@ export const TABS_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/Tabs',
   component: TabsLayout,
+  decorators: [withComponentGrid],
   excludeStories: ['TABS_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

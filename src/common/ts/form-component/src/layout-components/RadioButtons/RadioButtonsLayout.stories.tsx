@@ -3,6 +3,7 @@ import { fn } from 'storybook/test';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { StaticLanguageTranslatorProvider } from '../../test/StaticLanguageTranslatorProvider';
+import { withComponentGrid } from '../common/storybook';
 import { RadioButtonsLayout } from './RadioButtonsLayout';
 import type { PropCategories } from '../common/storybook';
 import type { RadioButtonsLayoutProps } from './RadioButtonsLayout';
@@ -59,6 +60,7 @@ const meta = {
         <Story />
       </StaticLanguageTranslatorProvider>
     ),
+    withComponentGrid,
   ],
   argTypes: {
     layout: {

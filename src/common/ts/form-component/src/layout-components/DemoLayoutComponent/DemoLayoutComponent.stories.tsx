@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { DemoLayoutComponent } from './DemoLayoutComponent';
 import type { PropCategories } from '../common/storybook';
 import type { DemoLayoutComponentProps } from './DemoLayoutComponent';
@@ -27,6 +28,7 @@ export const DEMO_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/DemoLayoutComponent',
   component: DemoLayoutComponent,
+  decorators: [withComponentGrid],
   // DEMO_PROP_CATEGORIES is a docs helper, not a story — keep CSF from rendering it as one.
   excludeStories: ['DEMO_PROP_CATEGORIES'],
   parameters: {

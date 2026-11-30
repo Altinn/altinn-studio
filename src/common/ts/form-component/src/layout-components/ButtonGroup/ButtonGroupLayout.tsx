@@ -1,4 +1,3 @@
-import React from 'react';
 import type { ReactNode } from 'react';
 
 import { Fieldset, Flex } from '../../app-components';
@@ -29,7 +28,7 @@ export interface ButtonGroupLayoutProps {
   /** Rendered validation messages */
   validationMessages?: ReactNode;
   /** Pre-rendered child button components */
-  children?: React.ReactNode;
+  children?: ReactNode;
 }
 
 export function ButtonGroupLayout({

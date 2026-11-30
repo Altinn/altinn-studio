@@ -1,6 +1,7 @@
 import { fn } from 'storybook/test';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { InstantiationButton } from './InstantiationButton';
 import type { PropCategories } from '../common/storybook';
 import type { InstantiationButtonProps } from './InstantiationButton';
@@ -17,6 +18,7 @@ export const INSTANTIATION_BUTTON_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/InstantiationButton',
   component: InstantiationButton,
+  decorators: [withComponentGrid],
   excludeStories: ['INSTANTIATION_BUTTON_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

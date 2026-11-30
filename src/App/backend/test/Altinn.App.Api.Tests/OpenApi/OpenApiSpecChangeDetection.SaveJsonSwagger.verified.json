@@ -8168,11 +8168,10 @@
       },
       "ActionType": {
         "enum": [
-          0,
-          1
+          "ProcessAction",
+          "ServerAction"
         ],
-        "type": "integer",
-        "format": "int32"
+        "type": "string"
       },
       "Actor": {
         "type": "object",
@@ -9382,7 +9381,8 @@
       "DataModelInfo": {
         "required": [
           "initialData",
-          "schema"
+          "schema",
+          "writable"
         ],
         "type": "object",
         "properties": {
@@ -9391,6 +9391,9 @@
           "dataElementId": {
             "type": "string",
             "nullable": true
+          },
+          "writable": {
+            "type": "boolean"
           },
           "expressionValidationConfig": {},
           "calculationConfig": {

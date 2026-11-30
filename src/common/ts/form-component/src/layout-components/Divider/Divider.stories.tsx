@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Divider } from './Divider';
 import type { PropCategories } from '../common/storybook';
 import type { DividerProps } from './Divider';
@@ -12,6 +13,7 @@ export const DIVIDER_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/Divider',
   component: Divider,
+  decorators: [withComponentGrid],
   excludeStories: ['DIVIDER_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

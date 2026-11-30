@@ -1,6 +1,7 @@
 import { fn } from 'storybook/test';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { ActionButton } from './ActionButton';
 import type { PropCategories } from '../common/storybook';
 import type { ActionButtonProps } from './ActionButton';
@@ -18,6 +19,7 @@ export const ACTION_BUTTON_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/ActionButton',
   component: ActionButton,
+  decorators: [withComponentGrid],
   excludeStories: ['ACTION_BUTTON_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

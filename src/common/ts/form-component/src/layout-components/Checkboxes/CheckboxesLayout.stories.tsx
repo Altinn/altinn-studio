@@ -3,6 +3,7 @@ import { fn } from 'storybook/test';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { StaticLanguageTranslatorProvider } from '../../test/StaticLanguageTranslatorProvider';
+import { withComponentGrid } from '../common/storybook';
 import { Checkboxes } from './CheckboxesLayout';
 import type { PropCategories } from '../common/storybook';
 import type { CheckboxesProps } from './CheckboxesLayout';
@@ -66,6 +67,7 @@ const meta = {
         <Story />
       </StaticLanguageTranslatorProvider>
     ),
+    withComponentGrid,
   ],
   argTypes: {
     layout: {

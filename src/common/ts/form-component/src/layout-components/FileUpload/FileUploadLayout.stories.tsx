@@ -2,6 +2,7 @@ import { fn } from 'storybook/test';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { StaticLanguageTranslatorProvider } from '../../test/StaticLanguageTranslatorProvider';
+import { withComponentGrid } from '../common/storybook';
 import { FileUploadLayout } from './FileUploadLayout';
 import type { PropCategories } from '../common/storybook';
 import type { FileUploadLayoutProps } from './FileUploadLayout';
@@ -54,6 +55,7 @@ const meta = {
         <Story />
       </StaticLanguageTranslatorProvider>
     ),
+    withComponentGrid,
   ],
   argTypes: {
     displayMode: {

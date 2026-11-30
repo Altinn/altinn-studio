@@ -1,4 +1,4 @@
-import type React from 'react';
+import type { RefObject } from 'react';
 
 import { calculateMinZoom, validateFile } from '../imageUploadUtils';
 import type { CropInternal } from '../imageUploadUtils';
@@ -7,7 +7,7 @@ type UseImageUploaderProps = {
   cropArea: CropInternal;
   updateImageState: (args: { minZoom: number; img: HTMLImageElement }) => void;
   setValidationErrors: (errors: string[]) => void;
-  imageTypeRef: React.RefObject<string | null>;
+  imageTypeRef: RefObject<string | null>;
 };
 
 export function useImageUploader({

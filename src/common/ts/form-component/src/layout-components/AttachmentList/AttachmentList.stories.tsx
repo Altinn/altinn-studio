@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { AttachmentList } from './AttachmentList';
 import type { PropCategories } from '../common/storybook';
 import type { AttachmentListProps, DisplayAttachment } from './AttachmentList';
@@ -40,6 +41,7 @@ const exampleAttachments: DisplayAttachment[] = [
 const meta = {
   title: 'LayoutComponents/AttachmentList',
   component: AttachmentList,
+  decorators: [withComponentGrid],
   excludeStories: ['ATTACHMENT_LIST_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

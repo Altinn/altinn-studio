@@ -1,4 +1,3 @@
-import React from 'react';
 import type { ReactNode } from 'react';
 
 // NOTE: We intentionally use the raw `Card` from designsystemet here rather than the
@@ -21,7 +20,7 @@ export interface AccordionProps {
   /** Whether the accordion starts open */
   openByDefault?: boolean;
   /** Rendered child components (in the runtime these are GenericComponent renders) */
-  children?: React.ReactNode;
+  children?: ReactNode;
   /** Optional CSS class name passed to the AccordionItem */
   className?: string;
   /**

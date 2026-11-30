@@ -1,4 +1,5 @@
-import React, { useCallback } from 'react';
+import { useCallback } from 'react';
+import type { RefObject } from 'react';
 
 import { useTranslation } from '../../../LanguageTranslatorProvider';
 import {
@@ -15,7 +16,7 @@ import classes from './ImageCanvas.module.css';
 import { ImagePreview } from './ImagePreview';
 
 interface ImageCanvasProps {
-  imageRef: React.RefObject<HTMLImageElement | null>;
+  imageRef: RefObject<HTMLImageElement | null>;
   zoom: number;
   minAllowedZoom: number;
   position: Position;
@@ -24,7 +25,7 @@ interface ImageCanvasProps {
   imageUrl?: string;
   setPosition: (newPosition: Position) => void;
   onZoomChange: (newZoom: number) => void;
-  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  canvasRef: RefObject<HTMLCanvasElement | null>;
 }
 
 const CANVAS_HEIGHT = 320;

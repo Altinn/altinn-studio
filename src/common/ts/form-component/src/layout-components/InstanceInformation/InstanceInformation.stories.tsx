@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { InstanceInformation } from './InstanceInformation';
 import type { PropCategories } from '../common/storybook';
 import type { InstanceInformationProps } from './InstanceInformation';
@@ -24,6 +25,7 @@ const exampleSummary = {
 const meta = {
   title: 'LayoutComponents/InstanceInformation',
   component: InstanceInformation,
+  decorators: [withComponentGrid],
   excludeStories: ['INSTANCE_INFORMATION_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

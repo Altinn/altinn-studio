@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { IFrame } from './IFrame';
 import type { PropCategories } from '../common/storybook';
 import type { IFrameProps } from './IFrame';
@@ -17,6 +18,7 @@ export const IFRAME_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/IFrame',
   component: IFrame,
+  decorators: [withComponentGrid],
   excludeStories: ['IFRAME_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

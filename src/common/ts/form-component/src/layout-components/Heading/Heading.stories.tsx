@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Heading } from './Heading';
 import type { PropCategories } from '../common/storybook';
 import type { HeadingProps } from './Heading';
@@ -17,6 +18,7 @@ export const HEADING_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/Heading',
   component: Heading,
+  decorators: [withComponentGrid],
   excludeStories: ['HEADING_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',
