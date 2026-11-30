@@ -9,15 +9,15 @@ export type RowContext = {
 };
 
 /**
- * Returns the data model path for the innermost repeating-group row.
- * Components outside repeating groups do not have a current data model path.
+ * Returns the data model path for the innermost repeating row.
+ * Components outside repeating components do not have a current data model path.
  */
 export function getCurrentDataModelPath(rowContexts: RowContext[]): IDataModelReference | undefined {
   const current = rowContexts[rowContexts.length - 1];
   return current ? getRowDataModelReference(current) : undefined;
 }
 
-/** Returns the data model path for the object in one repeating-group row. */
+/** Returns the data model path for the object in one repeating row. */
 export function getRowDataModelReference({
   groupBinding,
   rowIndex,
@@ -29,7 +29,7 @@ export function getRowDataModelReference({
  * Reads back the row index from a path that `getRowDataModelReference` builds, such as `Pets[2]`.
  * Only the object directly in this array belongs to the row, not its child fields or nested arrays.
  */
-export function getRepeatingGroupRowIndex(field: string, group: IDataModelReference): number | undefined {
+export function getRowIndex(field: string, group: IDataModelReference): number | undefined {
   if (!field.startsWith(group.field)) {
     return undefined;
   }

@@ -8,7 +8,7 @@ import type { UsePaginationProps } from '@digdir/designsystemet-react';
 
 import { useResetScrollPosition } from 'src/core/ui/useResetScrollPosition';
 import { useLanguage } from 'src/features/language/useLanguage';
-import { getRowObjectIndex } from 'src/features/validation/repeatingGroupRowValidations';
+import { getRowObjectIndex } from 'src/features/validation/repeatingRowValidations';
 import { useVisibleValidationsDeep } from 'src/features/validation/validationHooks';
 import classes from 'src/layout/RepeatingGroup/Pagination/RepeatingGroupPagination.module.css';
 import {

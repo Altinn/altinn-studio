@@ -15,7 +15,7 @@ import {
   replaceAndPreventResetOptions,
 } from 'src/features/navigation/navigationOptions';
 import { useOnSubformExitValidation } from 'src/features/validation/callbacks/onSubformExitValidation';
-import { getRepeatingGroupRowFocusTarget } from 'src/features/validation/repeatingGroupRowValidations';
+import { getRepeatingRowFocusTarget } from 'src/features/validation/repeatingRowValidations';
 import { useGetDerivedValidationState } from 'src/features/validation/validationHooks';
 import {
   getLiveInstanceNavigationParams,
@@ -525,9 +525,9 @@ export function useNavigateToComponent() {
     baseComponentId: string,
     options: Omit<NavigateToComponentOptions, 'shouldFocus'> | undefined,
   ) => {
-    const row = options?.error?.repeatingGroupRow;
+    const row = options?.error?.rowContext;
     if (row) {
-      const target = getRepeatingGroupRowFocusTarget(getDerivedValidationState(), layoutLookups, indexedId, row);
+      const target = getRepeatingRowFocusTarget(getDerivedValidationState(), layoutLookups, indexedId, row);
       if (!target) {
         return;
       }

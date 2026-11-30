@@ -16,7 +16,7 @@ import { useDisplayData } from 'src/features/displayData/useDisplayData';
 import { FormStore } from 'src/features/form/FormContext';
 import { Lang } from 'src/features/language/Lang';
 import { useLanguage } from 'src/features/language/useLanguage';
-import { getRowObjectIndex } from 'src/features/validation/repeatingGroupRowValidations';
+import { getRowObjectIndex } from 'src/features/validation/repeatingRowValidations';
 import { useRepeatingGroupRowValidations } from 'src/features/validation/selectors/deepValidationsForNode';
 import { getComponentDef } from 'src/layout';
 import { GenericComponent } from 'src/layout/GenericComponent';

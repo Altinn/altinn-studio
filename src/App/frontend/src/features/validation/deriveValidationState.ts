@@ -2,6 +2,7 @@ import type { IDataModelReference } from '@app/layout-contract/generated/common.
 
 import { evalExpr } from 'src/features/expressions';
 import { ExprVal } from 'src/features/expressions/types';
+import { getRepeatingBinding, isRepeatingComponent } from 'src/features/form/layout/utils/repeating';
 import {
   type AnyValidation,
   type BackendComponentValidation,
@@ -14,10 +15,10 @@ import {
 } from 'src/features/validation';
 import { deriveNodes, withCurrentDataModelPath } from 'src/features/validation/deriveNodes';
 import {
-  deriveRepeatingGroupRowValidations,
-  getRepeatingGroupRowValidations,
-  type RepeatingGroupRowValidations,
-} from 'src/features/validation/repeatingGroupRowValidations';
+  deriveRepeatingRowValidations,
+  getRepeatingRowValidations,
+  type RepeatingRowValidations,
+} from 'src/features/validation/repeatingRowValidations';
 import { getInitialMaskFromItem, selectValidations } from 'src/features/validation/utils';
 import {
   type CompDef,
@@ -31,7 +32,8 @@ import { getDerivedNodeDescendantIds } from 'src/utils/layout/derivedNodeTravers
 import {
   getCurrentDataModelPath,
   getIndexedDataModelBindings,
-  getRepeatingGroupRowIndex,
+  getIndexedDataModelReference,
+  getRowIndex,
 } from 'src/utils/layout/rowContext';
 import type { ExpressionDataSources } from 'src/features/expressions/runtime/useExpressionDataSources';
 import type { FormStoreState } from 'src/features/form/FormContext';
@@ -59,7 +61,7 @@ export type DerivedValidationState = {
   nodeIdsByRowId: Map<string, string[]>;
   rawValidationsByNode: Map<string, AnyValidation[]>;
   visibleBreakdownByNode: Map<string, ValidationVisibilityBreakdown>;
-  repeatingGroupRowsByNode: Map<string, RepeatingGroupRowValidations[]>;
+  repeatingRowsByNode: Map<string, RepeatingRowValidations[]>;
 };
 
 export interface DerivedValidationStateInputs extends DeriveNodesInputs {
@@ -276,16 +278,18 @@ function getRawValidationsForNode(
     validations.push(...fieldValidations.map((validation) => ({ ...validation, bindingKey })));
   }
 
+  const repeatingBinding = isRepeatingComponent(item)
+    ? getRepeatingBinding(item.type, item.dataModelBindings)
+    : undefined;
+  const indexedRepeatingBinding = repeatingBinding
+    ? getIndexedDataModelReference(repeatingBinding, node.rowContexts)
+    : undefined;
   for (const { validation, dataType } of backendValidationsByComponentId.get(node.id) ?? emptyArray) {
     if (
-      item.type === 'RepeatingGroup' &&
+      indexedRepeatingBinding &&
       'field' in validation &&
-      bindings.some(
-        ([key, reference]) =>
-          key === 'group' &&
-          reference.dataType === dataType &&
-          getRepeatingGroupRowIndex(validation.field, reference) !== undefined,
-      )
+      indexedRepeatingBinding.dataType === dataType &&
+      getRowIndex(validation.field, indexedRepeatingBinding) !== undefined
     ) {
       continue;
     }
@@ -353,7 +357,7 @@ export function buildDerivedValidationState(
   const nodeIdsByRowId = new Map<string, string[]>();
   const rawValidationsByNode = new Map<string, AnyValidation[]>();
   const visibleBreakdownByNode = new Map<string, ValidationVisibilityBreakdown>();
-  const repeatingGroupRowsByNode = new Map<string, RepeatingGroupRowValidations[]>();
+  const repeatingRowsByNode = new Map<string, RepeatingRowValidations[]>();
 
   for (const node of nodes) {
     const item = state.bootstrap.layoutLookups.getComponent(node.baseId);
@@ -377,9 +381,9 @@ export function buildDerivedValidationState(
     );
     const visibility = getVisibilityBreakdown(state, node, item);
     visibleBreakdownByNode.set(node.id, visibility);
-    const rowValidations = deriveRepeatingGroupRowValidations(state, node, item, inputs, visibility.effective);
+    const rowValidations = deriveRepeatingRowValidations(state, node, item, inputs, visibility.effective);
     if (rowValidations.length > 0) {
-      repeatingGroupRowsByNode.set(node.id, rowValidations);
+      repeatingRowsByNode.set(node.id, rowValidations);
     }
   }
 
@@ -390,7 +394,7 @@ export function buildDerivedValidationState(
     nodeIdsByRowId,
     rawValidationsByNode,
     visibleBreakdownByNode,
-    repeatingGroupRowsByNode,
+    repeatingRowsByNode,
   };
 }
 
@@ -435,7 +439,7 @@ export function getNodeRefValidations(
 ): NodeRefValidation[] {
   return [
     ...getOwnNodeRefValidations(derived, nodeId, mask, severity, includeHidden),
-    ...getRepeatingGroupRowValidations(derived, nodeId, { mask, severity, includeHidden }),
+    ...getRepeatingRowValidations(derived, nodeId, { mask, severity, includeHidden }),
   ];
 }
 
@@ -474,7 +478,7 @@ interface DeepValidationQuery {
   severity?: ValidationSeverity;
   /** Includes the node's own messages, not only those of its rows and descendants. */
   includeSelf: boolean;
-  /** Limits a repeating group to one of its rows. */
+  /** Limits a repeating component to one of its rows. */
   rowIndex?: number;
 }
 
@@ -486,7 +490,7 @@ export function getDeepNodeRefValidations(
 ): NodeRefValidation[] {
   return [
     ...(includeSelf ? getOwnNodeRefValidations(derived, nodeId, mask, severity) : []),
-    ...getRepeatingGroupRowValidations(derived, nodeId, { mask, severity, rowIndex }),
+    ...getRepeatingRowValidations(derived, nodeId, { mask, severity, rowIndex }),
     ...getValidationDescendantIds(derived, nodeId, rowIndex).flatMap((id) =>
       getNodeRefValidations(derived, id, mask, severity),
     ),

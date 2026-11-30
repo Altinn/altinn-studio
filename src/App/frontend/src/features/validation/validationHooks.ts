@@ -21,7 +21,7 @@ import {
   getNodeRefValidations,
   getValidationsForNode,
 } from 'src/features/validation/deriveValidationState';
-import { hasRepeatingGroupRowErrors } from 'src/features/validation/repeatingGroupRowValidations';
+import { hasRepeatingRowErrors } from 'src/features/validation/repeatingRowValidations';
 import { useAllNavigationParams } from 'src/hooks/navigation';
 import { useIsPdf } from 'src/hooks/useIsPdf';
 import { useShallowMemo } from 'src/hooks/useShallowMemo';
@@ -302,7 +302,7 @@ export function usePruneValidationMasks() {
             ([rowId, mask]) =>
               !(derived.nodeIdsByRowId.get(rowId) ?? emptyArray).some(
                 (nodeId) => getNodeRefValidations(derived, nodeId, mask, 'error').length > 0,
-              ) && !hasRepeatingGroupRowErrors(derived, rowId, mask),
+              ) && !hasRepeatingRowErrors(derived, rowId, mask),
           )
           .map(([rowId]) => rowId)
       : emptyArray,

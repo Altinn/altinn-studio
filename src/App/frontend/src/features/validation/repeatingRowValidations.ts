@@ -3,9 +3,10 @@ import dot from 'dot-object';
 
 import { evalExpr } from 'src/features/expressions';
 import { ExprVal } from 'src/features/expressions/types';
+import { getRepeatingBinding, isRepeatingComponent } from 'src/features/form/layout/utils/repeating';
 import { MissingRowIdException } from 'src/features/formData/MissingRowIdException';
 import { ALTINN_ROW_ID } from 'src/features/formData/types';
-import { withCurrentDataModelPath } from 'src/features/validation/deriveNodes';
+import { getRuntimeRowIndexes, withCurrentDataModelPath } from 'src/features/validation/deriveNodes';
 import { ValidationMask } from 'src/features/validation/index';
 import { selectValidations } from 'src/features/validation/utils';
 import { getComponentDef } from 'src/layout';
@@ -31,36 +32,41 @@ import type {
 import type { CompExternal } from 'src/layout/layout';
 import type { RowContext } from 'src/utils/layout/rowContext';
 
-export type RepeatingGroupRowValidations = {
+export type RepeatingRowValidations = {
   context: RowContext;
   hidden: boolean;
-  /** The `ValidationMask` bits of the group and this row that decide which messages are visible. */
+  /** The `ValidationMask` bits of the component and this row that decide which messages are visible. */
   visibility: number;
   validations: FieldValidation[];
 };
 
-export function deriveRepeatingGroupRowValidations(
+export function deriveRepeatingRowValidations(
   state: FormStoreState,
   node: DerivedValidationNode,
   item: CompExternal,
   inputs: DerivedValidationStateInputs,
   visibility: number,
-): RepeatingGroupRowValidations[] {
-  if (item.type !== 'RepeatingGroup' || !node.isValid || item.renderAsSummary) {
+): RepeatingRowValidations[] {
+  if (!isRepeatingComponent(item) || !node.isValid || item.renderAsSummary) {
     return [];
   }
-  const groupBinding = getIndexedDataModelReference(item.dataModelBindings.group, node.rowContexts);
+  const binding = getRepeatingBinding(item.type, item.dataModelBindings);
+  if (!binding) {
+    return [];
+  }
+  const groupBinding = getIndexedDataModelReference(binding, node.rowContexts);
   const model = state.data.models[groupBinding.dataType];
   const rows: unknown = dot.pick(groupBinding.field, model?.debouncedCurrentData);
   if (!model || !Array.isArray(rows)) {
     return [];
   }
 
+  const runtimeRows = getRuntimeRowIndexes(state, inputs, node);
   const scope = inputs.descendantScope;
   const scopedRowIndex = scope?.nodeId === node.id ? scope.restriction : undefined;
   const indexes = scopedRowIndex === undefined ? rows.keys() : [scopedRowIndex];
   return Array.from(indexes).flatMap((rowIndex) => {
-    if (rowIndex < 0 || rowIndex >= rows.length) {
+    if (rowIndex < 0 || rowIndex >= rows.length || (runtimeRows && !runtimeRows.has(rowIndex))) {
       return [];
     }
     const row: unknown = rows[rowIndex];
@@ -82,7 +88,8 @@ export function deriveRepeatingGroupRowValidations(
     const context: RowContext = { groupBinding, rowIndex, rowId };
     const hidden =
       node.hidden ||
-      (item.hiddenRow !== undefined &&
+      ('hiddenRow' in item &&
+        item.hiddenRow !== undefined &&
         evalExpr(
           item.hiddenRow,
           withCurrentDataModelPath(inputs.hiddenDataSources, getCurrentDataModelPath([...node.rowContexts, context])),
@@ -96,7 +103,7 @@ export function deriveRepeatingGroupRowValidations(
   });
 }
 
-function getRowMask(row: RepeatingGroupRowValidations, mask: NodeVisibility): number {
+function getRowMask(row: RepeatingRowValidations, mask: NodeVisibility): number {
   if (typeof mask === 'number') {
     return mask;
   }
@@ -112,7 +119,7 @@ interface RowValidationQuery {
   rowIndex?: number;
 }
 
-export function getRepeatingGroupRowValidations(
+export function getRepeatingRowValidations(
   derived: DerivedValidationState,
   nodeId: string,
   { mask, severity, includeHidden = false, rowIndex }: RowValidationQuery,
@@ -121,7 +128,7 @@ export function getRepeatingGroupRowValidations(
   if (!node) {
     return [];
   }
-  return (derived.repeatingGroupRowsByNode.get(nodeId) ?? []).flatMap((row) => {
+  return (derived.repeatingRowsByNode.get(nodeId) ?? []).flatMap((row) => {
     if ((!includeHidden && row.hidden) || (rowIndex !== undefined && row.context.rowIndex !== rowIndex)) {
       return [];
     }
@@ -129,21 +136,21 @@ export function getRepeatingGroupRowValidations(
       ...validation,
       baseComponentId: node.baseId,
       nodeId,
-      repeatingGroupRow: row.context,
+      rowContext: row.context,
     }));
   });
 }
 
 /**
- * Returns the row index when the validation belongs to one of this group's row objects, such as `Pets[2]`.
- * Such a validation carries the group's own node id, so only its row context names the row.
+ * Returns the row index when the validation belongs to one of this component's row objects, such as `Pets[2]`.
+ * Such a validation carries the component's own node id, so only its row context names the row.
  */
-export function getRowObjectIndex(validation: NodeRefValidation, groupNodeId: string): number | undefined {
-  return validation.nodeId === groupNodeId ? validation.repeatingGroupRow?.rowIndex : undefined;
+export function getRowObjectIndex(validation: NodeRefValidation, nodeId: string): number | undefined {
+  return validation.nodeId === nodeId ? validation.rowContext?.rowIndex : undefined;
 }
 
-export function hasRepeatingGroupRowErrors(derived: DerivedValidationState, rowId: string, mask: NodeVisibility) {
-  for (const rows of derived.repeatingGroupRowsByNode.values()) {
+export function hasRepeatingRowErrors(derived: DerivedValidationState, rowId: string, mask: NodeVisibility) {
+  for (const rows of derived.repeatingRowsByNode.values()) {
     const row = rows.find(({ context }) => context.rowId === rowId);
     if (row && !row.hidden && selectValidations(row.validations, getRowMask(row, mask), 'error').length > 0) {
       return true;
@@ -153,16 +160,16 @@ export function hasRepeatingGroupRowErrors(derived: DerivedValidationState, rowI
 }
 
 /**
- * A row-object message belongs to the group, so navigating to it needs a form field in that row to reveal and focus.
+ * A row-object message belongs to the repeating component, so navigating to it needs a form field in that row.
  * Returns the first visible one, or undefined when the row has none.
  */
-export function getRepeatingGroupRowFocusTarget(
+export function getRepeatingRowFocusTarget(
   derived: DerivedValidationState,
   layoutLookups: LayoutLookups,
-  groupNodeId: string,
+  nodeId: string,
   row: RowContext,
 ): string | undefined {
-  return getDerivedNodeDescendantIds(derived.nodes, groupNodeId, row.rowIndex).find((id) => {
+  return getDerivedNodeDescendantIds(derived.nodes, nodeId, row.rowIndex).find((id) => {
     const node = derived.nodeById.get(id);
     if (!node || node.hidden || !node.isValid || !node.rowIds.includes(row.rowId)) {
       return false;

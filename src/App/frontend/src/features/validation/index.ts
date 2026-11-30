@@ -207,7 +207,7 @@ export type NodeRefValidation<Validation extends AnyValidation<any> = AnyValidat
   baseComponentId: string;
   nodeId: string;
   /** Present for a validation on the repeating row object itself. */
-  repeatingGroupRow?: RowContext;
+  rowContext?: RowContext;
 };
 
 export type ValidationsProcessedLast = {
