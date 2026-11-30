@@ -3,12 +3,12 @@ from pydantic import BaseModel
 
 from shared.utils.pii import PiiCategory, find_pii, redact, redact_text
 
-# The repository is public, so the person numbers have birth dates in 1855: no living person has them.
+# The repository is public, so the test data belongs to no one. The person numbers have birth dates in 1855,
+# the phone numbers are in the range that Nkom keeps for film and TV (68 05 xx xx), and example.com is reserved.
 NATIONAL_ID = "14035550047"
 D_NUMBER = "54035550030"
 TENOR_NATIONAL_ID = "14835550002"
 TENOR_D_NUMBER = "54835550187"
-ACCOUNT_NUMBER = "8601.11.17947"
 
 
 def _categories(text: str) -> list[tuple[PiiCategory, str]]:
@@ -41,13 +41,10 @@ class TestPersonNumbers:
 
 
 class TestOtherIdentifiers:
-    def test_finds_an_account_number(self):
-        assert _categories(f"Kontonummer {ACCOUNT_NUMBER}") == [(PiiCategory.ACCOUNT_NUMBER, ACCOUNT_NUMBER)]
-
     def test_finds_an_email_address(self):
-        assert _categories("Skriv til kari.nordmann@example.no.") == [(PiiCategory.EMAIL, "kari.nordmann@example.no")]
+        assert _categories("Skriv til kari.nordmann@example.com.") == [(PiiCategory.EMAIL, "kari.nordmann@example.com")]
 
-    @pytest.mark.parametrize("value", ["+47 912 34 567", "0047 91234567", "912 34 567", "91 23 45 67", "91234567"])
+    @pytest.mark.parametrize("value", ["+47 68 05 12 34", "0047 68051234", "680 51 234", "68 05 12 34", "68051234"])
     def test_finds_a_phone_number(self, value):
         assert _categories(f"Ring {value} i dag") == [(PiiCategory.PHONE, value)]
 
@@ -56,8 +53,8 @@ class TestOtherIdentifiers:
         [
             "Organisasjonsnummer 991825827",
             "Saksnummer 2024/12345",
-            "commit 3f91234567a0c2",
-            "session 91234567-e89b-12d3-a456-426614174000",
+            "commit 3f68051234a0c2",
+            "session 68051234-e89b-12d3-a456-426614174000",
             "maxSize 12345678",
         ],
     )
@@ -67,12 +64,12 @@ class TestOtherIdentifiers:
 
 class TestRedact:
     def test_replaces_each_identifier_with_its_category(self):
-        text = f"Kari, fnr {NATIONAL_ID}, kari.nordmann@example.no, tlf. 912 34 567"
+        text = f"Kari, fnr {NATIONAL_ID}, kari.nordmann@example.com, tlf. 68 05 12 34"
 
         assert redact_text(text) == "Kari, fnr «REDACTED_NATIONAL_ID», «REDACTED_EMAIL», tlf. «REDACTED_PHONE»"
 
     def test_an_identifier_inside_an_email_address_is_part_of_the_address(self):
-        assert redact_text(f"{NATIONAL_ID}@example.no") == "«REDACTED_EMAIL»"
+        assert redact_text(f"{NATIONAL_ID}@example.com") == "«REDACTED_EMAIL»"
 
     def test_redacts_inside_mappings_lists_and_models(self):
         class Message(BaseModel):
@@ -80,7 +77,7 @@ class TestRedact:
 
         data = {
             "user_goal": f"Bruk {NATIONAL_ID}",
-            "history": [{"content": "kari.nordmann@example.no"}, Message(content="91234567")],
+            "history": [{"content": "kari.nordmann@example.com"}, Message(content="68051234")],
             "count": 3,
             "flag": None,
         }

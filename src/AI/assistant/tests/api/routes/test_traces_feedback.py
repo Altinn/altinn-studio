@@ -71,7 +71,7 @@ class TestFeedbackEndpoint:
             patch("api.routes.traces.score_validation") as mock_score,
         ):
             _put_feedback(
-                {"thumbs_up": False, "comment": "Feil e-post: kari.nordmann@example.no"},
+                {"thumbs_up": False, "comment": "Feil e-post: kari.nordmann@example.com"},
                 headers=DEVELOPER_HEADER,
             )
 

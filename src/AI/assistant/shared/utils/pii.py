@@ -1,9 +1,9 @@
 """Finds and masks personal identifiers in text.
 
-It finds Norwegian national identity numbers (fødselsnummer), D-numbers and
-account numbers by their check digits, and email addresses and Norwegian phone
-numbers by their pattern. Synthetic test numbers from Tenor, whose month is
-increased by 80, are not personal data, so they pass unmasked.
+It finds Norwegian national identity numbers (fødselsnummer) and D-numbers by
+their check digits, and email addresses and Norwegian phone numbers by their
+pattern. Synthetic test numbers from Tenor, whose month is increased by 80, are
+not personal data, so they pass unmasked.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from pydantic import BaseModel
 class PiiCategory(StrEnum):
     NATIONAL_ID = "NATIONAL_ID"
     D_NUMBER = "D_NUMBER"
-    ACCOUNT_NUMBER = "ACCOUNT_NUMBER"
     EMAIL = "EMAIL"
     PHONE = "PHONE"
 
@@ -34,10 +33,10 @@ class PiiMatch:
 
 
 _PERSON_WEIGHTS_1 = (3, 7, 6, 1, 8, 9, 4, 5, 2)
-_MOD11_WEIGHTS = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
+_PERSON_WEIGHTS_2 = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
 
 # The neighbor checks keep a match out of longer tokens, such as hashes and UUIDs.
-_ELEVEN_DIGITS = re.compile(r"(?<![\w.])(?:[0-9]{6} ?[0-9]{5}|[0-9]{4}[ .][0-9]{2}[ .][0-9]{5})(?!\w)")
+_PERSON_NUMBER = re.compile(r"(?<![\w.])[0-9]{6} ?[0-9]{5}(?!\w)")
 _PHONE = re.compile(
     r"(?<![\w+-])(?:(?:\+|00)47[\s-]?)?"
     r"(?:[2-9][0-9]{7}|[2-9][0-9]{2}[\s-][0-9]{2}[\s-][0-9]{3}|[2-9][0-9][\s-][0-9]{2}[\s-][0-9]{2}[\s-][0-9]{2})"
@@ -55,22 +54,19 @@ def _check_digit(digits: list[int], weights: tuple[int, ...]) -> int | None:
     return None if rest == 10 else rest
 
 
-def _has_person_check_digits(digits: list[int]) -> bool:
-    return _check_digit(digits, _PERSON_WEIGHTS_1) == digits[9] and _check_digit(digits, _MOD11_WEIGHTS) == digits[10]
-
-
-def _classify_eleven_digits(value: str) -> PiiCategory | None:
+def _person_number_category(value: str) -> PiiCategory | None:
     digits = [int(c) for c in value if c.isdigit()]
-    if _has_person_check_digits(digits):
-        day = digits[0] * 10 + digits[1]
-        month = digits[2] * 10 + digits[3]
-        is_day = 1 <= day <= 31 or 41 <= day <= 71
-        if is_day and 81 <= month <= 92:
-            return None
-        if is_day and (1 <= month <= 12 or 41 <= month <= 52):
-            return PiiCategory.NATIONAL_ID if day <= 31 else PiiCategory.D_NUMBER
-    if _check_digit(digits, _MOD11_WEIGHTS) == digits[10]:
-        return PiiCategory.ACCOUNT_NUMBER
+    if _check_digit(digits, _PERSON_WEIGHTS_1) != digits[9] or _check_digit(digits, _PERSON_WEIGHTS_2) != digits[10]:
+        return None
+    day = digits[0] * 10 + digits[1]
+    month = digits[2] * 10 + digits[3]
+    # Tenor's synthetic numbers have months 81 to 92, so they are left out here.
+    if not (1 <= month <= 12 or 41 <= month <= 52):
+        return None
+    if 1 <= day <= 31:
+        return PiiCategory.NATIONAL_ID
+    if 41 <= day <= 71:
+        return PiiCategory.D_NUMBER
     return None
 
 
@@ -84,8 +80,8 @@ def find_pii(text: str) -> list[PiiMatch]:
 
     for m in _EMAIL.finditer(text):
         add(PiiCategory.EMAIL, m)
-    for m in _ELEVEN_DIGITS.finditer(text):
-        category = _classify_eleven_digits(m.group())
+    for m in _PERSON_NUMBER.finditer(text):
+        category = _person_number_category(m.group())
         if category:
             add(category, m)
     for m in _PHONE.finditer(text):

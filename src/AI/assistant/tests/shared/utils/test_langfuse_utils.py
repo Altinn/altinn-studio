@@ -82,7 +82,7 @@ class TestMaskPersonalData:
         assert langfuse.call_args.kwargs["mask"] is mask_personal_data
 
     def test_masks_identifiers_anywhere_in_the_data(self):
-        data = {"user_goal": "Sett e-post til kari.nordmann@example.no", "history": [{"content": "Ring 91234567"}]}
+        data = {"user_goal": "Sett e-post til kari.nordmann@example.com", "history": [{"content": "Ring 68051234"}]}
 
         assert mask_personal_data(data=data) == {
             "user_goal": "Sett e-post til «REDACTED_EMAIL»",
