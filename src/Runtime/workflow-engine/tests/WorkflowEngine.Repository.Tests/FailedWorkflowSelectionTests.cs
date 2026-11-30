@@ -52,6 +52,8 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
         Assert.Equal(_t0.AddMinutes(2), largest.LastFailedAt);
         Assert.Equal("third", largest.SampleMessage);
         Assert.Equal(newest.DatabaseId, largest.SampleWorkflowId);
+        Assert.Equal(newest.CollectionKey, largest.SampleCollectionKey);
+        Assert.Empty(largest.StepLabels);
 
         Assert.All(groups.Skip(1), group => Assert.Equal(1, group.Count));
         Assert.Contains(groups, group => group.ErrorType == "System.TimeoutException");
@@ -175,6 +177,56 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
         foreach (var other in others)
             Assert.Equal(PersistentItemStatus.Failed, (await fixture.GetWorkflow(other.DatabaseId))?.Status);
         Assert.Equal(PersistentItemStatus.Canceled, (await fixture.GetWorkflow(canceled.DatabaseId))?.Status);
+    }
+
+    [Fact]
+    public async Task GetFailureGroups_SplitsOneStepByItsLabels()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+
+        await Fail(repo, context, _t0, labels: """{"stepName":"SendToArchive"}""");
+        await Fail(repo, context, _t0.AddMinutes(1), labels: """{"stepName":"SendToArchive"}""");
+        await Fail(repo, context, _t0.AddMinutes(2), labels: """{"stepName":"NotifyCaseworker"}""");
+        await Fail(repo, context, _t0.AddMinutes(3), labels: null);
+        await Fail(repo, context, _t0.AddMinutes(4), labels: "null");
+        await Fail(repo, context, _t0.AddMinutes(5), labels: "{}");
+
+        var groups = await repo.GetFailureGroups(Ns, null, null, 100, TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, groups.Count);
+        var unlabelled = Assert.Single(groups, group => group.StepLabels.Count == 0);
+        Assert.Equal(3, unlabelled.Count);
+        var archive = Assert.Single(groups, group => group.StepLabels.Values.Contains("SendToArchive"));
+        Assert.Equal(2, archive.Count);
+        Assert.Equal("stepName", Assert.Single(archive.StepLabels).Key);
+        Assert.Single(groups, group => group.StepLabels.Values.Contains("NotifyCaseworker"));
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_SelectsOnlyTheStepsWithTheSameLabels()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var archive = await Fail(repo, context, _t0, labels: """{"stepName":"SendToArchive"}""");
+        var notify = await Fail(repo, context, _t0, labels: """{"stepName":"NotifyCaseworker"}""");
+        var more = await Fail(repo, context, _t0, labels: """{"stepName":"SendToArchive","attempt":"2"}""");
+        var unlabelled = await Fail(repo, context, _t0.AddMinutes(1), labels: null);
+        var jsonNull = await Fail(repo, context, _t0.AddMinutes(2), labels: "null");
+        var empty = await Fail(repo, context, _t0.AddMinutes(3), labels: "{}");
+
+        var labelled = await Resume(
+            repo,
+            Selection(labels: new Dictionary<string, string> { ["stepName"] = "SendToArchive" })
+        );
+
+        Assert.Equal([archive.DatabaseId], labelled.Resumed);
+        Assert.Equal(PersistentItemStatus.Failed, (await fixture.GetWorkflow(notify.DatabaseId))?.Status);
+        Assert.Equal(PersistentItemStatus.Failed, (await fixture.GetWorkflow(more.DatabaseId))?.Status);
+
+        var withoutLabels = await Resume(repo, Selection());
+
+        Assert.Equal([unlabelled.DatabaseId, jsonNull.DatabaseId, empty.DatabaseId], withoutLabels.Resumed);
     }
 
     [Fact]
@@ -350,8 +402,18 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
         string? errorType = NullReference,
         string? messageContains = null,
         DateTimeOffset? failedFrom = null,
-        DateTimeOffset? failedBefore = null
-    ) => new(step, httpStatusCode, errorType, messageContains, failedFrom, failedBefore ?? _t0.AddHours(1));
+        DateTimeOffset? failedBefore = null,
+        Dictionary<string, string>? labels = null
+    ) =>
+        new(
+            step,
+            labels ?? [],
+            httpStatusCode,
+            errorType,
+            messageContains,
+            failedFrom,
+            failedBefore ?? _t0.AddHours(1)
+        );
 
     private static Task<BulkResumeResult> Resume(
         EngineRepository repo,
@@ -370,6 +432,7 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
 
     /// <summary>
     /// A workflow that failed at <paramref name="failedAt"/> on its one step, with one error in its history.
+    /// <paramref name="labels"/> is the JSON the step's labels are set to, or <c>null</c> for SQL NULL.
     /// </summary>
     private static async Task<Workflow> Fail(
         IEngineRepository repo,
@@ -379,13 +442,21 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
         int? httpStatusCode = 500,
         string? errorType = NullReference,
         string message = "boom",
-        string ns = Ns
+        string ns = Ns,
+        string? labels = null
     )
     {
         var workflow = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Failed, ns: ns);
         await MarkFailed(context, workflow, failedAt, step, httpStatusCode, errorType, message);
+        await SetStepLabels(context, workflow, labels);
         return workflow;
     }
+
+    private static Task<int> SetStepLabels(EngineDbContext context, Workflow workflow, string? labels) =>
+        context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.steps SET labels = {labels}::jsonb WHERE job_id = {workflow.DatabaseId}",
+            TestContext.Current.CancellationToken
+        );
 
     private static async Task MarkFailed(
         EngineDbContext context,

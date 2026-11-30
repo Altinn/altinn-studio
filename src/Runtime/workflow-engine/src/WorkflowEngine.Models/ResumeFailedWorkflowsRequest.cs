@@ -6,9 +6,9 @@ namespace WorkflowEngine.Models;
 /// Body of a bulk resume: which failed workflows to resume, how many, and how fast to release them.
 /// </summary>
 /// <remarks>
-/// <see cref="StepOperationId"/>, <see cref="HttpStatusCode"/> and <see cref="ErrorType"/> are a failure group's key,
-/// as <see cref="WorkflowFailureGroupResponse"/> reports it. All three are compared, so a <c>null</c> status or type
-/// selects the failures that recorded none.
+/// <see cref="StepOperationId"/>, <see cref="StepLabels"/>, <see cref="HttpStatusCode"/> and <see cref="ErrorType"/>
+/// are a failure group's key, as <see cref="WorkflowFailureGroupResponse"/> reports it. All four are compared, so a
+/// <c>null</c> status or type selects the failures that recorded none, and no labels selects the steps without any.
 /// </remarks>
 public sealed record ResumeFailedWorkflowsRequest
 {
@@ -24,6 +24,10 @@ public sealed record ResumeFailedWorkflowsRequest
     /// <summary>The operation id of the failed step. Required.</summary>
     [JsonPropertyName("stepOperationId")]
     public string? StepOperationId { get; init; }
+
+    /// <summary>The labels of the failed step, all of them.</summary>
+    [JsonPropertyName("stepLabels")]
+    public Dictionary<string, string>? StepLabels { get; init; }
 
     /// <summary>The HTTP status of the failed step's last error.</summary>
     [JsonPropertyName("httpStatusCode")]

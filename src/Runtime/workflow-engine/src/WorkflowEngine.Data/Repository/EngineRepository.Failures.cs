@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
 using WorkflowEngine.Data.Constants;
@@ -14,6 +15,10 @@ internal sealed partial class EngineRepository
     /// </summary>
     private const int SampleMessageLength = 2000;
 
+    // A step without labels holds SQL NULL, JSON null or an empty object, depending on how it was written. All
+    // three read as an empty object, so they compare equal.
+    private const string StepLabelsSql = "COALESCE(NULLIF(s.labels, 'null'::jsonb), '{}'::jsonb)";
+
     // Only Failed is grouped and selected. Canceled and Abandoned were someone's decision, and DependencyFailed
     // has no failed step of its own: it follows the workflow it depends on through the cascade.
     //
@@ -22,25 +27,32 @@ internal sealed partial class EngineRepository
     // step reads as a failure with no status, type or message instead of raising.
     //
     // updated_at is when the workflow failed: nothing writes a Failed row again until it leaves the status.
+    //
+    // The step's labels are part of the cause. A caller that names its steps by position, as the app runtime does,
+    // says in the labels which piece of work the position holds, and two pieces of work are two causes.
     private const string GroupFailuresSql = $"""
-        SELECT step_operation_id, http_status_code, error_type, count, first_failed_at, last_failed_at,
-               sample_message, sample_workflow_id
+        SELECT step_operation_id, step_labels::text, http_status_code, error_type, count, first_failed_at,
+               last_failed_at, sample_message, sample_workflow_id, sample_collection_key
         FROM (
-            SELECT DISTINCT ON (f.step_operation_id, f.http_status_code, f.error_type)
+            SELECT DISTINCT ON (f.step_operation_id, f.step_labels, f.http_status_code, f.error_type)
                    f.step_operation_id,
+                   f.step_labels,
                    f.http_status_code,
                    f.error_type,
                    count(*) OVER same_cause AS count,
                    min(f.failed_at) OVER same_cause AS first_failed_at,
                    max(f.failed_at) OVER same_cause AS last_failed_at,
                    left(f.message, @sample_length) AS sample_message,
-                   f.workflow_id AS sample_workflow_id
+                   f.workflow_id AS sample_workflow_id,
+                   f.collection_key AS sample_collection_key
             FROM (
                 SELECT s.operation_id AS step_operation_id,
+                       {StepLabelsSql} AS step_labels,
                        (s.error_history -> -1 ->> 'httpStatusCode')::int AS http_status_code,
                        s.error_history -> -1 ->> 'errorType' AS error_type,
                        s.error_history -> -1 ->> 'message' AS message,
                        w.id AS workflow_id,
+                       w.collection_key,
                        w.updated_at AS failed_at
                 FROM engine.workflows w
                 JOIN engine.steps s ON s.job_id = w.id AND s.status = {PersistentItemStatusMap.FailedSqlLiteral}
@@ -49,8 +61,11 @@ internal sealed partial class EngineRepository
                   AND (@failed_from::timestamptz IS NULL OR w.updated_at >= @failed_from)
                   AND (@failed_before::timestamptz IS NULL OR w.updated_at < @failed_before)
             ) f
-            WINDOW same_cause AS (PARTITION BY f.step_operation_id, f.http_status_code, f.error_type)
-            ORDER BY f.step_operation_id, f.http_status_code, f.error_type, f.failed_at DESC, f.workflow_id
+            WINDOW same_cause AS (
+                PARTITION BY f.step_operation_id, f.step_labels, f.http_status_code, f.error_type
+            )
+            ORDER BY f.step_operation_id, f.step_labels, f.http_status_code, f.error_type,
+                     f.failed_at DESC, f.workflow_id
         ) g
         ORDER BY count DESC, last_failed_at DESC, step_operation_id
         LIMIT @max_groups
@@ -67,6 +82,7 @@ internal sealed partial class EngineRepository
             WHERE s.job_id = w.id
               AND s.status = {PersistentItemStatusMap.FailedSqlLiteral}
               AND s.operation_id = @step_operation_id
+              AND {StepLabelsSql} = @step_labels::jsonb
               AND (s.error_history -> -1 ->> 'httpStatusCode')::int IS NOT DISTINCT FROM @http_status_code::int
               AND (s.error_history -> -1 ->> 'errorType') IS NOT DISTINCT FROM @error_type::text
               AND (
@@ -149,13 +165,18 @@ internal sealed partial class EngineRepository
                         groups.Add(
                             new WorkflowFailureGroup(
                                 StepOperationId: reader.GetString(0),
-                                HttpStatusCode: await reader.IsDBNullAsync(1, ct) ? null : reader.GetInt32(1),
-                                ErrorType: await reader.IsDBNullAsync(2, ct) ? null : reader.GetString(2),
-                                Count: checked((int)reader.GetInt64(3)),
-                                FirstFailedAt: await reader.GetFieldValueAsync<DateTimeOffset>(4, ct),
-                                LastFailedAt: await reader.GetFieldValueAsync<DateTimeOffset>(5, ct),
-                                SampleMessage: await reader.IsDBNullAsync(6, ct) ? null : reader.GetString(6),
-                                SampleWorkflowId: reader.GetGuid(7)
+                                StepLabels: JsonSerializer.Deserialize<Dictionary<string, string>>(
+                                    reader.GetString(1),
+                                    JsonOptions.Default
+                                ) ?? [],
+                                HttpStatusCode: await reader.IsDBNullAsync(2, ct) ? null : reader.GetInt32(2),
+                                ErrorType: await reader.IsDBNullAsync(3, ct) ? null : reader.GetString(3),
+                                Count: checked((int)reader.GetInt64(4)),
+                                FirstFailedAt: await reader.GetFieldValueAsync<DateTimeOffset>(5, ct),
+                                LastFailedAt: await reader.GetFieldValueAsync<DateTimeOffset>(6, ct),
+                                SampleMessage: await reader.IsDBNullAsync(7, ct) ? null : reader.GetString(7),
+                                SampleWorkflowId: reader.GetGuid(8),
+                                SampleCollectionKey: await reader.IsDBNullAsync(9, ct) ? null : reader.GetString(9)
                             )
                         );
                     }
@@ -276,6 +297,12 @@ internal sealed partial class EngineRepository
         cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("failed_before", selection.FailedBefore));
         cmd.Parameters.Add(NullableTimestamp("failed_from", selection.FailedFrom));
         cmd.Parameters.Add(new NpgsqlParameter<string>("step_operation_id", selection.StepOperationId));
+        cmd.Parameters.Add(
+            new NpgsqlParameter<string>(
+                "step_labels",
+                JsonSerializer.Serialize(selection.StepLabels, JsonOptions.Default)
+            )
+        );
         cmd.Parameters.Add(
             new NpgsqlParameter("http_status_code", NpgsqlDbType.Integer)
             {

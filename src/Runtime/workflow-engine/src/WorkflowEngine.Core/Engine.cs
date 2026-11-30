@@ -493,6 +493,7 @@ internal sealed class Engine(
         return (
             new WorkflowFailureSelection(
                 request.StepOperationId,
+                request.StepLabels ?? [],
                 request.HttpStatusCode,
                 request.ErrorType,
                 request.MessageContains,

@@ -91,6 +91,7 @@ public sealed class EngineBulkResumeTests : IAsyncLifetime
         var request = new ResumeFailedWorkflowsRequest
         {
             StepOperationId = group.StepOperationId,
+            StepLabels = new Dictionary<string, string>(group.StepLabels),
             HttpStatusCode = group.HttpStatusCode,
             ErrorType = group.ErrorType,
             FailedBefore = failures.EvaluatedAt,

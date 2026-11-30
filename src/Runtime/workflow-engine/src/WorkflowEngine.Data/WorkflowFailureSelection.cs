@@ -1,11 +1,12 @@
 namespace WorkflowEngine.Data;
 
 /// <summary>
-/// Picks the failed workflows of one namespace that failed the same way: on the same step, with the same HTTP status
-/// and error type in the step's last error. <c>null</c> for <paramref name="HttpStatusCode"/> or
+/// Picks the failed workflows of one namespace that failed the same way: on the same step, with the same labels on
+/// it, and with the same HTTP status and error type in the step's last error. <c>null</c> for <paramref name="HttpStatusCode"/> or
 /// <paramref name="ErrorType"/> matches errors that recorded none, not every error.
 /// </summary>
 /// <param name="StepOperationId">The operation id of the failed step.</param>
+/// <param name="StepLabels">The labels of the failed step, all of them. Empty for a step without labels.</param>
 /// <param name="HttpStatusCode">The HTTP status of the step's last error.</param>
 /// <param name="ErrorType">The error type of the step's last error.</param>
 /// <param name="MessageContains">Text the last error's message must contain, or <c>null</c> for any message.</param>
@@ -13,6 +14,7 @@ namespace WorkflowEngine.Data;
 /// <param name="FailedBefore">Only workflows that failed before this instant.</param>
 internal sealed record WorkflowFailureSelection(
     string StepOperationId,
+    IReadOnlyDictionary<string, string> StepLabels,
     int? HttpStatusCode,
     string? ErrorType,
     string? MessageContains,
@@ -25,13 +27,15 @@ internal sealed record WorkflowFailureSelection(
 /// </summary>
 internal sealed record WorkflowFailureGroup(
     string StepOperationId,
+    IReadOnlyDictionary<string, string> StepLabels,
     int? HttpStatusCode,
     string? ErrorType,
     int Count,
     DateTimeOffset FirstFailedAt,
     DateTimeOffset LastFailedAt,
     string? SampleMessage,
-    Guid SampleWorkflowId
+    Guid SampleWorkflowId,
+    string? SampleCollectionKey
 );
 
 /// <summary>

@@ -720,13 +720,15 @@ internal static class EngineRequestHandlers
                 groups
                     .Select(group => new WorkflowFailureGroupResponse(
                         group.StepOperationId,
+                        group.StepLabels,
                         group.HttpStatusCode,
                         group.ErrorType,
                         group.Count,
                         group.FirstFailedAt,
                         group.LastFailedAt,
                         group.SampleMessage,
-                        group.SampleWorkflowId
+                        group.SampleWorkflowId,
+                        group.SampleCollectionKey
                     ))
                     .ToList()
             )

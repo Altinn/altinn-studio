@@ -254,9 +254,13 @@ With `cascade=true`, the engine also resumes every workflow that transitively de
 After a bug has failed many workflows and a fix is deployed, a caller resumes the workflows that bug failed, and only
 those. It does so in two calls.
 
-[List failure groups](#list-failure-groups) counts the namespace's `Failed` workflows by cause: the failed step, and
-the HTTP status and error type of its last error. [Resume failed workflows](#resume-failed-workflows) then resumes
-one group by that key, as a single resume with `cascade=true` would resume each of its workflows.
+[List failure groups](#list-failure-groups) counts the namespace's `Failed` workflows by cause: the failed step, its
+labels, and the HTTP status and error type of its last error. [Resume failed workflows](#resume-failed-workflows) then
+resumes one group by that key, as a single resume with `cascade=true` would resume each of its workflows.
+
+The labels are part of the cause because a step's operation id does not have to say what the step does. The app
+runtime names a pipeline step by its position, such as `ExecuteServiceTask: 2`, and puts the name of the method it
+runs in a label. Two tasks then share operation ids, and only the labels tell their failures apart.
 
 Only `Failed` counts. `Canceled` and `Abandoned` were a caller's decision, and a `DependencyFailed` workflow has no
 failed step of its own. It follows the workflow it depends on through the cascade.
@@ -863,14 +867,16 @@ reader with no use for them, such as Studio's admin panel, passes `false`.
 
 `GET /api/v1/{namespace}/workflows/failures` returns the [failure groups](#resuming-a-failure-group) of the
 namespace, largest first. `failedFrom` and `failedBefore` limit the count to the workflows that failed in that window.
-A group with a null `httpStatusCode` or `errorType` holds the failures that recorded none. `204 No Content` means no
-workflow is `Failed`.
+A group with a null `httpStatusCode` or `errorType` holds the failures that recorded none, and one with empty
+`stepLabels` the steps without labels. `sampleMessage`, `sampleWorkflowId` and `sampleCollectionKey` come from the
+newest failure in the group. `204 No Content` means no workflow is `Failed`.
 
 ### Resume failed workflows
 
 `POST /api/v1/{namespace}/workflows/resume` resumes one failure group, oldest failure first. The body carries the
-group's key, `failedBefore` and `limit`. The engine compares all three parts of the key, so a null `httpStatusCode` or
-`errorType` selects the failures that recorded none, not every failure on the step.
+group's key, `failedBefore` and `limit`. The engine compares all four parts of the key. A null `httpStatusCode` or
+`errorType` selects the failures that recorded none, not every failure on the step, and `stepLabels` must hold all of
+the step's labels.
 
 `202 Accepted` means the call resumed at least one workflow, and `200 OK` that it resumed none. `remaining` counts the
 failed workflows that still match, so a caller repeats the request until it is zero. To keep one pace across requests,
@@ -881,7 +887,8 @@ moment is skipped and stays in `remaining`.
 POST /api/v1/ttd%2Fmy-app/workflows/resume
 
 {
-  "stepOperationId": "ExecuteServiceTask",
+  "stepOperationId": "ExecuteServiceTask: 2",
+  "stepLabels": { "stepName": "SendToArchive" },
   "httpStatusCode": 500,
   "errorType": "System.NullReferenceException",
   "failedBefore": "2026-11-23T10:15:00Z",
