@@ -582,8 +582,8 @@ var ErrDuplicateClientName = errors.New("several Maskinporten clients have the a
 
 // FindClientByName returns the client with the given name, or nil if there is none. If several clients
 // have the name, it returns the one with knownClientId, the client the app is known to use, such as
-// the one in status. Otherwise several clients is an error: the operator can't tell which one the app
-// should use, so a person must remove the extra ones.
+// the one in status. Otherwise it returns the first of them with ErrDuplicateClientName: the operator
+// can't tell which one the app should use, so outside deletion a person must remove the extra ones.
 func FindClientByName(clients []ClientResponse, name string, knownClientId string) (*ClientResponse, error) {
 	var matches []*ClientResponse
 	for i := range clients {
@@ -604,7 +604,18 @@ func FindClientByName(clients []ClientResponse, name string, knownClientId strin
 		}
 		ids[i] = match.ClientId
 	}
-	return nil, fmt.Errorf("%w: %s: %v", ErrDuplicateClientName, name, ids)
+	return matches[0], fmt.Errorf("%w: %s: %v", ErrDuplicateClientName, name, ids)
+}
+
+// ClientDescription is the description of the app's client in Maskinporten's self-service UI.
+// docs/maintenance.md says what to do if the client is edited or deleted anyway.
+func ClientDescription(context *operatorcontext.Context, appId string) string {
+	return fmt.Sprintf(
+		"Managed by Altinn Studio Operator for %s/%s/%s. Do not edit or delete.",
+		context.ServiceOwner.Id,
+		context.Environment,
+		appId,
+	)
 }
 
 func GetFullClientName(context *operatorcontext.Context, appId string) string {
@@ -616,13 +627,7 @@ func (s *ClientState) buildApiReq(context *operatorcontext.Context) *AddClientRe
 	appType := ApplicationTypeWeb
 	tokenEndpointMethod := TokenEndpointAuthMethodPrivateKeyJwt
 	clientName := GetFullClientName(context, s.AppId)
-	description := fmt.Sprintf(
-		"Managed by Altinn Studio Operator for %s/%s/%s. Do not edit or delete: "+
-			"the operator manages its scopes and keys, and deleting it breaks the app's Maskinporten access.",
-		context.ServiceOwner.Id,
-		context.Environment,
-		s.AppId,
-	)
+	description := ClientDescription(context, s.AppId)
 	return &AddClientRequest{
 		ClientName:  &clientName,
 		Description: &description,

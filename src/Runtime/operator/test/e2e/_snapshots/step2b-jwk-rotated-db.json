@@ -42,7 +42,7 @@
         "client_name": "altinnstudiooperator-ttd-localtest-localtestapp",
         "client_orgno": "405003309",
         "created": "2024-01-01T00:00:00Z",
-        "description": "Managed by Altinn Studio Operator for ttd/localtest/localtestapp. Do not edit or delete: the operator manages its scopes and keys, and deleting it breaks the app's Maskinporten access.",
+        "description": "Managed by Altinn Studio Operator for ttd/localtest/localtestapp. Do not edit or delete.",
         "grant_types": [
           "urn:ietf:params:oauth:grant-type:jwt-bearer"
         ],

@@ -232,12 +232,7 @@ func createClientRequest(setup *setupResult, appID, scopes string) *maskinporten
 	appType := maskinporten.ApplicationTypeWeb
 	tokenEndpointMethod := maskinporten.TokenEndpointAuthMethodPrivateKeyJwt
 	clientName := maskinporten.GetFullClientName(setup.operatorCtx, appID)
-	description := fmt.Sprintf(
-		"Altinn Studio Operator managed client for %s/%s/%s",
-		setup.operatorCtx.ServiceOwner.Id,
-		setup.operatorCtx.Environment,
-		appID,
-	)
+	description := maskinporten.ClientDescription(setup.operatorCtx, appID)
 
 	return &maskinporten.AddClientRequest{
 		ClientName:              &clientName,

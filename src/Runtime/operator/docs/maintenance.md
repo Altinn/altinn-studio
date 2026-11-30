@@ -64,10 +64,12 @@ edit or delete it. If a client is deleted anyway, every reconcile of the app's `
 `maskinporten client not found`, and the app can't get Maskinporten tokens.
 
 Remove the operator's settings from the app's Secret. The next reconcile creates a new client and writes its
-credentials to the Secret. Replace `<secret>` with the Secret's name, such as `ttd-myapp-deployment-secrets`.
+credentials to the Secret. Replace `<namespace>` with the app's namespace, and `<secret>` with the Secret's name,
+such as `ttd-myapp-deployment-secrets`.
 
 ```sh
-kubectl patch secret '<secret>' --type=json -p '[{"op":"remove","path":"/data/maskinporten-settings.json"}]'
+kubectl -n '<namespace>' patch secret '<secret>' --type=json \
+  -p '[{"op":"remove","path":"/data/maskinporten-settings.json"}]'
 ```
 
 The operator retries the failed reconcile within 20 minutes, and the `MaskinportenClient`'s `Ready` condition

@@ -675,7 +675,6 @@ func (c *HttpApiClient) validateRequestURL(endpoint *url.URL) error {
 	return fmt.Errorf("%w: %q", errRequestURLHostMismatch, endpoint.String())
 }
 
-// retryableHTTPDo performs an HTTP request with retry logic.
 // httpDoOnce sends a request without retrying, for requests that aren't idempotent. Creating a client
 // is one: if the API commits it but the response is lost, a retry creates a second client with the
 // same name. The failed reconcile is retried instead, and finds the first client by name.
@@ -691,6 +690,7 @@ func (c *HttpApiClient) httpDoOnce(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
+// retryableHTTPDo performs an HTTP request with retry logic.
 func (c *HttpApiClient) retryableHTTPDo(req *http.Request) (*http.Response, error) {
 	operation := func() (*http.Response, error) {
 		// Reset body for retries - after the first attempt, req.Body is consumed

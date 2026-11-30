@@ -82,6 +82,9 @@ var lifecycleScenarios = []lifecycleScenario{
 	{"secret settings lost while scopes change", []byte{opReconcile, opWipeSecretContent, opSetScopes, 1, opReconcile}},
 	{"forced rotation requested before the client exists", []byte{opSetRotateAnnotation, opReconcile}},
 	{"create fails between client and key upload", []byte{opReconcilePartial, cmdCreateClientInApi, opReconcile}},
+	{"duplicate created, then app deleted without a known client", []byte{
+		opReconcileFailing, cmdStatusUpdate, opPortalCreatesDuplicate, opWipeSecretContent, opDeleteCrd,
+	}},
 	{"scope change with rotation fails between scopes and keys", []byte{
 		opReconcile, opPodsLoadSecret, opSetScopes, 1, opSetRotateAnnotation,
 		opReconcilePartial, cmdUpdateClientInApi, opReconcile,
@@ -148,6 +151,7 @@ const (
 	opAddForeignFinalizer                // another controller adds its finalizer to the CRD
 	opRemoveForeignFinalizer             // the other controller removes its finalizer
 	opReconcilePartial                   // the command of kind param fails after the first of its two API calls
+	opPortalCreatesDuplicate             // someone creates another client with the app's name in the portal
 	opCount
 )
 
@@ -257,6 +261,8 @@ type fuzzWorld struct {
 	// podsKeyTrusted is false once something outside the controller invalidated podsKeyId,
 	// such as losing the secret or changing the client in the portal.
 	podsKeyTrusted bool
+	// duplicatesByOthers is set once someone outside the operator created a client with the app's name.
+	duplicatesByOthers bool
 }
 
 func newFuzzWorld(t *testing.T, opCtx *operatorcontext.Context) *fuzzWorld {
@@ -420,6 +426,15 @@ func (w *fuzzWorld) step(op byte, param byte) {
 			}
 		}
 
+	case opPortalCreatesDuplicate:
+		if len(w.clientIdsByName()) > 0 {
+			w.nextId++
+			id := fmt.Sprintf("client-%d", w.nextId)
+			w.api[id] = &fuzzApiClient{name: w.clientName(), jwks: &crypto.Jwks{Keys: []*crypto.Jwk{}}}
+			w.duplicatesByOthers = true
+			w.logf("portal creates duplicate %s", id)
+		}
+
 	case opClearSecretSettings:
 		// Only once the operator manages the app (the CRD has its finalizer). Settings written before
 		// or after that aren't the operator's to remove.
@@ -543,7 +558,7 @@ func (w *fuzzWorld) observe() (*ClientState, error) {
 		}
 		if client == nil {
 			var err error
-			if client, jwks, err = w.findClientByName(); err != nil {
+			if client, jwks, err = w.findClientByName(deleting); err != nil {
 				return nil, err
 			}
 		}
@@ -563,7 +578,7 @@ func (w *fuzzWorld) observe() (*ClientState, error) {
 	return NewClientState(crd, client, jwks, secret, content)
 }
 
-func (w *fuzzWorld) findClientByName() (*ClientResponse, *crypto.Jwks, error) {
+func (w *fuzzWorld) findClientByName(deleting bool) (*ClientResponse, *crypto.Jwks, error) {
 	ids := w.clientIdsByName()
 	clients := make([]ClientResponse, 0, len(ids))
 	for _, id := range ids {
@@ -571,8 +586,11 @@ func (w *fuzzWorld) findClientByName() (*ClientResponse, *crypto.Jwks, error) {
 		clients = append(clients, *c)
 	}
 	match, err := FindClientByName(clients, w.clientName(), strings.TrimSpace(w.crd.Status.ClientId))
-	if err != nil || match == nil {
+	if err != nil && (!deleting || !errors.Is(err, ErrDuplicateClientName)) {
 		return nil, nil, err
+	}
+	if match == nil {
+		return nil, nil, nil
 	}
 	client, jwks := w.getClient(match.ClientId)
 	return client, jwks, nil
@@ -882,7 +900,7 @@ func (w *fuzzWorld) checkReconcileStepSafety(before fuzzSafety) {
 // checkAlways holds in every state.
 func (w *fuzzWorld) checkAlways() {
 	w.t.Helper()
-	if ids := w.clientIdsByName(); len(ids) > 1 {
+	if ids := w.clientIdsByName(); len(ids) > 1 && !w.duplicatesByOthers {
 		w.failf("duplicate Maskinporten clients for app: %v", ids)
 	}
 }
@@ -910,6 +928,15 @@ func (w *fuzzWorld) checkConverges() {
 			return // waiting for the app secret; nothing to converge on
 		}
 		state, err := w.observe()
+		if errors.Is(err, ErrDuplicateClientName) && w.crd.DeletionTimestamp == nil && i < maxReconciles {
+			// Someone created a duplicate and the operator can't tell which client is the app's.
+			// Apply the manual fix: remove the extra clients. Deletion must not need it.
+			for _, id := range w.clientIdsByName()[1:] {
+				delete(w.api, id)
+			}
+			w.logf("manual fix: remove duplicate clients")
+			continue
+		}
 		if errors.Is(err, errFuzzClientNotFound) && i < maxReconciles {
 			// The client was deleted in the portal. The controller doesn't recover by itself;
 			// apply the manual fix from docs/maintenance.md, then the controller must recover.
@@ -944,7 +971,8 @@ func (w *fuzzWorld) checkConverges() {
 
 	ids := w.clientIdsByName()
 	if w.crd == nil {
-		if len(ids) != 0 {
+		// With duplicates created by others, deletion removes one client and logs the rest.
+		if len(ids) != 0 && !w.duplicatesByOthers {
 			w.failf("CRD is gone but Maskinporten clients remain: %v", ids)
 		}
 		if content := w.secretContent(); content != nil {
@@ -954,6 +982,9 @@ func (w *fuzzWorld) checkConverges() {
 	}
 
 	content := w.secretContent()
+	if w.duplicatesByOthers && len(ids) > 1 && content != nil && slices.Contains(ids, content.ClientId) {
+		ids = []string{content.ClientId} // the duplicates aren't the operator's; check the app's client
+	}
 	switch {
 	case !controllerutil.ContainsFinalizer(w.crd, FinalizerName):
 		w.failf("steady state without finalizer")

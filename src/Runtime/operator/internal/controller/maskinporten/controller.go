@@ -738,7 +738,15 @@ func (r *MaskinportenClientReconciler) fetchCurrentState(
 			clientName := maskinporten.GetFullClientName(r.runtime.GetOperatorContext(), req.AppId)
 			match, err := maskinporten.FindClientByName(allClients, clientName, statusClientId)
 			if err != nil {
-				return nil, fmt.Errorf("fetchCurrentState: %w", err)
+				if req.Kind != RequestDeleteKind || !errors.Is(err, maskinporten.ErrDuplicateClientName) {
+					return nil, fmt.Errorf("fetchCurrentState: %w", err)
+				}
+				// Don't block deletion on duplicates: delete the first, and log the others for cleanup.
+				logger.Info(
+					"Several Maskinporten clients have the app's name, deleting the first",
+					"error",
+					err.Error(),
+				)
 			}
 			if match != nil {
 				logger.Info("Found preexisting matching client in Maskinporten API", "clientId", match.ClientId)

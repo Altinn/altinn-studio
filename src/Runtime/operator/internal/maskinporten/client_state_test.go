@@ -413,8 +413,9 @@ func TestFindClientByName(t *testing.T) {
 	})
 	t.Run("several", func(t *testing.T) {
 		g := NewWithT(t)
-		_, err := FindClientByName([]ClientResponse{client("a", &name), client("b", &name)}, name, "c")
+		match, err := FindClientByName([]ClientResponse{client("a", &name), client("b", &name)}, name, "c")
 		g.Expect(err).To(MatchError(ErrDuplicateClientName))
+		g.Expect(match.ClientId).To(Equal("a"), "the first match, for deletion to fall back to")
 	})
 	t.Run("several, one of them known", func(t *testing.T) {
 		g := NewWithT(t)
