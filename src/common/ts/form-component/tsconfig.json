@@ -11,11 +11,6 @@
     "resolveJsonModule": true,
     "noUnusedLocals": true,
     "noEmit": true,
-    "paths": {
-      "@app/form-component/*": ["./src/*"],
-      "@app/language/*": ["../language/src/*"],
-      "@app/storybook/*": ["./.storybook/*"]
-    },
     "plugins": [
       {
         "name": "typescript-plugin-css-modules"

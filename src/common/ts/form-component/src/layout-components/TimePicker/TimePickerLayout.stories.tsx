@@ -1,11 +1,11 @@
-import { withComponentGrid } from '@app/form-component/layout-components/common/storybook';
-import { renderWithImmediateArgs } from '@app/storybook/renderWithImmediateArgs';
 import { fn } from 'storybook/test';
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
-import type { StoryArgsProps } from '@app/storybook/renderWithImmediateArgs';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { renderWithImmediateArgs } from '../../../.storybook/renderWithImmediateArgs';
+import { withComponentGrid } from '../common/storybook';
 import { TimePickerLayout } from './TimePickerLayout';
+import type { StoryArgsProps } from '../../../.storybook/renderWithImmediateArgs';
+import type { PropCategories } from '../common/storybook';
 import type { TimePickerLayoutProps } from './TimePickerLayout';
 
 export const TIMEPICKER_PROP_CATEGORIES = {
