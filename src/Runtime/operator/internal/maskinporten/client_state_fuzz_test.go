@@ -160,8 +160,8 @@ func opTakesParam(op byte) bool {
 	return false
 }
 
-// Command kinds, the parameter of opReconcileFailing and opReconcileAmbiguous.
-// Each kind occurs at most once in a command list.
+// Command kinds, the parameter of opReconcileFailing and opReconcileAmbiguous. A failure hits the
+// first command of the kind; only UpdateClientInApi can occur twice in a command list.
 const (
 	cmdAddFinalizer byte = iota
 	cmdCreateClientInApi
@@ -570,7 +570,7 @@ func (w *fuzzWorld) findClientByName() (*ClientResponse, *crypto.Jwks, error) {
 		c, _ := w.getClient(id)
 		clients = append(clients, *c)
 	}
-	match, err := FindClientByName(clients, w.clientName())
+	match, err := FindClientByName(clients, w.clientName(), strings.TrimSpace(w.crd.Status.ClientId))
 	if err != nil || match == nil {
 		return nil, nil, err
 	}

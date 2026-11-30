@@ -736,7 +736,7 @@ func (r *MaskinportenClientReconciler) fetchCurrentState(
 			}
 
 			clientName := maskinporten.GetFullClientName(r.runtime.GetOperatorContext(), req.AppId)
-			match, err := maskinporten.FindClientByName(allClients, clientName)
+			match, err := maskinporten.FindClientByName(allClients, clientName, statusClientId)
 			if err != nil {
 				return nil, fmt.Errorf("fetchCurrentState: %w", err)
 			}

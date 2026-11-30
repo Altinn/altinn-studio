@@ -556,7 +556,11 @@ func handleClientPut(state *fakes.State, clientId string, w http.ResponseWriter,
 		return
 	}
 	jwks := existing.Jwks
-	state.GetDb().Delete(clientId)
+	if !state.GetDb().Delete(clientId) {
+		w.WriteHeader(http.StatusBadRequest)
+		log.Printf("couldn't read request: client does not exist")
+		return
+	}
 
 	addReq := &maskinporten.AddClientRequest{
 		ClientId:                          client.ClientId,

@@ -70,7 +70,8 @@ credentials to the Secret. Replace `<secret>` with the Secret's name, such as `t
 kubectl patch secret '<secret>' --type=json -p '[{"op":"remove","path":"/data/maskinporten-settings.json"}]'
 ```
 
-The operator reconciles each client every 24 hours. To reconcile it sooner, restart the operator.
+The operator retries the failed reconcile within 20 minutes, and the `MaskinportenClient`'s `Ready` condition
+turns true once the new client is set up.
 
 ## Test the operator's Maskinporten client
 

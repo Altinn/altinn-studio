@@ -402,9 +402,6 @@ func (s *ClientState) Reconcile(
 				Req:      nil, // signals no update
 				Jwks:     publicJwks,
 			}
-			if !scopesEqual(s.Crd.Spec.Scopes, s.Api.Req.Scopes) {
-				apiState.Req = s.buildApiReq(opCtx)
-			}
 			removeRotateAnnotation()
 			commands = append(commands, NewUpdateClientInApiCommand(apiState))
 			assert.That(len(jwks.Keys) > 0, "JWKS must have at least one key", "appId", s.AppId)
@@ -417,6 +414,14 @@ func (s *ClientState) Reconcile(
 			// The client's keys are replaced, so apps on app-lib before v8.12.5, which don't reload the
 			// secret, need the nightly rollout.
 			commands = append(commands, NewUpdateSecretContentCommandForRotation(secretStateContent))
+			if !scopesEqual(s.Crd.Spec.Scopes, s.Api.Req.Scopes) {
+				// Update scopes only after the credentials are restored, so that a scope the API
+				// rejects doesn't also leave the app without credentials.
+				commands = append(commands, NewUpdateClientInApiCommand(&ApiState{
+					ClientId: s.Api.ClientId,
+					Req:      s.buildApiReq(opCtx),
+				}))
+			}
 		} else {
 			authorityChanged := EnsureTrailingSlash(
 				configValue.MaskinportenApi.AuthorityUrl,
@@ -575,24 +580,31 @@ func getClientNameServiceOwnerPrefix(context *operatorcontext.Context) string {
 // ErrDuplicateClientName means several Maskinporten clients have the app's client name.
 var ErrDuplicateClientName = errors.New("several Maskinporten clients have the app's client name")
 
-// FindClientByName returns the client with the given name, or nil if there is none. Several clients
-// with the name is an error: the operator can't tell which one the app should use, so a person must
-// remove the extra ones.
-func FindClientByName(clients []ClientResponse, name string) (*ClientResponse, error) {
-	var match *ClientResponse
-	var ids []string
+// FindClientByName returns the client with the given name, or nil if there is none. If several clients
+// have the name, it returns the one with knownClientId, the client the app is known to use, such as
+// the one in status. Otherwise several clients is an error: the operator can't tell which one the app
+// should use, so a person must remove the extra ones.
+func FindClientByName(clients []ClientResponse, name string, knownClientId string) (*ClientResponse, error) {
+	var matches []*ClientResponse
 	for i := range clients {
 		if clients[i].ClientName != nil && *clients[i].ClientName == name {
-			if match == nil {
-				match = &clients[i]
-			}
-			ids = append(ids, clients[i].ClientId)
+			matches = append(matches, &clients[i])
 		}
 	}
-	if len(ids) > 1 {
-		return nil, fmt.Errorf("%w: %s: %v", ErrDuplicateClientName, name, ids)
+	switch len(matches) {
+	case 0:
+		return nil, nil
+	case 1:
+		return matches[0], nil
 	}
-	return match, nil
+	ids := make([]string, len(matches))
+	for i, match := range matches {
+		if knownClientId != "" && match.ClientId == knownClientId {
+			return match, nil
+		}
+		ids[i] = match.ClientId
+	}
+	return nil, fmt.Errorf("%w: %s: %v", ErrDuplicateClientName, name, ids)
 }
 
 func GetFullClientName(context *operatorcontext.Context, appId string) string {

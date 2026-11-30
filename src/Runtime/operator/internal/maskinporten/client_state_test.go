@@ -323,6 +323,43 @@ func TestReconcile_ApiExistsSecretLost(t *testing.T) {
 	g.Expect(findUpdateSecretContentCommand(commands).RotationFingerprint).NotTo(BeEmpty())
 }
 
+func TestReconcile_ApiExistsSecretLostWithScopeChange(t *testing.T) {
+	g := NewWithT(t)
+	deps := newFixture()
+
+	jwks, err := deps.crypto.CreateJwks(testCertSubj, deps.getNotAfter())
+	g.Expect(err).NotTo(HaveOccurred())
+	publicJwks, err := jwks.ToPublic()
+	g.Expect(err).NotTo(HaveOccurred())
+
+	crd := createCrd(WithFinalizer(), WithScopes([]string{"altinn:test/scope.read", "altinn:test/scope.write"}))
+	state, err := NewClientState(
+		crd,
+		&ClientResponse{ClientId: testClientId, Scopes: testScopes},
+		publicJwks,
+		createSecret("ttd-"+testAppId),
+		nil,
+	)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	// Credentials are restored before the scope update, which the API may reject. The controller
+	// stops at the first failing command, so the order is what keeps the credentials working.
+	g.Expect(commands.Strings()).To(Equal([]string{
+		"UpdateClientInApiCommand", "UpdateSecretContentCommand", "UpdateClientInApiCommand",
+	}))
+	keys, ok := commands[0].Data.(*UpdateClientInApiCommand)
+	g.Expect(ok).To(BeTrue())
+	g.Expect(keys.Api.Jwks).NotTo(BeNil())
+	g.Expect(keys.Api.Req).To(BeNil())
+	scopes, ok := commands[2].Data.(*UpdateClientInApiCommand)
+	g.Expect(ok).To(BeTrue())
+	g.Expect(scopes.Api.Jwks).To(BeNil())
+	g.Expect(scopes.Api.Req.Scopes).To(Equal(crd.Spec.Scopes))
+}
+
 func TestReconcile_NewClientAfterEarlierOne(t *testing.T) {
 	g := NewWithT(t)
 	deps := newFixture()
@@ -364,20 +401,26 @@ func TestFindClientByName(t *testing.T) {
 
 	t.Run("none", func(t *testing.T) {
 		g := NewWithT(t)
-		match, err := FindClientByName([]ClientResponse{client("a", &other), client("b", nil)}, name)
+		match, err := FindClientByName([]ClientResponse{client("a", &other), client("b", nil)}, name, "")
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(match).To(BeNil())
 	})
 	t.Run("one", func(t *testing.T) {
 		g := NewWithT(t)
-		match, err := FindClientByName([]ClientResponse{client("a", &other), client("b", &name)}, name)
+		match, err := FindClientByName([]ClientResponse{client("a", &other), client("b", &name)}, name, "")
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(match.ClientId).To(Equal("b"))
 	})
 	t.Run("several", func(t *testing.T) {
 		g := NewWithT(t)
-		_, err := FindClientByName([]ClientResponse{client("a", &name), client("b", &name)}, name)
+		_, err := FindClientByName([]ClientResponse{client("a", &name), client("b", &name)}, name, "c")
 		g.Expect(err).To(MatchError(ErrDuplicateClientName))
+	})
+	t.Run("several, one of them known", func(t *testing.T) {
+		g := NewWithT(t)
+		match, err := FindClientByName([]ClientResponse{client("a", &name), client("b", &name)}, name, "b")
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(match.ClientId).To(Equal("b"))
 	})
 }
 
