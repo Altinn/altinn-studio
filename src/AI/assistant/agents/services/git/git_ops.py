@@ -3,6 +3,10 @@
 import subprocess
 from datetime import datetime
 
+# Longer than the 8 digits of a Norwegian phone number, so that the mask on the Langfuse traces
+# leaves a hash with only digits readable.
+SHORT_HASH_LENGTH = 10
+
 
 def head_commit(repo_path: str) -> str | None:
     """The full hash of HEAD, or None when the repository has no commits."""
@@ -64,9 +68,9 @@ def commit(message: str, repo_path: str | None = None, branch_name: str | None =
         subprocess.run(["git", "commit", "-m", message], capture_output=True, text=True, check=True, cwd=cwd)
 
         # Get commit hash
-        commit_hash = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=cwd).strip()[:8]
+        commit_hash = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=cwd).strip()
 
-        return commit_hash
+        return commit_hash[:SHORT_HASH_LENGTH]
 
     except subprocess.CalledProcessError as e:
         raise Exception(f"Git commit failed: {e}") from e
