@@ -319,6 +319,32 @@ func TestReconcile_ApiExistsSecretLost(t *testing.T) {
 	g.Expect(err).NotTo(HaveOccurred())
 
 	snapshot.Match(t, toCompactSnapshotJSON(commands), "", "json")
+	// The client's keys are replaced, so apps holding the old key need the nightly rollout.
+	g.Expect(findUpdateSecretContentCommand(commands).RotationFingerprint).NotTo(BeEmpty())
+}
+
+func TestFindClientByName(t *testing.T) {
+	name := "altinnstudiooperator-ttd-localtest-app"
+	other := "altinnstudiooperator-ttd-localtest-other"
+	client := func(id string, name *string) ClientResponse { return ClientResponse{ClientId: id, ClientName: name} }
+
+	t.Run("none", func(t *testing.T) {
+		g := NewWithT(t)
+		match, err := FindClientByName([]ClientResponse{client("a", &other), client("b", nil)}, name)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(match).To(BeNil())
+	})
+	t.Run("one", func(t *testing.T) {
+		g := NewWithT(t)
+		match, err := FindClientByName([]ClientResponse{client("a", &other), client("b", &name)}, name)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(match.ClientId).To(Equal("b"))
+	})
+	t.Run("several", func(t *testing.T) {
+		g := NewWithT(t)
+		_, err := FindClientByName([]ClientResponse{client("a", &name), client("b", &name)}, name)
+		g.Expect(err).To(MatchError(ErrDuplicateClientName))
+	})
 }
 
 func TestReconcile_ScopesChanged(t *testing.T) {

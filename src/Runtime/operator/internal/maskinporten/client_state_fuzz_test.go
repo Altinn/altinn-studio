@@ -73,6 +73,9 @@ var lifecycleScenarios = []lifecycleScenario{
 	}},
 	{"keys replaced in portal", []byte{opReconcile, opPortalReplacesJwks, 0, opReconcile, opPodsLoadSecret}},
 	{"client deleted in portal", []byte{opReconcile, opPodsLoadSecret, opPortalDeletesClient, opReconcile}},
+	{"create, then status write fails", []byte{opReconcileFailing, cmdStatusUpdate}},
+	{"secret settings emptied", []byte{opReconcile, opClearSecretSettings, opReconcile}},
+	{"secret settings emptied, then app deleted", []byte{opReconcile, opClearSecretSettings, opDeleteCrd}},
 }
 
 func TestClientStateLifecycleScenarios(t *testing.T) {
@@ -131,6 +134,7 @@ const (
 	opPortalReplacesJwks              // someone replaces the client's keys in the self-service portal
 	opPortalDeletesClient             // someone deletes the client in the self-service portal
 	opPodsLoadSecret                  // app pods load the current secret, by re-reading it or restarting
+	opClearSecretSettings             // the secret's Maskinporten settings are replaced with empty ones
 	opCount
 )
 
@@ -153,7 +157,8 @@ const (
 	cmdDeleteSecretContent
 	cmdRemoveRotateAnnotation
 	cmdRemoveFinalizer
-	cmdKindCount
+	cmdStatusUpdate // not a command: every command succeeds, then the status write fails
+	failKindCount
 )
 
 func commandKind(cmd *Command) byte {
@@ -175,7 +180,7 @@ func commandKind(cmd *Command) byte {
 	case *RemoveFinalizerCommand:
 		return cmdRemoveFinalizer
 	}
-	return cmdKindCount
+	return failKindCount
 }
 
 // clockAdvance decodes the parameter of opAdvanceClock: below 128 it is 1 to 24 hours,
@@ -386,6 +391,17 @@ func (w *fuzzWorld) step(op byte, param byte) {
 	case opPodsLoadSecret:
 		w.loadSecretInPods("pods load secret")
 
+	case opClearSecretSettings:
+		// Only once the operator manages the app (the CRD has its finalizer). Settings written before
+		// or after that aren't the operator's to remove.
+		if w.secret != nil && w.crd != nil && controllerutil.ContainsFinalizer(w.crd, FinalizerName) {
+			if err := (&SecretStateContent{}).SerializeTo(w.secret); err != nil {
+				w.failf("serialize empty secret content: %v", err)
+			}
+			w.podsKeyTrusted = false
+			w.logf("clear secret settings")
+		}
+
 	default:
 		w.failf("unknown op %d", op)
 	}
@@ -487,20 +503,19 @@ func (w *fuzzWorld) observe() (*ClientState, error) {
 
 	var client *ClientResponse
 	var jwks *crypto.Jwks
-	if content != nil {
-		if content.ClientId != "" {
-			client, jwks = w.getClient(content.ClientId)
-			if client == nil && !deleting {
-				return nil, errFuzzClientNotFound
-			}
+	if content != nil && content.ClientId != "" {
+		client, jwks = w.getClient(content.ClientId)
+		if client == nil && !deleting {
+			return nil, errFuzzClientNotFound
 		}
 	} else {
 		if deleting && statusClientId != "" {
 			client, jwks = w.getClient(statusClientId)
 		}
 		if client == nil {
-			if ids := w.clientIdsByName(); len(ids) > 0 {
-				client, jwks = w.getClient(ids[0])
+			var err error
+			if client, jwks, err = w.findClientByName(); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -512,7 +527,26 @@ func (w *fuzzWorld) observe() (*ClientState, error) {
 		}
 	}
 
+	if content != nil && content.ClientId == "" && !deleting {
+		content = nil // settings without a client ID are treated as missing
+	}
+
 	return NewClientState(crd, client, jwks, secret, content)
+}
+
+func (w *fuzzWorld) findClientByName() (*ClientResponse, *crypto.Jwks, error) {
+	ids := w.clientIdsByName()
+	clients := make([]ClientResponse, 0, len(ids))
+	for _, id := range ids {
+		c, _ := w.getClient(id)
+		clients = append(clients, *c)
+	}
+	match, err := FindClientByName(clients, w.clientName())
+	if err != nil || match == nil {
+		return nil, nil, err
+	}
+	client, jwks := w.getClient(match.ClientId)
+	return client, jwks, nil
 }
 
 // --- Command execution: mirrors MaskinportenClientReconciler.reconcile and updateStatus ---
@@ -539,11 +573,14 @@ func (w *fuzzWorld) reconcile(op byte, failKind byte) error {
 	}
 
 	failIdx := -1
+	statusWriteFails := false
 	if op != opReconcile {
-		failKind %= cmdKindCount
+		failKind %= failKindCount
+		statusWriteFails = failKind == cmdStatusUpdate
 		failIdx = slices.IndexFunc(commands, func(c Command) bool { return commandKind(&c) == failKind })
 	}
-	w.logf("reconcile %v (fail at %d, ambiguous=%v)", commands.Strings(), failIdx, op == opReconcileAmbiguous)
+	w.logf("reconcile %v (fail at %d, ambiguous=%v, status write fails=%v)",
+		commands.Strings(), failIdx, op == opReconcileAmbiguous, statusWriteFails)
 
 	var effects []fuzzStatusEffect
 	finalizerRemoved := false
@@ -569,8 +606,11 @@ func (w *fuzzWorld) reconcile(op byte, failKind byte) error {
 		}
 	}
 
-	if finalizerRemoved || w.crd == nil {
+	if finalizerRemoved || w.crd == nil || statusWriteFails {
 		return nil
+	}
+	if w.crd.DeletionTimestamp == nil && state.Secret.Content != nil && state.Secret.Content.ClientId != "" {
+		w.crd.Status.ClientId = state.Secret.Content.ClientId // syncCredentialStatus
 	}
 	for _, e := range effects {
 		if e.clientId != "" {
@@ -662,7 +702,7 @@ func (w *fuzzWorld) apply(cmd *Command, respond bool) (fuzzStatusEffect, error) 
 		if err := data.SecretContent.SerializeTo(w.secret); err != nil {
 			w.failf("serialize secret content: %v", err)
 		}
-		return eff{}, nil
+		return eff{clientId: data.SecretContent.ClientId}, nil
 
 	case *DeleteClientInApiCommand:
 		if _, ok := w.api[data.ClientId]; !ok {
@@ -799,6 +839,9 @@ func (w *fuzzWorld) checkConverges() {
 			w.failf("Reconcile returned error: %v", err)
 		}
 		if len(commands) == 0 {
+			if err := w.reconcile(opReconcile, 0); err != nil { // writes status
+				w.failf("controller stuck: %v", err)
+			}
 			break
 		}
 		if i == maxReconciles {
@@ -843,6 +886,8 @@ func (w *fuzzWorld) checkConverges() {
 		w.failf("secret's active key is not accepted by Maskinporten")
 	case w.crd.Annotations[AnnotationRotateJwk] == "true":
 		w.failf("rotate annotation still present in steady state")
+	case w.crd.Status.ClientId != content.ClientId:
+		w.failf("status has client %q, secret has %q", w.crd.Status.ClientId, content.ClientId)
 	}
 }
 

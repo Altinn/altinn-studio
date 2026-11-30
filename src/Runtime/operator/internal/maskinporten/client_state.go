@@ -391,7 +391,9 @@ func (s *ClientState) Reconcile(
 				Jwks:      jwks,
 				Jwk:       jwks.Keys[0],
 			}
-			commands = append(commands, NewUpdateSecretContentCommand(secretStateContent))
+			// The client's keys are replaced, so apps on app-lib before v8.12.5, which don't reload the
+			// secret, need the nightly rollout.
+			commands = append(commands, NewUpdateSecretContentCommandForRotation(secretStateContent))
 		} else {
 			authorityChanged := EnsureTrailingSlash(
 				configValue.MaskinportenApi.AuthorityUrl,
@@ -546,6 +548,29 @@ func getClientNameFullPrefix(context *operatorcontext.Context) string {
 
 func getClientNameServiceOwnerPrefix(context *operatorcontext.Context) string {
 	return fmt.Sprintf("altinnstudiooperator-%s-", context.ServiceOwner.Id)
+}
+
+// ErrDuplicateClientName means several Maskinporten clients have the app's client name.
+var ErrDuplicateClientName = errors.New("several Maskinporten clients have the app's client name")
+
+// FindClientByName returns the client with the given name, or nil if there is none. Several clients
+// with the name is an error: the operator can't tell which one the app should use, so a person must
+// remove the extra ones.
+func FindClientByName(clients []ClientResponse, name string) (*ClientResponse, error) {
+	var match *ClientResponse
+	var ids []string
+	for i := range clients {
+		if clients[i].ClientName != nil && *clients[i].ClientName == name {
+			if match == nil {
+				match = &clients[i]
+			}
+			ids = append(ids, clients[i].ClientId)
+		}
+	}
+	if len(ids) > 1 {
+		return nil, fmt.Errorf("%w: %s: %v", ErrDuplicateClientName, name, ids)
+	}
+	return match, nil
 }
 
 func GetFullClientName(context *operatorcontext.Context, appId string) string {
@@ -712,6 +737,7 @@ type UpdateClientInApiCommandResult struct {
 
 type UpdateSecretContentCommandResult struct {
 	Err                 error
+	ClientId            string
 	Authority           string
 	KeyIds              []string
 	RotationFingerprint string

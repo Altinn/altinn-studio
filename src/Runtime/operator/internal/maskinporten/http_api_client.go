@@ -347,7 +347,7 @@ func (c *HttpApiClient) CreateClient(
 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	resp, err := c.retryableHTTPDo(req)
+	resp, err := c.httpDoOnce(req)
 	if err != nil {
 		return nil, err
 	}
@@ -676,6 +676,21 @@ func (c *HttpApiClient) validateRequestURL(endpoint *url.URL) error {
 }
 
 // retryableHTTPDo performs an HTTP request with retry logic.
+// httpDoOnce sends a request without retrying, for requests that aren't idempotent. Creating a client
+// is one: if the API commits it but the response is lost, a retry creates a second client with the
+// same name. The failed reconcile is retried instead, and finds the first client by name.
+func (c *HttpApiClient) httpDoOnce(req *http.Request) (*http.Response, error) {
+	if err := c.validateRequestURL(req.URL); err != nil {
+		return nil, err
+	}
+	// The request URL is validated against configured Maskinporten hosts immediately above.
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("execute Maskinporten request: %w", err)
+	}
+	return resp, nil
+}
+
 func (c *HttpApiClient) retryableHTTPDo(req *http.Request) (*http.Response, error) {
 	operation := func() (*http.Response, error) {
 		// Reset body for retries - after the first attempt, req.Body is consumed
