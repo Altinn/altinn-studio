@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -39,6 +40,7 @@ var (
 	errControllerPodNotRunning    = errors.New("controller pod not running")
 	errTokenRequestFailed         = errors.New("token request failed")
 	errExpectedRotatedKeyCount    = errors.New("expected two keys after rotation")
+	errKeysNotRotated             = errors.New("status key IDs unchanged since rotation request")
 	errClientStillExistsInFakesDB = errors.New("client still exists in fakes db")
 )
 
@@ -574,6 +576,8 @@ var _ = Describe("controller", Ordered, func() {
 				Into(mpClient)
 			Expect(err).To(Succeed())
 
+			keyIdsBefore := slices.Clone(mpClient.Status.KeyIds)
+
 			By("adding rotate-jwk annotation")
 			if mpClient.Annotations == nil {
 				mpClient.Annotations = make(map[string]string)
@@ -595,6 +599,10 @@ var _ = Describe("controller", Ordered, func() {
 				func(client *resourcesv1alpha1.MaskinportenClient, secret *corev1.Secret) error {
 					if client.Annotations[maskinporten.AnnotationRotateJwk] == rotateJwkEnabled {
 						return errAnnotationNotRemoved
+					}
+					// The annotation is removed before rotating, so also wait for the new keys in status.
+					if slices.Equal(client.Status.KeyIds, keyIdsBefore) {
+						return errKeysNotRotated
 					}
 					return stateIsReconciled(client, secret)
 				},
@@ -624,6 +632,8 @@ var _ = Describe("controller", Ordered, func() {
 				Into(mpClient)
 			Expect(err).To(Succeed())
 
+			keyIdsBefore := slices.Clone(mpClient.Status.KeyIds)
+
 			By("adding rotate-jwk annotation for second rotation")
 			if mpClient.Annotations == nil {
 				mpClient.Annotations = make(map[string]string)
@@ -645,6 +655,10 @@ var _ = Describe("controller", Ordered, func() {
 				func(client *resourcesv1alpha1.MaskinportenClient, secret *corev1.Secret) error {
 					if client.Annotations[maskinporten.AnnotationRotateJwk] == rotateJwkEnabled {
 						return errAnnotationNotRemoved
+					}
+					// The annotation is removed before rotating, so also wait for the new keys in status.
+					if slices.Equal(client.Status.KeyIds, keyIdsBefore) {
+						return errKeysNotRotated
 					}
 					reconcileErr := stateIsReconciled(client, secret)
 					if reconcileErr != nil {

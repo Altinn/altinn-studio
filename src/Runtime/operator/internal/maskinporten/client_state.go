@@ -422,6 +422,14 @@ func (s *ClientState) Reconcile(
 			}
 			jwksRotated := jwks != nil
 
+			// Consume a forced rotation request before rotating, so that one request rotates at most once.
+			// If the annotation were removed after rotating and that failed, the next reconcile would rotate
+			// again. Maskinporten keeps the newest two keys, so that would drop the key app pods still sign with.
+			// If rotating fails after this, the request is lost and must be made again.
+			if forceRotate && jwksRotated {
+				commands = append(commands, NewRemoveRotateAnnotationCommand())
+			}
+
 			// Check if self service API public JWKS drifted from what we have in secret
 			// (e.g., manual modification via self-service portal)
 			apiJwksDrifted := false
@@ -484,11 +492,6 @@ func (s *ClientState) Reconcile(
 				} else {
 					commands = append(commands, NewUpdateSecretContentCommand(secretStateContent))
 				}
-			}
-
-			// Remove rotation annotation after successful forced rotation
-			if forceRotate && jwksRotated {
-				commands = append(commands, NewRemoveRotateAnnotationCommand())
 			}
 		}
 	}
