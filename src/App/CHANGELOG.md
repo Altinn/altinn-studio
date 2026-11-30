@@ -10,10 +10,19 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Fixed
+
+- Creating an instance fails within the request when a step keeps failing: the workflow engine retries each step of the workflow that creates the instance for a minute. It retried for a day, while the request gave up after 100 seconds. The instance is kept, and the answer names the failed step and the `process/resume` endpoint. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
+- An exception from `IInstantiationProcessor.DataCreation` in the workflow that creates an instance fails the request at once, as in v8, with no retries. At a later task start it is retried as before. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
+- When creating an instance takes longer than the request waits, the answer is a 504 with `initializationState: workflowStillRunning` and `recommendedAction: inspectInstance`. It was a 500 that said the workflow had failed and pointed to `process/resume`, while the workflow was still running. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
+
+## [9.0.0-preview.16] - 2026-11-30
+
 ### Added
 
 - Build check `ALTINNAPP0704` reports a process task method named after an `IProcessTask` member that it does not implement, such as `DefineStart(PipelineBuilder.ServiceTask pipeline)`, which would never run. ([#22104](https://github.com/Altinn/altinn-studio/pull/22104))
 - A unit test that builds a `StageContext` can set its `ExecutionReferenceTime`. ([#22150](https://github.com/Altinn/altinn-studio/issues/22150))
+- `GET .../pdf/preview?dataElementId=` previews one subform without `taskId`: the app picks the subform PDF service task for the subform's data type, so integrations need not know the app's tasks. ([Altinn/app-lib-dotnet#1659](https://github.com/Altinn/app-lib-dotnet/issues/1659))
 
 ### Changed
 
@@ -35,9 +44,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - PDFs of forms with large repeating groups are generated faster. A form with 936 rows of radio buttons and date pickers took 11 seconds to become a PDF, and now takes 5. ([#22148](https://github.com/Altinn/altinn-studio/pull/22148))
 - A process transition no longer stays in `processing` when the workflow engine runs a step again after that step deleted or replaced a file, as the payment task does with an unfinished payment. The retry reads the file as it was and completes. This also covers process hooks and service tasks. ([#21909](https://github.com/Altinn/altinn-studio/issues/21909))
 - A retried eFormidling shipment is no longer sent without an attachment that failed to upload. When the app resumes a message that an earlier attempt created, it passes over only the files that attempt uploaded. Any other upload error fails the task, and the workflow engine tries again unless the integrasjonspunkt rejected the upload. ([#21909](https://github.com/Altinn/altinn-studio/issues/21909))
-- Creating an instance fails within the request when a step keeps failing: the workflow engine retries each step of the workflow that creates the instance for a minute. It retried for a day, while the request gave up after 100 seconds. The instance is kept, and the answer names the failed step and the `process/resume` endpoint. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
-- An exception from `IInstantiationProcessor.DataCreation` in the workflow that creates an instance fails the request at once, as in v8, with no retries. At a later task start it is retried as before. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
-- When creating an instance takes longer than the request waits, the answer is a 504 with `initializationState: workflowStillRunning` and `recommendedAction: inspectInstance`. It was a 500 that said the workflow had failed and pointed to `process/resume`, while the workflow was still running. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
 
 ### Removed
 
