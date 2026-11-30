@@ -1313,7 +1313,7 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<Guid>(),
                     It.Is<StorageInstanceMutationRequest>(mutation => mutation.DeleteInstance != null),
                     It.IsAny<IReadOnlyDictionary<string, StorageInstanceMutationContent>>(),
-                    null,
+                    It.IsAny<StorageAuthenticationMethod?>(),
                     It.IsAny<StorageWritePreconditions?>(),
                     It.IsAny<CancellationToken>()
                 )

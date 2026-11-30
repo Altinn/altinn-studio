@@ -2306,6 +2306,56 @@ public class WorkflowEngineServiceTests
         Assert.Null(result.UnfinishedCreationWorkflowId);
     }
 
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_AReadFailsDuringTheWait_GoesOnWaiting()
+    {
+        Guid workflowId = Guid.NewGuid();
+        var instance = CreateInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+        int polls = 0;
+
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c => c.ResumeWorkflow(Namespace, workflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
+        client
+            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+                ++polls == 1
+                    ? throw new HttpRequestException("Bad gateway", null, HttpStatusCode.BadGateway)
+                    : CreateCollection(collectionKey, workflowId, PersistentItemStatus.Completed)
+            );
+        client
+            .Setup(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    collectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([CreateWorkflowStatus(DateTimeOffset.UtcNow, databaseId: workflowId)]);
+        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
+        instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    instance,
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
+        var service = CreateService(client, instanceClient.Object, timeProvider: new TimeSkippingTimeProvider());
+
+        ProcessNextWorkflowResult result = await service
+            .ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Null(result.WorkflowFailure);
+        Assert.Equal(2, polls);
+    }
+
     /// <summary>
     /// Enqueues the workflow that creates an instance and waits for it, with the engine reporting the workflow in
     /// <paramref name="status"/> with <paramref name="steps"/> on every poll.

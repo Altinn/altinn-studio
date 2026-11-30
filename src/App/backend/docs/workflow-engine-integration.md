@@ -222,6 +222,8 @@ Storage. The chain is the workflow it enqueued and every later primary workflow.
 
 - The wait answers 504 after a fixed time, and the workflow goes on. [Creating an instance](#creating-an-instance)
   has a shorter limit of its own.
+- A read of the engine or of Storage that fails during the wait costs one poll. The wait reports the failure only when
+  it is out of time.
 - When every active workflow in the chain is parked, on a deferring service task or as a receive workflow, the wait
   returns on the first poll that sees it. The transition has committed by then, and the task goes on without the
   request: process/next and process/resume answer 202 with the process state, and instantiation answers 201 as usual.
@@ -244,11 +246,14 @@ the instance again. v8 created the instance within the request and deleted it wh
   declares a shorter retry budget keeps it.
 - The creation has a minute. That covers a step that hangs, an engine that is behind, and steps that fail one after
   the other.
-- To abort, the request cancels the workflow if it is still active and waits up to ten seconds for it to stop. It then
-  hard-deletes the instance, and abandons the workflow so that it no longer counts as a failure.
-- The request deletes the instance as its caller, as v8 did, so the app's policy must let the caller delete. The
-  delete states the instance and process state versions it read. Storage takes a delete of a `processing` instance
-  only in that form, and refuses it when the workflow has written or released the instance since the read.
+- To abort, the request cancels the workflow if it is still active and gives the cancellation five seconds to land.
+  It then hard-deletes the instance, and abandons the workflow so that it no longer counts as a failure.
+- The request does not wait longer for the workflow to stop, since a queued workflow is canceled only when the engine
+  reaches it. The engine guarantees a cancellation it has accepted, and the delete states the instance and process
+  state versions the request read. Storage refuses it when the workflow has written or released the instance since.
+- The request deletes an instance the workflow holds as the service owner. Storage takes a delete of a `processing`
+  instance from nobody else, and does not ask the app's policy for it. An instance the workflow never claimed is still
+  `idle`, and the request deletes it as its caller, as v8 did.
 
 | What happened                                    | Status     | `initializationState`                  | `recommendedAction`     | `instanceDeleted` |
 | ------------------------------------------------ | ---------- | -------------------------------------- | ----------------------- | ----------------- |
@@ -256,7 +261,7 @@ the instance again. v8 created the instance within the request and deleted it wh
 | The instance was not created within the minute   | 504        | `workflowTimedOut`                     | `retryInstanceCreation` | `true`            |
 | The workflow completed before the cancel landed  | 201        |                                        |                         |                   |
 | The request could not delete the instance        | 500 or 504 | `workflowFailed` or `workflowTimedOut` | `resumeCurrentTask`     | `false`           |
-| The workflow did not stop in time                | 504        | `workflowStillRunning`                 | `inspectInstance`       | `false`           |
+| The engine did not take the cancellation         | 504        | `workflowStillRunning`                 | `inspectInstance`       | `false`           |
 | The first task is a service task that failed     | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
 | The first task is a service task that still runs | 504        | `workflowStillRunning`                 | `inspectInstance`       | absent            |
 
@@ -363,6 +368,8 @@ app does not guard against it. Names would not help either, since a redeploy can
 - An instance whose first task has not started reports `idle` without asking the engine too. When the app stops
   while a request waits for the workflow that creates an instance, nothing aborts the creation. If that workflow then
   fails before it commits the first task, the failure shows only in the failure alert.
+- A workflow whose cancellation had not landed when the request deleted the instance cannot be abandoned yet. It
+  counts as a failed workflow until an operator abandons it.
 - An aborted creation leaves the auxiliary workflows it had already enqueued. They are enqueued after the task-start
   steps, so this takes a failure in the last steps of the creation, and they then announce an instance that is deleted.
 - The recovery from a 409 on a retried enqueue does not cover the receive and continuation workflows of a mailbox

@@ -336,10 +336,14 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CommitMutation_DeleteOfAnInstanceAWorkflowHolds_RequiresVersionFences(
-        bool fenced
+    [InlineData("ttd", true, StatusCodes.Status200OK)]
+    [InlineData("ttd", false, StatusCodes.Status400BadRequest)]
+    [InlineData("other", true, StatusCodes.Status403Forbidden)]
+    [InlineData(null, true, StatusCodes.Status403Forbidden)]
+    public async Task CommitMutation_DeleteOfAnInstanceAWorkflowHolds_TakesTheServiceOwnerAndVersionFences(
+        string? callerOrg,
+        bool fenced,
+        int expectedStatus
     )
     {
         await using LocalStorageFixture storage = new();
@@ -363,16 +367,6 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
                     versions.ProcessStateVersion.ToString(CultureInfo.InvariantCulture),
             }
             : [];
-        var permitDelete = new Mock<IAuthorizationService>();
-        permitDelete
-            .Setup(service =>
-                service.AuthorizeAsync(
-                    It.IsAny<ClaimsPrincipal>(),
-                    It.IsAny<object>(),
-                    AuthzConstants.POLICY_INSTANCE_DELETE
-                )
-            )
-            .ReturnsAsync(AuthorizationResult.Success());
         var instanceEventService = new Mock<IInstanceEventService>();
         instanceEventService
             .Setup(service =>
@@ -395,7 +389,8 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
                 DeleteInstance = new InstanceMutationDeleteInstance { Hard = true },
             },
             headers,
-            authorizationService: permitDelete.Object,
+            org: callerOrg,
+            authorizationService: new Mock<IAuthorizationService>(MockBehavior.Strict).Object,
             instanceEventService: instanceEventService.Object
         );
 
@@ -405,17 +400,15 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
             CancellationToken.None
         );
 
+        int? status = result.Result switch
+        {
+            ForbidResult => StatusCodes.Status403Forbidden,
+            ObjectResult objectResult => objectResult.StatusCode,
+            _ => null,
+        };
+        Assert.Equal(expectedStatus, status);
         Instance stored = await GetStoredInstance(storage, instance);
-        if (fenced)
-        {
-            Assert.IsType<OkObjectResult>(result.Result);
-            Assert.True(stored.Status.IsHardDeleted);
-        }
-        else
-        {
-            Assert.IsType<BadRequestObjectResult>(result.Result);
-            Assert.NotEqual(true, stored.Status?.IsHardDeleted);
-        }
+        Assert.Equal(expectedStatus == StatusCodes.Status200OK, stored.Status?.IsHardDeleted == true);
     }
 
     private static InstanceMutationRequest CreateMoveToNextTaskRequest(

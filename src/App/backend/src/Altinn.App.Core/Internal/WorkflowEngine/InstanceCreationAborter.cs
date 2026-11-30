@@ -1,4 +1,5 @@
 using System.Net;
+using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
@@ -18,17 +19,17 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 internal enum InstanceCreationAbortOutcome
 {
     /// <summary>
-    /// The workflow is stopped and the instance is deleted.
+    /// The workflow is stopped or told to stop, and the instance is deleted.
     /// </summary>
     Deleted,
 
     /// <summary>
-    /// The workflow is stopped, but the instance could not be deleted.
+    /// The workflow is stopped or told to stop, but the instance could not be deleted.
     /// </summary>
     NotDeleted,
 
     /// <summary>
-    /// The workflow could not be stopped, so the instance was left alone.
+    /// The engine could not be told to stop the workflow, so the instance was left alone.
     /// </summary>
     NotStopped,
 
@@ -57,8 +58,9 @@ internal sealed class InstanceCreationAborter
     private static readonly IReadOnlyDictionary<string, StorageInstanceMutationContent> _noContentParts =
         new Dictionary<string, StorageInstanceMutationContent>();
 
-    // Mutable so tests can shrink the window; production always runs the default.
-    internal int WorkflowStopTimeoutMs = 10_000;
+    // How long the abort waits for a cancellation to land before it deletes the instance anyway. Mutable so tests
+    // can shrink the window; production always runs the default.
+    internal int WorkflowStopTimeoutMs = 5_000;
 
     private readonly IWorkflowEngineClient _workflowEngineClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
@@ -109,38 +111,29 @@ internal sealed class InstanceCreationAborter
             return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotStopped);
         }
 
-        if (workflow is null || IsActive(workflow))
+        if (workflow is null)
         {
             _logger.LogError(
-                "Workflow {WorkflowId} that creates instance {InstanceId} is unknown to the engine or did not stop in time. The instance is kept.",
+                "The engine does not know workflow {WorkflowId} that creates instance {InstanceId}. The instance is kept.",
                 workflowId,
                 instance.Id
             );
             return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotStopped);
         }
 
-        if (workflow.OverallStatus == PersistentItemStatus.Completed)
+        InstanceCreationAbortResult result = await DeleteInstance(instance, workflow, cancellationToken);
+        if (result.Outcome == InstanceCreationAbortOutcome.Deleted)
         {
-            InstanceWithStorageMetadata created = await _instanceClient.GetInstanceWithStorageMetadata(
-                instance,
-                cancellationToken: cancellationToken
-            );
-            return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Created, created.Instance);
+            await TryAbandonWorkflow(instance, workflowId, cancellationToken);
         }
 
-        if (!await TryDeleteInstance(instance, cancellationToken))
-        {
-            return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotDeleted);
-        }
-
-        await TryAbandonWorkflow(instance, workflowId, cancellationToken);
-        return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
+        return result;
     }
 
     /// <summary>
-    /// Cancels the workflow when it is still active, and waits for the cancellation to land. Returns the workflow as
-    /// the engine last reported it, which is still active when the wait ran out, or <see langword="null"/> when the
-    /// engine does not know it.
+    /// Cancels the workflow when it is still active, and gives the cancellation a moment to land. Returns the
+    /// workflow as the engine last reported it, which is still active when the cancellation has not landed yet, or
+    /// <see langword="null"/> when the engine does not know it.
     /// </summary>
     private async Task<WorkflowStatusResponse?> StopWorkflow(Guid workflowId, CancellationToken cancellationToken)
     {
@@ -178,11 +171,17 @@ internal sealed class InstanceCreationAborter
     }
 
     /// <summary>
-    /// Hard-deletes the instance as the caller of the request, fenced on the versions Storage holds now. A callback
-    /// that was in flight when the workflow stopped may still write, which moves the versions, so a refused delete
-    /// is tried again from a fresh read.
+    /// Hard-deletes the instance, fenced on the versions Storage holds now. The engine has accepted the cancellation
+    /// by now, but a queued workflow is canceled only when the engine reaches it, and a callback in flight may still
+    /// write. The fence covers both: Storage refuses the delete when the workflow has written to the instance or
+    /// released it since the read, and the delete is then tried again from a fresh read. An instance the workflow
+    /// holds is deleted as the service owner, which Storage requires. One it never claimed is deleted as the caller.
     /// </summary>
-    private async Task<bool> TryDeleteInstance(Instance instance, CancellationToken cancellationToken)
+    private async Task<InstanceCreationAbortResult> DeleteInstance(
+        Instance instance,
+        WorkflowStatusResponse workflow,
+        CancellationToken cancellationToken
+    )
     {
         InstanceIdentifier instanceIdentifier = new(instance);
         for (int attempt = 1; ; attempt++)
@@ -193,9 +192,29 @@ internal sealed class InstanceCreationAborter
                     instance,
                     cancellationToken: cancellationToken
                 );
+
+                // Read after the instance, so that a workflow that is not completed here had not released the
+                // instance that was just read.
+                if (IsActive(workflow))
+                {
+                    workflow =
+                        await _workflowEngineClient.GetWorkflow(GetNamespace(), workflow.DatabaseId, cancellationToken)
+                        ?? workflow;
+                }
+
+                if (workflow.OverallStatus == PersistentItemStatus.Completed)
+                {
+                    InstanceWithStorageMetadata created = await _instanceClient.GetInstanceWithStorageMetadata(
+                        instance,
+                        cancellationToken: cancellationToken
+                    );
+                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Created, created.Instance);
+                }
+
+                ProcessStatus processStatus = current.Instance.Process?.Status ?? ProcessStatus.Idle;
                 var mutation = new StorageInstanceMutationRequest
                 {
-                    ExpectedProcessStatus = current.Instance.Process?.Status ?? ProcessStatus.Idle,
+                    ExpectedProcessStatus = processStatus,
                     DeleteInstance = new StorageInstanceMutationDeleteInstance { Hard = true },
                 };
                 await _mutationClient.CommitInstanceMutationWithStorageMetadata(
@@ -203,7 +222,7 @@ internal sealed class InstanceCreationAborter
                     instanceIdentifier.InstanceGuid,
                     mutation,
                     _noContentParts,
-                    authenticationMethod: null,
+                    processStatus == ProcessStatus.Processing ? StorageAuthenticationMethod.ServiceOwner() : null,
                     new StorageWritePreconditions(
                         ProcessStateVersion: current.Metadata.ProcessStateVersion,
                         InstanceVersion: current.Metadata.InstanceVersion,
@@ -211,11 +230,11 @@ internal sealed class InstanceCreationAborter
                     ),
                     cancellationToken
                 );
-                return true;
+                return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
             }
             catch (PlatformHttpException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
             {
-                return true;
+                return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
             }
             catch (PlatformHttpException exception)
                 when (exception.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.Conflict
@@ -231,7 +250,7 @@ internal sealed class InstanceCreationAborter
                     "Could not delete instance {InstanceId} after its creation was aborted. Manual cleanup might be required.",
                     instance.Id
                 );
-                return false;
+                return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotDeleted);
             }
         }
     }
@@ -246,7 +265,7 @@ internal sealed class InstanceCreationAborter
         {
             _logger.LogWarning(
                 exception,
-                "Could not abandon workflow {WorkflowId} after instance {InstanceId} was deleted. It stays as a failed workflow of an instance that no longer exists.",
+                "Could not abandon workflow {WorkflowId} after instance {InstanceId} was deleted, which is expected when its cancellation has not landed yet. It stays as an unsuccessful workflow of an instance that no longer exists.",
                 workflowId,
                 instance.Id
             );

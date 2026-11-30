@@ -30,7 +30,8 @@ public class InstanceCreationAborterTests
     private readonly Mock<IInstanceMutationClient> _mutationClient = new(MockBehavior.Strict);
     private readonly List<(
         StorageInstanceMutationRequest Mutation,
-        StorageWritePreconditions? Preconditions
+        StorageWritePreconditions? Preconditions,
+        StorageAuthenticationMethod? Authentication
     )> _deletes = [];
 
     [Fact]
@@ -49,7 +50,12 @@ public class InstanceCreationAborterTests
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
         Assert.Equal(["delete", "abandon"], calls);
-        (StorageInstanceMutationRequest mutation, StorageWritePreconditions? preconditions) = Assert.Single(_deletes);
+        (
+            StorageInstanceMutationRequest mutation,
+            StorageWritePreconditions? preconditions,
+            StorageAuthenticationMethod? authentication
+        ) = Assert.Single(_deletes);
+        Assert.Equal(StorageAuthenticationMethod.ServiceOwner(), authentication);
         Assert.True(mutation.DeleteInstance?.Hard);
         Assert.Equal(ProcessStatus.Processing, mutation.ExpectedProcessStatus);
         Assert.Null(mutation.ProcessState);
@@ -105,12 +111,53 @@ public class InstanceCreationAborterTests
     }
 
     [Fact]
-    public async Task Abort_WorkflowDoesNotStopInTime_LeavesTheInstanceAlone()
+    public async Task Abort_CancellationHasNotLandedInTime_DeletesTheInstanceAnyway()
     {
-        SetupWorkflowStatuses(PersistentItemStatus.Processing);
+        SetupWorkflowStatuses(PersistentItemStatus.Enqueued);
         _engine
             .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CancelWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, false));
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupDelete();
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("still active", null, HttpStatusCode.Conflict));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
+        Assert.Equal(7, Assert.Single(_deletes).Preconditions?.InstanceVersion);
+    }
+
+    [Fact]
+    public async Task Abort_WorkflowCompletesWhileItsCancellationIsPending_ReturnsTheCreatedInstance()
+    {
+        SetupWorkflowStatuses(
+            PersistentItemStatus.Processing,
+            PersistentItemStatus.Processing,
+            PersistentItemStatus.Processing,
+            PersistentItemStatus.Completed
+        );
+        _engine
+            .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CancelWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, false));
+        Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4));
+        InstanceCreationAborter aborter = CreateAborter();
+        aborter.WorkflowStopTimeoutMs = 200;
+
+        InstanceCreationAbortResult result = await aborter.Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Created, result.Outcome);
+        Assert.Same(stored, result.CreatedInstance);
+        Assert.Empty(_deletes);
+    }
+
+    [Fact]
+    public async Task Abort_EngineDoesNotKnowTheWorkflow_LeavesTheInstanceAlone()
+    {
+        _engine
+            .Setup(c => c.GetWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((WorkflowStatusResponse?)null);
 
         InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
 
@@ -173,7 +220,7 @@ public class InstanceCreationAborterTests
     }
 
     [Fact]
-    public async Task Abort_InstanceWasNeverClaimed_DeletesItAsIdle()
+    public async Task Abort_InstanceWasNeverClaimed_DeletesItAsIdleAndAsTheCaller()
     {
         SetupWorkflowStatuses(PersistentItemStatus.Failed);
         SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 2, ProcessStateVersion: 1), ProcessStatus.Idle);
@@ -185,7 +232,9 @@ public class InstanceCreationAborterTests
         InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
-        Assert.Equal(ProcessStatus.Idle, Assert.Single(_deletes).Mutation.ExpectedProcessStatus);
+        var delete = Assert.Single(_deletes);
+        Assert.Equal(ProcessStatus.Idle, delete.Mutation.ExpectedProcessStatus);
+        Assert.Null(delete.Authentication);
     }
 
     [Fact]
@@ -266,7 +315,7 @@ public class InstanceCreationAborterTests
                     _instanceGuid,
                     It.IsAny<StorageInstanceMutationRequest>(),
                     It.IsAny<IReadOnlyDictionary<string, StorageInstanceMutationContent>>(),
-                    null,
+                    It.IsAny<StorageAuthenticationMethod?>(),
                     It.IsAny<StorageWritePreconditions?>(),
                     It.IsAny<CancellationToken>()
                 )
@@ -277,12 +326,12 @@ public class InstanceCreationAborterTests
                     Guid _,
                     StorageInstanceMutationRequest mutation,
                     IReadOnlyDictionary<string, StorageInstanceMutationContent> _,
-                    StorageAuthenticationMethod? _,
+                    StorageAuthenticationMethod? authentication,
                     StorageWritePreconditions? preconditions,
                     CancellationToken _
                 ) =>
                 {
-                    _deletes.Add((mutation, preconditions));
+                    _deletes.Add((mutation, preconditions, authentication));
                     if (failFirstWith is not null && _deletes.Count == 1)
                     {
                         throw failFirstWith;
