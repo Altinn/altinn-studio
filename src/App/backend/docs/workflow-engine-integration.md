@@ -220,7 +220,8 @@ A request that enqueues a transition polls the collection until its chain settle
 Storage. The chain is the workflow it enqueued and every later primary workflow.
 
 - The wait answers 504 after a fixed time. The workflow goes on, so the answer to an instantiation says that it is
-  still running and tells the caller to read the instance instead of creating another.
+  still running and tells the caller to read the instance instead of creating another. The read shows a failure only
+  after the first task has started. See [known gaps](#known-gaps).
 - The engine retries each step of the workflow that creates an instance for a minute, not for its default of a day. A
   step that keeps failing then fails the workflow while the request still waits, and the request answers with the
   failure. A step that declares a shorter retry budget keeps it. The steps of a service task keep their own retries,
@@ -332,6 +333,9 @@ app does not guard against it. Names would not help either, since a redeploy can
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
   after the commit of the final transition therefore shows only in the failure alert, and an operator resumes the
   workflow with the engine's [resume API](../../../Runtime/workflow-engine/docs/technical-guide.md#resume).
+- An instance whose first task has not started reports `idle` without asking the engine too. When the workflow that
+  creates an instance fails before it commits the first task, and the request has stopped waiting, the failure shows
+  only in the failure alert.
 - The recovery from a 409 on a retried enqueue does not cover the receive and continuation workflows of a mailbox
   exchange.
 - If a service task's type is missing from dependency injection, its mint and service task steps fail as retryable
