@@ -1161,7 +1161,10 @@ public class InstanceMutationsController(
         bool isTerminalWorkflowDelete =
             !hasUnrelatedMutationOperations
             && IsTerminalWorkflowDeleteInstanceRequest(request, preconditions, idempotencyKey);
-        if (!isStandaloneDelete && !isTerminalWorkflowDelete)
+        bool isWorkflowHeldDelete =
+            !hasUnrelatedMutationOperations
+            && IsWorkflowHeldDeleteInstanceRequest(request, preconditions, idempotencyKey);
+        if (!isStandaloneDelete && !isTerminalWorkflowDelete && !isWorkflowHeldDelete)
         {
             return BadRequest(
                 "deleteInstance cannot be combined with other aggregate mutation operations."
@@ -1182,6 +1185,25 @@ public class InstanceMutationsController(
             && processState.CurrentTask is null
             && !string.IsNullOrWhiteSpace(processState.EndEvent)
             && processState.Status == ProcessStatus.Idle
+            && request.ExpectedProcessStatus == ProcessStatus.Processing
+            && preconditions.InstanceVersion is not null
+            && preconditions.ProcessStateVersion is not null
+            && !string.IsNullOrWhiteSpace(idempotencyKey);
+    }
+
+    private static bool IsWorkflowHeldDeleteInstanceRequest(
+        InstanceMutationRequest request,
+        VersionPreconditions preconditions,
+        string idempotencyKey
+    )
+    {
+        // The owner of a workflow that holds the instance may give the instance up, such as when the
+        // workflow that creates it fails. The delete carries nothing else, and its version fences
+        // and retry identity bind it to the snapshot the caller read, so it cannot delete an
+        // instance that the workflow has since written to or released.
+        return request.DeleteDataElements?.Count is not > 0
+            && request.ProcessState?.State is null
+            && request.ProcessState?.Events?.Count is not > 0
             && request.ExpectedProcessStatus == ProcessStatus.Processing
             && preconditions.InstanceVersion is not null
             && preconditions.ProcessStateVersion is not null

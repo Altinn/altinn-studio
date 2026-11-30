@@ -2077,6 +2077,12 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
 
+        public Task<AbandonWorkflowResponse> AbandonWorkflow(
+            string ns,
+            Guid workflowId,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
+
         public Task<ResumeWorkflowResponse> ResumeWorkflow(
             string ns,
             Guid workflowId,
@@ -2201,6 +2207,12 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             ]);
 
         public Task<CancelWorkflowResponse> CancelWorkflow(
+            string ns,
+            Guid workflowId,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
+
+        public Task<AbandonWorkflowResponse> AbandonWorkflow(
             string ns,
             Guid workflowId,
             CancellationToken cancellationToken = default

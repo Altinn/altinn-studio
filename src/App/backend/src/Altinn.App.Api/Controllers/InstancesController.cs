@@ -1835,7 +1835,32 @@ public class InstancesController : ControllerBase
         string app
     )
     {
-        if (exception.WorkflowFailure.Kind == WorkflowFailureKind.Timeout)
+        bool timedOut = exception.WorkflowFailure.Kind == WorkflowFailureKind.Timeout;
+        int statusCode = timedOut ? StatusCodes.Status504GatewayTimeout : StatusCodes.Status500InternalServerError;
+        bool? instanceDeleted = exception.CreationAbort is { } abort
+            ? abort == InstanceCreationAbortOutcome.Deleted
+            : null;
+
+        if (instanceDeleted is true)
+        {
+            return WorkflowInitializationProblem.Create(
+                _logger,
+                exception,
+                message,
+                state: timedOut
+                    ? WorkflowInitializationState.WorkflowTimedOut
+                    : WorkflowInitializationState.WorkflowFailed,
+                instance: exception.Instance,
+                recommendedAction: WorkflowRecommendedAction.RetryInstanceCreation,
+                instanceDeleted: true,
+                workflowFailure: exception.WorkflowFailure,
+                workflowAccepted: true,
+                statusCode: statusCode
+            );
+        }
+
+        // The workflow goes on when the request only stopped waiting for it, or could not stop it.
+        if (timedOut && exception.CreationAbort is not InstanceCreationAbortOutcome.NotDeleted)
         {
             return WorkflowInitializationProblem.Create(
                 _logger,
@@ -1844,10 +1869,11 @@ public class InstancesController : ControllerBase
                 state: WorkflowInitializationState.WorkflowStillRunning,
                 instance: exception.Instance,
                 recommendedAction: WorkflowRecommendedAction.InspectInstance,
+                instanceDeleted: instanceDeleted,
                 workflowFailure: exception.WorkflowFailure,
                 workflowAccepted: true,
                 processStateChanged: exception.ProcessStateChanged,
-                statusCode: StatusCodes.Status504GatewayTimeout
+                statusCode: statusCode
             );
         }
 
@@ -1855,13 +1881,15 @@ public class InstancesController : ControllerBase
             _logger,
             exception,
             message,
-            state: WorkflowInitializationState.WorkflowFailed,
+            state: timedOut ? WorkflowInitializationState.WorkflowTimedOut : WorkflowInitializationState.WorkflowFailed,
             instance: exception.Instance,
             recommendedAction: WorkflowRecommendedAction.ResumeCurrentTask,
+            instanceDeleted: instanceDeleted,
             resumeEndpoint: WorkflowInitializationProblem.CreateProcessResumeEndpoint(org, app, exception.Instance),
             workflowFailure: exception.WorkflowFailure,
             workflowAccepted: true,
-            processStateChanged: exception.ProcessStateChanged
+            processStateChanged: exception.ProcessStateChanged,
+            statusCode: statusCode
         );
     }
 

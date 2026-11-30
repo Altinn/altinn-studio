@@ -46,6 +46,7 @@ internal class ProcessEngine : IProcessEngine
     private readonly WorkflowCallbackStateService _workflowCallbackStateService;
     private readonly IWorkflowEngineService _workflowEngineService;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
+    private readonly InstanceCreationAborter _instanceCreationAborter;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProcessEngine"/> class.
@@ -76,6 +77,7 @@ internal class ProcessEngine : IProcessEngine
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _instanceClient = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
+        _instanceCreationAborter = serviceProvider.GetRequiredService<InstanceCreationAborter>();
     }
 
     /// <inheritdoc/>
@@ -208,11 +210,28 @@ internal class ProcessEngine : IProcessEngine
             return result.Instance;
         }
 
+        InstanceCreationAbortOutcome? creationAbort = null;
+        if (result.UnfinishedCreationWorkflowId is { } creationWorkflowId)
+        {
+            InstanceCreationAbortResult abort = await _instanceCreationAborter.Abort(
+                result.Instance,
+                creationWorkflowId,
+                cancellationToken
+            );
+            if (abort.CreatedInstance is { } createdInstance)
+            {
+                return createdInstance;
+            }
+
+            creationAbort = abort.Outcome;
+        }
+
         throw new WorkflowExecutionFailedException(
             result.Instance,
             result.WorkflowFailure,
             result.ProcessStateCommitted,
-            CreateWorkflowFailureMessage(result.WorkflowFailure)
+            CreateWorkflowFailureMessage(result.WorkflowFailure),
+            creationAbort
         );
     }
 

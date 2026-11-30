@@ -295,6 +295,21 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
         return Task.FromResult(new CancelWorkflowResponse(workflowId, DateTimeOffset.UtcNow, true));
     }
 
+    public Task<AbandonWorkflowResponse> AbandonWorkflow(
+        string ns,
+        Guid workflowId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (_workflows.TryGetValue(workflowId, out StoredWorkflow? workflow))
+        {
+            workflow.Status = PersistentItemStatus.Abandoned;
+            workflow.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        return Task.FromResult(new AbandonWorkflowResponse(workflowId, DateTimeOffset.UtcNow));
+    }
+
     public async Task<ResumeWorkflowResponse> ResumeWorkflow(
         string ns,
         Guid workflowId,

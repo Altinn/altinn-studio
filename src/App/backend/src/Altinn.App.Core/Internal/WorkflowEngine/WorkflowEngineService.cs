@@ -30,6 +30,11 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     // Mutable so tests can shrink the windows; production always runs the defaults.
     internal int WorkflowPollingTimeoutMs = 100_000;
 
+    // How long the request that creates an instance waits for the instance to be created. A creation that has not
+    // finished by then is aborted. Longer than ProcessNextRequestFactory.InstantiationRetryBudget, so that a step
+    // that keeps failing gives up first and the request answers with the step's failure.
+    internal int InstanceCreationTimeoutMs = 60_000;
+
     private readonly ProcessNextRequestFactory _processNextRequestFactory;
     private readonly IWorkflowEngineClient _workflowEngineClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
@@ -83,7 +88,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                     notification,
                     language
                 ),
-            cancellationToken
+            cancellationToken,
+            creatingInstance: isInstantiation
         );
 
     public Task<ProcessNextWorkflowResult> EnqueueAndWaitForProcessNext(
@@ -110,10 +116,12 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// <param name="instance">The instance the workflow is enqueued for.</param>
     /// <param name="createEnvelope">Builds the enqueue request.</param>
     /// <param name="cancellationToken">Cancels the enqueue and the wait.</param>
+    /// <param name="creatingInstance">Whether the workflow creates the instance.</param>
     internal async Task<ProcessNextWorkflowResult> EnqueueAndWaitForWorkflow(
         Instance instance,
         Func<Task<WorkflowEnqueueEnvelope>> createEnvelope,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool creatingInstance = false
     )
     {
         WorkflowEnqueueEnvelope bundle;
@@ -168,7 +176,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             instance,
             collectionKey,
             sinceWorkflowId: enqueuedWorkflowId,
-            cancellationToken
+            cancellationToken,
+            creatingInstance
         );
     }
 
@@ -445,23 +454,30 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// a mailbox receive workflow is waiting for its message — is released as a committed, parked success on
     /// the first poll that sees it, and a chain that is neither settled nor parked when
     /// <see cref="WorkflowPollingTimeoutMs"/> runs out is reported as a <see cref="WorkflowFailureKind.Timeout"/>.
+    /// A workflow that creates an instance has <see cref="InstanceCreationTimeoutMs"/> to create it. When it fails or
+    /// runs out of that time first, the result names it in
+    /// <see cref="ProcessNextWorkflowResult.UnfinishedCreationWorkflowId"/>.
     /// </summary>
     private async Task<ProcessNextWorkflowResult> WaitForWorkflowCollectionAndRefetchInstance(
         Instance instance,
         string collectionKey,
         Guid sinceWorkflowId,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool creatingInstance = false
     )
     {
         long startedAt = _timeProvider.GetTimestamp();
         int currentDelayMs = InitialWorkflowPollingDelayMs;
+        bool creationDeadlineChecked = !creatingInstance;
 
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             // Read before the poll, so that a chain that settled during the last delay is still reported as settled.
-            bool timedOut =
-                _timeProvider.GetElapsedTime(startedAt) >= TimeSpan.FromMilliseconds(WorkflowPollingTimeoutMs);
+            TimeSpan elapsed = _timeProvider.GetElapsedTime(startedAt);
+            bool timedOut = elapsed >= TimeSpan.FromMilliseconds(WorkflowPollingTimeoutMs);
+            bool creationDeadlinePassed =
+                !creationDeadlineChecked && elapsed >= TimeSpan.FromMilliseconds(InstanceCreationTimeoutMs);
 
             WorkflowCollectionDetailResponse? collection = await _workflowEngineClient.GetCollection(
                 GetNamespace(),
@@ -490,11 +506,17 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                                 instance,
                                 cancellationToken: cancellationToken
                             );
+                        WorkflowFailure? failure = BuildWorkflowFailure(currentChain);
                         return new ProcessNextWorkflowResult(
                             freshInstance.Instance,
                             freshInstance.Metadata,
-                            BuildWorkflowFailure(currentChain),
-                            HasCommittedProcessState(currentChain)
+                            failure,
+                            HasCommittedProcessState(currentChain),
+                            UnfinishedCreationWorkflowId: creatingInstance
+                            && failure is not null
+                            && IsCreationUnfinished(currentChain, sinceWorkflowId)
+                                ? sinceWorkflowId
+                                : null
                         );
                     }
                 }
@@ -534,6 +556,28 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                             Parked: true
                         );
                     }
+                }
+            }
+
+            if (creationDeadlinePassed)
+            {
+                creationDeadlineChecked = true;
+                IReadOnlyList<WorkflowStatusResponse> currentChain = ScopeToCurrentChain(
+                    await _workflowEngineClient.ListWorkflows(
+                        GetNamespace(),
+                        collectionKey: collectionKey,
+                        cancellationToken: cancellationToken
+                    ),
+                    sinceWorkflowId
+                );
+                if (IsCreationUnfinished(currentChain, sinceWorkflowId))
+                {
+                    return await CreateCreationTimeoutResult(
+                        instance,
+                        currentChain,
+                        sinceWorkflowId,
+                        cancellationToken
+                    );
                 }
             }
 
@@ -579,6 +623,77 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             HasCommittedProcessState(currentChain)
         );
     }
+
+    /// <summary>
+    /// The timeout of a workflow that had not created its instance in time. Names the step it had reached and that
+    /// step's last error, since a step that is still being retried is the usual reason.
+    /// </summary>
+    private async Task<ProcessNextWorkflowResult> CreateCreationTimeoutResult(
+        Instance instance,
+        IReadOnlyList<WorkflowStatusResponse> currentChain,
+        Guid creationWorkflowId,
+        CancellationToken cancellationToken
+    )
+    {
+        InstanceWithStorageMetadata freshInstance = await _instanceClient.GetInstanceWithStorageMetadata(
+            instance,
+            cancellationToken: cancellationToken
+        );
+        WorkflowStatusResponse? creationWorkflow = currentChain.FirstOrDefault(workflow =>
+            workflow.DatabaseId == creationWorkflowId
+        );
+        StepStatusResponse? reachedStep = FirstUnfinishedStep(creationWorkflow);
+        return new ProcessNextWorkflowResult(
+            freshInstance.Instance,
+            freshInstance.Metadata,
+            new WorkflowFailure
+            {
+                Kind = WorkflowFailureKind.Timeout,
+                WorkflowId = creationWorkflowId,
+                WorkflowOperationId = creationWorkflow?.OperationId,
+                StepOperationId = reachedStep?.OperationId,
+                CommandType = reachedStep?.Command.Type,
+                RetryCount = reachedStep?.RetryCount,
+                LastError = ToWorkflowFailureError(reachedStep?.ErrorHistory?.LastOrDefault()),
+            },
+            HasCommittedProcessState(currentChain),
+            UnfinishedCreationWorkflowId: creationWorkflowId
+        );
+    }
+
+    /// <summary>
+    /// Whether the workflow that creates an instance has not created it yet. The instance exists once its first task
+    /// has started, so the steps of a service task that is the first task are not part of creating it.
+    /// </summary>
+    internal static bool IsCreationUnfinished(
+        IReadOnlyList<WorkflowStatusResponse> currentChain,
+        Guid creationWorkflowId
+    )
+    {
+        WorkflowStatusResponse? creationWorkflow = currentChain.FirstOrDefault(workflow =>
+            workflow.DatabaseId == creationWorkflowId
+        );
+        if (creationWorkflow is null)
+        {
+            return true;
+        }
+
+        if (creationWorkflow.OverallStatus == PersistentItemStatus.Completed)
+        {
+            return false;
+        }
+
+        return FirstUnfinishedStep(creationWorkflow) is not { } reachedStep || !IsServiceTaskStep(reachedStep);
+    }
+
+    private static StepStatusResponse? FirstUnfinishedStep(WorkflowStatusResponse? workflow) =>
+        workflow
+            ?.Steps.OrderBy(step => step.ProcessingOrder)
+            .FirstOrDefault(step => step.Status != PersistentItemStatus.Completed);
+
+    private static bool IsServiceTaskStep(StepStatusResponse step) =>
+        step.OperationId.StartsWith($"{ExecuteServiceTask.Key}:", StringComparison.Ordinal)
+        || step.OperationId.StartsWith($"{MintMailbox.Key}:", StringComparison.Ordinal);
 
     /// <summary>
     /// Scopes collection workflows to the chain started by <paramref name="sinceWorkflowId"/>: that

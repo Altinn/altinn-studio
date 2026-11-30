@@ -26,6 +26,7 @@ internal static class ServiceCollectionExtensions
         services.AddTransient<WorkflowCallbackStateService>();
         services.AddTransient<MailboxDeliveryEnvelope>();
         services.AddTransient<IWorkflowEngineService, WorkflowEngineService>();
+        services.AddTransient<InstanceCreationAborter>();
         services.AddTransient<ServiceTaskRelay>();
 
         // The inbound half of an external stage: whatever channel receives an external system's reply
