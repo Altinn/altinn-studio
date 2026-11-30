@@ -645,6 +645,86 @@ public class WorkflowCallbackStateTests
     }
 
     [Fact]
+    public async Task CaptureState_WithoutCachedFormData_KeepsADataModelThatHasNoBlobVersion()
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        var formDataType = new DataType
+        {
+            Id = "model",
+            AllowedContentTypes = ["application/json"],
+            AppLogic = new ApplicationLogic { ClassRef = typeof(CallbackForm).FullName },
+        };
+        var versioned = new DataElement
+        {
+            Id = Guid.NewGuid().ToString(),
+            InstanceGuid = instanceGuid.ToString(),
+            DataType = formDataType.Id,
+            ContentType = "application/json",
+            BlobVersionId = "blob-version-form",
+        };
+        var versionless = new DataElement
+        {
+            Id = Guid.NewGuid().ToString(),
+            InstanceGuid = instanceGuid.ToString(),
+            DataType = formDataType.Id,
+            ContentType = "application/json",
+        };
+        var instance = new Instance
+        {
+            Id = $"1337/{instanceGuid}",
+            Org = "ttd",
+            AppId = "ttd/test-app",
+            InstanceOwner = new InstanceOwner { PartyId = "1337" },
+            Data = [versioned, versionless],
+        };
+        var dataClientMock = new Mock<IDataClient>(MockBehavior.Strict);
+        Mock<IDataClientWithStorageMetadata> metadataClientMock = dataClientMock.As<IDataClientWithStorageMetadata>();
+        Mock<IInstanceMutationClient> mutationClientMock = dataClientMock.As<IInstanceMutationClient>();
+        InstanceDataUnitOfWork unitOfWork = new(
+            instance,
+            new StorageVersionMetadata(InstanceVersion: 3, ProcessStateVersion: 2),
+            metadataClientMock.Object,
+            mutationClientMock.Object,
+            Mock.Of<IInstanceClientWithStorageMetadata>(),
+            new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] },
+            Mock.Of<ITranslationService>(),
+            new ModelSerializationService(null!),
+            Mock.Of<IAppResources>(),
+            Options.Create(new FrontEndSettings()),
+            taskId: null,
+            language: null
+        );
+        unitOfWork.PreloadFormData(
+            versionless,
+            FormDataWrapperFactory.Create(
+                new CallbackForm { Status = "versionless", Amount = 1 },
+                formDataType,
+                versionless
+            )
+        );
+        WorkflowStateSigner stateSigner = CreateStateSigner();
+        var service = new WorkflowCallbackStateService(
+            null!,
+            new ModelSerializationService(null!),
+            null!,
+            null!,
+            stateSigner,
+            Options.Create(new AppSettings { CacheFormDataInWorkflowState = false }),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
+        );
+
+        string state = await service.CaptureState(unitOfWork);
+        WorkflowCallbackState? deserialized = JsonSerializer.Deserialize<WorkflowCallbackState>(
+            stateSigner.Verify(state, SigningDomain.CallbackState)
+        );
+
+        Assert.NotNull(deserialized);
+        FormDataEntry entry = Assert.Single(deserialized.FormData);
+        Assert.Equal(versionless.Id, entry.Id);
+        Assert.Equal("versionless", entry.Data.GetProperty("status").GetString());
+    }
+
+    [Fact]
     public async Task RestoreState_WithoutCachedFormData_ReadsTheDataModelAtTheBlobVersionTheStateLists()
     {
         const int instanceOwnerPartyId = 1337;

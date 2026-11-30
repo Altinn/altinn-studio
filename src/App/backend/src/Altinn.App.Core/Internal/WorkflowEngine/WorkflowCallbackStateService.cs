@@ -68,17 +68,22 @@ internal sealed class WorkflowCallbackStateService
         }
 
         // Without cached form data, the next callback reads each data model from Storage at the blob version the
-        // instance metadata in this blob lists, so it sees the same data either way.
-        List<FormDataEntry> formData = _cacheFormData
-            ? (await unitOfWork.CaptureFormData(_modelSerializationService))
-                .Select(x => new FormDataEntry
-                {
-                    Id = x.Id,
-                    DataType = x.DataType,
-                    Data = x.Data,
-                })
-                .ToList()
-            : [];
+        // instance metadata in this blob lists, so it sees the same data either way. A data model without a blob
+        // version has no version to read, and a retry after a committed save would see what that save wrote, so
+        // it stays in the blob.
+        List<FormDataEntry> formData = (
+            await unitOfWork.CaptureFormData(
+                _modelSerializationService,
+                _cacheFormData ? null : dataElement => string.IsNullOrEmpty(dataElement.BlobVersionId)
+            )
+        )
+            .Select(x => new FormDataEntry
+            {
+                Id = x.Id,
+                DataType = x.DataType,
+                Data = x.Data,
+            })
+            .ToList();
         var callbackState = new WorkflowCallbackState
         {
             Instance = unitOfWork.Instance,

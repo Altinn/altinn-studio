@@ -595,12 +595,15 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     internal bool StagedCompleteConfirmation => _stagedCompleteConfirmation;
 
     /// <summary>
-    /// Captures all form data from the cache for state transport.
+    /// Captures form data from the cache for state transport.
     /// Iterates Instance.Data, finds form data elements (via DataTypes where AppLogic.ClassRef is set),
     /// ensures each is loaded, and serializes to JSON.
     /// </summary>
+    /// <param name="modelSerializationService">Serializes each data model to JSON.</param>
+    /// <param name="include">Which form data elements to capture. All of them when <c>null</c>.</param>
     internal async Task<List<(string Id, string DataType, System.Text.Json.JsonElement Data)>> CaptureFormData(
-        ModelSerializationService modelSerializationService
+        ModelSerializationService modelSerializationService,
+        Func<DataElement, bool>? include = null
     )
     {
         var result = new List<(string Id, string DataType, System.Text.Json.JsonElement Data)>();
@@ -609,6 +612,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         {
             var dataType = DataTypes.FirstOrDefault(dt => dt.Id == dataElement.DataType);
             if (dataType?.AppLogic?.ClassRef is null)
+                continue;
+            if (include is not null && !include(dataElement))
                 continue;
 
             DataElementIdentifier identifier = dataElement;
