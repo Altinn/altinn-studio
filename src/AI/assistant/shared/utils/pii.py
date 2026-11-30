@@ -52,7 +52,7 @@ _MONTHS = range(1, 13)
 # hyphen or slash on either side, as in a UUID or the URL path /BPMN/20100524/MODEL. The person
 # number and international phone patterns reject a period before, as in a decimal number or the
 # amount 500.001-1.000.000.
-_PERSON_NUMBER = re.compile(r"(?<![\w.])[0-9]{6}[ -]?[0-9]{5}(?!\w)")
+_PERSON_NUMBER = re.compile(r"(?<![\w.])[0-9]{6}[\s-]?[0-9]{5}(?!\w)")
 # A number with a country code after + or 00: 8 to 15 digits in all, the most that E.164 allows.
 # A space, period, hyphen or parenthesis may come between the digits, as in +1 (202) 555-0123,
 # +1 202.555.0123 and +44 (0)20 7946 0123.

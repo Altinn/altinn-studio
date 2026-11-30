@@ -16,7 +16,7 @@ def _matches(text: str) -> list[tuple[PiiCategory, str]]:
 
 
 class TestPersonNumbers:
-    @pytest.mark.parametrize("value", [NATIONAL_ID, "140355 50047", "140355-50047"])
+    @pytest.mark.parametrize("value", [NATIONAL_ID, "140355 50047", "140355-50047", "140355\u00a050047"])
     def test_finds_a_national_identity_number(self, value):
         assert _matches(f"fnr {value}.") == [(PiiCategory.NATIONAL_ID, value)]
 
