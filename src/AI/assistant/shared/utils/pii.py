@@ -32,10 +32,20 @@ class PiiMatch:
     value: str
 
 
+# A national identity number is the birth date (DDMMYY), a three-digit individual number and two
+# check digits. Each check digit comes from the digits before it: multiply each digit by its
+# weight, add the products, and take 11 minus the sum modulo 11. The first check digit uses
+# _PERSON_WEIGHTS_1 on digits 1 to 9, the second uses _PERSON_WEIGHTS_2 on digits 1 to 10. A random
+# 11-digit number has both check digits right about once in 121 tries.
 _PERSON_WEIGHTS_1 = (3, 7, 6, 1, 8, 9, 4, 5, 2)
 _PERSON_WEIGHTS_2 = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
 
-# The neighbor checks keep a match out of longer tokens, such as hashes and UUIDs.
+# Each pattern starts with a lookbehind, (?<!...), that rejects a match when a letter, digit or
+# underscore (\w) comes directly before it. The phone and person number patterns also end with a
+# lookahead, (?!...), that does the same for the character after the match. So digits inside a
+# longer token, such as a commit hash, do not match. The phone pattern also rejects a hyphen
+# before or after, as in the UUID 68051234-e89b-..., and the person number pattern a period
+# before, as in a decimal number.
 _PERSON_NUMBER = re.compile(r"(?<![\w.])[0-9]{6} ?[0-9]{5}(?!\w)")
 _PHONE = re.compile(
     r"(?<![\w+-])(?:(?:\+|00)47[\s-]?)?"
@@ -48,6 +58,7 @@ _EMAIL = re.compile(
 
 
 def _check_digit(digits: list[int], weights: tuple[int, ...]) -> int | None:
+    """The check digit after the weighted digits, or None when it would be 10, which no issued number has."""
     rest = 11 - sum(w * d for w, d in zip(weights, digits, strict=False)) % 11
     if rest == 11:
         return 0
