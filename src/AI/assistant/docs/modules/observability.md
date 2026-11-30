@@ -1,8 +1,8 @@
 # Traces and usage
 
-Code: `src/AI/assistant/shared/utils/langfuse_utils.py`, `src/AI/assistant/api/routes/traces.py`, `src/AI/assistant/api/routes/token_usage.py`, `src/AI/assistant/services/traces/`, `src/AI/assistant/services/token_usage/`, `src/AI/assistant/agents/prompts/llm-as-a-judge/`
+Code: `src/AI/assistant/shared/utils/langfuse_utils.py`, `src/AI/assistant/shared/utils/pii.py`, `src/AI/assistant/api/routes/traces.py`, `src/AI/assistant/api/routes/token_usage.py`, `src/AI/assistant/services/traces/`, `src/AI/assistant/services/token_usage/`, `src/AI/assistant/agents/prompts/llm-as-a-judge/`
 
-Each run makes one Langfuse trace. The root span is "Altinity Agent Workflow". Model calls and tool calls are child spans. The output of the root span holds the summary, the changed files, the sources and the commit hash.
+Each run makes one Langfuse trace. The root span is "Altinity Agent Workflow". Model calls and tool calls are child spans. The output of the root span holds the summary, the changed files, the sources and the commit hash. Before the SDK sends an observation, `mask_personal_data` replaces personal identifiers in its input, output and metadata with their category, for example «MASKED_EMAIL». `pii.py` says which identifiers it finds.
 
 LLM-as-a-judge evaluators in Langfuse score this output, for example `intent_match` and `no_hallucination`. Their reviewed source is in `src/AI/assistant/agents/prompts/llm-as-a-judge/`. This is the online evaluation. The [benchmark](benchmarks.md) is the offline evaluation.
 
