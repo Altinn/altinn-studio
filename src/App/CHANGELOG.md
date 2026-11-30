@@ -13,6 +13,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Added
 
 - `AppSettings.CacheFormDataInWorkflowState` decides whether the state an app hands the workflow engine carries the instance's data models. When not set, it is off in production, where each workflow callback reads them from Storage at the versions the state lists, and on elsewhere. ([#22189](https://github.com/Altinn/altinn-studio/pull/22189))
+- `AppSettings.EncryptWorkflowEngineData` makes an app encrypt the state and command payloads it hands the workflow engine, so the engine's database holds no readable instance data. When not set, it is on in production and off elsewhere. Apps read both encrypted and plain values, so running workflows keep working when the setting changes. ([#22187](https://github.com/Altinn/altinn-studio/issues/22187))
 
 ## [9.0.0-preview.16] - 2026-11-30
 

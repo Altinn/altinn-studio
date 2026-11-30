@@ -182,6 +182,7 @@ public class ServiceTaskRelayTests
             new RecordingEngineClient(recorder),
             recorder.Tokens,
             new ProcessStepOptionsResolver([]),
+            TestWorkflowDataEncryptor.Create(),
             processEngine.Object
         );
     }

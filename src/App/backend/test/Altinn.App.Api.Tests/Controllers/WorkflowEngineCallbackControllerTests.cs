@@ -1677,6 +1677,7 @@ public class WorkflowEngineCallbackControllerTests
         services.Services.AddSingleton<WorkflowCallbackStateService>();
         services.Services.AddTransient<ProcessingStatusAcquirer>();
         services.Services.AddTransient<WorkflowStateSigner>();
+        services.Services.AddSingleton<WorkflowDataEncryptor>();
         var stateSigningCode = new AppCode
         {
             Id = "test-secret-id",

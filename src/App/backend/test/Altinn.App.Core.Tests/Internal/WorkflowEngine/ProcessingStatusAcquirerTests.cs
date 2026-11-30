@@ -404,6 +404,7 @@ public class ProcessingStatusAcquirerTests
                 appMetadata.Object,
                 Mock.Of<IAppModel>(),
                 _signer,
+                TestWorkflowDataEncryptor.Create(),
                 Options.Create(new AppSettings()),
                 Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
             );

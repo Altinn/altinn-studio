@@ -288,6 +288,7 @@ public class ServiceTaskRelayFrontierTests
                 == "callback-token"
             ),
             new ProcessStepOptionsResolver([]),
+            TestWorkflowDataEncryptor.Create(),
             processEngine.Object
         );
     }
@@ -308,6 +309,7 @@ public class ServiceTaskRelayFrontierTests
             Options.Create(new AppSettings()),
             Mock.Of<IWorkflowCallbackTokenGenerator>(),
             new ProcessStepOptionsResolver([]),
+            TestWorkflowDataEncryptor.Create(),
             Mock.Of<IAppMetadata>()
         );
         return new(factory, collection, Mock.Of<IInstanceClientWithStorageMetadata>(), new AppIdentifier(Org, App));

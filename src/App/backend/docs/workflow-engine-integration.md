@@ -183,6 +183,12 @@ same version reuses the key and joins the workflow if it exists.
 The engine stores the callback state and passes it to each callback, so a callback never reads the process from
 Storage. The app signs the state with an HMAC.
 
+With `AppSettings.EncryptWorkflowEngineData` on, which it is in production when not set, the app also encrypts the
+state and each step's command payload with AES-GCM, under a key derived from the same app code. The engine's database
+and dashboard then hold no readable instance data. Only writing follows the setting. The app recognizes an encrypted
+value by its `enc.v1.` prefix and reads plain ones too, so turning it on or off does not break workflows in flight.
+This protects data at rest in the engine, not from someone in the cluster, since app pods can read Storage.
+
 A callback token, signed with the newest `WorkflowEngineCallback` app code from the
 [operator](../../../Runtime/operator/README.md), names the instance, a hash of the actor and the commands of the
 workflows in the enqueue. The state has its own signature, so a leaked token cannot be combined with forged state. The

@@ -131,7 +131,7 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
         Assert.NotNull(callbackResponse?.State);
 
         var returned = JsonSerializer.Deserialize<WorkflowCallbackState>(
-            signer.Verify(callbackResponse.State, SigningDomain.CallbackState)
+            Services.OpenCallbackState(callbackResponse.State)
         )!;
         return (returned, probe);
     }

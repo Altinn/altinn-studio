@@ -113,6 +113,7 @@ internal sealed class ProcessNextRequestFactory
     private readonly AppSettings _appSettings;
     private readonly IWorkflowCallbackTokenGenerator _callbackTokenGenerator;
     private readonly ProcessStepOptionsResolver _stepOptionsResolver;
+    private readonly WorkflowDataEncryptor _encryptor;
     private readonly IAppMetadata _appMetadata;
 
     public ProcessNextRequestFactory(
@@ -122,6 +123,7 @@ internal sealed class ProcessNextRequestFactory
         IOptions<AppSettings> appSettings,
         IWorkflowCallbackTokenGenerator callbackTokenGenerator,
         ProcessStepOptionsResolver stepOptionsResolver,
+        WorkflowDataEncryptor encryptor,
         IAppMetadata appMetadata
     )
     {
@@ -131,6 +133,7 @@ internal sealed class ProcessNextRequestFactory
         _appSettings = appSettings.Value;
         _callbackTokenGenerator = callbackTokenGenerator;
         _stepOptionsResolver = stepOptionsResolver;
+        _encryptor = encryptor;
         _appMetadata = appMetadata;
     }
 
@@ -463,7 +466,7 @@ internal sealed class ProcessNextRequestFactory
                 {
                     taskEndSteps.AddRange(
                         eventSteps
-                            .LifecycleSteps.ToStepRequests(_stepOptionsResolver)
+                            .LifecycleSteps.ToStepRequests(_stepOptionsResolver, _encryptor)
                             .WithProcessElement(eventElementId)
                     );
                 }
@@ -471,13 +474,15 @@ internal sealed class ProcessNextRequestFactory
                 {
                     taskStartSteps.AddRange(
                         eventSteps
-                            .LifecycleSteps.ToStepRequests(_stepOptionsResolver)
+                            .LifecycleSteps.ToStepRequests(_stepOptionsResolver, _encryptor)
                             .WithProcessElement(eventElementId)
                     );
                 }
 
-                primaryPostCommitSteps.AddRange(eventSteps.PrimaryPostCommitSteps.ToStepRequests(_stepOptionsResolver));
-                auxiliarySteps.AddRange(eventSteps.AuxiliarySteps.ToStepRequests(_stepOptionsResolver));
+                primaryPostCommitSteps.AddRange(
+                    eventSteps.PrimaryPostCommitSteps.ToStepRequests(_stepOptionsResolver, _encryptor)
+                );
+                auxiliarySteps.AddRange(eventSteps.AuxiliarySteps.ToStepRequests(_stepOptionsResolver, _encryptor));
             }
         }
 
@@ -681,5 +686,5 @@ internal sealed class ProcessNextRequestFactory
             CommandKey = commandKey,
             OperationId = commandKey,
             Payload = payload,
-        }.ToStepRequest(_stepOptionsResolver);
+        }.ToStepRequest(_stepOptionsResolver, _encryptor);
 }

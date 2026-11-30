@@ -2350,6 +2350,7 @@ public class WorkflowEngineServiceTests
             Options.Create(new AppSettings()),
             callbackTokenGenerator.Object,
             new ProcessStepOptionsResolver([]),
+            TestWorkflowDataEncryptor.Create(),
             Mock.Of<IAppMetadata>(metadata => metadata.ApplicationMetadata == new ApplicationMetadata(Namespace))
         );
     }

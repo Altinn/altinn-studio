@@ -32,18 +32,21 @@ internal sealed class ServiceTaskRelay
     private readonly IWorkflowEngineClient _workflowEngineClient;
     private readonly IWorkflowCallbackTokenGenerator _callbackTokenGenerator;
     private readonly ProcessStepOptionsResolver _stepOptionsResolver;
+    private readonly WorkflowDataEncryptor _encryptor;
     private readonly IProcessEngine _processEngine;
 
     public ServiceTaskRelay(
         IWorkflowEngineClient workflowEngineClient,
         IWorkflowCallbackTokenGenerator callbackTokenGenerator,
         ProcessStepOptionsResolver stepOptionsResolver,
+        WorkflowDataEncryptor encryptor,
         IProcessEngine processEngine
     )
     {
         _workflowEngineClient = workflowEngineClient;
         _callbackTokenGenerator = callbackTokenGenerator;
         _stepOptionsResolver = stepOptionsResolver;
+        _encryptor = encryptor;
         _processEngine = processEngine;
     }
 
@@ -397,7 +400,7 @@ internal sealed class ServiceTaskRelay
         var workflow = new WorkflowRequest
         {
             OperationId = operationId,
-            Steps = [.. steps.ToStepRequests(_stepOptionsResolver)],
+            Steps = [.. steps.ToStepRequests(_stepOptionsResolver, _encryptor)],
             Mailbox = mailboxId is { } id ? new MailboxReference { Id = id } : null,
             State = request.State,
             IsHead = true,
