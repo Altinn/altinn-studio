@@ -10,6 +10,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- `AppSettings.CacheFormDataInWorkflowState` decides whether the state an app hands the workflow engine carries the instance's data models. When not set, it is off in production, where each workflow callback reads them from Storage at the versions the state lists, and on elsewhere.
+
 ## [9.0.0-preview.16] - 2026-11-30
 
 ### Added

@@ -8,6 +8,7 @@ namespace Altinn.App.Core.Configuration
         public string? AppFrontendAssetBaseUrl { get; set; }
         public string AppOidcProvider { get; set; }
         public string AppVersion { get; set; }
+        public bool? CacheFormDataInWorkflowState { get; set; }
         public int CacheResourceLifeTimeInSeconds { get; set; }
         public bool DisableCsrfCheck { get; set; }
         public string EFormidlingSender { get; set; }

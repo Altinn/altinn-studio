@@ -9,6 +9,7 @@ using Altinn.App.Api.Models;
 using Altinn.App.Api.Tests.Data;
 using Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models;
 using Altinn.App.Api.Tests.Mocks;
+using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
@@ -149,6 +150,7 @@ public class ProcessControllerTests : ApiTestBase
                 services.AddSingleton(authenticationContext.Object);
                 services.AddSingleton(processClient.Object);
                 services.AddSingleton(SetupPdfGeneratorMock().Object);
+                services.Configure<AppSettings>(settings => settings.CacheFormDataInWorkflowState = true);
                 services.AddTransient<IInstanceMutationClient>(sp => new CallbackPrincipalAcquireMutationClient(
                     (IInstanceMutationClient)sp.GetRequiredService<IDataClient>(),
                     () =>
