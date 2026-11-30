@@ -37,9 +37,7 @@ class PiiMatch:
 # A national identity number is the birth date (DDMMYY), a three-digit individual number and two
 # check digits. Each check digit comes from the digits before it: multiply each digit by its
 # weight, add the products, and take 11 minus the sum modulo 11. The first check digit uses
-# _PERSON_WEIGHTS_1 on digits 1 to 9, the second uses _PERSON_WEIGHTS_2 on digits 1 to 10. About 1
-# in 1,600 other 11-digit numbers, such as order numbers, has a valid date and both check digits by
-# chance, and is masked too.
+# _PERSON_WEIGHTS_1 on digits 1 to 9, the second uses _PERSON_WEIGHTS_2 on digits 1 to 10.
 _PERSON_WEIGHTS_1 = (3, 7, 6, 1, 8, 9, 4, 5, 2)
 _PERSON_WEIGHTS_2 = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
 
