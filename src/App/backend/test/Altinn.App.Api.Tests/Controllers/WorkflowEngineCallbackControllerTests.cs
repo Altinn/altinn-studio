@@ -10,7 +10,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Payment.Models;
-using Altinn.App.Core.Features.Payment.Processors;
+using Altinn.App.Core.Features.Payment.Services;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
@@ -23,6 +23,7 @@ using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 using Altinn.App.Core.Internal.Storage;
+using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
@@ -1166,21 +1167,10 @@ public class WorkflowEngineCallbackControllerTests
     public async Task ExecuteCommand_PaymentCleanupRunAgainAfterItsSaveWasCommitted_Completes(bool abandon)
     {
         Guid paymentDataElementId = Guid.NewGuid();
-        var paymentProcessor = new Mock<IPaymentProcessor>(MockBehavior.Strict);
-        paymentProcessor.Setup(processor => processor.PaymentProcessorId).Returns("processor");
-        paymentProcessor
-            .Setup(processor =>
-                processor.TerminatePayment(
-                    It.IsAny<Instance>(),
-                    It.IsAny<PaymentInformation>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(true);
         var payment = new PaymentInformation
         {
             TaskId = "Task_1",
-            Status = PaymentStatus.Created,
+            Status = PaymentStatus.Cancelled,
             OrderDetails = new OrderDetails
             {
                 PaymentProcessorId = "processor",
@@ -1215,11 +1205,11 @@ public class WorkflowEngineCallbackControllerTests
                             },
                         }
                     );
-                services.Services.AddSingleton(paymentProcessor.Object);
                 services.Services.AddSingleton<IProcessTask>(serviceProvider => new PaymentProcessTask(
                     Mock.Of<IPdfService>(),
                     serviceProvider.GetRequiredService<IProcessReader>(),
-                    serviceProvider.GetRequiredService<AppImplementationFactory>()
+                    Mock.Of<IPaymentService>(MockBehavior.Strict),
+                    Mock.Of<ITranslationService>(MockBehavior.Strict)
                 ));
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new StartTask(
                     new ProcessTaskResolver(serviceProvider.GetRequiredService<AppImplementationFactory>())
