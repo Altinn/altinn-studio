@@ -41,7 +41,6 @@ public class WorkflowEngineCommandRegistrationTests
             WorkflowStepSet.GetTaskStartSteps(
                 new TaskStartContext
                 {
-                    TaskId = "Task_1",
                     StartPipeline = CreateLifecyclePipeline(),
                     ServiceTask = null,
                     StartingHook = Mock.Of<IOnTaskStartingHandler>(),
@@ -55,7 +54,6 @@ public class WorkflowEngineCommandRegistrationTests
             WorkflowStepSet.GetTaskStartSteps(
                 new TaskStartContext
                 {
-                    TaskId = "Task_1",
                     StartPipeline = CreateLifecyclePipeline(),
                     ServiceTask = null,
                     StartingHook = Mock.Of<IOnTaskStartingHandler>(),
@@ -70,7 +68,6 @@ public class WorkflowEngineCommandRegistrationTests
             WorkflowStepSet.GetTaskStartSteps(
                 new TaskStartContext
                 {
-                    TaskId = "Task_1",
                     StartPipeline = CreateLifecyclePipeline(),
                     ServiceTask = null,
                     StartingHook = Mock.Of<IOnTaskStartingHandler>(),
@@ -86,7 +83,6 @@ public class WorkflowEngineCommandRegistrationTests
             WorkflowStepSet.GetTaskStartSteps(
                 new TaskStartContext
                 {
-                    TaskId = "Task_1",
                     StartPipeline = CreateLifecyclePipeline(),
                     ServiceTask = new ResolvedServiceTask("simple", CreatePipeline()),
                     StartingHook = Mock.Of<IOnTaskStartingHandler>(),
@@ -101,7 +97,6 @@ public class WorkflowEngineCommandRegistrationTests
             WorkflowStepSet.GetTaskStartSteps(
                 new TaskStartContext
                 {
-                    TaskId = "Task_1",
                     StartPipeline = CreateLifecyclePipeline(),
                     ServiceTask = new ResolvedServiceTask("mailbox", CreateMailboxPipeline()),
                     StartingHook = Mock.Of<IOnTaskStartingHandler>(),
@@ -112,7 +107,7 @@ public class WorkflowEngineCommandRegistrationTests
             keys
         );
         CollectCommandKeys(
-            WorkflowStepSet.GetTaskEndSteps("Task_1", CreateLifecyclePipeline(), Mock.Of<IOnTaskEndingHandler>()),
+            WorkflowStepSet.GetTaskEndSteps(CreateLifecyclePipeline(), Mock.Of<IOnTaskEndingHandler>()),
             keys
         );
         CollectCommandKeys(
@@ -143,23 +138,19 @@ public class WorkflowEngineCommandRegistrationTests
     /// A process task lifecycle pipeline. Every stage count plans the same command key, so one stage suffices.
     /// </summary>
     private static ProcessTaskPipeline CreateLifecyclePipeline() =>
-        new PipelineBuilder().Stage(_ => Task.FromResult(StageResult.Completed())).Build();
+        new PipelineBuilder.Lifecycle().Stage(_ => Task.FromResult(StageResult.Completed())).ToPipeline();
 
     private static ServiceTaskPipeline CreatePipeline() =>
-        new PipelineBuilder().Finally(_ => Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success()));
+        new PipelineBuilder.ServiceTask().Stage(_ => Task.FromResult(ServiceTaskResult.Completed())).ToPipeline();
 
     private static ServiceTaskPipeline CreateMailboxPipeline() =>
-        new PipelineBuilder()
-            .Stage(
-                (_, _) => Task.FromResult(ServiceTaskOpeningStageResult.Completed()),
-                new MailboxOptions { Timeout = TimeSpan.FromDays(1) },
-                out MailboxHandle handle
+        new PipelineBuilder.ServiceTask()
+            .ExternalStage(
+                (_, _) => Task.FromResult(ServiceTaskResult.Completed()),
+                (_, _) => Task.FromResult(ServiceTaskReplyResult.Completed()),
+                TimeSpan.FromDays(1)
             )
-            .ConcludeOnReplies(
-                handle,
-                (_, _) => Task.FromResult<ServiceTaskExchangeResult>(ServiceTaskResult.Success()),
-                (_, _) => Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success())
-            );
+            .ToPipeline();
 
     private static void CollectCommandKeys(WorkflowStepSet stepSet, HashSet<string> keys)
     {

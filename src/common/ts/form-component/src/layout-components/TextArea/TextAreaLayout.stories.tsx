@@ -1,10 +1,8 @@
-import { useState } from 'react';
-
-import { ComponentGridItem } from '@app/form-component/app-components/ComponentGridItem';
-import { PageRow } from '@app/form-component/app-components/PageRow';
 import { withComponentGrid } from '@app/form-component/layout-components/common/storybook';
+import { renderWithImmediateArgs } from '@app/storybook/renderWithImmediateArgs';
 import { fn } from 'storybook/test';
 import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
+import type { StoryArgsProps } from '@app/storybook/renderWithImmediateArgs';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { TextAreaLayout } from './TextAreaLayout';
@@ -34,15 +32,13 @@ export const TEXT_AREA_PROP_CATEGORIES = {
   validationMessages: 'runtime',
 } satisfies PropCategories<TextAreaLayoutProps>;
 
-function StatefulTextAreaLayout({ value: initialValue, onChange, ...args }: TextAreaLayoutProps) {
-  const [value, setValue] = useState(initialValue);
+function StatefulTextAreaLayout({ args, updateArgs }: StoryArgsProps<TextAreaLayoutProps>) {
   return (
     <TextAreaLayout
       {...args}
-      value={value}
       onChange={(newValue) => {
-        onChange?.(newValue);
-        setValue(newValue);
+        args.onChange?.(newValue);
+        updateArgs({ value: newValue });
       }}
     />
   );
@@ -51,6 +47,7 @@ function StatefulTextAreaLayout({ value: initialValue, onChange, ...args }: Text
 const meta = {
   title: 'LayoutComponents/TextArea',
   component: TextAreaLayout,
+  decorators: [withComponentGrid],
   excludeStories: ['TEXT_AREA_PROP_CATEGORIES'],
   parameters: { layout: 'padded' },
   args: {
@@ -59,7 +56,7 @@ const meta = {
     onChange: fn(),
     onBlur: fn(),
   },
-  render: (args) => <StatefulTextAreaLayout {...args} />,
+  render: renderWithImmediateArgs(StatefulTextAreaLayout),
 } satisfies Meta<typeof TextAreaLayout>;
 
 export default meta;
@@ -89,9 +86,8 @@ export const WithValidationMessages: Story = {
   },
 };
 
-/** The label beside the text area from `sm`. Switch viewport to see the breakpoints. */
+/** Label on its own line below `sm` (600px), beside the text area from there. */
 export const LabelBeside: Story = {
-  decorators: [withComponentGrid],
   args: {
     title: 'Kommentar',
     description: 'Skriv din kommentar her.',
@@ -100,26 +96,11 @@ export const LabelBeside: Story = {
   },
 };
 
-/** Two text areas sharing a row from `md`. Switch viewport to see the breakpoints. */
-export const TwoInRow: Story = {
-  render: (args) => (
-    <PageRow>
-      <ComponentGridItem size={{ xs: 12, md: 6 }}>
-        <StatefulTextAreaLayout
-          {...args}
-          componentId='textarea-description'
-          title='Beskrivelse'
-          description='Beskriv saken kort.'
-        />
-      </ComponentGridItem>
-      <ComponentGridItem size={{ xs: 12, md: 6 }}>
-        <StatefulTextAreaLayout
-          {...args}
-          componentId='textarea-comment'
-          title='Kommentar'
-          description='Skriv din kommentar her.'
-        />
-      </ComponentGridItem>
-    </PageRow>
-  ),
+/** Full width below `md` (1024px), half width from there. */
+export const HalfWidth: Story = {
+  parameters: { componentGrid: { size: { xs: 12, md: 6 } } },
+  args: {
+    title: 'Kommentar',
+    description: 'Skriv din kommentar her.',
+  },
 };
