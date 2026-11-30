@@ -1,8 +1,8 @@
-import { renderWithImmediateArgs } from '@app/storybook/renderWithImmediateArgs';
-import type { StoryArgsProps } from '@app/storybook/renderWithImmediateArgs';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { renderWithImmediateArgs } from '../../../.storybook/renderWithImmediateArgs';
 import { TextArea } from './TextArea';
+import type { StoryArgsProps } from '../../../.storybook/renderWithImmediateArgs';
 import type { TextAreaWithLabelProps } from './TextArea';
 
 const Wrapper = ({ args, updateArgs }: StoryArgsProps<TextAreaWithLabelProps>) => (
