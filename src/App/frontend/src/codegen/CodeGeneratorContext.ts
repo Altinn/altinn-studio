@@ -148,7 +148,7 @@ const LAYOUT_CONTRACT_PACKAGE_NAME = '@app/layout-contract';
 
 /**
  * Returns the path that importingModule should use to import importedModule. Files inside a reusable package must
- * import each other by relative path, so its consumers need no alias for it.
+ * import each other by relative path.
  *
  * @example
  * getImportPath('@app/layout-contract/generated/a', '@app/layout-contract/b'); // '../b'
