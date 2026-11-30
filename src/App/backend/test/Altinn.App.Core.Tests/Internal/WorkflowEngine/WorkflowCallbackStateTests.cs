@@ -727,6 +727,39 @@ public class WorkflowCallbackStateTests
     [Fact]
     public async Task RestoreState_WithoutCachedFormData_ReadsTheDataModelAtTheBlobVersionTheStateLists()
     {
+        (InstanceDataUnitOfWork unitOfWork, DataElement formDataElement) = await RestoreStateWithoutCachedFormData(
+            JsonSerializer.SerializeToUtf8Bytes(new CallbackForm { Status = "stored", Amount = 7 })
+        );
+
+        var formData = Assert.IsType<CallbackForm>(await unitOfWork.GetFormData(formDataElement));
+        Assert.Equal("stored", formData.Status);
+        Assert.Equal(7, formData.Amount);
+    }
+
+    [Fact]
+    public async Task RestoreState_WithoutCachedFormData_ADataModelStoredInAnotherFormatIsNotChangedByReadingIt()
+    {
+        (InstanceDataUnitOfWork unitOfWork, DataElement formDataElement) = await RestoreStateWithoutCachedFormData(
+            JsonSerializer.SerializeToUtf8Bytes(
+                new CallbackForm { Status = "stored", Amount = 7 },
+                new JsonSerializerOptions { WriteIndented = true }
+            )
+        );
+
+        var formData = Assert.IsType<CallbackForm>(await unitOfWork.GetFormData(formDataElement));
+
+        Assert.Empty(unitOfWork.GetDataElementChanges(false).AllChanges);
+
+        formData.Amount = 8;
+
+        Assert.Single(unitOfWork.GetDataElementChanges(false).FormDataChanges);
+    }
+
+    private static async Task<(
+        InstanceDataUnitOfWork UnitOfWork,
+        DataElement FormDataElement
+    )> RestoreStateWithoutCachedFormData(byte[] storedBytes)
+    {
         const int instanceOwnerPartyId = 1337;
         Guid instanceGuid = Guid.NewGuid();
         Guid formDataGuid = Guid.NewGuid();
@@ -788,7 +821,7 @@ public class WorkflowCallbackStateTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(JsonSerializer.SerializeToUtf8Bytes(new CallbackForm { Status = "stored", Amount = 7 }));
+            .ReturnsAsync(storedBytes);
         var service = new WorkflowCallbackStateService(
             CreateUnitOfWorkInitializer(appMetadataMock.Object, dataClientMock, appModelMock.Object),
             new ModelSerializationService(appModelMock.Object),
@@ -805,9 +838,7 @@ public class WorkflowCallbackStateTests
             "nb"
         );
 
-        var formData = Assert.IsType<CallbackForm>(await unitOfWork.GetFormData(formDataElement));
-        Assert.Equal("stored", formData.Status);
-        Assert.Equal(7, formData.Amount);
+        return (unitOfWork, formDataElement);
     }
 
     private sealed record RestoredAttachment(
