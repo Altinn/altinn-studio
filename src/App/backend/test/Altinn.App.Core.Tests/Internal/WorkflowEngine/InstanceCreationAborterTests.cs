@@ -1,0 +1,326 @@
+using System.Net;
+using Altinn.App.Core.Features;
+using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Instances;
+using Altinn.App.Core.Internal.Storage;
+using Altinn.App.Core.Internal.WorkflowEngine;
+using Altinn.App.Core.Internal.WorkflowEngine.Http;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
+using Altinn.App.Core.Models;
+using Altinn.Platform.Storage.Interface.Enums;
+using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Moq;
+
+namespace Altinn.App.Core.Tests.Internal.WorkflowEngine;
+
+public class InstanceCreationAborterTests
+{
+    private const string Org = "ttd";
+    private const string App = "test-app";
+    private const string Namespace = $"{Org}/{App}";
+    private const int InstanceOwnerPartyId = 1337;
+
+    private readonly Guid _workflowId = Guid.NewGuid();
+    private readonly Guid _instanceGuid = Guid.NewGuid();
+    private readonly Mock<IWorkflowEngineClient> _engine = new(MockBehavior.Strict);
+    private readonly Mock<IInstanceClientWithStorageMetadata> _instanceClient = new(MockBehavior.Strict);
+    private readonly Mock<IInstanceMutationClient> _mutationClient = new(MockBehavior.Strict);
+    private readonly List<(
+        StorageInstanceMutationRequest Mutation,
+        StorageWritePreconditions? Preconditions
+    )> _deletes = [];
+
+    [Fact]
+    public async Task Abort_FailedWorkflow_DeletesTheInstanceThenAbandonsTheWorkflow()
+    {
+        var calls = new List<string>();
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupDelete(() => calls.Add("delete"));
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("abandon"))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
+        Assert.Equal(["delete", "abandon"], calls);
+        (StorageInstanceMutationRequest mutation, StorageWritePreconditions? preconditions) = Assert.Single(_deletes);
+        Assert.True(mutation.DeleteInstance?.Hard);
+        Assert.Equal(ProcessStatus.Processing, mutation.ExpectedProcessStatus);
+        Assert.Null(mutation.ProcessState);
+        Assert.Equal(7, preconditions?.InstanceVersion);
+        Assert.Equal(3, preconditions?.ProcessStateVersion);
+        Assert.True(Guid.TryParse(preconditions?.IdempotencyKey, out _));
+        _engine.Verify(
+            c => c.CancelWorkflow(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task Abort_RunningWorkflow_CancelsItAndWaitsForItToStopBeforeDeleting()
+    {
+        var calls = new List<string>();
+        SetupWorkflowStatuses(
+            PersistentItemStatus.Processing,
+            PersistentItemStatus.Processing,
+            PersistentItemStatus.Canceled
+        );
+        _engine
+            .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("cancel"))
+            .ReturnsAsync(new CancelWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, false));
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupDelete(() => calls.Add("delete"));
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("abandon"))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
+        Assert.Equal(["cancel", "delete", "abandon"], calls);
+    }
+
+    [Fact]
+    public async Task Abort_WorkflowCompletesBeforeTheCancelLands_ReturnsTheCreatedInstance()
+    {
+        SetupWorkflowStatuses(PersistentItemStatus.Processing, PersistentItemStatus.Completed);
+        _engine
+            .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("already terminal", null, HttpStatusCode.Conflict));
+        Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Created, result.Outcome);
+        Assert.Same(stored, result.CreatedInstance);
+        Assert.Empty(_deletes);
+    }
+
+    [Fact]
+    public async Task Abort_WorkflowDoesNotStopInTime_LeavesTheInstanceAlone()
+    {
+        SetupWorkflowStatuses(PersistentItemStatus.Processing);
+        _engine
+            .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CancelWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, false));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.NotStopped, result.Outcome);
+        Assert.Empty(_deletes);
+    }
+
+    [Fact]
+    public async Task Abort_EngineDoesNotAnswer_LeavesTheInstanceAlone()
+    {
+        _engine
+            .Setup(c => c.GetWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("engine is down"));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.NotStopped, result.Outcome);
+        Assert.Empty(_deletes);
+    }
+
+    [Fact]
+    public async Task Abort_LateWriteMovesTheVersions_DeletesFromAFreshRead()
+    {
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        _instanceClient
+            .SetupSequence(c =>
+                c.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(CreateInstance(), new StorageVersionMetadata(7, 3)))
+            .ReturnsAsync(new InstanceWithStorageMetadata(CreateInstance(), new StorageVersionMetadata(8, 3)));
+        SetupDelete(failFirstWith: new PlatformHttpException(HttpStatusCode.PreconditionFailed, "version mismatch"));
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
+        Assert.Equal([7, 8], _deletes.Select(delete => delete.Preconditions?.InstanceVersion));
+    }
+
+    [Fact]
+    public async Task Abort_StorageRefusesTheDelete_KeepsTheWorkflowAsFailed()
+    {
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupDelete(failFirstWith: new PlatformHttpException(HttpStatusCode.Forbidden, "forbidden"));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.NotDeleted, result.Outcome);
+        _engine.Verify(
+            c => c.AbandonWorkflow(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task Abort_InstanceWasNeverClaimed_DeletesItAsIdle()
+    {
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 2, ProcessStateVersion: 1), ProcessStatus.Idle);
+        SetupDelete();
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
+        Assert.Equal(ProcessStatus.Idle, Assert.Single(_deletes).Mutation.ExpectedProcessStatus);
+    }
+
+    [Fact]
+    public async Task Abort_AbandonFails_StillReportsTheInstanceAsDeleted()
+    {
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupDelete();
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("engine is down"));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
+    }
+
+    private InstanceCreationAborter CreateAborter() =>
+        new(
+            _engine.Object,
+            _instanceClient.Object,
+            _mutationClient.Object,
+            new AppIdentifier(Org, App),
+            NullLogger<InstanceCreationAborter>.Instance,
+            new TimeSkippingTimeProvider()
+        )
+        {
+            WorkflowStopTimeoutMs = 1_000,
+        };
+
+    /// <summary>
+    /// The engine reports the workflow in each of <paramref name="statuses"/> in turn, and stays on the last.
+    /// </summary>
+    private void SetupWorkflowStatuses(params PersistentItemStatus[] statuses)
+    {
+        int reads = 0;
+        _engine
+            .Setup(c => c.GetWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+                new WorkflowStatusResponse
+                {
+                    DatabaseId = _workflowId,
+                    OperationId = "Process next: StartEvent_1 -> Task_1",
+                    IdempotencyKey = "creation",
+                    Namespace = Namespace,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    OverallStatus = statuses[Math.Min(reads++, statuses.Length - 1)],
+                    Role = WorkflowRole.Primary,
+                    Steps = [],
+                }
+            );
+    }
+
+    private Instance SetupStoredInstance(
+        StorageVersionMetadata versions,
+        ProcessStatus processStatus = ProcessStatus.Processing
+    )
+    {
+        Instance stored = CreateInstance(processStatus);
+        _instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(stored, versions));
+        return stored;
+    }
+
+    private void SetupDelete(Action? onDelete = null, Exception? failFirstWith = null)
+    {
+        _mutationClient
+            .Setup(c =>
+                c.CommitInstanceMutationWithStorageMetadata(
+                    InstanceOwnerPartyId,
+                    _instanceGuid,
+                    It.IsAny<StorageInstanceMutationRequest>(),
+                    It.IsAny<IReadOnlyDictionary<string, StorageInstanceMutationContent>>(),
+                    null,
+                    It.IsAny<StorageWritePreconditions?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Returns(
+                (
+                    int _,
+                    Guid _,
+                    StorageInstanceMutationRequest mutation,
+                    IReadOnlyDictionary<string, StorageInstanceMutationContent> _,
+                    StorageAuthenticationMethod? _,
+                    StorageWritePreconditions? preconditions,
+                    CancellationToken _
+                ) =>
+                {
+                    _deletes.Add((mutation, preconditions));
+                    if (failFirstWith is not null && _deletes.Count == 1)
+                    {
+                        throw failFirstWith;
+                    }
+
+                    onDelete?.Invoke();
+                    return Task.FromResult(
+                        new InstanceMutationWithStorageMetadata(CreateInstance(), StorageVersionMetadata.Empty)
+                    );
+                }
+            );
+    }
+
+    private Instance CreateInstance(ProcessStatus processStatus = ProcessStatus.Processing) =>
+        new()
+        {
+            Id = $"{InstanceOwnerPartyId}/{_instanceGuid}",
+            AppId = Namespace,
+            Org = Org,
+            InstanceOwner = new InstanceOwner { PartyId = InstanceOwnerPartyId.ToString() },
+            Process = new ProcessState { StartEvent = "StartEvent_1", Status = processStatus },
+            Data = [],
+        };
+
+    /// <summary>
+    /// A fake clock that jumps to each timer's due time as the timer is created, so that a polling wait runs its
+    /// whole schedule without real delays.
+    /// </summary>
+    private sealed class TimeSkippingTimeProvider : FakeTimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer timer = base.CreateTimer(callback, state, dueTime, period);
+            if (dueTime != Timeout.InfiniteTimeSpan)
+            {
+                Advance(dueTime);
+            }
+            return timer;
+        }
+    }
+}
