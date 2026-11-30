@@ -59,7 +59,7 @@ public sealed class SessionApiTests : IDisposable
             "developer",
             "ttd",
             "my-app",
-            party: "bankruptcyEstate"
+            party: "selfIdentified"
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

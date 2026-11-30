@@ -4,6 +4,7 @@ import { previewSessionHashPage, previewSessionPage } from 'app-shared/api/paths
 import { useAppVersionQuery } from 'app-shared/hooks/queries';
 import { usePreviewSessionQuery } from 'app-shared/hooks/queries/usePreviewSessionQuery';
 import { usePreviewSessionInstanceQuery } from 'app-shared/hooks/queries/usePreviewSessionInstanceQuery';
+import { usePreviewShowsForm } from 'app-shared/hooks/usePreviewParty';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { useCurrentBranchQuery } from 'app-shared/hooks/queries/useCurrentBranchQuery';
 import { MAXIMUM_SUPPORTED_FRONTEND_VERSION, NEXT_V9_VERSION } from 'app-shared/constants';
@@ -59,6 +60,7 @@ const PreviewFrame = ({ isV9 }: PreviewFrameProps): ReactElement => {
   const pageUrl = isV9 ? previewSessionPage : previewSessionHashPage;
 
   const { data: session, isError: sessionError } = usePreviewSessionQuery(org, app);
+  const showsForm = usePreviewShowsForm(org, app);
   const { data: instance, isError: instanceError } = usePreviewSessionInstanceQuery(
     org,
     app,
@@ -77,7 +79,7 @@ const PreviewFrame = ({ isV9 }: PreviewFrameProps): ReactElement => {
     );
   }
 
-  if (!session || !instance) return <PreviewSpinner />;
+  if (!session || showsForm === undefined || (showsForm && !instance)) return <PreviewSpinner />;
 
   return (
     <div className={classes.previewContainer}>
@@ -85,7 +87,12 @@ const PreviewFrame = ({ isV9 }: PreviewFrameProps): ReactElement => {
         key={currentBranchInfo?.commitSha}
         className={classes.previewIframe}
         title='App Preview'
-        src={pageUrl(session.url, instance.instanceId, taskId, layoutName)}
+        // A party the app doesn't let start it gets the app's start page, which says so, as in a running app.
+        src={
+          showsForm && instance
+            ? pageUrl(session.url, instance.instanceId, taskId, layoutName)
+            : session.url
+        }
       />
     </div>
   );

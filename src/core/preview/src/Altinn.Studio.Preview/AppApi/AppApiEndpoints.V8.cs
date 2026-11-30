@@ -60,7 +60,7 @@ internal static partial class AppApiEndpoints
         }
 
         applicationMetadata["altinnNugetVersion"] = AssemblyVersionOfAppLib(files.AppLibVersion());
-        applicationMetadata["partyTypesAllowed"] = MockUser.PartyTypesThatLetAnyPartyIn();
+        applicationMetadata["partyTypesAllowed"] ??= MockUser.PartyTypesThatLetAnyPartyIn();
         return Results.Json(applicationMetadata);
     }
 

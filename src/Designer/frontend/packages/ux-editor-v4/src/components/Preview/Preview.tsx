@@ -16,6 +16,7 @@ import { PreviewLimitationsInfo } from 'app-shared/components/PreviewLimitations
 import { useSelectedTaskId } from 'app-shared/hooks/useSelectedTaskId';
 import { usePreviewSessionQuery } from 'app-shared/hooks/queries/usePreviewSessionQuery';
 import { usePreviewSessionInstanceQuery } from 'app-shared/hooks/queries/usePreviewSessionInstanceQuery';
+import { usePreviewShowsForm } from 'app-shared/hooks/usePreviewParty';
 import { useLayoutSetsQuery } from 'app-shared/hooks/queries/useLayoutSetsQuery';
 import { PreviewActions } from './PreviewActions/PreviewActions';
 import useUxEditorParams from '@altinn/ux-editor-v4/hooks/useUxEditorParams';
@@ -80,6 +81,7 @@ const PreviewFrame = () => {
   const checksum = useChecksum(shouldReloadPreview);
   const { isPending: isLayoutSetsPending } = useLayoutSetsQuery(org, app);
   const { data: session, isError: isSessionError } = usePreviewSessionQuery(org, app);
+  const showsForm = usePreviewShowsForm(org, app);
   const sessionUrlOnceTheTaskIsKnown = isLayoutSetsPending ? undefined : session?.url;
   const { data: instance, isError: isInstanceError } = usePreviewSessionInstanceQuery(
     org,
@@ -105,19 +107,18 @@ const PreviewFrame = () => {
     );
   }
 
-  if (!session || !instance) {
+  if (!session || showsForm === undefined || (showsForm && !instance)) {
     return (
       <StudioCenter>
         <StudioSpinner aria-hidden spinnerTitle={t('preview.loading_preview_controller')} />
       </StudioCenter>
     );
   }
-  const previewURL = previewSessionHashPage(
-    session.url,
-    instance.instanceId,
-    taskId,
-    selectedFormLayoutName,
-  );
+  // A party the app doesn't let start it gets the app's start page, which says so, as in a running app.
+  const previewURL =
+    showsForm && instance
+      ? previewSessionHashPage(session.url, instance.instanceId, taskId, selectedFormLayoutName)
+      : session.url;
 
   return (
     <div className={classes.root}>

@@ -29,7 +29,7 @@ export const usePreviewSessionQuery = (
 ): UseQueryResult<PreviewSession> => {
   const { startPreviewSession } = useServicesContext();
   const queryClient = useQueryClient();
-  const { party } = usePreviewParty();
+  const { party, isPending: isPartyPending } = usePreviewParty(org, app);
 
   useEffect(() => {
     let hiddenAt: number | undefined;
@@ -50,6 +50,8 @@ export const usePreviewSessionQuery = (
   return useQuery<PreviewSession>({
     queryKey: [QueryKey.PreviewSession, org, app, party],
     queryFn: () => startPreviewSession(org, app, party),
+    // The app's settings decide whom the user acts for unless the developer chose, so the session waits for them.
+    enabled: !isPartyPending,
     staleTime: SESSION_STALE_TIME,
     gcTime: SESSION_STALE_TIME,
     refetchOnWindowFocus: false,
@@ -66,7 +68,7 @@ export const useReplaceEndedPreviewSession = (
   app: string,
 ): ((endedSessionUrl: string) => void) => {
   const queryClient = useQueryClient();
-  const { party } = usePreviewParty();
+  const { party } = usePreviewParty(org, app);
   return useCallback(
     (endedSessionUrl: string) => {
       const queryKey = [QueryKey.PreviewSession, org, app, party];

@@ -10,6 +10,7 @@ import { type ServicesContextProps } from 'app-shared/contexts/ServicesContext';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
 import { type QueryClient } from '@tanstack/react-query';
 import { QueryKey } from 'app-shared/types/QueryKey';
+import { applicationMetadata } from 'app-shared/mocks/mocks';
 
 // Move
 vi.mock('app-shared/hooks/queries');
@@ -133,11 +134,36 @@ describe('PreviewControlHeader', () => {
     renderPreviewControlHeader({ queryClient });
 
     const select = screen.getByRole('combobox', { name: textMock('preview.test_as') });
-    expect(select).toHaveValue('person');
+    expect(select).toHaveValue('automatic');
     await user.selectOptions(select, 'organization');
 
     expect(select).toHaveValue('organization');
-    expect(localStorage.getItem('previewParty')).toBe('"organization"');
+    expect(localStorage.getItem(`previewParty:${org}/${app}`)).toBe('"organization"');
+  });
+
+  it('names the party it acts for automatically, the first the app lets start it', () => {
+    const queryClient: QueryClient = createQueryClientMock();
+    queryClient.setQueryData([QueryKey.LayoutSets, org, app], layoutSetsMock);
+    queryClient.setQueryData([QueryKey.AppMetadata, org, app], {
+      ...applicationMetadata,
+      partyTypesAllowed: {
+        bankruptcyEstate: false,
+        organisation: true,
+        person: false,
+        subUnit: false,
+      },
+    });
+    renderPreviewControlHeader({ queryClient });
+
+    const select = screen.getByRole('combobox', { name: textMock('preview.test_as') });
+    expect(select).toHaveValue('automatic');
+    expect(
+      within(select).getByRole('option', {
+        name: textMock('preview.test_as_automatic', {
+          party: textMock('preview.test_as_organization'),
+        }),
+      }),
+    ).toBeInTheDocument();
   });
 });
 
