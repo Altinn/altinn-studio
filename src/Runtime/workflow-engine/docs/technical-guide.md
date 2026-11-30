@@ -239,6 +239,9 @@ resets the workflow and its unfinished steps to `Enqueued`, and clears the cance
 heartbeat, the reclaim count and `throttled_until`. An explicit resume wins over the
 [namespace circuit breaker](#failure-storm-throttling). The processor picks the workflow up on its next cycle.
 
+A step's retry allowance is measured from no earlier than the resume, so a step that had used up its `MaxDuration`
+before it failed gets the whole allowance again.
+
 With `cascade=true`, the engine also resumes every workflow that transitively depends on it and is in
 `DependencyFailed`, so resuming the failed parent fixes the whole chain.
 
