@@ -10,10 +10,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
-### Changed
-
-- Breaking: `ActionType` in your app's own models is written to JSON as its name, such as `"ProcessAction"`, instead of a number. Reading still accepts numbers. To keep writing a number, add `[JsonConverter(typeof(JsonNumberEnumConverter<ActionType>))]` to the property. ([#22168](https://github.com/Altinn/altinn-studio/pull/22168))
-
 ### Fixed
 
 - The app's OpenAPI description gives the `type` of a task's `userActions` as `ProcessAction` or `ServerAction`, as the app sends it, instead of a number. Regenerate clients built from it. ([#22168](https://github.com/Altinn/altinn-studio/pull/22168))
