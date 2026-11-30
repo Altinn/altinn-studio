@@ -3331,6 +3331,7 @@ namespace Altinn.App.Core.Internal.Process.Authorization
 }
 namespace Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties
 {
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
     public enum ActionType
     {
         [System.Xml.Serialization.XmlEnum("processAction")]
@@ -3651,7 +3652,6 @@ namespace Altinn.App.Core.Internal.Process.Elements
     public class UserAction
     {
         public UserAction() { }
-        [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
         [System.Text.Json.Serialization.JsonPropertyName("type")]
         public Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties.ActionType ActionType { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("authorized")]

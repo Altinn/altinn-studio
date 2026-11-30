@@ -3403,6 +3403,13 @@
         },
         "additionalProperties": false
       },
+      "ActionType": {
+        "enum": [
+          "ProcessAction",
+          "ServerAction"
+        ],
+        "type": "string"
+      },
       "UserAction": {
         "required": [
           "id"
@@ -3416,11 +3423,7 @@
             "type": "boolean"
           },
           "type": {
-            "enum": [
-              "ProcessAction",
-              "ServerAction"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/ActionType"
           }
         },
         "additionalProperties": false
