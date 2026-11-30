@@ -435,6 +435,26 @@ void Configure(IConfiguration config)
         app.UseExceptionHandler("/storage/api/v1/error");
     }
 
+    if (config.GetValue("PostgreSqlSettings:MigrateOnStartup", true))
+    {
+        RunMigrations(config);
+    }
+
+    if (app.Environment.IsDevelopment())
+    {
+        app.UseSwagger();
+        app.UseSwaggerUI(SwaggerExtensions.ConfigureSwaggerUI);
+    }
+
+    app.UseRouting();
+    app.UseAuthentication();
+    app.UseAuthorization();
+    app.MapControllers();
+    app.MapHealthChecks("/health");
+}
+
+void RunMigrations(IConfiguration config)
+{
     ConsoleTraceService traceService = new() { IsDebugEnabled = true };
     string connectionString = string.Format(
         config.GetValue<string>("PostgreSqlSettings:AdminConnectionString"),
@@ -455,16 +475,4 @@ void Configure(IConfiguration config)
             IsDebug = true,
         }
     );
-
-    if (app.Environment.IsDevelopment())
-    {
-        app.UseSwagger();
-        app.UseSwaggerUI(SwaggerExtensions.ConfigureSwaggerUI);
-    }
-
-    app.UseRouting();
-    app.UseAuthentication();
-    app.UseAuthorization();
-    app.MapControllers();
-    app.MapHealthChecks("/health");
 }
