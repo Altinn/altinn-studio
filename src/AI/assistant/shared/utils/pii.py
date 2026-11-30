@@ -2,8 +2,8 @@
 
 It finds Norwegian national identity numbers (fødselsnummer) and D-numbers by
 their check digits, and email addresses and phone numbers by their pattern.
-Synthetic test numbers from Tenor, whose month is increased by 80, are not
-personal data, so they pass unmasked.
+Tenor adds 80 to the month of its synthetic test numbers. They are not personal
+data, so they pass unmasked.
 """
 
 from __future__ import annotations
@@ -37,8 +37,9 @@ class PiiMatch:
 # A national identity number is the birth date (DDMMYY), a three-digit individual number and two
 # check digits. Each check digit comes from the digits before it: multiply each digit by its
 # weight, add the products, and take 11 minus the sum modulo 11. The first check digit uses
-# _PERSON_WEIGHTS_1 on digits 1 to 9, the second uses _PERSON_WEIGHTS_2 on digits 1 to 10. A random
-# 11-digit number has both check digits right about once in 121 tries.
+# _PERSON_WEIGHTS_1 on digits 1 to 9, the second uses _PERSON_WEIGHTS_2 on digits 1 to 10. About 1
+# in 1,600 other 11-digit numbers, such as order numbers, has a valid date and both check digits by
+# chance, and is masked too.
 _PERSON_WEIGHTS_1 = (3, 7, 6, 1, 8, 9, 4, 5, 2)
 _PERSON_WEIGHTS_2 = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
 
@@ -50,12 +51,16 @@ _MONTHS = range(1, 13)
 # Digits inside a longer token, such as a commit hash, are not an identifier. So each pattern
 # rejects a match with a letter, digit or underscore (\w) directly before it, and the number
 # patterns also one with such a character directly after it. The phone patterns also reject a
-# hyphen or slash on either side, as in a UUID or the URL path /BPMN/20100524/MODEL, and the
-# person number pattern a period before, as in a decimal number.
+# hyphen or slash on either side, as in a UUID or the URL path /BPMN/20100524/MODEL. The person
+# number and international phone patterns reject a period before, as in a decimal number or the
+# amount 500.001-1.000.000.
 _PERSON_NUMBER = re.compile(r"(?<![\w.])[0-9]{6}[ -]?[0-9]{5}(?!\w)")
-# A number with a country code after + or 00: 8 to 15 digits in all, the most that E.164 allows,
-# and the (0) that some countries write after the country code.
-_INTERNATIONAL_PHONE = re.compile(r"(?<![\w+/-])(?:\+|00)[1-9](?:[\s-]?(?:\(0\)\s?)?[0-9]){7,14}(?![\w/-])")
+# A number with a country code after + or 00: 8 to 15 digits in all, the most that E.164 allows.
+# A space, period, hyphen or parenthesis may come between the digits, as in +1 (202) 555-0123,
+# +1 202.555.0123 and +44 (0)20 7946 0123.
+_INTERNATIONAL_PHONE = re.compile(
+    r"(?<![\w+./-])(?:\+|00)[1-9](?:(?:[\s.-]?\(|\)[\s.-]?|[\s.-])?[0-9]){7,14}(?![\w/-])"
+)
 # A Norwegian number without the country code has 8 digits and starts with 2 to 9.
 _NORWEGIAN_PHONE = re.compile(
     r"(?<![\w+/-])"
@@ -108,26 +113,26 @@ def find_pii(text: str) -> list[PiiMatch]:
     return found
 
 
-def redact_text(text: str) -> str:
-    """Replace each identifier in `text` with its category, such as «REDACTED_EMAIL»."""
+def mask_text(text: str) -> str:
+    """Replace each identifier in `text` with its category, such as «MASKED_EMAIL»."""
     parts: list[str] = []
     last = 0
     for match in find_pii(text):
         parts.append(text[last : match.start])
-        parts.append(f"«REDACTED_{match.category}»")
+        parts.append(f"«MASKED_{match.category}»")
         last = match.end
     parts.append(text[last:])
     return "".join(parts)
 
 
-def redact(value: Any) -> Any:
-    """Redact every string in `value`, also inside mappings, sequences and Pydantic models."""
+def mask_value(value: Any) -> Any:
+    """Mask every string in `value`, also inside mappings, sequences and Pydantic models."""
     if isinstance(value, str):
-        return redact_text(value)
+        return mask_text(value)
     if isinstance(value, Mapping):
-        return {key: redact(item) for key, item in value.items()}
+        return {key: mask_value(item) for key, item in value.items()}
     if isinstance(value, list | tuple):
-        return [redact(item) for item in value]
+        return [mask_value(item) for item in value]
     if isinstance(value, BaseModel):
-        return redact(value.model_dump(mode="json"))
+        return mask_value(value.model_dump(mode="json"))
     return value

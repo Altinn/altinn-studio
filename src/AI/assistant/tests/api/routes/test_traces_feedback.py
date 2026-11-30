@@ -75,7 +75,7 @@ class TestFeedbackEndpoint:
                 headers=DEVELOPER_HEADER,
             )
 
-        assert mock_score.call_args.kwargs["comment"] == "Feil e-post: «REDACTED_EMAIL»"
+        assert mock_score.call_args.kwargs["comment"] == "Feil e-post: «MASKED_EMAIL»"
 
     def test_missing_developer_header_returns_400(self):
         with patch("api.routes.traces.score_validation") as mock_score:

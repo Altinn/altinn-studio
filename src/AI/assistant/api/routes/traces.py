@@ -4,7 +4,7 @@ from pydantic import BaseModel, field_validator
 from services.traces import delete_expired_traces
 from shared.utils.langfuse_utils import delete_score, get_trace_developer, score_validation
 from shared.utils.logging_utils import get_logger
-from shared.utils.pii import redact_text
+from shared.utils.pii import mask_text
 
 router = APIRouter(prefix="/api/traces")
 log = get_logger(__name__)
@@ -42,7 +42,7 @@ async def submit_feedback(trace_id: str, req: FeedbackReq, request: Request):
         name=FEEDBACK_SCORE_NAME,
         passed=req.thumbs_up,
         trace_id=trace_id,
-        comment=redact_text(req.comment or ""),
+        comment=mask_text(req.comment or ""),
         score_id=_feedback_score_id(trace_id),
     )
     return Response(status_code=204)

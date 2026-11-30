@@ -79,7 +79,7 @@ class TestMaskPersonalData:
             langfuse_utils.init_langfuse()
 
         mask = langfuse.call_args.kwargs["mask"]
-        assert mask(data={"user_goal": "Ring 68051234"}) == {"user_goal": "Ring «REDACTED_PHONE»"}
+        assert mask(data={"user_goal": "Ring 68051234"}) == {"user_goal": "Ring «MASKED_PHONE»"}
 
 
 class TestPropagateSpanAttributes:

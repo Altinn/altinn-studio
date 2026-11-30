@@ -1,7 +1,7 @@
 import pytest
 from pydantic import BaseModel
 
-from shared.utils.pii import PiiCategory, find_pii, redact, redact_text
+from shared.utils.pii import PiiCategory, find_pii, mask_text, mask_value
 
 # The repository is public, so the test data belongs to no one. The person numbers have birth dates in 1855, the
 # Norwegian phone numbers are in the range that Nkom keeps for film and TV (68 05 xx xx), the foreign ones in the ranges
@@ -56,6 +56,8 @@ class TestOtherIdentifiers:
             "+44 (0)20 7946 0123",
             "0044 20 7946 0123",
             "+1 202-555-0123",
+            "+1 (202) 555-0123",
+            "+1 202.555.0123",
         ],
     )
     def test_finds_a_phone_number(self, value):
@@ -71,22 +73,23 @@ class TestOtherIdentifiers:
             'xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"',
             "2024-01-01T12:00:00+01:00",
             "maxSize 12345678",
+            "500.001-1.000.000",
         ],
     )
     def test_ignores_numbers_in_other_tokens(self, text):
         assert find_pii(text) == []
 
 
-class TestRedact:
+class TestMask:
     def test_replaces_each_identifier_with_its_category(self):
         text = f"Kari, fnr {NATIONAL_ID}, kari.nordmann@example.com, tlf. 68 05 12 34"
 
-        assert redact_text(text) == "Kari, fnr «REDACTED_NATIONAL_ID», «REDACTED_EMAIL», tlf. «REDACTED_PHONE»"
+        assert mask_text(text) == "Kari, fnr «MASKED_NATIONAL_ID», «MASKED_EMAIL», tlf. «MASKED_PHONE»"
 
     def test_an_identifier_inside_an_email_address_is_part_of_the_address(self):
-        assert redact_text(f"{NATIONAL_ID}@example.com") == "«REDACTED_EMAIL»"
+        assert mask_text(f"{NATIONAL_ID}@example.com") == "«MASKED_EMAIL»"
 
-    def test_redacts_inside_mappings_lists_and_models(self):
+    def test_masks_inside_mappings_lists_and_models(self):
         class Message(BaseModel):
             content: str
 
@@ -97,9 +100,9 @@ class TestRedact:
             "flag": None,
         }
 
-        assert redact(data) == {
-            "user_goal": "Bruk «REDACTED_NATIONAL_ID»",
-            "history": [{"content": "«REDACTED_EMAIL»"}, {"content": "«REDACTED_PHONE»"}],
+        assert mask_value(data) == {
+            "user_goal": "Bruk «MASKED_NATIONAL_ID»",
+            "history": [{"content": "«MASKED_EMAIL»"}, {"content": "«MASKED_PHONE»"}],
             "count": 3,
             "flag": None,
         }
