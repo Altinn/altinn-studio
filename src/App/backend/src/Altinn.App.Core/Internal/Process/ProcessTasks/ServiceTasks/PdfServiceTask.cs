@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Helpers;
@@ -43,9 +44,9 @@ internal sealed class PdfServiceTask : IPdfServiceTask
     }
 
     /// <inheritdoc />
-    public string Type => "pdf";
+    public string Type => AltinnTaskTypes.Pdf;
 
-    public ServiceTaskPipeline DefineExecute(PipelineBuilder pipeline) => pipeline.Finally(Execute);
+    public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
     /// <inheritdoc />
     public IEnumerable<string> ValidateConfiguration(ProcessTaskValidationContext context)
@@ -100,7 +101,7 @@ internal sealed class PdfServiceTask : IPdfServiceTask
             LogSanitizer.Sanitize(taskId)
         );
 
-        return ServiceTaskResult.Success();
+        return ServiceTaskResult.Completed();
     }
 
     private ValidAltinnPdfConfiguration GetValidAltinnPdfConfiguration(string taskId)

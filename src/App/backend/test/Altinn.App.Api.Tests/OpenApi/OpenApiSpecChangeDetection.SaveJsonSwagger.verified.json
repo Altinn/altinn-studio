@@ -5423,7 +5423,7 @@
           {
             "name": "dataElementId",
             "in": "query",
-            "description": "The subform data element to preview. Required when previewing a subform PDF service task.",
+            "description": "The subform data element to preview. Required when previewing a subform PDF service task. Without taskId, it selects the subform PDF service task for its data type.",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -8168,11 +8168,10 @@
       },
       "ActionType": {
         "enum": [
-          0,
-          1
+          "ProcessAction",
+          "ServerAction"
         ],
-        "type": "integer",
-        "format": "int32"
+        "type": "string"
       },
       "Actor": {
         "type": "object",
@@ -9382,7 +9381,8 @@
       "DataModelInfo": {
         "required": [
           "initialData",
-          "schema"
+          "schema",
+          "writable"
         ],
         "type": "object",
         "properties": {
@@ -9391,6 +9391,9 @@
           "dataElementId": {
             "type": "string",
             "nullable": true
+          },
+          "writable": {
+            "type": "boolean"
           },
           "expressionValidationConfig": {},
           "calculationConfig": {

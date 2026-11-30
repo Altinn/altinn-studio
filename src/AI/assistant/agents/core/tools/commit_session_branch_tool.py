@@ -74,7 +74,7 @@ def _commit_to_push_again(ctx: LoopContext) -> str | None:
         return None
     head = git_ops.head_commit(ctx.repo_path)
     # The short hash, in the format that `git_ops.commit` returns.
-    return head[:8] if head else None
+    return head[: git_ops.SHORT_HASH_LENGTH] if head else None
 
 
 class CommitSessionBranchArgs(BaseModel):
