@@ -1,6 +1,6 @@
 # Traces and usage
 
-Code: `src/AI/assistant/shared/utils/langfuse_utils.py`, `src/AI/assistant/api/routes/traces.py`, `src/AI/assistant/api/routes/token_usage.py`, `src/AI/assistant/services/traces/`, `src/AI/assistant/services/token_usage/`, `src/AI/assistant/agents/prompts/llm-as-a-judge/`
+Code: `src/AI/assistant/shared/utils/langfuse_utils.py`, `src/AI/assistant/shared/utils/pii.py`, `src/AI/assistant/api/routes/traces.py`, `src/AI/assistant/api/routes/token_usage.py`, `src/AI/assistant/services/traces/`, `src/AI/assistant/services/token_usage/`, `src/AI/assistant/agents/prompts/llm-as-a-judge/`
 
 Each run makes one Langfuse trace. The root span is "Altinity Agent Workflow". Model calls and tool calls are child spans. The output of the root span holds the summary, the changed files, the sources and the commit hash.
 
@@ -16,7 +16,9 @@ flowchart LR
 
 _The shape of one trace._
 
-A thumbs up or down from the user becomes the score `user_feedback` on the trace. Only the developer who owns the trace can set it. A nightly Designer job calls `POST /api/traces/delete-expired`, which deletes traces older than the retention period (`LANGFUSE_TRACE_RETENTION_DAYS`). `GET /api/token-usage/daily` returns the tokens of the day before, for each service owner, in a billing format.
+Before the SDK sends an observation, `mask_personal_data` replaces personal identifiers in its input, output and metadata with their category, for example «EMAIL». It finds national identity numbers, D-numbers, account numbers, email addresses and phone numbers. Synthetic test numbers from Tenor stay as they are.
+
+A thumbs up or down from the user becomes the score `user_feedback` on the trace. Only the developer who owns the trace can set it. Its comment gets the same mask. A nightly Designer job calls `POST /api/traces/delete-expired`, which deletes traces older than the retention period (`LANGFUSE_TRACE_RETENTION_DAYS`). `GET /api/token-usage/daily` returns the tokens of the day before, for each service owner, in a billing format.
 
 The trace gets `cost_org` from the start request as `user_id`, so the model usage of each run is recorded on an organization. [System context](../2-system-context.md) says how Designer selects it.
 

@@ -15,6 +15,7 @@ from shared.utils.langfuse_utils import (
     _PropagatedAttributesProcessor,
     delete_score,
     get_trace_developer,
+    mask_personal_data,
     propagate_span_attributes,
 )
 
@@ -57,6 +58,36 @@ class TestDeleteScore:
             delete_score("trace-1:user_feedback")
 
         client.api.scores.delete.assert_called_once_with("trace-1:user_feedback")
+
+
+class TestMaskPersonalData:
+    def test_the_client_masks_each_observation(self):
+        settings = SimpleNamespace(
+            LANGFUSE_ENABLED=True,
+            LANGFUSE_SECRET_KEY="sk-lf-test",
+            LANGFUSE_PUBLIC_KEY="pk-lf-test",
+            LANGFUSE_HOST="https://langfuse.example",
+            LANGFUSE_RELEASE="test",
+            LANGFUSE_ENVIRONMENT="test",
+        )
+        with (
+            patch.object(langfuse_utils, "Langfuse") as langfuse,
+            patch.object(langfuse_utils, "config", settings),
+            patch.object(langfuse_utils, "_initialized", False),
+            patch.object(langfuse_utils, "_client", None),
+            patch("opentelemetry.trace.set_tracer_provider"),
+        ):
+            langfuse_utils.init_langfuse()
+
+        assert langfuse.call_args.kwargs["mask"] is mask_personal_data
+
+    def test_masks_identifiers_anywhere_in_the_data(self):
+        data = {"user_goal": "Sett e-post til kari.nordmann@example.no", "history": [{"content": "Ring 91234567"}]}
+
+        assert mask_personal_data(data=data) == {
+            "user_goal": "Sett e-post til «EMAIL»",
+            "history": [{"content": "Ring «PHONE»"}],
+        }
 
 
 class TestPropagateSpanAttributes:
