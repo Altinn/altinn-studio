@@ -225,7 +225,8 @@ Storage. The chain is the workflow it enqueued and every later primary workflow.
   step that keeps failing then fails the workflow while the request still waits, and the request answers with the
   failure. A step that declares a shorter retry budget keeps it. The steps of a service task keep their own retries,
   since the instance exists once its first task has started. An instantiation still gets the 504 when the engine does
-  not reach the workflow in time, or when single attempts take most of the wait.
+  not reach the workflow in time, when single attempts take most of the wait, or when two steps each retry for most of
+  their minute, since a step's minute starts when the step before it completes.
 - When every active workflow in the chain is parked, on a deferring service task or as a receive workflow, the wait
   returns on the first poll that sees it. The transition has committed by then, and the task goes on without the
   request: process/next and process/resume answer 202 with the process state, and instantiation answers 201 as usual.
