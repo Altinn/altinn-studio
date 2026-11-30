@@ -65,17 +65,20 @@ class TestFeedbackEndpoint:
             score_id=f"{VALID_TRACE_ID}:user_feedback",
         )
 
-    def test_personal_data_in_the_comment_is_masked(self):
+    def test_the_comment_keeps_the_email_address_and_masks_other_identifiers(self):
         with (
             patch("api.routes.traces.get_trace_developer", return_value=DEVELOPER),
             patch("api.routes.traces.score_validation") as mock_score,
         ):
             _put_feedback(
-                {"thumbs_up": False, "comment": "Feil e-post: kari.nordmann@example.com"},
+                {"thumbs_up": False, "comment": "Feil fnr 14035550047. Svar til kari.nordmann@example.com"},
                 headers=DEVELOPER_HEADER,
             )
 
-        assert mock_score.call_args.kwargs["comment"] == "Feil e-post: «MASKED_EMAIL»"
+        assert (
+            mock_score.call_args.kwargs["comment"]
+            == "Feil fnr «MASKED_NATIONAL_ID». Svar til kari.nordmann@example.com"
+        )
 
     def test_missing_developer_header_returns_400(self):
         with patch("api.routes.traces.score_validation") as mock_score:
