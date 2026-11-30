@@ -112,7 +112,7 @@ internal sealed class InstanceCreationAborter
         if (workflow is null || IsActive(workflow))
         {
             _logger.LogError(
-                "Workflow {WorkflowId} that creates instance {InstanceId} did not stop in time. The instance is kept.",
+                "Workflow {WorkflowId} that creates instance {InstanceId} is unknown to the engine or did not stop in time. The instance is kept.",
                 workflowId,
                 instance.Id
             );
