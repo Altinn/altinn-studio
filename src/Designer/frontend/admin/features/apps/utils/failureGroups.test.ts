@@ -1,0 +1,176 @@
+import { describe, expect, it, vi } from 'vitest';
+import type {
+  ResumeFailedWorkflowsRequest,
+  ResumeFailedWorkflowsResponse,
+  WorkflowFailureGroup,
+} from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
+import type {
+  PersistentItemStatus,
+  WorkflowStatus,
+} from 'admin/features/apps/types/workflows/WorkflowStatus';
+import {
+  MAX_RESUME_REQUEST_SIZE,
+  TEST_BATCH_SIZE,
+  failureGroupKey,
+  failureGroupStepName,
+  resumeFailureGroup,
+  summarizeResumedWorkflows,
+} from './failureGroups';
+
+const failedBefore = '2026-11-30T10:00:00Z';
+
+const group = (extra: Partial<WorkflowFailureGroup> = {}): WorkflowFailureGroup => ({
+  stepOperationId: 'ExecuteServiceTask: 2',
+  stepLabels: { stepName: 'SendToArchive' },
+  httpStatusCode: 500,
+  errorType: 'System.NullReferenceException',
+  count: 2400,
+  firstFailedAt: '2026-11-29T08:00:00Z',
+  lastFailedAt: '2026-11-30T09:00:00Z',
+  sampleWorkflowId: 'aaaa1111-2222-4333-8444-555566667777',
+  ...extra,
+});
+
+const answer = (
+  resumed: number,
+  remaining: number,
+  lastReleaseAt?: string,
+): ResumeFailedWorkflowsResponse => ({
+  resumedAt: '2026-11-30T10:00:05Z',
+  resumed: Array.from({ length: resumed }, (_, index) => `workflow-${remaining}-${index}`),
+  cascadeResumed: [],
+  lastReleaseAt,
+  remaining,
+});
+
+describe('failureGroupStepName', () => {
+  it('names the step by the method it runs when the app libraries sent one', () => {
+    expect(failureGroupStepName(group())).toBe('SendToArchive');
+  });
+
+  it('falls back to the operation id', () => {
+    expect(failureGroupStepName(group({ stepLabels: {} }))).toBe('ExecuteServiceTask: 2');
+  });
+});
+
+describe('failureGroupKey', () => {
+  it('tells apart groups that differ only in their labels, status or error type', () => {
+    const keys = [
+      group(),
+      group({ stepLabels: { stepName: 'NotifyCaseworker' } }),
+      group({ stepLabels: {} }),
+      group({ httpStatusCode: null }),
+      group({ errorType: null }),
+    ].map(failureGroupKey);
+
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('does not depend on the order of the labels', () => {
+    expect(failureGroupKey(group({ stepLabels: { a: '1', b: '2' } }))).toBe(
+      failureGroupKey(group({ stepLabels: { b: '2', a: '1' } })),
+    );
+  });
+});
+
+describe('resumeFailureGroup', () => {
+  it('sends one unpaced request for a test, however many are left', async () => {
+    const send = vi.fn().mockResolvedValue(answer(TEST_BATCH_SIZE, 2395));
+
+    const result = await resumeFailureGroup(send, group(), failedBefore, 'test', 120);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({
+      stepOperationId: 'ExecuteServiceTask: 2',
+      stepLabels: { stepName: 'SendToArchive' },
+      httpStatusCode: 500,
+      errorType: 'System.NullReferenceException',
+      failedBefore,
+      limit: TEST_BATCH_SIZE,
+    });
+    expect(result.resumed).toHaveLength(TEST_BATCH_SIZE);
+    expect(result.remaining).toBe(2395);
+  });
+
+  it('repeats the request until nothing is left, each continuing the pace of the one before', async () => {
+    const send = vi
+      .fn<(request: ResumeFailedWorkflowsRequest) => Promise<ResumeFailedWorkflowsResponse>>()
+      .mockResolvedValueOnce(answer(1000, 1400, '2026-11-30T10:08:20Z'))
+      .mockResolvedValueOnce(answer(1000, 400, '2026-11-30T10:16:40Z'))
+      .mockResolvedValueOnce(answer(400, 0, '2026-11-30T10:20:00Z'));
+
+    const result = await resumeFailureGroup(send, group(), failedBefore, 'all', 120);
+
+    expect(send).toHaveBeenCalledTimes(3);
+    const requests = send.mock.calls.map(([request]) => request);
+    expect(requests.map((request) => request.limit)).toEqual(
+      Array.from({ length: 3 }, () => MAX_RESUME_REQUEST_SIZE),
+    );
+    expect(requests.map((request) => request.failedBefore)).toEqual(
+      Array.from({ length: 3 }, () => failedBefore),
+    );
+    expect(requests.map((request) => request.perMinute)).toEqual([120, 120, 120]);
+    expect(requests.map((request) => request.releaseAfter)).toEqual([
+      undefined,
+      '2026-11-30T10:08:20Z',
+      '2026-11-30T10:16:40Z',
+    ]);
+    expect(result.resumed).toHaveLength(2400);
+    expect(result.remaining).toBe(0);
+    expect(result.lastReleaseAt).toBe('2026-11-30T10:20:00Z');
+  });
+
+  it('releases everything at once when no pace is given', async () => {
+    const send = vi.fn().mockResolvedValue(answer(3, 0, '2026-11-30T10:00:05Z'));
+
+    await resumeFailureGroup(send, group(), failedBefore, 'all');
+
+    const request = send.mock.calls[0][0] as ResumeFailedWorkflowsRequest;
+    expect(request.perMinute).toBeUndefined();
+    expect(request.releaseAfter).toBeUndefined();
+  });
+
+  it('stops when a request resumes nothing, although workflows are left', async () => {
+    const send = vi.fn().mockResolvedValueOnce(answer(10, 2)).mockResolvedValueOnce(answer(0, 2));
+
+    const result = await resumeFailureGroup(send, group(), failedBefore, 'all', 120);
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(result.resumed).toHaveLength(10);
+    expect(result.remaining).toBe(2);
+  });
+
+  it('selects the failures that recorded no status, type or labels as such', async () => {
+    const send = vi.fn().mockResolvedValue(answer(1, 0));
+
+    await resumeFailureGroup(
+      send,
+      group({ stepLabels: {}, httpStatusCode: undefined, errorType: undefined }),
+      failedBefore,
+      'test',
+    );
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ stepLabels: {}, httpStatusCode: null, errorType: null }),
+    );
+  });
+});
+
+describe('summarizeResumedWorkflows', () => {
+  const workflow = (overallStatus: PersistentItemStatus) => ({ overallStatus }) as WorkflowStatus;
+
+  it('counts how the workflows ended, and an unread one as still under way', () => {
+    expect(
+      summarizeResumedWorkflows([
+        workflow('Completed'),
+        workflow('Completed'),
+        workflow('Failed'),
+        workflow('DependencyFailed'),
+        workflow('Enqueued'),
+        workflow('Requeued'),
+        undefined,
+        null,
+      ]),
+    ).toEqual({ completed: 2, failed: 2, active: 4 });
+  });
+});

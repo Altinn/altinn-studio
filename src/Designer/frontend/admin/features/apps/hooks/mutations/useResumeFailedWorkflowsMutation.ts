@@ -1,0 +1,59 @@
+import type { UseMutationResult } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { post } from 'app-shared/utils/networking';
+import { QueryKey } from 'app-shared/types/QueryKey';
+import type {
+  ResumeFailedWorkflowsRequest,
+  ResumeFailedWorkflowsResponse,
+  WorkflowFailureGroup,
+} from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
+import { resumeFailedWorkflowsPath } from 'admin/features/apps/utils/apiPaths';
+import type { ResumeGroupResult, ResumeScope } from 'admin/features/apps/utils/failureGroups';
+import { resumeFailureGroup } from 'admin/features/apps/utils/failureGroups';
+
+export type ResumeFailureGroupVariables = {
+  group: WorkflowFailureGroup;
+  /** The `evaluatedAt` of the group list the operator was looking at. */
+  failedBefore: string;
+  scope: ResumeScope;
+  perMinute?: number;
+};
+
+/**
+ * Resume the failed workflows of one failure group: a few as a test, or all of them.
+ *
+ * The engine-backed lists for the app are invalidated however the run ends. A run that fails
+ * partway has still resumed the workflows of the requests before the failure.
+ */
+export const useResumeFailedWorkflowsMutation = (
+  org: string,
+  env: string,
+  app: string,
+): UseMutationResult<ResumeGroupResult, unknown, ResumeFailureGroupVariables> => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ group, failedBefore, scope, perMinute }: ResumeFailureGroupVariables) =>
+      resumeFailureGroup(
+        (request) =>
+          post<ResumeFailedWorkflowsResponse, ResumeFailedWorkflowsRequest>(
+            resumeFailedWorkflowsPath(org, env, app),
+            request,
+          ),
+        group,
+        failedBefore,
+        scope,
+        perMinute,
+      ),
+    onSettled: () =>
+      Promise.all(
+        [
+          QueryKey.AppWorkflowFailureGroups,
+          QueryKey.AppWorkflowProblems,
+          QueryKey.AppInstancesWorkflowHealth,
+          QueryKey.AppInstances,
+        ].map((key) => queryClient.invalidateQueries({ queryKey: [key, org, env, app] })),
+      ),
+    meta: { hideDefaultError: true },
+  });
+};

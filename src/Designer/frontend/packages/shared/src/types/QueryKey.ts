@@ -83,6 +83,8 @@ export enum QueryKey {
   AppInstancesWorkflowHealth = 'AppInstancesWorkflowHealth',
   AppInstanceWorkflows = 'AppInstanceWorkflows',
   AppWorkflowProblems = 'AppWorkflowProblems',
+  AppWorkflowFailureGroups = 'AppWorkflowFailureGroups',
+  AppWorkflow = 'AppWorkflow',
   AppProcessMetadata = 'AppProcessMetadata',
   ProcessHistory = 'ProcessHistory',
   InstanceEvents = 'InstanceEvents',

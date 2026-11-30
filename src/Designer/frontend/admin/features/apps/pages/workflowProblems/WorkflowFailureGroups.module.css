@@ -1,0 +1,36 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.cause {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-1);
+}
+
+/* Free text from the engine and the app, shown as it came: not translated, and at the size of the
+   text around it. */
+.engineText {
+  font-family: 'Courier New', monospace;
+  font-size: inherit;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.message {
+  display: block;
+}
+
+.dialogFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-4);
+}
+
+.dialogActions {
+  display: flex;
+  gap: var(--ds-size-2);
+}
