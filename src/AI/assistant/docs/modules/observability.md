@@ -16,7 +16,7 @@ flowchart LR
 
 _The shape of one trace._
 
-Before the SDK sends an observation, `mask_personal_data` replaces personal identifiers in its input, output and metadata with their category, for example «EMAIL». It finds national identity numbers, D-numbers, account numbers, email addresses and phone numbers. Synthetic test numbers from Tenor stay as they are.
+Before the SDK sends an observation, `mask_personal_data` replaces personal identifiers in its input, output and metadata with their category, for example «REDACTED_EMAIL». It finds national identity numbers, D-numbers, account numbers, email addresses and phone numbers. Synthetic test numbers from Tenor stay as they are.
 
 A thumbs up or down from the user becomes the score `user_feedback` on the trace. Only the developer who owns the trace can set it. Its comment gets the same mask. A nightly Designer job calls `POST /api/traces/delete-expired`, which deletes traces older than the retention period (`LANGFUSE_TRACE_RETENTION_DAYS`). `GET /api/token-usage/daily` returns the tokens of the day before, for each service owner, in a billing format.
 

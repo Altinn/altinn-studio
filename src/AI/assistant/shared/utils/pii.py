@@ -94,12 +94,12 @@ def find_pii(text: str) -> list[PiiMatch]:
 
 
 def redact_text(text: str) -> str:
-    """Replace each identifier in `text` with its category, such as «EMAIL»."""
+    """Replace each identifier in `text` with its category, such as «REDACTED_EMAIL»."""
     parts: list[str] = []
     last = 0
     for match in find_pii(text):
         parts.append(text[last : match.start])
-        parts.append(f"«{match.category}»")
+        parts.append(f"«REDACTED_{match.category}»")
         last = match.end
     parts.append(text[last:])
     return "".join(parts)

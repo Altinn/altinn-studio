@@ -85,8 +85,8 @@ class TestMaskPersonalData:
         data = {"user_goal": "Sett e-post til kari.nordmann@example.no", "history": [{"content": "Ring 91234567"}]}
 
         assert mask_personal_data(data=data) == {
-            "user_goal": "Sett e-post til «EMAIL»",
-            "history": [{"content": "Ring «PHONE»"}],
+            "user_goal": "Sett e-post til «REDACTED_EMAIL»",
+            "history": [{"content": "Ring «REDACTED_PHONE»"}],
         }
 
 
