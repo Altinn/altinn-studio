@@ -21,6 +21,7 @@ using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Enums;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Models;
+using Altinn.Studio.Designer.TypedHttpClients.RuntimeGateway;
 using Altinn.Studio.Designer.TypedHttpClients.Slack;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Altinn.Studio.Designer.ViewModels.Response;
@@ -40,6 +41,7 @@ namespace Designer.Tests.Services;
 public class DeploymentServiceTest : IDisposable
 {
     private readonly AppDeployMetricsRecorder _metrics = new();
+    private readonly Mock<IRuntimeGatewayClient> _runtimeGatewayClient = new(MockBehavior.Strict);
 
     public void Dispose() => _metrics.Dispose();
 
@@ -71,6 +73,16 @@ public class DeploymentServiceTest : IDisposable
         _mediatrMock = new Mock<IPublisher>();
         _gitOpsConfigurationManager = new Mock<IGitOpsConfigurationManager>();
         _generalSettings = new GeneralSettings();
+        _runtimeGatewayClient
+            .Setup(client =>
+                client.AppHelmReleaseExists(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<AltinnEnvironment>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
         _fakeTimeProvider = new FakeTimeProvider();
         _apiKeyService = new Mock<IApiKeyService>();
         _apiKeyService
@@ -175,7 +187,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -304,7 +317,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -391,7 +405,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -479,7 +494,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -587,7 +603,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -688,7 +705,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -734,7 +752,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         // Act
@@ -840,7 +859,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -983,7 +1003,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1058,7 +1079,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
         var environment = AltinnEnvironment.FromName("tt02");
 
@@ -1214,7 +1236,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1313,7 +1336,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1407,7 +1431,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1503,7 +1528,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1635,7 +1661,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1773,7 +1800,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -2022,6 +2050,244 @@ public class DeploymentServiceTest : IDisposable
         _deploymentRepository.Verify(r => r.Create(It.IsAny<DeploymentEntity>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(true, false, false, "true")]
+    [InlineData(true, false, true, "true")]
+    [InlineData(true, true, false, "true")]
+    [InlineData(true, true, true, "false")]
+    [InlineData(false, true, true, "true")]
+    [InlineData(false, true, false, "true")]
+    [InlineData(false, false, true, "true")]
+    [InlineData(false, false, false, "false")]
+    public async Task DeployOrUndeploy_PublishesSyncrootForMembershipChangesOrClusterMismatch(
+        bool deploy,
+        bool appInGitOps,
+        bool helmReleaseExists,
+        string expectedPublish
+    )
+    {
+        PrepareSyncrootDeployment(appInGitOps, helmReleaseExists);
+
+        await RunSyncrootDeployment(CreateService(), deploy);
+
+        AssertSyncrootPublish(deploy, expectedPublish, Times.Once());
+        _gitOpsConfigurationManager.Verify(
+            manager =>
+                manager.PersistGitOpsConfiguration(It.IsAny<AltinnOrgEditingContext>(), It.IsAny<AltinnEnvironment>()),
+            appInGitOps != deploy ? Times.Once() : Times.Never()
+        );
+        _runtimeGatewayClient.Verify(
+            client =>
+                client.AppHelmReleaseExists(
+                    "ttd",
+                    "test-app",
+                    AltinnEnvironment.FromName("at23"),
+                    CancellationToken.None
+                ),
+            appInGitOps == deploy ? Times.Once() : Times.Never()
+        );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeployOrUndeploy_RetryAfterQueueFailure_StillPublishesSyncroot(bool deploy)
+    {
+        PrepareSyncrootDeployment(!deploy, !deploy);
+        if (deploy)
+        {
+            _azureDevOpsBuildClient
+                .SetupSequence(client =>
+                    client.QueueAsync(It.IsAny<QueueBuildParameters>(), It.IsAny<int>(), It.IsAny<CancellationToken>())
+                )
+                .ThrowsAsync(new HttpRequestException("Queue failed"))
+                .ReturnsAsync(GetBuild());
+        }
+        else
+        {
+            _azureDevOpsBuildClient
+                .SetupSequence(client =>
+                    client.QueueAsync(
+                        It.IsAny<GitOpsManagementBuildParameters>(),
+                        It.IsAny<int>(),
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .ThrowsAsync(new HttpRequestException("Queue failed"))
+                .ReturnsAsync(GetBuild());
+        }
+        var service = CreateService();
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => RunSyncrootDeployment(service, deploy));
+        await RunSyncrootDeployment(service, deploy);
+
+        AssertSyncrootPublish(deploy, "true", Times.Exactly(2));
+        _gitOpsConfigurationManager.Verify(
+            manager =>
+                manager.PersistGitOpsConfiguration(It.IsAny<AltinnOrgEditingContext>(), It.IsAny<AltinnEnvironment>()),
+            Times.Once()
+        );
+        _runtimeGatewayClient.Verify(
+            client =>
+                client.AppHelmReleaseExists(
+                    "ttd",
+                    "test-app",
+                    AltinnEnvironment.FromName("at23"),
+                    CancellationToken.None
+                ),
+            Times.Once()
+        );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeployOrUndeploy_WhenGatewayLookupFails_DoesNotQueuePipeline(bool deploy)
+    {
+        PrepareSyncrootDeployment(deploy, deploy);
+        _runtimeGatewayClient
+            .Setup(client =>
+                client.AppHelmReleaseExists(
+                    "ttd",
+                    "test-app",
+                    AltinnEnvironment.FromName("at23"),
+                    CancellationToken.None
+                )
+            )
+            .ThrowsAsync(new HttpRequestException("Gateway unavailable"));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => RunSyncrootDeployment(CreateService(), deploy));
+
+        _azureDevOpsBuildClient.VerifyNoOtherCalls();
+        _gitOpsConfigurationManager.Verify(
+            manager =>
+                manager.PersistGitOpsConfiguration(It.IsAny<AltinnOrgEditingContext>(), It.IsAny<AltinnEnvironment>()),
+            Times.Never()
+        );
+    }
+
+    private void PrepareSyncrootDeployment(bool appInGitOps, bool helmReleaseExists)
+    {
+        _gitOpsConfigurationManager
+            .Setup(manager => manager.GitOpsConfigurationExistsAsync(It.IsAny<AltinnOrgEditingContext>()))
+            .ReturnsAsync(true);
+        _gitOpsConfigurationManager
+            .Setup(manager =>
+                manager.AppExistsInGitOpsConfigurationAsync(
+                    It.IsAny<AltinnOrgEditingContext>(),
+                    It.IsAny<AltinnRepoName>(),
+                    It.IsAny<AltinnEnvironment>()
+                )
+            )
+            .ReturnsAsync(() => appInGitOps);
+        _gitOpsConfigurationManager
+            .Setup(manager =>
+                manager.AddAppToGitOpsConfigurationAsync(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<AltinnEnvironment>()
+                )
+            )
+            .Callback(() => appInGitOps = true)
+            .Returns(Task.CompletedTask);
+        _gitOpsConfigurationManager
+            .Setup(manager =>
+                manager.RemoveAppFromGitOpsEnvironmentConfigurationAsync(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<AltinnEnvironment>()
+                )
+            )
+            .Callback(() => appInGitOps = false)
+            .Returns(Task.CompletedTask);
+        _runtimeGatewayClient
+            .Setup(client =>
+                client.AppHelmReleaseExists(
+                    "ttd",
+                    "test-app",
+                    AltinnEnvironment.FromName("at23"),
+                    CancellationToken.None
+                )
+            )
+            .ReturnsAsync(helmReleaseExists);
+        _releaseRepository
+            .Setup(repository => repository.GetSucceededReleaseFromDb("ttd", "test-app", "1"))
+            .ReturnsAsync(GetReleases("updatedRelease.json").First());
+        _applicationInformationService
+            .Setup(service =>
+                service.PublishToResourceRegistryAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                )
+            )
+            .ReturnsAsync(new ResourceRegistryPublishResult(true));
+        _deploymentRepository
+            .Setup(repository => repository.Create(It.IsAny<DeploymentEntity>()))
+            .ReturnsAsync((DeploymentEntity entity) => entity);
+        _deploymentRepository
+            .Setup(repository => repository.GetLastDeployed("ttd", "test-app", "at23"))
+            .ReturnsAsync(GetDeployments("createdDeployment.json").First());
+        _azureDevOpsBuildClient
+            .Setup(client =>
+                client.QueueAsync(It.IsAny<QueueBuildParameters>(), It.IsAny<int>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(GetBuild());
+        _azureDevOpsBuildClient
+            .Setup(client =>
+                client.QueueAsync(
+                    It.IsAny<GitOpsManagementBuildParameters>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(GetBuild());
+    }
+
+    private static Task RunSyncrootDeployment(DeploymentService service, bool deploy)
+    {
+        var context = AltinnAuthenticatedRepoEditingContext.FromOrgRepoDeveloperToken(
+            "ttd",
+            "test-app",
+            "testUser",
+            "dummyToken"
+        );
+        return deploy
+            ? service.CreateAsync(context, new DeploymentModel { TagName = "1", EnvName = "at23" })
+            : service.UndeployAsync(context, "at23");
+    }
+
+    private void AssertSyncrootPublish(bool deploy, string expectedPublish, Times times)
+    {
+        if (deploy)
+        {
+            _azureDevOpsBuildClient.Verify(
+                client =>
+                    client.QueueAsync(
+                        It.Is<QueueBuildParameters>(parameters =>
+                            parameters.PushSyncRootGitopsImage == expectedPublish
+                        ),
+                        GetAzureDevOpsSettings().GitOpsManagerDefinitionId,
+                        It.IsAny<CancellationToken>()
+                    ),
+                times
+            );
+        }
+        else
+        {
+            _azureDevOpsBuildClient.Verify(
+                client =>
+                    client.QueueAsync(
+                        It.Is<GitOpsManagementBuildParameters>(parameters =>
+                            parameters.PushSyncRootGitopsImage == expectedPublish
+                        ),
+                        GetAzureDevOpsSettings().GitOpsManagerDefinitionId,
+                        It.IsAny<CancellationToken>()
+                    ),
+                times
+            );
+        }
+    }
+
     private DeploymentService CreateService() =>
         new(
             GetAzureDevOpsSettings(),
@@ -2039,7 +2305,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _runtimeGatewayClient.Object
         );
 
     private void AssertQueued(string serviceOwner, string pipelineType, string environment, string trigger)
@@ -2089,6 +2356,7 @@ public class DeploymentServiceTest : IDisposable
             _notificationService.Object,
             _hostEnvironment.Object,
             _metrics.Metrics,
+            _runtimeGatewayClient.Object,
             gitOpsSettings
         );
 
