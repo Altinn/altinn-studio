@@ -192,6 +192,20 @@
   padding-inline: var(--modal-padding-x);
 }
 
+/* Native caption layout keeps the nested title outside the table's frame. */
+.mobileTable.nestedTable {
+  display: table;
+  table-layout: fixed;
+}
+
+.mobileTable.nestedTable > caption {
+  display: table-caption;
+}
+
+.mobileTable.nestedTable > tbody > tr > td {
+  padding-inline: var(--ds-size-3);
+}
+
 .mobileRow > td:first-child:not(:last-child) {
   border-bottom: 0;
   padding-bottom: 0;
