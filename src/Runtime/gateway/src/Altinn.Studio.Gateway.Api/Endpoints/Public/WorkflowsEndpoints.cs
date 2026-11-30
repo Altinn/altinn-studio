@@ -4,7 +4,7 @@ namespace Altinn.Studio.Gateway.Api.Endpoints.Public;
 
 /// <summary>
 /// Whitelisted pass-through to the workflow engine for Studio's admin surface. Exactly these
-/// seven routes are exposed — the rest of the engine's surface (enqueue, cancel, abandon,
+/// nine routes are exposed — the rest of the engine's surface (enqueue, cancel, abandon,
 /// dependency graphs, namespaces, throttling, mailboxes, dashboard) stays unreachable through
 /// the gateway. Abandon (writing a failure off) is deliberately left out for now: Studio offers
 /// no write-off verb until its consequences for the instance are settled.
@@ -44,6 +44,25 @@ internal static class WorkflowsEndpoints
                 "Cursor-paginated workflow list. Optional filters: collectionKey, status (repeatable), "
                     + "label (repeatable, key:value), role (Primary|Auxiliary). Never includes the app's state: includeState=false "
                     + "is accepted, includeState=true is rejected. Engine response is passed through unmodified."
+            );
+
+        workflowsApi
+            .MapGet("/workflows/failures", HandleWorkflows.ListFailureGroups)
+            .WithName("ListWorkflowFailureGroups")
+            .WithSummary("List an app's failed workflows grouped by cause.")
+            .WithDescription(
+                "Failed workflows counted by failed step, its labels, and the HTTP status and error type of its last "
+                    + "error. Optional window: failedFrom, failedBefore. Engine response is passed through unmodified."
+            );
+
+        workflowsApi
+            .MapPost("/workflows/resume", HandleWorkflows.ResumeFailedWorkflows)
+            .WithName("ResumeFailedWorkflows")
+            .WithSummary("Resume the failed workflows of one cause.")
+            .WithDescription(
+                "Resumes the workflows of one failure group that failed before a cutoff, up to a limit and "
+                    + "optionally at a rate per minute. Only the fields of the request are forwarded. Audited. "
+                    + "Engine response is passed through unmodified."
             );
 
         workflowsApi
