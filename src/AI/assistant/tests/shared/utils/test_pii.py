@@ -86,11 +86,6 @@ class TestMask:
 
         assert mask_text(text) == "Kari, fnr «MASKED_NATIONAL_ID», «MASKED_EMAIL», tlf. «MASKED_PHONE»"
 
-    def test_keeps_the_categories_in_keep(self):
-        text = f"fnr {NATIONAL_ID}, kari.nordmann@example.com"
-
-        assert mask_text(text, keep={PiiCategory.EMAIL}) == "fnr «MASKED_NATIONAL_ID», kari.nordmann@example.com"
-
     def test_an_identifier_inside_an_email_address_is_part_of_the_address(self):
         assert mask_text(f"{NATIONAL_ID}@example.com") == "«MASKED_EMAIL»"
 

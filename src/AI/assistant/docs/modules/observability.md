@@ -16,7 +16,7 @@ flowchart LR
 
 _The shape of one trace._
 
-A thumbs up or down from the user becomes the score `user_feedback` on the trace. Only the developer who owns the trace can set it. `submit_feedback` masks the comment of the score in the same way, except email addresses, since a user may write theirs so that we can answer them. A nightly Designer job calls `POST /api/traces/delete-expired`, which deletes traces older than the retention period (`LANGFUSE_TRACE_RETENTION_DAYS`). `GET /api/token-usage/daily` returns the tokens of the day before, for each service owner, in a billing format.
+A thumbs up or down from the user becomes the score `user_feedback` on the trace. Only the developer who owns the trace can set it. A nightly Designer job calls `POST /api/traces/delete-expired`, which deletes traces older than the retention period (`LANGFUSE_TRACE_RETENTION_DAYS`). `GET /api/token-usage/daily` returns the tokens of the day before, for each service owner, in a billing format.
 
 The trace gets `cost_org` from the start request as `user_id`, so the model usage of each run is recorded on an organization. [System context](../2-system-context.md) says how Designer selects it.
 

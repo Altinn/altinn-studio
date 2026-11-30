@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import chain
@@ -111,13 +111,11 @@ def find_pii(text: str) -> list[PiiMatch]:
     return found
 
 
-def mask_text(text: str, keep: Collection[PiiCategory] = ()) -> str:
-    """Replace each identifier in `text` with its category, such as «MASKED_EMAIL», except the categories in `keep`."""
+def mask_text(text: str) -> str:
+    """Replace each identifier in `text` with its category, such as «MASKED_EMAIL»."""
     parts: list[str] = []
     last = 0
     for match in find_pii(text):
-        if match.category in keep:
-            continue
         parts.append(text[last : match.start])
         parts.append(f"«MASKED_{match.category}»")
         last = match.end
