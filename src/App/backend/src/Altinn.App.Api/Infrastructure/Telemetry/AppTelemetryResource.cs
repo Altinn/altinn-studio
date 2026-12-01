@@ -1,12 +1,9 @@
-using System.Diagnostics;
-using System.Diagnostics.Metrics;
 using OpenTelemetry.Resources;
 
 namespace Altinn.App.Api.Infrastructure.Telemetry;
 
 /// <summary>
-/// The resource every signal of an app carries, and the process start gauge, as
-/// <c>docs/observability.md</c> asks of every service.
+/// The resource every signal of an app carries, as <c>docs/observability.md</c> asks of every service.
 /// </summary>
 internal static class AppTelemetryResource
 {
@@ -16,37 +13,10 @@ internal static class AppTelemetryResource
     internal const string LocalServiceVersion = "dev";
 
     /// <summary>
-    /// The meter of <see cref="StartTimeMetricName"/>, named as in <c>src/common</c>'s <c>Workload</c>, which the
-    /// libraries don't link since its types are public.
-    /// </summary>
-    internal const string WorkloadMeterName = "Altinn.Studio.Workload";
-
-    /// <summary>
-    /// The one metric every Studio service reports under the same name: when the process started.
-    /// </summary>
-    internal const string StartTimeMetricName = "altinn.workload.start_time";
-
-    private static readonly Meter _workloadMeter = new(WorkloadMeterName);
-
-    private static readonly double _startTime = ResolveProcessStartTime();
-
-    /// <summary>
     /// <c>service.instance.id</c>, unless the deployment sets one: a UUID per process, so a restart in the same pod
     /// gets a new one. It identifies a process, not an Altinn instance.
     /// </summary>
     internal static string InstanceId { get; } = Guid.NewGuid().ToString();
-
-    /// <summary>
-    /// The <c>altinn.workload.start_time</c> gauge, in seconds since the Unix epoch. Created once per process, so that
-    /// every meter provider in it, as in tests with several hosts, sees the same gauge.
-    /// </summary>
-    internal static ObservableGauge<double> StartTime { get; } =
-        _workloadMeter.CreateObservableGauge(
-            StartTimeMetricName,
-            static () => _startTime,
-            unit: "s",
-            description: "Process start time in seconds since the Unix epoch."
-        );
 
     /// <summary>
     /// Builds the resource from the libraries' defaults, then lets <c>OTEL_SERVICE_NAME</c> and
@@ -84,11 +54,5 @@ internal static class AppTelemetryResource
             .AddAttributes([
                 new(Core.Features.Telemetry.InternalLabels.AppLibVersion, Core.Features.Telemetry.LibraryVersion),
             ]);
-    }
-
-    private static double ResolveProcessStartTime()
-    {
-        using var process = Process.GetCurrentProcess();
-        return new DateTimeOffset(process.StartTime.ToUniversalTime()).ToUnixTimeMilliseconds() / 1000d;
     }
 }

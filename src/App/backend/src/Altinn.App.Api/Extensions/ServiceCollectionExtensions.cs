@@ -205,7 +205,6 @@ public static class ServiceCollectionExtensions
                     .AddMeter(Telemetry.LibraryInstrumentationName)
                     // The app's own metrics, from Telemetry.Meter.
                     .AddMeter(appId)
-                    .AddMeter(AppTelemetryResource.WorkloadMeterName)
                     .AddRuntimeInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddAspNetCoreInstrumentation();
@@ -233,7 +232,7 @@ public static class ServiceCollectionExtensions
         );
 
         // Created once per process; touching it here makes sure the gauge exists before the meter provider is built.
-        _ = AppTelemetryResource.StartTime;
+        _ = Telemetry.StartTime;
     }
 
     internal static bool IsProbe(HttpRequest request) =>
