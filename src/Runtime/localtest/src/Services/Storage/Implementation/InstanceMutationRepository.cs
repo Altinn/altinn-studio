@@ -240,6 +240,38 @@ public sealed class InstanceMutationRepository(
         }
     }
 
+    /// <summary>
+    /// A hard delete of an instance that a workflow holds raises the process state version too, so that a write the
+    /// workflow fenced on the version it last saw is refused.
+    /// </summary>
+    private async Task<bool> HardDeletesAnInstanceAWorkflowHolds(
+        Guid instanceGuid,
+        InstanceMutationCommit mutation,
+        bool instanceLockHeld,
+        CancellationToken cancellationToken
+    )
+    {
+        if (
+            mutation.InstanceUpdateProperties?.Contains(nameof(InstanceStatus.IsHardDeleted))
+                != true
+            || mutation.InstanceUpdates?.Status?.IsHardDeleted != true
+        )
+        {
+            return false;
+        }
+
+        (Instance current, _) = instanceLockHeld
+            ? await _localInstanceRepository.GetOneWithoutLock(
+                instanceGuid,
+                false,
+                cancellationToken
+            )
+            : await _instanceRepository.GetOne(instanceGuid, false, cancellationToken);
+
+        return (current?.Process?.Status ?? ProcessStatus.Idle) != ProcessStatus.Idle
+            && current?.Status?.IsHardDeleted != true;
+    }
+
     private async Task<InstanceVersionResult> ApplyVersionedMutation(
         Guid instanceGuid,
         long instanceInternalId,
@@ -256,7 +288,13 @@ public sealed class InstanceMutationRepository(
             mutation.ExpectedInstanceVersion,
             mutation.ExpectedProcessStateVersion,
             bumpInstanceVersion: true,
-            bumpProcessStateVersion: HasProcessUpdate(mutation),
+            bumpProcessStateVersion: HasProcessUpdate(mutation)
+                || await HardDeletesAnInstanceAWorkflowHolds(
+                    instanceGuid,
+                    mutation,
+                    instanceLockHeld,
+                    cancellationToken
+                ),
             async () =>
             {
                 await ApplyMutationUnderVersionLock(

@@ -408,7 +408,16 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
         };
         Assert.Equal(expectedStatus, status);
         Instance stored = await GetStoredInstance(storage, instance);
-        Assert.Equal(expectedStatus == StatusCodes.Status200OK, stored.Status?.IsHardDeleted == true);
+        bool deleted = expectedStatus == StatusCodes.Status200OK;
+        Assert.Equal(deleted, stored.Status?.IsHardDeleted == true);
+        InstanceVersionResult versionsAfter = await storage.InstanceRepository.ReadVersions(
+            InstanceGuid(instance),
+            CancellationToken.None
+        );
+        Assert.Equal(
+            versions.ProcessStateVersion + (deleted ? 1 : 0),
+            versionsAfter.ProcessStateVersion
+        );
     }
 
     private static InstanceMutationRequest CreateMoveToNextTaskRequest(
