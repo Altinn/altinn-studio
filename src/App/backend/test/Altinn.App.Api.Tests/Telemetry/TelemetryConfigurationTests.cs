@@ -233,6 +233,7 @@ public class TelemetryConfigurationTests
 
         var startTime = Assert.Single(metrics, metric => metric.Name == "altinn.workload.start_time");
         Assert.Equal("s", startTime.Unit);
+        Assert.Equal("Altinn.App", startTime.MeterName);
     }
 
     [Fact]

@@ -39,6 +39,29 @@ public sealed partial class Telemetry : IDisposable
     internal static string LibraryVersion { get; } = ResolveLibraryVersion();
 
     /// <summary>
+    /// The one metric every Studio service reports under the same name, outside <c>altinn.app_lib.</c>: when the
+    /// process started, as <c>docs/observability.md</c> asks.
+    /// </summary>
+    internal const string StartTimeMetricName = "altinn.workload.start_time";
+
+    // The libraries' meter for what belongs to the process, not to one host's Telemetry, so that every meter provider
+    // in the process, as in tests with several hosts, sees one start time.
+    private static readonly Meter _processMeter = new(LibraryInstrumentationName, LibraryVersion);
+
+    private static readonly double _processStartTime = ResolveProcessStartTime();
+
+    /// <summary>
+    /// The <c>altinn.workload.start_time</c> gauge, in seconds since the Unix epoch.
+    /// </summary>
+    internal static ObservableGauge<double> StartTime { get; } =
+        _processMeter.CreateObservableGauge(
+            StartTimeMetricName,
+            static () => _processStartTime,
+            unit: "s",
+            description: "Process start time in seconds since the Unix epoch."
+        );
+
+    /// <summary>
     /// The app's own ActivitySource, named after the app, for spans the app's code creates. The app libraries'
     /// spans come from a source of their own.
     /// </summary>
@@ -408,6 +431,12 @@ public sealed partial class Telemetry : IDisposable
             advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = bucketsInSeconds }
         );
         context.Histograms.Add(name, histogram);
+    }
+
+    private static double ResolveProcessStartTime()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        return new DateTimeOffset(process.StartTime.ToUniversalTime()).ToUnixTimeMilliseconds() / 1000d;
     }
 
     private static string ResolveLibraryVersion()
