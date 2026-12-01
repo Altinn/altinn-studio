@@ -18,14 +18,20 @@ internal enum WorkflowDataKind
 }
 
 /// <summary>
-/// Encrypts the callback state and command payloads the app hands the workflow engine, so the engine's database holds
-/// no readable instance data. The engine never parses either, so it needs no key.
+/// Encrypts the callback state and command payloads the app hands the workflow engine, so the engine's database does
+/// not hold them in readable form. The engine never parses either, so it needs no key.
 /// </summary>
 /// <remarks>
 /// Only writing follows <see cref="AppSettings.EncryptWorkflowEngineData"/>. Reading recognizes an encrypted value by
 /// its <see cref="Marker"/> and passes anything else through, so workflows written before the setting changed keep
 /// running. The key is derived from the same app code that signs the state and the callback token, and an encrypted
 /// value names the code it was written with, so rotation works the same way and an expired code decrypts nothing.
+/// <para>
+/// The nonce is an HMAC of the plaintext, so the same value encrypts the same way under the same code. The engine
+/// hashes each step's command, payload included, into the fingerprint it checks an idempotency key against, and a
+/// retried enqueue rebuilds the payload. A random nonce would make that retry a conflict. An equal nonce only ever
+/// comes with an equal plaintext, so reusing it reveals no more than that two values are the same.
+/// </para>
 /// </remarks>
 internal sealed class WorkflowDataEncryptor
 {
@@ -72,7 +78,8 @@ internal sealed class WorkflowDataEncryptor
 
     /// <summary>
     /// <c>enc.v1.{base64url(code id)}.{base64url(nonce ‖ ciphertext ‖ tag)}</c>, AES-256-GCM under a key derived from
-    /// the current signing code, with everything before the ciphertext as associated data.
+    /// the current signing code, with everything before the ciphertext as associated data. The nonce is the first bytes
+    /// of an HMAC-SHA256 of the header and plaintext, under a key of its own.
     /// </summary>
     public string Encrypt(string plaintext, WorkflowDataKind kind)
     {
@@ -84,10 +91,24 @@ internal sealed class WorkflowDataEncryptor
         Span<byte> nonce = sealedBytes.AsSpan(0, NonceSize);
         Span<byte> ciphertext = sealedBytes.AsSpan(NonceSize, plainBytes.Length);
         Span<byte> tag = sealedBytes.AsSpan(NonceSize + plainBytes.Length, TagSize);
-        RandomNumberGenerator.Fill(nonce);
+        byte[] headerBytes = Encoding.UTF8.GetBytes(header);
 
-        using var aes = new AesGcm(DeriveKey(code.Code, kind), TagSize);
-        aes.Encrypt(nonce, plainBytes, ciphertext, tag, Encoding.UTF8.GetBytes(header));
+        using (
+            var hmac = IncrementalHash.CreateHMAC(
+                HashAlgorithmName.SHA256,
+                DeriveKey(code.Code, kind, KeyPurpose.Nonce)
+            )
+        )
+        {
+            hmac.AppendData(headerBytes);
+            hmac.AppendData(plainBytes);
+            Span<byte> mac = stackalloc byte[HMACSHA256.HashSizeInBytes];
+            hmac.GetHashAndReset(mac);
+            mac[..NonceSize].CopyTo(nonce);
+        }
+
+        using var aes = new AesGcm(DeriveKey(code.Code, kind, KeyPurpose.Encryption), TagSize);
+        aes.Encrypt(nonce, plainBytes, ciphertext, tag, headerBytes);
 
         return header + Base64Url.EncodeToString(sealedBytes);
     }
@@ -129,7 +150,7 @@ internal sealed class WorkflowDataEncryptor
         byte[] plainBytes = new byte[ciphertextLength];
         try
         {
-            using var aes = new AesGcm(DeriveKey(code.Code, kind), TagSize);
+            using var aes = new AesGcm(DeriveKey(code.Code, kind, KeyPurpose.Encryption), TagSize);
             aes.Decrypt(
                 sealedBytes.AsSpan(0, NonceSize),
                 sealedBytes.AsSpan(NonceSize, ciphertextLength),
@@ -172,16 +193,22 @@ internal sealed class WorkflowDataEncryptor
     }
 
     /// <summary>
-    /// HKDF-SHA256 over the app code, with the kind in the info. The signer keys HMAC with the code itself or an HMAC
-    /// of it, so these keys are independent of every signing key.
+    /// HKDF-SHA256 over the app code, with the kind and purpose in the info. The signer keys HMAC with the code itself
+    /// or an HMAC of it, so these keys are independent of every signing key.
     /// </summary>
-    private static byte[] DeriveKey(string code, WorkflowDataKind kind)
+    private static byte[] DeriveKey(string code, WorkflowDataKind kind, KeyPurpose purpose)
     {
-        string info = kind switch
+        string kindInfo = kind switch
         {
-            WorkflowDataKind.CallbackState => "altinn:workflow-engine:encryption:v1:callback-state",
-            WorkflowDataKind.CommandPayload => "altinn:workflow-engine:encryption:v1:command-payload",
+            WorkflowDataKind.CallbackState => "callback-state",
+            WorkflowDataKind.CommandPayload => "command-payload",
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+        };
+        string info = purpose switch
+        {
+            KeyPurpose.Encryption => $"altinn:workflow-engine:encryption:v1:{kindInfo}",
+            KeyPurpose.Nonce => $"altinn:workflow-engine:encryption-nonce:v1:{kindInfo}",
+            _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, null),
         };
         return HKDF.DeriveKey(
             HashAlgorithmName.SHA256,
@@ -190,5 +217,11 @@ internal sealed class WorkflowDataEncryptor
             salt: [],
             info: Encoding.UTF8.GetBytes(info)
         );
+    }
+
+    private enum KeyPurpose
+    {
+        Encryption,
+        Nonce,
     }
 }

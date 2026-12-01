@@ -51,14 +51,29 @@ public class WorkflowDataEncryptorTests
     }
 
     [Fact]
-    public void Encrypt_SamePlaintextTwice_GivesDifferentCiphertexts()
+    public void Encrypt_SamePlaintextTwice_GivesTheSameValue()
     {
         WorkflowDataEncryptor encryptor = Create(signing: _current, validation: [_current]);
 
-        Assert.NotEqual(
+        Assert.Equal(
             encryptor.Encrypt(Plaintext, WorkflowDataKind.CommandPayload),
             encryptor.Encrypt(Plaintext, WorkflowDataKind.CommandPayload)
         );
+    }
+
+    [Fact]
+    public void Encrypt_OtherPlaintextOrKind_GivesAnotherNonce()
+    {
+        WorkflowDataEncryptor encryptor = Create(signing: _current, validation: [_current]);
+
+        string[] nonces =
+        [
+            Nonce(encryptor.Encrypt(Plaintext, WorkflowDataKind.CommandPayload)),
+            Nonce(encryptor.Encrypt(Plaintext + " ", WorkflowDataKind.CommandPayload)),
+            Nonce(encryptor.Encrypt(Plaintext, WorkflowDataKind.CallbackState)),
+        ];
+
+        Assert.Equal(nonces.Length, nonces.Distinct(StringComparer.Ordinal).Count());
     }
 
     [Fact]
@@ -207,6 +222,30 @@ public class WorkflowDataEncryptorTests
                 encryptor.Unprotect(sent, WorkflowDataKind.CommandPayload)
             )
         );
+    }
+
+    [Fact]
+    public void ToStepRequest_SamePayloadTwice_SendsTheSameCommand()
+    {
+        WorkflowDataEncryptor encryptor = Create(signing: _current, validation: [_current], encrypt: true);
+        var step = new PlannedStep
+        {
+            CommandKey = StartTask.Key,
+            OperationId = StartTask.Key,
+            Payload = new ProcessTaskStagePayload(StageIndex: 2),
+        };
+        var resolver = new ProcessStepOptionsResolver([]);
+
+        Assert.Equal(
+            JsonSerializer.Serialize(step.ToStepRequest(resolver, encryptor).Command),
+            JsonSerializer.Serialize(step.ToStepRequest(resolver, encryptor).Command)
+        );
+    }
+
+    private static string Nonce(string encrypted)
+    {
+        string sealedPart = encrypted[(encrypted.LastIndexOf('.') + 1)..];
+        return Convert.ToHexString(System.Buffers.Text.Base64Url.DecodeFromChars(sealedPart).AsSpan(0, 12));
     }
 
     private static WorkflowDataEncryptor Create(

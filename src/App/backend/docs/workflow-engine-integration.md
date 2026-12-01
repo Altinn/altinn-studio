@@ -185,7 +185,9 @@ Storage. The app signs the state with an HMAC.
 
 With `AppSettings.EncryptWorkflowEngineData` on, which it is in production when not set, the app also encrypts the
 state and each step's command payload with AES-GCM, under a key derived from the same app code. The engine's database
-and dashboard then hold no readable instance data. Only writing follows the setting. The app recognizes an encrypted
+and dashboard then show neither in readable form, though the request context, including the acting user, stays
+readable. The same plaintext encrypts to the same value, so a retried enqueue still matches the fingerprint the
+engine stored for its idempotency key. Only writing follows the setting. The app recognizes an encrypted
 value by its `enc.v1.` prefix and reads plain ones too, so turning it on or off does not break workflows in flight.
 This protects data at rest in the engine, not from someone in the cluster, since app pods can read Storage.
 

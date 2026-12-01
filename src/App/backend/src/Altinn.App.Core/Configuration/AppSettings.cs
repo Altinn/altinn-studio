@@ -118,7 +118,7 @@ public class AppSettings
 
     /// <summary>
     /// Whether the app encrypts the callback state and command payloads it hands the workflow engine, so the engine's
-    /// database holds no readable instance data. The key is derived from the app code that signs the callback token.
+    /// database does not hold them in readable form. The request context, including the acting user, stays readable. The key is derived from the app code that signs the callback token.
     /// Only writing follows this setting: the app reads both encrypted and plain state and payloads, so changing it
     /// does not break running workflows. When not set, it is on in production and off in every other environment.
     /// </summary>
