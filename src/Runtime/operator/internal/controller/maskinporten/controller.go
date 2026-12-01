@@ -1,4 +1,4 @@
-//nolint:gosec,nestif,predeclared // Production controller behavior is kept close to the pre-refactor implementation; suppress controller-local lint findings rather than riskier rewrites.
+//nolint:gosec,nestif,predeclared // Requeue jitter needs no cryptographic randomness, and the requeue helpers are kept as they were.
 package maskinporten
 
 import (
