@@ -16,7 +16,7 @@ describe('DefaultPaymentPolicyBuilder', () => {
           ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testTaskId',
           description:
             'Rule that defines that user with specified role(s) can pay, reject and confirm for testOrg/testApp when it is in payment task',
-          subject: [],
+          subject: ['urn:altinn:rolecode:priv', 'urn:altinn:rolecode:dagl'],
           actions: ['read', 'pay', 'confirm', 'reject'],
           resources: [
             ['urn:altinn:org:testOrg', 'urn:altinn:app:testApp', 'urn:altinn:task:testTaskId'],

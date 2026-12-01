@@ -24,10 +24,15 @@ export class PaymentPolicyBuilder {
     return {
       ruleId: this.buildRuleId(taskId),
       description: this.ruleDescription,
-      subject: [],
+      subject: this.defaultSubjects,
       actions: this.getDefaultActions,
       resources: [this.buildResources(taskId)],
     };
+  }
+
+  // The same roles that the app template gives access to the instance.
+  private get defaultSubjects(): Array<string> {
+    return ['urn:altinn:rolecode:priv', 'urn:altinn:rolecode:dagl'];
   }
 
   private get getDefaultActions(): Array<Action> {

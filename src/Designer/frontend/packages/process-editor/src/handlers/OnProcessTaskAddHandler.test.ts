@@ -85,7 +85,7 @@ describe('OnProcessTaskAddHandler', () => {
             ['urn:altinn:org:testOrg', 'urn:altinn:app:testApp', 'urn:altinn:task:testElementId'],
           ],
           ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testElementId',
-          subject: [],
+          subject: ['urn:altinn:rolecode:priv', 'urn:altinn:rolecode:dagl'],
         },
       ],
     };
