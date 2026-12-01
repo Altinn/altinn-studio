@@ -18,6 +18,69 @@ public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
     [Fact]
     public async Task SigningStepSeesTheTaskIdsAndContributorsOfTheEarlierSteps()
     {
+        WriteApp(
+            """
+                {
+                  "id": "signatures",
+                  "allowedContributers": ["app:owned"],
+                  "taskId": "Task_2",
+                  "minCount": 1
+                }
+            """
+        );
+
+        var step = await SigningStepOfTheUpgrade();
+
+        Assert.Contains(
+            """
+                {
+                  "id": "signatures",
+                  "allowedContributors": ["app:owned"],
+                  "taskIds": ["Task_2"],
+                  "minCount": 1,
+                  "actionRequiredToRead": "signature-access",
+                  "actionRequiredToWrite": "signature-access"
+                }
+            """,
+            _app.Read("config/applicationmetadata.json"),
+            StringComparison.Ordinal
+        );
+
+        // The minCount applies in the task through the taskIds that replaced taskId, so the task is left alone.
+        Assert.StartsWith(
+            "Set actionRequiredToRead and actionRequiredToWrite",
+            Assert.Single(step.Messages).Text,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("runDefaultValidator", _app.Read("config/process/process.bpmn"));
+    }
+
+    [Fact]
+    public async Task SigningStepDoesNotSetAMinCountThatTheReplacedTaskIdBindsToAnotherTask()
+    {
+        WriteApp(
+            """
+                {
+                  "id": "signatures",
+                  "allowedContributors": ["app:owned"],
+                  "actionRequiredToRead": "signature-access",
+                  "actionRequiredToWrite": "signature-access",
+                  "taskId": "Task_1"
+                }
+            """
+        );
+
+        var step = await SigningStepOfTheUpgrade();
+
+        var todo = Assert.Single(step.Messages, message => message.Status == UpgradeMessageStatus.Todo);
+        Assert.Contains("would apply in task(s) 'Task_1' as well", todo.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("minCount", _app.Read("config/applicationmetadata.json"));
+        Assert.DoesNotContain("runDefaultValidator", _app.Read("config/process/process.bpmn"));
+    }
+
+    /// <summary>A v8 app with a data task and a signing task that lists the sign action.</summary>
+    private void WriteApp(string signatureDataType)
+    {
         _app.Write(
             "App.csproj",
             """
@@ -39,6 +102,9 @@ public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
                       <bpmn:extensionElements>
                         <altinn:taskExtension>
                           <altinn:taskType>signing</altinn:taskType>
+                          <altinn:actions>
+                            <altinn:action>sign</altinn:action>
+                          </altinn:actions>
                           <altinn:signatureConfig>
                             <altinn:signatureDataType>signatures</altinn:signatureDataType>
                           </altinn:signatureConfig>
@@ -59,24 +125,20 @@ public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
                     "1",
                     AnyOf(AllOf(SubjectOrg("ttd"))),
                     AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
-                    AnyOf(AllOf(Action("read")), AllOf(Action("write")), AllOf(Action("complete")))
+                    AnyOf(
+                        AllOf(Action("read")),
+                        AllOf(Action("write")),
+                        AllOf(Action("complete")),
+                        AllOf(Action("signature-access"))
+                    )
                 )
             )
         );
-        _app.Write(
-            "config/applicationmetadata.json",
-            Metadata(
-                """
-                    {
-                      "id": "signatures",
-                      "allowedContributers": ["app:owned"],
-                      "taskId": "Task_2",
-                      "minCount": 1
-                    }
-                """
-            )
-        );
+        _app.Write("config/applicationmetadata.json", Metadata(signatureDataType));
+    }
 
+    private async Task<UpgradeStep> SigningStepOfTheUpgrade()
+    {
         var report = new UpgradeReport();
         await V8Tov9Upgrade.RunAsync(
             new V8Tov9UpgradeOptions(
@@ -94,28 +156,6 @@ public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
             )
         );
 
-        Assert.Contains(
-            """
-                {
-                  "id": "signatures",
-                  "allowedContributors": ["app:owned"],
-                  "taskIds": ["Task_2"],
-                  "minCount": 1,
-                  "actionRequiredToRead": "signature-access",
-                  "actionRequiredToWrite": "signature-access"
-                }
-            """,
-            _app.Read("config/applicationmetadata.json"),
-            StringComparison.Ordinal
-        );
-
-        // The minCount applies in the task through the taskIds that replaced taskId, so nothing is left to do.
-        var step = Assert.Single(report.Steps, s => s.Name == "Signing tasks");
-        Assert.Collection(
-            step.Messages,
-            actions => Assert.StartsWith("Set actionRequiredToRead and actionRequiredToWrite", actions.Text),
-            policy => Assert.Contains("the action(s) [signature-access] on ttd/myapp", policy.Text)
-        );
-        Assert.DoesNotContain(step.Messages, message => message.Status == UpgradeMessageStatus.Todo);
+        return Assert.Single(report.Steps, step => step.Name == "Signing tasks");
     }
 }

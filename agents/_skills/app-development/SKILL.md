@@ -87,10 +87,14 @@ without validation. The upgrade does not inspect actions returned by backend cod
 An empty `show` list still checks errors configured to appear immediately. See the
 [navigation validation upgrade guidance](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/#navigasjonskomponenter-bruker-egne-valideringsinnstillinger).
 
-For a signing task TODO, ask the developer whether a validator of the app's own requires the signatures. If none
-does, make the reported change, and test that the app still accepts the instances it should. It then refuses to leave
-the signing task until the signatures are there. Keep what the upgrade set on the data types of the signing task and
-in `policy.xml`: the v9 build requires it, and it keeps the signatures and signee states to the app.
+The upgrade makes a signing task require a signature where nothing in its configuration did. It adds
+`runDefaultValidator` to the task, sets `minCount` to 1 on the signature data type when the task has no signee
+provider, and names each task it changed. Keep that, unless the developer says an instance is meant to leave the task
+unsigned. A signing task TODO means the upgrade left the task as it was, and says why: the task does not list the
+`sign` action, `runDefaultValidator` is written out as `false`, or the `minCount` would apply in another task too. Ask
+the developer whether a validator of the app's own requires the signatures before you make the reported change. Keep
+what the upgrade set on the data types of the signing task and in `policy.xml`: the v9 build requires it, and it keeps
+the signatures and signee states to the app.
 
 Maskinporten needs deliberate handling. A v9 app has **one** Maskinporten identity and never configures its own
 credentials: it reads whatever the platform provisions for it. Deployed, that is the client Studio provisions. On a
