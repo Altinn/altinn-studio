@@ -855,6 +855,9 @@ func (w *fuzzWorld) request() Request {
 // Reconciler's error, unless the injected fault caused it.
 func (w *fuzzWorld) reconcile(op byte, failKind byte) error {
 	if w.crd == nil {
+		if op != opReconcile {
+			w.faultMisses++ // there is no reconcile for the fault to strike
+		}
 		return nil // instance not found: nothing to do
 	}
 	w.fault = fuzzFault{op: op, kind: failKind % failKindCount}
