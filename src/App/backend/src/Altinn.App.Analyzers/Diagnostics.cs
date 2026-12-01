@@ -428,7 +428,7 @@ public static class Diagnostics
         // Storage enforces a data type's required actions, in its own API as well as through the app. It does not
         // enforce allowedContributors, which only the app's API does (ALTINNAPP1016). '{1}' is what the task keeps,
         // '{3}' what the data type lacks, and '{4}' what follows.
-        public static readonly DiagnosticDescriptor SigningDataTypeNotRestricted = Warning(
+        public static readonly DiagnosticDescriptor SigningDataTypeNotRestricted = Error(
             "ALTINNAPP1032",
             Category.Process,
             "Signing data type must require an action to read and write",

@@ -205,7 +205,7 @@ public class SigningTaskUtilsTests
         }
 
         Assert.All(diagnostics, d => Assert.Equal(NotRestricted, d.Id));
-        Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Warning, d.Severity));
+        Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
         Assert.Collection(
             diagnostics,
             d =>

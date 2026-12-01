@@ -13,7 +13,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Added
 
 - Build check `ALTINNAPP1031` (warning) reports a signing task that requires no signature, because neither `runDefaultValidator` nor a `minCount` on the signature data type applies in it. A user with `write` can then send the instance on unsigned.
-- Build check `ALTINNAPP1032` (warning) reports a signing task whose signature or signee state data type lacks `actionRequiredToRead` or `actionRequiredToWrite`. Without them, users can read that data, and change it through the Storage API. Set both to an action only the service owner has, such as `signature-access`.
+- Build check `ALTINNAPP1032` (error) reports a signing task whose signature or signee state data type lacks `actionRequiredToRead` or `actionRequiredToWrite`. Without them, users can read that data, and change it through the Storage API. Set both to an action only the service owner has, such as `signature-access`.
 - Repeating group rows show an icon for their most severe validation message. The icon lists the row's messages, each leading to its field, and rows edited in the table show them in a panel below the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853), [#19946](https://github.com/Altinn/altinn-studio/issues/19946))
 
 ### Changed
