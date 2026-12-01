@@ -169,16 +169,12 @@ func markRotationRestartPending(
 func (r *Reconciler) updateStatusWithError(
 	ctx context.Context,
 	origError error,
-	errorType string,
 	msg string,
 	instance *resourcesv1alpha1.MaskinportenClient,
 	results CommandResultList,
 ) {
-	origSpan := trace.SpanFromContext(ctx)
 	logger := log.FromContext(ctx)
 	logger.Error(origError, "Reconciliation of MaskinportenClient failed", "failure", msg)
-
-	commontelemetry.SetError(origSpan, errorType, origError)
 
 	timestamp := metav1.Now()
 	instance.Status.LastSynced = &timestamp
@@ -187,7 +183,7 @@ func (r *Reconciler) updateStatusWithError(
 	// Map CommandResultList to ActionHistory (includes failed commands)
 	if len(results) > 0 {
 		var traceId string
-		if sc := origSpan.SpanContext(); sc.HasTraceID() {
+		if sc := trace.SpanFromContext(ctx).SpanContext(); sc.HasTraceID() {
 			traceId = sc.TraceID().String()
 		}
 		newRecords := mapCommandResultsToActionRecords(results, traceId)

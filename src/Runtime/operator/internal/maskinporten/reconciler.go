@@ -14,7 +14,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	commontelemetry "altinn.studio/common/telemetry"
 	resourcesv1alpha1 "altinn.studio/operator/api/v1alpha1"
 	"altinn.studio/operator/internal/assert"
 	opclock "altinn.studio/operator/internal/clock"
@@ -81,12 +80,22 @@ func (r Request) deleting() bool {
 	return !r.Instance.DeletionTimestamp.IsZero()
 }
 
+// ReconcileError is an error from Reconcile, with the error type the controller records on its span:
+// fetch_current_state, reconcile or update_status.
+type ReconcileError struct {
+	Err  error
+	Type string
+}
+
+func (e *ReconcileError) Error() string { return e.Err.Error() }
+
+func (e *ReconcileError) Unwrap() error { return e.Err }
+
 // Reconcile brings the app's client, secret and the MaskinportenClient's status in line with its spec.
 // It returns a *MissingSecretError, without recording an error in status, when the app secret doesn't
-// exist yet. Errors are recorded on the span in ctx.
+// exist yet. Other errors are *ReconcileError.
 func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, req Request) error {
 	logger := log.FromContext(ctx)
-	span := trace.SpanFromContext(ctx)
 	instance := req.Instance
 
 	currentState, err := r.fetchState(ctx, req)
@@ -94,14 +103,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, 
 		if _, ok := errors.AsType[*MissingSecretError](err); ok {
 			return err
 		}
-		r.updateStatusWithError(ctx, err, "fetch_current_state", "fetchCurrentState failed", instance, nil)
-		return err
+		r.updateStatusWithError(ctx, err, "fetchCurrentState failed", instance, nil)
+		return &ReconcileError{Type: "fetch_current_state", Err: err}
 	}
 
 	executedCommands, err := r.execute(ctx, configValue, currentState)
 	if err != nil {
-		r.updateStatusWithError(ctx, err, "reconcile", "reconcile failed", instance, executedCommands)
-		return err
+		r.updateStatusWithError(ctx, err, "reconcile failed", instance, executedCommands)
+		return &ReconcileError{Type: "reconcile", Err: err}
 	}
 
 	if !req.deleting() {
@@ -116,9 +125,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, 
 			message = "No actions needed during deletion"
 		}
 		if err := r.updateStatus(ctx, instance, reason, message, executedCommands); err != nil {
-			commontelemetry.SetError(span, "update_status", err)
 			logger.Error(err, "Failed to update MaskinportenClient status")
-			return err
+			return &ReconcileError{Type: "update_status", Err: err}
 		}
 		return nil
 	}
@@ -132,9 +140,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, 
 	reason := "Reconciled"
 	message := fmt.Sprintf("Reconciled %d resources", len(executedCommands))
 	if err := r.updateStatus(ctx, instance, reason, message, executedCommands); err != nil {
-		commontelemetry.SetError(span, "update_status", err)
 		logger.Error(err, "Failed to update MaskinportenClient status")
-		return err
+		return &ReconcileError{Type: "update_status", Err: err}
 	}
 
 	logger.Info("Reconciled MaskinportenClient")
