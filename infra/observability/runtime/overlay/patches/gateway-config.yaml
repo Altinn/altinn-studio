@@ -29,8 +29,8 @@ spec:
         attributes:
           - key: altinn.telemetry.route
             action: delete
-      # Telemetry without the router's verdict (routing/*). otelcol_processor_filter_*_filtered
-      # counts it, by processor and pipeline.
+      # Telemetry without a route the gateway knows (routing/*).
+      # otelcol_processor_filter_*_filtered{filter="filter/unrouted"} counts it.
       filter/unrouted:
         error_mode: ignore
         traces:
@@ -127,9 +127,8 @@ spec:
               - aggregate_on_attributes("sum", ["http.request.method", "http.response.status_code"]) where instrumentation_scope.name == "Microsoft.AspNetCore.Hosting"
 
     connectors:
-      # Routes on the router's verdict. The router drops what it can't route, so telemetry
-      # without a verdict comes from something it doesn't know, and is dropped here too,
-      # rather than sent to our workspace or the service owner's.
+      # Routes on the router's verdict. The gateway drops telemetry with a missing or unknown
+      # route, such as an older router's, so that it can't reach the wrong workspace.
       routing/traces:
         default_pipelines: [traces/unrouted]
         table:
