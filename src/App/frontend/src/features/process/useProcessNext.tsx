@@ -13,6 +13,7 @@ import { useHasPendingScans, useLaxInstanceId } from 'src/features/instance/Inst
 import { Lang } from 'src/features/language/Lang';
 import { useCurrentLanguage } from 'src/features/language/LanguageProvider';
 import { usePdfModeActive } from 'src/features/pdf/PdfWrapper';
+import { applyInitialValidations } from 'src/features/validation/backendValidation/backendValidationUtils';
 import { useOnFormSubmitValidation } from 'src/features/validation/callbacks/onFormSubmitValidation';
 import { useNavigateToTask } from 'src/hooks/useNavigatePage';
 import { TaskKeys } from 'src/routesBuilder';
@@ -101,12 +102,16 @@ function useProcessNextInternal({ action, beforeProcessNext, onValidationIssues 
 export function useProcessNext({ action }: ProcessNextProps = {}) {
   const onFormSubmitValidation = useOnFormSubmitValidation();
   const updateInitialValidations = useUpdateInitialValidations();
+  const updateBackendValidations = FormStore.validation.useUpdateBackendValidations();
   const setShowAllUnboundValidations = FormStore.validation.useSetShowAllUnboundValidations();
 
   return useProcessNextInternal({
     action,
     beforeProcessNext: async () => await onFormSubmitValidation(),
     onValidationIssues: async (validationIssues) => {
+      // Only process/next runs all validators, so its issues replace the ones from validators that skip saves. Updating
+      // the cache is not enough for that, as BackendValidation keeps those issues when the cache changes.
+      applyInitialValidations(validationIssues, updateBackendValidations);
       updateInitialValidations(validationIssues);
 
       const hasValidationErrors = await onFormSubmitValidation(true);

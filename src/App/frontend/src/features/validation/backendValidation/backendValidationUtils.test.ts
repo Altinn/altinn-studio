@@ -108,6 +108,7 @@ describe('updateIncrementalValidations', () => {
       { Patched: [issue({ source: 'Patched', field: 'other', customTextKey: 'patched' })] },
       [issue({ source: 'Kept', field: 'group[1].name', componentId: 'name', rowIndexes: [1], customTextKey: 'kept' })],
       update,
+      [],
     );
 
     expect(update).toHaveBeenCalledTimes(1);
@@ -134,6 +135,7 @@ describe('updateIncrementalValidations', () => {
         issue({ source: 'Kept', componentId: 'kept', customTextKey: 'kept' }),
       ],
       update,
+      [],
     );
 
     expect(update).toHaveBeenCalledTimes(1);

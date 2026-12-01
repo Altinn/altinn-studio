@@ -276,7 +276,12 @@ function makeActions(
     state.data.manualSaveRequested = false;
 
     if (validationIssues) {
-      updateIncrementalValidations(validationIssues, state.validation.backendIssues, updateBackendValidations(state));
+      updateIncrementalValidations(
+        validationIssues,
+        state.validation.backendIssues,
+        updateBackendValidations(state),
+        state.validation.state.task,
+      );
     }
 
     if (instance) {

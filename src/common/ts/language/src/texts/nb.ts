@@ -82,6 +82,9 @@ export function nb() {
     'form_filler.suggestion_toggle': 'Forslag',
     'form_filler.dropdown_alert': 'Er du sikker på at du vil endre til <b>{0}</b>?',
     'form_filler.error_report_header': 'Du må rette disse feilene før du kan gå videre',
+    'form_filler.error_report_header_found_on_submit': 'Disse feilene ble funnet da du sendte inn',
+    'form_filler.error_report_submit_again':
+      'Disse feilene blir først sjekket på nytt når du sender inn.',
     'form_filler.error_required': 'Du må fylle ut {0}',
     'form_filler.file_upload_valid_file_format_all': 'alle',
     'form_filler.file_uploader_add_attachment': 'Legg til flere vedlegg',
@@ -540,6 +543,7 @@ export function nb() {
     'soft_validation.warning_title': 'OBS',
     'soft_validation.success_title': 'Så flott!',
     'validation.generic_field': 'dette feltet',
+    'validation.submit_again': '(Sjekkes på nytt når du sender inn)',
     'validation_errors.min': 'Minste gyldig tall er {0}',
     'validation_errors.max': 'Største gyldig tall er {0}',
     'validation_errors.minLength': 'Bruk {0} eller flere tegn',

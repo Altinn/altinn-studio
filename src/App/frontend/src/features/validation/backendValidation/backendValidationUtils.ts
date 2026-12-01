@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 
 import { BackendValidationSeverity, BuiltInValidationIssueSources, ValidationMask } from 'src/features/validation';
+import type { FormStoreState } from 'src/features/form/FormContext';
 import type { TextReference } from 'src/features/language/useLanguage';
 import type {
   BackendComponentValidation,
@@ -217,4 +218,22 @@ export function mapValidatorGroupsToDataModelValidations(
   }
 
   return backendValidations;
+}
+
+/**
+ * Replaces all backend validation state with a full set of issues. These can be put together from more than one
+ * response, so `initial` is the response that waitForValidation compares with the cached one.
+ */
+export function applyInitialValidations(
+  issues: BackendValidationIssue[],
+  updateBackendValidations: FormStoreState['validation']['updateBackendValidations'],
+  initial = issues,
+) {
+  updateBackendValidations(
+    mapValidatorGroupsToDataModelValidations(mapBackendValidationsToValidatorGroups(issues)),
+    { initial },
+    mapBackendIssuesToTaskValidations(issues),
+    mapBackendIssuesToComponentValidations(issues),
+    issues,
+  );
 }

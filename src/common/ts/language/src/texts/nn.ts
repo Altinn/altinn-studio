@@ -82,6 +82,9 @@ export function nn() {
     'form_filler.back_to_summary': 'Attende til samandrag',
     'form_filler.back_to_page': 'Attende til {0}',
     'form_filler.error_report_header': 'Du må retta desse feila før du kan gå vidare',
+    'form_filler.error_report_header_found_on_submit': 'Desse feila vart funne då du sende inn',
+    'form_filler.error_report_submit_again':
+      'Desse feila blir først sjekka på nytt når du sender inn.',
     'form_filler.error_required': 'Du må fylla ut {0}',
     'form_filler.file_upload_valid_file_format_all': 'alle',
     'form_filler.file_uploader_add_attachment': 'Legg til fleire vedlegg',
@@ -538,6 +541,7 @@ export function nn() {
     'soft_validation.warning_title': 'OBS',
     'soft_validation.success_title': 'Så flott!',
     'validation.generic_field': 'dette feltet',
+    'validation.submit_again': '(Blir sjekka på nytt når du sender inn)',
     'validation_errors.min': 'Minste gyldige tal er {0}',
     'validation_errors.max': 'Største gyldige tal er {0}',
     'validation_errors.minLength': 'Bruk {0} eller fleire teikn',
