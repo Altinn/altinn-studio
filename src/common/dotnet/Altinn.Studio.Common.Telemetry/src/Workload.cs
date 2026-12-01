@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
 namespace Altinn.Studio.Common.Telemetry;
@@ -16,11 +15,9 @@ public static class Workload
     /// The one metric every service reports under the same name, outside its own <c>altinn.&lt;service&gt;.</c>
     /// namespace.
     /// </summary>
-    public const string StartTimeMetricName = "altinn.workload.start_time";
+    public const string StartTimeMetricName = StartTimeGauge.MetricName;
 
     private static readonly Meter _meter = new("Altinn.Studio.Workload");
-
-    private static readonly double _startTime = ResolveProcessStartTime();
 
     /// <summary>
     /// The <c>service.instance.id</c> resource attribute when the deployment sets none in <c>OTEL_RESOURCE_ATTRIBUTES</c>:
@@ -30,22 +27,8 @@ public static class Workload
     public static string InstanceId { get; } = Guid.NewGuid().ToString();
 
     /// <summary>
-    /// The <c>altinn.workload.start_time</c> gauge: the process start time in seconds since the Unix epoch, reported at
-    /// every collection whether or not the service is doing anything. <see cref="AltinnStudioOpenTelemetry"/> adds its
-    /// meter. It's created once per process, so that every meter provider in the process sees one gauge, as with
-    /// several test hosts.
+    /// The <c>altinn.workload.start_time</c> gauge, on a meter of its own. <see cref="AltinnStudioOpenTelemetry"/> adds
+    /// its meter.
     /// </summary>
-    public static ObservableGauge<double> StartTime { get; } =
-        _meter.CreateObservableGauge(
-            StartTimeMetricName,
-            static () => _startTime,
-            unit: "s",
-            description: "Process start time in seconds since the Unix epoch."
-        );
-
-    private static double ResolveProcessStartTime()
-    {
-        using var process = Process.GetCurrentProcess();
-        return new DateTimeOffset(process.StartTime.ToUniversalTime()).ToUnixTimeMilliseconds() / 1000d;
-    }
+    public static ObservableGauge<double> StartTime { get; } = StartTimeGauge.Create(_meter);
 }
