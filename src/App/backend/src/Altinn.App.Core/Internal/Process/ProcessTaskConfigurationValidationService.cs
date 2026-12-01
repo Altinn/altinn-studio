@@ -426,10 +426,14 @@ internal sealed class ProcessTaskConfigurationValidationService(
             .DistinctBy(task => task.Type, StringComparer.Ordinal)
             .ToDictionary(task => task.Type, StringComparer.Ordinal);
 
+        // Type is declared non-null, but an app task can still return null, and then answers to no BPMN task.
+        IProcessTask? BuiltInTaskWithTypeOf(IProcessTask task) =>
+            task.Type is null ? null : builtInTasks.GetValueOrDefault(task.Type);
+
         var appTasks = new List<IProcessTask>();
         foreach (IServiceTask task in serviceTasks.Where(task => !IsBuiltIn(task)))
         {
-            if (builtInTasks.TryGetValue(task.Type, out IProcessTask? builtInTask))
+            if (BuiltInTaskWithTypeOf(task) is { } builtInTask)
             {
                 appTasks.Add(task);
                 findings.Add(BuiltInTypeTaken(task, builtInTask));
@@ -437,7 +441,7 @@ internal sealed class ProcessTaskConfigurationValidationService(
         }
         foreach (IProcessTask task in processTasks.Where(task => !IsBuiltIn(task)))
         {
-            if (builtInTasks.TryGetValue(task.Type, out IProcessTask? builtInTask) && builtInTask is IServiceTask)
+            if (BuiltInTaskWithTypeOf(task) is IServiceTask builtInTask)
             {
                 appTasks.Add(task);
                 findings.Add(BuiltInTypeTaken(task, builtInTask));
