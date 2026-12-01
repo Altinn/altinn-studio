@@ -948,7 +948,7 @@ public class ProcessTaskConfigurationValidationServiceTests
     }
 
     [Fact]
-    public async Task StartAsync_AppServiceTaskWithABuiltInProcessTaskType_FailsValidation_WithoutElementAdvice()
+    public async Task StartAsync_AppServiceTaskWithABuiltInProcessTaskType_FailsValidationWithoutElementAdvice()
     {
         // The lookup takes service tasks first, so the app's task would take over every data task. Advice to change
         // the data tasks to <bpmn:serviceTask> elements would complete that.
