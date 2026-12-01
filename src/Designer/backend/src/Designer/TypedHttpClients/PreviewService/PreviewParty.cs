@@ -8,4 +8,10 @@ public enum PreviewParty
 
     /// <summary>An organization.</summary>
     Organization,
+
+    /// <summary>A subunit of the organization.</summary>
+    Subunit,
+
+    /// <summary>A bankruptcy estate.</summary>
+    BankruptcyEstate,
 }

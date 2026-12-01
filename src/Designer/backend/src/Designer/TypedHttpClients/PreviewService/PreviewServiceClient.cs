@@ -33,9 +33,14 @@ public class PreviewServiceClient(HttpClient httpClient, PreviewServiceSettings 
     )
     {
         Uri baseUrl = BaseUrl;
-        using JsonContent content = JsonContent.Create(
-            new StartSessionRequest(developer, org, app, party == PreviewParty.Organization ? "organization" : "person")
-        );
+        string partyName = party switch
+        {
+            PreviewParty.Organization => "organization",
+            PreviewParty.Subunit => "subunit",
+            PreviewParty.BankruptcyEstate => "bankruptcyEstate",
+            _ => "person",
+        };
+        using JsonContent content = JsonContent.Create(new StartSessionRequest(developer, org, app, partyName));
         using HttpResponseMessage response = await httpClient.PostAsync(
             new Uri(baseUrl, "sessions"),
             content,

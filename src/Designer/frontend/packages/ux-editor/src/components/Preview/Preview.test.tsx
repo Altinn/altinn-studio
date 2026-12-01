@@ -9,6 +9,7 @@ import { appContextMock } from '../../testing/appContextMock';
 import { previewSessionPage } from 'app-shared/api/paths';
 import { app, layoutSet, org } from '@designer/testing/testids';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
+import { applicationMetadata } from 'app-shared/mocks/mocks';
 
 describe('Preview', () => {
   afterEach(() => {
@@ -237,6 +238,33 @@ describe('Preview', () => {
     );
 
     expect(screen.getByText(textMock('general.page_error_title'))).toBeInTheDocument();
+  });
+
+  it("shows the app's start page, and no form data, for a party the app does not let start it", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(`previewParty:${org}/${app}`, '"organization"');
+    const createPreviewSessionInstance = vi.fn();
+    const getAppMetadata = vi.fn().mockResolvedValue({
+      ...applicationMetadata,
+      partyTypesAllowed: {
+        bankruptcyEstate: false,
+        organisation: false,
+        person: true,
+        subUnit: false,
+      },
+    });
+    render({ queries: { createPreviewSessionInstance, getAppMetadata } });
+    await waitForElementToBeRemoved(() =>
+      screen.queryByText(textMock('preview.loading_preview_controller')),
+    );
+
+    expect(appContextMock.previewIframeRef.current.src).toBe(mockSessionUrl);
+    expect(createPreviewSessionInstance).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: textMock('ux_editor.preview.options') }));
+    expect(
+      screen.queryByRole('menuitem', { name: textMock('ux_editor.preview.edit_form_data') }),
+    ).not.toBeInTheDocument();
+    localStorage.clear();
   });
 
   it("points the iframe at the layout set's task in the preview session", async () => {

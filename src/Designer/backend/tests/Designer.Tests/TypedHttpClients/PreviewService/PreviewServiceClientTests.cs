@@ -38,6 +38,22 @@ public class PreviewServiceClientTests : IDisposable
         Assert.Equal("person", request.RootElement.GetProperty("party").GetString());
     }
 
+    [Theory]
+    [InlineData(PreviewParty.Organization, "organization")]
+    [InlineData(PreviewParty.Subunit, "subunit")]
+    [InlineData(PreviewParty.BankruptcyEstate, "bankruptcyEstate")]
+    public async Task StartSession_NamesTheParty_AsThePreviewServiceKnowsIt(PreviewParty party, string name)
+    {
+        _server
+            .Given(Request.Create().WithPath("/sessions").UsingPost())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBodyAsJson(new { url = SessionUrl }));
+
+        await Client().StartSession("developer", "ttd", "my-app", party, CancellationToken.None);
+
+        using JsonDocument request = JsonDocument.Parse(Assert.Single(_server.LogEntries).RequestMessage.Body);
+        Assert.Equal(name, request.RootElement.GetProperty("party").GetString());
+    }
+
     [Fact]
     public async Task StartSession_ReturnsNullWhenTheDeveloperHasNoWorkingCopy()
     {

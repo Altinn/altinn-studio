@@ -3,6 +3,9 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { textMock } from '@designer/testing/mocks/i18nMock';
 import { renderWithProviders } from '../../../testing/mocks';
+import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
+import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
+import { app, org } from '@designer/testing/testids';
 
 import { PreviewActions, type PreviewActionsProps } from './PreviewActions';
 
@@ -75,32 +78,61 @@ describe('PreviewActions', () => {
     expect(onEditFormData).toHaveBeenCalledTimes(1);
   });
 
-  it('lets the developer choose whom the user in preview acts for', async () => {
+  it('lets the developer choose whom the user in preview acts for, and shows the choice', async () => {
     const user = userEvent.setup();
     renderPreviewActions({ onStartOver: vi.fn() });
     await user.click(screen.getByRole('button', { name: textMock('ux_editor.preview.options') }));
     expect(
-      screen.getByRole('menuitemradio', { name: textMock('preview.test_as_person') }),
+      screen.getByRole('menuitemradio', {
+        name: textMock('preview.test_as_automatic', { party: textMock('preview.test_as_person') }),
+      }),
     ).toHaveAttribute('aria-checked', 'true');
 
     await user.click(
-      screen.getByRole('menuitemradio', { name: textMock('preview.test_as_organization') }),
+      screen.getByRole('menuitemradio', { name: textMock('preview.test_as_subunit') }),
     );
 
+    expect(
+      screen.getByText(
+        textMock('preview.test_as_chosen', { party: textMock('preview.test_as_subunit') }),
+      ),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: textMock('ux_editor.preview.options') }));
     expect(
-      screen.getByRole('menuitemradio', { name: textMock('preview.test_as_organization') }),
+      screen.getByRole('menuitemradio', { name: textMock('preview.test_as_subunit') }),
     ).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('goes back to acting automatically, which shows no choice', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(`previewParty:${org}/${app}`, '"organization"');
+    renderPreviewActions({ onStartOver: vi.fn() });
+    await user.click(screen.getByRole('button', { name: textMock('ux_editor.preview.options') }));
+
+    await user.click(
+      screen.getByRole('menuitemradio', {
+        name: textMock('preview.test_as_automatic', { party: textMock('preview.test_as_person') }),
+      }),
+    );
+
     expect(
-      screen.getByRole('menuitemradio', { name: textMock('preview.test_as_person') }),
-    ).toHaveAttribute('aria-checked', 'false');
+      screen.queryByText(
+        textMock('preview.test_as_chosen', { party: textMock('preview.test_as_organization') }),
+      ),
+    ).not.toBeInTheDocument();
   });
 });
 
-const renderPreviewActions = (props: Partial<PreviewActionsProps>) => {
+const renderPreviewActions = (
+  props: Partial<PreviewActionsProps>,
+  queries: Partial<ServicesContextProps> = {},
+) => {
   const defaultProps: PreviewActionsProps = {
     className: 'preview-actions',
     onCollapseToggle: vi.fn(),
   };
-  return renderWithProviders(<PreviewActions {...defaultProps} {...props} />);
+  return renderWithProviders(<PreviewActions {...defaultProps} {...props} />, {
+    queries,
+    queryClient: createQueryClientMock(),
+  });
 };

@@ -41,13 +41,15 @@ internal static partial class SessionEndpoints
             {
                 null or "person" => MockUser.PartyId,
                 "organization" => MockUser.OrganizationPartyId,
+                "subunit" => MockUser.SubunitPartyId,
+                "bankruptcyEstate" => MockUser.BankruptcyEstatePartyId,
                 _ => (int?)null,
             }
             is not int partyId
         )
         {
             return Results.Problem(
-                title: "The party is neither person nor organization.",
+                title: "The party is not person, organization, subunit or bankruptcyEstate.",
                 statusCode: StatusCodes.Status400BadRequest
             );
         }
@@ -180,7 +182,8 @@ internal static partial class SessionEndpoints
 /// <param name="Org">The app's service owner.</param>
 /// <param name="App">The app.</param>
 /// <param name="Party">
-/// Whom the user acts for: <c>person</c>, themself, which is the default, or <c>organization</c>.
+/// Whom the user acts for: <c>person</c>, themself, which is the default, <c>organization</c>, <c>subunit</c> or
+/// <c>bankruptcyEstate</c>.
 /// </param>
 internal sealed record StartSessionRequest(string? Developer, string? Org, string? App, string? Party = null);
 

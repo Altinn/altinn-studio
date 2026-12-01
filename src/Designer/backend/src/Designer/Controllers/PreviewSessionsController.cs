@@ -32,7 +32,8 @@ public class PreviewSessionsController(IPreviewServiceClient previewServiceClien
     /// <param name="org">The app's service owner.</param>
     /// <param name="app">The app.</param>
     /// <param name="party">
-    /// Whom the user in preview acts for: <c>person</c>, themself, which is the default, or <c>organization</c>.
+    /// Whom the user in preview acts for: <c>person</c>, themself, which is the default, <c>organization</c>,
+    /// <c>subunit</c> or <c>bankruptcyEstate</c>.
     /// </param>
     /// <param name="cancellationToken">A token to cancel the request.</param>
     /// <returns>The URL that opens the app in preview.</returns>
@@ -51,6 +52,8 @@ public class PreviewSessionsController(IPreviewServiceClient previewServiceClien
         {
             null or "person" => PreviewParty.Person,
             "organization" => PreviewParty.Organization,
+            "subunit" => PreviewParty.Subunit,
+            "bankruptcyEstate" => PreviewParty.BankruptcyEstate,
             _ => null,
         };
         if (previewParty is null)

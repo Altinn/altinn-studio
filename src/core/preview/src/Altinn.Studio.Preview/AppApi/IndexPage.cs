@@ -77,8 +77,7 @@ internal static class IndexPage
 
         JsonObject applicationMetadata = files.ApplicationMetadata() ?? [];
         applicationMetadata["onEntry"] ??= new JsonObject { ["show"] = "new-instance" };
-        // Any party may use the app in preview, whatever the app allows.
-        applicationMetadata["partyTypesAllowed"] = MockUser.PartyTypesThatLetAnyPartyIn();
+        applicationMetadata["partyTypesAllowed"] ??= MockUser.PartyTypesThatLetAnyPartyIn();
 
         var ui = new JsonObject
         {
