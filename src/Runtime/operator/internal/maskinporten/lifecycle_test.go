@@ -1,4 +1,4 @@
-//nolint:cyclop,gocyclo,maintidx,nilnil // The action, command and invariant switches read best flat; splitting them hides the model. Apply returns no response for commands without a callback.
+//nolint:cyclop,gocyclo,maintidx,nilnil // The action, command and invariant switches read best flat; splitting them hides the model. Apply returns no client for commands other than a create.
 package maskinporten
 
 import (
@@ -707,7 +707,7 @@ func isCrdCommand(cmd *Command) bool {
 	return false
 }
 
-func (e fuzzEffects) Apply(_ context.Context, state *ClientState, cmd *Command) (any, error) {
+func (e fuzzEffects) Apply(_ context.Context, state *ClientState, cmd *Command) (*ClientResponse, error) {
 	w := e.w
 	name := reflect.TypeOf(cmd.Data).Elem().Name()
 	crdWrite := isCrdCommand(cmd)
@@ -801,8 +801,8 @@ func (w *fuzzWorld) addApiClient(req *AddClientRequest, jwks *crypto.Jwks) strin
 	return id
 }
 
-// apply carries out one command against the world, and returns what its callback takes.
-func (w *fuzzWorld) apply(cmd *Command) (any, error) {
+// apply carries out one command against the world. For a create it returns the created client.
+func (w *fuzzWorld) apply(cmd *Command) (*ClientResponse, error) {
 	switch data := cmd.Data.(type) {
 	case *AddFinalizerCommand:
 		if !controllerutil.AddFinalizer(w.crd, FinalizerName) {
@@ -819,7 +819,7 @@ func (w *fuzzWorld) apply(cmd *Command) (any, error) {
 			return nil, errFuzzExpiredKey
 		}
 		id := w.addApiClient(data.Api.Req, data.Api.Jwks)
-		return &CreateClientInApiCommandResponse{Resp: &ClientResponse{ClientId: id}}, nil
+		return &ClientResponse{ClientId: id}, nil
 
 	case *UpdateClientInApiCommand:
 		c, ok := w.api[data.Api.ClientId]

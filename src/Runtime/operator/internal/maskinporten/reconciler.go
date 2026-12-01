@@ -34,11 +34,11 @@ type Effects interface {
 	GetAllClients(ctx context.Context) ([]ClientResponse, error)
 	// GetClient returns the client with its public keys, or an error wrapping ErrClientNotFound.
 	GetClient(ctx context.Context, clientId string) (*ClientResponse, *crypto.Jwks, error)
-	// Apply carries out a command, decided from state. It returns what the command's callback takes,
-	// if it has one: a *CreateClientInApiCommandResponse for CreateClientInApiCommand. A command that
+	// Apply carries out a command, decided from state. For a CreateClientInApiCommand it returns the
+	// created client, and for other commands nil. A command that
 	// writes the MaskinportenClient updates state.Crd in place, including its ResourceVersion, so that
 	// the status write that follows doesn't conflict.
-	Apply(ctx context.Context, state *ClientState, cmd *Command) (any, error)
+	Apply(ctx context.Context, state *ClientState, cmd *Command) (*ClientResponse, error)
 	// WriteStatus writes the MaskinportenClient's status.
 	WriteStatus(ctx context.Context, crd *resourcesv1alpha1.MaskinportenClient) error
 }
@@ -305,9 +305,20 @@ func (r *Reconciler) execute(
 	builders := make([]*CommandResultBuilder, len(commands))
 
 	var firstErr error
+	var createdClientId string
 	for i := range commands {
 		cmd := &commands[i]
 		assert.That(cmd.Data != nil, "Command.Data must be non-nil")
+
+		if data, ok := cmd.Data.(*UpdateSecretContentCommand); ok && data.SecretContent.ClientId == "" {
+			// Settings for the client created earlier in this reconcile.
+			content := *data.SecretContent
+			content.ClientId = createdClientId
+			cmd = &Command{Data: &UpdateSecretContentCommand{
+				SecretContent:       &content,
+				RotationFingerprint: data.RotationFingerprint,
+			}}
+		}
 
 		builders[i] = NewCommandResultBuilder(cmd.Data, r.clock.Now())
 
@@ -317,11 +328,11 @@ func (r *Reconciler) execute(
 			continue
 		}
 
-		resp, err := r.effects.Apply(ctx, currentState, cmd)
-		if err == nil && cmd.Callback != nil {
-			err = cmd.Callback(resp)
+		created, err := r.effects.Apply(ctx, currentState, cmd)
+		if err == nil && created != nil {
+			createdClientId = created.ClientId
 		}
-		setResult(builders[i], cmd.Data, err)
+		setResult(builders[i], cmd.Data, createdClientId, err)
 		if err != nil {
 			firstErr = err
 		}
@@ -337,12 +348,12 @@ func (r *Reconciler) execute(
 
 // setResult records the outcome of a command that was applied. A successful command's result describes
 // what it did, from the command itself.
-func setResult(b *CommandResultBuilder, data any, err error) {
+func setResult(b *CommandResultBuilder, data any, createdClientId string, err error) {
 	switch data := data.(type) {
 	case *CreateClientInApiCommand:
 		result := &CreateClientInApiCommandResult{Err: err}
 		if err == nil {
-			result.ClientId = data.Api.ClientId
+			result.ClientId = createdClientId
 			if data.Api.Req != nil {
 				result.Scopes = len(data.Api.Req.Scopes)
 			}
