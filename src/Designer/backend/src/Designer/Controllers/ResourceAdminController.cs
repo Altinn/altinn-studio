@@ -521,7 +521,7 @@ public class ResourceAdminController : ControllerBase
 
                         var cacheEntryOptions = new MemoryCacheEntryOptions()
                             .SetPriority(CacheItemPriority.High)
-                            .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                            .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
                         _memoryCache.Set(cacheKey, environmentResources, cacheEntryOptions);
                     }
                     catch (Exception ex)
@@ -735,7 +735,7 @@ public class ResourceAdminController : ControllerBase
 
             var cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
 
             sectors = dataThemesContainer.DataThemes;
 
@@ -756,7 +756,7 @@ public class ResourceAdminController : ControllerBase
 
             var cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
 
             sectors = losTerms.LosNodes;
 
@@ -777,7 +777,7 @@ public class ResourceAdminController : ControllerBase
 
             var cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
 
             sectors = euroVocTerms.EuroVocs;
             _memoryCache.Set(cacheKey, sectors, cacheEntryOptions);
@@ -809,7 +809,7 @@ public class ResourceAdminController : ControllerBase
 
             MemoryCacheEntryOptions cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
             _memoryCache.Set(cacheKey, environmentResources, cacheEntryOptions);
         }
 
@@ -1055,7 +1055,7 @@ public class ResourceAdminController : ControllerBase
 
             var cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
 
             _memoryCache.Set(cacheKey, consentTemplates, cacheEntryOptions);
         }
@@ -1099,7 +1099,7 @@ public class ResourceAdminController : ControllerBase
 
             var cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.OrgListCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.OrgListCacheTimeout));
 
             _memoryCache.Set(cacheKey, orgList, cacheEntryOptions);
         }
