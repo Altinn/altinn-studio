@@ -124,8 +124,8 @@ spec:
             - 'IsMatch(metric.name, "^http\\.client\\.") and IsMatch(datapoint.attributes["server.address"], "^otel-router\\.(runtime-obs|observability|product-studio-obs)\\.svc\\.cluster\\.local$")'
       # Apps keep their instrumentation scope, which tells the app libraries' telemetry from the
       # service owner's own (the gateway's apps pipelines in the runtime overlay). Only the
-      # runtime router sets altinn.telemetry.route, before this processor. Every log record keeps
-      # its scope's name, which in .NET is the logger's category and says which class wrote it.
+      # runtime router sets altinn.telemetry.route, before this processor. Spans and log records
+      # keep their scope's name, which says which library or logger made them.
       transform/drop:
         metric_statements:
           - context: datapoint
@@ -171,7 +171,6 @@ spec:
               - delete_key(resource.attributes, "process.command_args")
               - delete_key(span.attributes, "instrumentationlibrary.name")
               - delete_key(resource.attributes, "instrumentationlibrary.name")
-              - set(instrumentation_scope.name, "") where resource.attributes["altinn.telemetry.route"] != "apps"
               - set(instrumentation_scope.version, "") where resource.attributes["altinn.telemetry.route"] != "apps"
               - delete_key(span.attributes, "network.peer.port")
               - delete_key(resource.attributes, "network.peer.port")
@@ -207,7 +206,6 @@ spec:
               - delete_key(resource.attributes, "process.command_args")
               - delete_key(spanevent.attributes, "instrumentationlibrary.name")
               - delete_key(resource.attributes, "instrumentationlibrary.name")
-              - set(instrumentation_scope.name, "") where resource.attributes["altinn.telemetry.route"] != "apps"
               - set(instrumentation_scope.version, "") where resource.attributes["altinn.telemetry.route"] != "apps"
               - delete_key(spanevent.attributes, "network.peer.port")
               - delete_key(resource.attributes, "network.peer.port")
