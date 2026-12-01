@@ -50,6 +50,41 @@ func (r *Reconciler) updateStatus(
 
 	isDeleting := instance.DeletionTimestamp != nil
 
+	applyCommandResults(instance, results)
+
+	if isDeleting {
+		apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+			Type:               ConditionTypeDeleting,
+			Status:             metav1.ConditionTrue,
+			ObservedGeneration: instance.GetGeneration(),
+			Reason:             readyReason,
+			Message:            readyMessage,
+		})
+	}
+
+	apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+		Type:               ConditionTypeReady,
+		Status:             metav1.ConditionTrue,
+		ObservedGeneration: instance.GetGeneration(),
+		Reason:             readyReason,
+		Message:            readyMessage,
+	})
+
+	err := r.effects.WriteStatus(ctx, instance)
+
+	if err != nil {
+		commontelemetry.SetError(span, "update_status", err)
+		logger.Error(err, "Failed to update MaskinportenClient status")
+	}
+
+	if err != nil {
+		return fmt.Errorf("update status: %w", err)
+	}
+	return nil
+}
+
+// applyCommandResults records in status what the commands that succeeded did.
+func applyCommandResults(instance *resourcesv1alpha1.MaskinportenClient, results CommandResultList) {
 	for _, cmdResult := range results {
 		switch result := cmdResult.Result.(type) {
 		case *CreateClientInApiCommandResult:
@@ -114,36 +149,6 @@ func (r *Reconciler) updateStatus(
 			}
 		}
 	}
-
-	if isDeleting {
-		apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
-			Type:               ConditionTypeDeleting,
-			Status:             metav1.ConditionTrue,
-			ObservedGeneration: instance.GetGeneration(),
-			Reason:             readyReason,
-			Message:            readyMessage,
-		})
-	}
-
-	apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
-		Type:               ConditionTypeReady,
-		Status:             metav1.ConditionTrue,
-		ObservedGeneration: instance.GetGeneration(),
-		Reason:             readyReason,
-		Message:            readyMessage,
-	})
-
-	err := r.effects.WriteStatus(ctx, instance)
-
-	if err != nil {
-		commontelemetry.SetError(span, "update_status", err)
-		logger.Error(err, "Failed to update MaskinportenClient status")
-	}
-
-	if err != nil {
-		return fmt.Errorf("update status: %w", err)
-	}
-	return nil
 }
 
 func markRotationRestartPending(
@@ -192,6 +197,9 @@ func (r *Reconciler) updateStatusWithError(
 			instance.Status.ActionHistory = instance.Status.ActionHistory[len(instance.Status.ActionHistory)-maxActionHistorySize:]
 		}
 	}
+
+	// The commands before the one that failed took effect.
+	applyCommandResults(instance, results)
 
 	apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
 		Type:               ConditionTypeReady,

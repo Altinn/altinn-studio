@@ -103,18 +103,27 @@ func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, 
 		if _, ok := errors.AsType[*MissingSecretError](err); ok {
 			return err
 		}
+		if errors.Is(err, ErrClientNotFound) {
+			// The client the app's settings name is gone, for example deleted in the self-service portal.
+			apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+				Type:               ConditionTypeClientRegistered,
+				Status:             metav1.ConditionFalse,
+				ObservedGeneration: instance.GetGeneration(),
+				Reason:             "NotFound",
+				Message:            err.Error(),
+			})
+		}
 		r.updateStatusWithError(ctx, err, "fetchCurrentState failed", instance, nil)
 		return &ReconcileError{Type: "fetch_current_state", Err: err}
 	}
 
 	executedCommands, err := r.execute(ctx, configValue, currentState)
+	if !req.deleting() {
+		syncStatusFromState(instance, currentState)
+	}
 	if err != nil {
 		r.updateStatusWithError(ctx, err, "reconcile failed", instance, executedCommands)
 		return &ReconcileError{Type: "reconcile", Err: err}
-	}
-
-	if !req.deleting() {
-		syncCredentialStatus(instance, currentState.Secret.Content)
 	}
 
 	if len(executedCommands) == 0 {
@@ -265,20 +274,56 @@ func (r *Reconciler) fetchState(ctx context.Context, req Request) (*ClientState,
 	return clientState, nil
 }
 
-// syncCredentialStatus sets the status fields that describe the app's credentials from the secret,
-// so they stay right when an earlier reconcile changed the secret but failed to write status.
+// syncStatusFromState sets the status that describes the app's client and credentials from what the
+// reconcile found, so it stays right when an earlier reconcile changed them but failed to write status.
 // Command results applied by updateStatus take precedence.
-func syncCredentialStatus(instance *resourcesv1alpha1.MaskinportenClient, content *SecretStateContent) {
+func syncStatusFromState(instance *resourcesv1alpha1.MaskinportenClient, state *ClientState) {
+	if state.Api != nil {
+		if !apimeta.IsStatusConditionTrue(instance.Status.Conditions, ConditionTypeClientRegistered) ||
+			instance.Status.ClientId != state.Api.ClientId {
+			apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+				Type:               ConditionTypeClientRegistered,
+				Status:             metav1.ConditionTrue,
+				ObservedGeneration: instance.GetGeneration(),
+				Reason:             "Found",
+				Message:            "Client found with ID " + state.Api.ClientId,
+			})
+		}
+		// A client found by name isn't in the secret yet. Deleting the app needs its ID.
+		instance.Status.ClientId = state.Api.ClientId
+	}
+	content := state.Secret.Content
 	if content == nil || content.ClientId == "" {
+		// The client ID stays: it identifies the client to delete with the app, and the one to adopt.
+		apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+			Type:               ConditionTypeSecretSynced,
+			Status:             metav1.ConditionFalse,
+			ObservedGeneration: instance.GetGeneration(),
+			Reason:             "Missing",
+			Message:            "Secret has no settings for the client",
+		})
+		instance.Status.Authority = ""
+		instance.Status.KeyIds = nil
 		return
+	}
+	if !apimeta.IsStatusConditionTrue(instance.Status.Conditions, ConditionTypeSecretSynced) {
+		apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+			Type:               ConditionTypeSecretSynced,
+			Status:             metav1.ConditionTrue,
+			ObservedGeneration: instance.GetGeneration(),
+			Reason:             "Found",
+			Message:            "Secret has the client's settings",
+		})
 	}
 	instance.Status.ClientId = content.ClientId
 	instance.Status.Authority = content.Authority
 	var keyIds []string
 	if content.Jwks != nil {
-		keyIds = make([]string, len(content.Jwks.Keys))
-		for i, key := range content.Jwks.Keys {
-			keyIds[i] = key.KeyID()
+		keyIds = make([]string, 0, len(content.Jwks.Keys))
+		for _, key := range content.Jwks.Keys {
+			if key != nil { // settings someone else wrote can have a null key
+				keyIds = append(keyIds, key.KeyID())
+			}
 		}
 	}
 	instance.Status.KeyIds = keyIds

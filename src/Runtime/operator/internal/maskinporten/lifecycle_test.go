@@ -1146,6 +1146,12 @@ func (w *fuzzWorld) checkConverges() {
 		w.failf("secret's active key %s is due for rotation in steady state", content.Jwk.KeyID())
 	case w.crd.Status.ClientId != content.ClientId:
 		w.failf("status has client %q, secret has %q", w.crd.Status.ClientId, content.ClientId)
+	case !isClientRegistered(w.crd):
+		w.failf("steady state without the ClientRegistered condition")
+	case !apimeta.IsStatusConditionTrue(w.crd.Status.Conditions, ConditionTypeSecretSynced):
+		w.failf("steady state without the SecretSynced condition")
+	case !apimeta.IsStatusConditionTrue(w.crd.Status.Conditions, ConditionTypeReady):
+		w.failf("steady state that isn't Ready")
 	}
 }
 
