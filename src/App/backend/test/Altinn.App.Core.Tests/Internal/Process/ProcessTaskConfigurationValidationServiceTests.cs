@@ -1013,6 +1013,40 @@ public class ProcessTaskConfigurationValidationServiceTests
         Assert.Contains(contexts, context => context.TaskId == "Task1");
     }
 
+    [Fact]
+    public async Task StartAsync_AppTaskWithoutAType_DoesNotFailTheBuiltInTypeCheck()
+    {
+        // An app task whose Type is null, such as one read from a missing setting, answers to no BPMN task. The
+        // validation must not stop startup with an exception that names no task.
+        ServiceCollection services = CreateServices(ProcessTestUtils.SetupProcessReader("simple-linear.bpmn"));
+        services.AddSingleton<IServiceTask>(Uninitialized<PdfServiceTask>());
+        services.AddSingleton<IServiceTask>(new UntypedAppTask());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var service = new ProcessTaskConfigurationValidationService(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            services,
+            NullLogger<ProcessTaskConfigurationValidationService>.Instance
+        );
+
+        Exception? exception = await Record.ExceptionAsync(() => service.StartAsync(CancellationToken.None));
+
+        Assert.True(
+            exception is null or ApplicationConfigException,
+            $"Expected startup to pass or report a finding, but got {exception}"
+        );
+    }
+
+#nullable disable
+    private sealed class UntypedAppTask : IServiceTask
+    {
+        public string Type => null;
+
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline.Stage(_ => Task.FromResult(ServiceTaskResult.Completed()));
+    }
+
+#nullable restore
+
     private static IProcessReader EmptyProcess()
     {
         var reader = new Mock<IProcessReader>();
