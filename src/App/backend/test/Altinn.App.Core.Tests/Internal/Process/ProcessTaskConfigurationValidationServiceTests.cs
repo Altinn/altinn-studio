@@ -1094,7 +1094,10 @@ public class ProcessTaskConfigurationValidationServiceTests
             $"{appTask.FullName} has task type '{taskType}', which belongs to the built-in {builtInTask}.",
             exception.Message
         );
-        Assert.Contains("A built-in task cannot be replaced.", exception.Message);
+        Assert.Contains(
+            "A built-in task cannot be replaced. Give the task its own type and use that type in process.bpmn.",
+            exception.Message
+        );
     }
 
     private sealed class DisposalLog
