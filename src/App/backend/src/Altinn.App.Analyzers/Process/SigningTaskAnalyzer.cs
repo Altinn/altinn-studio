@@ -4,14 +4,14 @@ namespace Altinn.App.Analyzers;
 
 /// <summary>
 /// Checks the signing tasks in <c>config/process/process.bpmn</c> against <c>config/applicationmetadata.json</c> at
-/// build time. A signing task that requires no signature otherwise shows only when someone sends an unsigned instance
-/// on.
+/// build time. A signing task that requires no signature, or keeps its signatures where users can read or change them,
+/// otherwise shows only when someone does.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SigningTaskAnalyzer : DiagnosticAnalyzer
 {
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        [Diagnostics.Process.SigningTaskRequiresNoSignature];
+        [Diagnostics.Process.SigningTaskRequiresNoSignature, Diagnostics.Process.SigningDataTypeNotRestricted];
 
     public override void Initialize(AnalysisContext context)
     {

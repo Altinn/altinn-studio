@@ -424,6 +424,19 @@ public static class Diagnostics
                 + "then move the instance on unsigned. {2}. Suppress this warning if a validator of the app's own "
                 + "requires the signatures."
         );
+
+        // Storage enforces a data type's required actions, in its own API as well as through the app. It does not
+        // enforce allowedContributors, which only the app's API does (ALTINNAPP1016). '{1}' is what the task keeps,
+        // '{3}' what the data type lacks, and '{4}' what follows.
+        public static readonly DiagnosticDescriptor SigningDataTypeNotRestricted = Warning(
+            "ALTINNAPP1032",
+            Category.Process,
+            "Signing data type must require an action to read and write",
+            "Task '{0}' keeps {1} in the data type '{2}', which has {3}. {4}. Set actionRequiredToRead and "
+                + "actionRequiredToWrite on the data type to an action, such as 'signature-access', and grant that "
+                + "action to the service owner only in config/authorization/policy.xml. The app reads and writes "
+                + "the data as the service owner."
+        );
     }
 
     internal static class Deprecations

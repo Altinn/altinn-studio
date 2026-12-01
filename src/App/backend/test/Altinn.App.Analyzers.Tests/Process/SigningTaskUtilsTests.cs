@@ -11,6 +11,11 @@ public class SigningTaskUtilsTests
     private const string ProcessPath = AppRoot + "config/process/process.bpmn";
     private const string MetadataPath = AppRoot + "config/applicationmetadata.json";
 
+    private const string RequiresNoSignature = "ALTINNAPP1031";
+    private const string NotRestricted = "ALTINNAPP1032";
+
+    private const string Restricted =
+        """ "actionRequiredToRead": "signature-access", "actionRequiredToWrite": "signature-access" """;
     private const string RunDefaultValidator = "<altinn:runDefaultValidator>true</altinn:runDefaultValidator>";
     private const string SigneeProvider =
         "<altinn:signeeProviderId>founders</altinn:signeeProviderId><altinn:signeeStatesDataTypeId>signeeStates</altinn:signeeStatesDataTypeId>";
@@ -58,7 +63,7 @@ public class SigningTaskUtilsTests
         }
 
         var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal("ALTINNAPP1031", diagnostic.Id);
+        Assert.Equal(RequiresNoSignature, diagnostic.Id);
         Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
         Assert.Contains(expectedReason, diagnostic.GetMessage());
     }
@@ -154,6 +159,85 @@ public class SigningTaskUtilsTests
         Assert.Single(Collect(Process(Task("Task_Sign", "signing", config)), metadata));
     }
 
+    [Theory]
+    [InlineData(Restricted, null, null)]
+    [InlineData(
+        "",
+        "has neither actionRequiredToRead nor actionRequiredToWrite. Everyone who can read the instance can then read "
+            + "that data, and a user who can write to it can change that data through the Storage API",
+        "has neither"
+    )]
+    [InlineData(
+        """ "actionRequiredToWrite": "signature-access" """,
+        "has no actionRequiredToRead. Everyone who can read the instance can then read that data. Set",
+        "has no actionRequiredToRead"
+    )]
+    [InlineData(
+        """ "actionRequiredToRead": "signature-access" """,
+        "has no actionRequiredToWrite. A user who can write to the instance can then change that data through the "
+            + "Storage API, where allowedContributors does not apply. Set",
+        "has no actionRequiredToWrite"
+    )]
+    // Storage skips the check for a blank action.
+    [InlineData(""" "actionRequiredToRead": " ", "actionRequiredToWrite": null """, "has neither", "has neither")]
+    public void Signatures_And_Signee_States_Need_A_Data_Type_That_Requires_An_Action_To_Read_And_Write(
+        string dataType,
+        string? expectedSignatures,
+        string? expectedSigneeStates
+    )
+    {
+        var process = Process(SigningTask("Task_Sign", RunDefaultValidator + SigneeProvider));
+        var metadata = Metadata(
+            $$"""{ "id": "signatures", "allowedContributors": ["app:owned"], "minCount": 1{{(
+                string.IsNullOrWhiteSpace(dataType) ? "" : "," + dataType
+            )}} }""",
+            $$"""{ "id": "signeeStates", "allowedContributors": ["app:owned"]{{(
+                string.IsNullOrWhiteSpace(dataType) ? "" : "," + dataType
+            )}} }"""
+        );
+
+        var diagnostics = Collect(process, metadata);
+
+        if (expectedSignatures is null || expectedSigneeStates is null)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+
+        Assert.All(diagnostics, d => Assert.Equal(NotRestricted, d.Id));
+        Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Warning, d.Severity));
+        Assert.Collection(
+            diagnostics,
+            d =>
+            {
+                Assert.StartsWith(
+                    "Task 'Task_Sign' keeps its signatures in the data type 'signatures'",
+                    d.GetMessage()
+                );
+                Assert.Contains(expectedSignatures, d.GetMessage());
+                Assert.Equal("<altinn:signatureDataType", Text(process, d));
+            },
+            d =>
+            {
+                Assert.StartsWith(
+                    "Task 'Task_Sign' keeps its signee states in the data type 'signeeStates'",
+                    d.GetMessage()
+                );
+                Assert.Contains(expectedSigneeStates, d.GetMessage());
+                Assert.Equal("<altinn:signeeStatesDataTypeId", Text(process, d));
+            }
+        );
+        Assert.All(
+            diagnostics,
+            d =>
+                Assert.EndsWith(
+                    "grant that action to the service owner only in config/authorization/policy.xml. The app reads "
+                        + "and writes the data as the service owner.",
+                    d.GetMessage()
+                )
+        );
+    }
+
     private static List<Diagnostic> Collect(string process, string metadata)
     {
         var diagnostics = new List<Diagnostic>();
@@ -174,7 +258,7 @@ public class SigningTaskUtilsTests
 
     /// <param name="properties">The data type's other properties, such as its minCount and taskIds.</param>
     private static string SignatureDataType(string properties) =>
-        $$"""{ "id": "signatures", "allowedContributors": ["app:owned"]{{(
+        $$"""{ "id": "signatures", "allowedContributors": ["app:owned"], {{Restricted}}{{(
             string.IsNullOrWhiteSpace(properties) ? "" : "," + properties
         )}} }""";
 
