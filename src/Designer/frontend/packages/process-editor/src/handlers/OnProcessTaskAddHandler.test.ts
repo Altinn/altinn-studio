@@ -34,6 +34,22 @@ const createOnProcessTaskHandler = () =>
   );
 
 const testElementId = 'testElementId';
+
+const expectedSignatureDataType = {
+  allowedContributors: [AllowedContributor.AppOwned],
+  actionRequiredToRead: 'signature-access',
+  actionRequiredToWrite: 'signature-access',
+  dataTypeId: 'signatureInformation-1234',
+  minCount: 1,
+};
+
+const signatureAccessRule = {
+  ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:signature-access',
+  description: 'Rule that gives the service owner access to the signatures in testOrg/testApp',
+  subject: ['urn:altinn:org:[org]'],
+  actions: ['signature-access'],
+  resources: [['urn:altinn:org:testOrg', 'urn:altinn:app:testApp']],
+};
 const defaultLayoutSetConfig = {
   id: testElementId,
   taskId: testElementId,
@@ -129,10 +145,30 @@ describe('OnProcessTaskAddHandler', () => {
 
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledTimes(1);
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
-      allowedContributors: [AllowedContributor.AppOwned],
-      dataTypeId: 'signatureInformation-1234',
+      ...expectedSignatureDataType,
       taskId: testElementId,
     });
+    expect(mutateApplicationPolicyMock).toHaveBeenCalledWith({
+      ...currentPolicyMock,
+      rules: [signatureAccessRule],
+    });
+  });
+
+  it('does not add the signature access rule when the policy already has it', () => {
+    const onProcessTaskAddHandler = new OnProcessTaskAddHandler(
+      org,
+      app,
+      { ...currentPolicyMock, rules: [signatureAccessRule] },
+      addLayoutSetMock,
+      mutateApplicationPolicyMock,
+      addDataTypeToAppMetadataMock,
+    );
+
+    onProcessTaskAddHandler.handleOnProcessTaskAdd({
+      taskType: 'signing',
+      taskEvent: createTaskEvent(getMockBpmnElementForTask('signing').businessObject),
+    });
+
     expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
   });
 
@@ -154,12 +190,13 @@ describe('OnProcessTaskAddHandler', () => {
     });
 
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
-      allowedContributors: [AllowedContributor.AppOwned],
-      dataTypeId: 'signatureInformation-1234',
+      ...expectedSignatureDataType,
       taskId: testElementId,
     });
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
       allowedContributors: [AllowedContributor.AppOwned],
+      actionRequiredToRead: 'signature-access',
+      actionRequiredToWrite: 'signature-access',
       dataTypeId: mockSigneeStatesDataTypeId,
       taskId: testElementId,
     });
@@ -170,7 +207,7 @@ describe('OnProcessTaskAddHandler', () => {
       taskId: testElementId,
     });
 
-    expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
+    expect(mutateApplicationPolicyMock).toHaveBeenCalledTimes(1);
   });
 
   it('adds a signing PDF data type for signing without delegation', () => {
@@ -187,8 +224,7 @@ describe('OnProcessTaskAddHandler', () => {
 
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledTimes(2);
     expect(addDataTypeToAppMetadataMock).toHaveBeenNthCalledWith(1, {
-      allowedContributors: ['app:owned'],
-      dataTypeId: 'signatureInformation-1234',
+      ...expectedSignatureDataType,
       taskId: testElementId,
     });
     expect(addDataTypeToAppMetadataMock).toHaveBeenNthCalledWith(2, {
@@ -223,8 +259,7 @@ describe('OnProcessTaskAddHandler', () => {
 
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledTimes(1);
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
-      allowedContributors: [AllowedContributor.AppOwned],
-      dataTypeId: 'signatureInformation-1234',
+      ...expectedSignatureDataType,
       taskId: testElementId,
     });
   });

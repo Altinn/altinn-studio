@@ -245,7 +245,7 @@ export const createPreviewSessionInstance = (org: string, app: string, sessionUr
 
 // ProcessEditor
 
-export const addDataTypeToAppMetadata = (org: string, app: string, { dataTypeId, taskId, allowedContributors, allowedContentTypes }: AddDataTypeToAppMetadataPayload) => post(processEditorDataTypePath(org, app, dataTypeId, taskId, allowedContentTypes), allowedContributors);
+export const addDataTypeToAppMetadata = (org: string, app: string, { dataTypeId, allowedContributors, ...params }: AddDataTypeToAppMetadataPayload) => post(processEditorDataTypePath(org, app, dataTypeId, params), allowedContributors);
 export const deleteDataTypeFromAppMetadata = (org: string, app: string, dataTypeId: string) => del(processEditorDataTypePath(org, app, dataTypeId));
 
 export const updateBpmnXml = (org: string, app: string, form: FormData) => put(processEditorPath(org, app), form);

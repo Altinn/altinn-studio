@@ -67,6 +67,9 @@ public interface IProcessModelingService
     /// <param name="taskId">Id for the task that the data type is connected to</param>
     /// <param name="allowedContributors">Allowed allowed contributors</param>
     /// <param name="allowedContentTypes">Content types the data type accepts; defaults to <c>application/json</c> when not given.</param>
+    /// <param name="minCount">The number of data elements the task requires; defaults to 0 when not given.</param>
+    /// <param name="actionRequiredToRead">The policy action a caller needs to read the data elements in Storage.</param>
+    /// <param name="actionRequiredToWrite">The policy action a caller needs to write the data elements in Storage.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     Task AddDataTypeToApplicationMetadataAsync(
         AltinnRepoEditingContext altinnRepoEditingContext,
@@ -74,6 +77,9 @@ public interface IProcessModelingService
         string taskId,
         List<string> allowedContributors,
         List<string> allowedContentTypes = null,
+        int? minCount = null,
+        string actionRequiredToRead = null,
+        string actionRequiredToWrite = null,
         CancellationToken cancellationToken = default
     );
 

@@ -11,13 +11,26 @@ describe('paths', () => {
   describe('processEditorDataTypePath', () => {
     // The backend requires one query key per content type to bind the List<string> parameter.
     test('repeats the query key for each allowed content type', () => {
-      const url = processEditorDataTypePath(org, app, 'signatures-pdf-1234', 'task_1', ['application/pdf', 'application/json']);
+      const url = processEditorDataTypePath(org, app, 'signatures-pdf-1234', {
+        taskId: 'task_1',
+        allowedContentTypes: ['application/pdf', 'application/json'],
+      });
       expect(url).toContain('allowedContentTypes=application%2Fpdf&allowedContentTypes=application%2Fjson');
     });
 
     test('omits the content type query parameter when no types are specified', () => {
-      const url = processEditorDataTypePath(org, app, 'signatures-pdf-1234', 'task_1');
+      const url = processEditorDataTypePath(org, app, 'signatures-pdf-1234', { taskId: 'task_1' });
       expect(url).toBe(`/designer/api/${org}/${app}/process-modelling/data-type/signatures-pdf-1234?taskId=task_1`);
+    });
+
+    test('adds the minimum count and required actions', () => {
+      const url = processEditorDataTypePath(org, app, 'signatures-1234', {
+        taskId: 'task_1',
+        minCount: 1,
+        actionRequiredToRead: 'signature-access',
+        actionRequiredToWrite: 'signature-access',
+      });
+      expect(url).toBe(`/designer/api/${org}/${app}/process-modelling/data-type/signatures-1234?taskId=task_1&minCount=1&actionRequiredToRead=signature-access&actionRequiredToWrite=signature-access`);
     });
   });
 });
