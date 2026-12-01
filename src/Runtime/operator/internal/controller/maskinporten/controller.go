@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -60,6 +61,8 @@ type MaskinportenClientReconciler struct {
 	Scheme  *runtime.Scheme
 	runtime rt.Runtime
 	random  *rand.Rand
+	// randomMu guards random, which isn't safe for concurrent use by the parallel reconciles.
+	randomMu sync.Mutex
 }
 
 func NewReconciler(
@@ -170,6 +173,10 @@ func (r *MaskinportenClientReconciler) Reconcile(ctx context.Context, kreq ctrl.
 		return ctrl.Result{}, err
 	}
 
+	if req.Kind != RequestDeleteKind {
+		syncCredentialStatus(instance, currentState.Secret.Content)
+	}
+
 	if len(executedCommands) == 0 {
 		logger.Info("No actions taken")
 		reason := "NoActionsNeeded"
@@ -185,7 +192,12 @@ func (r *MaskinportenClientReconciler) Reconcile(ctx context.Context, kreq ctrl.
 		}
 		// Only now: the SDK ignores an error status set after Ok.
 		span.SetStatus(codes.Ok, "reconciled successfully")
-		return ctrl.Result{}, nil
+		if req.Kind == RequestDeleteKind {
+			return ctrl.Result{}, nil
+		}
+		// Requeue even when nothing changed. The event filter drops the informer's periodic resyncs,
+		// so this is what keeps checking for key rotation and for changes in Maskinporten.
+		return ctrl.Result{RequeueAfter: r.getRequeueAfter(configValue)}, nil
 	}
 
 	// After RemoveFinalizer, the object is deleted and we can't update status
@@ -269,6 +281,8 @@ func (r *MaskinportenClientReconciler) randomizeDuration(d time.Duration, perc f
 		return d
 	}
 	min := -max
+	r.randomMu.Lock()
+	defer r.randomMu.Unlock()
 	return d + time.Duration(r.random.Int64N(max-min)+min)
 }
 
@@ -385,6 +399,7 @@ func (r *MaskinportenClientReconciler) updateStatus(
 			}
 		case *maskinporten.UpdateSecretContentCommandResult:
 			if result.Err == nil {
+				instance.Status.ClientId = result.ClientId
 				instance.Status.Authority = result.Authority
 				instance.Status.KeyIds = result.KeyIds
 				markRotationRestartPending(instance, result.RotationFingerprint, cmdResult.Timestamp.UTC())
@@ -679,21 +694,20 @@ func (r *MaskinportenClientReconciler) fetchCurrentState(
 		}
 	}
 
-	if secretStateContent != nil {
-		if secretStateContent.ClientId != "" {
-			mpClient, jwks, err = apiClient.GetClient(ctx, secretStateContent.ClientId)
-			if err != nil {
-				if req.Kind == RequestDeleteKind && errors.Is(err, maskinporten.ErrClientNotFound) {
-					// During deletion, if the client is already gone, we can ignore this error
-					// But we log a warning so that we have a record of it
-					logger.Info(
-						"Client not found in Maskinporten API during deletion, continuing...",
-						"clientId",
-						secretStateContent.ClientId,
-					)
-				} else {
-					return nil, fmt.Errorf("fetchCurrentState: error getting client: %w", err)
-				}
+	if secretStateContent != nil && secretStateContent.ClientId != "" {
+		mpClient, jwks, err = apiClient.GetClient(ctx, secretStateContent.ClientId)
+		if err != nil {
+			if req.Kind == RequestDeleteKind && errors.Is(err, maskinporten.ErrClientNotFound) {
+				// During deletion, if the client is already gone, we can ignore this error
+				// But we log a warning so that we have a record of it
+				logger.Info(
+					"Client not found in Maskinporten API during deletion, continuing...",
+					"clientId",
+					secretStateContent.ClientId,
+				)
+			} else {
+				// A client deleted in the self-service portal ends up here. See docs/maintenance.md.
+				return nil, fmt.Errorf("fetchCurrentState: error getting client: %w", err)
 			}
 		}
 	} else {
@@ -722,14 +736,23 @@ func (r *MaskinportenClientReconciler) fetchCurrentState(
 			}
 
 			clientName := maskinporten.GetFullClientName(r.runtime.GetOperatorContext(), req.AppId)
-			for _, c := range allClients {
-				if c.ClientName != nil && *c.ClientName == clientName {
-					logger.Info("Found preexisting matching client in Maskinporten API", "clientId", c.ClientId)
-					mpClient, jwks, err = apiClient.GetClient(ctx, c.ClientId)
-					if err != nil {
-						return nil, fmt.Errorf("fetchCurrentState: error getting client: %w", err)
-					}
-					break
+			match, err := maskinporten.FindClientByName(allClients, clientName, statusClientId)
+			if err != nil {
+				if req.Kind != RequestDeleteKind || !errors.Is(err, maskinporten.ErrDuplicateClientName) {
+					return nil, fmt.Errorf("fetchCurrentState: %w", err)
+				}
+				// Don't block deletion on duplicates: delete the first, and log the others for cleanup.
+				logger.Info(
+					"Several Maskinporten clients have the app's name, deleting the first",
+					"error",
+					err.Error(),
+				)
+			}
+			if match != nil {
+				logger.Info("Found preexisting matching client in Maskinporten API", "clientId", match.ClientId)
+				mpClient, jwks, err = apiClient.GetClient(ctx, match.ClientId)
+				if err != nil {
+					return nil, fmt.Errorf("fetchCurrentState: error getting client: %w", err)
 				}
 			}
 		}
@@ -747,12 +770,38 @@ func (r *MaskinportenClientReconciler) fetchCurrentState(
 		}
 	}
 
+	if secretStateContent != nil && secretStateContent.ClientId == "" && req.Kind != RequestDeleteKind {
+		// Settings without a client ID weren't written by the operator and can't be used.
+		// Treat them as missing, so new ones are written. During deletion they are kept, so they're removed.
+		logger.Info("Secret has Maskinporten settings without a client ID, replacing them")
+		secretStateContent = nil
+	}
+
 	clientState, err := maskinporten.NewClientState(req.Instance, mpClient, jwks, secret, secretStateContent)
 	if err != nil {
 		return nil, fmt.Errorf("fetchCurrentState: error creating client state domain model: %w", err)
 	}
 
 	return clientState, nil
+}
+
+// syncCredentialStatus sets the status fields that describe the app's credentials from the secret,
+// so they stay right when an earlier reconcile changed the secret but failed to write status.
+// Command results applied by updateStatus take precedence.
+func syncCredentialStatus(instance *resourcesv1alpha1.MaskinportenClient, content *maskinporten.SecretStateContent) {
+	if content == nil || content.ClientId == "" {
+		return
+	}
+	instance.Status.ClientId = content.ClientId
+	instance.Status.Authority = content.Authority
+	var keyIds []string
+	if content.Jwks != nil {
+		keyIds = make([]string, len(content.Jwks.Keys))
+		for i, key := range content.Jwks.Keys {
+			keyIds[i] = key.KeyID()
+		}
+	}
+	instance.Status.KeyIds = keyIds
 }
 
 func hasAuthoritativeClientIdentity(secretStateContent *maskinporten.SecretStateContent, statusClientId string) bool {
@@ -877,6 +926,7 @@ func (r *MaskinportenClientReconciler) reconcile(
 				}
 			}
 			builders[i].WithUpdateSecretContentResult(&maskinporten.UpdateSecretContentCommandResult{
+				ClientId:            data.SecretContent.ClientId,
 				Authority:           data.SecretContent.Authority,
 				KeyIds:              keyIds,
 				RotationFingerprint: data.RotationFingerprint,
