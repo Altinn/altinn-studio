@@ -8,11 +8,8 @@ namespace Altinn.App.Analyzers.Process;
 /// <summary>
 /// Checks what keeps the signatures of a signing task trustworthy, which is configuration that the app runs without.
 /// <para>
-/// A signing task must not let an instance leave unsigned. Authorization does not keep it there: process next
-/// without an action is allowed by the <c>write</c> right as well as <c>sign</c> (ProcessEngineAuthorizer), which is
-/// how the user who sends the instance on does so once the signees have signed, and an <c>IUserActionAuthorizer</c>
-/// for the sign action does not run for <c>write</c>. Only validation does, and of what the runtime validates by
-/// itself, two things require a signature:
+/// A signing task must not let an instance leave unsigned. Leaving the task is a matter for validation, not for who
+/// may sign (ProcessEngineAuthorizer), and of what the runtime validates by itself, two things require a signature:
 /// <list type="bullet">
 /// <item>
 /// SigningTaskValidator, which runs only when <c>runDefaultValidator</c> is true. It requires the <c>minCount</c> of
@@ -24,10 +21,10 @@ namespace Altinn.App.Analyzers.Process;
 /// </list>
 /// </para>
 /// <para>
-/// And users must not read or change the signatures and signee states. <c>allowedContributors</c> keeps them from
-/// changing the data through the app only. Storage, which users can call themselves, enforces a data type's
-/// <c>actionRequiredToRead</c> and <c>actionRequiredToWrite</c> instead. The app reads and writes a data type that
-/// has one as the service owner (SigningInstanceDataAccessorExtensions).
+/// And only the app may read and write the signatures and signee states. A data type's
+/// <c>actionRequiredToRead</c> and <c>actionRequiredToWrite</c> restrict both, when the policy grants the action to
+/// the service owner only. The app reads and writes a data type that has one as the service owner
+/// (SigningInstanceDataAccessorExtensions).
 /// </para>
 /// </summary>
 internal static class SigningTaskUtils
@@ -36,8 +33,8 @@ internal static class SigningTaskUtils
 
     /// <summary>
     /// Appends a diagnostic for every signing task an instance can reach in which neither validator requires a
-    /// signature, and for each data type such a task keeps its signatures and signee states in that users can read
-    /// or change.
+    /// signature, and for each data type such a task keeps its signatures and signee states in that does not
+    /// require an action to read and to write.
     /// </summary>
     internal static void CollectDiagnostics(
         ImmutableArray<AdditionalText> additionalFiles,
@@ -91,7 +88,7 @@ internal static class SigningTaskUtils
                 if (
                     config.Element(ProcessFile.Altinn + setting) is not { } element
                     || metadata.DataTypes.Find(element.Value) is not { } dataType
-                    || DescribeUnrestricted(dataType) is not (var lacks, var consequence)
+                    || MissingRequiredActions(dataType) is not { } lacks
                 )
                 {
                     continue;
@@ -104,8 +101,7 @@ internal static class SigningTaskUtils
                         taskId,
                         what,
                         dataType.Id,
-                        lacks,
-                        consequence
+                        lacks
                     )
                 );
             }
@@ -119,27 +115,15 @@ internal static class SigningTaskUtils
         ("signeeStatesDataTypeId", "its signee states"),
     ];
 
-    /// <summary>
-    /// Which required action the data type lacks and what users can do then, or null when it has both.
-    /// </summary>
-    private static (string Lacks, string Consequence)? DescribeUnrestricted(MetadataDataType dataType)
-    {
-        const string CanRead = "Everyone who can read the instance can then read that data";
-        const string InStorage = "through the Storage API, where allowedContributors does not apply";
-        return (dataType.RequiresActionToRead, dataType.RequiresActionToWrite) switch
+    /// <summary>Which required action the data type lacks, or null when it has both.</summary>
+    private static string? MissingRequiredActions(MetadataDataType dataType) =>
+        (dataType.RequiresActionToRead, dataType.RequiresActionToWrite) switch
         {
             (true, true) => null,
-            (false, true) => ("no actionRequiredToRead", CanRead),
-            (true, false) => (
-                "no actionRequiredToWrite",
-                $"A user who can write to the instance can then change that data {InStorage}"
-            ),
-            (false, false) => (
-                "neither actionRequiredToRead nor actionRequiredToWrite",
-                $"{CanRead}, and a user who can write to it can change that data {InStorage}"
-            ),
+            (false, true) => "no actionRequiredToRead",
+            (true, false) => "no actionRequiredToWrite",
+            (false, false) => "neither actionRequiredToRead nor actionRequiredToWrite",
         };
-    }
 
     /// <summary>
     /// Why nothing requires a signature in the task and how to fix it, or null when something does. A configuration

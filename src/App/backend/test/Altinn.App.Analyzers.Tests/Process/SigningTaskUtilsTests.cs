@@ -77,10 +77,10 @@ public class SigningTaskUtilsTests
 
         Assert.Equal(
             "Signing task 'Task_Sign' requires no signature: <altinn:signatureConfig><altinn:runDefaultValidator> is "
-                + "not true, and the data type 'signatures' has no minCount above 0. A user with the write or the "
-                + "sign right in the task can then move the instance on unsigned. Set "
-                + "<altinn:signatureConfig><altinn:runDefaultValidator> to true, which requires every signee to "
-                + "sign. Suppress this warning if a validator of the app's own requires the signatures.",
+                + "not true, and the data type 'signatures' has no minCount above 0. An instance can then leave the "
+                + "task unsigned. Set <altinn:signatureConfig><altinn:runDefaultValidator> to true, which requires "
+                + "every signee to sign. Suppress this warning if a validator of the app's own requires the "
+                + "signatures.",
             diagnostic.GetMessage()
         );
         Assert.Equal(ProcessPath, diagnostic.Location.GetLineSpan().Path);
@@ -163,20 +163,18 @@ public class SigningTaskUtilsTests
     [InlineData(Restricted, null, null)]
     [InlineData(
         "",
-        "has neither actionRequiredToRead nor actionRequiredToWrite. Everyone who can read the instance can then read "
-            + "that data, and a user who can write to it can change that data through the Storage API",
-        "has neither"
+        "has neither actionRequiredToRead nor actionRequiredToWrite. Only",
+        "has neither actionRequiredToRead nor actionRequiredToWrite. Only"
     )]
     [InlineData(
         """ "actionRequiredToWrite": "signature-access" """,
-        "has no actionRequiredToRead. Everyone who can read the instance can then read that data. Set",
-        "has no actionRequiredToRead"
+        "has no actionRequiredToRead. Only",
+        "has no actionRequiredToRead. Only"
     )]
     [InlineData(
         """ "actionRequiredToRead": "signature-access" """,
-        "has no actionRequiredToWrite. A user who can write to the instance can then change that data through the "
-            + "Storage API, where allowedContributors does not apply. Set",
-        "has no actionRequiredToWrite"
+        "has no actionRequiredToWrite. Only",
+        "has no actionRequiredToWrite. Only"
     )]
     // Storage skips the check for a blank action.
     [InlineData(""" "actionRequiredToRead": " ", "actionRequiredToWrite": null """, "has neither", "has neither")]

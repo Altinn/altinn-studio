@@ -413,26 +413,24 @@ public static class Diagnostics
         );
 
         // A warning, since the analyzer cannot see whether a validator of the app's own requires the signatures.
-        // Process next without an action is authorized by write as well as sign in a signing task
-        // (ProcessEngineAuthorizer), and an IUserActionAuthorizer for the sign action does not run for write, so only
-        // validation keeps an unsigned instance in the task. '{1}' says what does not apply, '{2}' how to fix it.
+        // Validation is what keeps an unsigned instance in a signing task. '{1}' says what does not apply, '{2}' how
+        // to fix it.
         public static readonly DiagnosticDescriptor SigningTaskRequiresNoSignature = Warning(
             "ALTINNAPP1031",
             Category.Process,
             "Signing task can be completed without a signature",
-            "Signing task '{0}' requires no signature: {1}. A user with the write or the sign right in the task can "
-                + "then move the instance on unsigned. {2}. Suppress this warning if a validator of the app's own "
-                + "requires the signatures."
+            "Signing task '{0}' requires no signature: {1}. An instance can then leave the task unsigned. {2}. "
+                + "Suppress this warning if a validator of the app's own requires the signatures."
         );
 
-        // Storage enforces a data type's required actions, in its own API as well as through the app. It does not
-        // enforce allowedContributors, which only the app's API does (ALTINNAPP1016). '{1}' is what the task keeps,
-        // '{3}' what the data type lacks, and '{4}' what follows.
+        // The required actions restrict reading as well as writing, where ALTINNAPP1016 is about writing only. '{1}'
+        // is what the task keeps, and '{3}' what the data type lacks.
         public static readonly DiagnosticDescriptor SigningDataTypeNotRestricted = Error(
             "ALTINNAPP1032",
             Category.Process,
             "Signing data type must require an action to read and write",
-            "Task '{0}' keeps {1} in the data type '{2}', which has {3}. {4}. Set actionRequiredToRead and "
+            "Task '{0}' keeps {1} in the data type '{2}', which has {3}. Only a data type that requires an action "
+                + "to read and to write keeps that data to the app. Set actionRequiredToRead and "
                 + "actionRequiredToWrite on the data type to an action, such as 'signature-access', and grant that "
                 + "action to the service owner only in config/authorization/policy.xml. The app reads and writes "
                 + "the data as the service owner."
