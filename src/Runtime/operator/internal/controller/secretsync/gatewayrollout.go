@@ -42,8 +42,10 @@ const gatewayRolloutAbsent = "absent"
 const gatewayRolloutFieldOwner = "altinn-studio-operator"
 
 // rollGateway sets the gateway's rollout annotation to the hash of the copy, or to gatewayRolloutAbsent once the copy
-// is gone (dest is nil). A gateway that never had the copy gets no annotation, and nothing happens without the
-// gateway or the OpenTelemetry Operator.
+// is gone (dest is nil). Nothing happens without the gateway or the OpenTelemetry Operator.
+//
+// A gateway without the annotation may still have started with the copy, such as one created after the copy was made,
+// since only Secret events run this. So the copy's removal rolls it too.
 func rollGateway(ctx context.Context, k8sClient client.Client, dest *corev1.Secret) error {
 	desired := gatewayRolloutAbsent
 	if dest != nil {
@@ -65,7 +67,7 @@ func rollGateway(ctx context.Context, k8sClient client.Client, dest *corev1.Secr
 		return fmt.Errorf("read pod annotations of OpenTelemetryCollector %s: %w", gatewayKey, err)
 	}
 	current, found := annotations[gatewayRolloutAnnotation]
-	if (!found && desired == gatewayRolloutAbsent) || (found && current == desired) {
+	if found && current == desired {
 		return nil
 	}
 

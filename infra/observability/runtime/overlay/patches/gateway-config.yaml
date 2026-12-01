@@ -135,9 +135,10 @@ spec:
           # spans. Traefik records a request as a server span with the path and a proxy span
           # with the backend's URL. Our routes are under /runtime/, which no app's /{org}/{app}
           # can be, apart from kubernetes-wrapper's, whose route strips its prefix, so its
-          # proxy span shows only the wrapper's own API paths.
+          # proxy span shows only the wrapper's own API paths, in any case, as ASP.NET Core
+          # routes them.
           - context: span
-            condition: resource.attributes["altinn.telemetry.route"] == "ingress" and (IsMatch(span.attributes["url.path"], "^/(runtime|kuberneteswrapper)(/|$$)") or IsMatch(span.attributes["url.full"], "^[a-z]+://[^/]+/(runtime|api/v1/(deployments|daemonsets))(/|$$)"))
+            condition: resource.attributes["altinn.telemetry.route"] == "ingress" and (IsMatch(span.attributes["url.path"], "^/(runtime|kuberneteswrapper)(/|$$)") or IsMatch(span.attributes["url.full"], "^[a-z]+://[^/]+/(runtime|(?i:api/v1/(deployments|daemonsets)))(/|$$)"))
             pipelines: [traces/studio, traces/victoria]
           - condition: resource.attributes["altinn.telemetry.route"] == "studio"
             pipelines: [traces/studio, traces/victoria]

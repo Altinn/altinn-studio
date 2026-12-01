@@ -1216,16 +1216,24 @@ func TestReconciler_DefaultMapping_CollectorsConnectionStringRollsTheGateway(t *
 	}))
 }
 
-func TestReconciler_DefaultMapping_CollectorsConnectionStringNeverThere(t *testing.T) {
+func TestReconciler_DefaultMapping_CollectorsConnectionStringGoneRollsAGatewayMadeAfterIt(t *testing.T) {
 	g := NewWithT(t)
 
-	// A cluster without the source: the gateway has the placeholder already, so its pods stay.
-	h := newTestHarness(t, DefaultMappings(), gatewayCollector(nil))
-	_, version := h.gatewayPodAnnotations(t)
+	// The copy is made before the gateway exists, so the gateway starts with it and has no annotation.
+	source := appInsightsSource(testConnectionString)
+	h := newTestHarness(t, DefaultMappings(), source)
 	h.reconcile(t, appInsightsSourceName, appInsightsSourceNamespace)
+	g.Expect(h.k8sClient.Create(h.ctx(), gatewayCollector(nil))).To(Succeed())
 
-	annotations, again := h.gatewayPodAnnotations(t)
-	g.Expect(annotations).To(BeEmpty())
+	// Its removal still rolls the gateway, which would otherwise keep sending to the old resource.
+	g.Expect(h.k8sClient.Delete(h.ctx(), source)).To(Succeed())
+	h.reconcile(t, appInsightsSourceName, appInsightsSourceNamespace)
+	annotations, version := h.gatewayPodAnnotations(t)
+	g.Expect(annotations).To(Equal(map[string]string{gatewayRolloutAnnotation: gatewayRolloutAbsent}))
+
+	// Once.
+	h.reconcile(t, appInsightsSourceName, appInsightsSourceNamespace)
+	_, again := h.gatewayPodAnnotations(t)
 	g.Expect(again).To(Equal(version))
 }
 
