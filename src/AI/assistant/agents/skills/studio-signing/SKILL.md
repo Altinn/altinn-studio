@@ -103,9 +103,7 @@ task:
   signee-states data types, and grant the service owner `signature-access` in the policy. The app then reads and writes
   them as the service owner, through Maskinporten.
 - When you add a signing task in Studio's process editor, Studio creates the data types bound to the task, with
-  `["app:owned"]` and `maxCount` 1, and `minCount` 1 on the signature data type. In a v9 app, it also sets
-  `signature-access` on the signature and signee-states data types and grants the service owner `signature-access`.
-  Raise `maxCount` when more than one person signs. Studio leaves
+  `["app:owned"]` and `maxCount` 1. Raise `maxCount` when more than one person signs. Studio leaves
   `dataTypesToSign` empty, and also `signeeProviderId` for user-controlled signing. Fill them in.
 
 ## Actions and policy

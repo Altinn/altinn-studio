@@ -104,6 +104,7 @@ public class PolicyController : ControllerBase
     /// <param name="app">Application identifier which is unique within an organization.</param>
     /// <param name="rule">The rule to add</param>
     [HttpPost]
+    [ValidateAntiForgeryToken]
     [Route("rules")]
     public async Task<ActionResult> AddApplicationPolicyRule(string org, string app, [FromBody] PolicyRule rule)
     {
