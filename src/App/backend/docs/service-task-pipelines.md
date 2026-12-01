@@ -48,7 +48,7 @@ the process comes to rest on the task, and the advance that follows fails with a
 error — so the app refuses to start instead, naming every offending task, the type it declares, and the
 types that are registered.
 
-Three things about that check are worth knowing:
+Worth knowing about that check:
 
 - **The element must match the type.** A task whose type resolves to a service task must be a
   `<bpmn:serviceTask>` element, and every other task a `<bpmn:task>`; the app refuses to start on a mismatch.

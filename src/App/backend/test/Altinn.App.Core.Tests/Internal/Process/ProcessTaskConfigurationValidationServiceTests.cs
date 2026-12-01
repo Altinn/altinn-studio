@@ -510,7 +510,7 @@ public class ProcessTaskConfigurationValidationServiceTests
     }
 
     [Fact]
-    public async Task StartAsync_UnreferencedAppReplacementOfLibraryServiceTask_LogsWarning()
+    public async Task StartAsync_UnreferencedAppServiceTaskWithALibraryTaskType_LogsWarning()
     {
         var logger = new FakeLogger<ProcessTaskConfigurationValidationService>();
 
