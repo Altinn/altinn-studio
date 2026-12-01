@@ -150,10 +150,11 @@ internal static class SigningTaskUtils
             return null;
         }
 
-        // SigningProcessTask resolves signees only when both are set, and checks them for null only.
+        // An empty signeeProviderId names no provider, so no signees are resolved (SigneeContextsManager), and an
+        // empty signeeStatesDataTypeId means none are read back.
         var hasSignees =
-            config.Element(ProcessFile.Altinn + "signeeProviderId") is not null
-            && config.Element(ProcessFile.Altinn + "signeeStatesDataTypeId") is not null;
+            !string.IsNullOrEmpty(config.Element(ProcessFile.Altinn + "signeeProviderId")?.Value)
+            && !string.IsNullOrEmpty(config.Element(ProcessFile.Altinn + "signeeStatesDataTypeId")?.Value);
         var minCountAppliesInTask = dataTypes.All.Exists(dataType =>
             dataType.Id == signatureDataTypeId
             && dataType.MinCount > 0

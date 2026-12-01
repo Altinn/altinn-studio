@@ -27,6 +27,13 @@ public class SigningTaskUtilsTests
     [InlineData("<altinn:runDefaultValidator> 1 </altinn:runDefaultValidator>", """ "minCount": 1 """, null)]
     [InlineData(RunDefaultValidator, "", "has no minCount above 0, and the task has no signee provider")]
     [InlineData(RunDefaultValidator, """ "minCount": 0 """, "has no minCount above 0, and the task has no signee")]
+    // An empty signeeProviderId names no provider.
+    [InlineData(
+        RunDefaultValidator
+            + "<altinn:signeeProviderId/><altinn:signeeStatesDataTypeId>signeeStates</altinn:signeeStatesDataTypeId>",
+        "",
+        "has no minCount above 0, and the task has no signee provider"
+    )]
     // A signee provider resolves signees only with a data type to keep them in.
     [InlineData(
         RunDefaultValidator + "<altinn:signeeProviderId>founders</altinn:signeeProviderId>",

@@ -261,6 +261,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
     [Theory]
     [InlineData("signature-access", true)]
     [InlineData(null, false)]
+    [InlineData(" ", false)]
     public async Task AuthorizeAction_reads_a_signature_the_user_cannot_read_as_the_service_owner(
         string? actionRequiredToRead,
         bool asServiceOwner

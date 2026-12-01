@@ -105,9 +105,10 @@ public class UniqueSignatureAuthorizer : IUserActionAuthorizer
     )
     {
         // A user who signs cannot read a signature data type that requires an action to read, so the app reads it.
+        // Storage requires no action for a blank one.
         bool restrictedRead =
             appMetadata.DataTypes?.Exists(dataType =>
-                dataType.Id == dataElement.DataType && !string.IsNullOrEmpty(dataType.ActionRequiredToRead)
+                dataType.Id == dataElement.DataType && !string.IsNullOrWhiteSpace(dataType.ActionRequiredToRead)
             )
             is true;
         await using var data = await _dataClient.GetBinaryData(
