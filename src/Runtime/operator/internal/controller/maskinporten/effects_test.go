@@ -2,6 +2,7 @@ package maskinporten
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -15,11 +16,12 @@ import (
 
 	resourcesv1alpha1 "altinn.studio/operator/api/v1alpha1"
 	opclock "altinn.studio/operator/internal/clock"
+	"altinn.studio/operator/internal/crypto"
 	mpdomain "altinn.studio/operator/internal/maskinporten"
 )
 
 // The lifecycle tests in internal/maskinporten carry out commands against their own world. These tests
-// cover how the controller carries out the Kubernetes commands.
+// cover how the controller carries out the commands, and the order of the API calls the world assumes.
 
 var effectsTestNow = time.Date(2026, 6, 15, 1, 30, 0, 0, time.UTC)
 
@@ -47,7 +49,7 @@ func newEffectsForTest(t *testing.T, objects ...client.Object) (effects, client.
 		Scheme:  scheme,
 		runtime: effectsTestRuntime{rotationRolloutTestRuntime{serviceOwnerID: "ttd"}},
 	}
-	return effects{r}, kc
+	return effects{r: r}, kc
 }
 
 func effectsTestSecret() *corev1.Secret {
@@ -200,4 +202,107 @@ func TestEffectsApplyCrdCommands(t *testing.T) {
 	g.Expect(err).NotTo(HaveOccurred())
 	err = kc.Get(ctx, client.ObjectKeyFromObject(state.Crd), &resourcesv1alpha1.MaskinportenClient{})
 	g.Expect(apierrors.IsNotFound(err)).To(BeTrue())
+}
+
+var errApiCallFailed = errors.New("API call failed")
+
+// recordingApi records the self-service API calls effects makes, and fails the one named in failOn.
+type recordingApi struct {
+	failOn string
+	calls  []string
+}
+
+func (a *recordingApi) call(name string) error {
+	a.calls = append(a.calls, name)
+	if name == a.failOn {
+		return errApiCallFailed
+	}
+	return nil
+}
+
+func (a *recordingApi) GetAllClients(context.Context) ([]mpdomain.ClientResponse, error) {
+	return nil, a.call("GetAllClients")
+}
+
+func (a *recordingApi) GetClient(context.Context, string) (*mpdomain.ClientResponse, *crypto.Jwks, error) {
+	return nil, nil, a.call("GetClient")
+}
+
+func (a *recordingApi) CreateClient(
+	context.Context,
+	*mpdomain.AddClientRequest,
+	*crypto.Jwks,
+) (*mpdomain.ClientResponse, error) {
+	if err := a.call("CreateClient"); err != nil {
+		return nil, err
+	}
+	return &mpdomain.ClientResponse{ClientId: "client-1"}, nil
+}
+
+func (a *recordingApi) UpdateClient(
+	context.Context,
+	string,
+	*mpdomain.UpdateClientRequest,
+) (*mpdomain.ClientResponse, error) {
+	return nil, a.call("UpdateClient")
+}
+
+func (a *recordingApi) CreateClientJwks(context.Context, string, *crypto.Jwks) error {
+	return a.call("CreateClientJwks")
+}
+
+func (a *recordingApi) DeleteClient(context.Context, string) error {
+	return a.call("DeleteClient")
+}
+
+func TestEffectsApplyApiCommands(t *testing.T) {
+	ctx := context.Background()
+	req := &mpdomain.AddClientRequest{Scopes: []string{"altinn:test/scope.read"}}
+	jwks := &crypto.Jwks{}
+	update := func(req *mpdomain.AddClientRequest, jwks *crypto.Jwks) mpdomain.Command {
+		return mpdomain.NewUpdateClientInApiCommand(&mpdomain.ApiState{ClientId: "client-1", Req: req, Jwks: jwks})
+	}
+
+	cases := []struct {
+		name      string
+		cmd       mpdomain.Command
+		failOn    string
+		wantCalls []string
+	}{
+		{"update scopes and keys", update(req, jwks), "", []string{"UpdateClient", "CreateClientJwks"}},
+		{"scope update fails", update(req, jwks), "UpdateClient", []string{"UpdateClient"}},
+		{
+			"key upload fails after scopes", update(req, jwks), "CreateClientJwks",
+			[]string{"UpdateClient", "CreateClientJwks"},
+		},
+		{"update scopes only", update(req, nil), "", []string{"UpdateClient"}},
+		{"update keys only", update(nil, jwks), "", []string{"CreateClientJwks"}},
+		{"delete", mpdomain.NewDeleteClientInApiCommand("client-1"), "", []string{"DeleteClient"}},
+		{"create", mpdomain.NewCreateClientInApiCommand(
+			&mpdomain.ApiState{Req: req, Jwks: jwks},
+			func(any) error { return nil },
+		), "", []string{"CreateClient"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g := NewWithT(t)
+			api := &recordingApi{failOn: c.failOn}
+			e, _ := newEffectsForTest(t)
+			e.api = api
+
+			resp, err := e.Apply(ctx, &mpdomain.ClientState{}, &c.cmd)
+
+			g.Expect(api.calls).To(Equal(c.wantCalls))
+			if c.failOn != "" {
+				g.Expect(err).To(MatchError(errApiCallFailed))
+				return
+			}
+			g.Expect(err).NotTo(HaveOccurred())
+			if _, ok := c.cmd.Data.(*mpdomain.CreateClientInApiCommand); ok {
+				g.Expect(resp).To(Equal(&mpdomain.CreateClientInApiCommandResponse{
+					Resp: &mpdomain.ClientResponse{ClientId: "client-1"},
+				}))
+			}
+		})
+	}
 }

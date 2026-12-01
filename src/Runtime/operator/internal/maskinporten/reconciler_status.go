@@ -1,4 +1,4 @@
-//nolint:cyclop,funlen,gocognit,gocritic,gocyclo // Moved from the controller unchanged. The status mapping switches read best flat.
+//nolint:cyclop,funlen,gocognit,gocritic,gocyclo // The status mapping switches read best flat.
 package maskinporten
 
 import (

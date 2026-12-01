@@ -160,12 +160,14 @@ func (r *MaskinportenClientReconciler) Reconcile(ctx context.Context, kreq ctrl.
 			// Requeue with a delay without logging as error
 			return ctrl.Result{RequeueAfter: requeueAfter}, nil
 		}
-		return ctrl.Result{}, err //nolint:wrapcheck // Returned as before the move, for the same log line.
+		return ctrl.Result{}, err //nolint:wrapcheck // The Reconciler's errors already say where they come from.
 	}
 
 	// Only now: the SDK ignores an error status set after Ok.
 	span.SetStatus(codes.Ok, "reconciled successfully")
 	if req.Kind == RequestDeleteKind {
+		// A deletion's commands end with RemoveFinalizer, after which the object is gone. A deletion that
+		// fails returns its error above and is retried, so there's nothing to requeue.
 		return ctrl.Result{}, nil
 	}
 	// Requeue even when nothing changed. The event filter drops the informer's periodic resyncs,
@@ -176,7 +178,7 @@ func (r *MaskinportenClientReconciler) Reconcile(ctx context.Context, kreq ctrl.
 // clientReconciler builds the application layer for a reconcile, from the runtime's current dependencies.
 func (r *MaskinportenClientReconciler) clientReconciler() *maskinporten.Reconciler {
 	return maskinporten.NewReconciler(
-		effects{r},
+		effects{r: r, api: r.runtime.GetMaskinportenApiClient()},
 		r.runtime.GetOperatorContext(),
 		r.runtime.GetCrypto(),
 		r.runtime.GetClock(),

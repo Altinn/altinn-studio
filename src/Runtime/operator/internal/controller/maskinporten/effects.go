@@ -1,4 +1,4 @@
-//nolint:funlen,gocognit,gocyclo,nilnil,wrapcheck // Apply is one case per command, and returns no response for commands without a callback. Errors pass through unchanged, so status messages stay as they were.
+//nolint:funlen,gocognit,gocyclo,nilnil,wrapcheck // Apply is one case per command, and returns no response for commands without a callback. Errors pass through unwrapped, so status messages show the API's and Kubernetes' own errors.
 package maskinporten
 
 import (
@@ -20,10 +20,29 @@ import (
 
 var errUnexpectedSecretType = errors.New("unexpected secret type")
 
+// selfServiceApi is the part of HttpApiClient that effects calls.
+type selfServiceApi interface {
+	GetAllClients(ctx context.Context) ([]maskinporten.ClientResponse, error)
+	GetClient(ctx context.Context, clientId string) (*maskinporten.ClientResponse, *crypto.Jwks, error)
+	CreateClient(
+		ctx context.Context,
+		req *maskinporten.AddClientRequest,
+		jwks *crypto.Jwks,
+	) (*maskinporten.ClientResponse, error)
+	UpdateClient(
+		ctx context.Context,
+		clientId string,
+		req *maskinporten.UpdateClientRequest,
+	) (*maskinporten.ClientResponse, error)
+	CreateClientJwks(ctx context.Context, clientId string, jwks *crypto.Jwks) error
+	DeleteClient(ctx context.Context, clientId string) error
+}
+
 // effects carries out what maskinporten.Reconciler decides, with the controller's Kubernetes client and
 // the Maskinporten self-service API client.
 type effects struct {
-	r *MaskinportenClientReconciler
+	r   *MaskinportenClientReconciler
+	api selfServiceApi
 }
 
 var _ maskinporten.Effects = effects{}
@@ -49,14 +68,14 @@ func (e effects) GetAppSecret(ctx context.Context, namespace string, appId strin
 }
 
 func (e effects) GetAllClients(ctx context.Context) ([]maskinporten.ClientResponse, error) {
-	return e.r.runtime.GetMaskinportenApiClient().GetAllClients(ctx)
+	return e.api.GetAllClients(ctx)
 }
 
 func (e effects) GetClient(
 	ctx context.Context,
 	clientId string,
 ) (*maskinporten.ClientResponse, *crypto.Jwks, error) {
-	return e.r.runtime.GetMaskinportenApiClient().GetClient(ctx, clientId)
+	return e.api.GetClient(ctx, clientId)
 }
 
 func (e effects) WriteStatus(ctx context.Context, crd *resourcesv1alpha1.MaskinportenClient) error {
@@ -64,7 +83,7 @@ func (e effects) WriteStatus(ctx context.Context, crd *resourcesv1alpha1.Maskinp
 }
 
 func (e effects) Apply(ctx context.Context, state *maskinporten.ClientState, cmd *maskinporten.Command) (any, error) {
-	apiClient := e.r.runtime.GetMaskinportenApiClient()
+	apiClient := e.api
 
 	switch data := cmd.Data.(type) {
 	case *maskinporten.CreateClientInApiCommand:
@@ -75,6 +94,7 @@ func (e effects) Apply(ctx context.Context, state *maskinporten.ClientState, cmd
 		return &maskinporten.CreateClientInApiCommandResponse{Resp: resp}, nil
 
 	case *maskinporten.UpdateClientInApiCommand:
+		// Scopes first, then keys. The lifecycle tests' partial failures assume this order.
 		if data.Api.Req != nil {
 			updateReq := maskinporten.ConvertAddRequestToUpdateRequest(data.Api.Req)
 			if _, err := apiClient.UpdateClient(ctx, data.Api.ClientId, updateReq); err != nil {

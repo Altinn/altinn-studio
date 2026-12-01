@@ -78,6 +78,9 @@ var lifecycleScenarios = []lifecycleScenario{
 	}},
 	{"keys replaced in portal", []byte{opReconcile, opPortalReplacesJwks, 0, opReconcile, opPodsLoadSecret}},
 	{"client deleted in portal", []byte{opReconcile, opPodsLoadSecret, opPortalDeletesClient, opReconcile}},
+	{"client deleted in portal, then app deleted", []byte{
+		opReconcile, opPortalDeletesClient, opDeleteCrd, opReconcile,
+	}},
 	{"create, then status write fails", []byte{opReconcileFailing, cmdStatusUpdate}},
 	{"secret settings emptied", []byte{opReconcile, opClearSecretSettings, opReconcile}},
 	{"secret settings emptied, then app deleted", []byte{opReconcile, opClearSecretSettings, opDeleteCrd}},
@@ -179,7 +182,8 @@ func opTakesParam(op byte) bool {
 }
 
 // Command kinds, the parameter of the failing reconcile actions. A failure hits the first command of
-// the kind; only UpdateClientInApi can occur twice in a command list.
+// the kind, or the second with opReconcileFailingSecond. Only UpdateClientInApi can occur twice in a
+// command list.
 const (
 	cmdAddFinalizer byte = iota
 	cmdCreateClientInApi
@@ -504,7 +508,7 @@ func (w *fuzzWorld) runRotationRollout() {
 // maskinportenRotationRolloutHourUTC mirrors the constant in the controller package.
 const maskinportenRotationRolloutHourUTC = 2
 
-// --- The world's cluster and Maskinporten API, behind the Reconciler's ports ---
+// --- The world's cluster and Maskinporten API, behind the Reconciler's Effects ---
 
 func (w *fuzzWorld) secretContent() *SecretStateContent {
 	if w.secret == nil {
@@ -672,6 +676,12 @@ func (e fuzzEffects) Apply(_ context.Context, state *ClientState, cmd *Command) 
 	w := e.w
 	name := reflect.TypeOf(cmd.Data).Elem().Name()
 	crdWrite := isCrdCommand(cmd)
+	switch cmd.Data.(type) {
+	case *UpdateSecretContentCommand, *DeleteSecretContentCommand:
+		if state.Secret.Manifest == nil {
+			w.failf("%s without the app secret: the controller exits on this assertion", name)
+		}
+	}
 	if crdWrite && state.Crd.ResourceVersion != w.crd.ResourceVersion {
 		// Kubernetes rejects a write of an object read before its last change.
 		w.logf("  %s: conflict", name)
@@ -694,6 +704,7 @@ func (e fuzzEffects) Apply(_ context.Context, state *ClientState, cmd *Command) 
 	case opReconcileAmbiguous:
 		if _, err := w.apply(cmd); err != nil {
 			w.logf("  %s: %v", name, err)
+			return nil, err
 		}
 		if crdWrite {
 			w.bumpCrdVersion() // the object the controller holds keeps its old ResourceVersion
@@ -887,7 +898,7 @@ func (w *fuzzWorld) checkNothingLeft() {
 	if w.crd == nil {
 		return
 	}
-	state, err := w.reconciler().FetchState(w.context(), w.request())
+	state, err := w.reconciler().fetchState(w.context(), w.request())
 	if err != nil {
 		return
 	}
@@ -997,7 +1008,7 @@ func (w *fuzzWorld) checkConverges() {
 		if w.secret == nil && w.crd.DeletionTimestamp == nil {
 			return // waiting for the app secret; nothing to converge on
 		}
-		state, err := w.reconciler().FetchState(w.context(), w.request())
+		state, err := w.reconciler().fetchState(w.context(), w.request())
 		if errors.Is(err, ErrDuplicateClientName) && w.crd.DeletionTimestamp == nil && i < maxReconciles {
 			// Someone created a duplicate and the operator can't tell which client is the app's.
 			// Apply the manual fix: remove the extra clients. Deletion must not need it.

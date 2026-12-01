@@ -1,4 +1,4 @@
-//nolint:cyclop,funlen,gocognit,gocyclo,govet,nestif // Moved from the controller unchanged. The flow and the command switch read best in one place.
+//nolint:cyclop,funlen,gocognit,gocyclo,govet,nestif // The reconcile flow and how it finds the app's client read best in one place.
 package maskinporten
 
 import (
@@ -35,7 +35,9 @@ type Effects interface {
 	// GetClient returns the client with its public keys, or an error wrapping ErrClientNotFound.
 	GetClient(ctx context.Context, clientId string) (*ClientResponse, *crypto.Jwks, error)
 	// Apply carries out a command, decided from state. It returns what the command's callback takes,
-	// if it has one: a *CreateClientInApiCommandResponse for CreateClientInApiCommand.
+	// if it has one: a *CreateClientInApiCommandResponse for CreateClientInApiCommand. A command that
+	// writes the MaskinportenClient updates state.Crd in place, including its ResourceVersion, so that
+	// the status write that follows doesn't conflict.
 	Apply(ctx context.Context, state *ClientState, cmd *Command) (any, error)
 	// WriteStatus writes the MaskinportenClient's status.
 	WriteStatus(ctx context.Context, crd *resourcesv1alpha1.MaskinportenClient) error
@@ -87,7 +89,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, 
 	span := trace.SpanFromContext(ctx)
 	instance := req.Instance
 
-	currentState, err := r.FetchState(ctx, req)
+	currentState, err := r.fetchState(ctx, req)
 	if err != nil {
 		if _, ok := errors.AsType[*MissingSecretError](err); ok {
 			return err
@@ -139,8 +141,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, 
 	return nil
 }
 
-// FetchState reads the app's secret and finds the app's client in the self-service API.
-func (r *Reconciler) FetchState(ctx context.Context, req Request) (*ClientState, error) {
+// fetchState reads the app's secret and finds the app's client in the self-service API.
+func (r *Reconciler) fetchState(ctx context.Context, req Request) (*ClientState, error) {
 	ctx, span := r.tracer.Start(ctx, "maskinporten.fetchCurrentState")
 	defer span.End()
 
