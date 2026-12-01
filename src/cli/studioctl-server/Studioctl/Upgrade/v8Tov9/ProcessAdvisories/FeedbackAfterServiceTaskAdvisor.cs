@@ -15,10 +15,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 /// service-owner review) rather than the service task's own outcome. Only the app team can tell
 /// those apart. Runs after the PDF/eFormidling migrations so service tasks they insert are seen.
 ///
-/// Every feedback task also gets deploy-window advice: v9 no longer moves an instance out of a
-/// feedback task when a receipt arrives, so instances already waiting there at the first v9 deploy
-/// may stay put. Behind a service task the advice is part of its to-do; otherwise it is a warning,
-/// since most such tasks are closed by the service owner's own system and need no change.
+/// Every feedback task also gets deploy-window advice, since v9 doesn't move an instance on when its
+/// eFormidling or Fiks Arkiv receipt arrives. Behind a service task the advice is part of its to-do;
+/// otherwise it is a warning, since most such tasks are ended by the service owner's own system and
+/// need no change.
 /// </summary>
 internal sealed class FeedbackAfterServiceTaskAdvisor
 {
@@ -88,7 +88,7 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
             var serviceTaskIds = FindUpstreamServiceTasks(feedbackTaskId, elementsById, flows);
             if (serviceTaskIds.Count == 0)
             {
-                messages.Warn(DeployWindowAdvice($"the feedback task '{feedbackTaskId}'"));
+                messages.Warn(DeployWindowAdvice(feedbackTaskId));
                 continue;
             }
 
@@ -98,46 +98,62 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
                     ? GetAltinnTaskType(serviceTask)
                     : null;
 
-                // eFormidling is not a "may be redundant" case: in v8 the feedback task held the
-                // instance while delivery was pending, and the Altinn Events reminder loop that
-                // moved the process past it no longer exists. The v9 service task waits for the
-                // delivery confirmation itself, so a trailing feedback task strands the instance.
-                if (string.Equals(serviceTaskType, "eFormidling", StringComparison.OrdinalIgnoreCase))
+                // Not a "may be redundant" case: in v8 the feedback task held the instance until the
+                // receipt arrived, and v8 moved it on then. The v9 service task waits for the receipt
+                // itself and nothing moves the instance on afterwards, so the feedback task strands it.
+                var receiptSender = ReceiptSenderName(serviceTaskType);
+                if (receiptSender is not null)
                 {
                     messages.Todo(
-                        $"The feedback task '{feedbackTaskId}' follows the eFormidling service task "
-                            + $"'{serviceTaskId}' and must be removed. It exists to hold the instance while the "
-                            + "shipment is delivered, which the v9 eFormidling service task now does itself - and "
-                            + "the Altinn Events reminder that used to move the process past the feedback task is "
-                            + "gone, so nothing will advance it. Instances would wait there indefinitely. Keep it "
-                            + "only if it models a decision gate of its own (e.g. a service-owner review), in "
-                            + "which case something must advance it. "
-                            + DeployWindowAdvice($"'{feedbackTaskId}'")
+                        $"Remove the feedback task '{feedbackTaskId}' after the {receiptSender} service task "
+                            + $"'{serviceTaskId}'. In v8 it held the instance until the receipt arrived. In v9 the "
+                            + "service task waits for the receipt itself, and nothing moves an instance on from the "
+                            + "feedback task, so instances would wait there for good. That includes instances already "
+                            + "waiting in it when the first v9 version is deployed, so deploy that version at a quiet "
+                            + "time, when none is waiting. "
+                            + WaitingInstancesQuery(feedbackTaskId)
+                            + " Keep the task only if it is a step of its own, such as a review by the service owner, "
+                            + "that your system ends with process/next."
                     );
                     continue;
                 }
 
                 messages.Todo(
                     $"The feedback task '{feedbackTaskId}' follows the service task '{serviceTaskId}'. In v9 "
-                        + "the process parks on a service task while its work is pending and the frontend shows "
-                        + "a waiting step automatically, so the feedback task may be a redundant v8 waiting "
-                        + "pattern that now needs a separate out-of-band process/next to clear. Review it: "
-                        + "remove the feedback task if the wait belongs to the service task's own outcome, or "
-                        + "keep it if it models a separate decision gate (e.g. a service-owner review). "
-                        + DeployWindowAdvice($"'{feedbackTaskId}'")
+                        + "the process stays on a service task until its work is done, and the app shows a waiting "
+                        + "page meanwhile, so the feedback task may only be v8's way of waiting, and now needs a "
+                        + "process/next of its own to end. Remove it if it only waits for the service task; keep "
+                        + "it if it is a step of its own, such as a review by the service owner. "
+                        + DeployWindowAdvice(feedbackTaskId)
                 );
             }
         }
     }
 
     /// <summary>
-    /// The advice for instances already waiting in a feedback task when the first v9 version is
-    /// deployed, with <paramref name="subject"/> naming the task.
+    /// The advice for instances waiting in a feedback task when the first v9 version is deployed.
     /// </summary>
-    private static string DeployWindowAdvice(string subject) =>
-        $"Instances already waiting in {subject} when the first v9 version is deployed may not move on by "
-        + "themselves if they are waiting for a receipt: deploy that version in a quiet period and check for "
-        + "instances left in the feedback task afterwards.";
+    private static string DeployWindowAdvice(string feedbackTaskId) =>
+        "Deploy the first v9 version at a quiet time, when no instance is waiting in the feedback task "
+        + $"'{feedbackTaskId}' for an eFormidling or Fiks Arkiv receipt: v9 won't move such an instance on when "
+        + "its receipt arrives. "
+        + WaitingInstancesQuery(feedbackTaskId);
+
+    private static string WaitingInstancesQuery(string feedbackTaskId) =>
+        $"To see which are waiting, search the app's instances in Storage with process.currentTask={feedbackTaskId}.";
+
+    /// <summary>
+    /// The name of the service whose receipt a task of <paramref name="taskType"/> waits for, or null for
+    /// a task type that waits for no receipt.
+    /// </summary>
+    private static string? ReceiptSenderName(string? taskType)
+    {
+        if (string.Equals(taskType, "eFormidling", StringComparison.OrdinalIgnoreCase))
+            return "eFormidling";
+        if (string.Equals(taskType, "fiksArkiv", StringComparison.OrdinalIgnoreCase))
+            return "Fiks Arkiv";
+        return null;
+    }
 
     /// <summary>
     /// Walks incoming sequence flows from the given node, looking through gateways, and returns the

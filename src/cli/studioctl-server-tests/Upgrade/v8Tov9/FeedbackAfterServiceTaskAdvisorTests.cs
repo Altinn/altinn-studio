@@ -10,11 +10,6 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private const string DeployWindowAdvice =
-        "when the first v9 version is deployed may not move on by themselves if they are waiting for a "
-        + "receipt: deploy that version in a quiet period and check for instances left in the feedback task "
-        + "afterwards.";
-
     private MigrationResult Analyze(string? bpmn)
     {
         if (bpmn is not null)
@@ -63,14 +58,14 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
     {
         // data -> feedback is the ordinary pattern (waiting for an org-driven decision) and stays
         // valid in v9, so there is nothing to change - but an instance waiting there for a receipt
-        // at the first v9 deploy may not move on.
+        // at the first v9 deploy won't move on.
         var result = Analyze(
             Process(Task("Task_1", "data"), Task("Task_Wait", "feedback"), Flow("f1", "Task_1", "Task_Wait"))
         );
 
         Assert.Empty(result.Todos);
         var warning = Assert.Single(result.Warnings);
-        Assert.Equal($"Instances already waiting in the feedback task 'Task_Wait' {DeployWindowAdvice}", warning);
+        Assert.Contains("process.currentTask=Task_Wait", warning, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -130,29 +125,30 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
         Assert.Empty(result.Todos);
     }
 
-    [Fact]
-    public void EFormidlingPredecessor_WarnsThatRemovalIsRequired()
+    [Theory]
+    [InlineData("eFormidling", "eFormidling")]
+    [InlineData("fiksArkiv", "Fiks Arkiv")]
+    public void ReceiptPredecessor_SaysToRemoveTheFeedbackTask(string taskType, string serviceName)
     {
-        // Not a "may be redundant" case: the v9 eFormidling service task waits for the delivery
-        // confirmation itself, and the Altinn Events reminder that used to move the process past the
-        // feedback task is gone - so a trailing feedback task strands the instance.
-        var eFormidling = Analyze(
+        // Not a "may be redundant" case: the v9 eFormidling and Fiks Arkiv service tasks wait for the
+        // receipt themselves, and v8's handling that moved the instance out of the feedback task when
+        // the receipt arrived is gone - so a trailing feedback task strands the instance.
+        var result = Analyze(
             Process(
-                ServiceTask("Task_Send", "eFormidling"),
+                ServiceTask("Task_Send", taskType),
                 Task("Task_Wait", "feedback"),
                 Flow("f1", "Task_Send", "Task_Wait")
             )
         );
 
-        Assert.Empty(eFormidling.Warnings);
-        var todo = Assert.Single(eFormidling.Todos);
-        Assert.Contains("must be removed", todo, StringComparison.Ordinal);
-        Assert.Contains("indefinitely", todo, StringComparison.Ordinal);
-        Assert.EndsWith(
-            $" Instances already waiting in 'Task_Wait' {DeployWindowAdvice}",
+        Assert.Empty(result.Warnings);
+        var todo = Assert.Single(result.Todos);
+        Assert.StartsWith(
+            $"Remove the feedback task 'Task_Wait' after the {serviceName} service task 'Task_Send'.",
             todo,
             StringComparison.Ordinal
         );
+        Assert.Contains("process.currentTask=Task_Wait", todo, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -161,24 +157,19 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
         using var app = new TempAppFolder();
         app.Write(
             "config/process/process.bpmn",
-            Process(
-                ServiceTask("Task_Archive", "fiksArkiv"),
-                Task("Task_Wait", "feedback"),
-                Flow("f1", "Task_Archive", "Task_Wait")
-            )
+            Process(ServiceTask("Task_Pdf", "pdf"), Task("Task_Wait", "feedback"), Flow("f1", "Task_Pdf", "Task_Wait"))
         );
 
         var result = new FeedbackAfterServiceTaskAdvisor(app.Root).Analyze();
 
         Assert.Empty(result.Warnings);
         var todo = Assert.Single(result.Todos);
-        Assert.Contains("may be a redundant", todo, StringComparison.Ordinal);
-        Assert.DoesNotContain("must be removed", todo, StringComparison.Ordinal);
-        Assert.EndsWith(
-            $" Instances already waiting in 'Task_Wait' {DeployWindowAdvice}",
+        Assert.StartsWith(
+            "The feedback task 'Task_Wait' follows the service task 'Task_Pdf'.",
             todo,
             StringComparison.Ordinal
         );
+        Assert.Contains("process.currentTask=Task_Wait", todo, StringComparison.Ordinal);
     }
 
     [Fact]

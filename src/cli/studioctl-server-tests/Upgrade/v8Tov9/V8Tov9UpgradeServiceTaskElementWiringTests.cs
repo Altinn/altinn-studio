@@ -78,7 +78,7 @@ public sealed class V8Tov9UpgradeServiceTaskElementWiringTests : IDisposable
             StringComparison.Ordinal
         );
         Assert.Contains(
-            "The feedback task 'Task_Wait' follows the service task 'Task_Arkiv'",
+            "Remove the feedback task 'Task_Wait' after the Fiks Arkiv service task 'Task_Arkiv'",
             MessagesOf("Feedback tasks"),
             StringComparison.Ordinal
         );

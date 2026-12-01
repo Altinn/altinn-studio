@@ -2248,8 +2248,8 @@ internal static class V8Tov9Upgrade
 
     /// <summary>
     /// Job 12: warn about feedback tasks: those behind service tasks are a v8 waiting pattern the v9
-    /// implicit waiting step makes redundant, and instances waiting in any of them at the first v9
-    /// deploy may not move on by themselves. Advisory only (never rewrites the process); runs after
+    /// implicit waiting step makes redundant, and an instance waiting in one for a receipt at the first
+    /// v9 deploy won't move on. Advisory only (never rewrites the process); runs after
     /// the PDF/eFormidling migrations so service tasks they insert are included in the analysis.
     /// </summary>
     static async Task<int> WarnFeedbackTasksBehindServiceTasks(string projectFolder)
