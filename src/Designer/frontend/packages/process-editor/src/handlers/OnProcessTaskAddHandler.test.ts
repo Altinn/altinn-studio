@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Policy } from 'app-shared/types/Policy';
+import type { PolicyRule } from 'app-shared/types/Policy';
 import type { OnProcessTaskEvent } from '@altinn/process-editor/types/OnProcessTask';
 import { OnProcessTaskAddHandler, AllowedContributor } from './OnProcessTaskAddHandler';
 import type { TaskEvent } from '@altinn/process-editor/types/TaskEvent';
@@ -14,22 +14,16 @@ import {
 } from '../../test/mocks/bpmnDetailsMock';
 import type { BpmnBusinessObjectEditor } from '@altinn/process-editor/types/BpmnBusinessObjectEditor';
 
-const currentPolicyMock: Policy = {
-  requiredAuthenticationLevelOrg: '3',
-  requiredAuthenticationLevelEndUser: '3',
-  rules: [],
-};
 const addLayoutSetMock = vi.fn();
-const mutateApplicationPolicyMock = vi.fn();
+const addApplicationPolicyRuleMock = vi.fn();
 const addDataTypeToAppMetadataMock = vi.fn();
 
 const createOnProcessTaskHandler = () =>
   new OnProcessTaskAddHandler(
     org,
     app,
-    currentPolicyMock,
     addLayoutSetMock,
-    mutateApplicationPolicyMock,
+    addApplicationPolicyRuleMock,
     addDataTypeToAppMetadataMock,
   );
 
@@ -43,13 +37,24 @@ const expectedSignatureDataType = {
   minCount: 1,
 };
 
-const signatureAccessRule = {
+const signatureAccessRule: PolicyRule = {
   ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:signature-access',
   description: 'Rule that gives the service owner access to the signatures in testOrg/testApp',
   subject: ['urn:altinn:org:[org]'],
   actions: ['signature-access'],
   resources: [['urn:altinn:org:testOrg', 'urn:altinn:app:testApp']],
 };
+const paymentRule: PolicyRule = {
+  actions: ['read', 'pay', 'confirm', 'reject'],
+  description:
+    'Rule that defines that user with specified role(s) can pay, reject and confirm for testOrg/testApp when it is in payment task',
+  resources: [
+    ['urn:altinn:org:testOrg', 'urn:altinn:app:testApp', 'urn:altinn:task:testElementId'],
+  ],
+  ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testElementId',
+  subject: [],
+};
+
 const defaultLayoutSetConfig = {
   id: testElementId,
   taskId: testElementId,
@@ -80,30 +85,32 @@ describe('OnProcessTaskAddHandler', () => {
     });
     expect(addLayoutSetMock).toHaveBeenCalledTimes(1);
     expect(addDataTypeToAppMetadataMock).not.toHaveBeenCalled();
-    expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
+    expect(addApplicationPolicyRuleMock).not.toHaveBeenCalled();
+  });
+
+  // Each rule goes to the server on its own, so a second task added before the policy is refetched keeps the first rule.
+  it.each([
+    ['payment', 'signing'],
+    ['signing', 'payment'],
+  ] as const)('sends the %s and %s rules separately', (firstTaskType, secondTaskType) => {
+    const onProcessTaskAddHandler = createOnProcessTaskHandler();
+
+    for (const taskType of [firstTaskType, secondTaskType]) {
+      onProcessTaskAddHandler.handleOnProcessTaskAdd({
+        taskType,
+        taskEvent: createTaskEvent(getMockBpmnElementForTask(taskType).businessObject),
+      });
+    }
+
+    expect(addApplicationPolicyRuleMock).toHaveBeenCalledTimes(2);
+    expect(addApplicationPolicyRuleMock).toHaveBeenCalledWith(paymentRule);
+    expect(addApplicationPolicyRuleMock).toHaveBeenCalledWith(signatureAccessRule);
   });
 
   it('should add layoutSet, dataTypes and default policy when payment task is added', () => {
     const taskMetadata: OnProcessTaskEvent = {
       taskType: 'payment',
       taskEvent: createTaskEvent(getMockBpmnElementForTask('payment').businessObject),
-    };
-
-    const expectedResponse: Policy = {
-      requiredAuthenticationLevelEndUser: '3',
-      requiredAuthenticationLevelOrg: '3',
-      rules: [
-        {
-          actions: ['read', 'pay', 'confirm', 'reject'],
-          description:
-            'Rule that defines that user with specified role(s) can pay, reject and confirm for testOrg/testApp when it is in payment task',
-          resources: [
-            ['urn:altinn:org:testOrg', 'urn:altinn:app:testApp', 'urn:altinn:task:testElementId'],
-          ],
-          ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testElementId',
-          subject: [],
-        },
-      ],
     };
 
     const onProcessTaskAddHandler = createOnProcessTaskHandler();
@@ -125,7 +132,7 @@ describe('OnProcessTaskAddHandler', () => {
       dataTypeId: 'paymentReceiptPdf-1234',
       taskId: testElementId,
     });
-    expect(mutateApplicationPolicyMock).toHaveBeenCalledWith(expectedResponse);
+    expect(addApplicationPolicyRuleMock).toHaveBeenCalledWith(paymentRule);
   });
 
   it('should add layoutset and datatype when signing task is added', () => {
@@ -148,28 +155,7 @@ describe('OnProcessTaskAddHandler', () => {
       ...expectedSignatureDataType,
       taskId: testElementId,
     });
-    expect(mutateApplicationPolicyMock).toHaveBeenCalledWith({
-      ...currentPolicyMock,
-      rules: [signatureAccessRule],
-    });
-  });
-
-  it('does not add the signature access rule when the policy already has it', () => {
-    const onProcessTaskAddHandler = new OnProcessTaskAddHandler(
-      org,
-      app,
-      { ...currentPolicyMock, rules: [signatureAccessRule] },
-      addLayoutSetMock,
-      mutateApplicationPolicyMock,
-      addDataTypeToAppMetadataMock,
-    );
-
-    onProcessTaskAddHandler.handleOnProcessTaskAdd({
-      taskType: 'signing',
-      taskEvent: createTaskEvent(getMockBpmnElementForTask('signing').businessObject),
-    });
-
-    expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
+    expect(addApplicationPolicyRuleMock).toHaveBeenCalledWith(signatureAccessRule);
   });
 
   it('adds signee state and signing PDF data types for delegated signing', () => {
@@ -207,7 +193,7 @@ describe('OnProcessTaskAddHandler', () => {
       taskId: testElementId,
     });
 
-    expect(mutateApplicationPolicyMock).toHaveBeenCalledTimes(1);
+    expect(addApplicationPolicyRuleMock).toHaveBeenCalledTimes(1);
   });
 
   it('adds a signing PDF data type for signing without delegation', () => {
@@ -276,7 +262,7 @@ describe('OnProcessTaskAddHandler', () => {
 
       expect(addLayoutSetMock).not.toHaveBeenCalled();
       expect(addDataTypeToAppMetadataMock).not.toHaveBeenCalled();
-      expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
+      expect(addApplicationPolicyRuleMock).not.toHaveBeenCalled();
     },
   );
 });

@@ -25,6 +25,8 @@ using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.App;
 using Altinn.Studio.Designer.RepositoryClient.Model;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.PolicyAdmin;
+using Altinn.Studio.PolicyAdmin.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -37,6 +39,8 @@ namespace Altinn.Studio.Designer.Services.Implementation;
 /// </summary>
 public class RepositoryService : IRepository
 {
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> _policyFileLocks = new();
+
     // Using Norwegian name of initial page to be consistent
     // with automatic naming from frontend when adding new page
     private const string InitialLayout = "Side1";
@@ -1019,6 +1023,51 @@ public class RepositoryService : IRepository
         }
         await WriteTextAsync(policyPath, xsd);
 
+        return true;
+    }
+
+    public async Task<bool> AddPolicyRule(string org, string repo, PolicyRule rule)
+    {
+        string policyPath = GetPolicyPath(org, repo, null);
+        SemaphoreSlim policyLock = _policyFileLocks.GetOrAdd(policyPath, _ => new SemaphoreSlim(1, 1));
+        await policyLock.WaitAsync();
+        try
+        {
+            return await AddPolicyRuleToFile(policyPath, rule);
+        }
+        finally
+        {
+            policyLock.Release();
+        }
+    }
+
+    private static async Task<bool> AddPolicyRuleToFile(string policyPath, PolicyRule rule)
+    {
+        byte[] policyBytes = await File.ReadAllBytesAsync(policyPath);
+        var policyDocument = new XmlDocument { PreserveWhitespace = true };
+        using (var policyStream = new MemoryStream(policyBytes))
+        {
+            policyDocument.Load(policyStream);
+        }
+
+        if (!PolicyRuleAppender.AddRule(policyDocument, rule))
+        {
+            return false;
+        }
+
+        bool hasByteOrderMark = policyBytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
+        await using var updatedStream = new MemoryStream();
+        using (
+            var writer = XmlWriter.Create(
+                updatedStream,
+                new XmlWriterSettings { Encoding = new UTF8Encoding(hasByteOrderMark) }
+            )
+        )
+        {
+            policyDocument.Save(writer);
+        }
+
+        await File.WriteAllBytesAsync(policyPath, updatedStream.ToArray());
         return true;
     }
 

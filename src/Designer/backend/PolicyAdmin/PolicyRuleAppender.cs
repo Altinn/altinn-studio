@@ -1,0 +1,68 @@
+using System.Xml;
+using Altinn.Authorization.ABAC.Utils;
+using Altinn.Studio.PolicyAdmin.Models;
+
+namespace Altinn.Studio.PolicyAdmin;
+
+/// <summary>
+/// Adds a rule to a policy document without parsing the rest of it. <see cref="PolicyConverter"/> writes every rule
+/// as Permit and drops conditions, and the XACML serializer cannot write conditions, so a round trip through either
+/// would change the rules that are already there.
+/// </summary>
+public static class PolicyRuleAppender
+{
+    private const string XacmlNamespace = "urn:oasis:names:tc:xacml:3.0:core:schema:wd-17";
+
+    /// <summary>
+    /// Adds the rule after the policy's last rule, unless the policy has a rule with the same id.
+    /// </summary>
+    /// <returns>Whether the rule was added.</returns>
+    public static bool AddRule(XmlDocument policyDocument, PolicyRule rule)
+    {
+        XmlElement policyElement =
+            policyDocument.DocumentElement ?? throw new XmlException("The policy document has no root element.");
+        List<XmlElement> children = policyElement.ChildNodes.OfType<XmlElement>().ToList();
+        List<XmlElement> rules = children.Where(child => IsXacml(child, "Rule")).ToList();
+        if (rules.Exists(existingRule => existingRule.GetAttribute("RuleId") == rule.RuleId))
+        {
+            return false;
+        }
+
+        XmlNode newRule = policyDocument.ImportNode(SerializeRule(rule), deep: true);
+        XmlElement? anchor = rules.LastOrDefault() ?? children.FirstOrDefault(child => IsXacml(child, "Target"));
+        XmlNode indentation = policyDocument.CreateWhitespace("\n  ");
+        if (anchor is null)
+        {
+            policyElement.PrependChild(newRule);
+            policyElement.PrependChild(indentation);
+        }
+        else
+        {
+            policyElement.InsertAfter(newRule, anchor);
+            policyElement.InsertAfter(indentation, anchor);
+        }
+
+        return true;
+    }
+
+    private static XmlElement SerializeRule(PolicyRule rule)
+    {
+        var policyWithRule = PolicyConverter.ConvertPolicy(new ResourcePolicy { Rules = [rule] });
+        var serialized = new XmlDocument { PreserveWhitespace = true };
+        using (var stream = new MemoryStream())
+        {
+            using (var writer = XmlWriter.Create(stream, new XmlWriterSettings { Indent = true }))
+            {
+                XacmlSerializer.WritePolicy(writer, policyWithRule);
+            }
+
+            stream.Position = 0;
+            serialized.Load(stream);
+        }
+
+        return serialized.GetElementsByTagName("Rule", XacmlNamespace).OfType<XmlElement>().Single();
+    }
+
+    private static bool IsXacml(XmlElement element, string localName) =>
+        element.LocalName == localName && element.NamespaceURI == XacmlNamespace;
+}

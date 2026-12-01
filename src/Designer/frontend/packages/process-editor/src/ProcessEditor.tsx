@@ -25,7 +25,7 @@ import { useAppMetadataModelIdsQuery } from 'app-shared/hooks/queries/useAppMeta
 import { useLayoutSetsQuery } from 'app-shared/hooks/queries/useLayoutSetsQuery';
 import { useCustomReceiptLayoutSetName } from 'app-shared/hooks/useCustomReceiptLayoutSetName';
 import { useAppPolicyQuery } from 'app-development/hooks/queries';
-import { useAppPolicyMutation } from 'app-development/hooks/mutations';
+import { useAddAppPolicyRuleMutation, useAppPolicyMutation } from 'app-development/hooks/mutations';
 import { useAddLayoutSetMutation } from 'app-development/hooks/mutations/useAddLayoutSetMutation';
 import { useDeleteLayoutSetMutation } from 'app-development/hooks/mutations/useDeleteLayoutSetMutation';
 import { useUpdateLayoutSetIdMutation } from 'app-development/hooks/mutations/useUpdateLayoutSetIdMutation';
@@ -39,6 +39,7 @@ export const ProcessEditor = (): JSX.Element => {
 
   const { data: currentPolicy, isPending: isPendingCurrentPolicy } = useAppPolicyQuery(org, app);
   const { mutate: mutateApplicationPolicy } = useAppPolicyMutation(org, app);
+  const { mutate: addApplicationPolicyRule } = useAddAppPolicyRuleMutation(org, app);
   // The editor imports the process once, when it opens. Renaming or deleting a subform's UI folder changes the saved
   // process outside the editor, so open on the saved process, not a cached copy that a save would write back.
   const {
@@ -112,9 +113,8 @@ export const ProcessEditor = (): JSX.Element => {
     new OnProcessTaskAddHandler(
       org,
       app,
-      currentPolicy,
       addLayoutSet,
-      mutateApplicationPolicy,
+      addApplicationPolicyRule,
       addDataTypeToAppMetadata,
     ).handleOnProcessTaskAdd(taskMetadata);
   };

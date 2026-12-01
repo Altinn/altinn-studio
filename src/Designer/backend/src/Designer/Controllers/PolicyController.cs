@@ -97,6 +97,42 @@ public class PolicyController : ControllerBase
     }
 
     /// <summary>
+    /// Adds a rule to the application policy, unless the policy already has a rule with the same id. Unlike saving the
+    /// whole policy, this keeps the other rules' effects and conditions.
+    /// </summary>
+    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
+    /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="rule">The rule to add</param>
+    [HttpPost]
+    [Route("rules")]
+    public async Task<ActionResult> AddApplicationPolicyRule(string org, string app, [FromBody] PolicyRule rule)
+    {
+        if (!IsScopedToApp(rule, org, app))
+        {
+            return BadRequest("The rule needs an id, at least one action, and resources that all name this app.");
+        }
+
+        if (!System.IO.File.Exists(_repository.GetPolicyPath(org, app, null)))
+        {
+            return NotFound();
+        }
+
+        await _repository.AddPolicyRule(org, app, rule);
+        return Ok();
+    }
+
+    private static bool IsScopedToApp(PolicyRule rule, string org, string app) =>
+        !string.IsNullOrWhiteSpace(rule.RuleId)
+        && rule.Actions is { Count: > 0 }
+        && rule.Actions.TrueForAll(action => !string.IsNullOrWhiteSpace(action))
+        && rule.Resources is { Count: > 0 }
+        && rule.Resources.TrueForAll(resource =>
+            resource is not null
+            && resource.Contains($"urn:altinn:org:{org}")
+            && resource.Contains($"urn:altinn:app:{app}")
+        );
+
+    /// <summary>
     /// Puts the resource policy, url PUT "/designer/api/org/app/apppolicy
     /// </summary>
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>

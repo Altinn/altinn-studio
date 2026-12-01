@@ -4,7 +4,7 @@ import {
   SignatureAccessPolicyBuilder,
 } from 'app-development/utils/policy';
 import type { OnProcessTaskEvent } from '../types/OnProcessTask';
-import type { Policy } from 'app-shared/types/Policy';
+import type { PolicyRule } from 'app-shared/types/Policy';
 import type { AddLayoutSetMutation } from 'app-development/hooks/mutations/useAddLayoutSetMutation';
 import type { BpmnTaskType as LayoutSetTaskType } from 'app-shared/types/BpmnTaskType';
 import { TaskUtils } from '../utils/taskUtils';
@@ -29,9 +29,8 @@ export class OnProcessTaskAddHandler {
   constructor(
     private readonly org: string,
     private readonly app: string,
-    private readonly currentPolicy: Policy,
     private readonly addLayoutSet: AddLayoutSetMutation,
-    private readonly mutateApplicationPolicy: (policy: Policy) => void,
+    private readonly addApplicationPolicyRule: (rule: PolicyRule) => void,
     private readonly addDataTypeToAppMetadata: (
       data: {
         dataTypeId: string;
@@ -61,10 +60,7 @@ export class OnProcessTaskAddHandler {
       const paymentPolicy = new PaymentPolicyBuilder(this.org, this.app).getDefaultPaymentPolicy(
         id,
       );
-      this.mutateApplicationPolicy({
-        ...this.currentPolicy,
-        rules: [...this.currentPolicy.rules, ...paymentPolicy.rules],
-      });
+      paymentPolicy.rules.forEach((rule) => this.addApplicationPolicyRule(rule));
     }
 
     if (taskType === 'signing') {
@@ -93,11 +89,8 @@ export class OnProcessTaskAddHandler {
   }
 
   private addSignatureAccessRule(): void {
-    const rule = new SignatureAccessPolicyBuilder(this.org, this.app).getSignatureAccessRule();
-    if (this.currentPolicy.rules.some(({ ruleId }) => ruleId === rule.ruleId)) return;
-    this.mutateApplicationPolicy({
-      ...this.currentPolicy,
-      rules: [...this.currentPolicy.rules, rule],
-    });
+    this.addApplicationPolicyRule(
+      new SignatureAccessPolicyBuilder(this.org, this.app).getSignatureAccessRule(),
+    );
   }
 }
