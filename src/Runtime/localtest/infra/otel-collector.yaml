@@ -137,7 +137,6 @@ processors:
           - delete_key(resource.attributes, "process.command_args")
           - delete_key(log.attributes, "instrumentationlibrary.name")
           - delete_key(resource.attributes, "instrumentationlibrary.name")
-          - set(instrumentation_scope.name, "")
           - set(instrumentation_scope.version, "")
           - delete_key(log.attributes, "network.peer.port")
           - delete_key(resource.attributes, "network.peer.port")

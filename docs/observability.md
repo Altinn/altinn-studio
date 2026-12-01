@@ -271,7 +271,8 @@ limits how many new series it accepts per hour and per day, and everything we st
 ## Logs
 
 - Logs are structured and go through the OpenTelemetry log bridge, so each record carries the trace and span ID of the
-  work it belongs to.
+  work it belongs to. Each record also carries its logger's name as `scope.name`, in .NET the logger's category, so a
+  query can find what one class logged.
 - The message is a constant text. Values go in attributes, with the same names as on spans.
 - ERROR means a unit of work failed, or something needs a person to act. WARN means the service handled something
   that someone should look at, such as a dependency that needed a retry. INFO and DEBUG are for the console and local
