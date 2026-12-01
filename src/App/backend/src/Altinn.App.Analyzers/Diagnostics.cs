@@ -293,10 +293,11 @@ public static class Diagnostics
             "Task '{0}' stores {1} in the data type '{2}', but {3}. {4}."
         );
 
-        // A warning, since only the Development startup check (AllowedContributorsHelper) fails on it. Who else may
-        // write depends on the list (AllowedContributorsHelper.IsValidContributor): anyone when it is empty, the
-        // service owners it names otherwise.
-        public static readonly DiagnosticDescriptor DataTypeNotAppOwned = Warning(
+        // An error, although only the Development startup check (AllowedContributorsHelper) fails on it: in every
+        // other environment the app runs, and nothing else keeps signatures and payment information from being
+        // changed. Who else may write depends on the list (AllowedContributorsHelper.IsValidContributor): anyone
+        // when it is empty, the service owners it names otherwise.
+        public static readonly DiagnosticDescriptor DataTypeNotAppOwned = Error(
             "ALTINNAPP1016",
             Category.Process,
             "Data type must be app-owned",

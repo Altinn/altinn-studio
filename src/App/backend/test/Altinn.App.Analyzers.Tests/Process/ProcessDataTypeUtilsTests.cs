@@ -839,7 +839,7 @@ public class ProcessDataTypeUtilsTests
             diagnostics.Select(d => d.GetMessage().Substring(0, d.GetMessage().IndexOf(',')))
         );
         Assert.All(diagnostics, d => Assert.Equal(NotAppOwned, d.Id));
-        Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Warning, d.Severity));
+        Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
         Assert.All(
             diagnostics,
             d => Assert.Contains("Remove any non-empty legacy allowedContributers field", d.GetMessage())

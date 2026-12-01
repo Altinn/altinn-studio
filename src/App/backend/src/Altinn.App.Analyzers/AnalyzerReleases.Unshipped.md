@@ -37,7 +37,7 @@ ALTINNAPP1012 | Process | Error | Exclusive gateway lists a flow with an empty c
 ALTINNAPP1013 | Process | Error | Process references an unknown data type
 ALTINNAPP1014 | Process | Error | PDF service task has no data type to store its PDFs in
 ALTINNAPP1015 | Process | Error | Data type cannot hold what the task stores in it
-ALTINNAPP1016 | Process | Warning | Data type must be app-owned
+ALTINNAPP1016 | Process | Error | Data type must be app-owned
 ALTINNAPP1017 | Process | Warning | Data type belongs to a task that does not exist
 ALTINNAPP1018 | Process | Warning | Process references a data type that the app skips
 ALTINNAPP1019 | Process | Warning | Exclusive gateway references an unknown data type
