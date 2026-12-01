@@ -133,7 +133,8 @@ internal static class MetadataFile
         }
 
         var number = value.GetNumber();
-        return number >= int.MinValue && number <= int.MaxValue && number == Math.Floor(number) ? (int)number : null;
+        var isWhole = number >= int.MinValue && number <= int.MaxValue && Math.Floor(number) >= number;
+        return isWhole ? (int)number : null;
     }
 
     /// <summary>
