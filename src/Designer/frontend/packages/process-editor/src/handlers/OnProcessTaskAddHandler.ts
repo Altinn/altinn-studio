@@ -4,7 +4,8 @@ import {
   SignatureAccessPolicyBuilder,
 } from 'app-development/utils/policy';
 import type { OnProcessTaskEvent } from '../types/OnProcessTask';
-import type { PolicyRule } from 'app-shared/types/Policy';
+import type { Policy, PolicyRule } from 'app-shared/types/Policy';
+import type { ApplicationMetadata } from 'app-shared/types/ApplicationMetadata';
 import type { AddLayoutSetMutation } from 'app-development/hooks/mutations/useAddLayoutSetMutation';
 import type { BpmnTaskType as LayoutSetTaskType } from 'app-shared/types/BpmnTaskType';
 import { TaskUtils } from '../utils/taskUtils';
@@ -29,6 +30,8 @@ export class OnProcessTaskAddHandler {
   constructor(
     private readonly org: string,
     private readonly app: string,
+    private readonly currentPolicy: Policy | undefined,
+    private readonly appMetadata: ApplicationMetadata | undefined,
     private readonly addLayoutSet: AddLayoutSetMutation,
     private readonly addApplicationPolicyRule: (rule: PolicyRule) => void,
     private readonly addDataTypeToAppMetadata: (
@@ -88,9 +91,26 @@ export class OnProcessTaskAddHandler {
     });
   }
 
+  // The service owner may have narrowed or removed the rule after the first signing task, so it is added only to an
+  // app that has neither signature-access rules nor data that requires signature-access.
   private addSignatureAccessRule(): void {
+    if (this.policyMentionsSignatureAccess() || this.appRequiresSignatureAccess()) return;
     this.addApplicationPolicyRule(
       new SignatureAccessPolicyBuilder(this.org, this.app).getSignatureAccessRule(),
+    );
+  }
+
+  private policyMentionsSignatureAccess(): boolean {
+    return (this.currentPolicy?.rules ?? []).some((rule) =>
+      rule.actions?.includes(SIGNATURE_ACCESS_ACTION),
+    );
+  }
+
+  private appRequiresSignatureAccess(): boolean {
+    return (this.appMetadata?.dataTypes ?? []).some(
+      (dataType) =>
+        dataType.actionRequiredToRead === SIGNATURE_ACCESS_ACTION ||
+        dataType.actionRequiredToWrite === SIGNATURE_ACCESS_ACTION,
     );
   }
 }

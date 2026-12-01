@@ -113,6 +113,8 @@ export const ProcessEditor = (): JSX.Element => {
     new OnProcessTaskAddHandler(
       org,
       app,
+      currentPolicy,
+      appMetadata,
       addLayoutSet,
       addApplicationPolicyRule,
       addDataTypeToAppMetadata,
