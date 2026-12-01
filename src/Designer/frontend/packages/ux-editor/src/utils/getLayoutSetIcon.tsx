@@ -3,6 +3,7 @@ import {
   CardIcon,
   ClipboardIcon,
   DataTaskIcon,
+  PdfTaskIcon,
   QuestionmarkIcon,
   ReceiptIcon,
   SignTaskIcon,
@@ -33,6 +34,8 @@ const iconByTaskTypeMap: Partial<Record<BpmnTaskTypeIcon, IconMetaData>> = {
   data: { icon: <DataTaskIcon />, iconColor: 'blue' },
   signing: { icon: <SignTaskIcon />, iconColor: 'red' },
   payment: { icon: <CardIcon />, iconColor: 'yellow' },
+  // Green like the receipt: both are documents made from the answers, not pages the user fills in.
+  pdf: { icon: <PdfTaskIcon />, iconColor: 'green' },
   userControlledSigning: { icon: <UserControlledSigningIcon />, iconColor: 'green' },
 };
 
