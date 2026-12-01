@@ -24,6 +24,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PolicyMigration;
 ///
 /// The same requirements are checked at build time by the ALTINNAPP0800 analyzer in
 /// Altinn.App.Analyzers, which is where the authoritative reasoning lives.
+///
+/// <see cref="GrantSigningDataActions"/> does the same for the actions that the data types of a signing task
+/// require, with the same analysis and the same insertion.
 /// </summary>
 internal sealed class ServiceOwnerPolicyMigrator
 {
@@ -57,13 +60,29 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// developer (e.g. the analysis was inconclusive, or a required grant could not be inserted). No
     /// warnings and no to-dos means the policy already covered everything.
     /// </summary>
-    public async Task<MigrationResult> Migrate()
+    public Task<MigrationResult> Migrate() => Grant(_workflowEngine, () => RequiredActions);
+
+    /// <summary>
+    /// Makes sure the policy grants the service owner <paramref name="actions"/>: the actions that the data types
+    /// a signing task keeps its signatures and signee states in require to read and to write. The app reads and
+    /// writes those data types as the service owner. Unlike <see cref="Migrate"/>, a policy that could not be
+    /// read leaves a to-do, since the data types require the actions whether or not the policy grants them.
+    /// </summary>
+    public Task<MigrationResult> GrantSigningDataActions(IReadOnlyList<string> actions) =>
+        Grant(SigningData(actions), () => actions);
+
+    /// <param name="actions">Read after the application metadata, which <see cref="RequiredActions"/> needs.</param>
+    private async Task<MigrationResult> Grant(Purpose purpose, Func<IReadOnlyList<string>> actions)
     {
         var policyFile = AppFiles.Resolve(_projectFolder, "config/authorization/policy.xml");
         if (policyFile is null)
         {
-            // Nothing to inspect and nothing left half-done, so no manual follow-up is implied.
-            _messages.Warn("Could not find config/authorization/policy.xml; skipped service-owner policy migration.");
+            var notFound = $"Could not find config/authorization/policy.xml; skipped {purpose.Name}.";
+            if (purpose.SkippedLeavesWork)
+                _messages.Todo($"{notFound} {purpose.ManualFix}");
+            else
+                // Nothing to inspect and nothing left half-done, so no manual follow-up is implied.
+                _messages.Warn(notFound);
             return Result();
         }
 
@@ -77,8 +96,7 @@ internal sealed class ServiceOwnerPolicyMigrator
         {
             _messages.Todo(
                 $"{Path.GetFileName(policyFile)} is not valid UTF-8 (it may use a legacy encoding such as "
-                    + "ISO-8859-1); skipped service-owner policy migration. Convert the file to UTF-8 and re-run "
-                    + "the upgrade."
+                    + $"ISO-8859-1); skipped {purpose.Name}. Convert the file to UTF-8 and re-run the upgrade."
             );
             return Result();
         }
@@ -90,7 +108,8 @@ internal sealed class ServiceOwnerPolicyMigrator
             if (doc.Root is null || doc.Root.Name.LocalName != "Policy")
             {
                 _messages.Todo(
-                    "policy.xml does not contain a <Policy> root element; skipped service-owner policy migration."
+                    $"policy.xml does not contain a <Policy> root element; skipped {purpose.Name}."
+                        + (purpose.SkippedLeavesWork ? $" {purpose.ManualFix}" : "")
                 );
                 return Result();
             }
@@ -99,13 +118,14 @@ internal sealed class ServiceOwnerPolicyMigrator
         catch (XmlException ex)
         {
             _messages.Todo(
-                $"Could not parse {Path.GetFileName(policyFile)} ({ex.Message}); skipped service-owner policy "
-                    + "migration. Please verify the org has read/write/complete rights manually."
+                $"Could not parse {Path.GetFileName(policyFile)} ({ex.Message}); skipped {purpose.Name}. "
+                    + purpose.ManualFix
             );
             return Result();
         }
 
         var (orgValue, appValue) = await ResolveOrgAndAppValues(root);
+        var required = actions();
 
         var processInfo = TryLoadProcessInfo();
 
@@ -118,13 +138,13 @@ internal sealed class ServiceOwnerPolicyMigrator
                 "policy.xml contains one or more Deny rules, which this migration cannot evaluate "
                     + "statically; the analysis of the app owner's rights is inconclusive and no rule was "
                     + $"inserted. Please verify manually that the app owner '{orgValue}' is permitted (and "
-                    + $"not denied) the action(s) [{string.Join(", ", RequiredActions)}] on "
-                    + $"{orgValue}/{appValue}, as the v9 workflow engine requires."
+                    + $"not denied) the action(s) [{string.Join(", ", required)}] on "
+                    + $"{orgValue}/{appValue}, {purpose.Requirement}."
             );
             return Result();
         }
 
-        if (processInfo is null && PolicyScopesByEndEvent(root))
+        if (processInfo is null && required.Contains("complete") && PolicyScopesByEndEvent(root))
         {
             _messages.Todo(
                 "Could not read config/process/process.bpmn, so end-event-scoped grants in policy.xml "
@@ -133,7 +153,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
         }
 
-        var missingActions = RequiredActions
+        var missingActions = required
             .Where(action =>
                 !IsActionGrantedToOrg(root, orgValue, appValue, action, endEventIds: processInfo?.EndEventIds)
             )
@@ -141,16 +161,22 @@ internal sealed class ServiceOwnerPolicyMigrator
 
         if (missingActions.Count > 0)
         {
-            var updatedText = InsertOrgRule(policyFile, text, root, orgValue, appValue, missingActions);
+            var updatedText = InsertOrgRule(
+                policyFile,
+                text,
+                root,
+                purpose.RuleDescription(orgValue, appValue, missingActions),
+                orgValue,
+                appValue,
+                missingActions
+            );
             if (updatedText is not null)
             {
                 await Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom);
                 _messages.Warn(
                     $"Added a policy rule granting the app owner '{orgValue}' the action(s) "
                         + $"[{string.Join(", ", missingActions)}] on {orgValue}/{appValue} in any process state. "
-                        + "The v9 workflow engine reads and writes the instance as the service owner while it moves "
-                        + "the process on, so these rights are required for the process to advance. Please review "
-                        + "the new rule."
+                        + $"{purpose.Reason} Please review the new rule."
                 );
             }
             else
@@ -163,6 +189,58 @@ internal sealed class ServiceOwnerPolicyMigrator
     }
 
     private MigrationResult Result() => new(_messages);
+
+    private static readonly Purpose _workflowEngine = new(
+        Name: "service-owner policy migration",
+        ManualFix: "Please verify the org has read/write/complete rights manually.",
+        SkippedLeavesWork: false,
+        Requirement: "as the v9 workflow engine requires",
+        Reason: "The v9 workflow engine reads and writes the instance as the service owner while it moves "
+            + "the process on, so these rights are required for the process to advance.",
+        RuleDescription: (org, app, actions) =>
+            $"gives the app owner {org} the right to {string.Join(", ", actions)} instances of {org}/{app} in any "
+            + "process state. The v9 workflow engine persists process-state transitions to Storage out-of-band as "
+            + "the service owner rather than in-app as the current user."
+    );
+
+    private static Purpose SigningData(IReadOnlyList<string> actions)
+    {
+        var listed = string.Join(", ", actions);
+        return new(
+            Name: $"granting the service owner the action(s) [{listed}]",
+            ManualFix: $"Grant the action(s) [{listed}] to the service owner in policy.xml: the data types a signing "
+                + "task keeps its signatures and signee states in require them, and the app reads and writes those "
+                + "data types as the service owner.",
+            SkippedLeavesWork: true,
+            Requirement: "which the app needs to read and write the signatures and signee states of its signing tasks",
+            Reason: "The data types a signing task keeps its signatures and signee states in require these actions, "
+                + "and the app reads and writes them as the service owner.",
+            RuleDescription: (org, app, granted) =>
+                $"grants the app owner {org} the action(s) {string.Join(", ", granted)} on {org}/{app} in any "
+                + "process state. The data types a signing task keeps its signatures and signee states in require "
+                + "them, and the app reads and writes those data types as the service owner."
+        );
+    }
+
+    /// <summary>What a grant to the service owner is for, in the words of the messages and the inserted rule.</summary>
+    /// <param name="Name">What a run that could not read the policy says it skipped.</param>
+    /// <param name="ManualFix">What to do by hand when the policy could not be read.</param>
+    /// <param name="SkippedLeavesWork">
+    /// Whether a policy that is missing or has no Policy root leaves work for the developer.
+    /// </param>
+    /// <param name="Requirement">Ends the request to check a policy with Deny rules by hand.</param>
+    /// <param name="Reason">Why the rule was added, for the upgrade's output.</param>
+    /// <param name="RuleDescription">
+    /// What the inserted rule does and why, from the org, the app and the actions, for the rule's Description.
+    /// </param>
+    private sealed record Purpose(
+        string Name,
+        string ManualFix,
+        bool SkippedLeavesWork,
+        string Requirement,
+        string Reason,
+        Func<string, string, IReadOnlyList<string>, string> RuleDescription
+    );
 
     /// <summary>
     /// The baseline actions, plus <c>delete</c> when the app deletes its instances at process end.
@@ -369,6 +447,7 @@ internal sealed class ServiceOwnerPolicyMigrator
         string policyFile,
         string originalText,
         XElement root,
+        string description,
         string orgValue,
         string appValue,
         IReadOnlyList<string> actions
@@ -396,7 +475,7 @@ internal sealed class ServiceOwnerPolicyMigrator
         }
 
         var ruleId = NextRuleId(root);
-        var rule = BuildRuleXml(p, ruleId, orgValue, appValue, actions, indent: "  ", newline);
+        var rule = BuildRuleXml(p, ruleId, description, orgValue, appValue, actions, indent: "  ", newline);
         lines.Insert(insertIndex, rule);
         var result = string.Join(newline, lines);
 
@@ -463,6 +542,7 @@ internal sealed class ServiceOwnerPolicyMigrator
     private static string BuildRuleXml(
         string p,
         string ruleId,
+        string description,
         string org,
         string app,
         IReadOnlyList<string> actions,
@@ -485,7 +565,7 @@ internal sealed class ServiceOwnerPolicyMigrator
         void Match(int depth, string matchId, string value, string attributeId, string category)
         {
             Line(depth, $"<{p}Match MatchId=\"{matchId}\">");
-            Line(depth + 1, $"<{p}AttributeValue DataType=\"{stringDataType}\">{value}</{p}AttributeValue>");
+            Line(depth + 1, $"<{p}AttributeValue DataType=\"{stringDataType}\">{Escape(value)}</{p}AttributeValue>");
             Line(
                 depth + 1,
                 $"<{p}AttributeDesignator AttributeId=\"{attributeId}\" Category=\"{category}\" "
@@ -495,13 +575,7 @@ internal sealed class ServiceOwnerPolicyMigrator
         }
 
         Line(1, $"<{p}Rule RuleId=\"{ruleId}\" Effect=\"Permit\">");
-        Line(
-            2,
-            $"<{p}Description>Rule added by the v8 to v9 upgrade: gives the app owner {org} the right to "
-                + $"{string.Join(", ", actions)} instances of {org}/{app} in any process state. The v9 workflow "
-                + "engine persists process-state transitions to Storage out-of-band as the service owner rather "
-                + $"than in-app as the current user.</{p}Description>"
-        );
+        Line(2, $"<{p}Description>Rule added by the v8 to v9 upgrade: {Escape(description)}</{p}Description>");
         Line(2, $"<{p}Target>");
 
         Line(3, $"<{p}AnyOf>");
@@ -530,6 +604,9 @@ internal sealed class ServiceOwnerPolicyMigrator
         sb.Append(indent).Append("</").Append(p).Append("Rule>");
 
         return sb.ToString();
+
+        // The actions a data type requires are the app's own text.
+        static string Escape(string text) => new XText(text).ToString();
     }
 
     /// <summary>Whether the policy contains any rule with Effect="Deny".</summary>
