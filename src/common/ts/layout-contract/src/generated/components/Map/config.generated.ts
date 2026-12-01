@@ -7,8 +7,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompMapExternal extends ComponentBase, FormComponentProps, LabeledComponentProps {
   type: 'Map';
@@ -112,4 +113,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: MapSummaryOverridesWithRef;
 };
 
-// Source hash: d3239a15708e6bb5a40d29bb883e699fd2f8ed595e30c94a4926b526160fe741
+// Source hash: 331dc713881f0b61baf981d2c75b7469d0a79840d94ffcd8a288e679e6db90cb

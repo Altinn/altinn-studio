@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export interface AudioSrc {
   nb?: string;
@@ -19,4 +19,4 @@ export type CompAudioSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 1e8729f3ad7d1b45fb00a2f7b40802b68fd1ccd3131be3970faead37dc1cc709
+// Source hash: 71d7962e14b30edbaeb984cd7fa756d0ec2a3de0da4ca09703b67c518da3812e
