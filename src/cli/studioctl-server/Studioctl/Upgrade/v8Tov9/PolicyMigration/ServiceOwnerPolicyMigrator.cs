@@ -37,6 +37,8 @@ internal sealed class ServiceOwnerPolicyMigrator
     private const string OrgAttributeId = "urn:altinn:org";
     private const string AppAttributeId = "urn:altinn:app";
     private const string EndEventAttributeId = "urn:altinn:end-event";
+    private const string StringEqual = "urn:oasis:names:tc:xacml:1.0:function:string-equal";
+    private const string StringEqualIgnoreCase = "urn:oasis:names:tc:xacml:3.0:function:string-equal-ignore-case";
 
     /// <summary>
     /// Actions the engine needs in any process state (read/write) and at the end event (complete).
@@ -144,7 +146,12 @@ internal sealed class ServiceOwnerPolicyMigrator
             return Result();
         }
 
-        if (processInfo is null && required.Contains("complete") && PolicyScopesByEndEvent(root))
+        if (
+            purpose.CompletesAtEndEvent
+            && processInfo is null
+            && required.Contains("complete")
+            && PolicyScopesByEndEvent(root)
+        )
         {
             _messages.Todo(
                 "Could not read config/process/process.bpmn, so end-event-scoped grants in policy.xml "
@@ -153,10 +160,29 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
         }
 
+        var endEventIds = purpose.CompletesAtEndEvent ? processInfo?.EndEventIds : null;
+        Request RequestFor(string action) => new(orgValue, appValue, action, endEventIds);
+
+        // A rule applies only to a request that the Target of the policy itself applies to, so a rule
+        // cannot grant an action that this Target leaves out, and neither can one inserted here.
+        var outsidePolicyTarget = required.Where(action => !TargetApplies(root, RequestFor(action))).ToList();
+        if (outsidePolicyTarget.Count > 0)
+        {
+            _messages.Todo(
+                "The <Target> of the <Policy> element in policy.xml limits which requests the policy applies to, "
+                    + $"and this migration could not establish that it applies to the app owner '{orgValue}' "
+                    + $"performing the action(s) [{string.Join(", ", outsidePolicyTarget)}] on "
+                    + $"{orgValue}/{appValue}. No rule was inserted for them, since a rule only applies within "
+                    + "that <Target>. Please make sure the policy permits the app owner the action(s), "
+                    + $"{purpose.Requirement}."
+            );
+        }
+
+        // The inserted rule matches an action whatever its case.
         var missingActions = required
-            .Where(action =>
-                !IsActionGrantedToOrg(root, orgValue, appValue, action, endEventIds: processInfo?.EndEventIds)
-            )
+            .Except(outsidePolicyTarget)
+            .Where(action => !IsActionGrantedToOrg(root, RequestFor(action)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         if (missingActions.Count > 0)
@@ -194,6 +220,7 @@ internal sealed class ServiceOwnerPolicyMigrator
         Name: "service-owner policy migration",
         ManualFix: "Please verify the org has read/write/complete rights manually.",
         SkippedLeavesWork: false,
+        CompletesAtEndEvent: true,
         Requirement: "as the v9 workflow engine requires",
         Reason: "The v9 workflow engine reads and writes the instance as the service owner while it moves "
             + "the process on, so these rights are required for the process to advance.",
@@ -212,6 +239,7 @@ internal sealed class ServiceOwnerPolicyMigrator
                 + "task keeps its signatures and signee states in require them, and the app reads and writes those "
                 + "data types as the service owner.",
             SkippedLeavesWork: true,
+            CompletesAtEndEvent: false,
             Requirement: "which the app needs to read and write the signatures and signee states of its signing tasks",
             Reason: "The data types a signing task keeps its signatures and signee states in require these actions, "
                 + "and the app reads and writes them as the service owner.",
@@ -228,6 +256,11 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// <param name="SkippedLeavesWork">
     /// Whether a policy that is missing or has no Policy root leaves work for the developer.
     /// </param>
+    /// <param name="CompletesAtEndEvent">
+    /// Whether <c>complete</c> is only used at an end event, so that a grant of it scoped to an end event of the
+    /// process counts. The data of a signing task is read and written while a task is active, so there only a
+    /// grant that holds in any process state counts.
+    /// </param>
     /// <param name="Requirement">Ends the request to check a policy with Deny rules by hand.</param>
     /// <param name="Reason">Why the rule was added, for the upgrade's output.</param>
     /// <param name="RuleDescription">
@@ -237,6 +270,7 @@ internal sealed class ServiceOwnerPolicyMigrator
         string Name,
         string ManualFix,
         bool SkippedLeavesWork,
+        bool CompletesAtEndEvent,
         string Requirement,
         string Reason,
         Func<string, string, IReadOnlyList<string>, string> RuleDescription
@@ -334,21 +368,23 @@ internal sealed class ServiceOwnerPolicyMigrator
     }
 
     /// <summary>
-    /// Checks whether some Permit rule grants <paramref name="action"/> to the org subject for this
-    /// app's resources, by evaluating each rule's Target with proper XACML semantics against a
-    /// simulated engine request (AND over AnyOf, OR over AllOf, AND over Match). Rules scoped to a
-    /// specific task (<c>urn:altinn:task</c>) never count: the engine needs every required action
-    /// in any process state. End-event scoping counts for <c>complete</c> when the Match names an end event that actually
-    /// exists in the process (<paramref name="endEventIds"/>), since that action is only used at end
-    /// events (this is how the standard template grants it).
+    /// The request a grant is checked against: the app owner as subject, this app as the resource and one action.
     /// </summary>
-    private static bool IsActionGrantedToOrg(
-        XElement root,
-        string orgValue,
-        string appValue,
-        string action,
-        IReadOnlySet<string>? endEventIds
-    )
+    /// <param name="EndEventIds">
+    /// The end events of the process, when <paramref name="Action"/> is <c>complete</c> at an end event. Null when
+    /// the request is made while a task is active, or when the process could not be read.
+    /// </param>
+    private sealed record Request(string Org, string App, string Action, IReadOnlySet<string>? EndEventIds);
+
+    /// <summary>
+    /// Checks whether some Permit rule grants the action of <paramref name="request"/> to the org subject for
+    /// this app's resources, by evaluating each rule's Target against the request. Rules scoped to a specific
+    /// task (<c>urn:altinn:task</c>) never count: every required action is needed in any process state.
+    /// End-event scoping counts for <c>complete</c> when the Match names an end event that actually exists in
+    /// the process, since the workflow engine only uses that action at end events (this is how the standard
+    /// template grants it).
+    /// </summary>
+    private static bool IsActionGrantedToOrg(XElement root, Request request)
     {
         foreach (var rule in root.Elements().Where(e => e.Name.LocalName == "Rule"))
         {
@@ -359,27 +395,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             if (rule.Elements().Any(e => e.Name.LocalName == "Condition"))
                 continue;
 
-            var target = rule.Elements().FirstOrDefault(e => e.Name.LocalName == "Target");
-
-            // Per XACML, a missing/empty Target applies to any request.
-            bool applies =
-                target is null
-                || target
-                    .Elements()
-                    .Where(e => e.Name.LocalName == "AnyOf")
-                    .All(anyOf =>
-                        anyOf
-                            .Elements()
-                            .Where(e => e.Name.LocalName == "AllOf")
-                            .Any(allOf =>
-                                allOf
-                                    .Elements()
-                                    .Where(e => e.Name.LocalName == "Match")
-                                    .All(m => MatchSatisfied(m, orgValue, appValue, action, endEventIds))
-                            )
-                    );
-
-            if (applies)
+            if (TargetApplies(rule, request))
                 return true;
         }
 
@@ -387,43 +403,64 @@ internal sealed class ServiceOwnerPolicyMigrator
     }
 
     /// <summary>
-    /// Whether a single Match is satisfied by the simulated engine request: the org as subject,
-    /// this app as the resource, and <paramref name="action"/> as the action. Matches on attributes
-    /// the request does not carry (roles, party types, custom attributes, ...) are unsatisfied, so a
-    /// rule constrained by them is conservatively not counted as a grant.
+    /// Whether the Target of <paramref name="policyOrRule"/> applies to <paramref name="request"/>, with proper
+    /// XACML semantics (AND over AnyOf, OR over AllOf, AND over Match). Per XACML, a missing or empty Target
+    /// applies to any request.
     /// </summary>
-    private static bool MatchSatisfied(
-        XElement match,
-        string orgValue,
-        string appValue,
-        string action,
-        IReadOnlySet<string>? endEventIds
-    )
+    private static bool TargetApplies(XElement policyOrRule, Request request)
+    {
+        var target = policyOrRule.Elements().FirstOrDefault(e => e.Name.LocalName == "Target");
+        return target is null
+            || target
+                .Elements()
+                .Where(e => e.Name.LocalName == "AnyOf")
+                .All(anyOf =>
+                    anyOf
+                        .Elements()
+                        .Where(e => e.Name.LocalName == "AllOf")
+                        .Any(allOf =>
+                            allOf
+                                .Elements()
+                                .Where(e => e.Name.LocalName == "Match")
+                                .All(match => MatchSatisfied(match, request))
+                        )
+                );
+    }
+
+    /// <summary>
+    /// Whether a single Match is satisfied by <paramref name="request"/>. Matches on attributes the request
+    /// does not carry (roles, party types, custom attributes, ...) are unsatisfied, so a rule constrained by
+    /// them is conservatively not counted as a grant. The same goes for a Match with another function than the
+    /// two string equalities: <c>string-equal</c> compares case as written, and only
+    /// <c>string-equal-ignore-case</c> folds it.
+    /// </summary>
+    private static bool MatchSatisfied(XElement match, Request request)
     {
         var designator = match.Elements().FirstOrDefault(e => e.Name.LocalName == "AttributeDesignator");
         var attributeId = designator?.Attribute("AttributeId")?.Value;
         var category = designator?.Attribute("Category")?.Value;
-        if (attributeId is null || category is null)
+        StringComparison? function = match.Attribute("MatchId")?.Value switch
+        {
+            StringEqual => StringComparison.Ordinal,
+            StringEqualIgnoreCase => StringComparison.OrdinalIgnoreCase,
+            _ => null,
+        };
+        if (attributeId is null || category is null || function is not { } comparison)
             return false;
 
-        bool ValueIs(string expected) => string.Equals(MatchValue(match), expected, StringComparison.OrdinalIgnoreCase);
+        bool ValueIs(string expected) => string.Equals(MatchValue(match), expected, comparison);
 
         return (category, attributeId) switch
         {
-            (SubjectCategory, OrgAttributeId) => ValueIs(orgValue),
-            (ResourceCategory, OrgAttributeId) => ValueIs(orgValue),
-            (ResourceCategory, AppAttributeId) => ValueIs(appValue),
-            (ActionCategory, ActionAttributeId) => ValueIs(action),
+            (SubjectCategory, OrgAttributeId) => ValueIs(request.Org),
+            (ResourceCategory, OrgAttributeId) => ValueIs(request.Org),
+            (ResourceCategory, AppAttributeId) => ValueIs(request.App),
+            (ActionCategory, ActionAttributeId) => ValueIs(request.Action),
             // 'complete' only happens at an end event, so end-event scoping does not narrow it -
             // but only when the Match names an end event the process actually has.
-            (ResourceCategory, EndEventAttributeId) => string.Equals(
-                action,
-                "complete",
-                StringComparison.OrdinalIgnoreCase
-            )
-                && endEventIds is not null
-                && MatchValue(match) is { } endEventId
-                && endEventIds.Contains(endEventId),
+            (ResourceCategory, EndEventAttributeId) => request.Action == "complete"
+                && request.EndEventIds is { } endEventIds
+                && endEventIds.Any(ValueIs),
             _ => false,
         };
     }
@@ -551,8 +588,6 @@ internal sealed class ServiceOwnerPolicyMigrator
     )
     {
         const string stringDataType = "http://www.w3.org/2001/XMLSchema#string";
-        const string equal = "urn:oasis:names:tc:xacml:1.0:function:string-equal";
-        const string equalIgnoreCase = "urn:oasis:names:tc:xacml:3.0:function:string-equal-ignore-case";
 
         var sb = new StringBuilder();
         void Line(int depth, string s)
@@ -580,14 +615,14 @@ internal sealed class ServiceOwnerPolicyMigrator
 
         Line(3, $"<{p}AnyOf>");
         Line(4, $"<{p}AllOf>");
-        Match(5, equalIgnoreCase, org, OrgAttributeId, SubjectCategory);
+        Match(5, StringEqualIgnoreCase, org, OrgAttributeId, SubjectCategory);
         Line(4, $"</{p}AllOf>");
         Line(3, $"</{p}AnyOf>");
 
         Line(3, $"<{p}AnyOf>");
         Line(4, $"<{p}AllOf>");
-        Match(5, equal, org, OrgAttributeId, ResourceCategory);
-        Match(5, equal, app, AppAttributeId, ResourceCategory);
+        Match(5, StringEqual, org, OrgAttributeId, ResourceCategory);
+        Match(5, StringEqual, app, AppAttributeId, ResourceCategory);
         Line(4, $"</{p}AllOf>");
         Line(3, $"</{p}AnyOf>");
 
@@ -595,7 +630,7 @@ internal sealed class ServiceOwnerPolicyMigrator
         foreach (var action in actions)
         {
             Line(4, $"<{p}AllOf>");
-            Match(5, equalIgnoreCase, action, ActionAttributeId, ActionCategory);
+            Match(5, StringEqualIgnoreCase, action, ActionAttributeId, ActionCategory);
             Line(4, $"</{p}AllOf>");
         }
         Line(3, $"</{p}AnyOf>");

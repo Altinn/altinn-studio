@@ -155,7 +155,7 @@ internal static class SigningSetupMigration
         var requiredActions = signingDataTypes
             .SelectMany(dataType => new[] { dataType.ReadAction?.Action, dataType.WriteAction?.Action })
             .Select(action => action ?? DefaultAction)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Distinct(StringComparer.Ordinal)
             .ToList();
         if (requiredActions.Count > 0)
         {

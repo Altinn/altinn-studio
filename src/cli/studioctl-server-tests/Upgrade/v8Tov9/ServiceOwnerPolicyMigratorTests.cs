@@ -461,6 +461,116 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
     }
 
     [Fact]
+    public async Task PolicyTargetThatAppliesToTheAppOwner_IsReadLikeAnEmptyOne()
+    {
+        var policy = PolicyWithTarget(
+            Target(AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp")))),
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(Action("read")), AllOf(Action("write")), AllOf(Action("complete")))
+            )
+        );
+
+        var result = await MigrateResult(policy);
+
+        Assert.Empty(result.Messages);
+        Assert.Equal(policy, PolicyAfter());
+    }
+
+    [Fact]
+    public async Task PolicyTargetThatLeavesOutAnAction_GetsATodoForItAndNoRule()
+    {
+        // The rule names complete, but a rule applies only within the Target of the policy.
+        var policy = PolicyWithTarget(
+            Target(AnyOf(AllOf(Action("read")), AllOf(Action("write")))),
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action("read")), AllOf(Action("write")), AllOf(Action("complete")))
+            )
+        );
+
+        var result = await MigrateResult(policy);
+
+        var todo = Assert.Single(result.Todos);
+        Assert.Contains("<Target> of the <Policy> element", todo, StringComparison.Ordinal);
+        Assert.Contains("the action(s) [complete] on ttd/myapp", todo, StringComparison.Ordinal);
+        Assert.Contains("as the v9 workflow engine requires", todo, StringComparison.Ordinal);
+        Assert.Empty(result.Warnings);
+        Assert.Equal(policy, PolicyAfter());
+    }
+
+    [Fact]
+    public async Task PolicyTargetThatLeavesOutAnAction_StillGetsARuleForTheOthers()
+    {
+        var policy = PolicyWithTarget(
+            Target(AnyOf(AllOf(Action("read")), AllOf(Action("write")))),
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action("read")))
+            )
+        );
+
+        var result = await MigrateResult(policy);
+
+        Assert.Contains("[complete]", Assert.Single(result.Todos), StringComparison.Ordinal);
+        Assert.Contains("the action(s) [write] on ttd/myapp", Assert.Single(result.Warnings), StringComparison.Ordinal);
+        Assert.DoesNotContain(">complete<", PolicyAfter(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("READ", EqualIgnoreCaseFunction, false)]
+    [InlineData("read", EqualFunction, false)]
+    [InlineData("READ", EqualFunction, true)]
+    [InlineData("read", "urn:oasis:names:tc:xacml:1.0:function:string-regexp-match", true)]
+    public async Task ActionCountsAsGranted_OnlyWhenItsMatchFunctionMatchesIt(
+        string action,
+        string matchFunction,
+        bool insertsRead
+    )
+    {
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action(action, matchFunction)), AllOf(Action("write")), AllOf(Action("complete")))
+            )
+        );
+
+        var result = await MigrateResult(policy);
+
+        Assert.Empty(result.Todos);
+        if (insertsRead)
+            Assert.Contains("the action(s) [read] on ttd/myapp", Assert.Single(result.Warnings));
+        else
+            Assert.Empty(result.Warnings);
+    }
+
+    [Theory]
+    [InlineData("TTD", "myapp")]
+    [InlineData("ttd", "MyApp")]
+    public async Task ResourceInAnotherCase_DoesNotCountWithACaseSensitiveMatch(string org, string app)
+    {
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg(org), ResourceApp(app))),
+                AnyOf(AllOf(Action("read")), AllOf(Action("write")), AllOf(Action("complete")))
+            )
+        );
+
+        var warnings = await Migrate(policy);
+
+        Assert.Contains("[read, write, complete] on ttd/myapp", Assert.Single(warnings), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task EndEventScopedComplete_NamingAnUnknownEndEvent_DoesNotCount()
     {
         // A complete grant scoped to an end event the process does not have (e.g. renamed) can never

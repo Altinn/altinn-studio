@@ -449,6 +449,132 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.DoesNotContain(result.Warnings, w => w.Contains("policy rule", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("SIGNATURE-ACCESS", EqualIgnoreCaseFunction, false)]
+    [InlineData("signature-access", EqualFunction, false)]
+    [InlineData("SIGNATURE-ACCESS", EqualFunction, true)]
+    public async Task PolicyGrantsTheAction_OnlyWhenItsMatchFunctionMatchesIt(
+        string action,
+        string matchFunction,
+        bool insertsRule
+    )
+    {
+        _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator)));
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action(action, matchFunction)))
+            )
+        );
+        _app.Write(PolicyPath, policy);
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"minCount\": 1"), Configured("signeeStates", "")));
+
+        var result = await Migrate();
+
+        Assert.Empty(result.Todos);
+        if (insertsRule)
+        {
+            Assert.Contains("the action(s) [signature-access] on ttd/myapp", Assert.Single(result.Warnings));
+            Assert.Contains(">signature-access<", _app.Read(PolicyPath), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Empty(result.Warnings);
+            Assert.Equal(policy, _app.Read(PolicyPath));
+        }
+    }
+
+    [Fact]
+    public async Task ActionsThatDifferInCaseOnly_AreEachCheckedAgainstThePolicy()
+    {
+        _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator)));
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action("restricted", EqualFunction)))
+            )
+        );
+        _app.Write(PolicyPath, policy);
+        _app.Write(
+            MetadataPath,
+            Metadata(
+                """{ "id": "signatures", "allowedContributors": ["app:owned"], "actionRequiredToRead": "restricted", "actionRequiredToWrite": "restricted", "minCount": 1 }""",
+                """{ "id": "signeeStates", "allowedContributors": ["app:owned"], "actionRequiredToRead": "Restricted", "actionRequiredToWrite": "Restricted" }"""
+            )
+        );
+
+        var result = await Migrate();
+
+        Assert.Contains("the action(s) [Restricted] on ttd/myapp", Assert.Single(result.Warnings));
+    }
+
+    [Fact]
+    public async Task PolicyTargetThatLeavesOutTheAction_GetsATodoThatNamesIt()
+    {
+        // The rule names the action, but a rule applies only within the Target of the policy.
+        _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator)));
+        var policy = PolicyWithTarget(
+            Target(AnyOf(AllOf(Action("read")), AllOf(Action("write")))),
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action("signature-access")))
+            )
+        );
+        _app.Write(PolicyPath, policy);
+        _app.Write(MetadataPath, Metadata("""{ "id": "signatures", "minCount": 1 }""", """{ "id": "signeeStates" }"""));
+
+        var result = await Migrate();
+
+        Assert.Equal(policy, _app.Read(PolicyPath));
+        Assert.Contains("\"actionRequiredToRead\": \"signature-access\"", _app.Read(MetadataPath));
+        var todo = Assert.Single(result.Todos);
+        Assert.Contains("<Target> of the <Policy> element", todo, StringComparison.Ordinal);
+        Assert.Contains("the action(s) [signature-access] on ttd/myapp", todo, StringComparison.Ordinal);
+        Assert.Contains("signatures and signee states", todo, StringComparison.Ordinal);
+        Assert.DoesNotContain(result.Warnings, w => w.Contains("policy rule", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GrantOfCompleteAtAnEndEvent_DoesNotCountForTheDataOfASigningTask()
+    {
+        // The app reads and writes the signatures while the signing task is active.
+        _app.Write(
+            ProcessPath,
+            Process(SigningTask("Task_2", RunDefaultValidator, signeeStates: null), EndEvent("EndEvent_1"))
+        );
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"), ResourceEndEvent("EndEvent_1"))),
+                AnyOf(AllOf(Action("complete")))
+            )
+        );
+        _app.Write(PolicyPath, policy);
+        _app.Write(
+            MetadataPath,
+            Metadata(
+                """{ "id": "signatures", "allowedContributors": ["app:owned"], "actionRequiredToRead": "complete", "actionRequiredToWrite": "complete", "minCount": 1 }"""
+            )
+        );
+
+        var result = await Migrate();
+
+        Assert.Empty(result.Todos);
+        Assert.Contains(
+            "the action(s) [complete] on ttd/myapp in any process state",
+            Assert.Single(result.Warnings),
+            StringComparison.Ordinal
+        );
+        Assert.Contains("urn:altinn:example:ruleid:2", _app.Read(PolicyPath), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task PolicyWithADenyRule_GetsATodoThatNamesTheActions()
     {
