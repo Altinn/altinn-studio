@@ -81,6 +81,7 @@ class TestBuildRegistry:
     def test_altinn_tools_registered(self):
         registry = _build_registry([])
         assert "altinn_layout_props" in registry
+        assert "altinn_policy_subjects" in registry
         assert "altinn_datamodel_sync" in registry
         assert "web_fetch" in registry
 
@@ -625,7 +626,8 @@ def repo(tmp_path) -> Path:
 
 
 def _head(repo: Path) -> str:
-    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()[:8]
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    return head[: git_ops.SHORT_HASH_LENGTH]
 
 
 def _files_on_remote_branch(repo: Path) -> dict[str, str]:

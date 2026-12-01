@@ -1,7 +1,7 @@
 """Langfuse tracking utilities"""
 
 from contextlib import contextmanager
-from typing import Literal
+from typing import Any, Literal
 
 from langfuse import Langfuse, get_client
 from opentelemetry import context as otel_context
@@ -9,6 +9,7 @@ from opentelemetry.sdk.trace import SpanProcessor
 
 from shared.config.base_config import get_config
 from shared.utils.logging_utils import get_logger
+from shared.utils.pii import mask_value
 
 log = get_logger(__name__)
 config = get_config()
@@ -47,6 +48,14 @@ def propagate_span_attributes(attributes: dict[str, str]):
         otel_context.detach(token)
 
 
+def mask_personal_data(*, data: Any, **kwargs: Any) -> Any:
+    """`mask_value` with the keyword-only signature that the SDK's `mask` option calls.
+
+    The SDK calls it on the input, output and metadata of each observation before it sends them.
+    """
+    return mask_value(data)
+
+
 def init_langfuse():
     """Initialize Langfuse with proper configuration"""
     global _client, _initialized
@@ -75,6 +84,7 @@ def init_langfuse():
             release=config.LANGFUSE_RELEASE,
             environment=config.LANGFUSE_ENVIRONMENT,
             tracer_provider=langfuse_provider,
+            mask=mask_personal_data,
         )
 
         # Reset the global OTel provider to a bare no-op (no exporters/processors).

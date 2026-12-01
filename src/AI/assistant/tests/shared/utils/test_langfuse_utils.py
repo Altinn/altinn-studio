@@ -59,6 +59,29 @@ class TestDeleteScore:
         client.api.scores.delete.assert_called_once_with("trace-1:user_feedback")
 
 
+class TestMaskPersonalData:
+    def test_the_client_masks_each_observation(self):
+        settings = SimpleNamespace(
+            LANGFUSE_ENABLED=True,
+            LANGFUSE_SECRET_KEY="sk-lf-test",
+            LANGFUSE_PUBLIC_KEY="pk-lf-test",
+            LANGFUSE_HOST="https://langfuse.example",
+            LANGFUSE_RELEASE="test",
+            LANGFUSE_ENVIRONMENT="test",
+        )
+        with (
+            patch.object(langfuse_utils, "Langfuse") as langfuse,
+            patch.object(langfuse_utils, "config", settings),
+            patch.object(langfuse_utils, "_initialized", False),
+            patch.object(langfuse_utils, "_client", None),
+            patch("opentelemetry.trace.set_tracer_provider"),
+        ):
+            langfuse_utils.init_langfuse()
+
+        mask = langfuse.call_args.kwargs["mask"]
+        assert mask(data={"user_goal": "Ring 68051234"}) == {"user_goal": "Ring «MASKED_PHONE»"}
+
+
 class TestPropagateSpanAttributes:
     def _tracer(self):
         exporter = InMemorySpanExporter()

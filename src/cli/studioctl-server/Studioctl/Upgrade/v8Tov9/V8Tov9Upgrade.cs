@@ -7,6 +7,7 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.NavigationButtonsMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
@@ -191,6 +192,11 @@ internal static class V8Tov9Upgrade
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, MigrateExclusiveGatewaySignature(scanner, options.CancellationToken));
+
+        // Before the lifecycle step, so that it counts a DefineStart, DefineEnd or DefineAbandon this one moved to the
+        // lifecycle builder as the task's own, instead of adding a second.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, MigratePreviewPipelines(scanner, options.CancellationToken));
         returnCode = CombineExitCodes(returnCode, MigrateProcessTaskLifecycle(scanner, options.CancellationToken));
 
         options.CancellationToken.ThrowIfCancellationRequested();
@@ -262,6 +268,10 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateOptionalIndicatorSettings(projectFolder));
 
+        // Normalize existing v8 calculations before merging generated rules into the v9 list.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await MigrateCalculationLists(projectFolder));
+
         var dataProcessorOutcome = await GenerateDataProcessors(projectFolder);
         returnCode = CombineExitCodes(returnCode, dataProcessorOutcome.ExitCode);
 
@@ -321,6 +331,11 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await WarnFeedbackTasksBehindServiceTasks(projectFolder));
 
+        // After the eFormidling migration, which can add an eFormidling task, and before the Fiks Arkiv settings
+        // step removes MarkInstanceComplete, which it reads.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await MigrateOnProcessEndConfirm(projectFolder));
+
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await WarnCustomTaskTypes(projectFolder));
 
@@ -333,9 +348,6 @@ internal static class V8Tov9Upgrade
         // After the PDF service task migration, so the PDF service tasks it adds are included.
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateGeneratedFileContentTypes(projectFolder));
-
-        options.CancellationToken.ThrowIfCancellationRequested();
-        returnCode = CombineExitCodes(returnCode, await MigrateCalculationLists(projectFolder));
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateSchemaRefs(projectFolder, appPackageVersion));
@@ -995,9 +1007,37 @@ internal static class V8Tov9Upgrade
     }
 
     /// <summary>
-    /// Gives app implementations of <c>IProcessTask</c> the <c>DefineStart</c>, <c>DefineEnd</c> and <c>DefineAbandon</c>
-    /// members v9 runs instead of the removed <c>Start</c>, <c>End</c> and <c>Abandon</c>, each running the v8 method
-    /// as one stage, and makes an explicit implementation of a removed member the type's own method.
+    /// Moves pipelines written for an earlier v9 preview to the current API: <c>DefineExecute</c> takes
+    /// <c>PipelineBuilder.ServiceTask</c> and composes <c>Stage</c> and <c>ExternalStage</c>, and <c>DefineStart</c>,
+    /// <c>DefineEnd</c> and <c>DefineAbandon</c> take <c>PipelineBuilder.Lifecycle</c>, all returning nothing.
+    /// </summary>
+    static int MigratePreviewPipelines(CSharpSourceScanner scanner, CancellationToken cancellationToken)
+    {
+        UpgradeConsole.BeginStep("Pipelines from an earlier v9 preview");
+        try
+        {
+            var result = new PreviewPipelineMigration(scanner).Migrate(cancellationToken);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No pipelines from an earlier v9 preview to update",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error migrating pipelines from an earlier v9 preview", ex);
+        }
+    }
+
+    /// <summary>
+    /// Moves app implementations of <c>IProcessTask</c> off the removed <c>Start</c>, <c>End</c> and <c>Abandon</c>:
+    /// removes one that does nothing, and gives one that does work a <c>DefineStart</c>, <c>DefineEnd</c> or
+    /// <c>DefineAbandon</c> beside it that stops the build until the work is ported to stages. An explicit
+    /// implementation of a removed member becomes the type's own method.
     /// </summary>
     static int MigrateProcessTaskLifecycle(CSharpSourceScanner scanner, CancellationToken cancellationToken)
     {
@@ -1678,7 +1718,7 @@ internal static class V8Tov9Upgrade
     /// </summary>
     static async Task<RuleMigrationOutcome> GenerateDataProcessors(string projectFolder)
     {
-        UpgradeConsole.BeginStep("Data processors");
+        UpgradeConsole.BeginStep("Calculations and data processors");
         try
         {
             var uiPath = Path.Combine(projectFolder, "App", "ui");
@@ -1692,7 +1732,46 @@ internal static class V8Tov9Upgrade
                 }
             }
 
+            var expressions = CalculationMigration.Migrate(projectFolder);
+            var expressionCount = expressions.ConvertedRules.Values.Sum(rules => rules.Count);
+            if (expressionCount > 0)
+                UpgradeConsole.Ok($"Converted {expressionCount} calculation(s) to data model expressions");
+            foreach (var reason in expressions.FallbackReasons)
+                UpgradeConsole.WriteLine($"[Expression conversion skipped] {reason}");
+
             var layoutSetDirectories = Directory.GetDirectories(uiPath);
+            var collidingProcessorNames = layoutSetDirectories
+                .Where(directory =>
+                {
+                    var layout = Path.GetFileName(directory);
+                    var existingProcessor = File.Exists(
+                        Path.Combine(
+                            projectFolder,
+                            "App",
+                            "logic",
+                            "ConvertedLegacyRules",
+                            CSharpCodeGenerator.ProcessorClassName(layout) + ".cs"
+                        )
+                    );
+                    var configPath = Path.Combine(directory, "RuleConfiguration.json");
+                    if (!File.Exists(configPath))
+                        return existingProcessor;
+                    var config = new RuleConfigurationParser(configPath);
+                    config.Parse();
+                    expressions.ConvertedRules.TryGetValue(layout, out var converted);
+                    expressions.ManualRules.TryGetValue(layout, out var manual);
+                    return config
+                            .GetDataProcessingRules()
+                            .Keys.Any(id => converted?.Contains(id) != true && manual?.Contains(id) != true)
+                        || existingProcessor;
+                })
+                .GroupBy(
+                    directory => CSharpCodeGenerator.ProcessorClassName(Path.GetFileName(directory)),
+                    StringComparer.OrdinalIgnoreCase
+                )
+                .Where(group => group.Count() > 1)
+                .Select(group => group.Key)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var totalProcessed = 0;
             var generationFailed = false;
             var messages = new List<UpgradeMessage>();
@@ -1715,6 +1794,24 @@ internal static class V8Tov9Upgrade
 
                 if (dataProcessingRules.Count == 0)
                 {
+                    continue;
+                }
+
+                if (expressions.ConvertedRules.TryGetValue(layoutSetName, out var converted))
+                    dataProcessingRules = dataProcessingRules
+                        .Where(rule => !converted.Contains(rule.Key))
+                        .ToDictionary();
+                if (expressions.ManualRules.TryGetValue(layoutSetName, out var manual))
+                {
+                    layoutSetsToKeep.Add(layoutSetName);
+                    messages.Todo(
+                        $"Layout set '{layoutSetName}': {manual.Count} calculation(s) conflict with existing expressions. Resolve the conflict before migrating these rules."
+                    );
+                    dataProcessingRules = dataProcessingRules.Where(rule => !manual.Contains(rule.Key)).ToDictionary();
+                }
+                if (dataProcessingRules.Count == 0)
+                {
+                    totalProcessed++;
                     continue;
                 }
 
@@ -1753,6 +1850,14 @@ internal static class V8Tov9Upgrade
                 var typeResolverLoaded = typeResolver.LoadDataModelType(dataModelInfo);
 
                 // Generate C# code
+                if (collidingProcessorNames.Contains(CSharpCodeGenerator.ProcessorClassName(layoutSetName)))
+                {
+                    messages.Todo(
+                        $"Layout set '{layoutSetName}': generated processor name collides with another layout set. Keep its calculation rules for manual conversion."
+                    );
+                    layoutSetsToKeep.Add(layoutSetName);
+                    continue;
+                }
                 var generator = new CSharpCodeGenerator(
                     layoutSetName,
                     dataModelInfo,
@@ -1794,7 +1899,7 @@ internal static class V8Tov9Upgrade
                     layoutSetsToKeep.Add(layoutSetName);
                     messages.Todo(
                         $"Layout set '{layoutSetName}': register {generationResult.ClassName} as an "
-                            + "IDataWriteProcessor in Program.cs."
+                            + "IDataProcessor before the app's existing data processors in Program.cs."
                     );
                 }
 
@@ -2207,9 +2312,32 @@ internal static class V8Tov9Upgrade
     }
 
     /// <summary>
-    /// Job 13: remove the Fiks Arkiv moveToNextTask settings v9 no longer has (a concluded Fiks Arkiv task
-    /// always moves the process on), say what changes where they were false, and point out a Fiks Arkiv task
-    /// not followed by the exclusive gateway the v9 app requires at startup.
+    /// Set onProcessEnd.confirm in applicationmetadata.json for an app whose eFormidling or Fiks Arkiv task
+    /// confirmed its instances as complete in v8; the v9 tasks never do.
+    /// </summary>
+    static async Task<int> MigrateOnProcessEndConfirm(string projectFolder)
+    {
+        UpgradeConsole.BeginStep("Confirmation at process end");
+        try
+        {
+            var result = await OnProcessEndConfirmMigration.Migrate(projectFolder);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No eFormidling or Fiks Arkiv task confirmed instances in v8",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error setting onProcessEnd.confirm", ex);
+        }
+    }
+
+    /// <summary>
+    /// Job 13: remove the Fiks Arkiv moveToNextTask and markInstanceComplete settings v9 no longer has (a
+    /// concluded Fiks Arkiv task always moves the process on, and never confirms the instance), say what
+    /// changes where moveToNextTask was false, and point out a Fiks Arkiv task not followed by the exclusive
+    /// gateway the v9 app requires at startup.
     /// </summary>
     static async Task<int> MigrateFiksArkivSettings(string projectFolder)
     {
