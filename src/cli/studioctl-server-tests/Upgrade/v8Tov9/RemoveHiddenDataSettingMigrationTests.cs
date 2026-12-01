@@ -157,6 +157,22 @@ public sealed class RemoveHiddenDataSettingMigrationTests : IDisposable
             Assert.Equal(AppSettings, _app.Read("appsettings.json"));
     }
 
+    [Fact]
+    public async Task FlattenedSetting_IsSilentAndUntouched()
+    {
+        // .NET reads the flattened root key as the same setting, and refuses to start when the nested one is added.
+        WriteLayout(HiddenBoundComponent);
+        const string appSettings = """
+            {
+              "appSettings:removeHiddenData": true,
+              "AppSettings": { "AppOidcProvider": "altinn" }
+            }
+            """;
+        _app.Write("appsettings.json", appSettings);
+
+        await AssertSilentAndUnchanged(appSettings);
+    }
+
     [Theory]
     [InlineData("""{ "AppSettings": { "AppOidcProvider": "altinn" } }""")]
     [InlineData("""{ "AppSettings": "not an object" }""")]
@@ -194,6 +210,17 @@ public sealed class RemoveHiddenDataSettingMigrationTests : IDisposable
 
         Assert.Contains("Page1.json (hidden page)", Notice(await Migrate()), StringComparison.Ordinal);
         Assert.Contains("\"RemoveHiddenData\": false", _app.Read("appsettings.json"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("FileUpload")]
+    [InlineData("ImageUpload")]
+    public async Task HiddenUploadWithoutBinding_SetsTheSetting(string type)
+    {
+        // A hidden upload's files are deleted with it (#21591), whether or not it binds anything.
+        WriteLayout($$"""{ "id": "attachments", "type": "{{type}}", "hidden": true }""");
+
+        Assert.Contains("Page1.json: attachments", Notice(await Migrate()), StringComparison.Ordinal);
     }
 
     [Fact]

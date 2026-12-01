@@ -9,9 +9,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// Keeps the v8 hidden-data behavior for apps that depend on it. v9 turns <c>AppSettings:RemoveHiddenData</c> on
 /// by default where v8 left it off, so when a task ends, data bound only to hidden components is deleted and
 /// hidden repeating-group rows are removed. When no appsettings file sets the key and the layouts can hide bound
-/// data - a hidden component that binds data or contains components that do, a hidden page with bound
-/// components, a repeating group with <c>hiddenRow</c>, or options with a <c>checked</c> binding, whose
-/// unchecked rows v9 treats as hidden - this sets it to false in <c>appsettings.json</c>.
+/// data - a hidden component that binds data or is an upload, or contains components that do, a hidden page
+/// with such components, a repeating group with <c>hiddenRow</c>, or options with a <c>checked</c> binding,
+/// whose unchecked rows v9 treats as hidden - this sets it to false in <c>appsettings.json</c>.
 /// A component with <c>removeWhenHidden: false</c> keeps its data and is left out.
 ///
 /// The line is inserted in place to keep formatting and comments, and the edit is kept only when the file then
@@ -96,7 +96,7 @@ internal static partial class RemoveHiddenDataSettingMigration
                     componentsById.TryAdd(id, component);
             }
 
-            if (IsSet(data["hidden"]) && components.Any(BindsData))
+            if (IsSet(data["hidden"]) && components.Any(HoldsData))
                 affected.Add($"{file} (hidden page)");
 
             foreach (var component in components)
@@ -117,8 +117,10 @@ internal static partial class RemoveHiddenDataSettingMigration
     }
 
     /// <summary>
-    /// Whether any appsettings file sets AppSettings:RemoveHiddenData. Either value means the app already chose,
-    /// so neither is second-guessed. Configuration keys are case-insensitive, so they are matched that way.
+    /// Whether any appsettings file sets AppSettings:RemoveHiddenData, nested or as the flattened root key
+    /// <c>"AppSettings:RemoveHiddenData"</c>. Either value means the app already chose, so neither is
+    /// second-guessed. Configuration keys are case-insensitive, so they are matched that way. Adding the nested
+    /// key next to a flattened one would also stop the app from starting: .NET refuses a duplicate key.
     /// </summary>
     private static bool AppSettingsSetRemoveHiddenData(string appFolder)
     {
@@ -137,10 +139,15 @@ internal static partial class RemoveHiddenDataSettingMigration
                 continue;
             }
 
+            if (root is not JsonObject rootObject)
+                continue;
+
+            if (rootObject.Any(p => p.Key.Equals($"{SectionName}:{SettingName}", StringComparison.OrdinalIgnoreCase)))
+                return true;
+
             var section =
-                (root as JsonObject)
-                    ?.FirstOrDefault(p => p.Key.Equals(SectionName, StringComparison.OrdinalIgnoreCase))
-                    .Value as JsonObject;
+                rootObject.FirstOrDefault(p => p.Key.Equals(SectionName, StringComparison.OrdinalIgnoreCase)).Value
+                as JsonObject;
             if (section?.Any(p => p.Key.Equals(SettingName, StringComparison.OrdinalIgnoreCase)) == true)
                 return true;
         }
@@ -275,7 +282,7 @@ internal static partial class RemoveHiddenDataSettingMigration
         IReadOnlyDictionary<string, JsonObject> componentsById,
         HashSet<string> visited
     ) =>
-        BindsData(component)
+        HoldsData(component)
         || ChildIds(component)
             .Any(id =>
                 visited.Add(id)
@@ -284,8 +291,21 @@ internal static partial class RemoveHiddenDataSettingMigration
                 && RemovesBoundData(child, componentsById, visited)
             );
 
-    private static bool BindsData(JsonObject component) =>
-        component["dataModelBindings"] is JsonObject { Count: > 0 } && !KeepsDataWhenHidden(component);
+    /// <summary>
+    /// Whether hiding the component removes what it holds: data it binds, or the files of an upload, which go with
+    /// a hidden upload whether or not it binds anything once v9 deletes them (#21591).
+    /// </summary>
+    private static bool HoldsData(JsonObject component) =>
+        (component["dataModelBindings"] is JsonObject { Count: > 0 } || IsUpload(component))
+        && !KeepsDataWhenHidden(component);
+
+    private static bool IsUpload(JsonObject component) =>
+        component["type"] is JsonValue type
+        && type.TryGetValue<string>(out var name)
+        && (
+            name.Equals("FileUpload", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("ImageUpload", StringComparison.OrdinalIgnoreCase)
+        );
 
     /// <summary>
     /// Options with a <c>checked</c> binding (Checkboxes or MultipleSelect with a group and
