@@ -258,6 +258,63 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
         result.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("signature-access", true)]
+    [InlineData(null, false)]
+    public async Task AuthorizeAction_reads_a_signature_the_user_cannot_read_as_the_service_owner(
+        string? actionRequiredToRead,
+        bool asServiceOwner
+    )
+    {
+        ProcessElement processTask = new ProcessTask()
+        {
+            ExtensionElements = new()
+            {
+                TaskExtension = new()
+                {
+                    SignatureConfiguration = new() { UniqueFromSignaturesInDataTypes = new() { "signature" } },
+                },
+            },
+        };
+        UniqueSignatureAuthorizer authorizer = CreateUniqueSignatureAuthorizer(processTask);
+        _applicationMetadata.DataTypes = [new() { Id = "signature", ActionRequiredToRead = actionRequiredToRead }];
+
+        bool result = await authorizer.AuthorizeAction(
+            new UserActionAuthorizerContext(
+                new ClaimsPrincipal(),
+                new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
+                "Task_2",
+                "sign",
+                TestAuthentication.GetUserAuthentication(userId: 1337, applicationMetadata: _applicationMetadata)
+            )
+        );
+
+        result.Should().BeFalse();
+        _processReaderMock.Verify(p => p.GetFlowElement("Task_2"));
+        _instanceClientMock.Verify(i =>
+            i.GetInstance(
+                "xunit-app",
+                "ttd",
+                500001,
+                Guid.Parse("abba2e90-f86f-4881-b0e8-38334408bcb4"),
+                It.IsAny<StorageAuthenticationMethod?>(),
+                It.IsAny<CancellationToken>()
+            )
+        );
+        _appMetadataMock.VerifyGet(a => a.ApplicationMetadata);
+        _dataClientMock.Verify(d =>
+            d.GetBinaryData(
+                500001,
+                Guid.Parse("abba2e90-f86f-4881-b0e8-38334408bcb4"),
+                Guid.Parse("ca62613c-f058-4899-b962-89dd6496a751"),
+                It.Is<StorageAuthenticationMethod?>(method =>
+                    asServiceOwner ? method == StorageAuthenticationMethod.ServiceOwner() : method == null
+                ),
+                It.IsAny<CancellationToken>()
+            )
+        );
+    }
+
     [Fact]
     public async Task AuthorizeAction_returns_true_if_taskID_is_null()
     {
