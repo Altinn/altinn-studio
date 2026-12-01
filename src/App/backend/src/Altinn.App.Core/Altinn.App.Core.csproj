@@ -40,6 +40,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Shared telemetry compiled as source to avoid a runtime package dependency, as Altinn.App.Api does. -->
+    <Compile Include="../../../../common/dotnet/Altinn.Studio.Common.Telemetry/src/StartTimeGauge.cs" Link="Features/Telemetry/StartTimeGauge.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Altinn.App.Api" />
 
     <InternalsVisibleTo Include="$(AssemblyName).Tests" />
