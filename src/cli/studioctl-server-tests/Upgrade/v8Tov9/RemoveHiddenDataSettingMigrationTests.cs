@@ -221,6 +221,37 @@ public sealed class RemoveHiddenDataSettingMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task OptionsWithCheckedBinding_SetsTheSetting()
+    {
+        // v9 treats an unchecked row as hidden and deletes it when the task ends; v8 kept it.
+        WriteLayout(
+            """
+            { "id": "pets", "type": "Checkboxes", "optionsId": "pets", "deletionStrategy": "soft",
+              "dataModelBindings": { "group": "Model.Pets", "simpleBinding": "Model.Pets.Type",
+                "checked": "Model.Pets.IsChecked" } }
+            """
+        );
+
+        Assert.Contains("Page1.json: pets (unchecked rows)", Notice(await Migrate()), StringComparison.Ordinal);
+        Assert.Contains("\"RemoveHiddenData\": false", _app.Read("appsettings.json"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OptionsWithCheckedBindingThatKeepTheirData_AreSilent()
+    {
+        WriteLayout(
+            """
+            { "id": "pets", "type": "Checkboxes", "optionsId": "pets", "deletionStrategy": "soft",
+              "dataModelBindings": { "group": "Model.Pets", "simpleBinding": "Model.Pets.Type",
+                "checked": "Model.Pets.IsChecked" },
+              "removeWhenHidden": false }
+            """
+        );
+
+        await AssertSilentAndUnchanged();
+    }
+
+    [Fact]
     public async Task HiddenContainerWithBoundChild_SetsTheSetting()
     {
         WriteLayout(
@@ -268,7 +299,9 @@ public sealed class RemoveHiddenDataSettingMigrationTests : IDisposable
             { "id": "name", "type": "Input", "dataModelBindings": { "simpleBinding": "Model.Name" }, "hidden": false },
             { "id": "info", "type": "Paragraph", "hidden": true },
             { "id": "people", "type": "RepeatingGroup", "dataModelBindings": { "group": "Model.People" },
-              "hiddenRow": false }
+              "hiddenRow": false },
+            { "id": "pets", "type": "Checkboxes", "optionsId": "pets",
+              "dataModelBindings": { "group": "Model.Pets", "simpleBinding": "Model.Pets.Type" } }
             """
         );
 

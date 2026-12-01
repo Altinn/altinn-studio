@@ -10,7 +10,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// by default where v8 left it off, so when a task ends, data bound only to hidden components is deleted and
 /// hidden repeating-group rows are removed. When no appsettings file sets the key and the layouts can hide bound
 /// data - a hidden component that binds data or contains components that do, a hidden page with bound
-/// components, or a repeating group with <c>hiddenRow</c> - this sets it to false in <c>appsettings.json</c>.
+/// components, a repeating group with <c>hiddenRow</c>, or options with a <c>checked</c> binding, whose
+/// unchecked rows v9 treats as hidden - this sets it to false in <c>appsettings.json</c>.
 /// A component with <c>removeWhenHidden: false</c> keeps its data and is left out.
 ///
 /// The line is inserted in place to keep formatting and comments, and the edit is kept only when the file then
@@ -107,6 +108,8 @@ internal static partial class RemoveHiddenDataSettingMigration
                     affected.Add($"{file}: {IdOf(component)}");
                 else if (IsSet(component["hiddenRow"]))
                     affected.Add($"{file}: {IdOf(component)} (hidden rows)");
+                else if (KeepsUncheckedRows(component))
+                    affected.Add($"{file}: {IdOf(component)} (unchecked rows)");
             }
         }
 
@@ -283,6 +286,13 @@ internal static partial class RemoveHiddenDataSettingMigration
 
     private static bool BindsData(JsonObject component) =>
         component["dataModelBindings"] is JsonObject { Count: > 0 } && !KeepsDataWhenHidden(component);
+
+    /// <summary>
+    /// Options with a <c>checked</c> binding (Checkboxes or MultipleSelect with a group and
+    /// <c>deletionStrategy: soft</c>) keep unchecked rows in the data; v9 counts those rows as hidden.
+    /// </summary>
+    private static bool KeepsUncheckedRows(JsonObject component) =>
+        component["dataModelBindings"] is JsonObject bindings && bindings.ContainsKey("checked");
 
     private static bool KeepsDataWhenHidden(JsonObject component) =>
         component["removeWhenHidden"]?.GetValueKind() == JsonValueKind.False;
