@@ -24,6 +24,7 @@ export class OnProcessTaskAddHandler {
       dataTypeId: string;
       taskId: string;
       allowedContributors?: Array<string>;
+      minCount?: number;
     }) => void,
   ) {}
 
@@ -132,6 +133,7 @@ export class OnProcessTaskAddHandler {
       dataTypeId,
       taskId: taskMetadata.taskEvent.element.id,
       allowedContributors: [AllowedContributor.AppOwned],
+      minCount: 1,
     });
   }
 

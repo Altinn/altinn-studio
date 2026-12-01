@@ -138,6 +138,7 @@ describe('OnProcessTaskAddHandler', () => {
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
       allowedContributors: [AllowedContributor.AppOwned],
       dataTypeId: 'signatureInformation-1234',
+      minCount: 1,
       taskId: testElementId,
     });
     expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
@@ -161,6 +162,7 @@ describe('OnProcessTaskAddHandler', () => {
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
       allowedContributors: [AllowedContributor.AppOwned],
       dataTypeId: 'signatureInformation-1234',
+      minCount: 1,
       taskId: testElementId,
     });
 
