@@ -656,6 +656,59 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Empty(result.Todos);
     }
 
+    [Fact]
+    public async Task ATaskLeftAlone_GetsATodoForTheDataTypeAsTheUpgradeLeavesIt()
+    {
+        // Task_3 only offers to reject and does not run the signing validator, so the minCount set for Task_2
+        // does not apply in it, and what is left to do there is the validator alone.
+        var process = Process(
+            SigningTask("Task_2", "", signeeStates: null),
+            SigningTask("Task_3", "", signeeStates: null, actions: ["reject"])
+        );
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"minCount\": 0")));
+
+        var first = await Migrate();
+
+        Assert.Equal(
+            process.Replace(
+                "            <altinn:action>sign</altinn:action>\n            <altinn:action>reject</altinn:action>\n"
+                    + "          </altinn:actions>\n          <altinn:signatureConfig>\n"
+                    + "            <altinn:signatureDataType>signatures</altinn:signatureDataType>\n",
+                "            <altinn:action>sign</altinn:action>\n            <altinn:action>reject</altinn:action>\n"
+                    + "          </altinn:actions>\n          <altinn:signatureConfig>\n"
+                    + "            <altinn:signatureDataType>signatures</altinn:signatureDataType>\n"
+                    + $"            {RunDefaultValidator}\n"
+            ),
+            _app.Read(ProcessPath)
+        );
+        Assert.Equal(Metadata(Configured("signatures", "\"minCount\": 1")), _app.Read(MetadataPath));
+        Assert.StartsWith(
+            "Signing task 'Task_2' now requires a signature",
+            Assert.Single(first.Warnings),
+            StringComparison.Ordinal
+        );
+        var todo = Assert.Single(first.Todos);
+        Assert.Equal(
+            "Nothing in the configuration of signing task 'Task_3' requires a signature: "
+                + "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig> is not true, and the minCount of "
+                + "the data type 'signatures' applies only in a task that its taskIds lists. The upgrade leaves it as "
+                + "it is, since the task does not list the sign action, so requiring a signature would leave no way "
+                + "to complete it. Set <altinn:runDefaultValidator> in the task's <altinn:signatureConfig> to true, "
+                + "unless a validator of the app's own requires the signatures.",
+            todo
+        );
+
+        var processAfterFirstRun = _app.Read(ProcessPath);
+        var metadataAfterFirstRun = _app.Read(MetadataPath);
+        var second = await Migrate();
+
+        Assert.Equal(todo, Assert.Single(second.Messages).Text);
+        Assert.Equal(processAfterFirstRun, _app.Read(ProcessPath));
+        Assert.Equal(metadataAfterFirstRun, _app.Read(MetadataPath));
+    }
+
     [Theory]
     // A signing task that only offers to reject, and whose signing validator would read the minCount.
     [InlineData("reject-only")]

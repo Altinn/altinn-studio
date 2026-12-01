@@ -166,11 +166,15 @@ internal static class SigningSetupMigration
         foreach (var task in unsigned.Where(task => task.LeftBecause is null))
             messages.Warn(DescribeRequired(task));
 
-        foreach (var task in unsigned.Where(task => task.LeftBecause is not null))
+        foreach (var left in unsigned.Where(task => task.LeftBecause is not null))
         {
+            // A minCount set for another task changes what is left to do in a task that shares the data type.
+            if (FindUnenforced(left.Task, dataTypes) is not { } task)
+                continue;
+
             messages.Todo(
                 $"Nothing in the configuration of signing task '{task.Task.Id}' requires a signature: {task.Reason}. "
-                    + $"The upgrade leaves it as it is, since {task.LeftBecause}. {task.Fix}, unless a validator of "
+                    + $"The upgrade leaves it as it is, since {left.LeftBecause}. {task.Fix}, unless a validator of "
                     + "the app's own requires the signatures."
             );
         }
@@ -269,6 +273,7 @@ internal static class SigningSetupMigration
                 edits.Add(new Edit(minCount.ValueStart, minCount.ValueEnd, "1"));
             else
                 dataType.Added.Add(("minCount", "1"));
+            dataType.MinCount = 1;
         }
 
         return updatedProcess;
