@@ -132,6 +132,8 @@ public sealed class InstanceMutationRepository(
                 }
             }
 
+            await EnsureNotDeletedWhileAWorkflowHeldIt(instanceGuid, cancellationToken);
+
             InstanceVersionResult producedVersions;
             if (HasStoredInstanceUpdate(mutation))
             {
@@ -241,8 +243,36 @@ public sealed class InstanceMutationRepository(
     }
 
     /// <summary>
-    /// A hard delete of an instance that a workflow holds raises the process state version too, so that a write the
-    /// workflow fenced on the version it last saw is refused.
+    /// A hard-deleted instance whose process is idle still takes writes, so that an app that
+    /// hard-deletes on process end can record what follows. One that is not idle was given up
+    /// while a workflow held it, and that workflow must not go on writing to it.
+    /// </summary>
+    private async Task EnsureNotDeletedWhileAWorkflowHeldIt(
+        Guid instanceGuid,
+        CancellationToken cancellationToken
+    )
+    {
+        (Instance current, _) = await _instanceRepository.GetOne(
+            instanceGuid,
+            false,
+            cancellationToken
+        );
+
+        if (
+            current?.Status?.IsHardDeleted == true
+            && (current.Process?.Status ?? ProcessStatus.Idle) != ProcessStatus.Idle
+        )
+        {
+            throw new RepositoryException(
+                $"Instance {instanceGuid} is deleted and cannot be modified.",
+                HttpStatusCode.NotFound
+            );
+        }
+    }
+
+    /// <summary>
+    /// A hard delete of an instance that a workflow holds raises the process state version too,
+    /// so that a write the workflow fenced on the version it last saw is refused.
     /// </summary>
     private async Task<bool> HardDeletesAnInstanceAWorkflowHolds(
         Guid instanceGuid,

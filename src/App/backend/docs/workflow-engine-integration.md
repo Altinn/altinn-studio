@@ -251,7 +251,7 @@ the instance again. v8 created the instance within the request and deleted it wh
 - The request does not wait longer for the workflow to stop, since a queued workflow is canceled only when the engine
   reaches it. The engine guarantees a cancellation it has accepted, and the delete states the instance and process
   state versions the request read. Storage refuses it when the workflow has written or released the instance since.
-  The delete raises both versions, so Storage also refuses what the workflow writes after it.
+  After the delete Storage takes no more writes to the instance, so the workflow cannot go on writing to it.
 - The request deletes an instance the workflow holds as the service owner. Storage takes a delete of a `processing`
   instance from nobody else, and does not ask the app's policy for it. An instance the workflow never claimed is still
   `idle`, and the request deletes it as its caller, as v8 did.
