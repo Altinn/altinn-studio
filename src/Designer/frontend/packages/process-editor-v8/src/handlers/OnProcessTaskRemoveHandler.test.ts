@@ -128,6 +128,14 @@ describe('OnProcessTaskRemoveHandler', () => {
           subject: [],
         },
         {
+          ruleId:
+            'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testElementId-service-owner',
+          actions: ['confirm'],
+          description: 'This should be deleted too',
+          resources: [],
+          subject: [],
+        },
+        {
           ruleId: 'existingRuleId',
           actions: ['read'],
           description: 'Simple Existing Rule',
