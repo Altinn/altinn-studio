@@ -17,7 +17,9 @@ import (
 	"altinn.studio/operator/internal/caching"
 	opclock "altinn.studio/operator/internal/clock"
 	"altinn.studio/operator/internal/config"
+	"altinn.studio/operator/internal/crypto"
 	"altinn.studio/operator/internal/operatorcontext"
+	"altinn.studio/operator/internal/testutils"
 )
 
 //nolint:govet // fieldalignment is not worth churning test fixture literals.
@@ -637,4 +639,36 @@ func TestRetryableHTTPDoPreservesBodyOnRetry(t *testing.T) {
 	g.Expect(bodiesReceived).To(HaveLen(2))
 	g.Expect(bodiesReceived[0]).To(Equal(expectedBody), "First attempt should have body")
 	g.Expect(bodiesReceived[1]).To(Equal(expectedBody), "Retry attempt should have body")
+}
+
+func TestCreateClientDoesNotRetry(t *testing.T) {
+	g := NewWithT(t)
+	ctx := context.Background()
+
+	authority, configMonitor, opCtx := getMaskinportenApiClientsFixture(g, "ttd", "at22", "[]")
+	defer authority.Close()
+
+	attempts := 0
+	selfService := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer selfService.Close()
+
+	cfg := *configMonitor.Get()
+	cfg.MaskinportenApi.SelfServiceUrl = selfService.URL
+	clock := opclock.NewFakeClock()
+	apiClient, err := NewHttpApiClient(config.NewConfigMonitorForTesting(&cfg), opCtx, clock)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	cryptoService := crypto.NewDefaultService(clock, testutils.NewDeterministicRand())
+	jwks, err := cryptoService.CreateJwks(testCertSubj, clock.Now().Add(time.Hour))
+	g.Expect(err).NotTo(HaveOccurred())
+	publicJwks, err := jwks.ToPublic()
+	g.Expect(err).NotTo(HaveOccurred())
+
+	name := GetFullClientName(opCtx, "app1")
+	_, err = apiClient.CreateClient(ctx, &AddClientRequest{ClientName: &name}, publicJwks)
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(attempts).To(Equal(1), "a lost response must not lead to a second create")
 }
