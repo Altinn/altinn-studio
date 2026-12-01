@@ -763,10 +763,19 @@ describe('UI Components', () => {
       expect(saveFinished, 'save still outstanding while editing and selecting a language').to.equal(false);
       releaseSave();
     });
-    cy.wait('@englishBootstrap').its('response.statusCode').should('equal', 200);
+    cy.wait('@englishBootstrap').then(({ response }) => {
+      expect(response?.statusCode).to.equal(200);
+      // The app's ProcessDataRead writes the language it was called with to LanguageFromProcessDataRead.
+      expect(response?.body.dataModels['ServiceModel-test'].initialData.LanguageFromProcessDataRead).to.equal('en');
+    });
     cy.findByRole('textbox', { name: newFirstNameNb }).should('not.exist');
     cy.findByRole('textbox', { name: /new first name/i }).should('have.value', 'Ada');
+    cy.intercept({ method: 'GET', url: '**/bootstrap-form/Task_2?language=nb', times: 1 }).as('norwegianBootstrap');
     changeToLang('nb');
+    cy.wait('@norwegianBootstrap').then(({ response }) => {
+      expect(response?.statusCode).to.equal(200);
+      expect(response?.body.dataModels['ServiceModel-test'].initialData.LanguageFromProcessDataRead).to.equal('nb');
+    });
     cy.findByRole('textbox', { name: newFirstNameNb }).should('have.value', 'Ada');
     cy.findByRole('textbox', { name: /new first name/i }).should('not.exist');
     cy.reloadAndWait();
