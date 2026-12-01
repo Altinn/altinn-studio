@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
@@ -428,13 +429,40 @@ internal sealed class ServiceTaskRelay
             Workflows = [workflow],
         };
 
-        await _workflowEngineClient.EnqueueWorkflows(
-            ns: GetNamespace(request.AppId),
-            idempotencyKey: request.Payload.StepId.ToString(),
-            collectionKey: ProcessNextRequestFactory.CreateCollectionKey(request.InstanceId),
-            request: enqueueRequest,
-            cancellationToken: cancellationToken
-        );
+        string ns = GetNamespace(request.AppId);
+        string idempotencyKey = request.Payload.StepId.ToString();
+        string collectionKey = ProcessNextRequestFactory.CreateCollectionKey(request.InstanceId);
+        try
+        {
+            await _workflowEngineClient.EnqueueWorkflows(
+                ns: ns,
+                idempotencyKey: idempotencyKey,
+                collectionKey: collectionKey,
+                request: enqueueRequest,
+                cancellationToken: cancellationToken
+            );
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
+        {
+            // The key is this step's id, so a workflow under it is what an earlier attempt of this step enqueued
+            // before its acknowledgment was lost, and that enqueue stands. A rebuilt request need not match it: an
+            // encrypted payload names the app code it was written with, so a rotation or a change of
+            // EncryptWorkflowEngineData between attempts changes the command the engine fingerprints.
+            IReadOnlyList<WorkflowStatusResponse> workflows = await _workflowEngineClient.ListWorkflows(
+                ns,
+                collectionKey,
+                cancellationToken: cancellationToken
+            );
+            if (
+                !workflows.Any(workflow =>
+                    workflow.IdempotencyKey == idempotencyKey
+                    && workflow.OverallStatus != PersistentItemStatus.Abandoned
+                )
+            )
+            {
+                throw;
+            }
+        }
     }
 
     private static string ReceiveOperationId(ServiceTaskRelayRequest request, string suffix) =>
