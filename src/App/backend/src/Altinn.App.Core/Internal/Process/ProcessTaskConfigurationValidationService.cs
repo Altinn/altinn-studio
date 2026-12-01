@@ -61,11 +61,11 @@ internal sealed class ProcessTaskConfigurationValidationService(
         var findings = new List<string>();
         bool listRegisteredTypes = false;
 
-        // The checks below then see the built-in task, which is what runs once the app's task has its own type, so
-        // they don't report problems of the app's task in its place. A reported app process task needs no removal:
-        // the lookup takes the built-in service task over it.
-        HashSet<IProcessTask> appTasksWithBuiltInTypes = AddBuiltInTypeFindings(serviceTasks, processTasks, findings);
-        serviceTasks.RemoveAll(appTasksWithBuiltInTypes.Contains);
+        // Leave the reported app service tasks out of the lookups below, so the checks see the built-in task, which is
+        // what runs once the app's task has its own type. A reported app process task can stay: the lookup takes the
+        // built-in service task over it.
+        HashSet<IServiceTask> reportedServiceTasks = AddBuiltInTypeFindings(serviceTasks, processTasks, findings);
+        serviceTasks.RemoveAll(reportedServiceTasks.Contains);
 
         foreach (ProcessTask bpmnTask in bpmnTasks)
         {
@@ -406,7 +406,7 @@ internal sealed class ProcessTaskConfigurationValidationService(
         string.Join(", ", implementations.Select(implementation => implementation.GetType().FullName));
 
     /// <summary>
-    /// Reports each app task that has the type of a built-in task, and returns those app tasks.
+    /// Reports each app task that has the type of a built-in task, and returns the reported service tasks.
     /// </summary>
     /// <remarks>
     /// The lookup takes a service task over a process task, and otherwise the one registered last, so which of the two
@@ -414,7 +414,7 @@ internal sealed class ProcessTaskConfigurationValidationService(
     /// task's type is not reported: the integration test apps replace the built-in data and confirmation tasks that
     /// way to trace them.
     /// </remarks>
-    private static HashSet<IProcessTask> AddBuiltInTypeFindings(
+    private static HashSet<IServiceTask> AddBuiltInTypeFindings(
         List<IServiceTask> serviceTasks,
         List<IProcessTask> processTasks,
         List<string> findings
@@ -431,12 +431,12 @@ internal sealed class ProcessTaskConfigurationValidationService(
             task.Type is null ? null : builtInTasks.GetValueOrDefault(task.Type);
 
         // By reference, since an app task's own Equals could match the built-in task, which must stay.
-        var appTasks = new HashSet<IProcessTask>(ReferenceEqualityComparer.Instance);
+        var reportedServiceTasks = new HashSet<IServiceTask>(ReferenceEqualityComparer.Instance);
         foreach (IServiceTask task in serviceTasks.Where(task => !IsBuiltIn(task)))
         {
             if (BuiltInTaskWithTypeOf(task) is { } builtInTask)
             {
-                appTasks.Add(task);
+                reportedServiceTasks.Add(task);
                 findings.Add(BuiltInTypeTaken(task, builtInTask));
             }
         }
@@ -444,11 +444,10 @@ internal sealed class ProcessTaskConfigurationValidationService(
         {
             if (BuiltInTaskWithTypeOf(task) is IServiceTask builtInTask)
             {
-                appTasks.Add(task);
                 findings.Add(BuiltInTypeTaken(task, builtInTask));
             }
         }
-        return appTasks;
+        return reportedServiceTasks;
     }
 
     // The libraries that ship built-in tasks, as BuiltInTaskTypesTests pins them. Core cannot reference Clients.Fiks.
