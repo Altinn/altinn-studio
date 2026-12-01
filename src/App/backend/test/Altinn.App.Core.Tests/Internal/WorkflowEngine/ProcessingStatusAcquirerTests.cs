@@ -287,7 +287,7 @@ public class ProcessingStatusAcquirerTests
     [Theory]
     [InlineData("not json")]
     [InlineData("null")]
-    [InlineData("""{"$type":"taskDataLock","taskId":"Task_1"}""")]
+    [InlineData("""{"$type":"processTaskStage","stageIndex":0}""")]
     [InlineData("""{"$type":"acquireProcessingStatus"}""")]
     [InlineData("""{"$type":"acquireProcessingStatus","processStateChange":null}""")]
     [InlineData("""{"$type":"acquireProcessingStatus","processStateChange":{}}""")]
@@ -402,8 +402,7 @@ public class ProcessingStatusAcquirerTests
                 new ModelSerializationService(null!),
                 appMetadata.Object,
                 Mock.Of<IAppModel>(),
-                _signer,
-                Mock.Of<IProcessReader>(r => r.GetProcessTasks() == new List<ProcessTask>())
+                _signer
             );
             WorkflowEngineService
                 .Setup(service =>

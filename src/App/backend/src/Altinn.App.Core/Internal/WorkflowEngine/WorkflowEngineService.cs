@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Altinn.App.Core.Internal.Instances;
+using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
@@ -109,7 +110,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// <param name="instance">The instance the workflow is enqueued for.</param>
     /// <param name="createEnvelope">Builds the enqueue request.</param>
     /// <param name="cancellationToken">Cancels the enqueue and the wait.</param>
-    private async Task<ProcessNextWorkflowResult> EnqueueAndWaitForWorkflow(
+    internal async Task<ProcessNextWorkflowResult> EnqueueAndWaitForWorkflow(
         Instance instance,
         Func<Task<WorkflowEnqueueEnvelope>> createEnvelope,
         CancellationToken cancellationToken
@@ -127,6 +128,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                 innerException: exception
             );
         }
+
+        EnsureChainStartClaimsTheInstance(bundle.Request);
 
         string? collectionKey = bundle.CollectionKey;
         if (string.IsNullOrWhiteSpace(collectionKey))
@@ -197,7 +200,9 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     {
         var idle = new WorkflowTaskStatus(WorkflowActivityStatus.Idle, TargetTask: null, Failure: null);
 
-        if (instance.Process?.CurrentTask?.ElementId is not { Length: > 0 })
+        ProcessElementInfo? currentTask = instance.Process?.CurrentTask;
+        string? currentTaskId = currentTask?.ElementId;
+        if (currentTask is null || string.IsNullOrEmpty(currentTaskId))
         {
             // Not started, or ended: there is no current task to annotate, so don't query the
             // engine. Known gap: the final (task -> end) transition's post-commit steps still run
@@ -207,6 +212,18 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             // workflows (see the live workflow-status ADR).
             return idle;
         }
+
+        // A service task without workflow: only v8 leaves an instance idle in a service task. Failed, so the frontend
+        // offers its retry. See docs/workflow-engine-integration.md#service-tasks-without-workflow.
+        WorkflowTaskStatus Settled() =>
+            ProcessStatusHelper.IsIdle(instance) && _processNextRequestFactory.IsServiceTask(currentTask.AltinnTaskType)
+                ? new WorkflowTaskStatus(
+                    WorkflowActivityStatus.Failed,
+                    currentTaskId,
+                    Failure: null,
+                    ServiceTaskWithoutWorkflow: true
+                )
+                : idle;
 
         // The process-next collection key is deterministically the instance guid (see
         // ProcessNextRequestFactory), so the read path goes straight to the collection heads rather
@@ -220,7 +237,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         );
         if (collection is null || collection.Heads.Count == 0)
         {
-            return idle;
+            return Settled();
         }
 
         // A head that is active means a transition is in flight (processing); a head that failed
@@ -263,7 +280,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         );
         if (resumeRequiredHead is null)
         {
-            return idle;
+            return Settled();
         }
 
         // A failed transition additionally needs its failure detail, which lives in the workflow's
@@ -671,12 +688,47 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         return ExtractTargetTask(workflow?.Labels);
     }
 
+    /// <summary>
+    /// Refuses a chain start whose primary workflow does not claim the instance first. Only a callback of the chain
+    /// that holds the instance may enqueue other work on it; see <c>AGENTS.md</c> in this folder.
+    /// </summary>
+    internal static void EnsureChainStartClaimsTheInstance(WorkflowEnqueueRequest request)
+    {
+        foreach (WorkflowRequest workflow in request.Workflows.Where(static workflow => workflow.IsHead is not false))
+        {
+            string? firstCommand = workflow.Steps.FirstOrDefault()?.Command is { Type: "app", Data: { } data }
+                ? data.Deserialize<AppCommandData>()?.CommandKey
+                : null;
+            if (firstCommand != ProcessingStatusAcquirer.Key)
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflow.OperationId}' would start a chain on the instance without "
+                        + $"{ProcessingStatusAcquirer.Key} as its first step."
+                );
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the transition the chain belongs to has committed its process state: a completed
+    /// <see cref="CommitProcessState"/> step, or a workflow a service task step enqueued, which only runs after the
+    /// commit. A resumed later item's chain holds only the latter, since its transition committed in an older workflow.
+    /// </summary>
     private static bool HasCommittedProcessState(IReadOnlyList<WorkflowStatusResponse> hierarchyWorkflows) =>
         hierarchyWorkflows.Any(workflow =>
-            workflow.Steps.Any(step =>
-                step.OperationId == CommitProcessState.Key && step.Status == PersistentItemStatus.Completed
-            )
+            IsServiceTaskSuccessor(workflow)
+            || workflow.Steps.Any(step => IsCommitStep(step) && step.Status == PersistentItemStatus.Completed)
         );
+
+    /// <summary>
+    /// A workflow the relay enqueued for a service task's later pipeline item or a reply: it runs a service task step
+    /// and commits no transition of its own. Told by its steps, not by its operation ID, which is a display name.
+    /// </summary>
+    private static bool IsServiceTaskSuccessor(WorkflowStatusResponse workflow) =>
+        workflow.Steps.Any(step => step.OperationId.StartsWith($"{ExecuteServiceTask.Key}:", StringComparison.Ordinal))
+        && !workflow.Steps.Any(IsCommitStep);
+
+    private static bool IsCommitStep(StepStatusResponse step) => step.OperationId == CommitProcessState.Key;
 
     internal static WorkflowFailure? BuildWorkflowFailure(IReadOnlyList<WorkflowStatusResponse> hierarchyWorkflows)
     {

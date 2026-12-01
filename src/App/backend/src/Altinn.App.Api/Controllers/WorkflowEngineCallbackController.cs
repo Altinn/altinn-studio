@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Altinn.App.Api.Infrastructure.Authentication;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Process;
@@ -157,17 +158,29 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
 
         string? currentTaskId = instanceDataUnitOfWork.Instance.Process?.CurrentTask?.ElementId;
-        WorkflowEngineCommandResult result = await command.Execute(
-            new WorkflowEngineCommandContext
-            {
-                AppId = appId,
-                InstanceId = instanceId,
-                InstanceDataMutator = instanceDataUnitOfWork,
-                CancellationToken = cancellationToken,
-                Payload = payload,
-                StateCarry = stateCarry,
-            }
-        );
+        WorkflowEngineCommandResult result;
+        try
+        {
+            result = await command.Execute(
+                new WorkflowEngineCommandContext
+                {
+                    AppId = appId,
+                    InstanceId = instanceId,
+                    InstanceDataMutator = instanceDataUnitOfWork,
+                    CancellationToken = cancellationToken,
+                    Payload = payload,
+                    StateCarry = stateCarry,
+                }
+            );
+        }
+        // A command that lets a 403 escape, such as from app code it runs, gets the same diagnosis as one that
+        // reports it. The exception still reaches the engine as a retryable 500, like any other a command throws.
+        catch (Exception ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
+        {
+            ReportServiceOwnerDenial(command.GetKey(), instanceId, activity);
+            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            throw;
+        }
 
         switch (result)
         {
@@ -221,6 +234,10 @@ public class WorkflowEngineCallbackController : ControllerBase
                         currentTaskId
                     );
                 }
+                catch (InstanceChangeNotSavableException ex)
+                {
+                    return InstanceChangeNotSavableProblem(ex, commandKey, instanceId, currentTaskId, activity);
+                }
                 catch (InstanceDataStaleException ex)
                 {
                     _logger.LogError(
@@ -237,6 +254,31 @@ public class WorkflowEngineCallbackController : ControllerBase
                         StatusCodes.Status422UnprocessableEntity
                     );
                 }
+                catch (PlatformHttpException ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
+                {
+                    const string rejection = "Storage rejected workflow callback save with 403 Forbidden.";
+                    _logger.LogError(
+                        ex,
+                        rejection + " CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                        command.GetKey(),
+                        instanceId,
+                        currentTaskId
+                    );
+                    ReportServiceOwnerDenial(command.GetKey(), instanceId, activity);
+                    activity?.SetStatus(ActivityStatusCode.Error, rejection);
+
+                    // Retryable, like a 403 inside a command. Storage also answers 403 when Altinn Authorization
+                    // fails to reach a decision, and its response does not distinguish that from a missing grant, so
+                    // a permanent failure would fail every in-flight step during an Authorization outage. Storage
+                    // authorizes before it commits anything, so the same step saves once the cause is gone. The
+                    // answer is a 500 and not Storage's 403 because the engine's default retry strategy stops on
+                    // a 403.
+                    return Problem(
+                        title: ex.GetType().Name,
+                        detail: rejection,
+                        statusCode: StatusCodes.Status500InternalServerError
+                    );
+                }
 
                 string updatedState = await _workflowCallbackStateService.CaptureState(
                     instanceDataUnitOfWork,
@@ -244,16 +286,15 @@ public class WorkflowEngineCallbackController : ControllerBase
                 );
 
                 // Successors need the saved, signed state, including Storage-assigned IDs.
-                if (success.MailboxContinuation is { } continuation)
+                if (success.ServiceTaskContinuation is { } continuation)
                 {
-                    await RunMailboxRelay(
+                    await RunServiceTaskRelay(
                         continuation,
                         appId,
                         instanceId,
                         payload,
                         instanceDataUnitOfWork,
                         updatedState,
-                        success.ProcessNextContinuation is not null,
                         success.ProcessNextContinuation?.Action,
                         cancellationToken
                     );
@@ -290,7 +331,17 @@ public class WorkflowEngineCallbackController : ControllerBase
             case DeferredWorkflowEngineCommandResult deferred:
                 // Deferrals echo the incoming state, so staged writes would be lost.
                 DataElementChanges deferredChanges = instanceDataUnitOfWork.GetDataElementChanges(false);
-                if (deferredChanges.AllChanges.Count > 0)
+                bool hasInstanceFieldChanges;
+                try
+                {
+                    hasInstanceFieldChanges = instanceDataUnitOfWork.HasInstanceFieldChanges();
+                }
+                catch (InstanceChangeNotSavableException ex)
+                {
+                    return InstanceChangeNotSavableProblem(ex, commandKey, instanceId, currentTaskId, activity);
+                }
+
+                if (deferredChanges.AllChanges.Count > 0 || hasInstanceFieldChanges)
                 {
                     _logger.LogError(
                         "Callback handler deferred after modifying instance data ({ChangeCount} change(s)). "
@@ -329,23 +380,6 @@ public class WorkflowEngineCallbackController : ControllerBase
                 );
 
             case FailedWorkflowEngineCommandResult failed:
-                // A permanent failure still concludes the exchange — the mailbox must stop accepting messages.
-                // Before the response, so a retried step repeats it.
-                if (failed.MailboxContinuation is { } failedContinuation)
-                {
-                    await RunMailboxRelay(
-                        failedContinuation,
-                        appId,
-                        instanceId,
-                        payload,
-                        instanceDataUnitOfWork,
-                        state: null,
-                        autoAdvanceProcess: false,
-                        autoAdvanceAction: null,
-                        cancellationToken
-                    );
-                }
-
                 if (failed.Exception is DataElementContentConflictException contentConflict)
                 {
                     activity?.SetStatus(ActivityStatusCode.Error, "Data element content conflict");
@@ -362,23 +396,9 @@ public class WorkflowEngineCallbackController : ControllerBase
                     failed.ExceptionType
                 );
 
-                // A service-owner 403 reads as a platform failure but is a policy gap; logged and tagged
-                // separately so ops can tell a policy change from a redrive. The app's own metadata names the
-                // app — route values are caller-supplied.
                 if (failed.ServiceOwnerAuthorizationDenied)
                 {
-                    activity?.SetTag(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied, true);
-
-                    ApplicationMetadata appMetadata = _serviceProvider
-                        .GetRequiredService<IAppMetadata>()
-                        .ApplicationMetadata;
-
-                    _logger.LogError(
-                        "{ServiceOwnerAuthorizationDiagnosis} CommandKey: {CommandKey}, Instance: {InstanceId}.",
-                        ServiceOwnerAuthorizationDiagnostics.Describe(appMetadata),
-                        command.GetKey(),
-                        instanceId
-                    );
+                    ReportServiceOwnerDenial(command.GetKey(), instanceId, activity);
                 }
 
                 activity?.SetStatus(ActivityStatusCode.Error, failed.ErrorMessage);
@@ -407,6 +427,23 @@ public class WorkflowEngineCallbackController : ControllerBase
                 );
                 throw new InvalidOperationException($"Unexpected result type: {result.GetType().Name}");
         }
+    }
+
+    // A service-owner 403 reads as a platform failure but is usually a policy gap. It is logged and tagged separately so
+    // ops can tell a policy change from a redrive. The app's own metadata names the app, because route values are
+    // caller-supplied.
+    private void ReportServiceOwnerDenial(string commandKey, InstanceIdentifier instanceId, Activity? activity)
+    {
+        activity?.SetTag(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied, true);
+
+        ApplicationMetadata appMetadata = _serviceProvider.GetRequiredService<IAppMetadata>().ApplicationMetadata;
+
+        _logger.LogError(
+            "{ServiceOwnerAuthorizationDiagnosis} CommandKey: {CommandKey}, Instance: {InstanceId}.",
+            ServiceOwnerAuthorizationDiagnostics.Describe(appMetadata),
+            commandKey,
+            instanceId
+        );
     }
 
     private async Task<IActionResult> AcquireProcessingStatus(
@@ -445,6 +482,14 @@ public class WorkflowEngineCallbackController : ControllerBase
                 "Workflow callback state could not be restored for this instance.",
                 StatusCodes.Status422UnprocessableEntity
             );
+        }
+        // The acquire also saves to Storage as the service owner, so a 403 on it gets the same diagnosis before it
+        // reaches the engine as a retryable 500.
+        catch (Exception e) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(e))
+        {
+            ReportServiceOwnerDenial(ProcessingStatusAcquirer.Key, instanceId, activity);
+            activity?.SetStatus(ActivityStatusCode.Error, e.Message);
+            throw;
         }
 
         switch (acquisition)
@@ -504,32 +549,54 @@ public class WorkflowEngineCallbackController : ControllerBase
         );
     }
 
-    private Task RunMailboxRelay(
-        MailboxContinuation continuation,
+    private Task RunServiceTaskRelay(
+        ServiceTaskContinuation continuation,
         AppIdentifier appId,
         InstanceIdentifier instanceId,
         AppCallbackPayload payload,
         InstanceDataUnitOfWork unitOfWork,
-        string? state,
-        bool autoAdvanceProcess,
+        string state,
         string? autoAdvanceAction,
         CancellationToken cancellationToken
     )
     {
-        var relay = _serviceProvider.GetRequiredService<MailboxRelay>();
+        var relay = _serviceProvider.GetRequiredService<ServiceTaskRelay>();
         return relay.Continue(
             continuation,
-            new MailboxRelayRequest
+            new ServiceTaskRelayRequest
             {
                 AppId = appId,
                 InstanceId = instanceId,
                 Payload = payload,
                 DataAccessor = unitOfWork,
                 State = state,
-                AutoAdvanceProcess = autoAdvanceProcess,
                 AutoAdvanceAction = autoAdvanceAction,
             },
             cancellationToken
+        );
+    }
+
+    // A retry runs the same code and makes the same change, so the failure is reported as non-retryable.
+    private ObjectResult InstanceChangeNotSavableProblem(
+        InstanceChangeNotSavableException exception,
+        string commandKey,
+        InstanceIdentifier instanceId,
+        string? taskId,
+        Activity? activity
+    )
+    {
+        _logger.LogError(
+            exception,
+            "Callback handler changed the instance in a way that cannot be saved. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+            commandKey,
+            instanceId,
+            taskId
+        );
+        activity?.SetStatus(ActivityStatusCode.Error, "Instance change cannot be saved");
+        return NonRetryableProblem(
+            "Instance Change Not Savable",
+            exception.Message,
+            StatusCodes.Status422UnprocessableEntity
         );
     }
 

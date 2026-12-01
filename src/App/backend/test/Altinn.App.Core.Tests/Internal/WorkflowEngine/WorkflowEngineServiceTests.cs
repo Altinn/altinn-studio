@@ -4,6 +4,7 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Storage;
@@ -346,6 +347,45 @@ public class WorkflowEngineServiceTests
             Assert.Equal(accepted.DatabaseId, await Enqueue());
         else
             Assert.Same(conflict, await Assert.ThrowsAsync<HttpRequestException>(Enqueue));
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForWorkflow_ChainStartThatDoesNotClaimTheInstance_IsRefusedBeforeTheEngineSeesIt()
+    {
+        var instance = CreateInstance(Guid.NewGuid());
+        var envelope = new WorkflowEnqueueEnvelope(
+            new WorkflowEnqueueRequest
+            {
+                Workflows =
+                [
+                    new WorkflowRequest
+                    {
+                        OperationId = "Process next: Task_1 -> Task_2",
+                        Steps =
+                        [
+                            new StepRequest
+                            {
+                                OperationId = CommitProcessState.Key,
+                                Command = CommandDefinition.Create(
+                                    "app",
+                                    new AppCommandData { CommandKey = CommitProcessState.Key }
+                                ),
+                            },
+                        ],
+                    },
+                ],
+            },
+            Namespace,
+            IdempotencyKey: "key",
+            CollectionKey: new InstanceIdentifier(instance).InstanceGuid.ToString()
+        );
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        var service = CreateService(client, Mock.Of<IInstanceClientWithStorageMetadata>());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.EnqueueAndWaitForWorkflow(instance, () => Task.FromResult(envelope), CancellationToken.None)
+        );
+        client.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -968,6 +1008,237 @@ public class WorkflowEngineServiceTests
         Assert.Equal(WorkflowFailureKind.Timeout, result.WorkflowFailure.Kind);
         Assert.False(result.ProcessStateCommitted);
         Assert.False(result.Parked);
+    }
+
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_LaterStageWorkflowThatDefersAfterResume_ReleasesEarlyAsParked()
+    {
+        // Every service task item after the first runs in a workflow of its own, so a failed later
+        // stage (eFormidling's delivery poll, after SendShipment) is resumed in a workflow that holds no
+        // CommitProcessState step. The transition committed in the primary workflow, which is older than the
+        // resumed one and so outside the scoped chain. When the resumed stage defers, as a poll does, the
+        // chain is parked exactly as after a first process/next, and the wait must release at once rather
+        // than hold process/resume for its whole budget and report a timeout.
+        Guid primaryWorkflowId = Guid.NewGuid();
+        Guid stageWorkflowId = Guid.NewGuid();
+        var instance = CreateInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c => c.ResumeWorkflow(Namespace, stageWorkflowId, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResumeWorkflowResponse(stageWorkflowId, DateTimeOffset.UtcNow, []));
+        client
+            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateCollection(collectionKey, stageWorkflowId, PersistentItemStatus.Waiting));
+        client
+            .Setup(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    collectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([
+                CreateWorkflowStatus(
+                    DateTimeOffset.UtcNow.AddSeconds(-1),
+                    status: PersistentItemStatus.Completed,
+                    databaseId: primaryWorkflowId,
+                    steps:
+                    [
+                        CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                        CreateStep($"{ExecuteServiceTask.Key}: 0", PersistentItemStatus.Completed),
+                    ]
+                ),
+                CreateWorkflowStatus(
+                    DateTimeOffset.UtcNow,
+                    status: PersistentItemStatus.Waiting,
+                    databaseId: stageWorkflowId,
+                    steps: [CreateStep($"{ExecuteServiceTask.Key}: 1", PersistentItemStatus.Waiting)]
+                ),
+            ]);
+
+        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
+        instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    instance,
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
+
+        var service = new WorkflowEngineService(
+            processNextRequestFactory: null!,
+            client.Object,
+            instanceClient.Object,
+            new AppIdentifier(Org, App),
+            new TimeSkippingTimeProvider()
+        )
+        {
+            WorkflowPollingTimeoutMs = 500,
+        };
+
+        ProcessNextWorkflowResult result = await service
+            .ResumeAndWaitForWorkflow(instance, stageWorkflowId, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Null(result.WorkflowFailure);
+        Assert.True(result.Parked);
+        client.Verify(
+            c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()),
+            Times.Once,
+            "a parked chain releases on the first poll that observes it, without waiting"
+        );
+    }
+
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_LaterStageWorkflowThatFailsAgain_ReportsTheCommittedProcess()
+    {
+        // A resumed later stage that fails again reports its failure together with the process state, which its
+        // transition committed in an older workflow.
+        Guid primaryWorkflowId = Guid.NewGuid();
+        Guid stageWorkflowId = Guid.NewGuid();
+        var instance = CreateInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c => c.ResumeWorkflow(Namespace, stageWorkflowId, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResumeWorkflowResponse(stageWorkflowId, DateTimeOffset.UtcNow, []));
+        client
+            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateCollection(collectionKey, stageWorkflowId, PersistentItemStatus.Failed));
+        client
+            .Setup(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    collectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([
+                CreateWorkflowStatus(
+                    DateTimeOffset.UtcNow.AddSeconds(-1),
+                    status: PersistentItemStatus.Completed,
+                    databaseId: primaryWorkflowId,
+                    steps:
+                    [
+                        CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                        CreateStep($"{ExecuteServiceTask.Key}: 0", PersistentItemStatus.Completed),
+                    ]
+                ),
+                CreateWorkflowStatus(
+                    DateTimeOffset.UtcNow,
+                    status: PersistentItemStatus.Failed,
+                    databaseId: stageWorkflowId,
+                    steps: [CreateStep($"{ExecuteServiceTask.Key}: 1", PersistentItemStatus.Failed)]
+                ),
+            ]);
+
+        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
+        instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    instance,
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
+
+        var service = new WorkflowEngineService(
+            processNextRequestFactory: null!,
+            client.Object,
+            instanceClient.Object,
+            new AppIdentifier(Org, App),
+            new TimeSkippingTimeProvider()
+        )
+        {
+            WorkflowPollingTimeoutMs = 500,
+        };
+
+        ProcessNextWorkflowResult result = await service
+            .ResumeAndWaitForWorkflow(instance, stageWorkflowId, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.NotNull(result.WorkflowFailure);
+        Assert.True(result.ProcessStateCommitted);
+    }
+
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_TransitionThatFailsAgainBeforeItsCommit_ReportsNoCommittedProcess()
+    {
+        // A transition's own workflow plans its first service task step after the commit. Failing before the
+        // commit, it holds that step unrun, and must not count as a workflow that only runs after a commit.
+        Guid workflowId = Guid.NewGuid();
+        var instance = CreateInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c => c.ResumeWorkflow(Namespace, workflowId, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
+        client
+            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateCollection(collectionKey, workflowId, PersistentItemStatus.Failed));
+        client
+            .Setup(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    collectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([
+                CreateWorkflowStatus(
+                    DateTimeOffset.UtcNow,
+                    status: PersistentItemStatus.Failed,
+                    databaseId: workflowId,
+                    steps:
+                    [
+                        CreateStep("SomePreCommitStep", PersistentItemStatus.Failed),
+                        CreateStep(CommitProcessState.Key, PersistentItemStatus.Enqueued),
+                        CreateStep($"{ExecuteServiceTask.Key}: 0", PersistentItemStatus.Enqueued),
+                    ]
+                ),
+            ]);
+
+        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
+        instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    instance,
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
+
+        var service = new WorkflowEngineService(
+            processNextRequestFactory: null!,
+            client.Object,
+            instanceClient.Object,
+            new AppIdentifier(Org, App),
+            new TimeSkippingTimeProvider()
+        )
+        {
+            WorkflowPollingTimeoutMs = 500,
+        };
+
+        ProcessNextWorkflowResult result = await service
+            .ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.NotNull(result.WorkflowFailure);
+        Assert.False(result.ProcessStateCommitted);
     }
 
     [Fact]
@@ -1761,7 +2032,7 @@ public class WorkflowEngineServiceTests
             );
 
         var service = new WorkflowEngineService(
-            processNextRequestFactory: null!,
+            CreateRequestFactory(),
             client.Object,
             Mock.Of<IInstanceClientWithStorageMetadata>(),
             new AppIdentifier(Org, App)
@@ -1772,6 +2043,134 @@ public class WorkflowEngineServiceTests
         Assert.Equal(WorkflowActivityStatus.Idle, result.Status);
         client.Verify(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()), Times.Once);
         client.VerifyNoOtherCalls(); // crucially, ListWorkflows was NOT called for the settled case
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Completed")]
+    [InlineData("Abandoned")]
+    public async Task ResolveWorkflowTaskStatus_IdleInAServiceTaskNoWorkflowRuns_ReportsTheTaskAsFailed(
+        string? settledHead
+    )
+    {
+        // v8 left an instance whose service task failed idle in the task, with no workflow. Reporting the task as
+        // failed shows the frontend's retry, which resumes it.
+        PersistentItemStatus? headStatus = settledHead is null ? null : Enum.Parse<PersistentItemStatus>(settledHead);
+        Instance instance = CreateServiceTaskInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(headStatus is { } status ? CreateCollection(collectionKey, Guid.NewGuid(), status) : null);
+        WorkflowEngineService service = CreateService(
+            client,
+            Mock.Of<IInstanceClientWithStorageMetadata>(),
+            serviceTask: new ServiceTaskRunWithoutWorkflow()
+        );
+
+        WorkflowTaskStatus result = await service.ResolveWorkflowTaskStatus(instance);
+
+        Assert.Equal(WorkflowActivityStatus.Failed, result.Status);
+        Assert.Equal("Task_Service", result.TargetTask);
+        Assert.Null(result.Failure);
+        Assert.True(result.ServiceTaskWithoutWorkflow);
+        AppProcessWorkflowStatus wire = result.ToAppProcessWorkflowStatus();
+        Assert.Equal(WorkflowActivityStatus.Failed, wire.Status);
+        Assert.Equal("Task_Service", wire.TargetTask);
+    }
+
+    [Theory]
+    [InlineData(ProcessStatus.Processing, ServiceTaskWithoutWorkflowType)]
+    [InlineData(ProcessStatus.Idle, "data")]
+    [InlineData(null, "data")]
+    public async Task ResolveWorkflowTaskStatus_WithoutAWorkflowOutsideAnIdleServiceTask_ReportsIdle(
+        ProcessStatus? processStatus,
+        string taskType
+    )
+    {
+        Instance instance = CreateServiceTaskInstance(Guid.NewGuid());
+        instance.Process.Status = processStatus;
+        instance.Process.CurrentTask.AltinnTaskType = taskType;
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((WorkflowCollectionDetailResponse?)null);
+        WorkflowEngineService service = CreateService(
+            client,
+            Mock.Of<IInstanceClientWithStorageMetadata>(),
+            serviceTask: new ServiceTaskRunWithoutWorkflow()
+        );
+
+        WorkflowTaskStatus result = await service.ResolveWorkflowTaskStatus(instance);
+
+        Assert.Equal(WorkflowActivityStatus.Idle, result.Status);
+        Assert.False(result.ServiceTaskWithoutWorkflow);
+    }
+
+    [Fact]
+    public async Task ResolveWorkflowTaskStatus_IdleInAServiceTaskWithAFailedWorkflow_ReportsThatWorkflow()
+    {
+        Instance instance = CreateServiceTaskInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+        Guid failedId = Guid.NewGuid();
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateCollection(collectionKey, failedId, PersistentItemStatus.Failed));
+        client
+            .Setup(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    collectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([
+                CreateFailedWorkflow(
+                    failedId,
+                    ProcessingStatusAcquirer.Key,
+                    processingOrder: 0,
+                    httpStatusCode: 422,
+                    wasRetryable: false
+                ),
+            ]);
+        WorkflowEngineService service = CreateService(
+            client,
+            Mock.Of<IInstanceClientWithStorageMetadata>(),
+            serviceTask: new ServiceTaskRunWithoutWorkflow()
+        );
+
+        WorkflowTaskStatus result = await service.ResolveWorkflowTaskStatus(instance);
+
+        Assert.Equal(WorkflowActivityStatus.Failed, result.Status);
+        Assert.False(result.ServiceTaskWithoutWorkflow);
+        Assert.Equal(failedId, result.Failure?.WorkflowId);
+    }
+
+    private const string ServiceTaskWithoutWorkflowType = "service-without-workflow";
+
+    // Idle in its service task, as v8 left it.
+    private static Instance CreateServiceTaskInstance(Guid instanceGuid)
+    {
+        Instance instance = CreateInstance(instanceGuid);
+        instance.Process.CurrentTask = new ProcessElementInfo
+        {
+            ElementId = "Task_Service",
+            AltinnTaskType = ServiceTaskWithoutWorkflowType,
+            Flow = 3,
+        };
+        return instance;
+    }
+
+    private sealed class ServiceTaskRunWithoutWorkflow : IServiceTask
+    {
+        public string Type => ServiceTaskWithoutWorkflowType;
+
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline.Stage(_ => Task.FromResult(ServiceTaskResult.Completed()));
     }
 
     private static Instance CreateInstanceOnTask(string elementId, Guid? instanceGuid = null) =>
@@ -1890,10 +2289,11 @@ public class WorkflowEngineServiceTests
         Mock<IWorkflowEngineClient> client,
         IInstanceClientWithStorageMetadata instanceClient,
         Authenticated? authentication = null,
-        TimeProvider? timeProvider = null
+        TimeProvider? timeProvider = null,
+        IServiceTask? serviceTask = null
     ) =>
         new(
-            CreateRequestFactory(authentication),
+            CreateRequestFactory(authentication, serviceTask),
             client.Object,
             instanceClient,
             new AppIdentifier(Org, App),
@@ -1919,10 +2319,17 @@ public class WorkflowEngineServiceTests
         }
     }
 
-    private static ProcessNextRequestFactory CreateRequestFactory(Authenticated? currentAuthentication = null)
+    private static ProcessNextRequestFactory CreateRequestFactory(
+        Authenticated? currentAuthentication = null,
+        IServiceTask? serviceTask = null
+    )
     {
         var services = new ServiceCollection();
         services.AddSingleton<AppImplementationFactory>();
+        if (serviceTask is not null)
+        {
+            services.AddSingleton(serviceTask);
+        }
         ServiceProvider serviceProvider = services.BuildServiceProvider();
         var authentication = new Mock<IAuthenticationContext>(MockBehavior.Strict);
         authentication
@@ -1942,7 +2349,8 @@ public class WorkflowEngineServiceTests
             new AppIdentifier(Org, App),
             Options.Create(new AppSettings()),
             callbackTokenGenerator.Object,
-            new ProcessStepOptionsResolver([])
+            new ProcessStepOptionsResolver([]),
+            Mock.Of<IAppMetadata>(metadata => metadata.ApplicationMetadata == new ApplicationMetadata(Namespace))
         );
     }
 

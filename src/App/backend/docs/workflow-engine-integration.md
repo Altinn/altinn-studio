@@ -24,8 +24,9 @@ these rules:
   steps, so each group runs while Storage holds the task it belongs to. Storage checks a data type's `taskIds` against
   the stored current task, with no exception for a process transition, so a task-end step can write the leaving task's
   data and a task-start step the entering task's, and neither can write data bound to another task.
-- The process-end steps run after the commit. The one write made with no current task is `DeleteDataOnProcessEnd`,
-  which Storage allows because the process has ended and the data type sets `autoDeleteOnProcessEnd`.
+- The process-end steps run after the commit, with no current task. `DeleteDataOnProcessEnd` deletes data, which
+  Storage allows because the process has ended and the data type sets `autoDeleteOnProcessEnd`.
+  `ConfirmCompleteOnProcessEnd` confirms the instance, which writes no data.
 - `CleanupGeneratedFromTask` runs before the task-start hooks, so they never see data that an earlier visit to the
   task generated.
 - A process hook gets a step only when one of the app's handlers runs for the task, or for the process end, so a
@@ -35,11 +36,14 @@ these rules:
 - `StartTask`, `EndTask` and `AbandonTask` each run one stage of the task type's lifecycle pipeline
   (`IProcessTask.DefineStart`, `DefineEnd` and `DefineAbandon`), as `StartTask: 0`, `StartTask: 1`, …, so a failed
   stage retries without the ones before it. The default composes no stages, so a task type with nothing to do at a
-  phase, as the built-in `data` task at every phase, gets no step. Each stage step carries its method's name as the `stepName` label, for the people following the
-  task in Studio's admin panel; see [Step names](service-task-pipelines.md#step-names).
+  phase, as the built-in `data` task at every phase, gets no step. Each stage step carries its method's name as the `stepName` label, for the people
+  following the task in Studio's admin panel; see [Step names](service-task-pipelines.md#step-names).
   A stage is named by position, like a service task item, so [in-flight workflows](#in-flight-workflows) applies.
-- A service task runs its steps after the commit. When it concludes, its last step enqueues the next transition as a
-  dependent workflow, which does not acquire the instance again.
+- A service task runs each item of its pipeline as the last step of a workflow of its own. The first item runs in the
+  transition's workflow after the commit, and each item's step enqueues the next item's workflow before its own
+  settles, so the collection has an active head until the task ends. Any step can end the task, and the last item's
+  completion does. The step that ends the task enqueues the next transition as a dependent workflow, which does not
+  acquire the instance again.
 
 ## Callbacks
 
@@ -51,11 +55,16 @@ and returns the re-signed state.
 | 200                     | The step succeeded. The engine passes the returned state to the next step.                    |
 | 200 with a `defer` part | The step waits. The engine parks the workflow and runs the step again later.                  |
 | 401                     | The callback token is missing, invalid or expired, or does not cover the instance or command. |
-| 404                     | No command has the key.                                                                       |
-| 409                     | A binary data element changed after the state was captured. See [known gaps](#known-gaps).    |
+| 404                     | No command has the key. The problem details carry the `nonRetryable` marker.                  |
+| 409                     | A binary element changed and its captured version is gone. See [known gaps](#known-gaps).     |
 | 422                     | A permanent failure, such as invalid state, an actor mismatch or a stale save.                |
 | 500                     | A retryable failure, including an exception that a command throws.                            |
 
+- The 404 and 422 answers set `nonRetryable: true` in their problem details. The engine fails the step on a 4xx other
+  than 408, 418 and 429, but retries a 404 without the marker, since that means no route matched: a pod on an app
+  version without callbacks, during a rolling deploy or after a rollback. After a rollback to such a version, deploying
+  one with callbacks within the step's retry budget, a day by default, lets the workflow continue. A wrong callback URL
+  is retried for that budget too, where it used to fail at once.
 - Every command is idempotent, because the engine retries steps.
 - A command reports a failure as a result. The callback does not catch a command's exception, so the engine gets a 500
   and retries it as transient.
@@ -79,7 +88,7 @@ the step's execution reference time, which stays the same across retries.
 - Rejected: an invalid payload, or a lost claim during instantiation, fails permanently.
 
 Every later save expects `processing`. `ReleaseProcessingStatus` moves the instance back to `idle` in the last save,
-unless a service task follows. Then the workflow that the service task enqueues when it concludes releases it. A
+unless a service task follows. Then the workflow that the service task enqueues when it ends releases it. A
 failed service task therefore leaves the instance in `processing`, and a resume runs the failed step without
 acquiring.
 
@@ -91,15 +100,45 @@ produce different bytes. On a replay the app rebuilds its state from Storage and
 attempt wins. A callback with nothing to save skips Storage, which is safe because the same incoming state leads to
 the same decision.
 
+A callback reads a binary element by the blob version its state lists, which Storage serves to the service owner. A
+step that runs again after its save was committed gets the state its first attempt got. That state lists the data
+elements as they were before the save, so an element the step deleted or replaced is no longer in Storage as the state
+lists it. The step still reads what its first attempt read, and its save reaches the replay.
+
+Every callback reads this way, not only a step that runs again. If something else replaced the element, the callback's
+save is refused as stale, so it cannot overwrite that change. When Storage does not have the version, the callback
+reads the element as it is now and fails if its content has changed.
+
+Storage keeps a deleted or replaced version for seven days, and the record it replays a committed save from for 48
+hours by default. The engine retries a step for a day by default, which is inside both limits.
+
 - Storage allows standalone data value patches and read status updates while the instance is processing, without
   changing its versions. A patch changes only the keys it sends, so writers that need more than last-writer-wins own
   separate keys. Values that other systems set, such as `dialog.id`, reach the callback state with the next save.
 - With `autoDeleteOnProcessEnd`, the release save also hard-deletes the instance. Storage accepts that only together
   with the ended state and the move to `idle`.
+- With `onProcessEnd.confirm`, a step after the process has ended confirms the instance as complete for the service
+  owner, so Storage checks the `complete` grant against the end event. It runs before the release, because Storage
+  refuses a confirmation in the save that hard-deletes the instance. The confirmation matters with
+  `autoDeleteOnProcessEnd` too: Storage's cleanup removes a hard-deleted instance whose process has ended only once
+  the instance carries a confirmation. A confirmation that Storage refuses, for example because the policy lacks the
+  grant at the end event, fails the callback, and the engine retries the step. Once it gives up, the ended instance
+  stays `processing` until the grant is fixed and an operator resumes the workflow, since `process/resume` refuses an
+  ended process. See [known gaps](#known-gaps).
 
 Callbacks save as the service owner, acting on the request's check of the user's right. An app's policy must give the
 service owner the rights that the [policy analyzer](../src/Altinn.App.Analyzers/Authorization/ServiceOwnerActions.cs)
 lists. Storage always lets the app owner commit a process transition.
+
+A 403 on a callback's save, or on a call a command makes as the service owner, usually means the policy lacks one of
+those rights, and the callback logs which policy to check. A 403 from a platform call that an app's own handler makes
+can have another cause, so check which call was denied before changing the policy.
+
+The step stays retryable. Storage also answers 403 when Altinn Authorization fails to reach a decision, and its
+response does not distinguish that from a missing right, so a permanent failure would fail every step that saves
+during an Authorization outage. On the save the callback answers a 500, because the engine's
+[default retry strategy](../../../Runtime/workflow-engine-app/src/WorkflowEngine.App/appsettings.json) stops on a 403.
+Storage commits nothing when it denies a save, so the same step saves once the cause is gone.
 
 The gateways also run as the service owner, through the data accessor they are given. A gateway that calls
 `IDataClient` directly acts as the caller, and the accessor does not see what it changes.
@@ -108,11 +147,14 @@ The gateways also run as the service owner, through the data accessor they are g
 
 - The acquire workflow is keyed on the instance version alone, not the action or target. Two different transitions
   from the same version collide, and a repeated identical request joins the first.
-- The engine leaves the workflow context out of its idempotency hash. Requests that differ only in actor or language
-  share the acquire workflow, and the first request's language applies to the whole chain.
+- The engine leaves the workflow context, the state and the labels of workflows and steps out of its idempotency
+  hash. Requests that differ only in actor or language share the acquire workflow, and the first request's language
+  applies to the whole chain.
 - A retried callback can enqueue its continuation with different signed state, such as after an app code rotation or a
-  Storage replay. The engine answers 409, and the app accepts the existing continuation when exactly one matches its
-  key, source task visit and parent.
+  Storage replay. The retry joins the workflow its first attempt enqueued, which keeps the state of that attempt.
+- If a retry differs in anything else under the same key, such as its steps, the engine answers 409. For the
+  continuation of a transition, the app accepts the existing one when exactly one matches its key, source task visit
+  and parent.
 
 ## Concurrent requests
 
@@ -190,30 +232,49 @@ retention period, which bounds how long a resume is possible.
 - A failed primary workflow leaves the instance stuck until someone calls `process/resume`. It resumes the failed
   workflow with cascade, so the condemned workflows run too, and waits like `process/next`. The frontend offers the
   user a retry when a service task failed. Other failures show the support reference, and an operator resumes them.
+  `process/resume` refuses an ended process, so a failure in the process-end steps is resumed with the engine's resume
+  API instead. See [known gaps](#known-gaps).
 - A failed auxiliary workflow means lost events or a lost notification. Only the engine's
   [failure alert](../../../Runtime/workflow-engine/docs/technical-guide.md#alerting-on-terminal-failures) shows it,
   with `is_head="false"`. An operator resumes it with the engine's resume API, which is always valid since it carries
   its own state. `process/resume` never targets it. A failure in the process-end steps holds back that transition's
   auxiliary workflows until a resume.
 
+## Service tasks without workflow
+
+v8 ran a service task in the request that entered it. When the task failed, it left the instance idle in the task and
+ran the task again on the next `process/next`. v9 keeps the instance processing through a service task, so an idle
+instance in a service task, with no workflow running or failed, comes from v8: a service task without workflow.
+
+- Reads report the task as failed, with the task as target and no failure, so the frontend offers its retry.
+- `process/next` and `process/resume` start the task again, as a transition from the task to a new visit of it that
+  starts the task without ending it. It runs as any transition into a service task: the task-start hooks and stages
+  run a second time, `CleanupGeneratedFromTask` replaces what an earlier run generated, and the process goes on after
+  the task.
+- As in v8, `process/next` with a reject the BPMN allows from the task abandons it without running it, and any other
+  action than `write` or the task type is refused with a 409.
+
 ## Mailboxes
 
-A mailbox lets a service task wait for a message instead of polling. The
-[authoring guide](service-task-pipelines.md#mailboxes-work-answered-by-a-message) covers how a task uses one, and the
-engine's [technical guide](../../../Runtime/workflow-engine/docs/technical-guide.md#mailboxes) how the engine stores
-and delivers messages.
+A mailbox lets a service task wait for a message instead of polling. App developers know it as an external stage's
+reply address. The [authoring guide](service-task-pipelines.md#external-stages-work-answered-by-a-message) covers how
+a task uses one, and the engine's
+[technical guide](../../../Runtime/workflow-engine/docs/technical-guide.md#mailboxes) how the engine stores and
+delivers messages.
 
-- A `MintMailbox` step creates the mailbox right before the stage that declares it, keyed on its own step ID, so a
-  retried stage runs against the address it already published. The mailbox travels in the callback state, keyed by the
-  opening stage's index, because no later step can derive the mint's key.
-- The primary workflow runs the pipeline up to the first stage that opens a mailbox, or up to the first reply handler.
-  A reply handler runs alone in a receive workflow, because the engine hands a message only to a workflow's first step.
-  Later stages run in continuation workflows.
-- The step that ends a segment enqueues the next workflow before its own settles, so the collection has an active head
-  while an exchange is open, and reads and new requests see the task as running. One resume with cascade revives a
-  failed chain.
-- At most one execution concludes an exchange. It closes the exchange's mailboxes before it starts anything that
-  follows.
+- An external stage is one pipeline item. A `MintMailbox` step creates its mailbox right before the send, keyed on its
+  own step ID, so a retried send runs against the address it already published. The mailbox travels in the callback
+  state, keyed by the stage's index, because no later step can derive the mint's key.
+- The send shares its workflow only with the `MintMailbox` step before it. Each reply runs alone in a receive workflow
+  parked on the mailbox, because the engine hands a message only to a workflow's first step. A reply step carries the
+  same item index as the send, and the mailbox receipt in its callback tells the two apart. Every other item after
+  the first runs in a continuation workflow.
+- A service task keeps at most one mailbox open: an external stage closes its mailbox before the next item starts.
+- Reads and new requests see the task as running while a stage waits for replies, since the collection keeps an
+  active head (see [Workflows and steps](#workflows-and-steps)). One resume with cascade revives a failed chain.
+- Only the step that is done with the replies, or that ends the task, closes the mailbox, and it does so before it
+  starts anything that follows. A failure closes nothing, so a resume runs the failed step against the same
+  mailbox.
 - Each hop re-signs with the app code current then. A message that waits past the expiry of the code that sealed it
   fails permanently, since a retry opens the same bytes.
 - `IServiceTaskReplyForwarder` seals a message in an envelope signed for the mailbox, the service task type and the
@@ -233,7 +294,7 @@ A step names its pipeline item by position, so reshaping a pipeline in flight is
 app does not guard against it. Names would not help either, since a redeploy can change what a stage does.
 
 - A step whose item no longer fits fails permanently with a code that names the index. It never moves to a neighboring
-  item, which could read another exchange's message.
+  item, which could read another stage's message.
 - A lifecycle step enqueued by a version from before lifecycle stages carries no stage index. It runs every stage of
   the task type's pipeline in that one step, as the version that enqueued it ran the whole lifecycle. The first stage
   runs under the step's id and each later stage under an id derived from it and the stage's position, the same on
@@ -244,21 +305,20 @@ app does not guard against it. Names would not help either, since a redeploy can
   planned every hook step has one, but a transition planned without a handler does not.
 - To recover, resume the workflow on the code that enqueued it, or abandon it. An open mailbox stays open until its
   deadline or until someone closes it.
-- A reply handler finds its opening stage from the pipeline at each hop. After a reshape, concluding the exchange can
-  leave a stale mailbox entry in the callback state, and the next mint at that index retries until its retry strategy
-  runs out.
+- A reply step runs the external stage now at its index, so after a reshape it can hand a reply to another external
+  stage's handler.
 
 ## Known gaps
 
-- A retried step that reads a binary data element again, after the lost attempt updated it, gets a 409, and so does a
-  resume. Signing's delegate and notify stages do this with the signee-state element, so the callback state carries
-  the bytes of signee-state elements the unit of work already holds (`WorkflowCallbackState.BinaryData`), and
-  `RestoreState` preloads them while the blob version still matches; the retried stage then reads its input from the
-  state and its save reaches replay. No other built-in command does this, but an app's service task can. A general
-  fix would send an empty mutation with the same idempotency key, and treat a replay as proof that the step had
-  committed.
-- An ended process reports `idle` without asking the engine. A failure after the commit of the final transition
-  therefore shows only in the failure alert.
+- A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on
+  Storage still having the version the state lists. See [saving to Storage](#saving-to-storage). Once Storage has
+  cleaned the version up, the read fails: a 409 for replaced content, and a 500 that the engine retries for a deleted
+  element. A workflow resumed more than seven days after the lost attempt meets this. One resumed more than 48 hours
+  after it reads the version, but Storage no longer replays the committed save and refuses the new one as stale, which
+  the callback answers with a 422.
+- An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
+  after the commit of the final transition therefore shows only in the failure alert, and an operator resumes the
+  workflow with the engine's [resume API](../../../Runtime/workflow-engine/docs/technical-guide.md#resume).
 - The recovery from a 409 on a retried enqueue does not cover the receive and continuation workflows of a mailbox
   exchange.
 - If a service task's type is missing from dependency injection, its mint and service task steps fail as retryable

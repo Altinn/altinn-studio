@@ -41,7 +41,6 @@ type maskinportenClientRequest struct {
 	Name           string
 	Namespace      string
 	AppId          string
-	AppLabel       string
 	Kind           requestKind
 }
 
@@ -72,6 +71,5 @@ func (r *MaskinportenClientReconciler) mapRequest(
 		Name:           req.Name,
 		Namespace:      req.Namespace,
 		AppId:          parsed.AppId,
-		AppLabel:       fmt.Sprintf("%s-%s-deployment", opCtx.ServiceOwner.Id, parsed.AppId),
 	}, nil
 }

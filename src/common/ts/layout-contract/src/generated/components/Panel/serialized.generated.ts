@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export type PanelVariant = 'info' | 'warning' | 'error' | 'success';
 
@@ -14,4 +14,4 @@ export type CompPanelSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: f60ce1d8b25e30dbf45ccfb89849b6125047b61537b819b6ec5cff03e62ad05a
+// Source hash: aa94ef17c965ef1b87fd0e98d6959f86e01c83ec787df811913578fa676dfb0b

@@ -1,18 +1,18 @@
 {
   "axes": {
-    "actor_prompt": "57a1d5950b2b",
-    "code": "7e572c6 clean",
-    "dataset": "84 items d7671477fb57",
+    "actor_prompt": "0f3e7fbcdbe6",
+    "code": "b13cbfd clean",
+    "dataset": "85 items b0923ba3df4f",
     "environment": "local",
     "evaluators": "not recorded",
     "judge": "gpt-6.1-sol",
-    "models": "actor gpt-5.6-terra, default gpt-5.4-mini, planner gpt-5.6-sol",
+    "models": "actor gpt-6.1-terra, decision gpt-6-luna, default gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
     "sampling": "reasoning_effort low, temperature 0.1, temperature_planner model default",
-    "tools": "20527e6284a3"
+    "tools": "be6a2325e8a0"
   },
-  "check_id": "20261109T133904Z-21809-read-files-in-parts-7e572c696b-e7b9",
-  "label": "21809 read files in parts 7e572c696b",
-  "recorded_at": "2026-11-09T13:45:39+00:00",
-  "why": "#21809 adds offset and limit to read_file, web_fetch and skill, so that the actor reads a long text in parts. This moves the tool schema digest. Full check with e2e: every scored behavior has the same score as the previous baseline. Studio's preview did not load on the local stack, so build.pages-render and build.entry-page-renders have no score and the run is adopted with --force. The judge is gpt-6.1-sol from the local LLM_MODEL_EVAL_JUDGE. No behavior is scored by the judge."
+  "check_id": "20261126T092817Z-skills-rewrite-21793-on-b13cbfdb67-fd7c",
+  "label": "skills rewrite #21793 on b13cbfdb67",
+  "recorded_at": "2026-11-26T09:36:57+00:00",
+  "why": "Altinn/altinn-studio-docs#3383 moved the v9 Komponenter page, so studio-layouts links its new address. Only the skill text changes. Full check with e2e on b13cbfdb67 with a clean tree, against the local Designer stack, with the preview check off as in production. The scores match the last baseline: both builds committed an app, in about four minutes each, and every skill check passed on v8 and v9. actor.picks-allowed-tool stays at 0.889, from the replay build-verifies-before-committing, and actor.writes-usable-component-content stays at 0.000. The run is adopted with --force for the four render behaviors that the render check leaves unscored. The judge is gpt-6.1-sol."
 }

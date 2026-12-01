@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getLayoutSetIcon } from './getLayoutSetIcon';
 import type { UiFolderLayoutSetModel } from 'app-shared/types/api/dto/UiFolderLayoutSetModel';
-import { QuestionmarkIcon } from '@studio/icons';
+import { QuestionmarkIcon } from '@designer/icons';
 
 describe('getLayoutSetIcon', () => {
   it('should return default icon for unknown types', () => {
@@ -51,6 +51,16 @@ describe('getLayoutSetIcon', () => {
   it('should return icon and iconColor for signing tasks', () => {
     const layoutSet = constructLayoutSetModel({
       taskType: 'signing',
+    });
+    const result = getLayoutSetIcon(layoutSet);
+    expect(result.icon).toBeTruthy();
+    expect(result.icon.type).not.toBe((<QuestionmarkIcon />).type);
+    expect(result.iconColor).toBeTruthy();
+  });
+
+  it('should return icon and iconColor for pdf tasks', () => {
+    const layoutSet = constructLayoutSetModel({
+      taskType: 'pdf',
     });
     const result = getLayoutSetIcon(layoutSet);
     expect(result.icon).toBeTruthy();

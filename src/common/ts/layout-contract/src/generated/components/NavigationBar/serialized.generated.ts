@@ -1,4 +1,4 @@
-import { ComponentBase, PageValidation } from '@app/layout-contract/generated/common.generated';
+import { ComponentBase, PageValidation } from '../../common.generated';
 
 export type CompNavigationBarSerialized = {
   type: 'NavigationBar';
@@ -9,4 +9,4 @@ export type CompNavigationBarSerialized = {
   textResourceBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: a309912981414275ff9ec855953d1b7944d7efd9154a175a8ce55639927fec4b
+// Source hash: 1c7b8c2e5c702c9acb378b2bb3edab083d0d2c9e138b6a796419018e45385623
