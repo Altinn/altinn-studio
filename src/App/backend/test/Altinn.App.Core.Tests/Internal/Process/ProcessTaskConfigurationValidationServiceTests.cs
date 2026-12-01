@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
@@ -923,6 +924,116 @@ public class ProcessTaskConfigurationValidationServiceTests
         Assert.Null(exception);
         DisposableHook disposed = Assert.Single(disposals.Hooks);
         Assert.NotSame(factoryHook, disposed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartAsync_AppServiceTaskWithABuiltInServiceTaskType_FailsValidation(bool registeredBeforeBuiltIn)
+    {
+        // The v9 template registers app services before the built-in tasks, so the built-in task would run instead.
+        var exception = await Validate(
+            s =>
+            {
+                if (registeredBeforeBuiltIn)
+                    s.AddSingleton<IServiceTask>(new SimpleTask(AltinnTaskTypes.Pdf));
+                s.AddSingleton<IServiceTask>(Uninitialized<PdfServiceTask>());
+                if (!registeredBeforeBuiltIn)
+                    s.AddSingleton<IServiceTask>(new SimpleTask(AltinnTaskTypes.Pdf));
+            },
+            EmptyProcess()
+        );
+
+        AssertBuiltInTypeTaken(exception, typeof(SimpleTask), AltinnTaskTypes.Pdf, nameof(PdfServiceTask));
+    }
+
+    [Fact]
+    public async Task StartAsync_AppServiceTaskWithABuiltInProcessTaskType_FailsValidation_WithoutElementAdvice()
+    {
+        // The lookup takes service tasks first, so the app's task would take over every data task. Advice to change
+        // the data tasks to <bpmn:serviceTask> elements would complete that.
+        var exception = await Validate(
+            s =>
+            {
+                s.AddSingleton<IProcessTask>(new DataProcessTask());
+                s.AddSingleton<IServiceTask>(new SimpleTask(AltinnTaskTypes.Data));
+            },
+            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn")
+        );
+
+        AssertBuiltInTypeTaken(exception, typeof(SimpleTask), AltinnTaskTypes.Data, nameof(DataProcessTask));
+        Assert.DoesNotContain("<bpmn:serviceTask>", exception.Message);
+    }
+
+    [Fact]
+    public async Task StartAsync_AppProcessTaskWithABuiltInServiceTaskType_FailsValidation()
+    {
+        // The lookup takes service tasks first, so the app's task would never run.
+        var exception = await Validate(
+            s =>
+            {
+                s.AddSingleton<IServiceTask>(Uninitialized<EFormidlingServiceTask>());
+                s.AddSingleton<IProcessTask>(new TestTask(AltinnTaskTypes.EFormidling));
+            },
+            EmptyProcess()
+        );
+
+        AssertBuiltInTypeTaken(
+            exception,
+            typeof(TestTask),
+            AltinnTaskTypes.EFormidling,
+            nameof(EFormidlingServiceTask)
+        );
+    }
+
+    [Fact]
+    public async Task StartAsync_AppProcessTaskWithABuiltInProcessTaskType_IsValidatedInItsPlace()
+    {
+        var contexts = new List<ProcessTaskValidationContext>();
+
+        var exception = await Validate(
+            s =>
+            {
+                s.AddSingleton<IProcessTask>(new DataProcessTask());
+                s.AddSingleton<IProcessTask>(
+                    new TestTask(
+                        AltinnTaskTypes.Data,
+                        context =>
+                        {
+                            contexts.Add(context);
+                            return [];
+                        }
+                    )
+                );
+            },
+            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn")
+        );
+
+        Assert.Null(exception);
+        Assert.Contains(contexts, context => context.TaskId == "Task1");
+    }
+
+    private static IProcessReader EmptyProcess()
+    {
+        var reader = new Mock<IProcessReader>();
+        reader.Setup(r => r.GetProcessTasks()).Returns([]);
+        reader.Setup(r => r.GetExclusiveGateways()).Returns([]);
+        return reader.Object;
+    }
+
+    private static void AssertBuiltInTypeTaken(
+        [NotNull] ApplicationConfigException? exception,
+        Type appTask,
+        string taskType,
+        string builtInTask
+    )
+    {
+        Assert.NotNull(exception);
+        Assert.Contains(
+            $"{appTask.FullName} has task type '{taskType}', which belongs to the built-in {builtInTask}.",
+            exception.Message
+        );
+        Assert.Contains("A built-in task cannot be replaced.", exception.Message);
     }
 
     private sealed class DisposalLog

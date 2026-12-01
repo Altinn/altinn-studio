@@ -19,7 +19,8 @@ internal static class ServiceTaskLookupExtensions
 
     /// <summary>
     /// Returns the last task whose <c>Type</c> exactly matches <paramref name="altinnTaskType"/>, or <c>null</c>.
-    /// Built-in service tasks cannot be replaced: startup rejects an app service task that reuses a built-in type.
+    /// Startup rejects an app task with a built-in task's type, except a process task with a built-in process task's
+    /// type, which replaces the built-in task when it is registered after it.
     /// </summary>
     public static T? ResolveByTaskType<T>(this IEnumerable<T> tasks, string altinnTaskType)
         where T : class, IProcessTask => tasks.LastOrDefault(task => task.Type == altinnTaskType);
