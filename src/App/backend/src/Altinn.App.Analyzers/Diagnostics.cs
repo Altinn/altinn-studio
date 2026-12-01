@@ -410,6 +410,19 @@ public static class Diagnostics
                 + "condition, so the app does not start. Remove the <bpmn:conditionExpression> from '{1}', or remove "
                 + "default=\"{1}\" from the gateway so the condition is evaluated."
         );
+
+        // A warning, since the analyzer cannot see whether a validator of the app's own requires the signatures.
+        // Process next without an action is authorized by write as well as sign in a signing task
+        // (ProcessEngineAuthorizer), and an IUserActionAuthorizer for the sign action does not run for write, so only
+        // validation keeps an unsigned instance in the task. '{1}' says what does not apply, '{2}' how to fix it.
+        public static readonly DiagnosticDescriptor SigningTaskRequiresNoSignature = Warning(
+            "ALTINNAPP1031",
+            Category.Process,
+            "Signing task can be completed without a signature",
+            "Signing task '{0}' requires no signature: {1}. A user with the write or the sign right in the task can "
+                + "then move the instance on unsigned. {2}. Suppress this warning if a validator of the app's own "
+                + "requires the signatures."
+        );
     }
 
     internal static class Deprecations

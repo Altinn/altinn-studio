@@ -12,6 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- Build check `ALTINNAPP1031` (warning) reports a signing task that requires no signature, because neither `runDefaultValidator` nor a `minCount` on the signature data type applies in it. A user with `write` can then send the instance on unsigned.
 - Repeating group rows show an icon for their most severe validation message. The icon lists the row's messages, each leading to its field, and rows edited in the table show them in a panel below the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853), [#19946](https://github.com/Altinn/altinn-studio/issues/19946))
 
 ### Changed
