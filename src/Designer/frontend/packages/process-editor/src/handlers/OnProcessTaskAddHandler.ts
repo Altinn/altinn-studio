@@ -21,6 +21,12 @@ type DataTypeSettings = {
   actionRequiredToWrite?: string;
 };
 
+type SigningDataTypeIds = {
+  signatureDataType?: string;
+  signingPdfDataType?: string;
+  signeeStatesDataTypeId?: string;
+};
+
 const signatureAccess: DataTypeSettings = {
   actionRequiredToRead: SIGNATURE_ACCESS_ACTION,
   actionRequiredToWrite: SIGNATURE_ACCESS_ACTION,
@@ -32,8 +38,9 @@ export class OnProcessTaskAddHandler {
     private readonly app: string,
     private readonly currentPolicy: Policy | undefined,
     private readonly appMetadata: ApplicationMetadata | undefined,
+    private readonly signatureAccessSupported: boolean,
     private readonly addLayoutSet: AddLayoutSetMutation,
-    private readonly addApplicationPolicyRule: (rule: PolicyRule) => void,
+    private readonly addApplicationPolicyRule: (rule: PolicyRule) => Promise<unknown>,
     private readonly addDataTypeToAppMetadata: (
       data: {
         dataTypeId: string;
@@ -63,17 +70,41 @@ export class OnProcessTaskAddHandler {
       const paymentPolicy = new PaymentPolicyBuilder(this.org, this.app).getDefaultPaymentPolicy(
         id,
       );
-      paymentPolicy.rules.forEach((rule) => this.addApplicationPolicyRule(rule));
+      paymentPolicy.rules.forEach((rule) => this.addApplicationPolicyRule(rule).catch(() => {}));
     }
 
     if (taskType === 'signing') {
-      const signatureConfig = taskExtension?.signatureConfig;
-      this.addDataType(signatureConfig?.signatureDataType, id, { minCount: 1, ...signatureAccess });
-      this.addDataType(signatureConfig?.signingPdfDataType, id, {
+      this.addSigningDataTypes(id, taskExtension?.signatureConfig);
+    }
+  }
+
+  // The signature data types require signature-access only once the policy grants it, so that a failed rule leaves
+  // them readable as before. The service owner may have narrowed or removed the rule after the first signing task, so
+  // it is added only to an app that has neither signature-access rules nor data that requires signature-access.
+  private addSigningDataTypes(
+    taskId: string,
+    signatureConfig: SigningDataTypeIds | undefined,
+  ): void {
+    const addDataTypes = (requireSignatureAccess: boolean): void => {
+      const access = requireSignatureAccess ? signatureAccess : {};
+      this.addDataType(signatureConfig?.signatureDataType, taskId, { minCount: 1, ...access });
+      this.addDataType(signatureConfig?.signingPdfDataType, taskId, {
         allowedContentTypes: ['application/pdf'],
       });
-      this.addDataType(signatureConfig?.signeeStatesDataTypeId, id, signatureAccess);
-      this.addSignatureAccessRule();
+      this.addDataType(signatureConfig?.signeeStatesDataTypeId, taskId, access);
+    };
+
+    if (!this.signatureAccessSupported) {
+      addDataTypes(false);
+    } else if (this.policyMentionsSignatureAccess() || this.appRequiresSignatureAccess()) {
+      addDataTypes(true);
+    } else {
+      this.addApplicationPolicyRule(
+        new SignatureAccessPolicyBuilder(this.org, this.app).getSignatureAccessRule(),
+      ).then(
+        () => addDataTypes(true),
+        () => addDataTypes(false),
+      );
     }
   }
 
@@ -89,15 +120,6 @@ export class OnProcessTaskAddHandler {
       allowedContributors: [AllowedContributor.AppOwned],
       ...settings,
     });
-  }
-
-  // The service owner may have narrowed or removed the rule after the first signing task, so it is added only to an
-  // app that has neither signature-access rules nor data that requires signature-access.
-  private addSignatureAccessRule(): void {
-    if (this.policyMentionsSignatureAccess() || this.appRequiresSignatureAccess()) return;
-    this.addApplicationPolicyRule(
-      new SignatureAccessPolicyBuilder(this.org, this.app).getSignatureAccessRule(),
-    );
   }
 
   private policyMentionsSignatureAccess(): boolean {

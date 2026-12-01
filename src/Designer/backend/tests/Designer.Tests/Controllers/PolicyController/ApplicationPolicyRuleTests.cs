@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 using System.Xml;
+using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.PolicyAdmin.Models;
 using Designer.Tests.Controllers.ApiTests;
 using Designer.Tests.Utils;
@@ -15,8 +16,8 @@ using Xunit;
 
 namespace Designer.Tests.Controllers.PolicyControllerTests;
 
-public class AddApplicationPolicyRuleTests
-    : DesignerEndpointsTestsBase<AddApplicationPolicyRuleTests>,
+public class ApplicationPolicyRuleTests
+    : DesignerEndpointsTestsBase<ApplicationPolicyRuleTests>,
         IClassFixture<WebApplicationFactory<Program>>
 {
     private const string XacmlNamespace = "urn:oasis:names:tc:xacml:3.0:core:schema:wd-17";
@@ -61,7 +62,7 @@ public class AddApplicationPolicyRuleTests
         </xacml:Policy>
         """;
 
-    public AddApplicationPolicyRuleTests(WebApplicationFactory<Program> factory)
+    public ApplicationPolicyRuleTests(WebApplicationFactory<Program> factory)
         : base(factory) { }
 
     [Fact]
@@ -127,6 +128,66 @@ public class AddApplicationPolicyRuleTests
         Assert.Equal(PolicyWithDenyAndCondition, await File.ReadAllTextAsync(PolicyPath));
     }
 
+    [Fact]
+    public async Task RemoveRule_RemovesThePermitRuleAndKeepsTheOthers()
+    {
+        string targetRepository = await CreateRepositoryWithPolicy();
+        using HttpResponseMessage addResponse = await PostRule(targetRepository);
+
+        using HttpResponseMessage response = await DeleteRule(targetRepository, NewRuleId);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        XmlDocument policy = ReadPolicy();
+        Assert.DoesNotContain(
+            policy.GetElementsByTagName("Rule", XacmlNamespace).Cast<XmlElement>(),
+            rule => rule.GetAttribute("RuleId") == NewRuleId
+        );
+        Assert.Equal("Deny", GetRule(policy, "urn:altinn:example:ruleid:deny").GetAttribute("Effect"));
+        XmlElement conditionalRule = GetRule(policy, "urn:altinn:example:ruleid:conditional");
+        Assert.Single(conditionalRule.GetElementsByTagName("Condition", XacmlNamespace).Cast<XmlNode>());
+    }
+
+    [Fact]
+    public async Task RemoveRule_ThatDenies_LeavesThePolicyUnchanged()
+    {
+        string targetRepository = await CreateRepositoryWithPolicy();
+
+        using HttpResponseMessage response = await DeleteRule(targetRepository, "urn:altinn:example:ruleid:deny");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(PolicyWithDenyAndCondition, await File.ReadAllTextAsync(PolicyPath));
+    }
+
+    [Fact]
+    public async Task SavePolicy_WaitsForAnotherWriteToThePolicyFile()
+    {
+        string targetRepository = await CreateRepositoryWithPolicy();
+        var lockTaken = new TaskCompletionSource();
+        var releaseLock = new TaskCompletionSource<bool>();
+        Task<bool> otherWrite = PolicyFileLock.RunAsync(
+            PolicyPath,
+            () =>
+            {
+                lockTaken.SetResult();
+                return releaseLock.Task;
+            }
+        );
+        await lockTaken.Task;
+
+        var policy = new ResourcePolicy { Rules = [SignatureAccessRule(targetRepository)] };
+        using var content = new StringContent(JsonConvert.SerializeObject(policy), Encoding.UTF8, "application/json");
+        Task<HttpResponseMessage> save = HttpClient.PutAsync($"designer/api/ttd/{targetRepository}/policy", content);
+        await Task.Delay(300);
+
+        Assert.False(save.IsCompleted);
+        Assert.Equal(PolicyWithDenyAndCondition, await File.ReadAllTextAsync(PolicyPath));
+        releaseLock.SetResult(true);
+        await otherWrite;
+        using HttpResponseMessage response = await save;
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        GetRule(ReadPolicy(), NewRuleId);
+    }
+
     private async Task<string> CreateRepositoryWithPolicy()
     {
         string targetRepository = TestDataHelper.GenerateTestRepoName();
@@ -153,6 +214,11 @@ public class AddApplicationPolicyRuleTests
         using var content = new StringContent(JsonConvert.SerializeObject(rule), Encoding.UTF8, "application/json");
         return await HttpClient.PostAsync($"designer/api/ttd/{targetRepository}/policy/rules", content);
     }
+
+    private async Task<HttpResponseMessage> DeleteRule(string targetRepository, string ruleId) =>
+        await HttpClient.DeleteAsync(
+            $"designer/api/ttd/{targetRepository}/policy/rules?ruleId={System.Uri.EscapeDataString(ruleId)}"
+        );
 
     private string PolicyPath => Path.Combine(TestRepoPath, "App", "config", "authorization", "policy.xml");
 

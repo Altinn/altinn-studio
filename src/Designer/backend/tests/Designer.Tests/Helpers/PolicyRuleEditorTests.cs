@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Designer.Tests.Helpers;
 
-public class PolicyRuleAppenderTests
+public class PolicyRuleEditorTests
 {
     private const string XacmlNamespace = "urn:oasis:names:tc:xacml:3.0:core:schema:wd-17";
 
@@ -23,7 +23,7 @@ public class PolicyRuleAppenderTests
             """
         );
 
-        bool added = PolicyRuleAppender.AddRule(
+        bool added = PolicyRuleEditor.AddRule(
             policy,
             new PolicyRule
             {
@@ -43,5 +43,25 @@ public class PolicyRuleAppenderTests
         XmlElement rule = Assert.IsType<XmlElement>(policy.GetElementsByTagName("Rule", XacmlNamespace)[0]);
         Assert.Equal("rule-1", rule.GetAttribute("RuleId"));
         Assert.Equal("Permit", rule.GetAttribute("Effect"));
+    }
+
+    [Fact]
+    public void RemovePermitRule_RemovesOnlyThePermitRuleWithThatId()
+    {
+        const string policyXml = """
+            <xacml:Policy xmlns:xacml="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" PolicyId="p" Version="1.0" RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides">
+              <xacml:Target />
+              <xacml:Rule RuleId="rule-1" Effect="Permit" />
+              <xacml:Rule RuleId="rule-1" Effect="Deny" />
+              <xacml:Rule RuleId="rule-2" Effect="Permit" />
+            </xacml:Policy>
+            """;
+        var policy = new XmlDocument { PreserveWhitespace = true };
+        policy.LoadXml(policyXml);
+
+        bool removed = PolicyRuleEditor.RemovePermitRule(policy, "rule-1");
+
+        Assert.True(removed);
+        Assert.Equal(policyXml.Replace("\n  <xacml:Rule RuleId=\"rule-1\" Effect=\"Permit\" />", ""), policy.OuterXml);
     }
 }

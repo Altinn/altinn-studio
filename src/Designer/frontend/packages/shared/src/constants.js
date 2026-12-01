@@ -27,6 +27,9 @@ export const DATA_MODEL_NAME_REGEX = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 export const MINIMUM_SUPPORTED_FRONTEND_VERSION = 3;
 export const MAXIMUM_SUPPORTED_FRONTEND_VERSION = 4;
 export const NEXT_V9_VERSION = 9;
+// The first app library release that reads signatures with the service owner's token everywhere signing reads them
+// (Altinn/altinn-studio#22200). Assumed to be the release after 9.0.0-preview.16; correct it when the release is out.
+export const SIGNATURE_ACCESS_MIN_BACKEND_VERSION = '9.0.0-preview.17';
 export const MINIMUM_SUPPORTED_BACKEND_VERSION = 7;
 export const MAXIMUM_SUPPORTED_BACKEND_VERSION = 8;
 export const CODE_LIST_FOLDER = 'CodeLists';

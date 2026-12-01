@@ -122,6 +122,32 @@ public class PolicyController : ControllerBase
         return Ok();
     }
 
+    /// <summary>
+    /// Removes the Permit rules with the given id from the application policy. Deny rules are kept, since removing one
+    /// would grant more, and the other rules keep their effects and conditions.
+    /// </summary>
+    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
+    /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="ruleId">The id of the rule to remove</param>
+    [HttpDelete]
+    [ValidateAntiForgeryToken]
+    [Route("rules")]
+    public async Task<ActionResult> RemoveApplicationPolicyRule(string org, string app, [FromQuery] string ruleId)
+    {
+        if (string.IsNullOrWhiteSpace(ruleId))
+        {
+            return BadRequest("The rule id is missing.");
+        }
+
+        if (!System.IO.File.Exists(_repository.GetPolicyPath(org, app, null)))
+        {
+            return NotFound();
+        }
+
+        await _repository.RemovePolicyRule(org, app, ruleId);
+        return Ok();
+    }
+
     private static bool IsScopedToApp(PolicyRule rule, string org, string app) =>
         !string.IsNullOrWhiteSpace(rule.RuleId)
         && rule.Actions is { Count: > 0 }

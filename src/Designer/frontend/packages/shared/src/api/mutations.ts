@@ -28,6 +28,7 @@ import {
   dataModelAddXsdFromRepoPath,
   createDataModelPath,
   appPolicyPath,
+  appPolicyRulePath,
   appPolicyRulesPath,
   publishResourcePath,
   appMetadataPath,
@@ -198,6 +199,7 @@ export const updateTextId = (org: string, app: string, payload: UpdateTextIdPayl
 export const updateTranslationByLangCode = (org: string, app: string, language, payload) => post(textResourcesPath(org, app, language), payload);
 export const updateAppPolicy = (org: string, app: string, payload: Policy) => put(appPolicyPath(org, app), payload);
 export const addAppPolicyRule = (org: string, app: string, rule: PolicyRule) => post(appPolicyRulesPath(org, app), rule);
+export const removeAppPolicyRule = (org: string, app: string, ruleId: string) => del(appPolicyRulePath(org, app, ruleId));
 export const updateAppMetadata = (org: string, app: string, payload: ApplicationMetadata) => put(appMetadataPath(org, app), payload);
 export const updateAppConfig = (org: string, app: string, payload: AppConfig) => post(serviceConfigPath(org, app), payload);
 export const uploadDataModel = (org: string, app: string, form: FormData) => post<void, FormData>(dataModelsUploadPath(org, app), form);

@@ -25,7 +25,10 @@ import { useAppMetadataModelIdsQuery } from 'app-shared/hooks/queries/useAppMeta
 import { useLayoutSetsQuery } from 'app-shared/hooks/queries/useLayoutSetsQuery';
 import { useCustomReceiptLayoutSetName } from 'app-shared/hooks/useCustomReceiptLayoutSetName';
 import { useAppPolicyQuery } from 'app-development/hooks/queries';
-import { useAddAppPolicyRuleMutation, useAppPolicyMutation } from 'app-development/hooks/mutations';
+import {
+  useAddAppPolicyRuleMutation,
+  useRemoveAppPolicyRuleMutation,
+} from 'app-development/hooks/mutations';
 import { useAddLayoutSetMutation } from 'app-development/hooks/mutations/useAddLayoutSetMutation';
 import { useDeleteLayoutSetMutation } from 'app-development/hooks/mutations/useDeleteLayoutSetMutation';
 import { useUpdateLayoutSetIdMutation } from 'app-development/hooks/mutations/useUpdateLayoutSetIdMutation';
@@ -33,13 +36,19 @@ import { useUpdateProcessDataTypesMutation } from 'app-development/hooks/mutatio
 import { useAddDataTypeToAppMetadata } from 'app-development/hooks/mutations/useAddDataTypeToAppMetadata';
 import { useDeleteDataTypeFromAppMetadata } from 'app-development/hooks/mutations/useDeleteDataTypeFromAppMetadata';
 
-export const ProcessEditor = (): JSX.Element => {
+export type ProcessEditorProps = {
+  signatureAccessSupported?: boolean;
+};
+
+export const ProcessEditor = ({
+  signatureAccessSupported = false,
+}: ProcessEditorProps): JSX.Element => {
   const { t } = useTranslation();
   const { org, app } = useStudioEnvironmentParams();
 
   const { data: currentPolicy, isPending: isPendingCurrentPolicy } = useAppPolicyQuery(org, app);
-  const { mutate: mutateApplicationPolicy } = useAppPolicyMutation(org, app);
-  const { mutate: addApplicationPolicyRule } = useAddAppPolicyRuleMutation(org, app);
+  const { mutateAsync: addApplicationPolicyRule } = useAddAppPolicyRuleMutation(org, app);
+  const { mutate: removeApplicationPolicyRule } = useRemoveAppPolicyRuleMutation(org, app);
   // The editor imports the process once, when it opens. Renaming or deleting a subform's UI folder changes the saved
   // process outside the editor, so open on the saved process, not a cached copy that a save would write back.
   const {
@@ -115,6 +124,7 @@ export const ProcessEditor = (): JSX.Element => {
       app,
       currentPolicy,
       appMetadata,
+      signatureAccessSupported,
       addLayoutSet,
       addApplicationPolicyRule,
       addDataTypeToAppMetadata,
@@ -125,9 +135,8 @@ export const ProcessEditor = (): JSX.Element => {
     new OnProcessTaskRemoveHandler(
       org,
       app,
-      currentPolicy,
       layoutSets,
-      mutateApplicationPolicy,
+      removeApplicationPolicyRule,
       deleteDataTypeFromAppMetadata,
       deleteLayoutSet,
     ).handleOnProcessTaskRemove(taskMetadata);

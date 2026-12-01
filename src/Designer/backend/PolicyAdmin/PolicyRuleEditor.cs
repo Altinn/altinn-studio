@@ -5,11 +5,11 @@ using Altinn.Studio.PolicyAdmin.Models;
 namespace Altinn.Studio.PolicyAdmin;
 
 /// <summary>
-/// Adds a rule to a policy document without parsing the rest of it. <see cref="PolicyConverter"/> writes every rule
-/// as Permit and drops conditions, and the XACML serializer cannot write conditions, so a round trip through either
-/// would change the rules that are already there.
+/// Adds and removes single rules in a policy document without parsing the rest of it. <see cref="PolicyConverter"/>
+/// writes every rule as Permit and drops conditions, and the XACML serializer cannot write conditions, so a round trip
+/// through either would change the rules that are already there.
 /// </summary>
-public static class PolicyRuleAppender
+public static class PolicyRuleEditor
 {
     private const string XacmlNamespace = "urn:oasis:names:tc:xacml:3.0:core:schema:wd-17";
 
@@ -19,8 +19,7 @@ public static class PolicyRuleAppender
     /// <returns>Whether the rule was added.</returns>
     public static bool AddRule(XmlDocument policyDocument, PolicyRule rule)
     {
-        XmlElement policyElement =
-            policyDocument.DocumentElement ?? throw new XmlException("The policy document has no root element.");
+        XmlElement policyElement = GetPolicyElement(policyDocument);
         List<XmlElement> children = policyElement.ChildNodes.OfType<XmlElement>().ToList();
         List<XmlElement> rules = children.Where(child => IsXacml(child, "Rule")).ToList();
         if (rules.Exists(existingRule => existingRule.GetAttribute("RuleId") == rule.RuleId))
@@ -44,6 +43,38 @@ public static class PolicyRuleAppender
 
         return true;
     }
+
+    /// <summary>
+    /// Removes the Permit rules that have the given id. Deny rules stay, since removing one would grant more.
+    /// </summary>
+    /// <returns>Whether a rule was removed.</returns>
+    public static bool RemovePermitRule(XmlDocument policyDocument, string ruleId)
+    {
+        XmlElement policyElement = GetPolicyElement(policyDocument);
+        List<XmlElement> rulesToRemove = policyElement
+            .ChildNodes.OfType<XmlElement>()
+            .Where(child =>
+                IsXacml(child, "Rule")
+                && child.GetAttribute("RuleId") == ruleId
+                && child.GetAttribute("Effect") == "Permit"
+            )
+            .ToList();
+
+        foreach (XmlElement rule in rulesToRemove)
+        {
+            if (rule.PreviousSibling is XmlWhitespace or XmlSignificantWhitespace)
+            {
+                policyElement.RemoveChild(rule.PreviousSibling);
+            }
+
+            policyElement.RemoveChild(rule);
+        }
+
+        return rulesToRemove.Count > 0;
+    }
+
+    private static XmlElement GetPolicyElement(XmlDocument policyDocument) =>
+        policyDocument.DocumentElement ?? throw new XmlException("The policy document has no root element.");
 
     private static XmlElement SerializeRule(PolicyRule rule)
     {

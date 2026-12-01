@@ -184,6 +184,7 @@ export const userStarredRepoPath = (org, app) => `${apiBasePath}/user/starred/${
 // Policy Editor app
 export const appPolicyPath = (org, app) => `${apiBasePath}/${org}/${app}/policy`; // Get, Put
 export const appPolicyRulesPath = (org, app) => `${apiBasePath}/${org}/${app}/policy/rules`; // Post
+export const appPolicyRulePath = (org, app, ruleId) => `${appPolicyRulesPath(org, app)}?${s({ ruleId })}`; // Delete
 
 // Resourceadm
 export const resourcePolicyPath = (org, repo, id) => `${apiBasePath}/${org}/${repo}/policy/${id}`; // Get, Put

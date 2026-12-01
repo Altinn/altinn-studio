@@ -1,5 +1,6 @@
 export { useAddLanguageMutation } from './useAddLanguageMutation';
 export { useAddAppPolicyRuleMutation } from './useAddAppPolicyRuleMutation';
+export { useRemoveAppPolicyRuleMutation } from './useRemoveAppPolicyRuleMutation';
 export { useAppPolicyMutation } from './useAppPolicyMutation';
 export { useAppMetadataMutation } from './useAppMetadataMutation';
 export { useCreateDataModelMutation } from './useCreateDataModelMutation';

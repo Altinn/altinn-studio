@@ -5,8 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { StudioPageSpinner } from '@designer/components';
 import { useAppVersionQuery } from 'app-shared/hooks/queries';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
-import { NEXT_V9_VERSION } from 'app-shared/constants';
-import { isBelowSupportedVersion } from 'app-shared/utils/compareFunctions';
+import { NEXT_V9_VERSION, SIGNATURE_ACCESS_MIN_BACKEND_VERSION } from 'app-shared/constants';
+import { isBelowMinimumVersion, isBelowSupportedVersion } from 'app-shared/utils/compareFunctions';
 
 export default function ProcessEditor(): React.ReactElement {
   const { t } = useTranslation();
@@ -21,5 +21,11 @@ export default function ProcessEditor(): React.ReactElement {
   // provides the viewer for older apps.
   const isV9 = !isBelowSupportedVersion(version?.backendVersion, NEXT_V9_VERSION);
 
-  return isV9 ? <ProcessEditorLatest /> : <ProcessEditorV8 />;
+  if (!isV9) return <ProcessEditorV8 />;
+
+  const signatureAccessSupported = !isBelowMinimumVersion(
+    version?.backendVersion,
+    SIGNATURE_ACCESS_MIN_BACKEND_VERSION,
+  );
+  return <ProcessEditorLatest signatureAccessSupported={signatureAccessSupported} />;
 }

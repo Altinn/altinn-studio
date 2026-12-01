@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   alphabeticalCompareFunction,
+  isBelowMinimumVersion,
   isBelowSupportedVersion,
 } from 'app-shared/utils/compareFunctions';
 
@@ -21,6 +22,29 @@ describe('compareFunctions', () => {
       expect(isBelowSupportedVersion('1.0.1', 2)).toBeTruthy();
       expect(isBelowSupportedVersion('2.1', 3)).toBeTruthy();
       expect(isBelowSupportedVersion('3', 4)).toBeTruthy();
+    });
+  });
+
+  describe('isBelowMinimumVersion', () => {
+    test.each([
+      ['9.0.0-preview.16', '9.0.0-preview.17', true],
+      ['9.0.0-preview.17', '9.0.0-preview.17', false],
+      ['9.0.0-preview.100', '9.0.0-preview.17', false],
+      ['9.0.0', '9.0.0-preview.17', false],
+      ['9.0.0-preview.17', '9.0.0', true],
+      ['9.1.0-preview.1', '9.0.0-preview.17', false],
+      ['8.12.7', '9.0.0-preview.17', true],
+      ['9.0.0-local.3', '9.0.0-preview.17', true],
+      ['9.0.0-preview.17+abc123', '9.0.0-preview.17', false],
+      ['10.0.0', '9.0.0-preview.17', false],
+    ])('%s below %s is %s', (current, minimum, expected) => {
+      expect(isBelowMinimumVersion(current, minimum)).toBe(expected);
+    });
+
+    test('returns true for a missing or unreadable version', () => {
+      expect(isBelowMinimumVersion(undefined, '9.0.0')).toBe(true);
+      expect(isBelowMinimumVersion('9', '9.0.0')).toBe(true);
+      expect(isBelowMinimumVersion('', '9.0.0')).toBe(true);
     });
   });
 });
