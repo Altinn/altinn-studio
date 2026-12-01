@@ -1074,6 +1074,36 @@ public class ProcessTaskConfigurationValidationServiceTests
         public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Type);
     }
 
+    [Fact]
+    public async Task StartAsync_ReportedAppTaskThatWrapsTheBuiltIn_KeepsTheBuiltInInTheLookup()
+    {
+        // A wrapper that hands Equals and GetHashCode to the built-in task matches it in any hash set that compares
+        // by equality, and the pdf task would then be reported as having no implementation at all.
+        var builtIn = Uninitialized<PdfServiceTask>();
+        var exception = await Validate(
+            s =>
+            {
+                s.AddSingleton<IServiceTask>(builtIn);
+                s.AddSingleton<IServiceTask>(new WrappingTask(builtIn));
+            },
+            ProcessTestUtils.SetupProcessReader("pdf-service-task.bpmn")
+        );
+
+        AssertBuiltInTypeTaken(exception, typeof(WrappingTask), AltinnTaskTypes.Pdf, nameof(PdfServiceTask));
+        Assert.DoesNotContain("no registered implementation answers to", exception.Message);
+    }
+
+    private sealed class WrappingTask(IServiceTask inner) : IServiceTask
+    {
+        public string Type => inner.Type;
+
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => inner.DefineExecute(pipeline);
+
+        public override bool Equals(object? obj) => ReferenceEquals(obj, this) || inner.Equals(obj);
+
+        public override int GetHashCode() => inner.GetHashCode();
+    }
+
     private static IProcessReader EmptyProcess()
     {
         var reader = new Mock<IProcessReader>();
