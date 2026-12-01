@@ -1047,6 +1047,33 @@ public class ProcessTaskConfigurationValidationServiceTests
 
 #nullable restore
 
+    [Fact]
+    public async Task StartAsync_ReportedAppTaskThatEqualsTheBuiltIn_KeepsTheBuiltInInTheLookup()
+    {
+        // Only the reported app task leaves the lookup. One whose Equals compares task types takes the built-in
+        // service task with it, and the pdf <bpmn:serviceTask> is then reported as the wrong element.
+        var exception = await Validate(
+            s =>
+            {
+                s.AddSingleton<IServiceTask>(Uninitialized<PdfServiceTask>());
+                s.AddSingleton<IProcessTask>(new EqualByTypeTask(AltinnTaskTypes.Pdf));
+            },
+            ProcessTestUtils.SetupProcessReader("pdf-service-task.bpmn")
+        );
+
+        AssertBuiltInTypeTaken(exception, typeof(EqualByTypeTask), AltinnTaskTypes.Pdf, nameof(PdfServiceTask));
+        Assert.DoesNotContain("which is not a service task", exception.Message);
+    }
+
+    private sealed class EqualByTypeTask(string type) : IProcessTask
+    {
+        public string Type => type;
+
+        public override bool Equals(object? obj) => obj is IProcessTask other && other.Type == Type;
+
+        public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Type);
+    }
+
     private static IProcessReader EmptyProcess()
     {
         var reader = new Mock<IProcessReader>();
