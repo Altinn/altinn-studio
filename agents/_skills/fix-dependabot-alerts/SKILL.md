@@ -1,6 +1,6 @@
 ---
 name: fix-dependabot-alerts
-description: Fix open Dependabot alerts with dependency updates, and report the fixed and skipped alerts. Use when the user asks to fix Dependabot or security alerts.
+description: Fix open Dependabot alerts and RustSec advisories in Cargo.lock with dependency updates, and report the fixed and skipped alerts. Use when the user asks to fix Dependabot or security alerts.
 ---
 
 # Fix Dependabot alerts
@@ -19,6 +19,17 @@ Fix open Dependabot alerts and report back to the user with a table of fixed and
 
    If you do not have access, give this command to the user. Ask the user to run it and give you the result.
 
+   Dependabot reads only the GitHub Advisory Database, which imports RustSec advisories late and leaves out notices
+   such as an unmaintained crate. The `Rust - dependency checks` workflow checks the root Cargo workspace against
+   RustSec directly, so also run its check from the repository root:
+
+   ```sh
+   cargo deny --locked check advisories
+   ```
+
+   Treat each crate that it reports as an alert in `Cargo.lock`, unless a Dependabot alert has the same advisory.
+   Whether to add a skipped one to the `ignore` list in `deny.toml` is for the user to decide in step 9.
+
 2. Skip an alert if it has no patched version.
 3. Make the change that a Dependabot security update would make. A larger change, such as a parent update that
    Dependabot would not make, is for the user to decide in step 9. Update each package in the directory of its
@@ -35,7 +46,8 @@ Fix open Dependabot alerts and report back to the user with a table of fixed and
        version with a `PackageVersion` in `Directory.Packages.props`. Where `CentralPackageTransitivePinningEnabled`
        is off, also add a `PackageReference`.
      - Go: `go get <module>@<patched version>`, then `go mod tidy`.
-     - Cargo: `cargo update -p <package>`.
+     - Cargo: `cargo update -p <package>`. It does not unlock the dependencies of the package, so when the patched
+       version needs a later version of one, name that dependency with another `-p`.
      - uv: `uv lock --upgrade-package <package>`.
 
    Do not add an override or a resolution. If one already sets the vulnerable version, change it to the patched
@@ -50,11 +62,11 @@ Fix open Dependabot alerts and report back to the user with a table of fixed and
    For a package without tests, do a smoke check. If a check fails because of an update, revert that update and skip
    the alert. Keep the failure output for step 7.
 6. For each alert, find out if our code can reach the vulnerability. Read the advisory with
-   `gh api advisories/<ghsa_id>` to learn what triggers it, such as a function, an option or untrusted input. Then
-   find where the package runs, such as in a deployed service or only in a build, and if our code or a package on the
-   dependency path uses what triggers it. Answer yes, no or unknown, and give the file or the dependency path that
-   shows it. The answer tells the user how urgent a skipped alert is, and if they can dismiss it as unused. Update the
-   package either way.
+   `gh api advisories/<ghsa_id>`, or the text that cargo-deny prints, to learn what triggers it, such as a function, an
+   option or untrusted input. Then find where the package runs, such as in a deployed service or only in a build, and
+   if our code or a package on the dependency path uses what triggers it. Answer yes, no or unknown, and give the file
+   or the dependency path that shows it. The answer tells the user how urgent a skipped alert is, and if they can
+   dismiss it as unused. Update the package either way.
 7. For each skipped alert, find the change that fixes the alert. Do not make this change.
    - If the fix needs a new major version of the package or of a parent package, or if a check failed, read the
      release notes or the migration guide. Find the breaking changes that affect our code, and give the files and
