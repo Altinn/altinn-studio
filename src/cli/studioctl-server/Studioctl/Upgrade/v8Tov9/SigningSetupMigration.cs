@@ -123,11 +123,10 @@ internal static class SigningSetupMigration
         if (edits.Count > 0)
             await Utf8TextFile.Write(metadataFile, Apply(json, edits), hadBom);
 
-        // The contributors before the actions, whichever data type comes first.
-        var reported = changes
+        var contributorsThenActions = changes
             .GroupBy(change => (change.Properties, change.Value, change.Why))
             .OrderBy(change => change.Key.Why == WhyActions);
-        foreach (var change in reported)
+        foreach (var change in contributorsThenActions)
         {
             messages.Warn(
                 $"Set {change.Key.Properties} to {change.Key.Value} on data type(s) "
