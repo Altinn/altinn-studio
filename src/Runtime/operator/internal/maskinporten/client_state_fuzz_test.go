@@ -1,10 +1,11 @@
-//nolint:cyclop,gocyclo // The action, command and invariant switches read best flat; splitting them hides the model.
+//nolint:cyclop,gocyclo,nilnil // The action, command and invariant switches read best flat; splitting them hides the model. Apply returns no response for commands without a callback.
 package maskinporten
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,9 +41,10 @@ import (
 // The fuzzer minimizes a failing script and saves it under testdata/fuzz/FuzzClientStateLifecycle,
 // where a plain `go test` replays it.
 //
-// The world implements the Reconciler's ports, SelfServiceApi and Cluster, and runs the real
-// Reconciler. It models only what the controller does around it: loading the MaskinportenClient
-// for each reconcile, and the nightly rotation rollout (runRotationRollout).
+// The world implements the Reconciler's Effects: it carries out each command the way Kubernetes and
+// the Maskinporten API respond to it. Around the real Reconciler it models only what the controller
+// does: loading the MaskinportenClient for each reconcile, and the nightly rotation rollout
+// (runRotationRollout).
 
 type lifecycleScenario struct {
 	name   string
@@ -85,7 +87,7 @@ var lifecycleScenarios = []lifecycleScenario{
 	{"secret settings lost while scopes change", []byte{opReconcile, opWipeSecretContent, opSetScopes, 1, opReconcile}},
 	{"secret settings lost while scopes change, then the scope update fails", []byte{
 		opReconcile, opPodsLoadSecret, opWipeSecretContent, opSetScopes, 1,
-		opReconcilePartial, cmdUpdateClientInApi, opPodsLoadSecret, opReconcile,
+		opReconcileFailingSecond, cmdUpdateClientInApi, opPodsLoadSecret, opReconcile,
 	}},
 	{"forced rotation requested before the client exists", []byte{opSetRotateAnnotation, opReconcile}},
 	{"create fails between client and key upload", []byte{opReconcilePartial, cmdCreateClientInApi, opReconcile}},
@@ -102,7 +104,10 @@ func TestClientStateLifecycleScenarios(t *testing.T) {
 	opCtx := operatorcontext.DiscoverOrDie(context.Background(), operatorcontext.EnvironmentLocal, nil)
 	for _, s := range lifecycleScenarios {
 		t.Run(s.name, func(t *testing.T) {
-			runLifecycleScript(t, opCtx, s.script)
+			w := runLifecycleScript(t, opCtx, s.script)
+			if w.faultMisses > 0 {
+				t.Errorf("%d failing reconciles had nothing of their kind to fail", w.faultMisses)
+			}
 		})
 	}
 }
@@ -117,7 +122,7 @@ func FuzzClientStateLifecycle(f *testing.F) {
 	})
 }
 
-func runLifecycleScript(t *testing.T, opCtx *operatorcontext.Context, script []byte) {
+func runLifecycleScript(t *testing.T, opCtx *operatorcontext.Context, script []byte) *fuzzWorld {
 	t.Helper()
 	w := newFuzzWorld(t, opCtx)
 	for i := 0; i < len(script) && i < fuzzMaxScriptLen; i++ {
@@ -133,6 +138,7 @@ func runLifecycleScript(t *testing.T, opCtx *operatorcontext.Context, script []b
 	if testing.Verbose() {
 		t.Logf("trace:\n  %s", strings.Join(w.trace, "\n  "))
 	}
+	return w
 }
 
 const fuzzMaxScriptLen = 64
@@ -140,8 +146,8 @@ const fuzzMaxScriptLen = 64
 // Actions. They are byte constants so scenarios read as scripts.
 const (
 	opReconcile              byte = iota // the controller reconciles and every call succeeds
-	opReconcileFailing                   // the first call for a command of kind param fails without effect
-	opReconcileAmbiguous                 // the first call for a command of kind param takes effect, but its response is lost
+	opReconcileFailing                   // the command of kind param fails; it and later commands have no effect
+	opReconcileAmbiguous                 // the command of kind param takes effect, but the controller sees an error
 	opAdvanceClock                       // time passes (see advanceHours and advanceDays)
 	opSetScopes                          // the scopes change in Studio
 	opToggleAuthority                    // the operator config changes the Maskinporten authority URL
@@ -157,23 +163,23 @@ const (
 	opClearSecretSettings                // the secret's Maskinporten settings are replaced with empty ones
 	opAddForeignFinalizer                // another controller adds its finalizer to the CRD
 	opRemoveForeignFinalizer             // the other controller removes its finalizer
-	opReconcilePartial                   // a create fails after posting the client; an API update, the second update call
+	opReconcilePartial                   // the command of kind param fails after the first of its two API calls
 	opPortalCreatesDuplicate             // someone creates another client with the app's name in the portal
+	opReconcileFailingSecond             // like opReconcileFailing, for the second command of kind param
 	opCount
 )
 
 func opTakesParam(op byte) bool {
 	switch op {
-	case opReconcileFailing, opReconcileAmbiguous, opReconcilePartial, opAdvanceClock, opSetScopes,
-		opPortalReplacesJwks:
+	case opReconcileFailing, opReconcileAmbiguous, opReconcilePartial, opReconcileFailingSecond,
+		opAdvanceClock, opSetScopes, opPortalReplacesJwks:
 		return true
 	}
 	return false
 }
 
-// Command kinds, the parameter of the failing reconcile actions. The world tells a call's kind from
-// the call: UpdateClient and CreateClientJwks are both cmdUpdateClientInApi, and a secret write is
-// cmdUpdateSecretContent or cmdDeleteSecretContent by whether it leaves the settings in the secret.
+// Command kinds, the parameter of the failing reconcile actions. A failure hits the first command of
+// the kind; only UpdateClientInApi can occur twice in a command list.
 const (
 	cmdAddFinalizer byte = iota
 	cmdCreateClientInApi
@@ -226,10 +232,11 @@ const fuzzForeignFinalizer = "example.com/other"
 const fuzzKeySizeBits = 1024
 
 var (
-	errFuzzInjected                  = errors.New("injected failure")
-	errFuzzSecretNotFound            = errors.New("secret not found")
-	errFuzzCrdNotFound               = errors.New("MaskinportenClient not found")
-	errFuzzApiClientNotFoundOnUpdate = errors.New("client not found on update")
+	errFuzzInjected          = errors.New("injected failure")
+	errFuzzSecretNotFound    = errors.New("secret not found")
+	errFuzzCrdNotFound       = errors.New("MaskinportenClient not found")
+	errFuzzApiClientNotFound = errors.New("client not found")
+	errFuzzConflict          = errors.New("conflict: the object has been modified")
 )
 
 type fuzzApiClient struct {
@@ -262,8 +269,11 @@ type fuzzWorld struct {
 	// duplicatesByOthers is set once someone outside the operator created a client with the app's name.
 	duplicatesByOthers bool
 
-	fault           fuzzFault // the failure the current reconcile injects
-	resourceVersion int
+	fault fuzzFault // the failure the current reconcile injects
+	// faultMisses counts failing reconcile actions whose fault never struck.
+	faultMisses int
+	// crdVersion is the ResourceVersion Kubernetes last gave the MaskinportenClient.
+	crdVersion int
 }
 
 func newFuzzWorld(t *testing.T, opCtx *operatorcontext.Context) *fuzzWorld {
@@ -313,7 +323,7 @@ func (w *fuzzWorld) clientName() string {
 
 func (w *fuzzWorld) step(op byte, param byte) {
 	switch op {
-	case opReconcile, opReconcileFailing, opReconcileAmbiguous, opReconcilePartial:
+	case opReconcile, opReconcileFailing, opReconcileAmbiguous, opReconcilePartial, opReconcileFailingSecond:
 		before := w.snapshotSafety()
 		if err := w.reconcile(op, param); err != nil {
 			// Mid-script observe errors can be transient; checkConverges fails on stuck states.
@@ -536,50 +546,181 @@ func isClientRegistered(crd *resourcesv1alpha1.MaskinportenClient) bool {
 	return c != nil && c.Status == metav1.ConditionTrue
 }
 
-// fuzzFault is the failure a reconcile action injects into the calls the Reconciler makes for one kind of command.
+// fuzzFault is the failure a reconcile action injects into one command, or into the status write.
 type fuzzFault struct {
-	op   byte // opReconcile (none), opReconcileFailing, opReconcileAmbiguous or opReconcilePartial
+	seen int  // commands of the kind seen so far in this reconcile
+	op   byte // opReconcile (none) or one of the failing reconcile actions
 	kind byte
-	seen bool // opReconcilePartial: the first API update call of the reconcile went through
-	hit  bool // the fault has struck; later calls succeed
+	hit  bool // the fault has struck; later commands succeed
 }
 
-// strike decides what happens to a call made for a command of the given kind: whether its effect lands,
-// and whether the Reconciler gets an error.
-func (w *fuzzWorld) strike(kind byte) (lands bool, fails bool) {
+// strikes reports whether the fault hits the next command, or status write, of the kind.
+func (w *fuzzWorld) strikes(kind byte) bool {
 	f := &w.fault
 	if f.hit || f.op == opReconcile || f.kind != kind {
-		return true, false
+		return false
 	}
-	switch f.op {
-	case opReconcileFailing:
-		f.hit = true
-		return false, true
-	case opReconcileAmbiguous:
-		f.hit = true
-		return true, true
-	case opReconcilePartial:
-		if kind == cmdUpdateClientInApi && !f.seen {
-			f.seen = true
-			return true, false
-		}
-		f.hit = true
-		return false, true
+	f.seen++
+	if f.op == opReconcileFailingSecond && f.seen < 2 {
+		return false
 	}
-	return true, false
+	f.hit = true
+	return true
 }
 
-func (w *fuzzWorld) callResult(call string, lands bool, fails bool) error {
-	switch {
-	case fails && lands:
-		w.logf("  %s: done, but the response is lost", call)
-		return errFuzzInjected
-	case fails:
-		w.logf("  %s: failed", call)
+func commandKind(cmd *Command) byte {
+	switch cmd.Data.(type) {
+	case *AddFinalizerCommand:
+		return cmdAddFinalizer
+	case *CreateClientInApiCommand:
+		return cmdCreateClientInApi
+	case *UpdateClientInApiCommand:
+		return cmdUpdateClientInApi
+	case *UpdateSecretContentCommand:
+		return cmdUpdateSecretContent
+	case *DeleteClientInApiCommand:
+		return cmdDeleteClientInApi
+	case *DeleteSecretContentCommand:
+		return cmdDeleteSecretContent
+	case *RemoveRotateAnnotationCommand:
+		return cmdRemoveRotateAnnotation
+	case *RemoveFinalizerCommand:
+		return cmdRemoveFinalizer
+	}
+	return failKindCount
+}
+
+// fuzzEffects carries out the Reconciler's commands against the world, the way Kubernetes and the
+// Maskinporten self-service API respond to them. Reads see the world as it is: they never lag behind
+// a write the way controller-runtime's cache can.
+type fuzzEffects struct{ w *fuzzWorld }
+
+func (e fuzzEffects) GetAppSecret(_ context.Context, namespace string, appId string) (*corev1.Secret, error) {
+	if namespace != e.w.crd.Namespace || appId != testAppId {
+		e.w.failf("app secret looked up in namespace %q for app %q", namespace, appId)
+	}
+	if e.w.secret == nil {
+		return nil, nil
+	}
+	return e.w.secret.DeepCopy(), nil
+}
+
+func (e fuzzEffects) GetAllClients(context.Context) ([]ClientResponse, error) {
+	ids := make([]string, 0, len(e.w.api))
+	for id := range e.w.api {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	clients := make([]ClientResponse, 0, len(ids))
+	for _, id := range ids {
+		c, _ := e.w.getClient(id)
+		clients = append(clients, *c)
+	}
+	return clients, nil
+}
+
+func (e fuzzEffects) GetClient(_ context.Context, clientId string) (*ClientResponse, *crypto.Jwks, error) {
+	c, jwks := e.w.getClient(clientId)
+	if c == nil {
+		return nil, nil, fmt.Errorf("%w: %s", ErrClientNotFound, clientId)
+	}
+	return c, jwks, nil
+}
+
+func (e fuzzEffects) WriteStatus(_ context.Context, crd *resourcesv1alpha1.MaskinportenClient) error {
+	w := e.w
+	if w.crd == nil {
+		return errFuzzCrdNotFound
+	}
+	if crd.ResourceVersion != w.crd.ResourceVersion {
+		w.logf("  write status: conflict")
+		return errFuzzConflict
+	}
+	struck := w.strikes(cmdStatusUpdate)
+	if struck && w.fault.op != opReconcileAmbiguous {
+		w.logf("  write status: failed")
 		return errFuzzInjected
 	}
-	w.logf("  %s", call)
+	w.crd.Status = *crd.Status.DeepCopy()
+	w.bumpCrdVersion()
+	if struck {
+		w.logf("  write status: done, but the response is lost")
+		return errFuzzInjected
+	}
+	crd.ResourceVersion = w.crd.ResourceVersion
+	w.logf("  write status")
 	return nil
+}
+
+// bumpCrdVersion gives the stored MaskinportenClient a new ResourceVersion, as Kubernetes does on every write.
+func (w *fuzzWorld) bumpCrdVersion() {
+	if w.crd != nil {
+		w.crdVersion++
+		w.crd.ResourceVersion = strconv.Itoa(w.crdVersion)
+	}
+}
+
+func isCrdCommand(cmd *Command) bool {
+	switch cmd.Data.(type) {
+	case *AddFinalizerCommand, *RemoveRotateAnnotationCommand, *RemoveFinalizerCommand:
+		return true
+	}
+	return false
+}
+
+func (e fuzzEffects) Apply(_ context.Context, state *ClientState, cmd *Command) (any, error) {
+	w := e.w
+	name := reflect.TypeOf(cmd.Data).Elem().Name()
+	crdWrite := isCrdCommand(cmd)
+	if crdWrite && state.Crd.ResourceVersion != w.crd.ResourceVersion {
+		// Kubernetes rejects a write of an object read before its last change.
+		w.logf("  %s: conflict", name)
+		return nil, errFuzzConflict
+	}
+	if !w.strikes(commandKind(cmd)) {
+		resp, err := w.apply(cmd)
+		if err != nil {
+			w.logf("  %s: %v", name, err)
+			return nil, err
+		}
+		if crdWrite && w.crd != nil {
+			w.bumpCrdVersion()
+			state.Crd.ResourceVersion = w.crd.ResourceVersion // the client updates the object it sent
+		}
+		w.logf("  %s", name)
+		return resp, nil
+	}
+	switch w.fault.op {
+	case opReconcileAmbiguous:
+		if _, err := w.apply(cmd); err != nil {
+			w.logf("  %s: %v", name, err)
+		}
+		if crdWrite {
+			w.bumpCrdVersion() // the object the controller holds keeps its old ResourceVersion
+		}
+		w.logf("  %s: done, but the response is lost", name)
+	case opReconcilePartial:
+		w.applyFirstCall(cmd)
+		w.logf("  %s: failed partway", name)
+	default:
+		w.logf("  %s: failed", name)
+	}
+	return nil, errFuzzInjected
+}
+
+// applyFirstCall applies the first of the two API calls a command makes. CreateClient posts the
+// client and then uploads its keys; UpdateClientInApi puts the scopes and then uploads keys.
+func (w *fuzzWorld) applyFirstCall(cmd *Command) {
+	switch data := cmd.Data.(type) {
+	case *CreateClientInApiCommand:
+		id := w.addApiClient(data.Api.Req, &crypto.Jwks{Keys: []*crypto.Jwk{}})
+		w.logf("  created %s without keys", id)
+	case *UpdateClientInApiCommand:
+		if c, ok := w.api[data.Api.ClientId]; ok && data.Api.Req != nil && data.Api.Jwks != nil {
+			c.scopes = slices.Clone(data.Api.Req.Scopes)
+			w.logf("  updated scopes of %s, not its keys", data.Api.ClientId)
+		}
+	}
 }
 
 func (w *fuzzWorld) checkPublic(jwks *crypto.Jwks) {
@@ -607,187 +748,87 @@ func (w *fuzzWorld) addApiClient(req *AddClientRequest, jwks *crypto.Jwks) strin
 	return id
 }
 
-// fuzzApi is the world's Maskinporten self-service API.
-type fuzzApi struct{ w *fuzzWorld }
+// apply carries out one command against the world, and returns what its callback takes.
+func (w *fuzzWorld) apply(cmd *Command) (any, error) {
+	switch data := cmd.Data.(type) {
+	case *AddFinalizerCommand:
+		if !controllerutil.AddFinalizer(w.crd, FinalizerName) {
+			w.failf("AddFinalizerCommand while the finalizer is present: the controller exits on this assertion")
+		}
+		return nil, nil
 
-func (a fuzzApi) GetAllClients(context.Context) ([]ClientResponse, error) {
-	ids := make([]string, 0, len(a.w.api))
-	for id := range a.w.api {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	clients := make([]ClientResponse, 0, len(ids))
-	for _, id := range ids {
-		c, _ := a.w.getClient(id)
-		clients = append(clients, *c)
-	}
-	return clients, nil
-}
+	case *CreateClientInApiCommand:
+		w.checkPublic(data.Api.Jwks)
+		id := w.addApiClient(data.Api.Req, data.Api.Jwks)
+		return &CreateClientInApiCommandResponse{Resp: &ClientResponse{ClientId: id}}, nil
 
-func (a fuzzApi) GetClient(_ context.Context, clientId string) (*ClientResponse, *crypto.Jwks, error) {
-	c, jwks := a.w.getClient(clientId)
-	if c == nil {
-		return nil, nil, fmt.Errorf("%w: %s", ErrClientNotFound, clientId)
-	}
-	return c, jwks, nil
-}
+	case *UpdateClientInApiCommand:
+		c, ok := w.api[data.Api.ClientId]
+		if !ok {
+			return nil, errFuzzApiClientNotFound
+		}
+		if data.Api.Req != nil {
+			c.scopes = slices.Clone(data.Api.Req.Scopes)
+		}
+		if data.Api.Jwks != nil {
+			w.checkPublic(data.Api.Jwks)
+			c.jwks = data.Api.Jwks
+		}
+		return nil, nil
 
-func (a fuzzApi) CreateClient(_ context.Context, req *AddClientRequest, jwks *crypto.Jwks) (*ClientResponse, error) {
-	w := a.w
-	w.checkPublic(jwks)
-	if f := &w.fault; f.op == opReconcilePartial && f.kind == cmdCreateClientInApi && !f.hit {
-		// CreateClient posts the client and then uploads its keys. The upload fails.
-		f.hit = true
-		id := w.addApiClient(req, &crypto.Jwks{Keys: []*crypto.Jwk{}})
-		w.logf("  create %s: created without keys, key upload failed", id)
-		return nil, errFuzzInjected
-	}
-	lands, fails := w.strike(cmdCreateClientInApi)
-	id := "client"
-	if lands {
-		id = w.addApiClient(req, jwks)
-	}
-	if err := w.callResult("create "+id, lands, fails); err != nil {
-		return nil, err
-	}
-	c, _ := w.getClient(id)
-	return c, nil
-}
+	case *UpdateSecretContentCommand:
+		if data.SecretContent.ClientId == "" {
+			w.failf("UpdateSecretContentCommand without client ID: the controller exits on this assertion")
+		}
+		if w.secret == nil {
+			return nil, errFuzzSecretNotFound
+		}
+		if data.RotationFingerprint != "" {
+			if w.secret.Annotations == nil {
+				w.secret.Annotations = map[string]string{}
+			}
+			w.secret.Annotations[AnnotationSecretVersion] = data.RotationFingerprint
+		}
+		if err := data.SecretContent.SerializeTo(w.secret); err != nil {
+			w.failf("serialize secret content: %v", err)
+		}
+		return nil, nil
 
-func (a fuzzApi) UpdateClient(_ context.Context, clientId string, req *UpdateClientRequest) (*ClientResponse, error) {
-	w := a.w
-	c, ok := w.api[clientId]
-	if !ok {
-		return nil, errFuzzApiClientNotFoundOnUpdate
-	}
-	lands, fails := w.strike(cmdUpdateClientInApi)
-	if lands {
-		c.scopes = slices.Clone(req.Scopes)
-	}
-	if err := w.callResult(fmt.Sprintf("update %s scopes to %v", clientId, req.Scopes), lands, fails); err != nil {
-		return nil, err
-	}
-	resp, _ := w.getClient(clientId)
-	return resp, nil
-}
+	case *DeleteClientInApiCommand:
+		if _, ok := w.api[data.ClientId]; !ok {
+			return nil, errFuzzApiClientNotFound // the API answers 404, which HttpApiClient doesn't map to ErrClientNotFound
+		}
+		delete(w.api, data.ClientId)
+		return nil, nil
 
-func (a fuzzApi) CreateClientJwks(_ context.Context, clientId string, jwks *crypto.Jwks) error {
-	w := a.w
-	w.checkPublic(jwks)
-	c, ok := w.api[clientId]
-	if !ok {
-		return errFuzzApiClientNotFoundOnUpdate
-	}
-	lands, fails := w.strike(cmdUpdateClientInApi)
-	if lands {
-		c.jwks = jwks
-	}
-	return w.callResult(fmt.Sprintf("set %s keys to %v", clientId, fuzzKeyIds(jwks)), lands, fails)
-}
+	case *DeleteSecretContentCommand:
+		if w.secret != nil { // a missing secret is not an error
+			DeleteSecretStateContent(w.secret)
+		}
+		return nil, nil
 
-func (a fuzzApi) DeleteClient(_ context.Context, clientId string) error {
-	w := a.w
-	if _, ok := w.api[clientId]; !ok {
-		return fmt.Errorf("%w: %s", ErrClientNotFound, clientId)
-	}
-	lands, fails := w.strike(cmdDeleteClientInApi)
-	if lands {
-		delete(w.api, clientId)
-	}
-	return w.callResult("delete "+clientId, lands, fails)
-}
+	case *RemoveRotateAnnotationCommand:
+		delete(w.crd.Annotations, AnnotationRotateJwk)
+		return nil, nil
 
-// fuzzCluster is the world's Kubernetes API. The Reconciler reads from it directly, so a read never lags
-// behind a write the way controller-runtime's cache can.
-type fuzzCluster struct{ w *fuzzWorld }
-
-func (c fuzzCluster) ListAppSecrets(context.Context, string, string) ([]corev1.Secret, error) {
-	if c.w.secret == nil {
+	case *RemoveFinalizerCommand:
+		if !controllerutil.RemoveFinalizer(w.crd, FinalizerName) {
+			w.failf("RemoveFinalizerCommand while the finalizer is absent: the controller exits on this assertion")
+		}
+		if w.crd.DeletionTimestamp != nil && len(w.crd.Finalizers) == 0 {
+			w.crd = nil // Kubernetes removes it once the last finalizer is gone
+		}
 		return nil, nil
 	}
-	return []corev1.Secret{*c.w.secret.DeepCopy()}, nil
-}
-
-func (c fuzzCluster) UpdateSecret(
-	_ context.Context,
-	_ *corev1.Secret,
-	mutate func(*corev1.Secret) error,
-	ignoreNotFound bool,
-) error {
-	w := c.w
-	if w.secret == nil {
-		if ignoreNotFound {
-			return nil
-		}
-		return errFuzzSecretNotFound
-	}
-	updated := w.secret.DeepCopy()
-	if err := mutate(updated); err != nil {
-		return err
-	}
-	kind, call := cmdUpdateSecretContent, "write secret settings"
-	if _, ok := updated.Data[JsonFileName]; !ok {
-		kind, call = cmdDeleteSecretContent, "remove secret settings"
-	}
-	lands, fails := w.strike(kind)
-	if lands {
-		w.secret = updated
-	}
-	return w.callResult(call, lands, fails)
-}
-
-func (c fuzzCluster) UpdateCrd(_ context.Context, crd *resourcesv1alpha1.MaskinportenClient) error {
-	w := c.w
-	stored := w.crd
-	if stored == nil {
-		return errFuzzCrdNotFound
-	}
-	var kind byte
-	var call string
-	switch {
-	case !controllerutil.ContainsFinalizer(stored, FinalizerName) && controllerutil.ContainsFinalizer(crd, FinalizerName):
-		kind, call = cmdAddFinalizer, "add finalizer"
-	case controllerutil.ContainsFinalizer(stored, FinalizerName) && !controllerutil.ContainsFinalizer(crd, FinalizerName):
-		kind, call = cmdRemoveFinalizer, "remove finalizer"
-	case stored.Annotations[AnnotationRotateJwk] != "" && crd.Annotations[AnnotationRotateJwk] == "":
-		kind, call = cmdRemoveRotateAnnotation, "remove rotate annotation"
-	default:
-		w.failf("unexpected MaskinportenClient update")
-	}
-	lands, fails := w.strike(kind)
-	if lands {
-		updated := crd.DeepCopy()
-		updated.Status = *stored.Status.DeepCopy() // a write of the object leaves its status alone
-		w.resourceVersion++
-		updated.ResourceVersion = strconv.Itoa(w.resourceVersion)
-		if !fails {
-			crd.ResourceVersion = updated.ResourceVersion
-		}
-		if updated.DeletionTimestamp != nil && len(updated.Finalizers) == 0 {
-			updated = nil // Kubernetes removes it once the last finalizer is gone
-		}
-		w.crd = updated
-	}
-	return w.callResult(call, lands, fails)
-}
-
-func (c fuzzCluster) UpdateCrdStatus(_ context.Context, crd *resourcesv1alpha1.MaskinportenClient) error {
-	w := c.w
-	if w.crd == nil {
-		return errFuzzCrdNotFound
-	}
-	lands, fails := w.strike(cmdStatusUpdate)
-	if lands {
-		w.crd.Status = *crd.Status.DeepCopy()
-	}
-	return w.callResult("write status", lands, fails)
+	w.failf("unhandled command %T", cmd.Data)
+	return nil, nil
 }
 
 // --- Reconciles: the controller loads the MaskinportenClient and runs the Reconciler ---
 
 func (w *fuzzWorld) reconciler() *Reconciler {
 	tracer := nooptrace.NewTracerProvider().Tracer("")
-	return NewReconciler(fuzzApi{w}, fuzzCluster{w}, w.opCtx, w.crypto, w.clock, tracer)
+	return NewReconciler(fuzzEffects{w}, w.opCtx, w.crypto, w.clock, tracer)
 }
 
 func (w *fuzzWorld) context() context.Context {
@@ -796,7 +837,7 @@ func (w *fuzzWorld) context() context.Context {
 
 // request is what the controller passes the Reconciler: the MaskinportenClient as it loaded it.
 func (w *fuzzWorld) request() Request {
-	return Request{Instance: w.crd.DeepCopy(), AppId: testAppId, AppLabel: "ttd-" + testAppId + "-deployment"}
+	return Request{Instance: w.crd.DeepCopy(), AppId: testAppId}
 }
 
 // reconcile runs one controller reconcile, with the fault the action injects. It returns the
@@ -808,16 +849,21 @@ func (w *fuzzWorld) reconcile(op byte, failKind byte) error {
 	w.fault = fuzzFault{op: op, kind: failKind % failKindCount}
 	switch op {
 	case opReconcileFailing:
-		w.logf("reconcile, the first %s call fails", fuzzKindNames[w.fault.kind])
+		w.logf("reconcile, %s fails", fuzzKindNames[w.fault.kind])
+	case opReconcileFailingSecond:
+		w.logf("reconcile, the second %s fails", fuzzKindNames[w.fault.kind])
 	case opReconcileAmbiguous:
-		w.logf("reconcile, the first %s call loses its response", fuzzKindNames[w.fault.kind])
+		w.logf("reconcile, %s loses its response", fuzzKindNames[w.fault.kind])
 	case opReconcilePartial:
 		w.logf("reconcile, %s fails partway", fuzzKindNames[w.fault.kind])
 	default:
 		w.logf("reconcile")
 	}
 	err := w.reconciler().Reconcile(w.context(), w.cfg, w.request())
-	injected := w.fault.hit
+	if op != opReconcile && !w.fault.hit {
+		w.faultMisses++
+		w.logf("  nothing of the kind to fail")
+	}
 	w.fault = fuzzFault{}
 	if err != nil {
 		if _, ok := errors.AsType[*MissingSecretError](err); ok {
@@ -825,7 +871,7 @@ func (w *fuzzWorld) reconcile(op byte, failKind byte) error {
 			return nil
 		}
 		w.logf("  error: %v", err)
-		if injected {
+		if errors.Is(err, errFuzzInjected) {
 			return nil
 		}
 		return err

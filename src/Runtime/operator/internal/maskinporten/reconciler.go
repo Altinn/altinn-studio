@@ -1,4 +1,4 @@
-//nolint:cyclop,funlen,gocognit,gocyclo,govet,maintidx,nestif // Moved from the controller unchanged. The flow and the command switch read best in one place.
+//nolint:cyclop,funlen,gocognit,gocyclo,govet,nestif // Moved from the controller unchanged. The flow and the command switch read best in one place.
 package maskinporten
 
 import (
@@ -7,13 +7,11 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
-	"time"
 
 	"go.opentelemetry.io/otel/trace"
 	corev1 "k8s.io/api/core/v1"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	commontelemetry "altinn.studio/common/telemetry"
@@ -25,42 +23,22 @@ import (
 	"altinn.studio/operator/internal/operatorcontext"
 )
 
-var (
-	errUnexpectedSecretCount    = errors.New("unexpected number of secrets found")
-	errUnexpectedSecretType     = errors.New("unexpected secret type")
-	errDeletionIdentityRequired = errors.New("refusing deletion without client identity")
-)
+var errDeletionIdentityRequired = errors.New("refusing deletion without client identity")
 
-// SelfServiceApi is the part of the Maskinporten self-service API that the Reconciler uses. HttpApiClient
-// implements it.
-type SelfServiceApi interface {
+// Effects is what the Reconciler needs from outside: reading the app's secret and its client in the
+// self-service API, carrying out the commands ClientState.Reconcile emits, and writing status. The
+// controller implements it with the Kubernetes client and HttpApiClient.
+type Effects interface {
+	// GetAppSecret returns the app's secret in the namespace, or nil if it doesn't exist yet.
+	GetAppSecret(ctx context.Context, namespace string, appId string) (*corev1.Secret, error)
 	GetAllClients(ctx context.Context) ([]ClientResponse, error)
 	// GetClient returns the client with its public keys, or an error wrapping ErrClientNotFound.
 	GetClient(ctx context.Context, clientId string) (*ClientResponse, *crypto.Jwks, error)
-	// CreateClient creates the client and then uploads its keys.
-	CreateClient(ctx context.Context, req *AddClientRequest, jwks *crypto.Jwks) (*ClientResponse, error)
-	UpdateClient(ctx context.Context, clientId string, req *UpdateClientRequest) (*ClientResponse, error)
-	// CreateClientJwks replaces the client's keys.
-	CreateClientJwks(ctx context.Context, clientId string, jwks *crypto.Jwks) error
-	DeleteClient(ctx context.Context, clientId string) error
-}
-
-// Cluster is the part of Kubernetes that the Reconciler reads and writes.
-type Cluster interface {
-	// ListAppSecrets lists the secrets in the namespace with the app's label.
-	ListAppSecrets(ctx context.Context, namespace string, appLabel string) ([]corev1.Secret, error)
-	// UpdateSecret applies mutate to the secret and writes it, retrying on conflicts. With ignoreNotFound,
-	// a secret that no longer exists is not an error.
-	UpdateSecret(
-		ctx context.Context,
-		secret *corev1.Secret,
-		mutate func(*corev1.Secret) error,
-		ignoreNotFound bool,
-	) error
-	// UpdateCrd writes the MaskinportenClient's metadata and spec, and updates its ResourceVersion in place.
-	UpdateCrd(ctx context.Context, crd *resourcesv1alpha1.MaskinportenClient) error
-	// UpdateCrdStatus writes the MaskinportenClient's status.
-	UpdateCrdStatus(ctx context.Context, crd *resourcesv1alpha1.MaskinportenClient) error
+	// Apply carries out a command, decided from state. It returns what the command's callback takes,
+	// if it has one: a *CreateClientInApiCommandResponse for CreateClientInApiCommand.
+	Apply(ctx context.Context, state *ClientState, cmd *Command) (any, error)
+	// WriteStatus writes the MaskinportenClient's status.
+	WriteStatus(ctx context.Context, crd *resourcesv1alpha1.MaskinportenClient) error
 }
 
 // Reconciler reads the state of an app's Maskinporten client from the cluster and the self-service API,
@@ -68,8 +46,7 @@ type Cluster interface {
 // status. The controller adapts it to controller-runtime, and the lifecycle tests drive it against an
 // in-memory world.
 type Reconciler struct {
-	api     SelfServiceApi
-	cluster Cluster
+	effects Effects
 	opCtx   *operatorcontext.Context
 	crypto  *crypto.CryptoService
 	clock   opclock.Clock
@@ -77,16 +54,14 @@ type Reconciler struct {
 }
 
 func NewReconciler(
-	api SelfServiceApi,
-	cluster Cluster,
+	effects Effects,
 	opCtx *operatorcontext.Context,
 	cryptoService *crypto.CryptoService,
 	clock opclock.Clock,
 	tracer trace.Tracer,
 ) *Reconciler {
 	return &Reconciler{
-		api:     api,
-		cluster: cluster,
+		effects: effects,
 		opCtx:   opCtx,
 		crypto:  cryptoService,
 		clock:   clock,
@@ -98,8 +73,6 @@ func NewReconciler(
 type Request struct {
 	Instance *resourcesv1alpha1.MaskinportenClient
 	AppId    string
-	// AppLabel is the value of the app label on the app's secret.
-	AppLabel string
 }
 
 func (r Request) deleting() bool {
@@ -175,20 +148,9 @@ func (r *Reconciler) FetchState(ctx context.Context, req Request) (*ClientState,
 	deleting := req.deleting()
 	namespace := req.Instance.Namespace
 
-	secrets, err := r.cluster.ListAppSecrets(ctx, namespace, req.AppLabel)
+	secret, err := r.effects.GetAppSecret(ctx, namespace, req.AppId)
 	if err != nil {
-		return nil, fmt.Errorf("fetchCurrentState: failed to list secrets: %w", err)
-	}
-	if len(secrets) > 1 {
-		return nil, fmt.Errorf("%w: %d", errUnexpectedSecretCount, len(secrets))
-	}
-
-	var secret *corev1.Secret
-	if len(secrets) == 1 {
-		secret = &secrets[0]
-		if secret.Type != corev1.SecretTypeOpaque {
-			return nil, fmt.Errorf("%w: %s (expected Opaque)", errUnexpectedSecretType, secret.Type)
-		}
+		return nil, fmt.Errorf("fetchCurrentState: %w", err)
 	}
 
 	var mpClient *ClientResponse
@@ -204,7 +166,7 @@ func (r *Reconciler) FetchState(ctx context.Context, req Request) (*ClientState,
 	}
 
 	if secretStateContent != nil && secretStateContent.ClientId != "" {
-		mpClient, jwks, err = r.api.GetClient(ctx, secretStateContent.ClientId)
+		mpClient, jwks, err = r.effects.GetClient(ctx, secretStateContent.ClientId)
 		if err != nil {
 			if deleting && errors.Is(err, ErrClientNotFound) {
 				// During deletion, if the client is already gone, we can ignore this error
@@ -221,7 +183,7 @@ func (r *Reconciler) FetchState(ctx context.Context, req Request) (*ClientState,
 		}
 	} else {
 		if deleting && statusClientId != "" {
-			mpClient, jwks, err = r.api.GetClient(ctx, statusClientId)
+			mpClient, jwks, err = r.effects.GetClient(ctx, statusClientId)
 			if err != nil {
 				if errors.Is(err, ErrClientNotFound) {
 					logger.Info(
@@ -239,7 +201,7 @@ func (r *Reconciler) FetchState(ctx context.Context, req Request) (*ClientState,
 		// In a previous iteration, we may have succeeded in creating the client in the API,
 		// but failed to update the secret state content.
 		if mpClient == nil {
-			allClients, err := r.api.GetAllClients(ctx)
+			allClients, err := r.effects.GetAllClients(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("fetchCurrentState: error getting all clients: %w", err)
 			}
@@ -259,7 +221,7 @@ func (r *Reconciler) FetchState(ctx context.Context, req Request) (*ClientState,
 			}
 			if match != nil {
 				logger.Info("Found preexisting matching client in Maskinporten API", "clientId", match.ClientId)
-				mpClient, jwks, err = r.api.GetClient(ctx, match.ClientId)
+				mpClient, jwks, err = r.effects.GetClient(ctx, match.ClientId)
 				if err != nil {
 					return nil, fmt.Errorf("fetchCurrentState: error getting client: %w", err)
 				}
@@ -323,7 +285,7 @@ func shouldRequireClientIdentityForDeletion(instance *resourcesv1alpha1.Maskinpo
 	return condition != nil && condition.Status == metav1.ConditionTrue
 }
 
-// execute runs the commands ClientState.Reconcile emits, in order, and stops at the first that fails.
+// execute applies the commands ClientState.Reconcile emits, in order, and stops at the first that fails.
 // The commands after it are recorded as skipped.
 func (r *Reconciler) execute(
 	ctx context.Context,
@@ -353,155 +315,13 @@ func (r *Reconciler) execute(
 			continue
 		}
 
-		switch data := cmd.Data.(type) {
-		case *CreateClientInApiCommand:
-			scopes := 0
-			if data.Api.Req != nil {
-				scopes = len(data.Api.Req.Scopes)
-			}
-			resp, err := r.api.CreateClient(ctx, data.Api.Req, data.Api.Jwks)
-			if err != nil {
-				builders[i].WithCreateClientInApiResult(&CreateClientInApiCommandResult{Err: err})
-				firstErr = err
-				continue
-			}
-			if err = cmd.Callback(&CreateClientInApiCommandResponse{Resp: resp}); err != nil {
-				builders[i].WithCreateClientInApiResult(&CreateClientInApiCommandResult{Err: err})
-				firstErr = err
-				continue
-			}
-			builders[i].WithCreateClientInApiResult(&CreateClientInApiCommandResult{
-				ClientId: data.Api.ClientId,
-				Scopes:   scopes,
-			})
-
-		case *UpdateClientInApiCommand:
-			scopes := 0
-			if data.Api.Req != nil {
-				scopes = len(data.Api.Req.Scopes)
-				updateReq := ConvertAddRequestToUpdateRequest(data.Api.Req)
-				if _, err := r.api.UpdateClient(ctx, data.Api.ClientId, updateReq); err != nil {
-					builders[i].WithUpdateClientInApiResult(&UpdateClientInApiCommandResult{Err: err})
-					firstErr = err
-					continue
-				}
-			}
-			if data.Api.Jwks != nil {
-				if err := r.api.CreateClientJwks(ctx, data.Api.ClientId, data.Api.Jwks); err != nil {
-					builders[i].WithUpdateClientInApiResult(&UpdateClientInApiCommandResult{Err: err})
-					firstErr = err
-					continue
-				}
-			}
-			builders[i].WithUpdateClientInApiResult(&UpdateClientInApiCommandResult{
-				ClientId: data.Api.ClientId,
-				Scopes:   scopes,
-				HasJwks:  data.Api.Jwks != nil,
-			})
-
-		case *UpdateSecretContentCommand:
-			assert.That(
-				data.SecretContent.ClientId != "",
-				"UpdateSecretContentCommand should always have client ID",
-			)
-			assert.That(
-				currentState.Secret.Manifest != nil,
-				"Secret.Manifest must exist for UpdateSecretContentCommand",
-			)
-			err := r.cluster.UpdateSecret(ctx, currentState.Secret.Manifest, func(s *corev1.Secret) error {
-				if data.RotationFingerprint != "" {
-					if s.Annotations == nil {
-						s.Annotations = map[string]string{}
-					}
-					s.Annotations[AnnotationSecretVersion] = data.RotationFingerprint
-					s.Annotations[AnnotationSecretRotatedAt] = r.clock.Now().UTC().Format(time.RFC3339)
-				}
-				return data.SecretContent.SerializeTo(s)
-			}, false)
-			if err != nil {
-				builders[i].WithUpdateSecretContentResult(&UpdateSecretContentCommandResult{Err: err})
-				firstErr = err
-				continue
-			}
-			var keyIds []string
-			if data.SecretContent.Jwks != nil {
-				keyIds = make([]string, len(data.SecretContent.Jwks.Keys))
-				for j, key := range data.SecretContent.Jwks.Keys {
-					keyIds[j] = key.KeyID()
-				}
-			}
-			builders[i].WithUpdateSecretContentResult(&UpdateSecretContentCommandResult{
-				ClientId:            data.SecretContent.ClientId,
-				Authority:           data.SecretContent.Authority,
-				KeyIds:              keyIds,
-				RotationFingerprint: data.RotationFingerprint,
-			})
-
-		case *DeleteClientInApiCommand:
-			if err := r.api.DeleteClient(ctx, data.ClientId); err != nil {
-				builders[i].WithDeleteClientInApiResult(&DeleteClientInApiCommandResult{
-					ClientId: data.ClientId,
-					Err:      err,
-				})
-				firstErr = err
-				continue
-			}
-			builders[i].WithDeleteClientInApiResult(&DeleteClientInApiCommandResult{
-				ClientId: data.ClientId,
-			})
-
-		case *DeleteSecretContentCommand:
-			assert.That(
-				currentState.Secret.Manifest != nil,
-				"Secret.Manifest must exist for DeleteSecretContentCommand",
-			)
-			err := r.cluster.UpdateSecret(ctx, currentState.Secret.Manifest, func(s *corev1.Secret) error {
-				DeleteSecretStateContent(s)
-				return nil
-			}, true)
-			if err != nil {
-				builders[i].WithDeleteSecretContentResult(&DeleteSecretContentCommandResult{Err: err})
-				firstErr = err
-				continue
-			}
-			builders[i].WithDeleteSecretContentResult(&DeleteSecretContentCommandResult{})
-
-		case *RemoveRotateAnnotationCommand:
-			rvBefore := currentState.Crd.ResourceVersion
-			delete(currentState.Crd.Annotations, AnnotationRotateJwk)
-			if err := r.cluster.UpdateCrd(ctx, currentState.Crd); err != nil {
-				builders[i].WithRemoveRotateAnnotationResult(&RemoveRotateAnnotationCommandResult{Err: err})
-				firstErr = err
-				continue
-			}
-			assert.That(currentState.Crd.ResourceVersion != rvBefore, "Update must change ResourceVersion in-place")
-			builders[i].WithRemoveRotateAnnotationResult(&RemoveRotateAnnotationCommandResult{})
-
-		case *AddFinalizerCommand:
-			rvBefore := currentState.Crd.ResourceVersion
-			added := controllerutil.AddFinalizer(currentState.Crd, FinalizerName)
-			assert.That(added, "finalizer should be added")
-			if err := r.cluster.UpdateCrd(ctx, currentState.Crd); err != nil {
-				builders[i].WithAddFinalizerResult(&AddFinalizerCommandResult{Err: err})
-				firstErr = err
-				continue
-			}
-			assert.That(currentState.Crd.ResourceVersion != rvBefore, "Update must change ResourceVersion in-place")
-			builders[i].WithAddFinalizerResult(&AddFinalizerCommandResult{})
-
-		case *RemoveFinalizerCommand:
-			removed := controllerutil.RemoveFinalizer(currentState.Crd, FinalizerName)
-			assert.That(removed, "finalizer should be removed")
-			if err := r.cluster.UpdateCrd(ctx, currentState.Crd); err != nil {
-				builders[i].WithRemoveFinalizerResult(&RemoveFinalizerCommandResult{Err: err})
-				firstErr = err
-				continue
-			}
-			// No ResourceVersion assert here - object may be deleted immediately after removing last finalizer
-			builders[i].WithRemoveFinalizerResult(&RemoveFinalizerCommandResult{})
-
-		default:
-			assert.That(false, "unhandled command", "type", reflect.TypeOf(cmd.Data).Name())
+		resp, err := r.effects.Apply(ctx, currentState, cmd)
+		if err == nil && cmd.Callback != nil {
+			err = cmd.Callback(resp)
+		}
+		setResult(builders[i], cmd.Data, err)
+		if err != nil {
+			firstErr = err
 		}
 	}
 
@@ -511,6 +331,58 @@ func (r *Reconciler) execute(
 	}
 
 	return results, firstErr
+}
+
+// setResult records the outcome of a command that was applied. A successful command's result describes
+// what it did, from the command itself.
+func setResult(b *CommandResultBuilder, data any, err error) {
+	switch data := data.(type) {
+	case *CreateClientInApiCommand:
+		result := &CreateClientInApiCommandResult{Err: err}
+		if err == nil {
+			result.ClientId = data.Api.ClientId
+			if data.Api.Req != nil {
+				result.Scopes = len(data.Api.Req.Scopes)
+			}
+		}
+		b.WithCreateClientInApiResult(result)
+	case *UpdateClientInApiCommand:
+		result := &UpdateClientInApiCommandResult{Err: err}
+		if err == nil {
+			result.ClientId = data.Api.ClientId
+			if data.Api.Req != nil {
+				result.Scopes = len(data.Api.Req.Scopes)
+			}
+			result.HasJwks = data.Api.Jwks != nil
+		}
+		b.WithUpdateClientInApiResult(result)
+	case *UpdateSecretContentCommand:
+		result := &UpdateSecretContentCommandResult{Err: err}
+		if err == nil {
+			result.ClientId = data.SecretContent.ClientId
+			result.Authority = data.SecretContent.Authority
+			result.RotationFingerprint = data.RotationFingerprint
+			if data.SecretContent.Jwks != nil {
+				result.KeyIds = make([]string, len(data.SecretContent.Jwks.Keys))
+				for j, key := range data.SecretContent.Jwks.Keys {
+					result.KeyIds[j] = key.KeyID()
+				}
+			}
+		}
+		b.WithUpdateSecretContentResult(result)
+	case *DeleteClientInApiCommand:
+		b.WithDeleteClientInApiResult(&DeleteClientInApiCommandResult{ClientId: data.ClientId, Err: err})
+	case *DeleteSecretContentCommand:
+		b.WithDeleteSecretContentResult(&DeleteSecretContentCommandResult{Err: err})
+	case *RemoveRotateAnnotationCommand:
+		b.WithRemoveRotateAnnotationResult(&RemoveRotateAnnotationCommandResult{Err: err})
+	case *AddFinalizerCommand:
+		b.WithAddFinalizerResult(&AddFinalizerCommandResult{Err: err})
+	case *RemoveFinalizerCommand:
+		b.WithRemoveFinalizerResult(&RemoveFinalizerCommandResult{Err: err})
+	default:
+		assert.That(false, "unhandled command", "type", reflect.TypeOf(data).Name())
+	}
 }
 
 func setSkippedResult(b *CommandResultBuilder, data any) {

@@ -133,7 +133,7 @@ func (r *Reconciler) updateStatus(
 		Message:            readyMessage,
 	})
 
-	err := r.cluster.UpdateCrdStatus(ctx, instance)
+	err := r.effects.WriteStatus(ctx, instance)
 
 	if err != nil {
 		commontelemetry.SetError(span, "update_status", err)
@@ -205,7 +205,7 @@ func (r *Reconciler) updateStatusWithError(
 		Message:            fmt.Sprintf("%s: %v", msg, origError),
 	})
 
-	if err := r.cluster.UpdateCrdStatus(ctx, instance); err != nil {
+	if err := r.effects.WriteStatus(ctx, instance); err != nil {
 		logger.Error(err, "Failed to update MaskinportenClient error status")
 	}
 }

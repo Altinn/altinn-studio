@@ -143,7 +143,6 @@ func (r *MaskinportenClientReconciler) Reconcile(ctx context.Context, kreq ctrl.
 	err = r.clientReconciler().Reconcile(ctx, configValue, maskinporten.Request{
 		Instance: instance,
 		AppId:    req.AppId,
-		AppLabel: req.AppLabel,
 	})
 	if err != nil {
 		// Check if this is a missing secret error (expected/recoverable condition)
@@ -177,45 +176,12 @@ func (r *MaskinportenClientReconciler) Reconcile(ctx context.Context, kreq ctrl.
 // clientReconciler builds the application layer for a reconcile, from the runtime's current dependencies.
 func (r *MaskinportenClientReconciler) clientReconciler() *maskinporten.Reconciler {
 	return maskinporten.NewReconciler(
-		r.runtime.GetMaskinportenApiClient(),
-		clusterAdapter{r},
+		effects{r},
 		r.runtime.GetOperatorContext(),
 		r.runtime.GetCrypto(),
 		r.runtime.GetClock(),
 		r.runtime.Tracer(),
 	)
-}
-
-// clusterAdapter implements maskinporten.Cluster with the controller's Kubernetes client.
-type clusterAdapter struct {
-	r *MaskinportenClientReconciler
-}
-
-func (a clusterAdapter) ListAppSecrets(
-	ctx context.Context,
-	namespace string,
-	appLabel string,
-) ([]corev1.Secret, error) {
-	var secrets corev1.SecretList
-	err := a.r.List(ctx, &secrets, client.InNamespace(namespace), client.MatchingLabels{"app": appLabel})
-	return secrets.Items, err //nolint:wrapcheck // The Reconciler wraps it, as before the move.
-}
-
-func (a clusterAdapter) UpdateSecret(
-	ctx context.Context,
-	secret *corev1.Secret,
-	mutate func(*corev1.Secret) error,
-	ignoreNotFound bool,
-) error {
-	return a.r.updateSecretWithRetry(ctx, secret, mutate, ignoreNotFound)
-}
-
-func (a clusterAdapter) UpdateCrd(ctx context.Context, crd *resourcesv1alpha1.MaskinportenClient) error {
-	return a.r.Update(ctx, crd) //nolint:wrapcheck // Passed through, so status messages stay as before the move.
-}
-
-func (a clusterAdapter) UpdateCrdStatus(ctx context.Context, crd *resourcesv1alpha1.MaskinportenClient) error {
-	return a.r.Status().Update(ctx, crd) //nolint:wrapcheck // Passed through, as before the move.
 }
 
 func (r *MaskinportenClientReconciler) getRequeueAfter(configValue *config.Config) time.Duration {
