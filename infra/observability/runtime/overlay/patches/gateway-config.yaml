@@ -81,9 +81,8 @@ spec:
       # the app libraries' own meters have attributes we know. The router keeps apps'
       # instrumentation scope for this (transform/drop in base/router.yaml). Metrics from the
       # app's own meter, named after the app, go to Application Insights only.
-      #   Altinn.App                    the app libraries' own metrics, about 50 series per
-      #                                 process
-      #   Altinn.Studio.Workload        altinn.workload.start_time, one series per process
+      #   Altinn.App                    the app libraries' own metrics, with the process start
+      #                                 time, about 50 series per process
       #   Microsoft.AspNetCore.Hosting  http.server.request.duration, about 200 series per
       #                                 process after transform/apps_metrics below
       filter/apps_metrics_allowlist:
@@ -93,7 +92,7 @@ spec:
             # transform/apps_metrics can't add up a summary's points, which would keep all their
             # attributes. The meters below make none.
             - 'metric.type == METRIC_DATA_TYPE_SUMMARY'
-            - 'not (instrumentation_scope.name == "Altinn.App" or (instrumentation_scope.name == "Altinn.Studio.Workload" and metric.name == "altinn.workload.start_time") or (instrumentation_scope.name == "Microsoft.AspNetCore.Hosting" and metric.name == "http.server.request.duration"))'
+            - 'not (instrumentation_scope.name == "Altinn.App" or (instrumentation_scope.name == "Microsoft.AspNetCore.Hosting" and metric.name == "http.server.request.duration"))'
       # Keeps only attributes with few values that identify no person or instance, whatever
       # the app adds. On the resource, which an app can extend through
       # OTEL_RESOURCE_ATTRIBUTES or in code, the service, the pod and what the runtime and the
@@ -116,10 +115,6 @@ spec:
               - set(instrumentation_scope.version, "")
               - aggregate_on_attributes("sum", ["error.type", "altinn.notification.type", "altinn.maskinporten.token.cached"]) where instrumentation_scope.name == "Altinn.App"
               - aggregate_on_attributes("sum", ["http.request.method", "http.response.status_code"]) where instrumentation_scope.name == "Microsoft.AspNetCore.Hosting"
-          # The start time has one point per process and no attributes of its own.
-          - context: datapoint
-            statements:
-              - delete_matching_keys(datapoint.attributes, ".*") where instrumentation_scope.name == "Altinn.Studio.Workload"
 
     connectors:
       # Routes on the router's verdict. Only a router from before the apps pipeline sends
