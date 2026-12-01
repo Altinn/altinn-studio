@@ -12,19 +12,19 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- Build check `ALTINNAPP1031` (warning) reports a signing task that requires no signature, because neither `runDefaultValidator` nor a `minCount` on the signature data type applies in it. A user with `write` can then send the instance on unsigned.
-- Build check `ALTINNAPP1032` (error) reports a signing task whose signature or signee state data type lacks `actionRequiredToRead` or `actionRequiredToWrite`. Without them, users can read that data, and change it through the Storage API. Set both to an action only the service owner has, such as `signature-access`.
+- Build check `ALTINNAPP1031` (warning) reports a signing task that requires no signature, because neither `runDefaultValidator` nor a `minCount` on the signature data type applies in it. A user with `write` can then send the instance on unsigned. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
+- Build check `ALTINNAPP1032` (error) reports a signing task whose signature or signee state data type lacks `actionRequiredToRead` or `actionRequiredToWrite`. Without them, users can read that data, and change it through the Storage API. Set both to an action only the service owner has, such as `signature-access`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - Repeating group rows show an icon for their most severe validation message. The icon lists the row's messages, each leading to its field, and rows edited in the table show them in a panel below the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853), [#19946](https://github.com/Altinn/altinn-studio/issues/19946))
 
 ### Changed
 
-- Breaking: A signing or payment task whose signature, signee state or payment data type is not app-owned now fails the build with error `ALTINNAPP1016`, which was a warning. Set `allowedContributors` to `["app:owned"]` on the data type.
+- Breaking: A signing or payment task whose signature, signee state or payment data type is not app-owned now fails the build with error `ALTINNAPP1016`, which was a warning. Set `allowedContributors` to `["app:owned"]` on the data type. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - Repeating group rows with errors keep their configured edit-button text. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 - Validations on the data object of a repeating group row, such as `Pets[2]`, now show on that row and in the error summary, and stop **Next** and saving the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 
 ### Fixed
 
-- Signing no longer fails in a task with `uniqueFromSignaturesInDataTypes` when a signature data type it names has `actionRequiredToRead`.
+- Signing no longer fails in a task with `uniqueFromSignaturesInDataTypes` when a signature data type it names has `actionRequiredToRead`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 
 ## [9.0.0-preview.16] - 2026-11-30
 
