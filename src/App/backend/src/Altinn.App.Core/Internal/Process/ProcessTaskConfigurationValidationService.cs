@@ -13,9 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Altinn.App.Core.Internal.Process;
 
 /// <summary>
-/// Validates that no app task takes a built-in task's type, BPMN task types, the BPMN element each task uses, task
-/// configuration, exclusive gateway flows, and that at most one process hook of each kind runs for each task, at
-/// startup.
+/// Validates the process definition and the task, gateway and process hook registrations at startup.
 /// </summary>
 /// <remarks>
 /// Creates a dependency injection scope so task and gateway implementations can use scoped services.
