@@ -21,6 +21,18 @@ internal sealed class ProjectFileRewriter
             RelPath: new[] { "src", "App", "backend", "src", "Altinn.App.Api", "Altinn.App.Api.csproj" }
         ),
         (
+            Package: "Altinn.App.Clients.Fiks",
+            RelPath: new[]
+            {
+                "src",
+                "App",
+                "backend",
+                "src",
+                "Altinn.App.Clients.Fiks",
+                "Altinn.App.Clients.Fiks.csproj",
+            }
+        ),
+        (
             Package: "Altinn.Codelists",
             RelPath: new[] { "src", "App", "codelists", "src", "Altinn.Codelists", "Altinn.Codelists.csproj" }
         ),
@@ -65,14 +77,56 @@ internal sealed class ProjectFileRewriter
     }
 
     /// <summary>
-    /// Upgrades and writes an upgraded version of the project file to disk
+    /// The Altinn.App packages that are released together, at one version.
     /// </summary>
-    public async Task Upgrade(bool preserveNewerPackageVersions = false, CancellationToken cancellationToken = default)
+    internal static readonly string[] AppPackages = ["Altinn.App.Api", "Altinn.App.Core", "Altinn.App.Clients.Fiks"];
+
+    /// <summary>
+    /// The suffix pull request builds of the Altinn.App packages carry, as in <c>Altinn.App.Api.Experimental</c>.
+    /// </summary>
+    internal const string ExperimentalSuffix = ".Experimental";
+
+    /// <summary>
+    /// The released name of an Altinn.App package, for its own name or the name its pull request builds carry.
+    /// </summary>
+    internal static string? AppPackageName(string? packageId) =>
+        AppPackages.FirstOrDefault(name =>
+            string.Equals(packageId, name, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(packageId, name + ExperimentalSuffix, StringComparison.OrdinalIgnoreCase)
+        );
+
+    /// <summary>
+    /// Upgrades and writes an upgraded version of the project file to disk. Every Altinn.App package moves to the
+    /// target version, and a pull request build (<c>Altinn.App.Api.Experimental</c>) moves to the released package
+    /// of that name.
+    /// </summary>
+    /// <returns>The pull request builds that were moved to the released package.</returns>
+    public async Task<IReadOnlyList<string>> Upgrade(
+        bool preserveNewerPackageVersions = false,
+        CancellationToken cancellationToken = default
+    )
     {
         var target = NuGetVersion.Parse(_targetVersion);
-        var packages = (GetAltinnAppCoreElement() ?? []).Concat(GetAltinnAppApiElement() ?? []);
-        foreach (var package in packages)
+        var replaced = new List<string>();
+        foreach (var package in AppPackageReferences().ToList())
         {
+            var include = package.Attribute("Include")?.Value ?? "";
+            var name = AppPackageName(include) ?? include;
+            if (!string.Equals(include, name, StringComparison.OrdinalIgnoreCase))
+            {
+                replaced.Add(include);
+                // A pull request build's version does not exist for the released package, so it always moves.
+                if (GetPackageReferenceElement(name) is { Count: > 0 })
+                {
+                    package.Remove();
+                    continue;
+                }
+
+                package.SetAttributeValue("Include", name);
+                package.Attribute("Version")?.SetValue(_targetVersion);
+                continue;
+            }
+
             var attribute = package.Attribute("Version");
             if (
                 preserveNewerPackageVersions
@@ -89,6 +143,7 @@ internal sealed class ProjectFileRewriter
         RewriteTargetFramework();
 
         await Save(cancellationToken);
+        return replaced;
     }
 
     /// <summary>Removes every <c>PackageReference</c> to <paramref name="packageName"/>.</summary>
@@ -221,7 +276,7 @@ internal sealed class ProjectFileRewriter
     {
         foreach (var (packageName, relativePath) in _packagesInfo)
         {
-            if (GetPackageReferenceElement(packageName) is not { Count: > 0 })
+            if (!ConvertiblePackageReferences(packageName).Any())
                 continue;
             var project = Path.Combine(repoRoot, Path.Combine(relativePath));
             if (!File.Exists(project))
@@ -260,8 +315,8 @@ internal sealed class ProjectFileRewriter
         foreach (var (packageName, relPath) in _packagesInfo)
         {
             // Check if package reference exists
-            var packageElements = GetPackageReferenceElement(packageName);
-            if (packageElements != null && packageElements.Count > 0)
+            var packageElements = ConvertiblePackageReferences(packageName).ToList();
+            if (packageElements.Count > 0)
             {
                 // Build the full project path
                 var projectPath = Path.Combine(repoRoot, Path.Combine(relPath));
@@ -314,23 +369,21 @@ internal sealed class ProjectFileRewriter
         }
     }
 
-    private List<XElement>? GetAltinnAppCoreElement()
-    {
-        return _doc
-            .Root?.Elements("ItemGroup")
-            .Elements("PackageReference")
-            .Where(x => x.Attribute("Include")?.Value == "Altinn.App.Core")
-            .ToList();
-    }
+    private IEnumerable<XElement> AppPackageReferences() =>
+        (_doc.Root?.Elements("ItemGroup").Elements("PackageReference") ?? []).Where(x =>
+            AppPackageName(x.Attribute("Include")?.Value) is not null
+        );
 
-    private List<XElement>? GetAltinnAppApiElement()
-    {
-        return _doc
-            .Root?.Elements("ItemGroup")
-            .Elements("PackageReference")
-            .Where(x => x.Attribute("Include")?.Value == "Altinn.App.Api")
-            .ToList();
-    }
+    /// <summary>
+    /// The references to <paramref name="packageName"/>, and to its pull request builds when it is an Altinn.App
+    /// package.
+    /// </summary>
+    private IEnumerable<XElement> ConvertiblePackageReferences(string packageName) =>
+        (GetPackageReferenceElement(packageName) ?? []).Concat(
+            AppPackages.Contains(packageName, StringComparer.Ordinal)
+                ? GetPackageReferenceElement(packageName + ExperimentalSuffix) ?? []
+                : []
+        );
 
     private List<XElement>? GetTargetFrameworkElement()
     {

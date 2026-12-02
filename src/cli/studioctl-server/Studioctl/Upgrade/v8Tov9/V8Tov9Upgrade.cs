@@ -566,6 +566,7 @@ internal static class V8Tov9Upgrade
                     options.ProjectFolder,
                     options.TargetMajorVersion,
                     MinimumPackageVersion,
+                    projectChecks.ReferencesFiksClient(),
                     options.CancellationToken
                 );
             }
@@ -582,7 +583,11 @@ internal static class V8Tov9Upgrade
             }
             else if (targetVersion is not null)
             {
-                await rewriter.Upgrade(preserveNewerPackageVersions: true, options.CancellationToken);
+                var released = await rewriter.Upgrade(preserveNewerPackageVersions: true, options.CancellationToken);
+                foreach (var experimental in released)
+                    UpgradeConsole.Ok(
+                        $"{experimental} replaced with {ProjectFileRewriter.AppPackageName(experimental)}, the released package of the same code"
+                    );
                 UpgradeConsole.Ok(
                     $"Altinn.App packages are at least {targetVersion}, target framework {frameworkPlan.TargetFramework}"
                 );

@@ -66,4 +66,30 @@ public sealed class V9PackageVersionResolverTests
 
         Assert.Contains("at least 9.0.0-preview.8", error.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ResolveLatestTargetVersion_RequiresTheFiksClientVersionWhenTheAppReferencesIt()
+    {
+        string[] appVersions = ["9.0.0-preview.15", "9.0.0-preview.16"];
+
+        var version = V9PackageVersionResolver.ResolveLatestTargetVersion(
+            appVersions,
+            appVersions,
+            9,
+            "9.0.0-preview.10",
+            fiksVersions: ["9.0.0-preview.15"]
+        );
+
+        Assert.Equal("9.0.0-preview.15", version);
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            V9PackageVersionResolver.ResolveLatestTargetVersion(
+                appVersions,
+                appVersions,
+                9,
+                "9.0.0-preview.10",
+                fiksVersions: []
+            )
+        );
+        Assert.Contains("Altinn.App.Clients.Fiks", error.Message, StringComparison.Ordinal);
+    }
 }
