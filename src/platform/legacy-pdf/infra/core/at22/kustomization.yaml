@@ -1,8 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# The product's root Kustomization applies this folder without pruning. The Flux Kustomization
-# legacy-pdf applies ./at22/app from the same artifact, with pruning.
 resources:
   - ../flux-kustomization
 

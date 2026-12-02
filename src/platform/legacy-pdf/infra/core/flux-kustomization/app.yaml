@@ -4,8 +4,6 @@ metadata:
   name: legacy-pdf
   namespace: product-studio-legacy-pdf
   annotations:
-    # The root Kustomization points the sourceRef of an annotated Kustomization at its own
-    # source, the artifact this file is in.
     clusterconfig.azure.com/use-managed-source: "true"
 spec:
   interval: 5m

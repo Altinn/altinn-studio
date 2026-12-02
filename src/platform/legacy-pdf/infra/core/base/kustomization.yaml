@@ -4,5 +4,6 @@ kind: Kustomization
 namespace: product-studio-legacy-pdf
 
 resources:
-  - pdf-generator.yaml
-  - network-policies.yaml
+  - helm-repository.yaml
+  - helm-release.yaml
+  - linkerd-policies.yaml

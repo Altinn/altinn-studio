@@ -15,10 +15,10 @@ The generator runs in the [platform cluster](../../../docs/infrastructure/enviro
 [`infra/core`](infra/core) holds its manifests for [DIS Core](../../../docs/infrastructure/environments.md#dis-core),
 which it is moving to, as Storage is. No workflow publishes them yet.
 
-Storage reaches it at `http://pdf-generator.product-studio-legacy-pdf.svc.cluster.local/pdf`. The
-[network policy](infra/core/base/network-policies.yaml) lets only Storage's namespace in.
-
-The manifests follow the `pdf-generator` chart in
+A [HelmRelease](infra/core/base/helm-release.yaml) installs the `pdf-generator` chart from
 [altinn-studio-charts](https://github.com/Altinn/altinn-studio-charts/tree/main/charts/pdf-generator), which the runtime
-clusters ran before pdf3. The scaling and queue settings come from load tests of apps' PDFs there, not from Storage's
-traffic.
+clusters ran before pdf3. The chart's scaling and queue settings come from load tests of apps' PDFs there, not from
+Storage's traffic.
+
+Storage reaches it at `http://pdf-generator.product-studio-legacy-pdf.svc.cluster.local/pdf`. The
+[Linkerd policy](infra/core/base/linkerd-policies.yaml) lets only Storage's namespace in.
