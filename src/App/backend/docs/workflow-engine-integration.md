@@ -290,9 +290,9 @@ delivers messages.
 
 ## In-flight workflows
 
-A workflow runs its later steps on whatever app version is running then, with the callback state, command keys,
-payloads and step lists that the enqueueing version wrote. A change to any of them decides whether those workflows
-keep working or fail with a permanent error that names the problem.
+A workflow runs its later steps on whatever app version is running then, with the callback token, callback state,
+command keys, payloads and step lists that the enqueueing version wrote. A change to any of them decides whether those
+workflows keep working or fail with a permanent error that names the problem.
 
 A step names its pipeline item by position, so reshaping a pipeline in flight is the same problem. The
 [authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app developer, and the
