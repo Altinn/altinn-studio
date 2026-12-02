@@ -26,6 +26,7 @@ export const SubHeader = ({ hasRepoError }: SubHeaderProps): ReactElement => {
   const { doReloadPreview } = usePreviewContext();
   const {
     data: validationResult,
+    dataUpdatedAt: validationUpdatedAt,
     refetch: refetchValidation,
     isFetching: validationPending,
   } = useAppValidationQuery(org, app);
@@ -38,6 +39,7 @@ export const SubHeader = ({ hasRepoError }: SubHeaderProps): ReactElement => {
       rightContent={
         <ProblemStatusIndicator
           validationResult={validationResult}
+          validationUpdatedAt={validationUpdatedAt}
           refetchValidation={refetchValidation}
           validationPending={validationPending}
         />

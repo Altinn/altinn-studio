@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { LeftContent, type LeftContentProps, SubHeader, type SubHeaderProps } from './SubHeader';
 import { renderWithProviders } from '../../../test/mocks';
 import { PreviewContext } from 'app-shared/contexts/PreviewContext';
@@ -10,6 +10,8 @@ import type { PageHeaderContextProps } from '../../../contexts/PageHeaderContext
 import { RepositoryType } from 'app-shared/types/global';
 import userEvent from '@testing-library/user-event';
 import { FeatureFlagsContextProvider } from '@designer/feature-flags';
+import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
+import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
 
 const mockNavigate = vi.fn();
 
@@ -46,6 +48,16 @@ describe('SubHeader', () => {
     expect(
       screen.getByRole('button', { name: textMock('header.returnTo.ui-editor') }),
     ).toBeInTheDocument();
+  });
+
+  it('should request validation only once when the request fails', async () => {
+    const getAppValidation = vi.fn().mockRejectedValue(createApiErrorMock(500));
+    renderSubHeader({ queries: { getAppValidation } });
+
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+    expect(getAppValidation).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -115,13 +127,15 @@ it('should render validation status button', () => {
 type Props<T> = {
   componentProps?: Partial<T>;
   pageHeaderContextProps?: Partial<PageHeaderContextProps>;
+  queries?: Partial<ServicesContextProps>;
 };
 
 const renderSubHeader = ({
   componentProps,
   pageHeaderContextProps,
+  queries,
 }: Partial<Props<SubHeaderProps>> = {}) => {
-  return renderWithProviders()(
+  return renderWithProviders(queries)(
     <FeatureFlagsContextProvider value={{ flags: [] }}>
       <PageHeaderContext.Provider value={{ ...pageHeaderContextMock, ...pageHeaderContextProps }}>
         <PreviewContext.Provider value={previewContextMock}>

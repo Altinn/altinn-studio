@@ -12,12 +12,14 @@ import classes from '../SubHeader.module.css';
 
 export type ProblemStatusIndicatorProps = {
   validationResult: AppValidationResult | undefined;
+  validationUpdatedAt: number;
   refetchValidation: () => void;
   validationPending: boolean;
 };
 
 export const ProblemStatusIndicator = ({
   validationResult,
+  validationUpdatedAt,
   refetchValidation,
   validationPending,
 }: ProblemStatusIndicatorProps) => {
@@ -75,7 +77,10 @@ export const ProblemStatusIndicator = ({
       >
         {members.length}
       </StudioDialog.Trigger>
-      <AppValidationDialog />
+      <AppValidationDialog
+        validationResult={validationResult}
+        validationUpdatedAt={validationUpdatedAt}
+      />
     </StudioDialog.TriggerContext>
   );
 };

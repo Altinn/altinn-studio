@@ -49,6 +49,7 @@ describe('ProblemStatusIndicator', () => {
 const renderProblemStatusIndicator = (props: Partial<ProblemStatusIndicatorProps> = {}) => {
   const defaultProps: ProblemStatusIndicatorProps = {
     validationResult: undefined,
+    validationUpdatedAt: 0,
     refetchValidation: vi.fn(),
     validationPending: false,
   };

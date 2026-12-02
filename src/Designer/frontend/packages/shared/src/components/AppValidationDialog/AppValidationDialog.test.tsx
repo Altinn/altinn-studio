@@ -5,10 +5,6 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { APP_DEVELOPMENT_BASENAME } from 'app-shared/constants';
 import { AppValidationDialog } from './AppValidationDialog';
 import { textMock } from '@designer/testing/mocks/i18nMock';
-import { ServicesContextProvider } from 'app-shared/contexts/ServicesContext';
-import { queriesMock } from 'app-shared/mocks/queriesMock';
-import { createQueryClientMock, queryClientConfigMock } from 'app-shared/mocks/queryClientMock';
-import { QueryKey } from 'app-shared/types/QueryKey';
 import { appValidationAreaId } from '@designer/testing/testids';
 import type { AppValidationArea } from 'app-shared/utils/appValidationUtils';
 
@@ -24,20 +20,19 @@ function renderAppValidationDialog(validationData: {
   isValid?: boolean;
   errors?: Record<string, string[]>;
 }) {
-  const queryClient = createQueryClientMock();
-  queryClient.setQueryData([QueryKey.AppValidation, org, app], validationData);
+  const validationResult = {
+    isValid: validationData.isValid ?? true,
+    errors: validationData.errors ?? {},
+  };
   const router = createMemoryRouter(
     [
       {
         path: '/:org/:app/*',
         element: (
-          <ServicesContextProvider
-            {...queriesMock}
-            client={queryClient}
-            clientConfig={queryClientConfigMock}
-          >
-            <AppValidationDialog />
-          </ServicesContextProvider>
+          <AppValidationDialog
+            validationResult={validationResult}
+            validationUpdatedAt={Date.now()}
+          />
         ),
       },
     ],

@@ -13,7 +13,7 @@ import {
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { useAppValidationQuery } from 'app-development/hooks/queries/useAppValidationQuery';
+import type { AppValidationResult } from 'app-development/hooks/queries/useAppValidationQuery';
 import { appValidationAreaId } from '@designer/testing/testids';
 import { formatDateAndTime } from '../../utils/formatDateAndTime';
 import classes from './AppValidationDialog.module.css';
@@ -27,12 +27,18 @@ import {
 
 type ErrorLinkClickHandler = (path: string) => (event: React.MouseEvent<HTMLAnchorElement>) => void;
 
-export const AppValidationDialog = () => {
+// The dialog takes the result from its parent rather than observing the query. The header unmounts the dialog while
+// validation runs, and an observer that mounts on a failed query refetches it, so a failed request repeated endlessly.
+export type AppValidationDialogProps = {
+  validationResult: AppValidationResult | undefined;
+  validationUpdatedAt: number;
+};
+
+export const AppValidationDialog = ({
+  validationResult,
+  validationUpdatedAt,
+}: AppValidationDialogProps) => {
   const { org, app } = useStudioEnvironmentParams();
-  const { data: validationResult, dataUpdatedAt: validationUpdatedAt } = useAppValidationQuery(
-    org,
-    app,
-  );
   const { t } = useTranslation();
   const navigate = useNavigate();
 

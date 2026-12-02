@@ -39,7 +39,8 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
   const repoOwnerIsServiceOwner = isServiceOwnerOrg(orgs, org);
   const { data: selectedMaskinportenScopes } = useGetSelectedScopesQuery(repoOwnerIsServiceOwner);
   const { refetch: getBranchStatus } = useBranchStatusQuery(org, app, branchName);
-  const { data: appValidationResult } = useAppValidationQuery(org, app);
+  const { data: appValidationResult, dataUpdatedAt: appValidationUpdatedAt } =
+    useAppValidationQuery(org, app);
   const { t } = useTranslation();
 
   const handleTagNameChange = (e: ChangeEvent<HTMLInputElement>) =>
@@ -90,7 +91,10 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
                 variant='tertiary'
               ></StudioDialog.Trigger>
             </Trans>
-            <AppValidationDialog />
+            <AppValidationDialog
+              validationResult={appValidationResult}
+              validationUpdatedAt={appValidationUpdatedAt}
+            />
           </StudioDialog.TriggerContext>
         </StudioAlert>
       )}
@@ -104,7 +108,10 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
                 variant='tertiary'
               ></StudioDialog.Trigger>
             </Trans>
-            <AppValidationDialog />
+            <AppValidationDialog
+              validationResult={appValidationResult}
+              validationUpdatedAt={appValidationUpdatedAt}
+            />
           </StudioDialog.TriggerContext>
         </StudioAlert>
       )}
