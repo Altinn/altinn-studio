@@ -21,7 +21,7 @@ _spec.loader.exec_module(sync_prompts)
 RETIRED = "assistant_response_generation"
 LOCAL = "goal_suggestions"
 IN_SYNC = "spec_extraction"
-LOCAL_TEMPLATE = "intake_planning_user"
+LOCAL_TEMPLATE = "spec_extraction_user"
 LOCAL_JUDGE = "intent_match"
 JUDGE = "no_irrelevant_responses"
 EVALUATOR = "workflow-no-irrelevant-responses"
