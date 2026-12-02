@@ -136,7 +136,7 @@ EVALS = (
             app_template=template,
             summary=(
                 f"The assistant builds an app on a new copy of the {template} app template. The only eval that "
-                "runs tools and pushes a branch. The scores read the committed app: one score for each skill."
+                "runs tools. The scores read the app with the saved changes: one score for each skill."
             ),
         )
         for template in template_ids()

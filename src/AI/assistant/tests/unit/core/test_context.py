@@ -171,9 +171,12 @@ class TestAppVersion:
 
 
 class TestFinalAnswerContract:
-    def test_mentions_conventional_commit_style(self):
+    def test_says_the_changes_are_not_committed(self):
+        """The user commits through Studio, so the final message must not say that the change is committed."""
         prompt = build_system_prompt(_base_ctx())
-        assert "Conventional Commit" in prompt or "feat" in prompt
+        assert "not committed" in prompt
+        assert "Del endringer" in prompt
+        assert "commit hash" not in prompt
         # And cites format guidance for Q&A mode too.
         assert "SOURCES" in prompt
 
@@ -197,30 +200,3 @@ class TestFinalAnswerContract:
         assert "listed `old_errors`" in prompt
         assert "name them after the files and offer to fix them" in prompt
         assert "Don't fix them unasked" in prompt
-
-
-class TestPreviewRenderCheck:
-    """The model hears about the render check only where the check is registered.
-    A model that is told to run a check that cannot run tells the user about it."""
-
-    @pytest.mark.parametrize("enabled", [True, False])
-    def test_the_prompt_names_the_check_only_when_the_registry_has_it(self, monkeypatch, enabled: bool):
-        from agents.graph.nodes.agentic_loop_node import _build_registry
-        from shared.config.base_config import BaseConfig
-
-        monkeypatch.setattr(BaseConfig, "PREVIEW_CHECK_ENABLED", enabled)
-
-        for allow_app_changes in (True, False):
-            prompt = build_system_prompt(_base_ctx(allow_app_changes=allow_app_changes))
-            assert ("preview_render_check" in prompt) is enabled
-        assert ("preview_render_check" in _build_registry([])) is enabled
-
-    def test_the_check_comes_after_the_tool_use_section(self, monkeypatch):
-        from shared.config.base_config import BaseConfig
-
-        monkeypatch.setattr(BaseConfig, "PREVIEW_CHECK_ENABLED", True)
-
-        prompt = build_system_prompt(_base_ctx())
-
-        assert prompt.index("Working with tools") < prompt.index("Render check before you finish")
-        assert prompt.index("Render check before you finish") < prompt.index("## Session")

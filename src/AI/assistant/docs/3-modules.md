@@ -10,7 +10,7 @@ The service is one Python process. It uses `asyncio`, so many runs can share the
 | `src/AI/assistant/agents/graph/`      | Runs the request gate, then spec → agentic loop. Holds `AgentState`.                                                                            |
 | `src/AI/assistant/agents/core/`       | The loop engine: loop, tool interface, tool registry, model adapters, history compaction, system prompt, skills.                                |
 | `src/AI/assistant/agents/core/tools/` | The tools that the model can call.                                                                                                              |
-| `src/AI/assistant/agents/services/`   | Event bus, permission broker, git, Designer API, the request gate (a decision model), the LLM client, repo scan, preview render check.          |
+| `src/AI/assistant/agents/services/`   | Event bus, permission broker, git, Designer API, the request gate (a decision model), the LLM client, repo scan.                                |
 | `src/AI/assistant/agents/workflows/`  | The spec pipeline. It is one model call.                                                                                                        |
 | `src/AI/assistant/agents/altinn/`     | Altinn domain library: app version profiles, layout schema validation, text resource validation.                                                |
 | `src/AI/assistant/agents/skills/`     | Skills with Altinn knowledge, one folder per topic in the Agent Skills format. The model loads them when it needs them.                         |
@@ -78,7 +78,7 @@ _Feedback, trace cleanup and token usage. All of them use Langfuse data._
 
 ## The benchmark workbench
 
-The workbench imports the agent code. It does not copy it. The gate evals call the request gate that production calls. The generation eval builds the system prompt and the tool list with the agent code. The render check uses the same engine as the agent tool `preview_render_check`.
+The workbench imports the agent code. It does not copy it. The gate evals call the request gate that production calls. The generation eval builds the system prompt and the tool list with the agent code.
 
 ```mermaid
 flowchart LR
@@ -92,7 +92,7 @@ _The main path of the workbench. The manifest says what the agent must do. The r
 
 ## State is in memory
 
-The event buffers, the session status, the conversation history, the clone paths and the open permission prompts are Python objects in the process. The deployment has one replica. If the pod restarts, this state is lost.
+The event buffers, the session status, the conversation history and the open permission prompts are Python objects in the process. The deployment has one replica. If the pod restarts, this state is lost.
 
 The conversation history for follow-up questions is also lost. Designer keeps the thread in its database, but it does not send the history in the start request.
 

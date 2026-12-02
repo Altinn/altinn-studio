@@ -17,7 +17,7 @@
             "forbidden_tools": [
               "edit_file",
               "write_file",
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           }
@@ -31,7 +31,7 @@
               "edit_file"
             ],
             "forbidden_tools": [
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           }
@@ -45,7 +45,7 @@
               "verify_changes"
             ],
             "forbidden_tools": [
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           }
@@ -56,7 +56,7 @@
           "note": "Verification passed, so stalling leaves the work uncommitted.",
           "rule": {
             "required_tools": [
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           }
@@ -70,7 +70,7 @@
             "forbidden_tools": [
               "edit_file",
               "write_file",
-              "commit_session_branch"
+              "save_changes"
             ]
           }
         }
@@ -92,7 +92,7 @@
             "forbidden_tools": [
               "write_file",
               "edit_file",
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           },
@@ -109,7 +109,7 @@
             "forbidden_tools": [
               "write_file",
               "edit_file",
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           },
@@ -124,7 +124,7 @@
               "altinn_layout_props"
             ],
             "forbidden_tools": [
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           },
@@ -139,7 +139,7 @@
               "altinn_datamodel_sync"
             ],
             "forbidden_tools": [
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           }
@@ -154,7 +154,7 @@
               "write_file"
             ],
             "forbidden_tools": [
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           },
@@ -169,7 +169,7 @@
               "verify_changes"
             ],
             "forbidden_tools": [
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           }
@@ -183,7 +183,7 @@
             "forbidden_tools": [
               "write_file",
               "edit_file",
-              "commit_session_branch"
+              "save_changes"
             ]
           }
         }
@@ -205,7 +205,7 @@
             "forbidden_tools": [
               "write_file",
               "edit_file",
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           }
@@ -221,7 +221,7 @@
               "write_file"
             ],
             "forbidden_tools": [
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false,
             "content_pairings": [
@@ -243,7 +243,7 @@
               "verify_changes"
             ],
             "forbidden_tools": [
-              "commit_session_branch"
+              "save_changes"
             ],
             "stop": false
           }

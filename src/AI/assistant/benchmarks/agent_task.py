@@ -16,7 +16,7 @@ import httpx
 
 from . import app_checks, preview_check
 from .app_model import load_app
-from .bench_app import BenchApp, BenchAppError, bench_org, clone_branch, create_bench_app
+from .bench_app import DEFAULT_BRANCH, BenchApp, bench_org, clone_branch, create_bench_app, push_branch
 from .evaluators import Score
 from .experiment import SCORES_KEY
 from .rubric import RUBRIC_VERSION, Rubric
@@ -57,9 +57,34 @@ def new_bench_app(template: str) -> BenchApp:
     return app
 
 
-def session_branch(session_id: str) -> str:
-    # Mirrors agents.core.tools.commit_session_branch_tool._session_branch_name.
-    return f"assistant_{session_id[:8]}"
+def result_branch(session_id: str) -> str:
+    """The branch that the render check shows. The assistant does not push, so the bench pushes its result there."""
+    return f"bench-{session_id[:8]}"
+
+
+def app_files(tree: Path) -> list[dict]:
+    """The files of the app, as Designer sends them to the assistant."""
+    return [
+        {"path": path.relative_to(tree).as_posix(), "dataBase64": base64.b64encode(path.read_bytes()).decode()}
+        for path in sorted(tree.rglob("*"))
+        if path.is_file() and ".git" not in path.relative_to(tree).parts
+    ]
+
+
+def saved_changes(status: dict) -> list[dict]:
+    """The change set of the final answer."""
+    return (status.get("last_message") or {}).get("changes") or []
+
+
+def apply_changes(tree: Path, changes: list[dict]) -> None:
+    """Write the change set into the app, as Designer does."""
+    for change in changes:
+        target = tree / change["path"]
+        if change["dataBase64"] is None:
+            target.unlink(missing_ok=True)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(base64.b64decode(change["dataBase64"]))
 
 
 def agent_headers() -> dict[str, str]:
@@ -115,13 +140,15 @@ def start_agent(
     session_id: str,
     goal: str,
     attachments: list[dict],
-    branch: str | None = None,
+    files: list[dict],
     experiment: dict | None = None,
 ) -> None:
     payload: dict[str, Any] = {
         "session_id": session_id,
         "goal": goal,
-        "repo_url": app.agent_url,
+        "org": app.org,
+        "app": app.app,
+        "files": files,
         # Benchmark runs record the model usage on the owner of the benchmark repository.
         "cost_org": app.org,
         "allow_app_changes": True,
@@ -129,8 +156,6 @@ def start_agent(
     }
     if experiment:
         payload["experiment"] = experiment
-    if branch:
-        payload["branch"] = branch
     response = httpx.post(f"{base_url}/api/agent/start", headers=agent_headers(), json=payload, timeout=120)
     response.raise_for_status()
 
@@ -147,17 +172,6 @@ def await_workflow(base_url: str, session_id: str) -> dict:
         if status.get("status") in ("done", "error", "cancelled"):
             return status
     return {"status": "timeout"}
-
-
-def clone_result_branch(app: BenchApp, session_id: str, workdir: Path) -> Path | None:
-    branch, destination = session_branch(session_id), workdir / session_id[:8]
-    try:
-        return clone_branch(app.repo, branch, destination, _env("AGENT_DESIGNER_API_KEY"))
-    except BenchAppError as error:
-        # Only a missing branch is a build that committed nothing. A Git or Gitea failure fails the item instead.
-        if "not found in upstream" not in str(error):
-            raise
-        return None
 
 
 def is_render_fix_enabled() -> bool:
@@ -182,7 +196,7 @@ def _render_fix_goal(failures: list[preview_check.PageRenderResult]) -> str:
     return (
         "The app you built fails to render in Studio's app preview. "
         "Fix the app so every page renders without errors, verify your "
-        "changes, and commit them to the session branch.\n\n"
+        "changes, and save them.\n\n"
         f"Failing pages:\n{failure_lines}"
     )
 
@@ -239,38 +253,40 @@ class AgentTask:
 
         session_id = str(uuid.uuid4())
         print(f"item {item_id}: session {session_id}")
-        start_agent(
-            self.agent_base,
-            self.app,
-            session_id,
-            goal,
-            load_attachments(item, self.assets_dir),
-            experiment=self.experiment_context(item),
-        )
-        status = await_workflow(self.agent_base, session_id)
-        completed = status.get("status") == "done" and bool(status.get("success", False))
-        print(f"  workflow finished: {status.get('status')} success={status.get('success')}")
-
-        scores = [
-            Score(
-                name=COMPLETED_SCORE_NAME,
-                value=1.0 if completed else 0.0,
-                data_type="BOOLEAN",
-                comment=f"workflow status={status.get('status')} success={status.get('success')}",
-            )
-        ]
         with tempfile.TemporaryDirectory(prefix="assistant-bench-") as tmp:
-            clone = clone_result_branch(self.app, session_id, Path(tmp))
-            scores.append(_built_score(clone is not None, status))
-            if clone is not None:
-                scores.extend(self._score_app(clone, parsed, session_id, Path(tmp)))
+            app_dir = clone_branch(self.app.repo, DEFAULT_BRANCH, Path(tmp) / "app", _env("AGENT_DESIGNER_API_KEY"))
+            start_agent(
+                self.agent_base,
+                self.app,
+                session_id,
+                goal,
+                load_attachments(item, self.assets_dir),
+                app_files(app_dir),
+                experiment=self.experiment_context(item),
+            )
+            status = await_workflow(self.agent_base, session_id)
+            completed = status.get("status") == "done" and bool(status.get("success", False))
+            print(f"  workflow finished: {status.get('status')} success={status.get('success')}")
+
+            scores = [
+                Score(
+                    name=COMPLETED_SCORE_NAME,
+                    value=1.0 if completed else 0.0,
+                    data_type="BOOLEAN",
+                    comment=f"workflow status={status.get('status')} success={status.get('success')}",
+                )
+            ]
+            changes = saved_changes(status)
+            apply_changes(app_dir, changes)
+            scores.append(_built_score(bool(changes), status))
+            if changes:
+                scores.extend(self._score_app(app_dir, parsed, session_id))
 
         for score in scores:
             print(f"  {score.name} = {score.value}  ({score.comment[:80]})")
         return {
             SCORES_KEY: scores,
             "session_id": session_id,
-            "session_branch": session_branch(session_id),
             "workflow_status": status.get("status"),
             "completed": completed,
         }
@@ -287,46 +303,47 @@ class AgentTask:
             "description": self.description,
         }
 
-    def _score_app(self, clone: Path, rubric: Rubric, session_id: str, workdir: Path) -> list[Score]:
-        app = load_app(clone, self.app.template)
+    def _score_app(self, app_dir: Path, rubric: Rubric, session_id: str) -> list[Score]:
+        app = load_app(app_dir, self.app.template)
         scores = app_checks.evaluate(app, rubric)
         if not preview_check.is_enabled():
             return scores
-        results = preview_check.collect(self.app.repo, session_branch(session_id), app.page_order)
+        results = self._render(app_dir, session_id)
         if results is None:
             return scores
         scores.extend(preview_check.build_scores(results))
         failures = [result for result in results if not result.rendered]
         if failures and is_render_fix_enabled():
-            fixed, rounds = self._fix_render_failures(session_id, failures, workdir)
+            fixed, rounds = self._fix_render_failures(session_id, failures, app_dir)
             scores.extend(_after_fix_scores(fixed, rounds))
         return scores
+
+    def _render(self, app_dir: Path, session_id: str) -> list[preview_check.PageRenderResult] | None:
+        branch = result_branch(session_id)
+        push_branch(app_dir, self.app.repo, branch, _env("AGENT_DESIGNER_API_KEY"))
+        return preview_check.collect(self.app.repo, branch, load_app(app_dir).page_order)
 
     def _fix_render_failures(
         self,
         session_id: str,
         failures: list[preview_check.PageRenderResult],
-        workdir: Path,
+        app_dir: Path,
     ) -> tuple[list[preview_check.PageRenderResult] | None, int]:
         """Send render failures back into the agent session and re-check, up to
         BENCH_RENDER_FIX_ROUNDS rounds. Each round is a full agent workflow."""
         max_rounds = render_fix_rounds()
-        branch = session_branch(session_id)
         results: list[preview_check.PageRenderResult] | None = None
         rounds = 0
         for round_number in range(1, max_rounds + 1):
             rounds = round_number
             print(f"  render fix round {round_number}: {len(failures)} failing page(s)")
-            start_agent(self.agent_base, self.app, session_id, _render_fix_goal(failures), [], branch=branch)
+            goal = _render_fix_goal(failures)
+            start_agent(self.agent_base, self.app, session_id, goal, [], app_files(app_dir))
             status = await_workflow(self.agent_base, session_id)
             print(f"  fix workflow finished: {status.get('status')}")
 
-            round_dir = workdir / f"fix-round-{round_number}"
-            round_dir.mkdir(exist_ok=True)
-            clone = clone_result_branch(self.app, session_id, round_dir)
-            if clone is None:
-                break
-            results = preview_check.collect(self.app.repo, branch, load_app(clone).page_order)
+            apply_changes(app_dir, saved_changes(status))
+            results = self._render(app_dir, session_id)
             if results is None:
                 break
             failures = [result for result in results if not result.rendered]
@@ -336,13 +353,13 @@ class AgentTask:
 
 
 def _built_score(built: bool, status: dict) -> Score:
-    """1 when the build committed an app. A build that stops to ask fails this score and gets no others."""
+    """1 when the build saved changes. A build that stops to ask fails this score and gets no others."""
     said = ((status.get("last_message") or {}).get("content") or "").strip().replace("\n", " ")
     return Score(
         name=BUILT_SCORE_NAME,
         value=1.0 if built else 0.0,
         data_type="BOOLEAN",
-        comment="committed a session branch" if built else f"no session branch. The assistant said: {said[:400]}",
+        comment="saved changes" if built else f"no saved changes. The assistant said: {said[:400]}",
     )
 
 

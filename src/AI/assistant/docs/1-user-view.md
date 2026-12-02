@@ -26,7 +26,7 @@ Under the input field there is a switch: "Tillat endringer i appen" (allow chang
 flowchart TD
   A["Write a request"] --> B{"Allow app changes?"}
   B -- "No: chat mode" --> C["Get an answer"]
-  B -- "Yes: workflow mode" --> D["Get changes on a branch"]
+  B -- "Yes: workflow mode" --> D["Get changes in the app"]
   C -. "a change is necessary" .-> E["Answer a permission prompt"]
   E -- "Yes" --> D
 ```
@@ -35,7 +35,7 @@ _The two modes, and the permission prompt that connects them._
 
 While the assistant works, the user sees an activity trail. Each line is a short Norwegian status, for example "Leser App/ui/form/layouts/Side1.json" or "Validerer endringer". The model text also appears in the chat. The user can stop the run at any time.
 
-At the end, the user gets a final message. It lists the changed files and the sources that the assistant used. If the assistant pushed a commit, Designer checks out the session branch. Then the preview shows the changed app. If not, Designer does not change the branch of the user. The user can give a thumbs up or a thumbs down on each answer.
+At the end, the user gets a final message. It lists the changed files and the sources that the assistant used. Designer writes the changes into the app, where the user sees them as changes that are not shared. The user decides whether to share them. If the user changed one of the files while the assistant worked, Designer writes nothing and names the files. The user can give a thumbs up or a thumbs down on each answer.
 
 ```mermaid
 sequenceDiagram
@@ -47,9 +47,8 @@ sequenceDiagram
   A-->>S: Status lines, for example Leser fil
   A-->>S: Model text
   A-->>S: Final message with files and sources
-  opt The assistant pushed a commit
-    S->>S: Check out branch assistant_xxxxxxxx
-    S-->>U: The preview shows the changed app
+  opt The assistant saved changes
+    S-->>U: The app has the changes, not shared yet
   end
   U->>S: Thumbs up or thumbs down
 ```

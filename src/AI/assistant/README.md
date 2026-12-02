@@ -2,22 +2,20 @@
 
 Studio Assistant is an agent service that changes Altinn apps from instructions in natural language, or answers
 questions about Altinn without changing the app. [Designer](../../Designer/README.md) forwards its users' requests to
-it. The assistant clones and pushes app repositories through the [gitea-proxy](../../gitea-proxy) with an API key
-that Designer makes for each run. The [architecture guide](docs/README.md) explains how it works and how it connects
-to other services.
+it, with the files of the app. The assistant answers with the changes, and Designer writes them into the app. The
+[architecture guide](docs/README.md) explains how it works and how it connects to other services.
 
 ## Prerequisites
 
 - An Azure key for Azure OpenAI and for Claude on Azure AI Foundry. An OpenAI key works instead of Azure.
 - Optional: a Langfuse project. Without Langfuse, the assistant records no traces and uses the local prompt files in
   [agents/prompts/](agents/prompts/README.md).
-- The local Designer stack, since the assistant clones and pushes through its gitea-proxy.
+- The local Designer stack, which sends the requests and generates data model files.
 
 ## Run
 
 [`.env.example`](.env.example) lists the configuration with defaults. To run in Docker, copy it to `.env.docker`, add
-your keys and run `docker compose up`. The container joins Designer's `designer_default` network, so start the
-Designer stack first.
+your keys and run `docker compose up`.
 
 To run with Python, install [uv](https://docs.astral.sh/uv/), copy `.env.example` to `.env` and add your keys:
 

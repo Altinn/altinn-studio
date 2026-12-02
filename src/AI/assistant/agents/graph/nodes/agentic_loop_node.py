@@ -8,7 +8,6 @@ scan, read, load skills and fetch docs.
 from __future__ import annotations
 
 import os
-import posixpath
 import re
 import subprocess
 import time
@@ -17,7 +16,6 @@ from typing import Any
 from agents.altinn.app_version import detect_app_version_profile
 from agents.core import (
     AssistantMessage,
-    CommitSessionBranchTool,
     DatamodelSyncTool,
     DiscardFileChangesTool,
     EditFileTool,
@@ -26,8 +24,8 @@ from agents.core import (
     LoopContext,
     LoopResult,
     PolicySubjectsTool,
-    PreviewRenderCheckTool,
     ReadFileTool,
+    SaveChangesTool,
     ScanRepoTool,
     SessionContext,
     Skill,
@@ -48,8 +46,7 @@ from agents.core import (
 )
 from agents.graph.state import AgentState
 from agents.services.events import AgentEvent, permission_broker, sink
-from agents.services.git import git_ops, repo_manager
-from shared.config.base_config import get_config
+from agents.services.git import git_ops
 from shared.utils.langfuse_utils import get_current_trace_id
 from shared.utils.logging_utils import get_logger
 from shared.utils.recent_turns import HISTORY_MAX_TURNS, truncate_to_history_limit
@@ -64,7 +61,7 @@ _TOOL_STATUS_MESSAGES = {
     "write_file": "Skriver",
     "discard_file_changes": "Tilbakestiller",
     "verify_changes": "Validerer endringer",
-    "commit_session_branch": "Lagrer endringer",
+    "save_changes": "Lagrer endringer",
     "skill": "Henter kunnskap om",
     "web_fetch": "Leser dokumentasjon",
 }
@@ -104,7 +101,7 @@ _TOOL_PENDING_MESSAGES = {
     "write_file": "Skriver fil",
     "discard_file_changes": "Tilbakestiller fil",
     "verify_changes": "Validerer endringer",
-    "commit_session_branch": "Lagrer endringer",
+    "save_changes": "Lagrer endringer",
     "skill": "Henter kunnskap",
     "web_fetch": "Leser dokumentasjon",
 }
@@ -140,7 +137,7 @@ _TOOL_PHASES: dict[str, str] = {
     "discard_file_changes": _PHASE_WRITING,
     "altinn_datamodel_sync": _PHASE_WRITING,
     "verify_changes": _PHASE_VERIFYING,
-    "commit_session_branch": _PHASE_COMMITTING,
+    "save_changes": _PHASE_COMMITTING,
 }
 
 
@@ -254,16 +251,6 @@ async def handle(state: AgentState) -> AgentState:
     )
 
     _apply_result_to_state(state, result, ctx)
-    if state.allow_app_changes:
-        result = await _repair_render_failures(
-            state,
-            result,
-            ctx,
-            registry=registry,
-            adapter=adapter,
-            system_prompt=system_prompt,
-            on_event=on_event,
-        )
     _record_response(state, result, ctx)
     if result.reason is TerminationReason.CANCELLED:
         return state
@@ -274,15 +261,8 @@ async def handle(state: AgentState) -> AgentState:
 
 
 def _record_response(state: AgentState, result: LoopResult, ctx: LoopContext) -> None:
-    """Record the response for the trace output.
-
-    Call this function after the repair round, because the model can commit in that round.
-    """
-    state.assistant_response = {
-        "text": result.final_text,
-        "sources": ctx.extras.get("sources", []),
-        "commit": ctx.extras.get("commit"),
-    }
+    """Record the response for the trace output."""
+    state.assistant_response = {"text": result.final_text, "sources": ctx.extras.get("sources", [])}
 
 
 def _fail_if_unsaved(state: AgentState, unsaved_files: list[str]) -> None:
@@ -304,87 +284,27 @@ def _fail_if_unsaved(state: AgentState, unsaved_files: list[str]) -> None:
 def _unsaved_files(ctx: LoopContext) -> list[str]:
     """Return the files that the assistant edited but did not save.
 
-    An edit is saved if it is on the remote session branch. The session has its
-    own clone of the app, and each turn starts from the saved state. Thus all
-    changes in the clone are edits of this turn. The function asks git,
-    because a flag of a tool cannot show that a later edit is not saved. If
-    git cannot read the clone, each file that the tools edited is unsaved.
+    Each turn has its own working copy, so all changes in it are edits of this
+    turn. The function asks git, because a flag of a tool cannot show that a
+    later edit is not saved. If git cannot read the working copy, each file
+    that the tools edited is unsaved.
     """
     try:
-        return sorted({*git_ops.uncommitted_files(ctx.repo_path), *git_ops.unpushed_files(ctx.repo_path)})
+        return git_ops.uncommitted_files(ctx.repo_path)
     except (OSError, subprocess.SubprocessError) as exc:
-        log.warning("Cannot read the clone of session %s. The node uses the edit list: %s", ctx.session_id, exc)
+        log.warning("Cannot read the working copy of session %s. The node uses the edit list: %s", ctx.session_id, exc)
         return sorted(ctx.extras.get("changed_files") or set())
 
 
-MAX_RENDER_REPAIR_ROUNDS = 1
-
-
-async def _repair_render_failures(
-    state: AgentState,
-    result: LoopResult,
-    ctx: LoopContext,
-    *,
-    registry,
-    adapter,
-    system_prompt: str,
-    on_event,
-) -> LoopResult:
-    """Do a render check of the pushed app, and send failures to the model.
-
-    The prompt tells the model to do the check. But a check that the model did
-    not do looks the same as a check that passed. The check renders the remote
-    session branch, thus it runs only if that branch has all edits. Return the
-    last loop result.
-    """
-    if _PREVIEW_CHECK_TOOL not in registry:
-        return result
-    if result.reason is TerminationReason.CANCELLED or not ctx.extras.get("session_pushed") or _unsaved_files(ctx):
-        return result
-
-    check = PreviewRenderCheckTool()
-    args = check.input_schema.model_validate({})
-    for attempt in range(MAX_RENDER_REPAIR_ROUNDS + 1):
-        try:
-            outcome = await check.run(args, ctx)
-        except Exception:
-            log.exception("Render check raised for session %s", state.session_id)
-            return result
-        if outcome.metadata.get("unavailable") or not outcome.is_error:
-            return result
-        if sink.is_cancelled(state.session_id):
-            return result
-        if attempt == MAX_RENDER_REPAIR_ROUNDS:
-            log.warning(
-                "Render check still failing for session %s after %s repair round(s)",
-                state.session_id,
-                MAX_RENDER_REPAIR_ROUNDS,
-            )
-            state.tests_passed = False
-            state.verify_notes = [f"A page still fails to render after {MAX_RENDER_REPAIR_ROUNDS} repair round(s)."]
-            if _unsaved_files(ctx):
-                state.verify_notes.append(
-                    "A repair round was never committed, so the last check ran against the previous commit."
-                )
-            return result
-
-        log.info("Render check failed for session %s; asking the model to fix", state.session_id)
-        repair_message, history = _framed_turn(state, outcome.content)
-        result = await run_loop(
-            user_message=repair_message,
-            system_prompt=system_prompt,
-            registry=registry,
-            adapter=adapter,
-            ctx=ctx,
-            max_turns=_DEFAULT_MAX_TURNS,
-            is_cancelled=lambda: sink.is_cancelled(state.session_id),
-            on_event=on_event,
-            history=history,
-        )
-        _apply_result_to_state(state, result, ctx)
-        if result.reason is TerminationReason.CANCELLED:
-            return result
-    return result
+def _change_set(ctx: LoopContext) -> list[dict]:
+    """The saved changes, which Designer writes into the app. Empty if git cannot read the working copy."""
+    if not ctx.start_commit:
+        return []
+    try:
+        return git_ops.change_set(ctx.repo_path, ctx.start_commit)
+    except OSError, subprocess.SubprocessError:
+        log.exception("Cannot read the saved changes of session %s", ctx.session_id)
+        return []
 
 
 def _augment_goal_for_missing_spec(state: AgentState) -> str:
@@ -409,22 +329,15 @@ def _augment_goal_for_missing_spec(state: AgentState) -> str:
     return f"{notice}\n\n---\n\n{goal}"
 
 
-_PREVIEW_CHECK_TOOL = "preview_render_check"
-
-
 def _build_registry(skills: list[Skill]) -> ToolRegistry:
     """Register every tool available in workflow mode, all in-process."""
-    # The render check works only with the local Designer stack.
-    preview_check = get_config().PREVIEW_CHECK_ENABLED
     registry = ToolRegistry()
     for tool in _internal_tools(skills):
-        if tool.name != _PREVIEW_CHECK_TOOL or preview_check:
-            registry.register(tool)
+        registry.register(tool)
     return registry
 
 
 def _internal_tools(skills: list[Skill]) -> list[Tool]:
-    """Every tool that exists.  `_build_registry` decides which ones the model gets."""
     return [
         ScanRepoTool(),
         ReadFileTool(),
@@ -432,8 +345,7 @@ def _internal_tools(skills: list[Skill]) -> list[Tool]:
         WriteFileTool(),
         DiscardFileChangesTool(),
         VerifyChangesTool(),
-        CommitSessionBranchTool(),
-        PreviewRenderCheckTool(),
+        SaveChangesTool(),
         SkillTool(skills),
         LayoutPropsTool(),
         PolicySubjectsTool(),
@@ -576,9 +488,11 @@ def _emit_workflow_completion(
     """Send the final `assistant_message` and `done`.
 
     Without these two events, the frontend shows empty bubbles and does not
-    end the run. For example, it does not check out the pushed branch.
+    end the run. Designer writes `changes` into the app and strips them before
+    the message goes to the browser.
     """
-    changes = _changes_sentence(unsaved_files, pushed=bool(ctx.extras.get("session_pushed")))
+    change_set = _change_set(ctx)
+    changes = _changes_sentence(unsaved_files, saved=bool(change_set))
     summary, security_notice = _extract_security_notice(_final_summary_text(result, changes=changes))
     if unsaved_files and result.reason is TerminationReason.COMPLETED:
         # The model can say that the change is done when the edits are not
@@ -587,9 +501,8 @@ def _emit_workflow_completion(
     message_data = {
         "author": "assistant",
         "content": summary,
-        # The user reads this list as the files that changed in the app.
-        # The tools record the path as the model wrote it, such as `./App/a.json`. Git gives `App/a.json`.
-        "filesChanged": [path for path in state.changed_files if posixpath.normpath(path) not in unsaved_files],
+        "filesChanged": [change["path"] for change in change_set],
+        "changes": change_set,
         "sources": _sources_the_user_can_open(ctx),
     }
     if security_notice:
@@ -609,11 +522,6 @@ def _emit_workflow_completion(
                 "Ignoring the report for session %s: the turn had no attachment content",
                 state.session_id,
             )
-    # A cancelled turn sends no final message. Thus the repo manager keeps the
-    # push, and the final message of the next turn gives the branch.
-    pushed_branch = repo_manager.get_repo_manager().take_unreported_push(state.session_id)
-    if pushed_branch:
-        message_data["pushedBranch"] = pushed_branch
     trace_id = state.trace_id or get_current_trace_id()
     if trace_id:
         message_data["traceId"] = trace_id
@@ -683,7 +591,7 @@ def _strip_sources_line(text: str) -> str:
     return _SOURCES_LINE_RE.sub("", text)
 
 
-def _changes_sentence(unsaved_files: list[str], *, pushed: bool) -> str:
+def _changes_sentence(unsaved_files: list[str], *, saved: bool) -> str:
     """Tell the user if the changes are saved.
 
     A run that stopped before the end has no text from the model, thus the
@@ -695,8 +603,8 @@ def _changes_sentence(unsaved_files: list[str], *, pushed: bool) -> str:
     if unsaved_files:
         files = _norwegian_list([f"`{path}`" for path in unsaved_files])
         return f"Endringene i {files} er ikke lagret."
-    if pushed:
-        return "Endringene jeg rakk å gjøre, er lagret i sesjons-grenen."
+    if saved:
+        return "Endringene jeg rakk å gjøre, er lagt inn i appen. Du kan se over dem og dele dem når du vil."
     return "Jeg gjorde ingen endringer."
 
 

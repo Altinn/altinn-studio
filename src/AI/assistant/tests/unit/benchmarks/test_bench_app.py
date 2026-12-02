@@ -11,8 +11,16 @@ from pathlib import Path
 import httpx
 import pytest
 
-from benchmarks import agent_task, app_templates, bench_app
-from benchmarks.bench_app import BenchApp, BenchAppError, app_name, build_app_tree, clone_branch, create_bench_app
+from benchmarks import app_templates, bench_app
+from benchmarks.bench_app import (
+    BenchApp,
+    BenchAppError,
+    app_name,
+    build_app_tree,
+    clone_branch,
+    create_bench_app,
+    push_branch,
+)
 
 NOW = datetime(2026, 11, 25, 9, 30, 15, tzinfo=UTC)
 API_KEY = "secret-api-key"
@@ -72,10 +80,9 @@ def test_the_app_name_is_one_designer_accepts(template):
 
 
 def test_the_urls_default_to_the_local_stack(monkeypatch):
-    for name in ("BENCH_GITEA_CLONE_BASE", "BENCH_GITEA_PROXY_URL", "BENCH_ORG"):
+    for name in ("BENCH_GITEA_CLONE_BASE", "BENCH_ORG"):
         monkeypatch.delenv(name, raising=False)
     app = BenchApp(org="ttd", app="bench-v9-x", template="v9")
-    assert app.agent_url == "http://gitea-proxy:81/ttd/bench-v9-x.git"
     assert bench_app.clone_url(app.repo) == "http://localhost/repos/ttd/bench-v9-x.git"
     assert bench_app.bench_org() == "ttd"
 
@@ -137,13 +144,19 @@ def test_a_branch_of_the_app_clones(gitea, tmp_path):
     assert API_KEY not in str(raised.value)
 
 
-def test_a_session_without_a_branch_built_nothing_and_a_failed_clone_is_an_error(gitea, tmp_path, monkeypatch):
-    monkeypatch.setenv("AGENT_DESIGNER_API_KEY", API_KEY)
+def test_the_result_pushes_to_a_branch_that_a_later_push_replaces(gitea, tmp_path):
+    """The render check shows a branch, and each round of the render fix pushes the app again."""
     app = create_bench_app("v9", org="ttd", api_key=API_KEY, now=NOW)
+    clone = clone_branch(app.repo, "master", tmp_path / "clone", API_KEY)
+    repository = gitea.repos / "ttd" / f"{app.app}.git"
 
-    assert agent_task.clone_result_branch(app, "0123456789", tmp_path) is None
-    with pytest.raises(BenchAppError):
-        agent_task.clone_result_branch(BenchApp("ttd", "finnes-ikke", "v9"), "0123456789", tmp_path / "other")
+    (clone / "App/new.txt").write_text("first", encoding="utf-8")
+    push_branch(clone, app.repo, "bench-01234567", API_KEY)
+    (clone / "App/new.txt").write_text("second", encoding="utf-8")
+    push_branch(clone, app.repo, "bench-01234567", API_KEY)
+
+    assert _git(repository, "show", "bench-01234567:App/new.txt") == "second"
+    assert _git(repository, "rev-list", "--count", "master") == "1\n"
 
 
 @pytest.mark.parametrize(

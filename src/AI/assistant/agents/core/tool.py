@@ -30,7 +30,7 @@ class LoopContext:
     Carries session-scoped state and service handles tools may need.
 
     `designer_api_key` is Optional so the loop can run in pure unit
-    tests without git-proxy credentials.  Real tools fail fast (with a
+    tests without Designer credentials.  Real tools fail fast (with a
     clean error) if they require a service that's `None` at call time.
 
     `extras` is an escape hatch for ad-hoc test fixtures and incremental
@@ -50,7 +50,7 @@ class LoopContext:
     # in read-only sessions; None means denials are final.
     permission_requester: Callable[[str], Awaitable[bool]] | None = None
     app_version_profile: AppVersionProfile = V8_PROFILE
-    # The commit that the session started from, or None if it is unknown.
+    # The baseline commit of the working copy, or None if it is unknown.
     # `verify_changes` compares the app with this commit.
     start_commit: str | None = None
     # The loop cuts every tool result at this many characters.  `run_loop`
