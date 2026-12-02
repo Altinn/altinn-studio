@@ -24,7 +24,6 @@ import {
 } from '../../utils/editSubformTableColumnsUtils';
 import { DataModelBindingsCombobox } from './DataModelBindingsCombobox';
 import { useLayoutSetsQuery } from 'app-shared/hooks/queries/useLayoutSetsQuery';
-import type { IDataModelBindingsKeyValueExplicit } from '../../../../../types/global';
 import { getTextResourceId } from '../../../../../utils/textResourceUtils';
 
 export type EditColumnElementProps = {
@@ -67,16 +66,16 @@ export const EditColumnElement = ({
     });
   };
 
-  const handleBindingChange = (
-    dataModelBindings: IDataModelBindingsKeyValueExplicit,
-    dataModelBindingKey: string,
-  ) => {
-    const { field } = dataModelBindings[dataModelBindingKey];
-    const updatedTableColumn = {
-      ...tableColumn,
-      cellContent: { query: field },
-    };
-    onChange(updatedTableColumn);
+  const clearComponent = () => {
+    setSelectedComponentId(undefined);
+    onChange({ ...tableColumn, cellContent: { query: '' } });
+  };
+
+  const handleBindingChange = (bindingComponent: FormItem, dataModelBindingKey: string) => {
+    // A column without a field can't point to its component, so keep the component chosen.
+    setSelectedComponentId(bindingComponent.id);
+    const field = bindingComponent.dataModelBindings[dataModelBindingKey]?.field ?? '';
+    onChange({ ...tableColumn, cellContent: { query: field } });
   };
 
   const subformDefaultDataModel = getDefaultDataModel(layoutSets, subformLayout);
@@ -97,6 +96,7 @@ export const EditColumnElement = ({
       <EditColumnElementComponentSelect
         components={availableComponents}
         onSelectComponent={selectComponent}
+        onClearComponent={clearComponent}
         selectedId={component?.id}
       />
       {hasMultipleDataModelBindings && (
@@ -105,7 +105,7 @@ export const EditColumnElement = ({
           componentType={component?.type}
           dataModelBindings={component?.dataModelBindings}
           onDataModelBindingChange={(dataModelBindingKey: string) =>
-            handleBindingChange(component?.dataModelBindings, dataModelBindingKey)
+            handleBindingChange(component, dataModelBindingKey)
           }
           initialDataModelBindingKey={
             findDataModelBindingKey(component, cellValue) ?? dataModelBindingKeys[0]
@@ -150,17 +150,20 @@ const EditColumnElementHeader = ({ columnNumber }: EditColumnElementHeaderProps)
 export type EditColumnElementComponentSelectProps = {
   components: FormItem[];
   onSelectComponent: (value: string) => void;
+  onClearComponent: () => void;
   selectedId?: string;
 };
 export const EditColumnElementComponentSelect = ({
   components,
   onSelectComponent,
+  onClearComponent,
   selectedId,
 }: EditColumnElementComponentSelectProps) => {
   const { t } = useTranslation();
 
   const handleSelectedChange = (item: StudioSuggestionItem | null) => {
     if (item) onSelectComponent(item.value);
+    else onClearComponent();
   };
 
   const selectedItem: StudioSuggestionItem = selectedId

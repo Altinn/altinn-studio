@@ -333,12 +333,15 @@ describe('EditColumnElementComponentSelect', () => {
     ).toHaveValue('postPlace');
   });
 
-  it('should leave a saved column as it is when the clear button in the component picker is clicked', async () => {
+  it('should empty the field of a saved column when the component is cleared', async () => {
     const user = userEvent.setup();
     const onChangeMock = vi.fn();
+    const headerContent = getTextResourceId(
+      subformLayoutMock.component3.textResourceBindings.title,
+    );
     renderEditColumnElement({
       tableColumn: {
-        headerContent: getTextResourceId(subformLayoutMock.component3.textResourceBindings.title),
+        headerContent,
         cellContent: { query: subformLayoutMock.component3.dataModelBindings.simpleBinding.field },
       },
       onChange: onChangeMock,
@@ -348,12 +351,28 @@ describe('EditColumnElementComponentSelect', () => {
       screen.getAllByRole('button', { name: textMock('general.clear_selection') })[0],
     );
 
-    expect(
-      screen.getByRole('combobox', {
-        name: textMock('ux_editor.properties_panel.subform_table_columns.choose_component'),
-      }),
-    ).toHaveValue(subformLayoutMock.component3Id);
-    expect(onChangeMock).not.toHaveBeenCalled();
+    expect(onChangeMock).toHaveBeenCalledWith({ headerContent, cellContent: { query: '' } });
+  });
+
+  it('should empty the field of a saved column when the field is cleared', async () => {
+    const user = userEvent.setup();
+    const onChangeMock = vi.fn();
+    const headerContent = getTextResourceId(
+      subformLayoutMock.component4.textResourceBindings.title,
+    );
+    renderEditColumnElement({
+      tableColumn: {
+        headerContent,
+        cellContent: { query: subformLayoutMock.component4.dataModelBindings.postPlace.field },
+      },
+      onChange: onChangeMock,
+    });
+
+    await user.click(
+      screen.getAllByRole('button', { name: textMock('general.clear_selection') })[1],
+    );
+
+    expect(onChangeMock).toHaveBeenCalledWith({ headerContent, cellContent: { query: '' } });
   });
 });
 
