@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
@@ -47,10 +48,17 @@ internal sealed class ServiceTaskResultApiDetector
         + "Call sites found:";
 
     private readonly CSharpSourceScanner _scanner;
+    private readonly CSharpSourceScanner? _liveView;
 
-    public ServiceTaskResultApiDetector(CSharpSourceScanner scanner)
+    /// <param name="scanner">The view to detect in: the pristine view, so that the v8 compilation binds the names.</param>
+    /// <param name="liveView">
+    /// The rewritten source, when it differs from <paramref name="scanner"/>. A match whose name the rewritten file no
+    /// longer has was ported by <see cref="ServiceTaskExecuteMigration"/>, and is not reported.
+    /// </param>
+    public ServiceTaskResultApiDetector(CSharpSourceScanner scanner, CSharpSourceScanner? liveView = null)
     {
         _scanner = scanner;
+        _liveView = liveView;
     }
 
     public MigrationResult Detect()
@@ -58,6 +66,22 @@ internal sealed class ServiceTaskResultApiDetector
         var matches = _scanner.Files.SelectMany(file =>
             file.SemanticModel is { } semanticModel ? SemanticMatches(file, semanticModel) : SyntaxMatches(file)
         );
+
+        if (_liveView is not null && !ReferenceEquals(_liveView, _scanner))
+        {
+            var liveNames = _liveView.Files.ToDictionary(
+                static file => file.RelativePath,
+                static file =>
+                    file.Root.DescendantNodes()
+                        .OfType<SimpleNameSyntax>()
+                        .Select(static name => name.Identifier.ValueText)
+                        .ToHashSet(StringComparer.Ordinal),
+                StringComparer.Ordinal
+            );
+            matches = matches.Where(match =>
+                liveNames.TryGetValue(match.RelativePath, out var names) && names.Contains(match.Symbol)
+            );
+        }
 
         return WarnOnlyDetector.Report(Summary, matches);
     }

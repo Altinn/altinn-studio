@@ -1,0 +1,657 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+
+/// <summary>
+/// Ports a v8 <c>IServiceTask</c> to the v9 pipeline. v8 called <c>Task&lt;ServiceTaskResult&gt;
+/// Execute(ServiceTaskContext)</c>. v9 has no such member: it calls <c>DefineExecute(PipelineBuilder.ServiceTask)</c>,
+/// which composes the task's stages, and has no default, so the app stops building until each task has one.
+/// </summary>
+/// <remarks>
+/// <p>A v8 task is one piece of work, which is one stage in v9. The task gets a <c>DefineExecute</c> beside its
+/// <c>Execute</c> that runs it as that stage, and <c>Execute</c> takes the <c>StageContext</c>, which has the members
+/// of the <c>ServiceTaskContext</c> it took. <c>ServiceTaskContext</c> is <c>StageContext</c> wherever the app names
+/// it, so a helper that <c>Execute</c> hands the context to still takes it.</p>
+/// <p><c>ServiceTaskResult.FailedAbortProcessNext()</c> becomes <c>FailedPermanent</c>: v9 has no failure that
+/// leaves the process waiting for the next request, and a permanent failure is the one that does not run the work
+/// again. The other v8 results depend on what the app means by them and are left for
+/// <see cref="ServiceTaskResultApiDetector"/> to report.</p>
+/// <p>A task whose <c>Execute</c> another type overrides or inherits, or that does not return
+/// <c>Task&lt;ServiceTaskResult&gt;</c>, is reported instead. Runs before the IServiceTask namespace rewrite, while
+/// the v8 compilation still binds the names it looks for. Without a compilation, a type is a v8 service task when
+/// its base list names <c>IServiceTask</c>, unless the app declares an interface of that name.</p>
+/// </remarks>
+internal sealed class ServiceTaskExecuteMigration
+{
+    private const string V8Namespace = "Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks";
+    private const string InterfaceName = "IServiceTask";
+    private const string ContextName = "ServiceTaskContext";
+    private const string StageContextName = "StageContext";
+    private const string ResultName = PipelineApi.ServiceTaskResult;
+    private const string ExecuteName = "Execute";
+    private const string AbortFactory = "FailedAbortProcessNext";
+    private const string PermanentFactory = "FailedPermanent";
+
+    private static readonly string _definition =
+        $"public void {PipelineApi.DefineExecute}({PipelineApi.ServiceTaskBuilder} pipeline) => "
+        + $"pipeline.{PipelineApi.Stage}({ExecuteName});";
+
+    private readonly CSharpSourceScanner _scanner;
+
+    public ServiceTaskExecuteMigration(CSharpSourceScanner scanner)
+    {
+        _scanner = scanner;
+    }
+
+    public MigrationResult Migrate(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var messages = new List<UpgradeMessage>();
+        // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
+        var files = _scanner.Files.ToArray();
+        var app = new AppNames(files);
+
+        var ports = new Dictionary<ScannedCSharpFile, HashSet<MethodDeclarationSyntax>>();
+        var reported = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        foreach (var file in files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var type in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                var execute = file.SemanticModel is { } semanticModel
+                    ? FindSemantically(file, type, semanticModel, reported, messages, cancellationToken)
+                    : FindSyntactically(file, type, app, messages);
+                if (execute is null || !CanPort(file, type, execute, messages))
+                {
+                    continue;
+                }
+
+                if (!ports.TryGetValue(file, out var methods))
+                {
+                    methods = [];
+                    ports[file] = methods;
+                }
+
+                methods.Add(execute);
+            }
+        }
+
+        var portedAny = false;
+        var failures = new List<string>();
+        foreach (var file in files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var methods = ports.GetValueOrDefault(file) ?? [];
+            var rewriter = new FileRewriter(file, app, methods);
+            var root = (CompilationUnitSyntax)rewriter.Visit(file.Root);
+            if (!rewriter.Changed)
+            {
+                continue;
+            }
+
+            if (methods.Count > 0)
+            {
+                root = EnsurePipelineUsing(root, app);
+            }
+
+            var updated = _scanner.Update(file, root);
+            foreach (var method in methods)
+            {
+                portedAny = true;
+                var type = method.Ancestors().OfType<TypeDeclarationSyntax>().First();
+                messages.Ok(
+                    $"{Location(file, method)}: {type.Identifier.ValueText}.{ExecuteName} runs as the task's one stage, "
+                        + $"from the {PipelineApi.DefineExecute} added beside it, and takes the {StageContextName}"
+                );
+            }
+
+            failures.AddRange(
+                updated
+                    .Root.GetAnnotatedNodes(FileRewriter.Failure)
+                    .Select(node => $"{updated.RelativePath}:{updated.GetLine(node)}")
+            );
+            if (rewriter.RenamedContext && methods.Count == 0)
+            {
+                messages.Ok($"{updated.RelativePath}: {ContextName} is {StageContextName}");
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            messages.Warn(
+                $"ServiceTaskResult.{AbortFactory}() is {PermanentFactory}(...) in {string.Join(", ", failures)}. v9 has "
+                    + "no failure that waits for the next process/next: the task fails, and the process stays on it. "
+                    + "Write in the message why the task failed."
+            );
+        }
+
+        if (portedAny)
+        {
+            messages.Warn(
+                "v9 can run a stage more than once: after an error, after a FailedRetryable, or after a restart. "
+                    + "Check that each ported Execute is safe to run again, and give a call to another service that "
+                    + "must happen once context.StepId as its idempotency key."
+            );
+        }
+
+        return new MigrationResult(messages);
+    }
+
+    /// <summary>
+    /// The type's own <c>Execute</c> that implements the v8 interface, resolved through the compilation. A task that
+    /// gets it from elsewhere, such as a base class, is reported, once per task.
+    /// </summary>
+    private static MethodDeclarationSyntax? FindSemantically(
+        ScannedCSharpFile file,
+        TypeDeclarationSyntax type,
+        SemanticModel semanticModel,
+        HashSet<ISymbol> reported,
+        List<UpgradeMessage> messages,
+        CancellationToken cancellationToken
+    )
+    {
+        if (
+            semanticModel.GetDeclaredSymbol(type, cancellationToken) is not { } symbol
+            || symbol.AllInterfaces.FirstOrDefault(IsV8ServiceTask) is not { } contract
+            || contract.GetMembers(ExecuteName).OfType<IMethodSymbol>().FirstOrDefault() is not { } member
+            || symbol.FindImplementationForInterfaceMember(member) is not IMethodSymbol implementation
+        )
+        {
+            return null;
+        }
+
+        var declaration = implementation
+            .DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(cancellationToken))
+            .OfType<MethodDeclarationSyntax>()
+            .FirstOrDefault();
+        if (declaration is not null && declaration.Parent == type)
+        {
+            return declaration;
+        }
+
+        // A partial type: another declaration holds the method and ports it.
+        if (SymbolEqualityComparer.Default.Equals(implementation.ContainingType, symbol))
+        {
+            return null;
+        }
+
+        if (reported.Add(symbol))
+        {
+            messages.Todo(
+                $"{Location(file, type)}: {symbol.Name} implements {InterfaceName}.{ExecuteName} through "
+                    + $"{implementation.ContainingType.Name}.{ExecuteName}. {Instruction(symbol.Name)}"
+            );
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Without a compilation: the type's own <c>Execute(ServiceTaskContext)</c> when its base list names
+    /// <c>IServiceTask</c>.
+    /// </summary>
+    private static MethodDeclarationSyntax? FindSyntactically(
+        ScannedCSharpFile file,
+        TypeDeclarationSyntax type,
+        AppNames app,
+        List<UpgradeMessage> messages
+    )
+    {
+        var listsInterface =
+            type.BaseList?.Types.Any(static baseType => SimpleName(baseType.Type) == InterfaceName) ?? false;
+        if (!listsInterface && !(type.Modifiers.Any(SyntaxKind.PartialKeyword) && app.PartialTasks.Contains(type)))
+        {
+            return null;
+        }
+
+        var executes = type
+            .Members.OfType<MethodDeclarationSyntax>()
+            .Where(method => IsV8Execute(method, app))
+            .ToList();
+        if (app.DeclaresInterface)
+        {
+            if (executes.Count > 0)
+            {
+                messages.Todo(
+                    $"{Location(file, type)}: {type.Identifier.ValueText} may implement the Altinn {InterfaceName} or "
+                        + "the app's own interface of that name, which cannot be told apart without a compilation of "
+                        + $"the app. If it implements the Altinn one: {Instruction(type.Identifier.ValueText)}"
+                );
+            }
+
+            return null;
+        }
+
+        if (executes.Count == 0)
+        {
+            // A v9 task composes its pipeline instead, and a partial task may hold Execute in another declaration.
+            if (
+                listsInterface
+                && !type.Modifiers.Any(SyntaxKind.PartialKeyword)
+                && !HasMember(type, PipelineApi.DefineExecute)
+                && ImportsV8Namespace(file)
+            )
+            {
+                messages.Todo(
+                    $"{Location(file, type)}: {type.Identifier.ValueText} lists {InterfaceName} but declares no "
+                        + $"{ExecuteName}({ContextName}), so a base class may hold it, which cannot be followed without "
+                        + $"a compilation of the app. If it does: {Instruction(type.Identifier.ValueText)}"
+                );
+            }
+
+            return null;
+        }
+
+        return executes.FirstOrDefault(static method => method.ExplicitInterfaceSpecifier is not null) ?? executes[0];
+    }
+
+    /// <summary>
+    /// Whether the method can run as the task's one stage as it is, and the to-do when it cannot.
+    /// </summary>
+    private static bool CanPort(
+        ScannedCSharpFile file,
+        TypeDeclarationSyntax type,
+        MethodDeclarationSyntax method,
+        List<UpgradeMessage> messages
+    )
+    {
+        string? reason = null;
+        if (HasMember(type, PipelineApi.DefineExecute))
+        {
+            reason = $"It declares a {PipelineApi.DefineExecute} already.";
+        }
+        else if (
+            method.Modifiers.Any(static modifier =>
+                modifier.IsKind(SyntaxKind.VirtualKeyword)
+                || modifier.IsKind(SyntaxKind.OverrideKeyword)
+                || modifier.IsKind(SyntaxKind.AbstractKeyword)
+                || modifier.IsKind(SyntaxKind.StaticKeyword)
+            ) || (method.Body is null && method.ExpressionBody is null)
+        )
+        {
+            reason = $"Other types may override or inherit its {ExecuteName}.";
+        }
+        else if (!ReturnsTaskOfResult(method.ReturnType))
+        {
+            reason = $"Its {ExecuteName} returns {method.ReturnType}, and a stage returns Task<{ResultName}>.";
+        }
+        else if (
+            type.Members.OfType<MethodDeclarationSyntax>()
+                .Count(other => other.Identifier.ValueText == ExecuteName && other.ParameterList.Parameters.Count == 1)
+            > 1
+        )
+        {
+            reason = $"It declares more than one {ExecuteName} with one parameter.";
+        }
+
+        if (reason is null)
+        {
+            return true;
+        }
+
+        messages.Todo(
+            $"{Location(file, method)}: {type.Identifier.ValueText}.{ExecuteName} was not ported: v9's "
+                + $"{InterfaceName} has no {ExecuteName}. {reason} {Instruction(type.Identifier.ValueText)}"
+        );
+        return false;
+    }
+
+    private static string Instruction(string typeName) =>
+        $"Give {typeName} a {PipelineApi.DefineExecute}({PipelineApi.ServiceTaskBuilder} pipeline) that runs the "
+        + $"work as stages, as in pipeline.{PipelineApi.Stage}({ExecuteName}) with {ExecuteName} taking a "
+        + $"{StageContextName} and returning Task<{ResultName}>.";
+
+    private static bool IsV8Execute(MethodDeclarationSyntax method, AppNames app) =>
+        method.Identifier.ValueText == ExecuteName
+        && method.ParameterList.Parameters.Count == 1
+        && SimpleName(method.ParameterList.Parameters[0].Type) == ContextName
+        && !app.DeclaresContext
+        && (
+            method.ExplicitInterfaceSpecifier is null
+            || SimpleName(method.ExplicitInterfaceSpecifier.Name) == InterfaceName
+        );
+
+    private static bool ReturnsTaskOfResult(TypeSyntax type) =>
+        RightmostName(type) is GenericNameSyntax { Identifier.ValueText: "Task" } task
+        && task.TypeArgumentList.Arguments is [var argument]
+        && SimpleName(argument) == ResultName;
+
+    private static bool HasMember(TypeDeclarationSyntax type, string name) =>
+        type.Members.Any(member =>
+            member switch
+            {
+                MethodDeclarationSyntax method => method.Identifier.ValueText == name,
+                PropertyDeclarationSyntax property => property.Identifier.ValueText == name,
+                _ => false,
+            }
+        );
+
+    private static bool ImportsV8Namespace(ScannedCSharpFile file) =>
+        file.Root.DescendantNodes().OfType<UsingDirectiveSyntax>().Any(static directive => IsV8Using(directive));
+
+    private static bool IsV8Using(UsingDirectiveSyntax directive) =>
+        directive.Alias is null && directive.Name?.ToString() == V8Namespace;
+
+    private static bool IsV8ServiceTask(INamedTypeSymbol type) => IsV8Type(type, InterfaceName);
+
+    private static bool IsV8Type(ISymbol? symbol, string name) =>
+        symbol is INamedTypeSymbol type
+        && type.Name == name
+        && type.ContainingNamespace.ToDisplayString() == V8Namespace
+        && CSharpSemanticQueries.IsAltinnAppSymbol(type);
+
+    /// <summary>
+    /// Adds <c>using Altinn.App.Core.Features.Process;</c> when no using brings the namespace of the stage context
+    /// and builder into scope, either directly or through the v8 namespace, which the IServiceTask namespace rewrite
+    /// moves to it.
+    /// </summary>
+    private static CompilationUnitSyntax EnsurePipelineUsing(CompilationUnitSyntax root, AppNames app)
+    {
+        var inScope =
+            app.GlobalPipelineUsing
+            || root.DescendantNodes()
+                .OfType<UsingDirectiveSyntax>()
+                .Any(static directive =>
+                    directive.Alias is null && directive.Name?.ToString() is V8Namespace or PipelineApi.Namespace
+                );
+        if (inScope)
+        {
+            return root;
+        }
+
+        var directive = SyntaxFactory
+            .UsingDirective(SyntaxFactory.ParseName(PipelineApi.Namespace).WithLeadingTrivia(SyntaxFactory.Space))
+            .WithTrailingTrivia(SyntaxFactory.EndOfLine(EndOfLine(root)));
+        return root.AddUsings(directive);
+    }
+
+    private static string EndOfLine(SyntaxNode root) =>
+        root.DescendantTrivia().FirstOrDefault(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia)).ToString()
+            is { Length: > 0 } endOfLine
+            ? endOfLine
+            : "\n";
+
+    private static NameSyntax? RightmostName(TypeSyntax? type) =>
+        type switch
+        {
+            QualifiedNameSyntax qualified => qualified.Right,
+            AliasQualifiedNameSyntax alias => alias.Name,
+            SimpleNameSyntax simple => simple,
+            _ => null,
+        };
+
+    private static string? SimpleName(TypeSyntax? type) =>
+        RightmostName(type) is SimpleNameSyntax simple ? simple.Identifier.ValueText : null;
+
+    private static string Location(ScannedCSharpFile file, SyntaxNode node) =>
+        $"{file.RelativePath}:{file.GetLine(node)}";
+
+    /// <summary>
+    /// What the app's source declares, for the syntax fallback.
+    /// </summary>
+    private sealed class AppNames
+    {
+        public AppNames(IReadOnlyList<ScannedCSharpFile> files)
+        {
+            var declared = files
+                .SelectMany(static file => file.Root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+                .Select(static type => type.Identifier.ValueText)
+                .ToHashSet(StringComparer.Ordinal);
+            DeclaresInterface = declared.Contains(InterfaceName);
+            DeclaresContext = declared.Contains(ContextName);
+            DeclaresResult = declared.Contains(ResultName);
+
+            // A partial type lists the interface in one declaration and may hold Execute in another.
+            var partialTaskNames = files
+                .SelectMany(static file => file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                .Where(static type =>
+                    type.Modifiers.Any(SyntaxKind.PartialKeyword)
+                    && (
+                        type.BaseList?.Types.Any(static baseType => SimpleName(baseType.Type) == InterfaceName) ?? false
+                    )
+                )
+                .Select(static type => type.Identifier.ValueText)
+                .ToHashSet(StringComparer.Ordinal);
+            PartialTasks = files
+                .SelectMany(static file => file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                .Where(type => partialTaskNames.Contains(type.Identifier.ValueText))
+                .ToHashSet();
+
+            GlobalPipelineUsing = files
+                .SelectMany(static file => file.Root.Usings)
+                .Any(static directive =>
+                    directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)
+                    && directive.Alias is null
+                    && directive.Name?.ToString() is V8Namespace or PipelineApi.Namespace
+                );
+        }
+
+        public bool DeclaresInterface { get; }
+
+        public bool DeclaresContext { get; }
+
+        public bool DeclaresResult { get; }
+
+        public HashSet<TypeDeclarationSyntax> PartialTasks { get; }
+
+        /// <summary>
+        /// Whether a global using in the app's source brings the pipeline namespace, or the v8 one, into scope.
+        /// </summary>
+        public bool GlobalPipelineUsing { get; }
+    }
+
+    /// <summary>
+    /// Rewrites one file: the <c>ServiceTaskContext</c> references, the <c>FailedAbortProcessNext()</c> calls, and
+    /// the <c>Execute</c> methods to port, each with a <c>DefineExecute</c> before it.
+    /// </summary>
+    private sealed class FileRewriter(ScannedCSharpFile file, AppNames app, IReadOnlySet<MethodDeclarationSyntax> ports)
+        : CSharpSyntaxRewriter
+    {
+        private readonly SemanticModel? _semanticModel = file.SemanticModel;
+        private readonly string _endOfLine = EndOfLine(file.Root);
+
+        public bool Changed { get; private set; }
+
+        public bool RenamedContext { get; private set; }
+
+        /// <summary>
+        /// Marks the <c>FailedAbortProcessNext()</c> calls that became <c>FailedPermanent</c>, so that their lines are
+        /// read from the rewritten file.
+        /// </summary>
+        public static SyntaxAnnotation Failure { get; } = new(nameof(ServiceTaskExecuteMigration));
+
+        public override SyntaxNode? VisitClassDeclaration(ClassDeclarationSyntax node) =>
+            WithDefinitions(node, (ClassDeclarationSyntax?)base.VisitClassDeclaration(node));
+
+        public override SyntaxNode? VisitRecordDeclaration(RecordDeclarationSyntax node) =>
+            WithDefinitions(node, (RecordDeclarationSyntax?)base.VisitRecordDeclaration(node));
+
+        public override SyntaxNode? VisitStructDeclaration(StructDeclarationSyntax node) =>
+            WithDefinitions(node, (StructDeclarationSyntax?)base.VisitStructDeclaration(node));
+
+        public override SyntaxNode? VisitMethodDeclaration(MethodDeclarationSyntax node)
+        {
+            var visited = (MethodDeclarationSyntax?)base.VisitMethodDeclaration(node) ?? node;
+            if (!ports.Contains(node) || visited.ExplicitInterfaceSpecifier is null)
+            {
+                return visited;
+            }
+
+            // An explicit implementation of the v8 member implements nothing in v9: the stage calls it as the type's own.
+            var leading = visited.GetLeadingTrivia();
+            Changed = true;
+            return visited
+                .WithExplicitInterfaceSpecifier(null)
+                .WithReturnType(visited.ReturnType.WithoutLeadingTrivia())
+                .WithModifiers(
+                    SyntaxFactory
+                        .TokenList(
+                            SyntaxFactory
+                                .Token(SyntaxKind.PrivateKeyword)
+                                .WithLeadingTrivia(leading)
+                                .WithTrailingTrivia(SyntaxFactory.Space)
+                        )
+                        .AddRange(
+                            visited.Modifiers.Select(static modifier =>
+                                modifier.WithoutTrivia().WithTrailingTrivia(SyntaxFactory.Space)
+                            )
+                        )
+                );
+        }
+
+        public override SyntaxNode? VisitQualifiedName(QualifiedNameSyntax node)
+        {
+            if (node.Right.Identifier.ValueText == ContextName && IsContext(node.Right))
+            {
+                MarkContextRenamed();
+                return SyntaxFactory.ParseName($"{PipelineApi.Namespace}.{StageContextName}").WithTriviaFrom(node);
+            }
+
+            return base.VisitQualifiedName(node);
+        }
+
+        public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node)
+        {
+            var isMemberName = node.Parent switch
+            {
+                MemberAccessExpressionSyntax access => access.Name == node,
+                NameColonSyntax or NameEqualsSyntax => true,
+                _ => false,
+            };
+            if (node.Identifier.ValueText == ContextName && !isMemberName && IsContext(node))
+            {
+                MarkContextRenamed();
+                return node.WithIdentifier(SyntaxFactory.Identifier(StageContextName).WithTriviaFrom(node.Identifier));
+            }
+
+            return base.VisitIdentifierName(node);
+        }
+
+        public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
+        {
+            var visited = (InvocationExpressionSyntax?)base.VisitInvocationExpression(node) ?? node;
+            if (!IsAbortFactoryCall(node))
+            {
+                return visited;
+            }
+
+            var typeName = node.Ancestors().OfType<BaseTypeDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
+            var message = typeName is null ? "The service task failed." : $"{typeName} failed.";
+            var argument = SyntaxFactory.Argument(
+                SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(message))
+            );
+            var expression = visited.Expression switch
+            {
+                MemberAccessExpressionSyntax access => access.WithName(
+                    SyntaxFactory.IdentifierName(PermanentFactory).WithTriviaFrom(access.Name)
+                ),
+                IdentifierNameSyntax identifier => SyntaxFactory
+                    .IdentifierName(PermanentFactory)
+                    .WithTriviaFrom(identifier),
+                var other => other,
+            };
+            Changed = true;
+            return visited
+                .WithExpression(expression)
+                .WithArgumentList(visited.ArgumentList.WithArguments(SyntaxFactory.SingletonSeparatedList(argument)))
+                .WithAdditionalAnnotations(Failure);
+        }
+
+        private void MarkContextRenamed()
+        {
+            Changed = true;
+            RenamedContext = true;
+        }
+
+        private bool IsContext(SimpleNameSyntax name) =>
+            _semanticModel is { } semanticModel
+                ? IsV8Type(semanticModel.GetSymbolInfo(name).Symbol, ContextName)
+                : !app.DeclaresContext;
+
+        private bool IsAbortFactoryCall(InvocationExpressionSyntax invocation)
+        {
+            if (invocation.ArgumentList.Arguments.Count != 0)
+            {
+                return false;
+            }
+
+            if (_semanticModel is { } semanticModel)
+            {
+                return semanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol method
+                    && method.Name == AbortFactory
+                    && IsV8Type(method.ContainingType, ResultName);
+            }
+
+            return invocation.Expression is MemberAccessExpressionSyntax access
+                && access.Name.Identifier.ValueText == AbortFactory
+                && access.Expression is NameSyntax receiver
+                && SimpleName(receiver) == ResultName
+                && !app.DeclaresResult;
+        }
+
+        /// <summary>
+        /// Puts a <c>DefineExecute</c> before each ported <c>Execute</c> of the type, with the blank line and
+        /// indentation the method had, and a blank line between the two.
+        /// </summary>
+        private T? WithDefinitions<T>(T original, T? visited)
+            where T : TypeDeclarationSyntax
+        {
+            if (visited is null)
+            {
+                return visited;
+            }
+
+            var ported = original.Members.OfType<MethodDeclarationSyntax>().Where(ports.Contains).ToList();
+            if (ported.Count == 0)
+            {
+                return visited;
+            }
+
+            var members = new List<MemberDeclarationSyntax>();
+            var index = 0;
+            foreach (var member in visited.Members)
+            {
+                var originalMember = original.Members[index++];
+                if (originalMember is MethodDeclarationSyntax method && ports.Contains(method))
+                {
+                    var leading = member.GetLeadingTrivia();
+                    var prefix = leading
+                        .TakeWhile(static trivia =>
+                            trivia.IsKind(SyntaxKind.EndOfLineTrivia) || trivia.IsKind(SyntaxKind.WhitespaceTrivia)
+                        )
+                        .ToList();
+                    var indentation = leading
+                        .LastOrDefault(static trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia))
+                        .ToString();
+                    if (prefix.Count == 0 || !prefix[^1].IsKind(SyntaxKind.WhitespaceTrivia))
+                    {
+                        prefix.Add(SyntaxFactory.Whitespace(indentation));
+                    }
+
+                    var definition =
+                        SyntaxFactory
+                            .ParseMemberDeclaration(_definition)
+                            ?.WithLeadingTrivia(prefix)
+                            .WithTrailingTrivia(SyntaxFactory.EndOfLine(_endOfLine))
+                        ?? throw new InvalidOperationException("The DefineExecute declaration does not parse.");
+                    members.Add(definition);
+                    members.Add(
+                        member.WithLeadingTrivia(
+                            new[] { SyntaxFactory.EndOfLine(_endOfLine) }.Concat(
+                                leading.SkipWhile(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia))
+                            )
+                        )
+                    );
+                    Changed = true;
+                    continue;
+                }
+
+                members.Add(member);
+            }
+
+            return (T)visited.WithMembers(SyntaxFactory.List(members));
+        }
+    }
+}
