@@ -34,7 +34,6 @@ async def decide(messages: list[dict[str, str]], questions: list[dict[str, Any]]
     """Ask the questions about the messages, and return each answer by question name. Raises when the call fails.
 
     An answer is `{"type": "predicate", "probability": …}`, or `{"type": "refusal"}` when the model would not answer.
-    The model sees a token such as «EMAIL_1» in place of each personal identifier in the messages.
     """
     tokens = current_tokens()
     messages = [{**message, "content": tokens.mask(message["content"])} for message in messages]

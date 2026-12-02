@@ -255,10 +255,7 @@ class LLMClient:
         attachments: list[AgentAttachment] | None = None,
         langfuse_prompt=None,
     ) -> str:
-        """Synchronous call to LLM  Args: system_message: System prompt user_message: User message (current question) attachments: Optional attachments for vision models  Returns: Response text
-
-        The model sees a token such as «EMAIL_1» in place of each personal identifier, also in a text attachment, and
-        the response has the real values. A PDF or an image goes to the model as it is."""
+        """Synchronous call to LLM  Args: system_message: System prompt user_message: User message (current question) attachments: Optional attachments for vision models  Returns: Response text"""
         tokens = current_tokens()
         system_message = tokens.mask(system_message)
         user_message = tokens.mask(user_message)
