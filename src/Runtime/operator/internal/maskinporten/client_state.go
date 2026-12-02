@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -528,12 +529,14 @@ func (s *ClientState) Reconcile(
 	return commands, nil
 }
 
-// scopesEqual compares two scope slices, treating nil and empty as equal.
+// scopesEqual compares two scope slices as sets. The API keeps scopes in its own order, not the
+// order they were sent in.
 func scopesEqual(a, b []string) bool {
-	if len(a) == 0 && len(b) == 0 {
-		return true
-	}
-	return reflect.DeepEqual(a, b)
+	return slices.Equal(scopeSet(a), scopeSet(b))
+}
+
+func scopeSet(scopes []string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(scopes)))
 }
 
 // EnsureTrailingSlash ensures the URL ends with a trailing slash.

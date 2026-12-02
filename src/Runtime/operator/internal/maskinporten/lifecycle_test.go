@@ -101,6 +101,7 @@ var lifecycleScenarios = []lifecycleScenario{
 		opReconcile, opPodsLoadSecret, opSetScopes, 1, opSetRotateAnnotation,
 		opReconcilePartial, cmdUpdateClientInApi, opReconcile,
 	}},
+	{"scopes in another order than the API keeps them", []byte{opSetScopes, 3, opReconcile, opReconcile}},
 }
 
 func TestClientStateLifecycleScenarios(t *testing.T) {
@@ -226,6 +227,7 @@ var fuzzScopeSets = [][]string{
 	{"altinn:test/scope.read"},
 	{"altinn:test/scope.read", "altinn:test/scope.write"},
 	nil,
+	{"altinn:test/scope.write", "altinn:test/scope.read"},
 }
 
 const fuzzAltAuthority = "https://alt.test.maskinporten.no"
@@ -531,7 +533,9 @@ func (w *fuzzWorld) getClient(id string) (*ClientResponse, *crypto.Jwks) {
 	if c.jwks != nil {
 		jwks.Keys = slices.Clone(c.jwks.Keys)
 	}
-	return &ClientResponse{ClientId: id, ClientName: &name, Scopes: slices.Clone(c.scopes)}, jwks
+	// The API keeps scopes in its own order, not the order they were sent in.
+	scopes := slices.Sorted(slices.Values(c.scopes))
+	return &ClientResponse{ClientId: id, ClientName: &name, Scopes: scopes}, jwks
 }
 
 func (w *fuzzWorld) clientIdsByName() []string {

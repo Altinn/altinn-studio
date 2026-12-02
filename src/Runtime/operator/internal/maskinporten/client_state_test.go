@@ -1183,6 +1183,37 @@ func TestReconcile_NilVsEmptyScopes(t *testing.T) {
 	snapshot.Match(t, toCompactSnapshotJSON(commands), "", "json")
 }
 
+func TestReconcile_ScopesInAnotherOrder(t *testing.T) {
+	g := NewWithT(t)
+	deps := newFixture()
+
+	jwks, err := deps.crypto.CreateJwks(testCertSubj, deps.getNotAfter())
+	g.Expect(err).NotTo(HaveOccurred())
+	publicJwks, err := jwks.ToPublic()
+	g.Expect(err).NotTo(HaveOccurred())
+
+	crd := createCrd(WithFinalizer(), WithScopes([]string{"altinn:test/scope.write", "altinn:test/scope.read"}))
+	secretContent := &SecretStateContent{
+		ClientId:  testClientId,
+		Authority: testSecretStateContentAuthority,
+		Jwks:      jwks,
+		Jwk:       jwks.Keys[0],
+	}
+
+	state, err := NewClientState(
+		crd,
+		&ClientResponse{ClientId: testClientId, Scopes: []string{"altinn:test/scope.read", "altinn:test/scope.write"}},
+		publicJwks,
+		createSecret("ttd-"+testAppId),
+		secretContent,
+	)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(commands.Strings()).To(BeEmpty())
+}
+
 func TestNewClientState_NameWithMultipleHyphens(t *testing.T) {
 	g := NewWithT(t)
 
