@@ -32,6 +32,9 @@ internal static class SigningTaskUtils
 {
     private const string SigningTaskType = "signing";
 
+    /// <summary>The action the runtime abandons a task on (ProcessEngine).</summary>
+    private const string RejectAction = "reject";
+
     /// <summary>
     /// Appends a diagnostic for every signing task an instance can reach in which neither validator requires a
     /// signature of the task's own, and for each data type such a task keeps its signatures and signee states in
@@ -76,10 +79,10 @@ internal static class SigningTaskUtils
 
         foreach (var (taskId, config) in signingTasks)
         {
-            var unenforced =
-                FindUnenforced(config, taskId, metadata.DataTypes)
-                ?? FindSharedSignatures(config, taskId, signingTasks, graph, metadata.DataTypes);
-            if (unenforced is (var anchor, var reason, var fix))
+            if (
+                FindUnenforced(config, taskId, signingTasks, graph, metadata.DataTypes) is
+                (var anchor, var reason, var fix)
+            )
             {
                 diagnostics.Add(
                     Diagnostic.Create(
@@ -135,18 +138,21 @@ internal static class SigningTaskUtils
         };
 
     /// <summary>
-    /// Why nothing requires a signature in the task and how to fix it, or null when something does. A configuration
-    /// the app cannot use, which other rules report, is left alone.
+    /// Why nothing requires a signature of the task's own and how to fix it, or null when something does. A
+    /// configuration the app cannot use, which other rules report, is left alone.
     /// </summary>
     private static (XElement Anchor, string Reason, string Fix)? FindUnenforced(
         XElement config,
         string taskId,
+        List<(string Id, XElement Config)> signingTasks,
+        ProcessGraph graph,
         MetadataDataTypes dataTypes
     )
     {
         // SigningTaskValidator reads the first data type with the id, DefaultTaskValidator every one.
+        var signatureDataType = config.Element(ProcessFile.Altinn + "signatureDataType");
         if (
-            config.Element(ProcessFile.Altinn + "signatureDataType")?.Value is not { } signatureDataTypeId
+            signatureDataType?.Value is not { } signatureDataTypeId
             || dataTypes.Find(signatureDataTypeId) is not { MinCount: { } minCount }
         )
         {
@@ -166,7 +172,7 @@ internal static class SigningTaskUtils
         );
         if (minCountAppliesInTask || (runDefaultValidator && minCount > 0))
         {
-            return null;
+            return FindSharedSignatures(signatureDataType, taskId, signingTasks, graph);
         }
 
         var signatures = $"the data type '{signatureDataTypeId}'";
@@ -206,34 +212,28 @@ internal static class SigningTaskUtils
 
     /// <summary>
     /// The earlier signing task whose signatures count in this one because the two share a signature data type, or
-    /// null. A task counts as earlier when an instance can move on from it to this one.
+    /// null. A task counts as earlier when an instance can move on from it to this one without rejecting it:
+    /// abandoning a signing task removes the signatures in its data type (SigningService).
     /// </summary>
     private static (XElement Anchor, string Reason, string Fix)? FindSharedSignatures(
-        XElement config,
+        XElement signatureDataType,
         string taskId,
         List<(string Id, XElement Config)> signingTasks,
-        ProcessGraph graph,
-        MetadataDataTypes dataTypes
+        ProcessGraph graph
     )
     {
-        var element = config.Element(ProcessFile.Altinn + "signatureDataType");
-        if (element?.Value is not { Length: > 0 } dataTypeId || dataTypes.Find(dataTypeId) is null)
-        {
-            return null;
-        }
-
         foreach (var (otherId, otherConfig) in signingTasks)
         {
             if (
                 otherId != taskId
-                && otherConfig.Element(ProcessFile.Altinn + "signatureDataType")?.Value == dataTypeId
-                && graph.ReachableFrom(otherId).Contains(taskId)
+                && otherConfig.Element(ProcessFile.Altinn + "signatureDataType")?.Value == signatureDataType.Value
+                && graph.ReachableWithout(otherId, RejectAction).Contains(taskId)
             )
             {
                 return (
-                    element,
-                    $"the data type '{dataTypeId}' also holds the signatures of the signing task '{otherId}', "
-                        + "which count in this task",
+                    signatureDataType,
+                    $"the data type '{signatureDataType.Value}' also holds the signatures of the signing task "
+                        + $"'{otherId}', which count in this task",
                     "Give the task a signatureDataType of its own"
                 );
             }

@@ -88,7 +88,8 @@ public class SigningTaskUtilsTests
                 + "not true, and the data type 'signatures' has no minCount above 0. An instance can then leave the "
                 + "task unsigned. Set <altinn:signatureConfig><altinn:runDefaultValidator> to true, and the data "
                 + "type's minCount to the fewest signatures the task needs, 1 or more. Add ALTINNAPP1031 to "
-                + "<NoWarn> in the project file if a validator of the app's own requires the signatures.",
+                + "<NoWarn> in the project file only if a validator of the app's own requires the signatures of "
+                + "every signing task.",
             diagnostic.GetMessage()
         );
         Assert.Equal(ProcessPath, diagnostic.Location.GetLineSpan().Path);
@@ -215,6 +216,74 @@ public class SigningTaskUtilsTests
 
         Assert.Equal(2, diagnostics.Count);
         Assert.All(diagnostics, d => Assert.Contains("also holds the signatures of the signing task", d.GetMessage()));
+    }
+
+    [Fact]
+    public void A_Signing_Task_That_Is_Rejected_Leaves_No_Signatures_To_Count_In_Another()
+    {
+        var metadata = Metadata(SignatureDataType(""" "minCount": 1 """));
+        string Alternatives(string backToForm) =>
+            Process(
+                Task("Task_Form", "data", "")
+                    + SigningTask("Task_First", RunDefaultValidator)
+                    + SigningTask("Task_Second", RunDefaultValidator)
+                    + Gateway("Gateway_First", ["Flow_FirstBack", "Flow_FirstDone"])
+                    + Gateway("Gateway_Second", ["Flow_SecondBack", "Flow_SecondDone"]),
+                Flow("Flow_Start", "StartEvent_1", "Task_Form")
+                    + Flow("Flow_ToFirst", "Task_Form", "Task_First")
+                    + Flow("Flow_ToSecond", "Task_Form", "Task_Second")
+                    + Flow("Flow_First", "Task_First", "Gateway_First")
+                    + Flow("Flow_FirstBack", "Gateway_First", "Task_Form", backToForm)
+                    + Flow("Flow_FirstDone", "Gateway_First", "EndEvent_1", """["equals", ["gatewayAction"], "sign"]""")
+                    + Flow("Flow_Second", "Task_Second", "Gateway_Second")
+                    + Flow("Flow_SecondBack", "Gateway_Second", "Task_Form", backToForm)
+                    + Flow(
+                        "Flow_SecondDone",
+                        "Gateway_Second",
+                        "EndEvent_1",
+                        """["equals", ["gatewayAction"], "sign"]"""
+                    )
+            );
+
+        Assert.Empty(Collect(Alternatives("""["equals", ["gatewayAction"], "reject"]"""), metadata));
+        Assert.Empty(Collect(Alternatives("""[ "equals", "reject", [ " gatewayAction " ] ]"""), metadata));
+        // A condition that can hold when the task is completed.
+        Assert.Equal(2, Collect(Alternatives("""["notEquals", ["gatewayAction"], "sign"]"""), metadata).Count);
+        Assert.Equal(2, Collect(Alternatives("""["equals", ["gatewayAction"], "confirm"]"""), metadata).Count);
+    }
+
+    [Fact]
+    public void A_Gateway_Does_Not_Evaluate_The_Condition_Of_Its_Default()
+    {
+        var process = Process(
+            SigningTask("Task_First", RunDefaultValidator)
+                + SigningTask("Task_Second", RunDefaultValidator)
+                + Gateway("Gateway_First", ["Flow_On"], defaultFlow: "Flow_On"),
+            Flow("Flow_Start", "StartEvent_1", "Task_First")
+                + Flow("Flow_First", "Task_First", "Gateway_First")
+                + Flow("Flow_On", "Gateway_First", "Task_Second", """["equals", ["gatewayAction"], "reject"]""")
+                + Flow("Flow_End", "Task_Second", "EndEvent_1")
+        );
+
+        var diagnostic = Assert.Single(Collect(process, Metadata(SignatureDataType(""" "minCount": 1 """))));
+
+        Assert.Contains("'Task_Second' requires no signature", diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void A_Shared_Signature_Data_Type_Is_Not_Reported_For_A_Configuration_The_App_Cannot_Use()
+    {
+        var process = Process(
+            [
+                SigningTask("Task_First", RunDefaultValidator),
+                SigningTask("Task_Second", "<altinn:runDefaultValidator>yes</altinn:runDefaultValidator>"),
+            ],
+            ("StartEvent_1", "Task_First"),
+            ("Task_First", "Task_Second"),
+            ("Task_Second", "EndEvent_1")
+        );
+
+        Assert.Empty(Collect(process, Metadata(SignatureDataType(""" "minCount": 1 """))));
     }
 
     [Fact]
@@ -374,21 +443,33 @@ public class SigningTaskUtilsTests
     private static string Process(string task) => Process(connected: true, task);
 
     private static string Process(string[] tasks, params (string Source, string Target)[] flows) =>
+        Process(
+            string.Concat(tasks),
+            string.Concat(flows.Select((flow, index) => Flow($"Flow_{index}", flow.Source, flow.Target)))
+        );
+
+    /// <summary>A process with a start event <c>StartEvent_1</c> and an end event <c>EndEvent_1</c>.</summary>
+    private static string Process(string nodes, string flows) =>
         $"""
             <?xml version="1.0" encoding="UTF-8"?>
             <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" id="Definitions_1">
               <bpmn:process id="Altinn_Process_Definition" isExecutable="true">
                 <bpmn:startEvent id="StartEvent_1" />
-            {string.Concat(tasks)}    <bpmn:endEvent id="EndEvent_1" />
-            {string.Concat(
-                flows.Select(
-                    (flow, index) =>
-                        $"""    <bpmn:sequenceFlow id="Flow_{index}" sourceRef="{flow.Source}" targetRef="{flow.Target}" />"""
-                        + "\n"
-                )
-            )}  </bpmn:process>
+            {nodes}    <bpmn:endEvent id="EndEvent_1" />
+            {flows}  </bpmn:process>
             </bpmn:definitions>
             """;
+
+    private static string Flow(string id, string source, string target, string? condition = null) =>
+        $"""    <bpmn:sequenceFlow id="{id}" sourceRef="{source}" targetRef="{target}">"""
+        + (condition is null ? "" : $"<bpmn:conditionExpression>{condition}</bpmn:conditionExpression>")
+        + "</bpmn:sequenceFlow>\n";
+
+    /// <param name="defaultFlow">The id of the gateway's default flow, when it has one.</param>
+    private static string Gateway(string id, string[] outgoing, string? defaultFlow = null) =>
+        $"""    <bpmn:exclusiveGateway id="{id}"{(defaultFlow is null ? "" : $" default=\"{defaultFlow}\"")}>"""
+        + string.Concat(outgoing.Select(flow => $"<bpmn:outgoing>{flow}</bpmn:outgoing>"))
+        + "</bpmn:exclusiveGateway>\n";
 
     /// <param name="connected">Whether a sequence flow leads from the start event to the task.</param>
     private static string Process(bool connected, string task)

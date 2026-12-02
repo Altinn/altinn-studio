@@ -64,24 +64,64 @@ internal sealed class ProcessGraph
     }
 
     /// <summary>
-    /// The ids of every node an instance can move on to from the node. The node itself is among them only when a
-    /// flow leads back to it.
+    /// The ids of every node an instance can move on to once it has left the task in any way but by the action, which
+    /// is every flow out of the task but one that a gateway right after it takes for that action alone. Coming back
+    /// to the task leads nowhere new: the instance again leaves it by the action or not.
     /// </summary>
-    internal HashSet<string> ReachableFrom(string id)
+    internal HashSet<string> ReachableWithout(string taskId, string action)
     {
         var reached = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Stack<string>();
-        pending.Push(id);
-        Follow(reached, pending);
+        var gateways = new HashSet<XElement>();
+        var leaving = new Stack<XElement>(FlowsBySource.TryGetValue(taskId, out var flows) ? flows : []);
+        while (leaving.Count > 0)
+        {
+            if (
+                leaving.Pop().Attribute("targetRef")?.Value is not { } targetRef
+                || !NodesById.TryGetValue(targetRef, out var targets)
+            )
+            {
+                continue;
+            }
+
+            foreach (var target in targets)
+            {
+                if (target.Name != ProcessFile.ExclusiveGateway)
+                {
+                    if (reached.Add(targetRef))
+                    {
+                        pending.Push(targetRef);
+                    }
+                }
+                else if (gateways.Add(target))
+                {
+                    // The gateway does not evaluate its default, so the default's condition rules nothing out.
+                    var defaultId = target.Attribute("default")?.Value;
+                    foreach (var flow in ListedFlows(target))
+                    {
+                        if (
+                            (defaultId is { Length: > 0 } && Id(flow) == defaultId)
+                            || flow.Element(ProcessFile.ConditionExpression) is not { } condition
+                            || !ProcessFlowUtils.HoldsOnlyForAction(condition.Value, action)
+                        )
+                        {
+                            leaving.Push(flow);
+                        }
+                    }
+                }
+            }
+        }
+
+        Follow(reached, pending, notThrough: taskId);
         return reached;
     }
 
-    private void Follow(HashSet<string> reached, Stack<string> pending)
+    private void Follow(HashSet<string> reached, Stack<string> pending, string? notThrough = null)
     {
         while (pending.Count > 0)
         {
             var id = pending.Pop();
-            if (!NodesById.TryGetValue(id, out var nodes))
+            if (id == notThrough || !NodesById.TryGetValue(id, out var nodes))
             {
                 continue;
             }
