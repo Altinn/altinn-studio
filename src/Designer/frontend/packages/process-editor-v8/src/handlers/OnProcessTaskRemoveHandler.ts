@@ -68,15 +68,13 @@ export class OnProcessTaskRemoveHandler {
     });
 
     const paymentPolicyBuilder = new PaymentPolicyBuilder(this.org, this.app);
-    const currentPaymentRuleIds = paymentPolicyBuilder.getPolicyRuleIds(
-      taskMetadata.taskEvent.element.id,
-    );
+    const taskId = taskMetadata.taskEvent.element.id;
 
     // Need to merge the default payment policy with the current policy, since backend does not support partial updates.
     const updatedPolicy: Policy = {
       ...this.currentPolicy,
       rules: this.currentPolicy.rules.filter(
-        (rule) => !currentPaymentRuleIds.includes(rule.ruleId),
+        (rule) => !paymentPolicyBuilder.isPolicyRuleForTask(rule, taskId),
       ),
     };
 

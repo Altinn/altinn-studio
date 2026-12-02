@@ -14,8 +14,9 @@ namespace Altinn.Studio.Designer.EventHandlers.ProcessTaskIdChanged;
 
 public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<ProcessTaskIdChangedEvent>
 {
-    // PaymentPolicyBuilder uses the suffix ":ruleid:{taskId}" to identify task rules.
+    // PaymentPolicyBuilder ends the ids of a task's rules with ":ruleid:{taskId}" and ":ruleid:{taskId}-service-owner".
     private const string RuleIdTaskSegmentPrefix = ":ruleid:";
+    private const string ServiceOwnerRuleIdSuffix = "-service-owner";
 
     private readonly IFileSyncHandlerExecutor _fileSyncHandlerExecutor;
     private readonly IRepository _repository;
@@ -80,6 +81,19 @@ public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<Proces
                 rule.RuleId = rule.RuleId[..^oldId.Length] + newId;
                 hasChanges = true;
             }
+            else if (
+                rule.RuleId is not null
+                && rule.RuleId.EndsWith(
+                    $"{RuleIdTaskSegmentPrefix}{oldId}{ServiceOwnerRuleIdSuffix}",
+                    StringComparison.Ordinal
+                )
+                && IsScopedToTask(rule, oldId)
+            )
+            {
+                rule.RuleId =
+                    rule.RuleId[..^(oldId.Length + ServiceOwnerRuleIdSuffix.Length)] + newId + ServiceOwnerRuleIdSuffix;
+                hasChanges = true;
+            }
 
             // Match whole task IDs so renaming Task_1 does not change Task_10.
             if (rule.Description is not null)
@@ -114,4 +128,8 @@ public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<Proces
 
         return hasChanges;
     }
+
+    // A task whose own id ends with "-service-owner" must not be taken for another task's service-owner rule.
+    private static bool IsScopedToTask(PolicyRule rule, string taskId) =>
+        rule.Resources?.Exists(resources => resources.Contains($"urn:altinn:task:{taskId}")) == true;
 }

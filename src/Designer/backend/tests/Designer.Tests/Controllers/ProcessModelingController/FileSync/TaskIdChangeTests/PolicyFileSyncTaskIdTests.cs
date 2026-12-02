@@ -105,6 +105,8 @@ public class PolicyFileSyncTaskIdTests
 
         // Task deletion finds the policy rule by its task ID. Renaming must keep this lookup valid.
         Assert.Contains($"urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:{newId}", ruleIds);
+        Assert.Contains($"urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:{newId}-service-owner", ruleIds);
+        Assert.DoesNotContain(ruleIds, ruleId => ruleId.Contains(oldId + "-", System.StringComparison.Ordinal));
         Assert.Contains(descriptions, description => description.EndsWith($"when it is in {newId}"));
 
         Assert.Contains("urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:Task_10", ruleIds);

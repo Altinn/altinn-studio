@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Policy } from 'app-shared/types/Policy';
+import type { Policy, PolicyRule } from 'app-shared/types/Policy';
+import { PaymentPolicyBuilder } from 'app-development/utils/policy';
 import type { OnProcessTaskEvent } from '@altinn/process-editor/types/OnProcessTask';
 import { OnProcessTaskRemoveHandler } from './OnProcessTaskRemoveHandler';
 import type { LayoutSets } from 'app-shared/types/api/LayoutSetsResponse';
@@ -118,60 +119,49 @@ describe('OnProcessTaskRemoveHandler', () => {
     expect(deleteDataTypeFromAppMetadataMock).not.toHaveBeenCalled();
   });
 
-  it('should remove payment policy from current policy when task type is payment', () => {
-    const currentPolicy: Policy = {
-      requiredAuthenticationLevelOrg: '3',
-      requiredAuthenticationLevelEndUser: '3',
-      rules: [
-        {
-          ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testElementId',
-          actions: ['read'],
-          description: 'This should be deleted',
-          resources: [],
-          subject: [],
-        },
-        {
-          ruleId:
-            'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testElementId-service-owner',
-          actions: ['confirm'],
-          description: 'This should be deleted too',
-          resources: [],
-          subject: [],
-        },
-        {
-          ruleId: 'existingRuleId',
-          actions: ['read'],
-          description: 'Simple Existing Rule',
-          resources: [],
-          subject: [],
-        },
-      ],
-    };
-
-    const expectedResponse: Policy = {
-      requiredAuthenticationLevelEndUser: '3',
-      requiredAuthenticationLevelOrg: '3',
-      rules: [
-        {
-          actions: ['read'],
-          description: 'Simple Existing Rule',
-          resources: [],
-          ruleId: 'existingRuleId',
-          subject: [],
-        },
-      ],
-    };
-
-    const onProcessTaskRemoveHandler = createOnRemoveProcessTaskHandler({
-      currentPolicy,
+  describe('when a payment task is removed', () => {
+    const taskId = 'testElementId';
+    const paymentPolicyBuilder = new PaymentPolicyBuilder(org, app);
+    const paymentRules = (id: string): PolicyRule[] =>
+      paymentPolicyBuilder.getDefaultPaymentPolicy(id).rules;
+    const savedInPolicyTab = (rule: PolicyRule): PolicyRule => ({
+      ...rule,
+      ruleId: `urn:altinn:example:ruleid:${rule.ruleId.split(':').pop()}`,
     });
-    onProcessTaskRemoveHandler.handleOnProcessTaskRemove(
-      createTaskMetadataMock('payment', getMockBpmnElementForTask('payment').businessObject),
-    );
+    const existingRule: PolicyRule = {
+      ruleId: 'existingRuleId',
+      actions: ['read'],
+      description: 'Simple Existing Rule',
+      resources: [],
+      subject: [],
+    };
 
-    expect(mutateApplicationPolicyMock).toHaveBeenCalledWith(expectedResponse);
-    expect(mutateApplicationPolicyMock).toHaveBeenCalledTimes(1);
-    expect(deleteLayoutSetMock).not.toHaveBeenCalled();
+    const removePaymentTask = (rules: PolicyRule[]): PolicyRule[] => {
+      createOnRemoveProcessTaskHandler({
+        currentPolicy: { ...currentPolicyMock, rules },
+      }).handleOnProcessTaskRemove(
+        createTaskMetadataMock('payment', getMockBpmnElementForTask('payment').businessObject),
+      );
+      expect(mutateApplicationPolicyMock).toHaveBeenCalledTimes(1);
+      return mutateApplicationPolicyMock.mock.calls[0][0].rules;
+    };
+
+    it('removes both of its rules', () => {
+      expect(removePaymentTask([...paymentRules(taskId), existingRule])).toEqual([existingRule]);
+    });
+
+    it('removes its rules after they were saved in the Policy tab', () => {
+      const rules = paymentRules(taskId).map(savedInPolicyTab);
+      expect(removePaymentTask([...rules, existingRule])).toEqual([existingRule]);
+    });
+
+    it.each(['Task_2', `${taskId}-service-owner`])(
+      'keeps the rules of the payment task %s',
+      (otherTaskId) => {
+        const otherRules = paymentRules(otherTaskId);
+        expect(removePaymentTask([...paymentRules(taskId), ...otherRules])).toEqual(otherRules);
+      },
+    );
   });
 
   it('should delete layoutSet for payment-task if layoutSet exists', () => {
