@@ -18,7 +18,8 @@ anything, read [references/v8.md](references/v8.md) for a v8 app or [references/
   app, such as Storage and the inbox, use that copy. A change reaches TT02 or production only with the next deploy.
 - The model is `Altinn.App.Core.Models.ApplicationMetadata`. It extends `Application` from the NuGet package
   `Altinn.Platform.Storage.Interface`, which holds most of the properties. For the full list, read that package in
-  the version the app references, or the [field list in the docs](https://docs.altinn.studio/nb/api/models/app-metadata/).
+  the version the app references. The [docs page](https://docs.altinn.studio/nb/api/models/app-metadata/) describes most
+  of them.
 - The file's `$schema` lags behind the model. It has no `promptForParty`, so an editor flags that key although the app
   reads it.
 - Keep `id` as `<org>/<app>` and `org` as the owner. Do not write `features`, `altinnNugetVersion` or
