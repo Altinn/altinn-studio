@@ -10,9 +10,8 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
-import pytest
 
-from agents.core.llm_adapter import AnthropicAdapter, OpenAIAdapter
+from agents.core.llm_adapter import AnthropicAdapter
 from agents.core.messages import AssistantMessage, Message, TextBlock, ToolResultBlock, ToolUseBlock, UserMessage
 from agents.graph import runner
 from agents.graph.state import AgentState
@@ -39,26 +38,6 @@ WRITE_INPUT = {"path": "kontakt.md", "content": "«EMAIL_1», «PHONE_1»", "lin
 
 def _sent_text(payload: Any) -> str:
     return json.dumps(payload, ensure_ascii=False)
-
-
-@pytest.fixture
-def claude():
-    with patch.object(AnthropicAdapter, "__init__", lambda self, **kw: None):
-        made = AnthropicAdapter(model="claude-sonnet-5-5")
-    made.model = "claude-sonnet-5-5"
-    made.max_tokens = 1024
-    return made
-
-
-@pytest.fixture
-def gpt():
-    with patch.object(OpenAIAdapter, "__init__", lambda self, **kw: None):
-        made = OpenAIAdapter(model="gpt-5.6-terra")
-    made.model = "gpt-5.6-terra"
-    made.max_tokens = 1024
-    made._is_reasoning = False
-    made._reasoning_effort = "low"
-    return made
 
 
 class TestAnthropicAdapter:

@@ -5,8 +5,6 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
-
 from agents.core.llm_adapter import AnthropicAdapter, LLMAdapter, OpenAIAdapter, _usage_details
 from agents.core.messages import Message, UserMessage
 
@@ -63,47 +61,27 @@ async def _chat_anthropic(adapter: AnthropicAdapter, message) -> tuple[dict, dic
     return await _traced_chat(adapter)
 
 
-@pytest.fixture
-def adapter():
-    with patch.object(OpenAIAdapter, "__init__", lambda self, **kw: None):
-        made = OpenAIAdapter(model="gpt-5.6-terra")
-    made.model = "gpt-5.6-terra"
-    made.max_tokens = 1024
-    made._is_reasoning = True
-    made._reasoning_effort = "low"
-    return made
-
-
-@pytest.fixture
-def claude():
-    with patch.object(AnthropicAdapter, "__init__", lambda self, **kw: None):
-        made = AnthropicAdapter(model="claude-sonnet-5-5")
-    made.model = "claude-sonnet-5-5"
-    made.max_tokens = 1024
-    return made
-
-
 class TestCachedPromptTokens:
-    async def test_a_cache_hit_is_reported_apart_from_fresh_input(self, adapter):
-        usage, details = await _chat(adapter, _completion(1821, 1818))
+    async def test_a_cache_hit_is_reported_apart_from_fresh_input(self, gpt):
+        usage, details = await _chat(gpt, _completion(1821, 1818))
 
         assert usage["cache_read_input_tokens"] == 1818
         assert details["input_cache_read"] == 1818
         assert details["input"] == 3
 
-    async def test_the_total_still_counts_every_prompt_token(self, adapter):
-        _, details = await _chat(adapter, _completion(1821, 1818))
+    async def test_the_total_still_counts_every_prompt_token(self, gpt):
+        _, details = await _chat(gpt, _completion(1821, 1818))
 
         assert details["total"] == 1828
 
-    async def test_a_miss_reports_the_whole_prompt_as_fresh(self, adapter):
-        usage, details = await _chat(adapter, _completion(1821, 0))
+    async def test_a_miss_reports_the_whole_prompt_as_fresh(self, gpt):
+        usage, details = await _chat(gpt, _completion(1821, 0))
 
         assert usage["cache_read_input_tokens"] == 0
         assert details["input"] == 1821
 
-    async def test_a_provider_that_omits_the_detail_is_treated_as_a_miss(self, adapter):
-        usage, details = await _chat(adapter, _completion(1821, None))
+    async def test_a_provider_that_omits_the_detail_is_treated_as_a_miss(self, gpt):
+        usage, details = await _chat(gpt, _completion(1821, None))
 
         assert usage["cache_read_input_tokens"] == 0
         assert details["input"] == 1821

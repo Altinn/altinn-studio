@@ -1,8 +1,9 @@
 """Swaps personal identifiers for tokens before a model call, and the tokens back after it.
 
-The model reads «EMAIL_1» where the text has an email address. Each session has one store, so a value gets the same
-token in every model call of the session. A token that the model writes becomes the value again before a tool runs
-with it or the user reads it. `pii.py` says which identifiers the store finds.
+The model does not need the identifiers for its task, so the model provider does not get them. The model reads
+«EMAIL_1» where the text has an email address. Each session has one store, so a value gets the same token in every
+model call of the session. The store swaps a token that the model writes back to its value before a tool runs with it
+or the user reads it. `pii.py` says which identifiers the store finds.
 """
 
 from __future__ import annotations
@@ -33,7 +34,8 @@ class PiiTokens:
     def mask(self, text: str) -> str:
         """Replace each identifier in `text`, and each value that the store already has, with its token.
 
-        A value is masked also where the detector does not find it, such as a phone number directly after a letter.
+        The store masks a value that it has also where the detector does not find it, such as a phone number directly
+        after a letter. A digit directly before or after the value makes it part of a longer number, which stays.
         """
         with self._lock:
             for match in find_pii(text):
@@ -44,7 +46,7 @@ class PiiTokens:
                     self._values[token] = match.value
             # The longest value first, so a value inside a longer value does not split it.
             for value in sorted(self._tokens, key=len, reverse=True):
-                text = text.replace(value, self._tokens[value])
+                text = re.sub(rf"(?<![0-9]){re.escape(value)}(?![0-9])", self._tokens[value], text)
             return text
 
     def unmask(self, text: str) -> str:

@@ -29,6 +29,12 @@ class TestMask:
 
         assert tokens.mask(f"tlf{PHONE}") == "tlf«PHONE_1»"
 
+    def test_a_known_value_inside_a_longer_number_stays(self):
+        tokens = PiiTokens()
+        tokens.mask(f"Ring {PHONE}")
+
+        assert tokens.mask(f"Organisasjonsnummer 9{PHONE}") == f"Organisasjonsnummer 9{PHONE}"
+
     def test_text_without_identifiers_is_unchanged(self):
         assert PiiTokens().mask("Legg til et felt for navn") == "Legg til et felt for navn"
 

@@ -1,6 +1,6 @@
 """LLM client for Altinity agents"""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -14,6 +14,7 @@ from shared.models import AgentAttachment
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
+from shared.utils.pii import map_strings
 from shared.utils.pii_tokens import current_tokens
 from shared.utils.recent_turns import prepend_recent_turns
 from shared.utils.spotlight import (
@@ -36,20 +37,9 @@ ATTACHMENT_PAYLOAD_FIELDS = frozenset({"data", "file_data", "url"})
 OPENAI_TIMEOUT_SECONDS = 120.0
 
 
-def _map_text(value: Any, swap: Callable[[str], str]) -> Any:
-    """Apply `swap` to every string in message content, except the base64 payload of a PDF or an image."""
-    if isinstance(value, str):
-        return swap(value)
-    if isinstance(value, dict):
-        return {key: item if key in ATTACHMENT_PAYLOAD_FIELDS else _map_text(item, swap) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_map_text(item, swap) for item in value]
-    return value
-
-
 def _defang_attachment_blocks(blocks: list[dict]) -> list[dict]:
     """Stop an attachment closing the block it sits inside. A base64 payload cannot contain the delimiter."""
-    return _map_text(blocks, lambda text: defang_delimiter(text, ATTACHMENT_TAG))
+    return map_strings(blocks, lambda text: defang_delimiter(text, ATTACHMENT_TAG), skip_keys=ATTACHMENT_PAYLOAD_FIELDS)
 
 
 def _build_anthropic_user_content(
@@ -294,7 +284,11 @@ class LLMClient:
 
             try:
                 if self.use_anthropic:
-                    user_content = _map_text(_build_anthropic_user_content(user_message, attachments), tokens.mask)
+                    user_content = map_strings(
+                        _build_anthropic_user_content(user_message, attachments),
+                        tokens.mask,
+                        skip_keys=ATTACHMENT_PAYLOAD_FIELDS,
+                    )
 
                     import time
 
@@ -354,7 +348,9 @@ class LLMClient:
                     human_message = self._build_human_message(user_message, attachments)
                     messages = [
                         SystemMessage(content=system_message),
-                        HumanMessage(content=_map_text(human_message.content, tokens.mask)),
+                        HumanMessage(
+                            content=map_strings(human_message.content, tokens.mask, skip_keys=ATTACHMENT_PAYLOAD_FIELDS)
+                        ),
                     ]
 
                     llm_response = self.llm.invoke(messages)

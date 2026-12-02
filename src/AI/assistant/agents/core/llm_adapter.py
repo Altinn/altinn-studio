@@ -14,6 +14,7 @@ from shared.config.base_config import get_config
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
+from shared.utils.pii import map_strings
 from shared.utils.pii_tokens import PiiTokens, current_tokens
 
 from .messages import (
@@ -31,29 +32,19 @@ from .messages import (
 log = get_logger(__name__)
 
 
-def _with_swapped_text[M: UserMessage | AssistantMessage](message: M, swap: Callable[[str], str]) -> M:
+def _map_message_strings[M: UserMessage | AssistantMessage](message: M, swap: Callable[[str], str]) -> M:
     """The message with `swap` applied to its text, its tool inputs and its tool results."""
     if isinstance(message.content, str):
         return replace(message, content=swap(message.content))
-    return replace(message, content=[_with_swapped_block(block, swap) for block in message.content])
+    return replace(message, content=[_map_block_strings(block, swap) for block in message.content])
 
 
-def _with_swapped_block(block: ContentBlock, swap: Callable[[str], str]) -> ContentBlock:
+def _map_block_strings(block: ContentBlock, swap: Callable[[str], str]) -> ContentBlock:
     if isinstance(block, TextBlock):
         return replace(block, text=swap(block.text))
     if isinstance(block, ToolUseBlock):
-        return replace(block, input={key: _swap_strings(value, swap) for key, value in block.input.items()})
+        return replace(block, input=map_strings(block.input, swap))
     return replace(block, content=swap(block.content))
-
-
-def _swap_strings(value: Any, swap: Callable[[str], str]) -> Any:
-    if isinstance(value, str):
-        return swap(value)
-    if isinstance(value, dict):
-        return {key: _swap_strings(item, swap) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_swap_strings(item, swap) for item in value]
-    return value
 
 
 def _unmasked_text_deltas(callback: TextDeltaCallback | None, tokens: PiiTokens) -> TextDeltaCallback | None:
@@ -155,15 +146,10 @@ for the entire tool-generation window.
 
 
 class LLMAdapter(ABC):
-    """Provider-neutral chat interface used by the loop.
-
-    The model sees a token such as «EMAIL_1» in place of each personal identifier. The messages that `chat` gets and
-    returns have the real values.
-    """
+    """Provider-neutral chat interface used by the loop."""
 
     model: str
 
-    @abstractmethod
     async def chat(
         self,
         messages: list[Message],
@@ -173,7 +159,32 @@ class LLMAdapter(ABC):
         on_text_delta: TextDeltaCallback | None = None,
         on_tool_use_start: ToolUseStartCallback | None = None,
     ) -> AssistantMessage:
-        """Send one turn and return the model's response."""
+        """Send one turn and return the model's response.
+
+        The model sees a token such as «EMAIL_1» in place of each personal identifier. The messages that `chat` gets
+        and returns, and the text it streams, have the real values.
+        """
+        tokens = current_tokens()
+        response = await self._send(
+            [_map_message_strings(message, tokens.mask) for message in messages],
+            tokens.mask(system_prompt),
+            tool_schemas,
+            on_text_delta=_unmasked_text_deltas(on_text_delta, tokens),
+            on_tool_use_start=on_tool_use_start,
+        )
+        return _map_message_strings(response, tokens.unmask)
+
+    @abstractmethod
+    async def _send(
+        self,
+        messages: list[Message],
+        system_prompt: str,
+        tool_schemas: list[dict[str, Any]],
+        *,
+        on_text_delta: TextDeltaCallback | None = None,
+        on_tool_use_start: ToolUseStartCallback | None = None,
+    ) -> AssistantMessage:
+        """Send one turn with the identifiers masked, and return the model's response."""
 
 
 # ---------------------------------------------------------------------------
@@ -262,7 +273,7 @@ class AnthropicAdapter(LLMAdapter):
             )
             return await self._client.messages.create(**kwargs)
 
-    async def chat(
+    async def _send(
         self,
         messages: list[Message],
         system_prompt: str,
@@ -271,9 +282,6 @@ class AnthropicAdapter(LLMAdapter):
         on_text_delta: TextDeltaCallback | None = None,
         on_tool_use_start: ToolUseStartCallback | None = None,
     ) -> AssistantMessage:
-        tokens = current_tokens()
-        messages = [_with_swapped_text(message, tokens.mask) for message in messages]
-        system_prompt = tokens.mask(system_prompt)
         with trace_generation(
             "agentic_loop_llm_call",
             model=self.model,
@@ -316,7 +324,7 @@ class AnthropicAdapter(LLMAdapter):
             # mid-token typing for that turn, but the turn itself recovers.
             response = await self._stream_or_fallback(
                 kwargs=kwargs,
-                on_text_delta=_unmasked_text_deltas(on_text_delta, tokens),
+                on_text_delta=on_text_delta,
                 on_tool_use_start=on_tool_use_start,
             )
 
@@ -368,7 +376,7 @@ class AnthropicAdapter(LLMAdapter):
                         cache_creation=usage["cache_creation_input_tokens"],
                     ),
                 )
-            return _with_swapped_text(assistant, tokens.unmask)
+            return assistant
 
 
 def _with_tool_cache_breakpoint(tool_schemas: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -514,7 +522,7 @@ class OpenAIAdapter(LLMAdapter):
             self.max_tokens = _REASONING_MAX_TOKENS if self._is_reasoning else _DEFAULT_MAX_TOKENS
         self._reasoning_effort = config.LLM_REASONING_EFFORT
 
-    async def chat(
+    async def _send(
         self,
         messages: list[Message],
         system_prompt: str,
@@ -526,9 +534,6 @@ class OpenAIAdapter(LLMAdapter):
         # Streaming for OpenAI/Azure-OpenAI tool calls isn't wired yet;
         # silently fall back to non-streaming and ignore the callbacks.
         del on_text_delta, on_tool_use_start
-        tokens = current_tokens()
-        messages = [_with_swapped_text(message, tokens.mask) for message in messages]
-        system_prompt = tokens.mask(system_prompt)
         with trace_generation(
             "agentic_loop_llm_call",
             model=self.model,
@@ -598,7 +603,7 @@ class OpenAIAdapter(LLMAdapter):
                         cache_creation=usage["cache_creation_input_tokens"],
                     ),
                 )
-            return _with_swapped_text(assistant, tokens.unmask)
+            return assistant
 
 
 def _message_to_openai(message: Message) -> list[dict[str, Any]]:
