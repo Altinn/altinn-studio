@@ -63,6 +63,9 @@ describe('SubHeader', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 
     expect(getAppValidation).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole('button', { name: textMock('app_validation.failed') }),
+    ).toBeInTheDocument();
   });
 
   it('should keep the validation dialog mounted while revalidating', async () => {

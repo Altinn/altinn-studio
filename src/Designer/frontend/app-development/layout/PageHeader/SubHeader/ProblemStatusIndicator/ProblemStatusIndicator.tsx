@@ -7,6 +7,7 @@ import {
 import { AppValidationDialog } from 'app-shared/components/AppValidationDialog/AppValidationDialog';
 import { appHasCriticalValidationErrors } from 'app-shared/utils/appValidationUtils';
 import { type AppValidationResult } from 'app-development/hooks/queries/useAppValidationQuery';
+import { useTranslation } from 'react-i18next';
 
 import classes from '../SubHeader.module.css';
 
@@ -23,6 +24,7 @@ export const ProblemStatusIndicator = ({
   refetchValidation,
   validationPending,
 }: ProblemStatusIndicatorProps) => {
+  const { t } = useTranslation();
   const revalidate = () => {
     refetchValidation();
   };
@@ -31,6 +33,17 @@ export const ProblemStatusIndicator = ({
   // that revalidating doesn't unmount the dialog and close it while the user has it open.
   if (validationPending && !validationResult) {
     return <StudioButton variant='tertiary' loading data-testid='loading-spinner'></StudioButton>;
+  }
+  if (!validationResult) {
+    return (
+      <StudioButton
+        variant='tertiary'
+        data-color='danger'
+        icon={<SectionHeaderWarningIcon data-testid='validation-failed-icon' />}
+        title={t('app_validation.failed')}
+        onClick={revalidate}
+      ></StudioButton>
+    );
   }
   if (validationResult?.isValid) {
     return (
@@ -44,7 +57,7 @@ export const ProblemStatusIndicator = ({
   }
 
   const getValidationStatus = (): ValidationSeverity => {
-    const errorKeys = Object.keys(validationResult?.errors || {});
+    const errorKeys = Object.keys(validationResult.errors || {});
     const hasCriticalErrors = appHasCriticalValidationErrors(errorKeys);
     return hasCriticalErrors ? ValidationSeverity.ERROR : ValidationSeverity.WARNING;
   };
@@ -60,7 +73,7 @@ export const ProblemStatusIndicator = ({
     }
   };
 
-  const members = validationResult ? Object.entries(validationResult?.errors || {}) : [];
+  const members = Object.entries(validationResult.errors || {});
   enum ValidationSeverity {
     INFO = 'INFO',
     WARNING = 'WARNING',

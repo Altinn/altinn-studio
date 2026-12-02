@@ -3,11 +3,23 @@ import { screen } from '@testing-library/react';
 import { ProblemStatusIndicator, type ProblemStatusIndicatorProps } from './ProblemStatusIndicator';
 import { renderWithProviders } from '../../../../test/mocks';
 import { textMock } from '@designer/testing/mocks/i18nMock';
+import userEvent from '@testing-library/user-event';
 
 describe('ProblemStatusIndicator', () => {
   it('should show loading spinner when validation is pending', () => {
     renderProblemStatusIndicator({ validationPending: true });
     expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+  });
+
+  it('should show a retry button when validation failed before it had a result', async () => {
+    const refetchValidation = vi.fn();
+    renderProblemStatusIndicator({ refetchValidation });
+    const retryButton = screen.getByRole('button', { name: textMock('app_validation.failed') });
+    expect(screen.queryByText(textMock('app_validation.heading'))).not.toBeInTheDocument();
+
+    await userEvent.setup().click(retryButton);
+
+    expect(refetchValidation).toHaveBeenCalledTimes(1);
   });
 
   it('should show checkmark icon when there are no validation errors', () => {
