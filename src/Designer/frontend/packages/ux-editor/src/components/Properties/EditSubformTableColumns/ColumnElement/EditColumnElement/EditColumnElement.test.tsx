@@ -301,7 +301,7 @@ describe('EditColumnElementComponentSelect', () => {
     });
   });
 
-  it('should show the component that a saved column was copied from', () => {
+  it('should show the component chosen for a saved column', () => {
     renderEditColumnElement({
       tableColumn: {
         headerContent: getTextResourceId(subformLayoutMock.component3.textResourceBindings.title),
