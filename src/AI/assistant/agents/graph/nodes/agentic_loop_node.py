@@ -488,8 +488,8 @@ def _emit_workflow_completion(
     """Send the final `assistant_message` and `done`.
 
     Without these two events, the frontend shows empty bubbles and does not
-    end the run. Designer writes `changes` into the app and strips them before
-    the message goes to the browser.
+    end the run. Designer writes `changes` into the app and sends the browser
+    only the paths, as `filesChanged`.
     """
     change_set = _change_set(ctx)
     changes = _changes_sentence(unsaved_files, saved=bool(change_set))
@@ -501,7 +501,6 @@ def _emit_workflow_completion(
     message_data = {
         "author": "assistant",
         "content": summary,
-        "filesChanged": [change["path"] for change in change_set],
         "changes": change_set,
         "branch": state.branch,
         "sources": _sources_the_user_can_open(ctx),

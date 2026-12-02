@@ -312,7 +312,7 @@ def run_in_background(state: AgentState, event_sink: EventSink | None = None):
             )
         finally:
             # The start route made the working copy for this run.
-            git_ops.remove(state.repo_path)
+            await asyncio.to_thread(git_ops.remove, state.repo_path)
             # Force Langfuse to export buffered spans now instead of waiting for
             # the BatchSpanProcessor's periodic flush. Without this the trace can
             # sit invisible in the UI until the next batch tick (or process exit).

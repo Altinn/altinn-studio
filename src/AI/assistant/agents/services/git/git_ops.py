@@ -64,17 +64,6 @@ def path_parts(path: str) -> tuple[str, ...]:
     return parts
 
 
-def head_commit(repo_path: str) -> str | None:
-    """The full hash of HEAD, or None when the repository has no commits."""
-    result = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
-        cwd=repo_path,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip() if result.returncode == 0 else None
-
-
 def exists_at(repo_path: str, commit: str, file_path: str) -> bool:
     """Whether the commit has the file."""
     result = subprocess.run(["git", "cat-file", "-e", f"{commit}:{file_path}"], cwd=repo_path, capture_output=True)
