@@ -41,7 +41,7 @@ const defaultProps: ColumnElementProps = {
 };
 
 describe('ColumnElement', () => {
-  it('should call onChange with component values when selecting component', async () => {
+  it('should call onChange with component values when selecting another component', async () => {
     const onChangeMock = vi.fn();
 
     const user = userEvent.setup();
@@ -60,7 +60,7 @@ describe('ColumnElement', () => {
 
     await user.click(getComponentSelectCombobox());
     await user.click(
-      screen.getByRole('option', { name: new RegExp(`${subformLayoutMock.component4Id}`) }),
+      screen.getByRole('option', { name: new RegExp(`${subformLayoutMock.component1Id}`) }),
     );
 
     const saveButton = await screen.findByRole('button', { name: textMock('general.save') });
@@ -69,9 +69,9 @@ describe('ColumnElement', () => {
     expect(onChangeMock).toHaveBeenCalledWith({
       ...mockTableColumn,
       cellContent: {
-        query: subformLayoutMock.component4.dataModelBindings.address.field,
+        query: subformLayoutMock.component1.dataModelBindings.simpleBinding.field,
       },
-      headerContent: subformLayoutMock.component4.textResourceBindings.title,
+      headerContent: subformLayoutMock.component1.textResourceBindings.title,
     });
   });
 

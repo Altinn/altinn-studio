@@ -3,6 +3,7 @@ import { type ComponentType } from '@altinn/ux-editor/types/ComponentType';
 import { type TableColumn } from '../types/TableColumn';
 import type { IInternalLayout, IFormLayouts } from '@altinn/ux-editor/types/global';
 import { getAllLayoutComponents } from '@altinn/ux-editor/utils/formLayoutUtils';
+import { getTextResourceId } from '@altinn/ux-editor/utils/textResourceUtils';
 import { type LayoutSets } from 'app-shared/types/api/LayoutSetsResponse';
 
 export const updateComponentWithSubform = (
@@ -45,6 +46,29 @@ const componentsWithTitleAndDefaultDataModel = (
 
   return components.filter((comp) => comp.textResourceBindings?.title && hasValidDataBinding(comp));
 };
+
+// A column keeps only the title and the data model field it copied from a component, so we find the
+// component again by its field, and by its title when several components are bound to the same field.
+export const findComponentForTableColumn = (
+  components: FormItem[],
+  { headerContent, cellContent }: TableColumn,
+): FormItem | undefined => {
+  if (!('query' in cellContent) || !cellContent.query) return undefined;
+
+  const componentsWithField = components.filter((comp) =>
+    findDataModelBindingKey(comp, cellContent.query),
+  );
+  return (
+    componentsWithField.find(
+      (comp) => getTextResourceId(comp.textResourceBindings?.title) === headerContent,
+    ) ?? componentsWithField[0]
+  );
+};
+
+export const findDataModelBindingKey = (component: FormItem, field: string): string | undefined =>
+  Object.keys(component.dataModelBindings ?? {}).find(
+    (key) => component.dataModelBindings[key]?.field === field,
+  );
 
 export const getDefaultDataModel = (layoutSets: LayoutSets, subformLayout: string): string => {
   const layoutSet = layoutSets?.find((layoutSet) => layoutSet.id === subformLayout);

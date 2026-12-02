@@ -17,6 +17,8 @@ import { useFormLayoutsQuery } from '../../../../../hooks/queries/useFormLayouts
 import type { FormItem } from '../../../../../types/FormItem';
 import { EditColumnElementContent } from './EditColumnElementContent';
 import {
+  findComponentForTableColumn,
+  findDataModelBindingKey,
   getComponentsForSubformTable,
   getDefaultDataModel,
 } from '../../utils/editSubformTableColumnsUtils';
@@ -82,7 +84,9 @@ export const EditColumnElement = ({
   const cellValue = getTableColumnCellValue(tableColumn);
   const isSaveButtonDisabled = !tableColumn.headerContent || !cellValue;
 
-  const component = availableComponents.find((comp) => comp.id === selectedComponentId);
+  const component =
+    availableComponents.find((comp) => comp.id === selectedComponentId) ??
+    findComponentForTableColumn(availableComponents, tableColumn);
   const dataModelBindingKeys = Object.keys(component?.dataModelBindings ?? {});
   const hasMultipleDataModelBindings = dataModelBindingKeys.length > 1;
   const isTableColumnDefined = tableColumn.headerContent || cellValue;
@@ -93,16 +97,19 @@ export const EditColumnElement = ({
       <EditColumnElementComponentSelect
         components={availableComponents}
         onSelectComponent={selectComponent}
-        selectedId={selectedComponentId}
+        selectedId={component?.id}
       />
       {hasMultipleDataModelBindings && (
         <DataModelBindingsCombobox
+          key={component.id}
           componentType={component?.type}
           dataModelBindings={component?.dataModelBindings}
           onDataModelBindingChange={(dataModelBindingKey: string) =>
             handleBindingChange(component?.dataModelBindings, dataModelBindingKey)
           }
-          initialDataModelBindingKey={dataModelBindingKeys[0]}
+          initialDataModelBindingKey={
+            findDataModelBindingKey(component, cellValue) ?? dataModelBindingKeys[0]
+          }
         />
       )}
       {isTableColumnDefined && (
@@ -152,8 +159,8 @@ export const EditColumnElementComponentSelect = ({
 }: EditColumnElementComponentSelectProps) => {
   const { t } = useTranslation();
 
-  const handleSelectedChange = (item: StudioSuggestionItem) => {
-    onSelectComponent(item.value);
+  const handleSelectedChange = (item: StudioSuggestionItem | null) => {
+    if (item) onSelectComponent(item.value);
   };
 
   const selectedItem: StudioSuggestionItem = selectedId

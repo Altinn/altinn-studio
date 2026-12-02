@@ -300,6 +300,61 @@ describe('EditColumnElementComponentSelect', () => {
       cellContent: { query: subformLayoutMock.component4.dataModelBindings.address.field },
     });
   });
+
+  it('should show the component that a saved column was copied from', () => {
+    renderEditColumnElement({
+      tableColumn: {
+        headerContent: getTextResourceId(subformLayoutMock.component3.textResourceBindings.title),
+        cellContent: { query: subformLayoutMock.component3.dataModelBindings.simpleBinding.field },
+      },
+    });
+
+    expect(
+      screen.getByRole('combobox', {
+        name: textMock('ux_editor.properties_panel.subform_table_columns.choose_component'),
+      }),
+    ).toHaveValue(subformLayoutMock.component3Id);
+  });
+
+  it('should show the data model binding that a saved column shows', () => {
+    renderEditColumnElement({
+      tableColumn: {
+        headerContent: getTextResourceId(subformLayoutMock.component4.textResourceBindings.title),
+        cellContent: { query: subformLayoutMock.component4.dataModelBindings.postPlace.field },
+      },
+    });
+
+    expect(
+      screen.getByRole('combobox', {
+        name: textMock(
+          'ux_editor.properties_panel.subform_table_columns.column_multiple_data_model_bindings_label',
+        ),
+      }),
+    ).toHaveValue('postPlace');
+  });
+
+  it('should keep the component of a saved column when the selection is cleared', async () => {
+    const user = userEvent.setup();
+    const onChangeMock = vi.fn();
+    renderEditColumnElement({
+      tableColumn: {
+        headerContent: getTextResourceId(subformLayoutMock.component3.textResourceBindings.title),
+        cellContent: { query: subformLayoutMock.component3.dataModelBindings.simpleBinding.field },
+      },
+      onChange: onChangeMock,
+    });
+
+    await user.click(
+      screen.getAllByRole('button', { name: textMock('general.clear_selection') })[0],
+    );
+
+    expect(
+      screen.getByRole('combobox', {
+        name: textMock('ux_editor.properties_panel.subform_table_columns.choose_component'),
+      }),
+    ).toHaveValue(subformLayoutMock.component3Id);
+    expect(onChangeMock).not.toHaveBeenCalled();
+  });
 });
 
 const renderEditColumnElement = (
