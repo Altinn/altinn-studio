@@ -278,9 +278,19 @@ Three rules keep a bulk resume from doing harm:
   With `perMinute`, each workflow gets its own instant, a fixed interval after the one before it, and the processor
   releases them at that rate.
 
-Two causes can share a step, a status and an error type. `messageContains` and `failedFrom` tell them apart. A resume
-runs the failed step again with the steps the workflow was enqueued with, so it cannot repair a workflow whose steps
-were wrong from the start.
+Two causes can share a step, a status and an error type: an error type is often an exception type, and two bugs can
+throw the same one. The group list therefore splits each group into **message variants**. A variant holds the failures
+whose last error message is the same once the parts that differ per failure are replaced by `*`: UUIDs, trace ids,
+timestamps, hex strings of 16 characters or more, and numbers of four digits or more. Shorter numbers stay, so
+`Storage answered 409` and `Storage answered 500` are two variants. A group with more than one variant may hold more
+than one cause, and a caller resumes one variant by passing its `normalizedMessage`.
+
+The variants are a second level and not part of the group's key, because a message can name something the
+replacement does not catch, such as a person's name. Such a group falls apart into one variant per failure, and is
+still resumed as one group. `messageContains` and `failedFrom` narrow a group by hand.
+
+A resume runs the failed step again with the steps the workflow was enqueued with, so it cannot repair a workflow
+whose steps were wrong from the start.
 
 ## Abandon
 
@@ -871,12 +881,19 @@ A group with a null `httpStatusCode` or `errorType` holds the failures that reco
 `stepLabels` the steps without labels. `sampleMessage`, `sampleWorkflowId` and `sampleCollectionKey` come from the
 newest failure in the group. `204 No Content` means no workflow is `Failed`.
 
+`messageVariantCount` is the number of [message variants](#resuming-a-failure-group) in the group, and
+`messageVariants` holds the 20 largest, largest first, each with its `normalizedMessage`, its count and the newest
+failure as a sample. With 20 or fewer, their counts add up to the group's. The engine reads the first 2000 characters
+of a message and keeps 500 of the result. A step that recorded no message is the variant with an empty
+`normalizedMessage`.
+
 ### Resume failed workflows
 
 `POST /api/v1/{namespace}/workflows/resume` resumes one failure group, oldest failure first. The body carries the
 group's key, `failedBefore` and `limit`. The engine compares all four parts of the key. A null `httpStatusCode` or
 `errorType` selects the failures that recorded none, not every failure on the step, and `stepLabels` must hold all of
-the step's labels.
+the step's labels. With `normalizedMessage`, the call resumes one message variant of the group: the value must be the
+one the group list returned, unchanged.
 
 `202 Accepted` means the call resumed at least one workflow, and `200 OK` that it resumed none. `remaining` counts the
 failed workflows that still match, so a caller repeats the request until it is zero. To keep one pace across requests,
@@ -890,7 +907,8 @@ POST /api/v1/ttd%2Fmy-app/workflows/resume
   "stepOperationId": "ExecuteServiceTask: 2",
   "stepLabels": { "stepName": "SendToArchive" },
   "httpStatusCode": 500,
-  "errorType": "System.NullReferenceException",
+  "errorType": "NullReferenceException",
+  "normalizedMessage": "AppCommand execution failed with status code InternalServerError: {\"title\":\"NullReferenceException\",\"status\":500,\"detail\":\"Object reference not set to an instance of an object.\",\"traceId\":\"*\"}",
   "failedBefore": "2026-11-23T10:15:00Z",
   "limit": 5
 }

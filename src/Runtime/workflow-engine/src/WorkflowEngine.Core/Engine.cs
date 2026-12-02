@@ -462,6 +462,11 @@ internal sealed class Engine(
                 $"messageContains must be 1 to {ResumeFailedWorkflowsRequest.MaxMessageContainsLength} characters."
             );
 
+        if (request.NormalizedMessage is { Length: > ResumeFailedWorkflowsRequest.MaxNormalizedMessageLength })
+            return Refuse(
+                $"normalizedMessage is longer than {ResumeFailedWorkflowsRequest.MaxNormalizedMessageLength} characters."
+            );
+
         if (request.FailedBefore is not { } failedBefore)
             return Refuse("failedBefore is required.");
 
@@ -497,6 +502,7 @@ internal sealed class Engine(
                 request.HttpStatusCode,
                 request.ErrorType,
                 request.MessageContains,
+                request.NormalizedMessage,
                 request.FailedFrom,
                 failedBefore
             ),

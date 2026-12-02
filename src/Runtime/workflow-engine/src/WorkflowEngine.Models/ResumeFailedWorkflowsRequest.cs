@@ -18,6 +18,9 @@ public sealed record ResumeFailedWorkflowsRequest
     /// <summary>Longest accepted <see cref="MessageContains"/>, in characters.</summary>
     public const int MaxMessageContainsLength = 500;
 
+    /// <summary>Longest <see cref="NormalizedMessage"/>, in characters. The engine cuts a longer one to this.</summary>
+    public const int MaxNormalizedMessageLength = 500;
+
     /// <summary>How far ahead <see cref="ReleaseAfter"/> may lie.</summary>
     public static readonly TimeSpan MaxReleaseDelay = TimeSpan.FromHours(24);
 
@@ -43,6 +46,14 @@ public sealed record ResumeFailedWorkflowsRequest
     /// </summary>
     [JsonPropertyName("messageContains")]
     public string? MessageContains { get; init; }
+
+    /// <summary>
+    /// Narrows the group to one of its message variants: the
+    /// <see cref="WorkflowFailureMessageVariantResponse.NormalizedMessage"/> the failure group list reported,
+    /// unchanged. Empty selects the failures that recorded no message.
+    /// </summary>
+    [JsonPropertyName("normalizedMessage")]
+    public string? NormalizedMessage { get; init; }
 
     /// <summary>Only workflows that failed at or after this instant.</summary>
     [JsonPropertyName("failedFrom")]

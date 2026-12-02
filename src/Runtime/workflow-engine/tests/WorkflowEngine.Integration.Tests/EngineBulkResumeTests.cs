@@ -117,6 +117,85 @@ public sealed class EngineBulkResumeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Resume_OneMessageVariant_LeavesTheGroupsOtherVariantFailed()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        FailPath(Broken, () => $"Archive is down, instance {Guid.NewGuid()}");
+        Guid[] archiveDown = [await EnqueueWorkflow(client, Broken), await EnqueueWorkflow(client, Broken)];
+        foreach (var workflowId in archiveDown)
+            await WaitForStatus(workflowId, PersistentItemStatus.Failed);
+
+        FailPath(Broken, () => "Signee list is empty");
+        var emptyList = await EnqueueWorkflow(client, Broken);
+        await WaitForStatus(emptyList, PersistentItemStatus.Failed);
+
+        var failures = await client.GetFromJsonAsync<WorkflowFailureGroupListResponse>(
+            $"{WorkflowsPath}/failures",
+            TestContext.Current.CancellationToken
+        );
+        Assert.NotNull(failures);
+        var group = Assert.Single(failures.Groups);
+        Assert.Equal(3, group.Count);
+        Assert.Equal(2, group.MessageVariantCount);
+        var variant = group.MessageVariants[0];
+        Assert.Equal(2, variant.Count);
+        Assert.Equal(
+            "Webhook execution failed with status 500: Archive is down, instance *",
+            variant.NormalizedMessage
+        );
+        Assert.Contains(variant.SampleWorkflowId, archiveDown);
+        Assert.Equal(1, group.MessageVariants[1].Count);
+
+        FailPaths();
+        var resumed = await Resume(
+            client,
+            new ResumeFailedWorkflowsRequest
+            {
+                StepOperationId = group.StepOperationId,
+                StepLabels = new Dictionary<string, string>(group.StepLabels),
+                HttpStatusCode = group.HttpStatusCode,
+                ErrorType = group.ErrorType,
+                NormalizedMessage = variant.NormalizedMessage,
+                FailedBefore = failures.EvaluatedAt,
+                Limit = 10,
+            },
+            HttpStatusCode.Accepted
+        );
+
+        Assert.Equal(archiveDown.Order(), resumed.Resumed.Order());
+        Assert.Equal(0, resumed.Remaining);
+        foreach (var workflowId in archiveDown)
+            await WaitForStatus(workflowId, PersistentItemStatus.Completed);
+        await WaitForStatus(emptyList, PersistentItemStatus.Failed);
+    }
+
+    [Fact]
+    public async Task Resume_NormalizedMessageLongerThanTheEngineKeeps_Returns400()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        var request = new ResumeFailedWorkflowsRequest
+        {
+            StepOperationId = Broken,
+            NormalizedMessage = new string('x', ResumeFailedWorkflowsRequest.MaxNormalizedMessageLength + 1),
+            FailedBefore = DateTimeOffset.UtcNow.AddMinutes(-1),
+            Limit = 1,
+        };
+
+        using var response = await client.PostAsJsonAsync(
+            $"{WorkflowsPath}/resume",
+            request,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(TestContext.Current.CancellationToken);
+        Assert.Contains("normalizedMessage", problem?.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Resume_Paced_HoldsTheSecondWorkflowBackAndContinuesThePaceAcrossRequests()
     {
         FailPaths(Broken);
@@ -239,6 +318,18 @@ public sealed class EngineBulkResumeTests : IAsyncLifetime
                 .AtPriority(1)
                 .RespondWith(Response.Create().WithStatusCode(500));
         }
+    }
+
+    /// <summary>
+    /// Makes this path answer 500 with a body from <paramref name="body"/>, called once per request.
+    /// </summary>
+    private void FailPath(string path, Func<string> body)
+    {
+        FailPaths();
+        _wireMock
+            .Given(Request.Create().WithPath(path).UsingAnyMethod())
+            .AtPriority(1)
+            .RespondWith(Response.Create().WithStatusCode(500).WithBody(_ => body()));
     }
 
     private EngineWebApplicationFactory<Program> CreateFactory() =>

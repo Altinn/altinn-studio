@@ -87,9 +87,13 @@ internal static class EngineEndpoints
             .WithSummary("List failure groups")
             .WithDescription(
                 """
-                Groups the namespace's Failed workflows by how they failed: the failed step, and the HTTP status and
-                error type of its last error. Largest group first, at most 100 groups, each with a count, the time of
-                its first and last failure, and the newest failure's message and workflow as a sample.
+                Groups the namespace's Failed workflows by how they failed: the failed step, its labels, and the HTTP
+                status and error type of its last error. Largest group first, at most 100 groups, each with a count,
+                the time of its first and last failure, and the newest failure's message and workflow as a sample.
+
+                Each group also lists its message variants, at most 20, largest first: the failures whose last error
+                message is the same once UUIDs, trace ids, timestamps, long hex strings and numbers of four digits or
+                more are replaced by an asterisk. More than one variant can mean more than one cause.
 
                 Canceled, DependencyFailed and Abandoned workflows are not counted. Optionally limited to the
                 workflows that failed from failedFrom (inclusive) to failedBefore (exclusive).
@@ -107,11 +111,13 @@ internal static class EngineEndpoints
                 """
                 Resumes the Failed workflows of one failure group, oldest failure first, up to limit (at most 1000),
                 and the workflows they left in DependencyFailed. The body names the group by its key from the failure
-                group list: stepOperationId, httpStatusCode and errorType. All three are compared, so a null status
-                or type selects the failures that recorded none.
+                group list: stepOperationId, stepLabels, httpStatusCode and errorType. All four are compared, so a
+                null status or type selects the failures that recorded none, and no labels the steps without any.
 
                 failedBefore is required and may not be in the future, so a workflow that fails again after this
-                resume never matches the same request twice. messageContains and failedFrom narrow the group.
+                resume never matches the same request twice. normalizedMessage narrows the group to one of the
+                message variants the failure group list returned, and messageContains and failedFrom narrow it by
+                hand.
 
                 With perMinute, each workflow becomes runnable a fixed interval after the one before it. Pass a
                 response's lastReleaseAt as the next request's releaseAfter to keep the pace across requests.
@@ -690,6 +696,11 @@ internal static class EngineRequestHandlers
     /// </summary>
     internal const int MaxFailureGroups = 100;
 
+    /// <summary>
+    /// How many message variants the failure group list returns for one group.
+    /// </summary>
+    internal const int MaxFailureMessageVariants = 20;
+
     public static async Task<Results<Ok<WorkflowFailureGroupListResponse>, NoContent>> ListWorkflowFailureGroups(
         [FromRoute] string @namespace,
         [FromQuery] DateTimeOffset? failedFrom,
@@ -708,6 +719,7 @@ internal static class EngineRequestHandlers
             failedFrom,
             failedBefore,
             MaxFailureGroups,
+            MaxFailureMessageVariants,
             cancellationToken
         );
 
@@ -728,7 +740,18 @@ internal static class EngineRequestHandlers
                         group.LastFailedAt,
                         group.SampleMessage,
                         group.SampleWorkflowId,
-                        group.SampleCollectionKey
+                        group.SampleCollectionKey,
+                        group.VariantCount,
+                        group
+                            .Variants.Select(variant => new WorkflowFailureMessageVariantResponse(
+                                variant.NormalizedMessage,
+                                variant.Count,
+                                variant.FirstFailedAt,
+                                variant.LastFailedAt,
+                                variant.SampleWorkflowId,
+                                variant.SampleCollectionKey
+                            ))
+                            .ToList()
                     ))
                     .ToList()
             )
