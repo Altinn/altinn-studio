@@ -88,8 +88,9 @@ An empty `show` list still checks errors configured to appear immediately. See t
 [navigation validation upgrade guidance](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/#navigasjonskomponenter-bruker-egne-valideringsinnstillinger).
 
 The upgrade makes a signing task require a signature where nothing in its configuration did. It sets `minCount` to
-1 on the signature data type, and names each task it changed. Keep that, unless the developer says an instance is
-meant to leave the task unsigned. For a task with a signee provider it also adds `runDefaultValidator`, which requires
+1 on the signature data type, and `taskIds` to the task when the data type has none, and names each task it changed.
+Keep that, unless the developer says an instance is meant to leave the task unsigned. A signing task that does not
+list `sign` and kept its signatures where another signing task does gets a signature data type of its own. For a task with a signee provider it also adds `runDefaultValidator`, which requires
 every signee to sign, and leaves a TODO to check the task. Ask the developer whether a validator of the app's own
 lets the task end with fewer signatures; if so, set `runDefaultValidator` to `false`. Any other signing task TODO
 means the upgrade left something as it was, and says why and what to change. Ask the developer whether a validator of

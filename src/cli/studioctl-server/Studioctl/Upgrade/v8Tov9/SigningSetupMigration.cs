@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
@@ -25,10 +26,15 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// requires every signee to sign. A task without one does not: the count then applies through <c>taskIds</c>, and
 /// the signing validator fails for a signature with neither a national identity number nor an organisation number,
 /// such as a system user's. The app frontend signs before it sends an instance on, so this is what the task
-/// already assumes. A task that does not list the <c>sign</c> action, one whose <c>runDefaultValidator</c> is
-/// written out as false, one whose data type's <c>taskIds</c> do not list it, one whose <c>minCount</c> would
-/// then apply in a task that is not changed, and one that shares its signature data type with an earlier signing
-/// task, get a to-do instead.
+/// already assumes. A data type without <c>taskIds</c> gets the task as its <c>taskIds</c>. A task that lists
+/// neither <c>sign</c> nor only <c>reject</c>, one whose <c>runDefaultValidator</c> is written out as false, one
+/// whose data type's <c>taskIds</c> list other tasks only, one whose <c>minCount</c> would then apply in a task
+/// that is not changed, and one that shares its signature data type with an earlier signing task, get a to-do
+/// instead.
+/// </item>
+/// <item>
+/// A signing task that does not list <c>sign</c> and keeps its signatures where another signing task does gets a
+/// signature data type of its own, since a data type counts its signatures whatever task they were made in.
 /// </item>
 /// </list>
 ///
@@ -118,6 +124,17 @@ internal static class SigningSetupMigration
             return new MigrationResult(messages);
         }
 
+        var separatedSignatures = false;
+        var separated = SeparateSignatures(processText, process, json, dataTypes);
+        if (separated is not null)
+        {
+            (processText, json) = (separated.ProcessText, separated.Json);
+            process = ReadProcess(processText);
+            tasks = process.SigningTasks;
+            dataTypes = ReadDataTypes(json);
+            separatedSignatures = true;
+        }
+
         var signingDataTypes = tasks
             .SelectMany(task => new[] { task.SignatureDataType, task.SigneeStatesDataType })
             .OfType<string>()
@@ -154,10 +171,10 @@ internal static class SigningSetupMigration
                 ).Messages
                 : [];
 
-        if (edits.Count > 0)
+        if (edits.Count > 0 || separatedSignatures)
             await Utf8TextFile.Write(metadataFile, Apply(json, edits), hadBom);
-        if (updatedProcess is not null)
-            await Utf8TextFile.Write(processFile, updatedProcess, processHadBom);
+        if (updatedProcess is not null || separatedSignatures)
+            await Utf8TextFile.Write(processFile, updatedProcess ?? processText, processHadBom);
 
         var contributorsThenActions = changes
             .GroupBy(change => (change.Properties, change.Value, change.Why))
@@ -171,6 +188,8 @@ internal static class SigningSetupMigration
         }
 
         messages.AddRange(policyMessages);
+        if (separated is not null)
+            messages.AddRange(separated.Messages);
 
         foreach (var task in unsigned.Where(task => task.LeftBecause is null))
             messages.Add(DescribeRequired(task));
@@ -220,6 +239,125 @@ internal static class SigningSetupMigration
         }
 
         return new MigrationResult(messages);
+    }
+
+    /// <summary>
+    /// Gives a signing task that does not list <c>sign</c> a signature data type of its own when it keeps its
+    /// signatures where a signing task that lists <c>sign</c> does, and an instance can move on from one of the two
+    /// to the other: a data type added after the shared one, which the task's <c>signatureDataType</c> then names.
+    /// Returns null when no task is changed, or when process.bpmn could not be changed safely.
+    /// </summary>
+    private static Separated? SeparateSignatures(
+        string processText,
+        ProcessContent process,
+        byte[] json,
+        List<DataType> dataTypes
+    )
+    {
+        var taken = dataTypes.Select(dataType => dataType.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var lineStarts = ServiceTaskElementMigration.LineStarts(processText);
+        var processEdits = new List<(int Start, int End, XElement Element, string Text)>();
+        var metadataEdits = new List<Edit>();
+        var messages = new List<UpgradeMessage>();
+        foreach (
+            var sameDataType in process
+                .SigningTasks.GroupBy(task => task.SignatureDataType, StringComparer.Ordinal)
+                .Where(tasks => tasks.Count() > 1)
+        )
+        {
+            if (
+                dataTypes.Find(dataType => dataType.Id == sameDataType.Key)
+                is not { Id: { } sharedId, Last: { } last } shared
+            )
+                continue;
+
+            foreach (var task in sameDataType.Where(task => !task.ListsSign))
+            {
+                var reached = ReachableFrom(task.Id, process.Flows);
+                var signs = sameDataType.FirstOrDefault(other =>
+                    other.ListsSign
+                    && (reached.Contains(other.Id) || ReachableFrom(other.Id, process.Flows).Contains(task.Id))
+                );
+                var element = task.Config.Element(_altinnNs + "signatureDataType");
+                if (signs is null || element is null)
+                    continue;
+
+                var ownId = $"{sharedId}-{task.Id}";
+                var number = 1;
+                while (!taken.Add(ownId))
+                    ownId = $"{sharedId}-{task.Id}-{++number}";
+
+                // Written into process.bpmn as it is, so it must need no escaping there.
+                if (
+                    ownId.AsSpan().ContainsAny('<', '&', '>')
+                    || ElementNameStart(processText, lineStarts, element) is not { } nameStart
+                    || processText.IndexOf('>', nameStart) is not (>= 0 and var tagEnd)
+                    || string.CompareOrdinal(processText, tagEnd + 1, sharedId + "</", 0, sharedId.Length + 2) != 0
+                )
+                {
+                    return null;
+                }
+
+                processEdits.Add((tagEnd + 1, tagEnd + 1 + sharedId.Length, element, ownId));
+
+                var (separator, colon) = Layout(json, last);
+                var objectSeparator = WhitespaceBefore(json, shared.Start);
+                var closing = WhitespaceBefore(json, shared.End - 1);
+                (string Name, string Value)[] properties =
+                [
+                    ("id", JsonString(ownId)),
+                    ("allowedContentTypes", "[\"application/json\"]"),
+                    (ContributorsName, $"[\"{AppOwned}\"]"),
+                    (ReadActionName, JsonString(shared.ReadAction?.Action ?? DefaultAction)),
+                    (WriteActionName, JsonString(shared.WriteAction?.Action ?? DefaultAction)),
+                    ("taskIds", $"[{JsonString(task.Id)}]"),
+                    ("maxCount", "1"),
+                    ("minCount", "0"),
+                ];
+                var written = string.Join(
+                    ",",
+                    properties.Select(property => $"{separator}\"{property.Name}\"{colon}{property.Value}")
+                );
+                metadataEdits.Add(new Edit(shared.End, shared.End, $",{objectSeparator}{{{written}{closing}}}"));
+
+                messages.Warn(
+                    $"Signing task '{task.Id}' kept its signatures in the data type '{sharedId}', as signing task "
+                        + $"'{signs.Id}' does, and a data type counts its signatures whatever task they were made "
+                        + $"in. The task does not list the sign action, so the upgrade gave it a signature data "
+                        + $"type of its own: it added the data type '{ownId}' to {MetadataPath} and named it in "
+                        + $"<altinn:signatureDataType> of the task in {ProcessPath}."
+                );
+            }
+        }
+
+        if (processEdits.Count == 0)
+            return null;
+
+        var updated = new StringBuilder(processText);
+        foreach (var (start, end, _, text) in processEdits.OrderByDescending(edit => edit.Start))
+            updated.Remove(start, end - start).Insert(start, text);
+        var updatedProcess = updated.ToString();
+
+        // The process is read again from the text, so the document is put back as it was.
+        var before = processEdits.Select(edit => edit.Element.Value).ToList();
+        foreach (var edit in processEdits)
+            edit.Element.Value = edit.Text;
+        bool onlyThoseChanged;
+        try
+        {
+            onlyThoseChanged = XNode.DeepEquals(process.Document, XDocument.Parse(updatedProcess));
+        }
+        catch (XmlException)
+        {
+            onlyThoseChanged = false;
+        }
+
+        foreach (var (edit, value) in processEdits.Zip(before))
+            edit.Element.Value = value;
+        if (!onlyThoseChanged)
+            return null;
+
+        return new Separated(updatedProcess, Encoding.UTF8.GetBytes(Apply(json, metadataEdits)), messages);
     }
 
     /// <summary>
@@ -288,7 +426,7 @@ internal static class SigningSetupMigration
             {
                 task.LeftBecause = $"signing task '{earlier.Id}' keeps its signatures in the same data type";
             }
-            else if (!task.Task.ListsSign)
+            else if (task.Task is { ListsSign: false, OnlyRejects: false })
             {
                 task.LeftBecause =
                     "the task does not list the sign action, so requiring a signature would leave no way to "
@@ -298,11 +436,41 @@ internal static class SigningSetupMigration
             {
                 task.LeftBecause = "<altinn:runDefaultValidator> is written out as false";
             }
-            else if (task.NeedsListing)
+            else if (task.NeedsListing && task.Signatures.TaskIds is { Count: > 0 })
             {
                 task.LeftBecause =
                     $"the taskIds of the data type '{task.Signatures.Id}' do not list the task, and the upgrade "
-                    + "does not change the tasks a data type belongs to";
+                    + "sets taskIds only on a data type that has none";
+            }
+        }
+
+        // The data of a data type with taskIds can change in those tasks only, and its minCount applies in each of
+        // them. So a data type gets taskIds only when every signing task that uses it gets its signatures required
+        // through them.
+        var listing = unsigned
+            .Where(task => task.LeftBecause is null && task.NeedsListing)
+            .GroupBy(task => task.Signatures)
+            .ToList();
+        foreach (var sameDataType in listing)
+        {
+            var dataType = sameDataType.Key;
+            var listed = sameDataType.Select(task => task.Task).ToHashSet();
+            var others = process
+                .SigningTasks.Where(task =>
+                    task.SigneeStatesDataType == dataType.Id
+                    || (task.SignatureDataType == dataType.Id && !listed.Contains(task))
+                )
+                .Select(task => $"'{task.Id}'")
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (others.Count == 0)
+                continue;
+
+            foreach (var task in sameDataType)
+            {
+                task.LeftBecause =
+                    $"the data type '{dataType.Id}' has no taskIds, and signing task(s) {string.Join(", ", others)} "
+                    + "use it as well: taskIds would have to list them too, and the minCount would then apply in them";
             }
         }
 
@@ -360,6 +528,18 @@ internal static class SigningSetupMigration
             }
         }
 
+        foreach (var sameDataType in listing.Where(tasks => tasks.All(task => task.LeftBecause is null)))
+        {
+            var dataType = sameDataType.Key;
+            var taskIds = $"[{string.Join(", ", sameDataType.Select(task => JsonString(task.Task.Id)))}]";
+            if (dataType.TaskIdsProperty is { } property)
+                edits.Add(new Edit(property.ValueStart, property.ValueEnd, taskIds));
+            else
+                dataType.Added.Add(("taskIds", taskIds));
+            foreach (var task in sameDataType)
+                task.TaskIdsSet = taskIds;
+        }
+
         var setsMinCount = unsigned
             .Where(task => task.LeftBecause is null && task.NeedsMinCount)
             .Select(task => task.Signatures)
@@ -390,8 +570,13 @@ internal static class SigningSetupMigration
             );
         }
 
+        var set = new List<string>();
+        if (task.TaskIdsSet is { } taskIds)
+            set.Add($"taskIds to {taskIds}");
         if (task.NeedsMinCount)
-            done.Add($"set minCount to 1 on data type '{task.Signatures.Id}' in {MetadataPath}");
+            set.Add("minCount to 1");
+        if (set.Count > 0)
+            done.Add($"set {string.Join(" and ", set)} on data type '{task.Signatures.Id}' in {MetadataPath}");
 
         var changes = string.Join(" and ", done);
         if (task.AddsValidator)
@@ -409,9 +594,21 @@ internal static class SigningSetupMigration
         var requires = task.Task.HasSignees
             ? "at least one signature, also when its signee provider names no signees,"
             : "a signature";
+        var gives = new StringBuilder();
+        if (task.TaskIdsSet is not null)
+        {
+            gives.Append(
+                " A data type's minCount and maxCount apply in the tasks that its taskIds lists, and its data can "
+                    + "change in those tasks only."
+            );
+        }
+
+        if (!task.Task.ListsSign)
+            gives.Append(" The task lists only the reject action, which needs no signature.");
+
         return new UpgradeMessage(
             $"Signing task '{task.Task.Id}' now requires {requires} before the instance can move on: the upgrade "
-                + $"{changes}. Change it back if an instance is meant to leave the task unsigned.",
+                + $"{changes}.{gives} Change it back if an instance is meant to leave the task unsigned.",
             UpgradeMessageStatus.Warning
         );
     }
@@ -660,6 +857,11 @@ internal static class SigningSetupMigration
             }
 
             var signeeStates = config.Element(_altinnNs + "signeeStatesDataTypeId");
+            var actions = extension
+                .Elements(_altinnNs + "actions")
+                .Elements(_altinnNs + "action")
+                .Select(action => action.Value)
+                .ToList();
             var validator = config.Element(_altinnNs + "runDefaultValidator");
             content.SigningTasks.Add(
                 new SigningTask(
@@ -674,10 +876,9 @@ internal static class SigningSetupMigration
                     HasSignees: !string.IsNullOrEmpty(signeeStates?.Value)
                         && !string.IsNullOrEmpty(config.Element(_altinnNs + "signeeProviderId")?.Value),
                     // The app frontend offers signing only in a task that lists the action, matched exactly.
-                    ListsSign: extension
-                        .Elements(_altinnNs + "actions")
-                        .Elements(_altinnNs + "action")
-                        .Any(action => action.Value == "sign")
+                    ListsSign: actions.Contains("sign"),
+                    // An instance leaves a task by the reject action without the task's validation.
+                    OnlyRejects: actions.Count > 0 && actions.TrueForAll(action => action == "reject")
                 )
             );
         }
@@ -732,7 +933,10 @@ internal static class SigningSetupMigration
                     inDataTypes = false;
                     break;
                 case (JsonTokenType.StartObject, 2) when inDataTypes:
-                    dataTypes.Add(ReadDataType(ref reader));
+                    var start = (int)reader.TokenStartIndex;
+                    var dataType = ReadDataType(ref reader);
+                    (dataType.Start, dataType.End) = (start, (int)reader.BytesConsumed);
+                    dataTypes.Add(dataType);
                     break;
             }
         }
@@ -769,7 +973,7 @@ internal static class SigningSetupMigration
             else if (IsProperty(name, "minCount"))
                 (dataType.MinCount, dataType.MinCountProperty) = (ReadMinCount(value), property);
             else if (IsProperty(name, "taskIds"))
-                dataType.TaskIds = property.Strings;
+                (dataType.TaskIds, dataType.TaskIdsProperty) = (property.Strings, property);
         }
 
         return dataType;
@@ -814,21 +1018,31 @@ internal static class SigningSetupMigration
     /// </summary>
     private static Edit Append(byte[] json, Property last, List<(string Name, string Value)> properties)
     {
-        var separatorStart = last.NameStart;
-        while (separatorStart > 0 && IsWhitespace(json[separatorStart - 1]))
-            separatorStart--;
-        var separator = Encoding.UTF8.GetString(json, separatorStart, last.NameStart - separatorStart);
-
-        var colon = Encoding.UTF8.GetString(json, last.NameEnd, last.ValueStart - last.NameEnd);
-        if (colon.Trim() != ":")
-            colon = ": ";
-
+        var (separator, colon) = Layout(json, last);
         return new Edit(
             last.ValueEnd,
             last.ValueEnd,
             string.Concat(properties.Select(property => $",{separator}\"{property.Name}\"{colon}{property.Value}"))
         );
     }
+
+    /// <summary>What is written before the name of <paramref name="property"/>, and between its name and value.</summary>
+    private static (string Separator, string Colon) Layout(byte[] json, Property property)
+    {
+        var colon = Encoding.UTF8.GetString(json, property.NameEnd, property.ValueStart - property.NameEnd);
+        return (WhitespaceBefore(json, property.NameStart), colon.Trim() == ":" ? colon : ": ");
+    }
+
+    private static string WhitespaceBefore(byte[] json, int position)
+    {
+        var start = position;
+        while (start > 0 && IsWhitespace(json[start - 1]))
+            start--;
+        return Encoding.UTF8.GetString(json, start, position - start);
+    }
+
+    private static string JsonString(string value) =>
+        $"\"{JsonEncodedText.Encode(value, JavaScriptEncoder.UnsafeRelaxedJsonEscaping)}\"";
 
     /// <summary>The text of <paramref name="json"/> with the edits made</summary>
     private static string Apply(byte[] json, List<Edit> edits)
@@ -869,6 +1083,7 @@ internal static class SigningSetupMigration
     /// <param name="HasValidatorElement">Whether <c>runDefaultValidator</c> is written out</param>
     /// <param name="HasSignees">Whether the task has a signee provider whose signees it keeps the states of</param>
     /// <param name="ListsSign">Whether the task lists the <c>sign</c> action</param>
+    /// <param name="OnlyRejects">Whether <c>reject</c> is the only action the task lists</param>
     private sealed record SigningTask(
         string Id,
         XElement Config,
@@ -877,7 +1092,8 @@ internal static class SigningSetupMigration
         bool? RunDefaultValidator,
         bool HasValidatorElement,
         bool HasSignees,
-        bool ListsSign
+        bool ListsSign,
+        bool OnlyRejects
     );
 
     /// <summary>A signing task in which nothing requires a signature</summary>
@@ -903,7 +1119,13 @@ internal static class SigningSetupMigration
     {
         /// <summary>Why the upgrade leaves the task as it is, or null when it makes the task require a signature</summary>
         public string? LeftBecause { get; set; }
+
+        /// <summary>The <c>taskIds</c> the upgrade sets on the data type, as written, or null when it sets none</summary>
+        public string? TaskIdsSet { get; set; }
     }
+
+    /// <summary>The two files with a signature data type of their own for the tasks the messages name</summary>
+    private sealed record Separated(string ProcessText, byte[] Json, List<UpgradeMessage> Messages);
 
     /// <summary>A change to a data type, in the words of the message that reports it</summary>
     private sealed record Change(string DataTypeId, string Properties, string Value, string Why);
@@ -959,6 +1181,14 @@ internal static class SigningSetupMigration
 
         /// <summary>The entries of <c>taskIds</c>, or null when it is absent or not a list</summary>
         public List<string?>? TaskIds { get; set; }
+
+        public Property? TaskIdsProperty { get; set; }
+
+        /// <summary>The position of the object's opening brace</summary>
+        public int Start { get; set; }
+
+        /// <summary>The position after the object's closing brace</summary>
+        public int End { get; set; }
 
         /// <summary>The list the app uses: the legacy spelling when it lists anything, otherwise the current one</summary>
         public List<string?>? EffectiveContributors =>

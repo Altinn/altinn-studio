@@ -836,10 +836,9 @@ public sealed class SigningSetupMigrationTests : IDisposable
         string? firstTaskLeftBecause
     )
     {
-        // The second task only offers to reject, which makes no difference to what it is told.
         var process = Process(
             SigningTask("Task_2", "", signeeStates: null),
-            SigningTask("Task_3", "", signeeStates: null, actions: ["reject"]),
+            SigningTask("Task_3", "", signeeStates: null),
             Flow("Flow_1", "Task_2", "Gateway_1"),
             Flow("Flow_2", "Gateway_1", "Task_3")
         );
@@ -956,28 +955,104 @@ public sealed class SigningSetupMigrationTests : IDisposable
     }
 
     [Theory]
-    [InlineData(
-        "\"minCount\": 0",
-        "the data type 'signatures' has no minCount above 0",
-        "Set minCount on the data type 'signatures' to the number of signatures the task needs, and add the task to "
-            + "the data type's taskIds"
-    )]
-    [InlineData(
-        "\"minCount\": 1, \"taskIds\": [\"Task_1\"]",
-        "the minCount of the data type 'signatures' applies in a task only when the data type's taskIds lists the "
-            + "task or <altinn:runDefaultValidator> in the task's <altinn:signatureConfig> is true",
-        "Add the task to the data type's taskIds"
-    )]
-    public async Task LeavesATaskWithoutASigneeProvider_WhenItsDataTypeDoesNotListIt(
+    [InlineData("\"minCount\": 0", "\"minCount\": 1", "\"taskIds\": [\"Task_2\"]", true)]
+    [InlineData("", "", "\"taskIds\": [\"Task_2\"], \"minCount\": 1", true)]
+    [InlineData("\"minCount\": 1", "\"minCount\": 1", "\"taskIds\": [\"Task_2\"]", false)]
+    // An empty list binds the data type to no task, as none does.
+    [InlineData("\"taskIds\": [], \"minCount\": 2", "\"taskIds\": [\"Task_2\"], \"minCount\": 2", "", false)]
+    [InlineData("\"taskIds\": null", "\"taskIds\": [\"Task_2\"]", "\"minCount\": 1", true)]
+    public async Task ADataTypeWithoutTaskIds_GetsTheTaskAsItsTaskIds(
         string properties,
-        string reason,
-        string fix
+        string propertiesAfter,
+        string added,
+        bool setsMinCount
     )
     {
         var process = Process(Task("Task_1", "data"), SigningTask("Task_2", "", signeeStates: null));
         _app.Write(ProcessPath, process);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
-        var metadata = Metadata(Configured("signatures", properties));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", properties)));
+
+        var result = await Migrate();
+
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(Metadata(Configured("signatures", propertiesAfter, added)), _app.Read(MetadataPath));
+        var message = Assert.Single(result.Messages);
+        Assert.Equal(UpgradeMessageStatus.Warning, message.Status);
+        Assert.Equal(
+            "Signing task 'Task_2' now requires a signature before the instance can move on: the upgrade set "
+                + $"taskIds to [\"Task_2\"]{(setsMinCount ? " and minCount to 1" : "")} on data type 'signatures' in "
+                + "config/applicationmetadata.json. A data type's minCount and maxCount apply in the tasks that its "
+                + "taskIds lists, and its data can change in those tasks only. Change it back if an instance is "
+                + "meant to leave the task unsigned.",
+            message.Text
+        );
+
+        var metadataAfterFirstRun = _app.Read(MetadataPath);
+        var second = await Migrate();
+
+        Assert.Empty(second.Messages);
+        Assert.Equal(metadataAfterFirstRun, _app.Read(MetadataPath));
+    }
+
+    [Fact]
+    public async Task ADataTypeWithoutTaskIds_GetsEverySigningTaskThatUsesIt()
+    {
+        var process = Process(
+            SigningTask("Task_2", "", signeeStates: null),
+            SigningTask("Task_3", "", signeeStates: null),
+            Flow("Flow_1", "Task_1", "Task_2"),
+            Flow("Flow_2", "Task_1", "Task_3")
+        );
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "")));
+
+        var result = await Migrate();
+
+        Assert.Equal(
+            Metadata(Configured("signatures", "", "\"taskIds\": [\"Task_2\", \"Task_3\"], \"minCount\": 1")),
+            _app.Read(MetadataPath)
+        );
+        Assert.Equal(2, result.Warnings.Count);
+        Assert.Empty(result.Todos);
+    }
+
+    [Fact]
+    public async Task LeavesADataTypeWithoutTaskIds_WhenASigningTaskTheUpgradeDoesNotChangeUsesItToo()
+    {
+        var process = Process(
+            SigningTask("Task_2", "", signeeStates: null),
+            SigningTask("Task_3", RunDefaultValidator + SigneeProvider),
+            Flow("Flow_1", "Task_1", "Task_2"),
+            Flow("Flow_2", "Task_1", "Task_3")
+        );
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        var metadata = Metadata(Configured("signatures", "\"minCount\": 1"), Configured("signeeStates", ""));
+        _app.Write(MetadataPath, metadata);
+
+        var result = await Migrate();
+
+        Assert.Equal(metadata, _app.Read(MetadataPath));
+        var todo = Assert.Single(result.Messages);
+        Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
+        Assert.Contains(
+            "since the data type 'signatures' has no taskIds, and signing task(s) 'Task_3' use it as well: taskIds "
+                + "would have to list them too, and the minCount would then apply in them. Add the task to the data "
+                + "type's taskIds, unless",
+            todo.Text,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task LeavesATaskWithoutASigneeProvider_WhenItsDataTypeListsOtherTasksOnly()
+    {
+        var process = Process(Task("Task_1", "data"), SigningTask("Task_2", "", signeeStates: null));
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        var metadata = Metadata(Configured("signatures", "\"minCount\": 1, \"taskIds\": [\"Task_1\"]"));
         _app.Write(MetadataPath, metadata);
 
         var result = await Migrate();
@@ -987,12 +1062,147 @@ public sealed class SigningSetupMigrationTests : IDisposable
         var todo = Assert.Single(result.Messages);
         Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
         Assert.Equal(
-            $"Nothing in the configuration of signing task 'Task_2' requires a signature: {reason}. The upgrade "
-                + "leaves it as it is, since the taskIds of the data type 'signatures' do not list the task, and the "
-                + $"upgrade does not change the tasks a data type belongs to. {fix}, unless a validator of the app's "
-                + "own requires the signatures.",
+            "Nothing in the configuration of signing task 'Task_2' requires a signature: the minCount of the data "
+                + "type 'signatures' applies in a task only when the data type's taskIds lists the task or "
+                + "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig> is true. The upgrade leaves it "
+                + "as it is, since the taskIds of the data type 'signatures' do not list the task, and the upgrade "
+                + "sets taskIds only on a data type that has none. Add the task to the data type's taskIds, unless a "
+                + "validator of the app's own requires the signatures.",
             todo.Text
         );
+    }
+
+    [Theory]
+    // Reject leaves the task without its validation, so the task gets a minCount as well.
+    [InlineData("reject", 1)]
+    [InlineData("reject,confirm", 0)]
+    public async Task ATaskThatDoesNotListSign_GetsASignatureDataTypeOfItsOwn_WhenItSharesOne(
+        string actions,
+        int minCount
+    )
+    {
+        string process(string ownDataType) =>
+            Process(
+                SigningTask("Task_2", "", signeeStates: null),
+                SigningTask(
+                    "Task_3",
+                    "",
+                    signeeStates: null,
+                    actions: actions.Split(','),
+                    signatureDataType: ownDataType
+                ),
+                Flow("Flow_1", "Task_2", "Gateway_1"),
+                Flow("Flow_2", "Gateway_1", "Task_3"),
+                Flow("Flow_3", "Task_3", "Task_2")
+            );
+        _app.Write(ProcessPath, process("signatures"));
+        _app.Write(PolicyPath, PolicyGranting("custom"));
+        _app.Write(
+            MetadataPath,
+            Metadata(
+                """{ "id": "signatures", "taskIds": ["Task_2"], "allowedContributors": ["app:owned"], "actionRequiredToRead": "custom", "actionRequiredToWrite": "custom" }""",
+                Configured("signatures-Task_3", "")
+            )
+        );
+
+        var first = await Migrate();
+
+        Assert.Equal(process("signatures-Task_3-2"), _app.Read(ProcessPath));
+        Assert.Equal(
+            Metadata(
+                """{ "id": "signatures", "taskIds": ["Task_2"], "allowedContributors": ["app:owned"], "actionRequiredToRead": "custom", "actionRequiredToWrite": "custom", "minCount": 1 }""",
+                $$"""{ "id": "signatures-Task_3-2", "allowedContentTypes": ["application/json"], "allowedContributors": ["app:owned"], "actionRequiredToRead": "custom", "actionRequiredToWrite": "custom", "taskIds": ["Task_3"], "maxCount": 1, "minCount": {{minCount}} }""",
+                Configured("signatures-Task_3", "")
+            ),
+            _app.Read(MetadataPath)
+        );
+        Assert.Equal(
+            "Signing task 'Task_3' kept its signatures in the data type 'signatures', as signing task 'Task_2' does, "
+                + "and a data type counts its signatures whatever task they were made in. The task does not list the "
+                + "sign action, so the upgrade gave it a signature data type of its own: it added the data type "
+                + "'signatures-Task_3-2' to config/applicationmetadata.json and named it in "
+                + "<altinn:signatureDataType> of the task in config/process/process.bpmn.",
+            first.Warnings[0]
+        );
+        Assert.StartsWith("Signing task 'Task_2' now requires a signature", first.Warnings[1]);
+        if (minCount == 1)
+        {
+            Assert.Equal(
+                "Signing task 'Task_3' now requires a signature before the instance can move on: the upgrade set "
+                    + "minCount to 1 on data type 'signatures-Task_3-2' in config/applicationmetadata.json. The task "
+                    + "lists only the reject action, which needs no signature. Change it back if an instance is "
+                    + "meant to leave the task unsigned.",
+                first.Warnings[2]
+            );
+            Assert.Empty(first.Todos);
+        }
+        else
+        {
+            Assert.Equal(2, first.Warnings.Count);
+            Assert.Contains("since the task does not list the sign action", Assert.Single(first.Todos));
+        }
+
+        var processAfterFirstRun = _app.Read(ProcessPath);
+        var metadataAfterFirstRun = _app.Read(MetadataPath);
+        var second = await Migrate();
+
+        Assert.Empty(second.Warnings);
+        Assert.Equal(first.Todos, second.Todos);
+        Assert.Equal(processAfterFirstRun, _app.Read(ProcessPath));
+        Assert.Equal(metadataAfterFirstRun, _app.Read(MetadataPath));
+    }
+
+    [Fact]
+    public async Task LeavesASharedSignatureDataType_WhenTheProcessCannotBeChangedSafely()
+    {
+        var process = Process(
+            SigningTask("Task_2", "", signeeStates: null),
+            SigningTask(
+                "Task_3",
+                "",
+                signeeStates: null,
+                actions: ["reject"],
+                signatureDataType: "<![CDATA[signatures]]>"
+            ),
+            Flow("Flow_1", "Task_2", "Task_3")
+        );
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\"]")));
+
+        var result = await Migrate();
+
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(
+            Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\"]", "\"minCount\": 1")),
+            _app.Read(MetadataPath)
+        );
+        Assert.StartsWith(
+            "Signing task 'Task_3' keeps its signatures in the data type 'signatures', as signing task 'Task_2' does",
+            Assert.Single(result.Todos)
+        );
+    }
+
+    [Fact]
+    public async Task ATaskThatListsOnlyReject_GetsAMinCount()
+    {
+        var process = Process(SigningTask("Task_2", "", signeeStates: null, actions: ["reject"]));
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\"], \"minCount\": 0")));
+
+        var result = await Migrate();
+
+        Assert.Equal(
+            Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\"], \"minCount\": 1")),
+            _app.Read(MetadataPath)
+        );
+        Assert.Contains(
+            "The task lists only the reject action, which needs no signature.",
+            Assert.Single(result.Warnings),
+            StringComparison.Ordinal
+        );
+        Assert.Empty(result.Todos);
     }
 
     [Fact]
