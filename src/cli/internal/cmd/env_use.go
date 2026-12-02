@@ -25,8 +25,8 @@ func (c *EnvCommand) envUseUsage() string {
 	return joinLines(
 		fmt.Sprintf("Usage: %s env use [-- command [args...]]", osutil.CurrentBin()),
 		"",
-		"Mark the environment as in use, so that env down, env reset and an env up that",
-		"recreates containers in another terminal wait or refuse instead of pulling it away.",
+		"Mark the environment as in use. While it is, env down and env reset from other",
+		"processes refuse, and an env up that would recreate containers waits.",
 		"",
 		"With a command, the environment is in use until the command exits, and the",
 		"command's exit code is returned. Without one, it is in use until the process",

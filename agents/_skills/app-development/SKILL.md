@@ -154,12 +154,19 @@ Altinn Studio platform components.
 - `studioctl run --dev-frontend` serves frontend assets from the current monorepo checkout while the app frontend
   development server is running.
 
+When other sessions on the machine may use the same environment, run each test command as
+`studioctl env use -- <command>`. Until it exits, `env down` and `env reset` from other sessions refuse, and an
+`env up` that would recreate containers waits.
+
 ## Stop
 
 ```sh
 studioctl app stop
 studioctl env down
 ```
+
+If `env down` says the environment is in use, another process is using it. Leave it running rather than passing
+`--force`.
 
 Do not reset state, remove credentials, delete files, or broadly terminate processes unless requested and precisely
 targeted.
