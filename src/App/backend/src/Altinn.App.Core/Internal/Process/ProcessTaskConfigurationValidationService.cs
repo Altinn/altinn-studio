@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Reflection;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
@@ -448,13 +449,16 @@ internal sealed class ProcessTaskConfigurationValidationService(
         return reportedServiceTasks;
     }
 
-    // The libraries that ship built-in tasks, as BuiltInTaskTypesTests pins them. Core cannot reference Clients.Fiks.
-    private static bool IsBuiltIn(IProcessTask task)
+    // The libraries that ship built-in tasks, as BuiltInTaskTypesTests pins them. Core cannot reference Clients.Fiks,
+    // so they are named. The names are matched exactly, because the test projects' names start with them.
+    private static readonly FrozenSet<string> _builtInTaskAssemblies = new[]
     {
-        Assembly assembly = task.GetType().Assembly;
-        return assembly == typeof(ProcessTaskConfigurationValidationService).Assembly
-            || assembly.GetName().Name == "Altinn.App.Clients.Fiks";
-    }
+        "Altinn.App.Core",
+        "Altinn.App.Clients.Fiks",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    private static bool IsBuiltIn(IProcessTask task) =>
+        task.GetType().Assembly.GetName().Name is { } assembly && _builtInTaskAssemblies.Contains(assembly);
 
     private static string BuiltInTypeTaken(IProcessTask appTask, IProcessTask builtInTask) =>
         $"{appTask.GetType().FullName} has task type '{appTask.Type}', which belongs to the built-in "
