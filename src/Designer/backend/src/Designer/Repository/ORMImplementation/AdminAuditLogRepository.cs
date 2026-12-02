@@ -29,6 +29,7 @@ public class AdminAuditLogRepository : IAdminAuditLogRepository
             WorkflowId = entry.WorkflowId,
             Action = entry.Action,
             Details = entry.Details?.ToString(),
+            Outcome = entry.Outcome?.ToString(),
             Status = entry.Status,
             UserName = entry.UserName,
             Env = entry.Env,
@@ -50,14 +51,14 @@ public class AdminAuditLogRepository : IAdminAuditLogRepository
     public async Task UpdateStatusAsync(
         long entryId,
         string status,
-        string details,
+        string outcome,
         CancellationToken cancellationToken = default
     )
     {
         await _dbContext
             .AdminAuditLog.Where(e => e.Id == entryId)
             .ExecuteUpdateAsync(
-                setters => setters.SetProperty(e => e.Status, status).SetProperty(e => e.Details, details),
+                setters => setters.SetProperty(e => e.Status, status).SetProperty(e => e.Outcome, outcome),
                 cancellationToken
             );
     }
@@ -82,6 +83,7 @@ public class AdminAuditLogRepository : IAdminAuditLogRepository
                 WorkflowId = e.WorkflowId,
                 Action = e.Action,
                 Details = e.Details is null ? null : new JRaw(e.Details),
+                Outcome = e.Outcome is null ? null : new JRaw(e.Outcome),
                 Status = e.Status,
                 UserName = e.UserName,
                 Env = e.Env,

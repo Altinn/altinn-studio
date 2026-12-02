@@ -423,7 +423,7 @@ public class WorkflowsControllerTests
                     requestedDetails = details
             )
             .ReturnsAsync(AuditEntryId);
-        string outcomeDetails = null;
+        string recordedOutcome = null;
         _adminAuditLoggerMock
             .Setup(logger =>
                 logger.LogWorkflowBulkActionOutcomeAsync(
@@ -433,7 +433,7 @@ public class WorkflowsControllerTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .Callback((long _, bool _, string details, CancellationToken _) => outcomeDetails = details)
+            .Callback((long _, bool _, string outcome, CancellationToken _) => recordedOutcome = outcome)
             .Returns(Task.CompletedTask);
 
         using var response = await HttpClient.PostAsync(
@@ -472,23 +472,23 @@ public class WorkflowsControllerTests
         using var requested = System.Text.Json.JsonDocument.Parse(requestedDetails);
         Assert.Equal(
             "SendToArchive",
-            requested.RootElement.GetProperty("request").GetProperty("stepLabels").GetProperty("stepName").GetString()
+            requested.RootElement.GetProperty("stepLabels").GetProperty("stepName").GetString()
         );
         Assert.Equal(
             "Archive answered 503 for instance */*",
-            requested.RootElement.GetProperty("request").GetProperty("normalizedMessage").GetString()
+            requested.RootElement.GetProperty("normalizedMessage").GetString()
         );
-        Assert.False(requested.RootElement.TryGetProperty("response", out _));
+        Assert.Equal(5, requested.RootElement.GetProperty("limit").GetInt32());
 
-        using var outcomeJson = System.Text.Json.JsonDocument.Parse(outcomeDetails);
-        var answer = outcomeJson.RootElement.GetProperty("response");
-        Assert.Equal(5, outcomeJson.RootElement.GetProperty("request").GetProperty("limit").GetInt32());
+        using var outcomeJson = System.Text.Json.JsonDocument.Parse(recordedOutcome);
+        var answer = outcomeJson.RootElement;
+        Assert.False(answer.TryGetProperty("limit", out _));
         Assert.Equal(202, answer.GetProperty("statusCode").GetInt32());
         Assert.Equal(2, answer.GetProperty("resumed").GetInt32());
         Assert.Equal(1, answer.GetProperty("cascadeResumed").GetInt32());
         Assert.Equal(39, answer.GetProperty("remaining").GetInt32());
         Assert.Equal("2026-11-30T10:00:05Z", answer.GetProperty("resumedAt").GetString());
-        Assert.DoesNotContain(first.ToString(), outcomeDetails);
+        Assert.DoesNotContain(first.ToString(), recordedOutcome);
 
         (string attempt, string outcome) = AssertAttemptAndOutcomeAudited();
         foreach (string auditMessage in new[] { attempt, outcome })
@@ -557,7 +557,7 @@ public class WorkflowsControllerTests
                 logger.LogWorkflowBulkActionOutcomeAsync(
                     AuditEntryId,
                     false,
-                    It.Is<string>(details => details.Contains("\"statusCode\":400")),
+                    It.Is<string>(outcome => outcome.Contains("\"statusCode\":400")),
                     It.IsAny<CancellationToken>()
                 ),
             Times.Once

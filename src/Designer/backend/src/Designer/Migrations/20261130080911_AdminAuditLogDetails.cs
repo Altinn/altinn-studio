@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore.Migrations;
+﻿using Altinn.Studio.Designer.Migrations.SqlScripts;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
@@ -27,11 +28,23 @@ namespace Altinn.Studio.Designer.Migrations
                 type: "jsonb",
                 nullable: true
             );
+
+            migrationBuilder.AddColumn<string>(
+                name: "outcome",
+                schema: "designer",
+                table: "admin_audit_log",
+                type: "jsonb",
+                nullable: true
+            );
+
+            migrationBuilder.Sql(SqlScriptsReadHelper.ReadSqlScript("AdminAuditLog/grant-outcome-update.sql"));
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropColumn(name: "outcome", schema: "designer", table: "admin_audit_log");
+
             migrationBuilder.DropColumn(name: "details", schema: "designer", table: "admin_audit_log");
 
             migrationBuilder.AlterColumn<string>(

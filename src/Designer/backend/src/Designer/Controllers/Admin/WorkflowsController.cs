@@ -577,7 +577,7 @@ public class WorkflowsController : ControllerBase
                 await _adminAuditLogger.LogWorkflowBulkActionOutcomeAsync(
                     entryId,
                     succeeded,
-                    BulkResumeDetails(groupAudit.Request, await ReadBulkResumeAnswerAsync(response)),
+                    (await ReadBulkResumeAnswerAsync(response)).ToJsonString(),
                     CancellationToken.None
                 );
             }
@@ -597,25 +597,17 @@ public class WorkflowsController : ControllerBase
     }
 
     /// <summary>
-    /// What the admin audit log keeps of a bulk resume: the failure group that was asked for, and
-    /// once the engine has answered, what it answered.
+    /// What the admin audit log keeps of what a bulk resume asked for: the failure group, the cutoff
+    /// and the pace.
     /// </summary>
-    private static string BulkResumeDetails(ResumeFailedWorkflowsRequest request, JsonObject? answer = null)
-    {
-        var details = new JsonObject { ["request"] = JsonSerializer.SerializeToNode(request, s_auditDetailsOptions) };
-        if (answer is not null)
-        {
-            details["response"] = answer;
-        }
-
-        return details.ToJsonString();
-    }
+    private static string BulkResumeDetails(ResumeFailedWorkflowsRequest request) =>
+        JsonSerializer.Serialize(request, s_auditDetailsOptions);
 
     /// <summary>
-    /// The engine's answer to a bulk resume, cut down to what the audit log keeps: the status, the
-    /// times, and how many workflows it resumed rather than which. They are found in the engine by
-    /// the <c>resumedAt</c> they share. The response is buffered, so reading it here leaves it
-    /// readable for the result that forwards it.
+    /// The engine's answer to a bulk resume, cut down to what the audit log keeps as the outcome: the
+    /// status, the times, and how many workflows it resumed rather than which. They are found in the
+    /// engine by the <c>resumedAt</c> they share. The response is buffered, so reading it here leaves
+    /// it readable for the result that forwards it.
     /// </summary>
     private static async Task<JsonObject> ReadBulkResumeAnswerAsync(HttpResponseMessage response)
     {

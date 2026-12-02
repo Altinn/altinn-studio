@@ -19,6 +19,8 @@ public class AdminAuditLogDbModel
 
     public string Details { get; set; }
 
+    public string Outcome { get; set; }
+
     public string Status { get; set; }
 
     public string UserName { get; set; }

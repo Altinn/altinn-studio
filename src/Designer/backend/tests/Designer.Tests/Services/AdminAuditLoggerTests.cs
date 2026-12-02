@@ -158,16 +158,16 @@ public class AdminAuditLoggerTests
     [Theory]
     [InlineData(true, AdminAuditStatuses.Completed)]
     [InlineData(false, AdminAuditStatuses.Failed)]
-    public async Task LogWorkflowBulkActionOutcomeAsync_UpdatesTheStatusAndTheDetails(bool succeeded, string status)
+    public async Task LogWorkflowBulkActionOutcomeAsync_UpdatesTheStatusAndTheOutcome(bool succeeded, string status)
     {
-        const string details = /*lang=json,strict*/
-            """{"request":{"limit":5},"response":{"statusCode":202,"resumed":5}}""";
+        const string outcome = /*lang=json,strict*/
+            """{"statusCode":202,"resumed":5}""";
         var auditLogger = CreateAuditLogger();
 
-        await auditLogger.LogWorkflowBulkActionOutcomeAsync(EntryId, succeeded, details);
+        await auditLogger.LogWorkflowBulkActionOutcomeAsync(EntryId, succeeded, outcome);
 
         _repositoryMock.Verify(
-            r => r.UpdateStatusAsync(EntryId, status, details, It.IsAny<CancellationToken>()),
+            r => r.UpdateStatusAsync(EntryId, status, outcome, It.IsAny<CancellationToken>()),
             Times.Once
         );
     }

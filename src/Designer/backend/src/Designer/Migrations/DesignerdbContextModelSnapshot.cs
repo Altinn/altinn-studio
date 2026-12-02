@@ -60,6 +60,10 @@ namespace Altinn.Studio.Designer.Migrations
                         .HasColumnType("character varying")
                         .HasColumnName("org");
 
+                    b.Property<string>("Outcome")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("outcome");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("character varying")

@@ -17,10 +17,17 @@ public record AdminAuditLogEntry
     public required string Action { get; init; }
 
     /// <summary>
-    /// What an action on many instances was asked to do and what it did, as a JSON object; null for
-    /// other actions. The admin API writes it out as that object, not as a string.
+    /// What an action on many instances was asked to do, as a JSON object; null for other actions.
+    /// It is written with the entry and never changed. The admin API writes it out as that object,
+    /// not as a string.
     /// </summary>
     public JRaw? Details { get; init; }
+
+    /// <summary>
+    /// What the workflow engine answered to an action on many instances, as a JSON object; null
+    /// until it has answered, and for other actions.
+    /// </summary>
+    public JRaw? Outcome { get; init; }
     public required string Status { get; init; }
     public required string UserName { get; init; }
     public required string Env { get; init; }

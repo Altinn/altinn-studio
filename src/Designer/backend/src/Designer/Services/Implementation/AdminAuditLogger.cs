@@ -126,14 +126,14 @@ public class AdminAuditLogger : IAdminAuditLogger
     public async Task LogWorkflowBulkActionOutcomeAsync(
         long entryId,
         bool succeeded,
-        string details,
+        string outcome,
         CancellationToken cancellationToken = default
     )
     {
         await _repository.UpdateStatusAsync(
             entryId,
             succeeded ? AdminAuditStatuses.Completed : AdminAuditStatuses.Failed,
-            details,
+            outcome,
             cancellationToken
         );
     }

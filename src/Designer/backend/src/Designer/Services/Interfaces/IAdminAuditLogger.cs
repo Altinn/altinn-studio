@@ -58,13 +58,13 @@ public interface IAdminAuditLogger
     );
 
     /// <summary>
-    /// Marks a previously recorded bulk workflow action as completed or failed, and replaces its
-    /// details with <paramref name="details"/>, which add what the engine answered.
+    /// Marks a previously recorded bulk workflow action as completed or failed, and records what the
+    /// engine answered: <paramref name="outcome"/>, a JSON object as text.
     /// </summary>
     Task LogWorkflowBulkActionOutcomeAsync(
         long entryId,
         bool succeeded,
-        string details,
+        string outcome,
         CancellationToken cancellationToken = default
     );
 

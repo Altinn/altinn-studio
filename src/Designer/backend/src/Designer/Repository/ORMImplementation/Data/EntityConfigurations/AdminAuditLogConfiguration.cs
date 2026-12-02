@@ -25,6 +25,8 @@ public class AdminAuditLogConfiguration : IEntityTypeConfiguration<AdminAuditLog
 
         builder.Property(e => e.Details).HasColumnType("jsonb").HasColumnName("details");
 
+        builder.Property(e => e.Outcome).HasColumnType("jsonb").HasColumnName("outcome");
+
         builder.Property(e => e.Status).HasColumnType("character varying").HasColumnName("status").IsRequired();
 
         builder.Property(e => e.UserName).HasColumnType("character varying").HasColumnName("user_name").IsRequired();
