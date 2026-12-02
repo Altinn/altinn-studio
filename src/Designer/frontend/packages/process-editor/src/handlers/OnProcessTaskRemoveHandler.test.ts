@@ -136,30 +136,34 @@ describe('OnProcessTaskRemoveHandler', () => {
       subject: [],
     };
 
-    const removePaymentTask = (rules: PolicyRule[]): PolicyRule[] => {
+    const expectRulesAfterRemoval = (rules: PolicyRule[], expectedRules: PolicyRule[]): void => {
       createOnRemoveProcessTaskHandler({
         currentPolicy: { ...currentPolicyMock, rules },
       }).handleOnProcessTaskRemove(
         createTaskMetadataMock('payment', getMockBpmnElementForTask('payment').businessObject),
       );
       expect(mutateApplicationPolicyMock).toHaveBeenCalledTimes(1);
-      return mutateApplicationPolicyMock.mock.calls[0][0].rules;
+      expect(mutateApplicationPolicyMock).toHaveBeenCalledWith({
+        ...currentPolicyMock,
+        rules: expectedRules,
+      });
+      expect(deleteLayoutSetMock).not.toHaveBeenCalled();
     };
 
     it('removes both of its rules', () => {
-      expect(removePaymentTask([...paymentRules(taskId), existingRule])).toEqual([existingRule]);
+      expectRulesAfterRemoval([...paymentRules(taskId), existingRule], [existingRule]);
     });
 
     it('removes its rules after they were saved in the Policy tab', () => {
       const rules = paymentRules(taskId).map(savedInPolicyTab);
-      expect(removePaymentTask([...rules, existingRule])).toEqual([existingRule]);
+      expectRulesAfterRemoval([...rules, existingRule], [existingRule]);
     });
 
     it.each(['Task_2', `${taskId}-service-owner`])(
       'keeps the rules of the payment task %s',
       (otherTaskId) => {
         const otherRules = paymentRules(otherTaskId);
-        expect(removePaymentTask([...paymentRules(taskId), ...otherRules])).toEqual(otherRules);
+        expectRulesAfterRemoval([...paymentRules(taskId), ...otherRules], otherRules);
       },
     );
   });

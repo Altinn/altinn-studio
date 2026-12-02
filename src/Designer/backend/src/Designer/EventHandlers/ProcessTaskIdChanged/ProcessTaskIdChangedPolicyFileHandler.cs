@@ -73,25 +73,10 @@ public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<Proces
 
         foreach (var rule in resourcePolicy.Rules)
         {
-            if (
-                rule.RuleId is not null
-                && rule.RuleId.EndsWith($"{RuleIdTaskSegmentPrefix}{oldId}", StringComparison.Ordinal)
-            )
+            string renamedRuleId = RenameTaskRuleId(rule, oldId, newId);
+            if (renamedRuleId is not null)
             {
-                rule.RuleId = rule.RuleId[..^oldId.Length] + newId;
-                hasChanges = true;
-            }
-            else if (
-                rule.RuleId is not null
-                && rule.RuleId.EndsWith(
-                    $"{RuleIdTaskSegmentPrefix}{oldId}{ServiceOwnerRuleIdSuffix}",
-                    StringComparison.Ordinal
-                )
-                && IsScopedToTask(rule, oldId)
-            )
-            {
-                rule.RuleId =
-                    rule.RuleId[..^(oldId.Length + ServiceOwnerRuleIdSuffix.Length)] + newId + ServiceOwnerRuleIdSuffix;
+                rule.RuleId = renamedRuleId;
                 hasChanges = true;
             }
 
@@ -129,7 +114,24 @@ public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<Proces
         return hasChanges;
     }
 
-    // A task whose own id ends with "-service-owner" must not be taken for another task's service-owner rule.
-    private static bool IsScopedToTask(PolicyRule rule, string taskId) =>
-        rule.Resources?.Exists(resources => resources.Contains($"urn:altinn:task:{taskId}")) == true;
+    // Only a rule that names the task as a resource belongs to it. Without this check, renaming a task called
+    // "A-service-owner" or "signature-access" would also rename the rule of task A or the signature-access rule.
+    private static string RenameTaskRuleId(PolicyRule rule, string oldId, string newId)
+    {
+        if (rule.RuleId is null || rule.Resources?.Exists(r => r.Contains($"urn:altinn:task:{oldId}")) != true)
+        {
+            return null;
+        }
+
+        foreach (string suffix in (string[])["", ServiceOwnerRuleIdSuffix])
+        {
+            string oldEnding = $"{RuleIdTaskSegmentPrefix}{oldId}{suffix}";
+            if (rule.RuleId.EndsWith(oldEnding, StringComparison.Ordinal))
+            {
+                return rule.RuleId[..^oldEnding.Length] + $"{RuleIdTaskSegmentPrefix}{newId}{suffix}";
+            }
+        }
+
+        return null;
+    }
 }
