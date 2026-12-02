@@ -73,14 +73,14 @@ export const EditColumnElement = ({
 
   const clearComponent = () => {
     setSelectedComponentId(undefined);
-    onChange({ ...tableColumn, cellContent: { query: '' } });
   };
 
   const handleBindingChange = (
     dataModelBindings: IDataModelBindingsKeyValueExplicit,
     dataModelBindingKey: string,
   ) => {
-    const field = dataModelBindings[dataModelBindingKey]?.field ?? '';
+    if (!dataModelBindingKey) return;
+    const { field } = dataModelBindings[dataModelBindingKey];
     onChange({ ...tableColumn, cellContent: { query: field } });
   };
 

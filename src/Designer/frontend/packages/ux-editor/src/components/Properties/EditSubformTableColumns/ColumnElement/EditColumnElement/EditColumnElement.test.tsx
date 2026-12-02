@@ -316,7 +316,7 @@ describe('EditColumnElementComponentSelect', () => {
     ).toHaveValue(subformLayoutMock.component3Id);
   });
 
-  it('should show the data model binding that a saved column shows', () => {
+  it('should start the field picker on the field of a saved column', () => {
     renderEditColumnElement({
       tableColumn: {
         headerContent: getTextResourceId(subformLayoutMock.component4.textResourceBindings.title),
@@ -333,46 +333,52 @@ describe('EditColumnElementComponentSelect', () => {
     ).toHaveValue('postPlace');
   });
 
-  it('should empty the field of a saved column when the component is cleared', async () => {
+  it('should keep the field of a saved column when the component is cleared', async () => {
     const user = userEvent.setup();
     const onChangeMock = vi.fn();
-    const headerContent = getTextResourceId(
-      subformLayoutMock.component3.textResourceBindings.title,
-    );
     renderEditColumnElement({
       tableColumn: {
-        headerContent,
-        cellContent: { query: subformLayoutMock.component3.dataModelBindings.simpleBinding.field },
-      },
-      onChange: onChangeMock,
-    });
-
-    await user.click(
-      screen.getAllByRole('button', { name: textMock('general.clear_selection') })[0],
-    );
-
-    expect(onChangeMock).toHaveBeenCalledWith({ headerContent, cellContent: { query: '' } });
-  });
-
-  it('should empty the field of a saved column when the field is cleared', async () => {
-    const user = userEvent.setup();
-    const onChangeMock = vi.fn();
-    const headerContent = getTextResourceId(
-      subformLayoutMock.component4.textResourceBindings.title,
-    );
-    renderEditColumnElement({
-      tableColumn: {
-        headerContent,
+        headerContent: getTextResourceId(subformLayoutMock.component4.textResourceBindings.title),
         cellContent: { query: subformLayoutMock.component4.dataModelBindings.postPlace.field },
       },
       onChange: onChangeMock,
     });
+    const componentPicker = screen.getByRole('combobox', {
+      name: textMock('ux_editor.properties_panel.subform_table_columns.choose_component'),
+    });
+    const [componentClearButton] = screen.getAllByRole('button', {
+      name: textMock('general.clear_selection'),
+    });
 
-    await user.click(
-      screen.getAllByRole('button', { name: textMock('general.clear_selection') })[1],
-    );
+    await user.click(componentClearButton);
 
-    expect(onChangeMock).toHaveBeenCalledWith({ headerContent, cellContent: { query: '' } });
+    expect(componentPicker).toHaveValue('');
+    expect(onChangeMock).not.toHaveBeenCalled();
+  });
+
+  it('should keep the field of a saved column when the field is cleared', async () => {
+    const user = userEvent.setup();
+    const onChangeMock = vi.fn();
+    renderEditColumnElement({
+      tableColumn: {
+        headerContent: getTextResourceId(subformLayoutMock.component4.textResourceBindings.title),
+        cellContent: { query: subformLayoutMock.component4.dataModelBindings.postPlace.field },
+      },
+      onChange: onChangeMock,
+    });
+    const fieldPicker = screen.getByRole('combobox', {
+      name: textMock(
+        'ux_editor.properties_panel.subform_table_columns.column_multiple_data_model_bindings_label',
+      ),
+    });
+    const [, fieldClearButton] = screen.getAllByRole('button', {
+      name: textMock('general.clear_selection'),
+    });
+
+    await user.click(fieldClearButton);
+
+    expect(fieldPicker).toHaveValue('');
+    expect(onChangeMock).not.toHaveBeenCalled();
   });
 });
 
