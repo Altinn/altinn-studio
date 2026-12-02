@@ -2,6 +2,7 @@ import type {
   ResumeFailedWorkflowsRequest,
   ResumeFailedWorkflowsResponse,
   WorkflowFailureGroup,
+  WorkflowFailureMessageVariant,
 } from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
 import type { WorkflowStatus } from 'admin/features/apps/types/workflows/WorkflowStatus';
 import { STEP_NAME_LABEL } from './stepNames';
@@ -30,8 +31,14 @@ export type ResumeGroupResult = {
   lastReleaseAt?: string;
 };
 
-/** Identifies a group among the groups of one app. */
-export function failureGroupKey(group: WorkflowFailureGroup): string {
+/** What one resume takes: a whole failure group, or one message variant of it. */
+export type ResumeTarget = {
+  group: WorkflowFailureGroup;
+  variant?: WorkflowFailureMessageVariant;
+};
+
+/** Identifies a group, or one of its message variants, among the groups of one app. */
+export function failureGroupKey({ group, variant }: ResumeTarget): string {
   return JSON.stringify([
     group.stepOperationId,
     Object.entries(group.stepLabels ?? {}).toSorted(([first], [second]) =>
@@ -39,7 +46,18 @@ export function failureGroupKey(group: WorkflowFailureGroup): string {
     ),
     group.httpStatusCode ?? null,
     group.errorType ?? null,
+    variant ? variant.normalizedMessage : null,
   ]);
+}
+
+/** How many failed workflows the target holds. */
+export function resumeTargetCount({ group, variant }: ResumeTarget): number {
+  return variant ? variant.count : group.count;
+}
+
+/** Whether the group's failures have more than one message, so that it may hold more than one cause. */
+export function hasSeveralMessages(group: WorkflowFailureGroup): boolean {
+  return group.messageVariantCount > 1;
 }
 
 /**
@@ -51,7 +69,8 @@ export function failureGroupStepName(group: WorkflowFailureGroup): string {
 }
 
 /**
- * Resumes a failure group through `send`, which posts one request to the engine.
+ * Resumes a failure group, or one message variant of it, through `send`, which posts one request
+ * to the engine.
  *
  * A test is one request for a few workflows, released at once. Everything else repeats the request
  * until nothing of the group is left, since the engine takes a limited number of workflows per
@@ -63,7 +82,7 @@ export function failureGroupStepName(group: WorkflowFailureGroup): string {
  */
 export async function resumeFailureGroup(
   send: (request: ResumeFailedWorkflowsRequest) => Promise<ResumeFailedWorkflowsResponse | null>,
-  group: WorkflowFailureGroup,
+  { group, variant }: ResumeTarget,
   failedBefore: string,
   scope: ResumeScope,
   perMinute?: number,
@@ -77,6 +96,7 @@ export async function resumeFailureGroup(
       stepLabels: group.stepLabels ?? {},
       httpStatusCode: group.httpStatusCode ?? null,
       errorType: group.errorType ?? null,
+      ...(variant ? { normalizedMessage: variant.normalizedMessage } : {}),
       failedBefore,
       limit: scope === 'test' ? TEST_BATCH_SIZE : MAX_RESUME_REQUEST_SIZE,
       ...(paced ? { perMinute } : {}),

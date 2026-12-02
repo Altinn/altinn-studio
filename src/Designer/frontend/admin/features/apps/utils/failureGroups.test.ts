@@ -3,6 +3,7 @@ import type {
   ResumeFailedWorkflowsRequest,
   ResumeFailedWorkflowsResponse,
   WorkflowFailureGroup,
+  WorkflowFailureMessageVariant,
 } from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
 import type {
   PersistentItemStatus,
@@ -13,7 +14,9 @@ import {
   TEST_BATCH_SIZE,
   failureGroupKey,
   failureGroupStepName,
+  hasSeveralMessages,
   resumeFailureGroup,
+  resumeTargetCount,
   summarizeResumedWorkflows,
 } from './failureGroups';
 
@@ -28,7 +31,17 @@ const group = (extra: Partial<WorkflowFailureGroup> = {}): WorkflowFailureGroup 
   firstFailedAt: '2026-11-29T08:00:00Z',
   lastFailedAt: '2026-11-30T09:00:00Z',
   sampleWorkflowId: 'aaaa1111-2222-4333-8444-555566667777',
+  messageVariantCount: 1,
+  messageVariants: [],
   ...extra,
+});
+
+const variant = (normalizedMessage: string, count = 3): WorkflowFailureMessageVariant => ({
+  normalizedMessage,
+  count,
+  firstFailedAt: '2026-11-29T08:00:00Z',
+  lastFailedAt: '2026-11-30T09:00:00Z',
+  sampleWorkflowId: 'cccc1111-2222-4333-8444-555566667777',
 });
 
 const answer = (
@@ -61,15 +74,40 @@ describe('failureGroupKey', () => {
       group({ stepLabels: {} }),
       group({ httpStatusCode: null }),
       group({ errorType: null }),
-    ].map(failureGroupKey);
+    ].map((failureGroup) => failureGroupKey({ group: failureGroup }));
 
     expect(new Set(keys).size).toBe(keys.length);
   });
 
   it('does not depend on the order of the labels', () => {
-    expect(failureGroupKey(group({ stepLabels: { a: '1', b: '2' } }))).toBe(
-      failureGroupKey(group({ stepLabels: { b: '2', a: '1' } })),
+    expect(failureGroupKey({ group: group({ stepLabels: { a: '1', b: '2' } }) })).toBe(
+      failureGroupKey({ group: group({ stepLabels: { b: '2', a: '1' } }) }),
     );
+  });
+
+  it('tells a group, its variants and its variant without a message apart', () => {
+    const keys = [
+      { group: group() },
+      { group: group(), variant: variant('Archive is down for *') },
+      { group: group(), variant: variant('Signee list is empty') },
+      { group: group(), variant: variant('') },
+    ].map(failureGroupKey);
+
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe('resumeTargetCount', () => {
+  it('counts the variant when the target is one, and otherwise the group', () => {
+    expect(resumeTargetCount({ group: group() })).toBe(2400);
+    expect(resumeTargetCount({ group: group(), variant: variant('Archive is down', 7) })).toBe(7);
+  });
+});
+
+describe('hasSeveralMessages', () => {
+  it('is true for a group whose failures have more than one message', () => {
+    expect(hasSeveralMessages(group({ messageVariantCount: 1 }))).toBe(false);
+    expect(hasSeveralMessages(group({ messageVariantCount: 2 }))).toBe(true);
   });
 });
 
@@ -77,7 +115,7 @@ describe('resumeFailureGroup', () => {
   it('sends one unpaced request for a test, however many are left', async () => {
     const send = vi.fn().mockResolvedValue(answer(TEST_BATCH_SIZE, 2395));
 
-    const result = await resumeFailureGroup(send, group(), failedBefore, 'test', 120);
+    const result = await resumeFailureGroup(send, { group: group() }, failedBefore, 'test', 120);
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith({
@@ -99,7 +137,7 @@ describe('resumeFailureGroup', () => {
       .mockResolvedValueOnce(answer(1000, 400, '2026-11-30T10:16:40Z'))
       .mockResolvedValueOnce(answer(400, 0, '2026-11-30T10:20:00Z'));
 
-    const result = await resumeFailureGroup(send, group(), failedBefore, 'all', 120);
+    const result = await resumeFailureGroup(send, { group: group() }, failedBefore, 'all', 120);
 
     expect(send).toHaveBeenCalledTimes(3);
     const requests = send.mock.calls.map(([request]) => request);
@@ -123,7 +161,7 @@ describe('resumeFailureGroup', () => {
   it('releases everything at once when no pace is given', async () => {
     const send = vi.fn().mockResolvedValue(answer(3, 0, '2026-11-30T10:00:05Z'));
 
-    await resumeFailureGroup(send, group(), failedBefore, 'all');
+    await resumeFailureGroup(send, { group: group() }, failedBefore, 'all');
 
     const request = send.mock.calls[0][0] as ResumeFailedWorkflowsRequest;
     expect(request.perMinute).toBeUndefined();
@@ -133,7 +171,7 @@ describe('resumeFailureGroup', () => {
   it('stops when a request resumes nothing, although workflows are left', async () => {
     const send = vi.fn().mockResolvedValueOnce(answer(10, 2)).mockResolvedValueOnce(answer(0, 2));
 
-    const result = await resumeFailureGroup(send, group(), failedBefore, 'all', 120);
+    const result = await resumeFailureGroup(send, { group: group() }, failedBefore, 'all', 120);
 
     expect(send).toHaveBeenCalledTimes(2);
     expect(result.resumed).toHaveLength(10);
@@ -145,7 +183,7 @@ describe('resumeFailureGroup', () => {
 
     await resumeFailureGroup(
       send,
-      group({ stepLabels: {}, httpStatusCode: undefined, errorType: undefined }),
+      { group: group({ stepLabels: {}, httpStatusCode: undefined, errorType: undefined }) },
       failedBefore,
       'test',
     );
@@ -153,6 +191,37 @@ describe('resumeFailureGroup', () => {
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ stepLabels: {}, httpStatusCode: null, errorType: null }),
     );
+    expect(send.mock.calls[0][0]).not.toHaveProperty('normalizedMessage');
+  });
+
+  it('narrows every request to the variant when the target is one', async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(answer(MAX_RESUME_REQUEST_SIZE, 200))
+      .mockResolvedValueOnce(answer(200, 0));
+
+    await resumeFailureGroup(
+      send,
+      { group: group(), variant: variant('Archive is down for *', 1200) },
+      failedBefore,
+      'all',
+    );
+
+    expect(send).toHaveBeenCalledTimes(2);
+    for (const [request] of send.mock.calls) {
+      expect(request).toMatchObject({
+        stepOperationId: 'ExecuteServiceTask: 2',
+        normalizedMessage: 'Archive is down for *',
+      });
+    }
+  });
+
+  it('selects the failures without a message when the variant has none', async () => {
+    const send = vi.fn().mockResolvedValue(answer(1, 0));
+
+    await resumeFailureGroup(send, { group: group(), variant: variant('') }, failedBefore, 'test');
+
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ normalizedMessage: '' }));
   });
 });
 

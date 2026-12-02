@@ -22,6 +22,24 @@ export type WorkflowFailureGroup = {
   sampleWorkflowId: string;
   /** The bare instance GUID for workflows enqueued by the app runtime. */
   sampleCollectionKey?: string | null;
+  /** How many different messages the group's failures have. More than one can mean more than one cause. */
+  messageVariantCount: number;
+  /** The largest variants, largest first. The engine returns a limited number of them. */
+  messageVariants: WorkflowFailureMessageVariant[];
+};
+
+/**
+ * The failures of one group that have the same message once the parts that differ per failure,
+ * such as ids and timestamps, are replaced by an asterisk.
+ */
+export type WorkflowFailureMessageVariant = {
+  /** Empty when the step recorded no message. */
+  normalizedMessage: string;
+  count: number;
+  firstFailedAt: string;
+  lastFailedAt: string;
+  sampleWorkflowId: string;
+  sampleCollectionKey?: string | null;
 };
 
 export type WorkflowFailureGroupListResponse = {
@@ -35,6 +53,8 @@ export type ResumeFailedWorkflowsRequest = {
   stepLabels: Record<string, string>;
   httpStatusCode: number | null;
   errorType: string | null;
+  /** One message variant of the group, as the group list returned it. Absent: the whole group. */
+  normalizedMessage?: string;
   /** Only workflows that failed before this instant. The engine requires it. */
   failedBefore: string;
   limit: number;

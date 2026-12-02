@@ -5,14 +5,17 @@ import { QueryKey } from 'app-shared/types/QueryKey';
 import type {
   ResumeFailedWorkflowsRequest,
   ResumeFailedWorkflowsResponse,
-  WorkflowFailureGroup,
 } from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
 import { resumeFailedWorkflowsPath } from 'admin/features/apps/utils/apiPaths';
-import type { ResumeGroupResult, ResumeScope } from 'admin/features/apps/utils/failureGroups';
+import type {
+  ResumeGroupResult,
+  ResumeScope,
+  ResumeTarget,
+} from 'admin/features/apps/utils/failureGroups';
 import { resumeFailureGroup } from 'admin/features/apps/utils/failureGroups';
 
 export type ResumeFailureGroupVariables = {
-  group: WorkflowFailureGroup;
+  target: ResumeTarget;
   /** The `evaluatedAt` of the group list the operator was looking at. */
   failedBefore: string;
   scope: ResumeScope;
@@ -20,7 +23,8 @@ export type ResumeFailureGroupVariables = {
 };
 
 /**
- * Resume the failed workflows of one failure group: a few as a test, or all of them.
+ * Resume the failed workflows of one failure group, or of one message variant of it: a few as a
+ * test, or all of them.
  *
  * The engine-backed lists for the app are invalidated however the run ends. A run that fails
  * partway has still resumed the workflows of the requests before the failure.
@@ -33,14 +37,14 @@ export const useResumeFailedWorkflowsMutation = (
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ group, failedBefore, scope, perMinute }: ResumeFailureGroupVariables) =>
+    mutationFn: ({ target, failedBefore, scope, perMinute }: ResumeFailureGroupVariables) =>
       resumeFailureGroup(
         (request) =>
           post<ResumeFailedWorkflowsResponse, ResumeFailedWorkflowsRequest>(
             resumeFailedWorkflowsPath(org, env, app),
             request,
           ),
-        group,
+        target,
         failedBefore,
         scope,
         perMinute,

@@ -24,6 +24,14 @@
   display: block;
 }
 
+.variantToggle {
+  align-self: flex-start;
+}
+
+.variantRow {
+  background-color: var(--ds-color-neutral-background-tinted);
+}
+
 .dialogFields {
   display: flex;
   flex-direction: column;

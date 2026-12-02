@@ -37,6 +37,8 @@ const archiveGroup: WorkflowFailureGroup = {
   sampleMessage: 'AppCommand failed with server error: {"title":"System.NullReferenceException"}',
   sampleWorkflowId: 'aaaa1111-2222-4333-8444-555566667777',
   sampleCollectionKey: instanceGuid,
+  messageVariantCount: 1,
+  messageVariants: [],
 };
 
 const smallGroup: WorkflowFailureGroup = {
@@ -49,7 +51,42 @@ const smallGroup: WorkflowFailureGroup = {
   lastFailedAt: '2026-11-30T08:30:00Z',
   sampleWorkflowId: 'bbbb1111-2222-4333-8444-555566667777',
   sampleCollectionKey: 'batch/nightly',
+  messageVariantCount: 1,
+  messageVariants: [],
 };
+
+const archiveDown = 'Archive answered 503 for instance */*';
+const emptySigneeList = 'Signee list is empty';
+const variantInstanceGuid = '7c1d5a0e-0f6e-4b1d-9d31-3a0e2b7c6f8e';
+
+const mixedGroup: WorkflowFailureGroup = {
+  ...archiveGroup,
+  messageVariantCount: 2,
+  messageVariants: [
+    {
+      normalizedMessage: archiveDown,
+      count: 38,
+      firstFailedAt: '2026-11-29T08:00:00Z',
+      lastFailedAt: '2026-11-30T09:00:00Z',
+      sampleWorkflowId: 'aaaa1111-2222-4333-8444-555566667777',
+      sampleCollectionKey: variantInstanceGuid,
+    },
+    {
+      normalizedMessage: emptySigneeList,
+      count: 3,
+      firstFailedAt: '2026-11-30T07:00:00Z',
+      lastFailedAt: '2026-11-30T07:30:00Z',
+      sampleWorkflowId: 'dddd1111-2222-4333-8444-555566667777',
+    },
+  ],
+};
+
+const showVariants = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(
+    screen.getByRole('button', {
+      name: textMock('admin.workflows.failure_groups.variants.show', { count: 2 }),
+    }),
+  );
 
 const respondWithGroups = (
   groups: WorkflowFailureGroup[] | null,
@@ -277,6 +314,132 @@ describe('WorkflowFailureGroups', () => {
       await screen.findByText(textMock('admin.workflows.failure_groups.resume.error')),
     ).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'SendToArchive' })).toBeInTheDocument();
+  });
+
+  it('lists the messages of a group that has several, when the operator asks for them', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([mixedGroup]);
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    expect(screen.queryByText(archiveDown)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(textMock('admin.workflows.failure_groups.show_message')),
+    ).not.toBeInTheDocument();
+
+    await showVariants(user);
+
+    const largest = within(screen.getByRole('row', { name: /Archive answered 503/ }));
+    expect(largest.getByRole('cell', { name: '38' })).toBeInTheDocument();
+    expect(
+      largest.getByRole('link', { name: textMock('admin.workflows.failure_groups.example_link') }),
+    ).toHaveAttribute('href', `/instances/${variantInstanceGuid}`);
+    const smallest = within(screen.getByRole('row', { name: /Signee list is empty/ }));
+    expect(smallest.getByRole('cell', { name: '3' })).toBeInTheDocument();
+    expect(
+      screen.queryByText(textMock('admin.workflows.failure_groups.variants.truncated'), {
+        exact: false,
+      }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: textMock('admin.workflows.failure_groups.variants.hide'),
+      }),
+    );
+    expect(screen.queryByText(archiveDown)).not.toBeInTheDocument();
+  });
+
+  it('says so when the engine returned only the largest of the messages', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([{ ...mixedGroup, messageVariantCount: 57 }]);
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: textMock('admin.workflows.failure_groups.variants.show', { count: 57 }),
+      }),
+    );
+
+    expect(
+      screen.getByText(
+        textMock('admin.workflows.failure_groups.variants.truncated', { shown: 2, total: 57 }),
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('resumes only the failures with the message the operator picked', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([mixedGroup]);
+    vi.mocked(post).mockResolvedValue({
+      resumedAt: '2026-11-30T10:00:05Z',
+      resumed: ['w1', 'w2', 'w3'],
+      cascadeResumed: [],
+      remaining: 0,
+    });
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+    await showVariants(user);
+
+    const smallest = within(screen.getByRole('row', { name: /Signee list is empty/ }));
+    await user.click(
+      smallest.getByRole('button', { name: textMock('admin.workflows.failure_groups.resume') }),
+    );
+    const dialog = within(smallest.getByRole('dialog', { hidden: true }));
+    expect(
+      dialog.getByText(textMock('admin.workflows.failure_groups.resume.variant')),
+    ).toBeInTheDocument();
+    expect(dialog.getByText(emptySigneeList)).toBeInTheDocument();
+    expect(
+      dialog.queryByRole('combobox', {
+        name: textMock('admin.workflows.failure_groups.resume.scope'),
+        hidden: true,
+      }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      dialog.getByRole('button', {
+        name: textMock('admin.workflows.failure_groups.resume.confirm'),
+        hidden: true,
+      }),
+    );
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post).toHaveBeenCalledWith(
+      `${basePath}/resume`,
+      expect.objectContaining({
+        stepOperationId: 'ExecuteServiceTask: 2',
+        stepLabels: { stepName: 'SendToArchive' },
+        httpStatusCode: 500,
+        errorType: 'System.NullReferenceException',
+        normalizedMessage: emptySigneeList,
+        failedBefore: evaluatedAt,
+        limit: 1000,
+      }),
+    );
+  });
+
+  it('warns before resuming a whole group whose failures have several messages', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([mixedGroup]);
+    vi.mocked(post).mockResolvedValue({
+      resumedAt: '2026-11-30T10:00:05Z',
+      resumed: ['w1', 'w2', 'w3', 'w4', 'w5'],
+      cascadeResumed: [],
+      remaining: 36,
+    });
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await openResumeDialog(user);
+
+    expect(
+      screen.getByText(textMock('admin.workflows.failure_groups.resume.mixed', { count: 2 })),
+    ).toBeInTheDocument();
+
+    await user.click(confirmButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(post).mock.calls[0][1]).not.toHaveProperty('normalizedMessage');
   });
 
   it('tells the operator which failures the resume takes', async () => {

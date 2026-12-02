@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import type { ChangeEvent, ReactElement } from 'react';
 import {
   StudioAlert,
@@ -16,15 +16,24 @@ import { useTranslation } from 'react-i18next';
 import { useWorkflowFailureGroupsQuery } from 'admin/features/apps/hooks/queries/useWorkflowFailureGroupsQuery';
 import { useResumedWorkflowsOutcomeQuery } from 'admin/features/apps/hooks/queries/useResumedWorkflowsOutcomeQuery';
 import { useResumeFailedWorkflowsMutation } from 'admin/features/apps/hooks/mutations/useResumeFailedWorkflowsMutation';
-import type { WorkflowFailureGroup } from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
+import type {
+  WorkflowFailureGroup,
+  WorkflowFailureMessageVariant,
+} from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
 import { formatEngineErrorMessage } from 'admin/features/apps/utils/engineErrorMessage';
-import type { ResumeGroupResult, ResumeScope } from 'admin/features/apps/utils/failureGroups';
+import type {
+  ResumeGroupResult,
+  ResumeScope,
+  ResumeTarget,
+} from 'admin/features/apps/utils/failureGroups';
 import {
   DEFAULT_PER_MINUTE,
   PER_MINUTE_OPTIONS,
   TEST_BATCH_SIZE,
   failureGroupKey,
   failureGroupStepName,
+  hasSeveralMessages,
+  resumeTargetCount,
 } from 'admin/features/apps/utils/failureGroups';
 import { formatDateAndTime } from 'admin/features/apps/utils/formatDateAndTime';
 import { extractInstanceGuid } from 'admin/features/apps/utils/workflowHealth';
@@ -35,6 +44,8 @@ import classes from './WorkflowFailureGroups.module.css';
 const WATCH_AFTER_RESUME_MS = 120_000;
 
 const UNLIMITED_PACE = 'unlimited';
+
+const COLUMN_COUNT = 6;
 
 export type WorkflowFailureGroupsProps = {
   org: string;
@@ -54,6 +65,9 @@ type ResumeRun = {
  * The app's failed workflows by cause, so that an operator who has fixed a bug in the app can
  * resume the workflows that bug failed, and only those: a few first as a test, then the rest.
  *
+ * Two bugs can fail the same step with the same error type. A group whose failures have more than
+ * one message can be opened, and each message resumed on its own.
+ *
  * Shows nothing when no workflow has failed, and nothing when the read fails. The engine and the
  * gateway roll out per cluster, so an environment can lack the read, and the list of instances
  * below this view already says when the engine cannot be reached.
@@ -66,6 +80,7 @@ export const WorkflowFailureGroups = ({
   const { t } = useTranslation();
   const [watchUntil, setWatchUntil] = useState<number>();
   const [lastRun, setLastRun] = useState<ResumeRun>();
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
   const { data } = useWorkflowFailureGroupsQuery(org, environment, app, watchUntil);
   const {
     mutate: resume,
@@ -79,13 +94,13 @@ export const WorkflowFailureGroups = ({
     return null;
   }
 
-  const handleResume = (group: WorkflowFailureGroup, scope: ResumeScope, perMinute?: number) => {
+  const handleResume = (target: ResumeTarget, scope: ResumeScope, perMinute?: number) => {
     if (!data) {
       return;
     }
-    const stepName = failureGroupStepName(group);
+    const stepName = failureGroupStepName(target.group);
     resume(
-      { group, failedBefore: data.evaluatedAt, scope, perMinute },
+      { target, failedBefore: data.evaluatedAt, scope, perMinute },
       {
         onSuccess: (result) => {
           const now = Date.now();
@@ -97,7 +112,22 @@ export const WorkflowFailureGroups = ({
     );
   };
 
-  const pendingKey = isPending && variables ? failureGroupKey(variables.group) : undefined;
+  const pendingKey = isPending && variables ? failureGroupKey(variables.target) : undefined;
+
+  const toggleGroup = (key: string) =>
+    setOpenGroups((open) =>
+      open.includes(key) ? open.filter((openKey) => openKey !== key) : [...open, key],
+    );
+
+  const renderResumeDialog = (target: ResumeTarget) => (
+    <ResumeGroupDialog
+      target={target}
+      evaluatedAt={data?.evaluatedAt}
+      isPending={pendingKey === failureGroupKey(target)}
+      disabled={isPending}
+      onConfirm={(scope, perMinute) => handleResume(target, scope, perMinute)}
+    />
+  );
 
   return (
     <section className={classes.container}>
@@ -135,28 +165,60 @@ export const WorkflowFailureGroups = ({
           </StudioTable.Head>
           <StudioTable.Body>
             {groups.map((group) => {
-              const key = failureGroupKey(group);
+              const key = failureGroupKey({ group });
+              const isOpen = hasSeveralMessages(group) && openGroups.includes(key);
               return (
-                <StudioTable.Row key={key}>
-                  <StudioTable.Cell>{failureGroupStepName(group)}</StudioTable.Cell>
-                  <StudioTable.Cell>
-                    <FailureCause group={group} />
-                  </StudioTable.Cell>
-                  <StudioTable.Cell>{group.count}</StudioTable.Cell>
-                  <StudioTable.Cell>{formatDateAndTime(group.lastFailedAt)}</StudioTable.Cell>
-                  <StudioTable.Cell>
-                    <ExampleInstanceLink collectionKey={group.sampleCollectionKey} />
-                  </StudioTable.Cell>
-                  <StudioTable.Cell>
-                    <ResumeGroupDialog
-                      group={group}
-                      evaluatedAt={data?.evaluatedAt}
-                      isPending={pendingKey === key}
-                      disabled={isPending}
-                      onConfirm={(scope, perMinute) => handleResume(group, scope, perMinute)}
-                    />
-                  </StudioTable.Cell>
-                </StudioTable.Row>
+                <Fragment key={key}>
+                  <StudioTable.Row>
+                    <StudioTable.Cell>{failureGroupStepName(group)}</StudioTable.Cell>
+                    <StudioTable.Cell>
+                      <FailureCause
+                        group={group}
+                        isOpen={isOpen}
+                        onToggle={() => toggleGroup(key)}
+                      />
+                    </StudioTable.Cell>
+                    <StudioTable.Cell>{group.count}</StudioTable.Cell>
+                    <StudioTable.Cell>{formatDateAndTime(group.lastFailedAt)}</StudioTable.Cell>
+                    <StudioTable.Cell>
+                      <ExampleInstanceLink collectionKey={group.sampleCollectionKey} />
+                    </StudioTable.Cell>
+                    <StudioTable.Cell>{renderResumeDialog({ group })}</StudioTable.Cell>
+                  </StudioTable.Row>
+                  {isOpen &&
+                    group.messageVariants.map((variant) => (
+                      <StudioTable.Row
+                        key={failureGroupKey({ group, variant })}
+                        className={classes.variantRow}
+                      >
+                        <StudioTable.Cell />
+                        <StudioTable.Cell>
+                          <VariantMessage variant={variant} />
+                        </StudioTable.Cell>
+                        <StudioTable.Cell>{variant.count}</StudioTable.Cell>
+                        <StudioTable.Cell>
+                          {formatDateAndTime(variant.lastFailedAt)}
+                        </StudioTable.Cell>
+                        <StudioTable.Cell>
+                          <ExampleInstanceLink collectionKey={variant.sampleCollectionKey} />
+                        </StudioTable.Cell>
+                        <StudioTable.Cell>
+                          {renderResumeDialog({ group, variant })}
+                        </StudioTable.Cell>
+                      </StudioTable.Row>
+                    ))}
+                  {isOpen && group.messageVariantCount > group.messageVariants.length && (
+                    <StudioTable.Row className={classes.variantRow}>
+                      <StudioTable.Cell />
+                      <StudioTable.Cell colSpan={COLUMN_COUNT - 1}>
+                        {t('admin.workflows.failure_groups.variants.truncated', {
+                          shown: group.messageVariants.length,
+                          total: group.messageVariantCount,
+                        })}
+                      </StudioTable.Cell>
+                    </StudioTable.Row>
+                  )}
+                </Fragment>
               );
             })}
           </StudioTable.Body>
@@ -166,12 +228,21 @@ export const WorkflowFailureGroups = ({
   );
 };
 
+type FailureCauseProps = {
+  group: WorkflowFailureGroup;
+  /** The group's message variants are listed below it. */
+  isOpen: boolean;
+  onToggle: () => void;
+};
+
 /**
- * The error the group shares, and the message of its newest failure. The error type and the message
- * are the app's own text, so they are shown as they came and set apart as technical output.
+ * The error the group shares. A group with one message shows it on request. A group with several
+ * offers to list them instead, since each of them may be a cause of its own. The error type and the
+ * message are the app's own text, so they are shown as they came and set apart as technical output.
  */
-const FailureCause = ({ group }: { group: WorkflowFailureGroup }): ReactElement => {
+const FailureCause = ({ group, isOpen, onToggle }: FailureCauseProps): ReactElement => {
   const { t } = useTranslation();
+  const severalMessages = hasSeveralMessages(group);
   return (
     <div className={classes.cause}>
       <span>
@@ -183,7 +254,22 @@ const FailureCause = ({ group }: { group: WorkflowFailureGroup }): ReactElement 
         {group.httpStatusCode != null &&
           ` · ${t('admin.workflows.error.http_status', { status: group.httpStatusCode })}`}
       </span>
-      {group.sampleMessage && (
+      {severalMessages && (
+        <StudioButton
+          data-size='sm'
+          variant='tertiary'
+          aria-expanded={isOpen}
+          className={classes.variantToggle}
+          onClick={onToggle}
+        >
+          {isOpen
+            ? t('admin.workflows.failure_groups.variants.hide')
+            : t('admin.workflows.failure_groups.variants.show', {
+                count: group.messageVariantCount,
+              })}
+        </StudioButton>
+      )}
+      {!severalMessages && group.sampleMessage && (
         <StudioDetails data-size='sm'>
           <StudioDetails.Summary>
             {t('admin.workflows.failure_groups.show_message')}
@@ -196,6 +282,17 @@ const FailureCause = ({ group }: { group: WorkflowFailureGroup }): ReactElement 
         </StudioDetails>
       )}
     </div>
+  );
+};
+
+/** A variant's message, with an asterisk where its failures differ. */
+const VariantMessage = ({ variant }: { variant: WorkflowFailureMessageVariant }): ReactElement => {
+  const { t } = useTranslation();
+  if (!variant.normalizedMessage) {
+    return <span>{t('admin.workflows.failure_groups.variants.no_message')}</span>;
+  }
+  return (
+    <code className={`${classes.engineText} ${classes.message}`}>{variant.normalizedMessage}</code>
   );
 };
 
@@ -216,22 +313,22 @@ const ExampleInstanceLink = ({
 };
 
 type ResumeGroupDialogProps = {
-  group: WorkflowFailureGroup;
+  target: ResumeTarget;
   /** When the groups were counted. Only workflows that failed before it are resumed. */
   evaluatedAt: string | undefined;
-  /** This group is being resumed. */
+  /** This target is being resumed. */
   isPending: boolean;
-  /** Another group is being resumed, so this one cannot be started. */
+  /** Another one is being resumed, so this one cannot be started. */
   disabled: boolean;
   onConfirm: (scope: ResumeScope, perMinute?: number) => void;
 };
 
 /**
- * Asks how much of the group to resume before anything is resumed. A group larger than a test
- * starts on the test, so resuming all of it at once is a choice the operator makes.
+ * Says what will be resumed and asks how much of it, before anything is resumed. A target larger
+ * than a test starts on the test, so resuming all of it at once is a choice the operator makes.
  */
 const ResumeGroupDialog = ({
-  group,
+  target,
   evaluatedAt,
   isPending,
   disabled,
@@ -243,7 +340,9 @@ const ResumeGroupDialog = ({
   const [chosenScope, setChosenScope] = useState<ResumeScope>('test');
   const [pace, setPace] = useState<string>(String(DEFAULT_PER_MINUTE));
 
-  const canTest = group.count > TEST_BATCH_SIZE;
+  const { group, variant } = target;
+  const count = resumeTargetCount(target);
+  const canTest = count > TEST_BATCH_SIZE;
   const scope: ResumeScope = canTest ? chosenScope : 'all';
 
   // Cancel takes the focus, as in ConfirmActionDialog: confirming has to be a deliberate move.
@@ -281,6 +380,21 @@ const ResumeGroupDialog = ({
               time: formatDateAndTime(evaluatedAt),
             })}
           </StudioParagraph>
+          {variant && (
+            <>
+              <StudioParagraph data-size='sm'>
+                {t('admin.workflows.failure_groups.resume.variant')}
+              </StudioParagraph>
+              <VariantMessage variant={variant} />
+            </>
+          )}
+          {!variant && hasSeveralMessages(group) && (
+            <StudioAlert data-color='warning' data-size='sm'>
+              {t('admin.workflows.failure_groups.resume.mixed', {
+                count: group.messageVariantCount,
+              })}
+            </StudioAlert>
+          )}
           {canTest && (
             <StudioSelect
               label={t('admin.workflows.failure_groups.resume.scope')}
@@ -293,7 +407,7 @@ const ResumeGroupDialog = ({
                 {t('admin.workflows.failure_groups.resume.scope.test', { count: TEST_BATCH_SIZE })}
               </StudioSelect.Option>
               <StudioSelect.Option value='all'>
-                {t('admin.workflows.failure_groups.resume.scope.all', { count: group.count })}
+                {t('admin.workflows.failure_groups.resume.scope.all', { count })}
               </StudioSelect.Option>
             </StudioSelect>
           )}

@@ -70,6 +70,8 @@ const mockRequests = ({ appLibVersion = '9.0.0.175' }: MockOptions = {}) => {
             lastFailedAt: '2026-11-30T09:00:00Z',
             sampleWorkflowId: 'aaaa1111-2222-4333-8444-555566667777',
             sampleCollectionKey: failingGuid,
+            messageVariantCount: 1,
+            messageVariants: [],
           },
         ],
       };
