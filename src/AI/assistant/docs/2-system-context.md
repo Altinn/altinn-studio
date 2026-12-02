@@ -16,13 +16,12 @@ The browser never calls the assistant service. The Designer backend is between t
 ```mermaid
 flowchart LR
   B["Browser: Designer frontend"] -->|HTTP and SignalR| D["Designer backend"]
-  D -->|HTTP and WebSocket| A["Assistant service"]
-  A -->|git clone and push| G["Gitea"]
+  D -->|HTTP and WebSocket: app files in, change set out| A["Assistant service"]
   A -->|data model files, access packages and roles| D
   A -->|model calls| L["Azure AI models"]
 ```
 
-_The main path. Gitea holds the app repositories. Azure OpenAI and Azure AI Foundry host the models._
+_The main path. The assistant service has no access to Gitea. Azure OpenAI and Azure AI Foundry host the models._
 
 ```mermaid
 flowchart LR
@@ -54,7 +53,7 @@ _Connection setup. The assistant service sends events by developer, not by tab._
 
 ## Start a run
 
-Designer makes a short-lived API key for each run. The key expires after 20 minutes. The assistant service uses this key to clone and push through the Gitea proxy. It also uses the key to let the Designer API generate data model files. The service has no Gitea token of its own.
+Designer sends the files of the developer's working copy in the start request, also the changes that are not committed. It leaves out `.git` and the files that git ignores. Designer also makes an API key for each run, which expires after 20 minutes. The assistant service uses the key only to let the Designer API generate data model files.
 
 Designer also selects the organization that the model usage of the run is recorded on, and sends it as `cost_org`. In a repository of an organization, it is that organization. In the developer's own repository, it is the one organization with access to the assistant that the developer is a member of. If the developer is a member of more than one, it is `unattributed`.
 
@@ -65,12 +64,11 @@ sequenceDiagram
   participant B as Browser
   participant D as Designer backend
   participant A as Assistant service
-  participant G as Gitea proxy
   B->>D: POST .../assistant/threads/ID/workflow with the message and files
   D->>D: Check feature access and thread owner
-  D->>D: Make an API key that expires after 20 min
-  D->>A: POST /api/agent/start with X-Api-Key and X-Developer
-  A->>G: git clone with the X-Api-Key header
+  D->>D: Make an API key that expires after 20 min, and read the working copy
+  D->>A: POST /api/agent/start with the app files, X-Api-Key and X-Developer
+  A->>A: Commit the app files as the baseline
   A-->>D: accepted, mode is chat or workflow
   D-->>B: 204 No Content
   Note over A: The run continues as a background task
@@ -80,7 +78,7 @@ _The start request returns quickly. The real work happens after the response._
 
 ## Events come back
 
-The assistant service pushes events on the WebSocket. Designer sends each event to the SignalR group of the developer, and the Redis backplane delivers it to tabs on other replicas. Designer also saves the final answer in its own database, so the answer is not lost when no tab is open. If the events move to the socket of another replica when an answer comes, both replicas can save the answer. The database keeps one message for each event id, so the thread shows the answer one time. The browser does not save the answer. It gets the saved answer from Designer.
+The assistant service pushes events on the WebSocket. Designer sends each event to the SignalR group of the developer, and the Redis backplane delivers it to tabs on other replicas. Designer also saves the final answer in its own database, so the answer is not lost when no tab is open. If the events move to the socket of another replica when an answer comes, both replicas can save the answer. The database keeps one message for each event id, so the thread shows the answer one time. The browser does not save the answer. It gets the saved answer from Designer. Before Designer saves the answer, it writes the change set into the working copy. If a file no longer has the content that the assistant started from, Designer writes nothing and names the files. Designer removes the change set before the event goes to the browser.
 
 ```mermaid
 sequenceDiagram
@@ -90,13 +88,11 @@ sequenceDiagram
   participant B as Browser tabs
   A-->>D: status and assistant_message_chunk frames
   D-->>B: ReceiveAgentMessage to the developer group
-  A-->>D: assistant_message
+  A-->>D: assistant_message with the change set
+  D->>D: Write the change set into the working copy
   D->>DB: Save the message in the chat thread
-  D-->>B: assistant_message with persistedMessageId
+  D-->>B: assistant_message with persistedMessageId and the changed files
   A-->>D: done
-  opt The answer has pushedBranch
-    B->>D: Reset the repo and check out that branch
-  end
 ```
 
 _Event flow from the assistant service to the user._
@@ -146,7 +142,7 @@ flowchart LR
   R["Benchmark runner, local"] -->|datasets, experiments, scores| F["Langfuse"]
   R -->|fast evals: direct model calls| M["Azure AI models"]
   R -->|end to end: start and poll runs| A["Assistant service"]
-  R -->|clone the session branch| G["Gitea"]
+  R -->|make and clone the bench app| G["Gitea"]
 ```
 
 _What the runner connects to. Langfuse holds the dataset items and the results of each run._
@@ -161,14 +157,14 @@ sequenceDiagram
   participant G as Gitea
   R->>F: run_experiment, get the dataset items
   loop each item, one at a time
-    R->>A: POST /api/agent/start with experiment context
+    R->>G: Clone the bench app
+    R->>A: POST /api/agent/start with the app files and experiment context
     R->>A: GET /api/agent/status until the run ends
-    R->>G: Clone branch assistant_xxxxxxxx
-    R->>R: Score the app against the rubric
+    R->>R: Apply the change set, and score the app against the rubric
     R->>F: Item scores on the task trace
   end
 ```
 
-_One end to end eval. The items run one at a time, because each run pushes to the same test repository._
+_One end to end eval. The runner applies the change set to its own copy of the app, as Designer does._
 
 GitHub Actions does not run the benchmark. The workflow `assistant-evals.yaml` only checks if a pull request makes the current baseline invalid. Scores change between runs, and a run costs money and needs secrets. For these reasons, the bench is a local command. [Benchmarks](modules/benchmarks.md) describes the CI gate.

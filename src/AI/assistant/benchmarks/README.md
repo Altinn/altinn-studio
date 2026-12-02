@@ -4,8 +4,8 @@ This is the only eval that builds a real app. For each app template, `Benchmarks
 
 1. The runner makes a new app from the template in [src/App/template](../../../App/template) and pushes it to the
    local Gitea.
-2. The assistant builds the app that the item asks for, and pushes a session branch.
-3. The runner clones the branch and scores the committed files.
+2. The runner sends the files of the app to the assistant, which builds the app that the item asks for.
+3. The runner writes the change set of the answer into its own clone, as Designer does, and scores the files.
 
 A run takes many minutes, so `check` runs it only with `--include-e2e`. [EVALS.md](EVALS.md) is the entry point to
 the workbench.
@@ -35,8 +35,8 @@ The rubric in `expectedOutput` holds what the goal asks for: field titles, value
 by its title, so two runs can use different IDs and paths. [app_checks.py](app_checks.py) gives one score for each
 skill. A score is the share of its checks that pass, and its comment names each check that fails.
 [app_model.py](app_model.py) knows where v8 and v9 keep each part, as the skills' version files say. The structural
-scores in [evaluators.py](evaluators.py), such as the page count, come with the skill scores. A build that commits no
-app gets `bench_built` 0, with what the assistant said in its comment, and no other scores.
+scores in [evaluators.py](evaluators.py), such as the page count, come with the skill scores. A build that saves no
+changes gets `bench_built` 0, with what the assistant said in its comment, and no other scores.
 
 The checks read the files, and the [build check](#build-check) builds them. They do not run the app. A `hidden`
 expression, a gateway condition and a validation rule must read the right fields and name the right answer or limit,
