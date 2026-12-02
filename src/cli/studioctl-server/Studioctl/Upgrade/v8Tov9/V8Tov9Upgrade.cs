@@ -333,6 +333,10 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateInsertedServiceTaskPolicy(projectFolder));
 
+        // After the PDF and eFormidling migrations, which add service tasks.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await RemoveGatewayActionGateways(projectFolder));
+
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await WarnFeedbackTasksBehindServiceTasks(projectFolder));
 
@@ -2351,6 +2355,27 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error extending user rules to the inserted service tasks", ex);
+        }
+    }
+
+    /// <summary>
+    /// Removes a gateway that routes on gatewayAction right after a pdf, subformPdf or eFormidling task, where the
+    /// action is always null in v9, when it only has a reject branch and one other.
+    /// </summary>
+    static async Task<int> RemoveGatewayActionGateways(string projectFolder)
+    {
+        UpgradeConsole.BeginStep("Gateways after service tasks");
+        try
+        {
+            var result = await ProcessRewiring.GatewayActionGatewayMigration.Migrate(projectFolder);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No gateway routes on gatewayAction after a pdf, subformPdf or eFormidling task"
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error checking the gateways after service tasks", ex);
         }
     }
 

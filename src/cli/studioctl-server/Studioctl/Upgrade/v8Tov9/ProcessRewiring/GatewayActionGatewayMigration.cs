@@ -1,0 +1,142 @@
+using System.Xml.Linq;
+
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessRewiring;
+
+/// <summary>
+/// Removes an exclusive gateway that routes on <c>["gatewayAction"]</c> right after a pdf, subformPdf or eFormidling
+/// service task, which v9 does not build with (ALTINNAPP1030).
+///
+/// In v8 such a gateway saw <c>reject</c> only when a user rejected out of a failed service task. In v9 those tasks end
+/// with no action and a failed service task can only be retried, so the <c>reject</c> branch is never taken and the
+/// other one always is. A gateway with just those two branches is removed, and the service task leads straight to
+/// where the other branch went. Any other gateway is left for the developer, who knows which branch the task belongs
+/// on.
+/// </summary>
+internal static class GatewayActionGatewayMigration
+{
+    private static readonly HashSet<string> _typesWithoutAction = new(StringComparer.Ordinal)
+    {
+        "pdf",
+        "subformPdf",
+        "eFormidling",
+    };
+
+    public static async Task<MigrationResult> Migrate(string projectFolder)
+    {
+        var messages = new List<UpgradeMessage>();
+        var (process, problem) = ProcessXml.Load(projectFolder);
+        if (process is null)
+        {
+            if (problem is not null)
+                messages.Todo($"{problem}; skipped checking the gateways after service tasks. " + FixByHand);
+            return new MigrationResult(messages);
+        }
+
+        var removed = new List<string>();
+        var reported = new HashSet<XElement>();
+        // Removing a gateway can put another one right after the service task, so look again until nothing changes.
+        while (FindGateway(process, reported) is { } found)
+        {
+            if (TryRemove(process, found, out var removal))
+            {
+                removed.Add(removal);
+                continue;
+            }
+
+            reported.Add(found.Gateway);
+            messages.Todo(
+                $"The exclusive gateway '{ProcessXml.Id(found.Gateway)}' routes on [\"gatewayAction\"] right after the "
+                    + $"{found.Type} service task '{ProcessXml.Id(found.Task)}'. In v9 that task ends with no action, "
+                    + "so [\"gatewayAction\"] is always null there, and the app does not build (ALTINNAPP1030). The "
+                    + "upgrade removes such a gateway only when it has a 'reject' branch and one other branch. Move "
+                    + "the service task onto the branch that needs it, or remove the gateway if it only took the user "
+                    + "back from a failed service task."
+            );
+        }
+
+        if (removed.Count == 0)
+            return new MigrationResult(messages);
+
+        if (await process.Save() is { } saveProblem)
+        {
+            messages.Todo(
+                $"{saveProblem}; left it unchanged. Remove these gateways by hand: {string.Join(" ", removed)}"
+            );
+            return new MigrationResult(messages);
+        }
+
+        foreach (var removal in removed)
+            messages.Warn(removal);
+        return new MigrationResult(messages);
+    }
+
+    private const string FixByHand =
+        "An exclusive gateway that routes on [\"gatewayAction\"] right after a pdf, subformPdf or eFormidling service "
+        + "task fails the build (ALTINNAPP1030).";
+
+    private static (XElement Task, string Type, XElement Flow, XElement Gateway)? FindGateway(
+        ProcessXml process,
+        HashSet<XElement> reported
+    )
+    {
+        foreach (var task in process.ServiceTasks())
+        {
+            if (ProcessXml.TaskType(task) is not { } type || !_typesWithoutAction.Contains(type))
+                continue;
+            foreach (var flow in process.Outgoing(task))
+            {
+                if (
+                    process.Target(flow) is { } gateway
+                    && ProcessXml.IsExclusiveGateway(gateway)
+                    && !reported.Contains(gateway)
+                    && process.RoutesOnGatewayAction(gateway)
+                )
+                    return (task, type, flow, gateway);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool TryRemove(
+        ProcessXml process,
+        (XElement Task, string Type, XElement Flow, XElement Gateway) found,
+        out string removal
+    )
+    {
+        removal = "";
+        var (task, type, flow, gateway) = found;
+        var outgoing = process.Outgoing(gateway);
+        if (process.Incoming(gateway) is not [var only] || only != flow || outgoing.Count != 2)
+            return false;
+
+        var reject = outgoing.Find(f => ProcessXml.Test(gateway, f) == ActionTest.Reject);
+        var other = outgoing.Find(f => f != reject);
+        if (
+            reject is null
+            || other is null
+            || ProcessXml.Test(gateway, other) is not (ActionTest.NotReject or ActionTest.Otherwise)
+            || process.Target(other) is not { } next
+            || next == gateway
+        )
+            return false;
+
+        var rejectTarget = process.Target(reject);
+        var rejectTargetId = reject.Attribute("targetRef")?.Value;
+        process.Retarget(flow, other);
+        ProcessXml.Unlist(rejectTarget, "incoming", ProcessXml.Id(reject));
+        process.Remove(gateway, other, reject);
+
+        removal =
+            $"Removed the exclusive gateway '{ProcessXml.Id(gateway)}' after the {type} service task "
+            + $"'{ProcessXml.Id(task)}' in {ProcessXml.ProcessPath}, and its 'reject' branch to '{rejectTargetId}'. "
+            + "The service task now leads "
+            + $"straight to '{ProcessXml.Id(next)}'. In v8 the 'reject' branch let a user leave a failed service task; "
+            + "in v9 a failed service task is retried instead, and the app does not build with the gateway "
+            + "(ALTINNAPP1030).";
+        if (rejectTarget is not null && process.Incoming(rejectTarget).Count == 0)
+            removal +=
+                $" Nothing leads to '{rejectTargetId}' any more: remove it if it was only there for " + "that branch.";
+        return true;
+    }
+}
