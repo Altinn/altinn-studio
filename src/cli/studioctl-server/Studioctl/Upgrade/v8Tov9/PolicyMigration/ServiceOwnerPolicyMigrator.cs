@@ -126,10 +126,30 @@ internal sealed class ServiceOwnerPolicyMigrator
             return Result();
         }
 
-        var (orgValue, appValue) = await ResolveOrgAndAppValues(root);
+        var (orgValue, appValue, namedOrg, namedApp) = await ResolveOrgAndAppValues(root);
         var required = actions();
 
         var processInfo = TryLoadProcessInfo();
+        var endEventIds = purpose.CompletesAtEndEvent ? processInfo?.EndEventIds : null;
+        Request RequestFor(string action) => new(orgValue, appValue, action, endEventIds, namedOrg, namedApp);
+
+        void ReportRulesThatCanGrantOthers()
+        {
+            if (purpose.OwnerOnly is not { } ownerOnly)
+                return;
+
+            foreach (var action in required)
+            {
+                var rules = RulesThatCanGrantOthers(root, RequestFor(action));
+                if (rules.Count == 0)
+                    continue;
+
+                _messages.Todo(
+                    $"In policy.xml, rule(s) {string.Join(", ", rules)} can grant the action '{action}' on "
+                        + $"{orgValue}/{appValue} to others than the app owner '{orgValue}'. {ownerOnly}"
+                );
+            }
+        }
 
         // The grant check below only recognizes Permit rules; with Deny rules present (and a
         // deny-overrides combining algorithm) a Permit we find may still be overridden, so any
@@ -143,6 +163,7 @@ internal sealed class ServiceOwnerPolicyMigrator
                     + $"not denied) the action(s) [{string.Join(", ", required)}] on "
                     + $"{orgValue}/{appValue}, {purpose.Requirement}."
             );
+            ReportRulesThatCanGrantOthers();
             return Result();
         }
 
@@ -160,27 +181,8 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
         }
 
-        var endEventIds = purpose.CompletesAtEndEvent ? processInfo?.EndEventIds : null;
-        Request RequestFor(string action) => new(orgValue, appValue, action, endEventIds);
-
-        // A rule applies only to a request that the Target of the policy itself applies to, so a rule
-        // cannot grant an action that this Target leaves out, and neither can one inserted here.
-        var outsidePolicyTarget = required.Where(action => !TargetApplies(root, RequestFor(action))).ToList();
-        if (outsidePolicyTarget.Count > 0)
-        {
-            _messages.Todo(
-                "The <Target> of the <Policy> element in policy.xml limits which requests the policy applies to, "
-                    + $"and this migration could not establish that it applies to the app owner '{orgValue}' "
-                    + $"performing the action(s) [{string.Join(", ", outsidePolicyTarget)}] on "
-                    + $"{orgValue}/{appValue}. No rule was inserted for them, since a rule only applies within "
-                    + "that <Target>. Please make sure the policy permits the app owner the action(s), "
-                    + $"{purpose.Requirement}."
-            );
-        }
-
         // The inserted rule matches an action whatever its case.
         var missingActions = required
-            .Except(outsidePolicyTarget)
             .Where(action => !IsActionGrantedToOrg(root, RequestFor(action)))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -217,21 +219,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             }
         }
 
-        if (purpose.OwnerOnly is { } ownerOnly)
-        {
-            foreach (var action in required)
-            {
-                var rules = RulesThatCanGrantOthers(root, RequestFor(action));
-                if (rules.Count == 0)
-                    continue;
-
-                _messages.Todo(
-                    $"In policy.xml, rule(s) {string.Join(", ", rules)} can grant the action '{action}' on "
-                        + $"{orgValue}/{appValue} to others than the app owner '{orgValue}'. {ownerOnly}"
-                );
-            }
-        }
-
+        ReportRulesThatCanGrantOthers();
         return Result();
     }
 
@@ -279,7 +267,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             OwnerOnly: "The data types a signing task keeps its signatures and signee states in require the action, "
                 + "which keeps that data to the app when the policy grants the action to the service owner only. "
                 + "Name an action of their own in actionRequiredToRead and actionRequiredToWrite of those data "
-                + "types, or take the action out of the rule(s).",
+                + "types.",
             Requirement: "which the app needs to read and write the signatures and signee states of its signing tasks",
             Reason: "The data types a signing task keeps its signatures and signee states in require these actions, "
                 + "and the app reads and writes them as the service owner.",
@@ -335,7 +323,9 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// data-access rule), so scanning the policy for "the" org risks picking the wrong one. Only when
     /// neither is available do we fall back to the first value the policy uses, then the placeholders.
     /// </summary>
-    private async Task<(string Org, string App)> ResolveOrgAndAppValues(XElement root)
+    private async Task<(string Org, string App, string? NamedOrg, string? NamedApp)> ResolveOrgAndAppValues(
+        XElement root
+    )
     {
         // Read unconditionally: the metadata also tells us whether the app deletes its instances at
         // process end, which the placeholder shortcut below would otherwise skip.
@@ -353,7 +343,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             ? "[APP]"
             : metadataApp ?? FindFirstMatchValue(root, AppAttributeId, ResourceCategory) ?? "[APP]";
 
-        return (org, app);
+        return (org, app, metadataOrg, metadataApp);
     }
 
     private async Task<(string? Org, string? App)> GetOrgAndAppFromApplicationMetadata()
@@ -432,7 +422,16 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// The end events of the process, when <paramref name="Action"/> is <c>complete</c> at an end event. Null when
     /// the request is made while a task is active, or when the process could not be read.
     /// </param>
-    private sealed record Request(string Org, string App, string Action, IReadOnlySet<string>? EndEventIds);
+    /// <param name="NamedOrg">The org that applicationmetadata.json names, which a rule can name in place of <c>[ORG]</c></param>
+    /// <param name="NamedApp">The app that applicationmetadata.json names, which a rule can name in place of <c>[APP]</c></param>
+    private sealed record Request(
+        string Org,
+        string App,
+        string Action,
+        IReadOnlySet<string>? EndEventIds,
+        string? NamedOrg = null,
+        string? NamedApp = null
+    );
 
     /// <summary>
     /// Checks whether some Permit rule grants the action of <paramref name="request"/> to the org subject for
@@ -461,20 +460,15 @@ internal sealed class ServiceOwnerPolicyMigrator
     }
 
     /// <summary>
-    /// Whether the Target of <paramref name="policyOrRule"/> applies to <paramref name="request"/>, with proper
-    /// XACML semantics (AND over AnyOf, OR over AllOf, AND over Match). Per XACML, a missing or empty Target
-    /// applies to any request.
+    /// Whether the Target of <paramref name="rule"/> applies to <paramref name="request"/>, with proper XACML
+    /// semantics (AND over AnyOf, OR over AllOf, AND over Match). Per XACML, a missing or empty Target applies to
+    /// any request. The Target of the Policy element itself is not read: the platform decides from the rules alone.
     /// </summary>
-    private static bool TargetApplies(XElement policyOrRule, Request request) =>
-        TargetApplies(policyOrRule, request, MatchSatisfied);
+    private static bool TargetApplies(XElement rule, Request request) => TargetApplies(rule, request, MatchSatisfied);
 
-    private static bool TargetApplies(
-        XElement policyOrRule,
-        Request request,
-        Func<XElement, Request, bool> matchSatisfied
-    )
+    private static bool TargetApplies(XElement rule, Request request, Func<XElement, Request, bool> matchSatisfied)
     {
-        var target = policyOrRule.Elements().FirstOrDefault(e => e.Name.LocalName == "Target");
+        var target = rule.Elements().FirstOrDefault(e => e.Name.LocalName == "Target");
         return target is null
             || target
                 .Elements()
@@ -537,9 +531,6 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// </summary>
     private static List<string> RulesThatCanGrantOthers(XElement root, Request request)
     {
-        if (!TargetApplies(root, request, MatchCanHoldForOthers))
-            return [];
-
         return
         [
             .. root.Elements()
@@ -570,13 +561,20 @@ internal sealed class ServiceOwnerPolicyMigrator
             StringEqualIgnoreCase => StringComparison.OrdinalIgnoreCase,
             _ => null,
         };
-        bool CanBe(string expected) => function is not { } comparison || string.Equals(value, expected, comparison);
+        bool CanBe(params string?[] expected) =>
+            function is not { } comparison
+            || expected.Any(candidate => candidate is not null && string.Equals(value, candidate, comparison));
 
+        // A policy can name the org and the app both by placeholder and as written out.
+        string?[] orgs = [request.Org, "[ORG]", request.NamedOrg];
+        string?[] apps = [request.App, "[APP]", request.NamedApp];
         return (designator?.Attribute("Category")?.Value, designator?.Attribute("AttributeId")?.Value) switch
         {
-            (SubjectCategory, OrgAttributeId) => !string.Equals(value, request.Org, StringComparison.OrdinalIgnoreCase),
-            (ResourceCategory, OrgAttributeId) => CanBe(request.Org),
-            (ResourceCategory, AppAttributeId) => CanBe(request.App),
+            (SubjectCategory, OrgAttributeId) => !orgs.Any(org =>
+                org is not null && string.Equals(value, org, StringComparison.OrdinalIgnoreCase)
+            ),
+            (ResourceCategory, OrgAttributeId) => CanBe(orgs),
+            (ResourceCategory, AppAttributeId) => CanBe(apps),
             (ActionCategory, ActionAttributeId) => CanBe(request.Action),
             _ => true,
         };

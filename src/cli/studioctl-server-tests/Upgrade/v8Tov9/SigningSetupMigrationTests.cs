@@ -513,9 +513,9 @@ public sealed class SigningSetupMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PolicyTargetThatLeavesOutTheAction_GetsATodoThatNamesIt()
+    public async Task TargetOfThePolicyItself_IsNotRead()
     {
-        // The rule names the action, but a rule applies only within the Target of the policy.
+        // The platform decides from the rules alone, so the rule grants the action whatever this Target names.
         _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator)));
         var policy = PolicyWithTarget(
             Target(AnyOf(AllOf(Action("read")), AllOf(Action("write")))),
@@ -532,11 +532,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
         var result = await Migrate();
 
         Assert.Equal(policy, _app.Read(PolicyPath));
-        Assert.Contains("\"actionRequiredToRead\": \"signature-access\"", _app.Read(MetadataPath));
-        var todo = Assert.Single(result.Todos);
-        Assert.Contains("<Target> of the <Policy> element", todo, StringComparison.Ordinal);
-        Assert.Contains("the action(s) [signature-access] on ttd/myapp", todo, StringComparison.Ordinal);
-        Assert.Contains("signatures and signee states", todo, StringComparison.Ordinal);
+        Assert.Empty(result.Todos);
         Assert.DoesNotContain(result.Warnings, w => w.Contains("policy rule", StringComparison.Ordinal));
     }
 
@@ -595,6 +591,76 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Contains("Deny rules", todo, StringComparison.Ordinal);
         Assert.Contains("[signature-access]", todo, StringComparison.Ordinal);
         Assert.Contains("signatures and signee states", todo, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PolicyWithADenyRule_StillNamesARuleThatCanGrantTheActionToOthers()
+    {
+        _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator, signeeStates: null)));
+        var policy = Policy(
+                Rule(
+                    "1",
+                    AnyOf(AllOf(SubjectRole("dagl"))),
+                    AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                    AnyOf(AllOf(Action("signature-access")))
+                )
+            )
+            .Replace(
+                "</xacml:Policy>",
+                "  <xacml:Rule RuleId=\"urn:altinn:example:ruleid:9\" Effect=\"Deny\" />\n</xacml:Policy>"
+            );
+        _app.Write(PolicyPath, policy);
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"minCount\": 1")));
+
+        var result = await Migrate();
+
+        Assert.Equal(policy, _app.Read(PolicyPath));
+        Assert.Collection(
+            result.Todos,
+            deny => Assert.Contains("Deny rules", deny, StringComparison.Ordinal),
+            others =>
+                Assert.StartsWith(
+                    "In policy.xml, rule(s) 'urn:altinn:example:ruleid:1' can grant the action 'signature-access'",
+                    others
+                )
+        );
+    }
+
+    [Fact]
+    public async Task RuleThatNamesTheAppAsWrittenOut_CountsBesideRulesThatUseThePlaceholders()
+    {
+        _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator, signeeStates: null)));
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("[ORG]"))),
+                AnyOf(AllOf(ResourceOrg("[ORG]"), ResourceApp("[APP]"))),
+                AnyOf(AllOf(Action("signature-access")))
+            ),
+            Rule(
+                "2",
+                AnyOf(AllOf(SubjectRole("dagl"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action("signature-access")))
+            ),
+            Rule(
+                "3",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action("signature-access")))
+            )
+        );
+        _app.Write(PolicyPath, policy);
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"minCount\": 1")));
+
+        var result = await Migrate();
+
+        Assert.Equal(policy, _app.Read(PolicyPath));
+        Assert.StartsWith(
+            "In policy.xml, rule(s) 'urn:altinn:example:ruleid:2' can grant the action 'signature-access' on "
+                + "[ORG]/[APP] to others than the app owner '[ORG]'.",
+            Assert.Single(result.Messages).Text
+        );
     }
 
     [Fact]
@@ -709,8 +775,10 @@ public sealed class SigningSetupMigrationTests : IDisposable
                         ? " and set minCount to 1 on data type 'signatures' in config/applicationmetadata.json"
                         : ""
                 )
-                + ". If a validator of the app's own lets the task end with fewer signatures, such as some of the "
-                + "signees or without an optional signee, set <altinn:runDefaultValidator> to false to keep that rule.",
+                + ". The validator this turns on also requires each signature to carry a national identity number "
+                + "or an organisation number. If a validator of the app's own lets the task end with fewer "
+                + "signatures, such as some of the signees or without an optional signee, or a signee signs without "
+                + "either number, set <altinn:runDefaultValidator> to false.",
             message.Text
         );
 
@@ -839,6 +907,9 @@ public sealed class SigningSetupMigrationTests : IDisposable
         var process = Process(
             SigningTask("Task_2", "", signeeStates: null),
             SigningTask("Task_3", "", signeeStates: null),
+            StartEvent("StartEvent_1"),
+            Gateway("Gateway_1", "Flow_2"),
+            Flow("Flow_0", "StartEvent_1", "Task_2"),
             Flow("Flow_1", "Task_2", "Gateway_1"),
             Flow("Flow_2", "Gateway_1", "Task_3")
         );
@@ -853,8 +924,9 @@ public sealed class SigningSetupMigrationTests : IDisposable
         const string Sharing =
             "Signing task 'Task_3' keeps its signatures in the data type 'signatures', as signing task 'Task_2' "
             + "does, so a signature from 'Task_2' also counts towards the data type's minCount in 'Task_3'. The "
-            + "upgrade leaves the task as it is. Give each signing task a signature data type of its own, unless a "
-            + "validator of the app's own requires the signatures of 'Task_3'.";
+            + "upgrade leaves the task as it is. Give each signing task a signature data type of its own, which lists "
+            + "the task in its taskIds and has a minCount of at least 1, unless a validator of the app's own "
+            + "requires the signatures of 'Task_3'.";
         Assert.Equal(Sharing, first.Todos[^1]);
         if (firstTaskLeftBecause is null)
         {
@@ -881,14 +953,62 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(metadataAfterFirstRun, _app.Read(MetadataPath));
     }
 
+    [Theory]
+    // The second task is reached only by rejecting the first, which removes the signatures of the first.
+    [InlineData("[\"equals\", [\"gatewayAction\"], \"reject\"]", "Flow_2", false)]
+    [InlineData("[\"equals\", \"reject\", [\"gatewayAction\"]]", "Flow_2", false)]
+    // The gateway does not take a flow that it does not list.
+    [InlineData("[\"equals\", [\"gatewayAction\"], \"sign\"]", "Flow_3", false)]
+    [InlineData("[\"equals\", [\"gatewayAction\"], \"sign\"]", "Flow_2", true)]
+    [InlineData("[\"notEquals\", [\"gatewayAction\"], \"sign\"]", "Flow_2", true)]
+    public async Task ATaskCountsAsEarlier_OnlyWhenAnInstanceCanMoveOnFromItWithoutRejectingIt(
+        string condition,
+        string listed,
+        bool shares
+    )
+    {
+        var process = Process(
+            SigningTask("Task_2", "", signeeStates: null),
+            SigningTask("Task_3", "", signeeStates: null),
+            StartEvent("StartEvent_1"),
+            Gateway("Gateway_1", listed),
+            // No instance can reach this task, so its signatures count nowhere.
+            SigningTask("Task_4", "", signeeStates: null),
+            Flow("Flow_0", "StartEvent_1", "Task_2"),
+            Flow("Flow_1", "Task_2", "Gateway_1"),
+            ConditionalFlow("Flow_2", "Gateway_1", "Task_3", condition),
+            Flow("Flow_4", "Task_4", "Task_2")
+        );
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(
+            MetadataPath,
+            Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\", \"Task_3\", \"Task_4\"]"))
+        );
+
+        var result = await Migrate();
+
+        Assert.Equal(
+            shares,
+            result.Todos.Any(todo =>
+                todo.StartsWith("Signing task 'Task_3' keeps its signatures", StringComparison.Ordinal)
+            )
+        );
+        Assert.DoesNotContain(
+            result.Todos,
+            todo => todo.StartsWith("Signing task 'Task_2' keeps", StringComparison.Ordinal)
+        );
+    }
+
     [Fact]
     public async Task TasksThatShareADataTypeWithNoWayFromOneToTheOther_GetTheMinCountOnce()
     {
         var process = Process(
             SigningTask("Task_2", "", signeeStates: null),
             SigningTask("Task_3", "", signeeStates: null),
-            Flow("Flow_1", "Task_1", "Task_2"),
-            Flow("Flow_2", "Task_1", "Task_3")
+            StartEvent("StartEvent_1"),
+            Flow("Flow_1", "StartEvent_1", "Task_2"),
+            Flow("Flow_2", "StartEvent_1", "Task_3")
         );
         _app.Write(ProcessPath, process);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
@@ -925,6 +1045,8 @@ public sealed class SigningSetupMigrationTests : IDisposable
         var process = Process(
             SigningTask("Task_2", "", signeeStates: null),
             otherTask,
+            StartEvent("StartEvent_1"),
+            Flow("Flow_0", "StartEvent_1", "Task_2"),
             Flow("Flow_1", "Task_2", "Task_3")
         );
         _app.Write(ProcessPath, process);
@@ -1001,8 +1123,9 @@ public sealed class SigningSetupMigrationTests : IDisposable
         var process = Process(
             SigningTask("Task_2", "", signeeStates: null),
             SigningTask("Task_3", "", signeeStates: null),
-            Flow("Flow_1", "Task_1", "Task_2"),
-            Flow("Flow_2", "Task_1", "Task_3")
+            StartEvent("StartEvent_1"),
+            Flow("Flow_1", "StartEvent_1", "Task_2"),
+            Flow("Flow_2", "StartEvent_1", "Task_3")
         );
         _app.Write(ProcessPath, process);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
@@ -1024,8 +1147,9 @@ public sealed class SigningSetupMigrationTests : IDisposable
         var process = Process(
             SigningTask("Task_2", "", signeeStates: null),
             SigningTask("Task_3", RunDefaultValidator + SigneeProvider),
-            Flow("Flow_1", "Task_1", "Task_2"),
-            Flow("Flow_2", "Task_1", "Task_3")
+            StartEvent("StartEvent_1"),
+            Flow("Flow_1", "StartEvent_1", "Task_2"),
+            Flow("Flow_2", "StartEvent_1", "Task_3")
         );
         _app.Write(ProcessPath, process);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
@@ -1065,9 +1189,11 @@ public sealed class SigningSetupMigrationTests : IDisposable
             "Nothing in the configuration of signing task 'Task_2' requires a signature: the minCount of the data "
                 + "type 'signatures' applies in a task only when the data type's taskIds lists the task or "
                 + "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig> is true. The upgrade leaves it "
-                + "as it is, since the taskIds of the data type 'signatures' do not list the task, and the upgrade "
-                + "sets taskIds only on a data type that has none. Add the task to the data type's taskIds, unless a "
-                + "validator of the app's own requires the signatures.",
+                + "as it is, since the taskIds of the data type 'signatures' do not list the task, and list 'Task_1', "
+                + "where a minCount on the data type applies. Give the task a signature data type of its own, which "
+                + "lists the task in its taskIds and has a minCount of the number of signatures the task needs. Or, "
+                + "if no other task uses the data type 'signatures', replace what its taskIds list with the task, "
+                + "and set its minCount, unless a validator of the app's own requires the signatures.",
             todo.Text
         );
     }
@@ -1091,9 +1217,14 @@ public sealed class SigningSetupMigrationTests : IDisposable
                     actions: actions.Split(','),
                     signatureDataType: ownDataType
                 ),
+                StartEvent("StartEvent_1"),
+                Gateway("Gateway_1", "Flow_2", "Flow_4"),
+                EndEvent("EndEvent_1"),
+                Flow("Flow_0", "StartEvent_1", "Task_2"),
                 Flow("Flow_1", "Task_2", "Gateway_1"),
-                Flow("Flow_2", "Gateway_1", "Task_3"),
-                Flow("Flow_3", "Task_3", "Task_2")
+                ConditionalFlow("Flow_2", "Gateway_1", "Task_3", "[\"equals\", [\"gatewayAction\"], \"reject\"]"),
+                Flow("Flow_3", "Task_3", "Task_2"),
+                ConditionalFlow("Flow_4", "Gateway_1", "EndEvent_1", "[\"equals\", [\"gatewayAction\"], \"sign\"]")
             );
         _app.Write(ProcessPath, process("signatures"));
         _app.Write(PolicyPath, PolicyGranting("custom"));
@@ -1164,6 +1295,8 @@ public sealed class SigningSetupMigrationTests : IDisposable
                 actions: ["reject"],
                 signatureDataType: "<![CDATA[signatures]]>"
             ),
+            StartEvent("StartEvent_1"),
+            Flow("Flow_0", "StartEvent_1", "Task_2"),
             Flow("Flow_1", "Task_2", "Task_3")
         );
         _app.Write(ProcessPath, process);
@@ -1203,6 +1336,41 @@ public sealed class SigningSetupMigrationTests : IDisposable
             StringComparison.Ordinal
         );
         Assert.Empty(result.Todos);
+    }
+
+    [Fact]
+    public async Task ATaskLeftBesideOneThatGetsAMinCount_IsToldWhatIsLeftForIt()
+    {
+        var process = Process(
+            SigningTask("Task_2", "", signeeStates: null),
+            SigningTask("Task_3", "", signeeStates: null, actions: ["reject", "confirm"]),
+            StartEvent("StartEvent_1"),
+            Flow("Flow_1", "StartEvent_1", "Task_2"),
+            Flow("Flow_2", "StartEvent_1", "Task_3")
+        );
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\"], \"minCount\": 0")));
+
+        var result = await Migrate();
+
+        Assert.Equal(
+            Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\"], \"minCount\": 1")),
+            _app.Read(MetadataPath)
+        );
+        Assert.Equal(
+            "Nothing in the configuration of signing task 'Task_3' requires a signature: the minCount of the data "
+                + "type 'signatures' applies in a task only when the data type's taskIds lists the task or "
+                + "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig> is true. The upgrade leaves it "
+                + "as it is, since the task does not list the sign action, so requiring a signature would leave no "
+                + "way to complete it. Add the task to the data type's taskIds, unless a validator of the app's own "
+                + "requires the signatures.",
+            Assert.Single(result.Todos)
+        );
+
+        var second = await Migrate();
+
+        Assert.Equal(result.Todos, second.Todos);
     }
 
     [Fact]
@@ -1391,8 +1559,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
                 + $"action '{action}' on ttd/myapp to others than the app owner 'ttd'. The data types a signing task "
                 + "keeps its signatures and signee states in require the action, which keeps that data to the app "
                 + "when the policy grants the action to the service owner only. Name an action of their own in "
-                + "actionRequiredToRead and actionRequiredToWrite of those data types, or take the action out of the "
-                + "rule(s).",
+                + "actionRequiredToRead and actionRequiredToWrite of those data types.",
             Assert.Single(result.Todos)
         );
     }
@@ -1462,6 +1629,42 @@ public sealed class SigningSetupMigrationTests : IDisposable
         finally
         {
             File.SetAttributes(policyFile, FileAttributes.Normal);
+        }
+    }
+
+    [Theory]
+    [InlineData(MetadataPath)]
+    [InlineData(ProcessPath)]
+    public async Task AFileThatCannotBeWritten_GetsATodo_AndLeavesBothFilesAsTheyWere(string readOnly)
+    {
+        if (Environment.IsPrivilegedProcess)
+            Assert.Skip("A privileged process can write a read-only file.");
+
+        var process = Process(SigningTask("Task_2", SigneeProvider));
+        var processFile = _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyWithoutSigningAction());
+        var metadata = Metadata("""{ "id": "signatures" }""", """{ "id": "signeeStates" }""");
+        var metadataFile = _app.Write(MetadataPath, metadata);
+        var file = readOnly == MetadataPath ? metadataFile : processFile;
+        File.SetAttributes(file, FileAttributes.ReadOnly);
+        try
+        {
+            var result = await Migrate();
+
+            Assert.Equal(process, _app.Read(ProcessPath));
+            Assert.Equal(metadata, _app.Read(MetadataPath));
+            Assert.StartsWith("Added a policy rule", Assert.Single(result.Warnings));
+            var todo = Assert.Single(result.Todos);
+            Assert.StartsWith($"Could not write {readOnly} (", todo);
+            Assert.Contains(
+                "so the upgrade left the signing setup as it was. Run the upgrade again when the file can be written",
+                todo,
+                StringComparison.Ordinal
+            );
+        }
+        finally
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
         }
     }
 

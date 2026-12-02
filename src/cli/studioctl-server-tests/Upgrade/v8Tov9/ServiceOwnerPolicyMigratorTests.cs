@@ -461,27 +461,9 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
     }
 
     [Fact]
-    public async Task PolicyTargetThatAppliesToTheAppOwner_IsReadLikeAnEmptyOne()
+    public async Task TargetOfThePolicyItself_IsNotRead_WhenARuleGrantsTheActions()
     {
-        var policy = PolicyWithTarget(
-            Target(AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp")))),
-            Rule(
-                "1",
-                AnyOf(AllOf(SubjectOrg("ttd"))),
-                AnyOf(AllOf(Action("read")), AllOf(Action("write")), AllOf(Action("complete")))
-            )
-        );
-
-        var result = await MigrateResult(policy);
-
-        Assert.Empty(result.Messages);
-        Assert.Equal(policy, PolicyAfter());
-    }
-
-    [Fact]
-    public async Task PolicyTargetThatLeavesOutAnAction_GetsATodoForItAndNoRule()
-    {
-        // The rule names complete, but a rule applies only within the Target of the policy.
+        // The platform decides from the rules alone, so the rule grants complete whatever this Target names.
         var policy = PolicyWithTarget(
             Target(AnyOf(AllOf(Action("read")), AllOf(Action("write")))),
             Rule(
@@ -494,16 +476,12 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
 
         var result = await MigrateResult(policy);
 
-        var todo = Assert.Single(result.Todos);
-        Assert.Contains("<Target> of the <Policy> element", todo, StringComparison.Ordinal);
-        Assert.Contains("the action(s) [complete] on ttd/myapp", todo, StringComparison.Ordinal);
-        Assert.Contains("as the v9 workflow engine requires", todo, StringComparison.Ordinal);
-        Assert.Empty(result.Warnings);
+        Assert.Empty(result.Messages);
         Assert.Equal(policy, PolicyAfter());
     }
 
     [Fact]
-    public async Task PolicyTargetThatLeavesOutAnAction_StillGetsARuleForTheOthers()
+    public async Task TargetOfThePolicyItself_IsNotRead_WhenARuleIsInserted()
     {
         var policy = PolicyWithTarget(
             Target(AnyOf(AllOf(Action("read")), AllOf(Action("write")))),
@@ -517,9 +495,12 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
 
         var result = await MigrateResult(policy);
 
-        Assert.Contains("[complete]", Assert.Single(result.Todos), StringComparison.Ordinal);
-        Assert.Contains("the action(s) [write] on ttd/myapp", Assert.Single(result.Warnings), StringComparison.Ordinal);
-        Assert.DoesNotContain(">complete<", PolicyAfter(), StringComparison.Ordinal);
+        Assert.Empty(result.Todos);
+        Assert.Contains(
+            "the action(s) [write, complete] on ttd/myapp",
+            Assert.Single(result.Warnings),
+            StringComparison.Ordinal
+        );
     }
 
     [Theory]

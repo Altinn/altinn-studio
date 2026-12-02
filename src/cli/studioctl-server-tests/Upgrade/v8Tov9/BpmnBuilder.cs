@@ -74,6 +74,12 @@ internal static class BpmnBuilder
 
     public static string Gateway(string id) => $"    <bpmn:exclusiveGateway id=\"{id}\" />";
 
+    /// <summary>A gateway that lists the sequence flows it takes, as Studio writes it.</summary>
+    public static string Gateway(string id, params string[] outgoing) =>
+        $"    <bpmn:exclusiveGateway id=\"{id}\">\n"
+        + string.Concat(outgoing.Select(flow => $"      <bpmn:outgoing>{flow}</bpmn:outgoing>\n"))
+        + "    </bpmn:exclusiveGateway>";
+
     public static string Flow(string id, string sourceRef, string targetRef) =>
         $"    <bpmn:sequenceFlow id=\"{id}\" sourceRef=\"{sourceRef}\" targetRef=\"{targetRef}\" />";
 

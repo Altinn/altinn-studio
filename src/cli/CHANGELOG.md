@@ -21,7 +21,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- `studioctl app upgrade v9` reads `policy.xml` more exactly when it checks what the service owner is granted. A rule counts only when its match functions accept the letter case of the request, and a policy whose own `<Target>` leaves out an action gets a to-do for that action instead of a rule. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
+- `studioctl app upgrade v9` reads `policy.xml` more exactly when it checks what the service owner is granted: a rule counts only when its match functions accept the letter case of the request. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
 
 ## [0.1.0-preview.35] - 2026-11-30
 

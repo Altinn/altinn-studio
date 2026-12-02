@@ -39,7 +39,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </list>
 ///
 /// The conditions are those of SigningTaskUtils and ProcessDataTypeUtils in Altinn.App.Analyzers, for every signing
-/// task, whether or not an instance can reach it. Both files are read the way the app reads them: process.bpmn with
+/// task, whether or not an instance can reach it; only a task an instance can reach counts as earlier than
+/// another. Both files are read the way the app reads them: process.bpmn with
 /// the first process, the task type matched exactly and the first occurrence of each single-valued element;
 /// applicationmetadata.json with property names matched case-insensitively, the last of a duplicate property
 /// winning, and the first data type with an id being the one used. A data type's tasks are read from
@@ -108,12 +109,14 @@ internal static class SigningSetupMigration
         if (tasks.Count == 0)
             return new MigrationResult(messages);
 
+        byte[] metadataAsRead;
         byte[] json;
         bool hadBom;
         List<DataType> dataTypes;
         try
         {
-            var decoded = Utf8TextFile.Decode(await File.ReadAllBytesAsync(metadataFile));
+            metadataAsRead = await File.ReadAllBytesAsync(metadataFile);
+            var decoded = Utf8TextFile.Decode(metadataAsRead);
             json = Encoding.UTF8.GetBytes(decoded.Text);
             hadBom = decoded.HadBom;
             dataTypes = ReadDataTypes(json);
@@ -124,7 +127,6 @@ internal static class SigningSetupMigration
             return new MigrationResult(messages);
         }
 
-        var separatedSignatures = false;
         var separated = SeparateSignatures(processText, process, json, dataTypes);
         if (separated is not null)
         {
@@ -132,7 +134,6 @@ internal static class SigningSetupMigration
             process = ReadProcess(processText);
             tasks = process.SigningTasks;
             dataTypes = ReadDataTypes(json);
-            separatedSignatures = true;
         }
 
         var signingDataTypes = tasks
@@ -171,10 +172,42 @@ internal static class SigningSetupMigration
                 ).Messages
                 : [];
 
-        if (edits.Count > 0 || separatedSignatures)
-            await Utf8TextFile.Write(metadataFile, Apply(json, edits), hadBom);
-        if (updatedProcess is not null || separatedSignatures)
-            await Utf8TextFile.Write(processFile, updatedProcess ?? processText, processHadBom);
+        // The metadata first: a process that names a data type the metadata lacks is worse than the reverse.
+        var writesProcess = updatedProcess is not null || separated is not null;
+        try
+        {
+            if (edits.Count > 0 || separated is not null)
+                await Utf8TextFile.Write(metadataFile, Apply(json, edits), hadBom);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            messages.AddRange(policyMessages);
+            messages.Todo(
+                $"Could not write {MetadataPath} ({ex.Message}), so the upgrade left the signing setup as it was. "
+                    + $"Run the upgrade again when the file can be written, or {ManualCheck}"
+            );
+            return new MigrationResult(messages);
+        }
+
+        try
+        {
+            if (writesProcess)
+                await Utf8TextFile.Write(processFile, updatedProcess ?? processText, processHadBom);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            messages.AddRange(policyMessages);
+            messages.Todo(
+                await TryRestore(metadataFile, metadataAsRead)
+                    ? $"Could not write {ProcessPath} ({ex.Message}), so the upgrade left the signing setup as it "
+                        + $"was. Run the upgrade again when the file can be written, or {ManualCheck}"
+                    : $"Could not write {ProcessPath} ({ex.Message}) after it had changed {MetadataPath}, which it "
+                        + "could not put back. Check that each signing task names a signature data type in "
+                        + $"<altinn:signatureDataType> that {MetadataPath} has, and run the upgrade again when the "
+                        + "file can be written."
+            );
+            return new MigrationResult(messages);
+        }
 
         var contributorsThenActions = changes
             .GroupBy(change => (change.Properties, change.Value, change.Why))
@@ -198,10 +231,14 @@ internal static class SigningSetupMigration
         // upgrade set on the data type for the earlier task.
         foreach (var task in unsigned.Where(task => task.LeftBecause is not null && !sharing.ContainsKey(task.Task)))
         {
+            // Another task's minCount on the same data type leaves this one something else to do.
+            if (task.Describe() is not var (reason, fix))
+                continue;
+
             messages.Todo(
-                $"Nothing in the configuration of signing task '{task.Task.Id}' requires a signature: {task.Reason}. "
-                    + $"The upgrade leaves it as it is, since {task.LeftBecause}. {task.Fix}, unless a validator of "
-                    + "the app's own requires the signatures."
+                $"Nothing in the configuration of signing task '{task.Task.Id}' requires a signature: {reason}. "
+                    + $"The upgrade leaves it as it is, since {task.LeftBecause}. {task.FixInstead ?? fix}, unless "
+                    + "a validator of the app's own requires the signatures."
             );
         }
 
@@ -211,8 +248,9 @@ internal static class SigningSetupMigration
                 $"Signing task '{task.Id}' keeps its signatures in the data type '{task.SignatureDataType}', as "
                     + $"signing task '{earlier.Id}' does, so a signature from '{earlier.Id}' also counts towards the "
                     + $"data type's minCount in '{task.Id}'. The upgrade leaves the task as it is. Give each signing "
-                    + "task a signature data type of its own, unless a validator of the app's own requires the "
-                    + $"signatures of '{task.Id}'."
+                    + "task a signature data type of its own, which lists the task in its taskIds and has a "
+                    + "minCount of at least 1, unless a validator of the app's own requires the signatures of "
+                    + $"'{task.Id}'."
             );
         }
 
@@ -243,8 +281,9 @@ internal static class SigningSetupMigration
 
     /// <summary>
     /// Gives a signing task that does not list <c>sign</c> a signature data type of its own when it keeps its
-    /// signatures where a signing task that lists <c>sign</c> does, and an instance can move on from one of the two
-    /// to the other: a data type added after the shared one, which the task's <c>signatureDataType</c> then names.
+    /// signatures where a signing task that lists <c>sign</c> does, and one of the two is earlier than the other
+    /// (see <see cref="FindSharing"/>): a data type added after the shared one, which the task's
+    /// <c>signatureDataType</c> then names.
     /// Returns null when no task is changed, or when process.bpmn could not be changed safely.
     /// </summary>
     private static Separated? SeparateSignatures(
@@ -273,10 +312,9 @@ internal static class SigningSetupMigration
 
             foreach (var task in sameDataType.Where(task => !task.ListsSign))
             {
-                var reached = ReachableFrom(task.Id, process.Flows);
                 var signs = sameDataType.FirstOrDefault(other =>
                     other.ListsSign
-                    && (reached.Contains(other.Id) || ReachableFrom(other.Id, process.Flows).Contains(task.Id))
+                    && (process.Graph.IsEarlier(task.Id, other.Id) || process.Graph.IsEarlier(other.Id, task.Id))
                 );
                 var element = task.Config.Element(_altinnNs + "signatureDataType");
                 if (signs is null || element is null)
@@ -362,8 +400,9 @@ internal static class SigningSetupMigration
 
     /// <summary>
     /// The signing tasks that keep their signatures in the data type of an earlier signing task, each with the
-    /// first such task. A task is earlier when an instance can move on from it to the other, and a data type
-    /// counts its signatures whatever task they were made in.
+    /// first such task. A data type counts its signatures whatever task they were made in. A task is earlier when
+    /// an instance can reach it, and can move on from it to the other without rejecting it, since abandoning a
+    /// signing task removes its signatures. This is the shared data type case of SigningTaskUtils.
     /// </summary>
     private static Dictionary<SigningTask, SigningTask> FindSharing(ProcessContent process, List<DataType> dataTypes)
     {
@@ -377,33 +416,15 @@ internal static class SigningSetupMigration
         {
             foreach (var earlier in sameDataType)
             {
-                var reached = ReachableFrom(earlier.Id, process.Flows);
                 foreach (var task in sameDataType)
                 {
-                    if (task != earlier && reached.Contains(task.Id))
+                    if (process.Graph.IsEarlier(earlier.Id, task.Id))
                         sharing.TryAdd(task, earlier);
                 }
             }
         }
 
         return sharing;
-    }
-
-    /// <summary>The ids an instance can move on to from the element, following the sequence flows.</summary>
-    private static HashSet<string> ReachableFrom(string id, ILookup<string, string> flows)
-    {
-        var reached = new HashSet<string>(StringComparer.Ordinal);
-        var pending = new Stack<string>([id]);
-        while (pending.TryPop(out var from))
-        {
-            foreach (var target in flows[from])
-            {
-                if (reached.Add(target))
-                    pending.Push(target);
-            }
-        }
-
-        return reached;
     }
 
     /// <summary>
@@ -436,11 +457,17 @@ internal static class SigningSetupMigration
             {
                 task.LeftBecause = "<altinn:runDefaultValidator> is written out as false";
             }
-            else if (task.NeedsListing && task.Signatures.TaskIds is { Count: > 0 })
+            else if (task.NeedsListing && task.Signatures.TaskIds is { Count: > 0 } listed)
             {
+                var listedTasks = string.Join(", ", listed.Select(id => $"'{id}'"));
                 task.LeftBecause =
-                    $"the taskIds of the data type '{task.Signatures.Id}' do not list the task, and the upgrade "
-                    + "sets taskIds only on a data type that has none";
+                    $"the taskIds of the data type '{task.Signatures.Id}' do not list the task, and list "
+                    + $"{listedTasks}, where a minCount on the data type applies";
+                task.FixInstead =
+                    "Give the task a signature data type of its own, which lists the task in its taskIds and has "
+                    + "a minCount of the number of signatures the task needs. Or, if no other task uses the data "
+                    + $"type '{task.Signatures.Id}', replace what its taskIds list with the task, and set its "
+                    + "minCount";
             }
         }
 
@@ -546,6 +573,7 @@ internal static class SigningSetupMigration
             .Distinct();
         foreach (var dataType in setsMinCount)
         {
+            dataType.MinCountSet = true;
             if (dataType.MinCountProperty is { } minCount)
                 edits.Add(new Edit(minCount.ValueStart, minCount.ValueEnd, "1"));
             else
@@ -584,9 +612,10 @@ internal static class SigningSetupMigration
             return new UpgradeMessage(
                 $"Check signing task '{task.Task.Id}': it now requires a signature from every signee that its "
                     + $"signee provider names, and at least one signature, before the instance can move on. The "
-                    + $"upgrade {changes}. If a validator of the app's own lets the task end with fewer signatures, "
-                    + "such as some of the signees or without an optional signee, set <altinn:runDefaultValidator> "
-                    + "to false to keep that rule.",
+                    + $"upgrade {changes}. The validator this turns on also requires each signature to carry a "
+                    + "national identity number or an organisation number. If a validator of the app's own lets "
+                    + "the task end with fewer signatures, such as some of the signees or without an optional "
+                    + "signee, or a signee signs without either number, set <altinn:runDefaultValidator> to false.",
                 UpgradeMessageStatus.Todo
             );
         }
@@ -786,40 +815,14 @@ internal static class SigningSetupMigration
         if (minCountAppliesInTask || (runDefaultValidator && minCount > 0))
             return null;
 
-        var signatures = $"the data type '{signatureDataTypeId}'";
-        const string Setting = "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig>";
-        var addsValidator = task.HasSignees && !runDefaultValidator;
-        var needsMinCount = minCount <= 0;
-        var needsListing =
-            !task.HasSignees && !runDefaultValidator && signatureDataType.TaskIds?.Contains(task.Id) is not true;
-
-        var fix = new List<string>();
-        if (addsValidator)
-            fix.Add($"set {Setting} to true, which requires every signee to sign");
-        if (needsMinCount)
-        {
-            fix.Add(
-                task.HasSignees
-                    ? $"set minCount on {signatures} to at least 1"
-                    : $"set minCount on {signatures} to the number of signatures the task needs"
-            );
-        }
-
-        if (needsListing)
-            fix.Add("add the task to the data type's taskIds");
-
-        var steps = string.Join(", and ", fix);
         return new Unenforced(
             task,
             signatureDataType,
-            addsValidator,
-            needsMinCount,
-            needsListing,
-            needsMinCount
-                ? $"{signatures} has no minCount above 0"
-                : $"the minCount of {signatures} applies in a task only when the data type's taskIds lists the task "
-                    + $"or {Setting} is true",
-            char.ToUpperInvariant(steps[0]) + steps[1..]
+            AddsValidator: task.HasSignees && !runDefaultValidator,
+            NeedsMinCount: minCount <= 0,
+            NeedsListing: !task.HasSignees
+                && !runDefaultValidator
+                && signatureDataType.TaskIds?.Contains(task.Id) is not true
         );
     }
 
@@ -834,11 +837,12 @@ internal static class SigningSetupMigration
             doc.Root is { } definitions && definitions.Name == _bpmnNs + "definitions"
                 ? definitions.Element(_bpmnNs + "process")
                 : null;
-        var flows = (process?.Elements(_bpmnNs + "sequenceFlow") ?? [])
-            .Select(flow => (Source: flow.Attribute("sourceRef")?.Value, Target: flow.Attribute("targetRef")?.Value))
-            .Where(flow => flow is { Source: not null, Target: not null })
-            .ToLookup(flow => flow.Source ?? "", flow => flow.Target ?? "", StringComparer.Ordinal);
-        var content = new ProcessContent(doc, [], new HashSet<string>(StringComparer.Ordinal), flows);
+        var content = new ProcessContent(
+            doc,
+            [],
+            new HashSet<string>(StringComparer.Ordinal),
+            new ProcessGraph(process)
+        );
         var candidates =
             process?.Elements().Where(e => e.Name == _bpmnNs + "task" || e.Name == _bpmnNs + "serviceTask") ?? [];
         foreach (var task in candidates)
@@ -1026,6 +1030,19 @@ internal static class SigningSetupMigration
         );
     }
 
+    private static async Task<bool> TryRestore(string file, byte[] content)
+    {
+        try
+        {
+            await File.WriteAllBytesAsync(file, content);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>What is written before the name of <paramref name="property"/>, and between its name and value.</summary>
     private static (string Separator, string Colon) Layout(byte[] json, Property property)
     {
@@ -1067,13 +1084,184 @@ internal static class SigningSetupMigration
     /// <param name="Document">The process as parsed, with the position of each element</param>
     /// <param name="SigningTasks">The signing tasks that have a signature configuration</param>
     /// <param name="TaskIds">The ids of every task, which a data type's <c>taskIds</c> can name</param>
-    /// <param name="Flows">The targets of the sequence flows, by their source</param>
+    /// <param name="Graph">The nodes and sequence flows an instance moves through</param>
     private sealed record ProcessContent(
         XDocument Document,
         List<SigningTask> SigningTasks,
         HashSet<string> TaskIds,
-        ILookup<string, string> Flows
+        ProcessGraph Graph
     );
+
+    /// <summary>
+    /// The process as the app moves an instance through it, read as ProcessGraph in Altinn.App.Analyzers reads it:
+    /// the start events, tasks, service tasks, exclusive gateways and end events directly in the process are its
+    /// nodes. From a gateway the app takes the sequence flows that the gateway lists in <c>outgoing</c>, from an
+    /// end event none, and from any other node the flows whose <c>sourceRef</c> names it.
+    /// </summary>
+    private sealed class ProcessGraph
+    {
+        private static readonly string[] _nodeNames =
+        [
+            "startEvent",
+            "task",
+            "serviceTask",
+            "exclusiveGateway",
+            "endEvent",
+        ];
+
+        private readonly Dictionary<string, List<XElement>> _nodesById = new(StringComparer.Ordinal);
+        private readonly List<XElement> _flows = [];
+        private readonly HashSet<string> _fromStart = new(StringComparer.Ordinal);
+
+        public ProcessGraph(XElement? process)
+        {
+            var pending = new Stack<string>();
+            foreach (var element in process?.Elements() ?? [])
+            {
+                if (element.Name == _bpmnNs + "sequenceFlow")
+                {
+                    _flows.Add(element);
+                }
+                else if (
+                    element.Name.Namespace == _bpmnNs
+                    && _nodeNames.Contains(element.Name.LocalName)
+                    && element.Attribute("id")?.Value is { Length: > 0 } id
+                )
+                {
+                    if (!_nodesById.TryGetValue(id, out var nodes))
+                        _nodesById[id] = nodes = [];
+                    nodes.Add(element);
+                    if (element.Name.LocalName == "startEvent" && _fromStart.Add(id))
+                        pending.Push(id);
+                }
+            }
+
+            Follow(_fromStart, pending, notThrough: null);
+        }
+
+        /// <summary>
+        /// Whether an instance can reach the task, and can move on from it to <paramref name="laterId"/> once it has
+        /// left the task in any way but by rejecting it: by every flow out of the task but one that a gateway right
+        /// after it takes for <c>reject</c> alone.
+        /// </summary>
+        public bool IsEarlier(string taskId, string laterId)
+        {
+            if (taskId == laterId || !_fromStart.Contains(taskId))
+                return false;
+
+            var reached = new HashSet<string>(StringComparer.Ordinal);
+            var pending = new Stack<string>();
+            var gateways = new HashSet<XElement>();
+            var leaving = new Stack<XElement>(FlowsFrom(taskId));
+            while (leaving.TryPop(out var flow))
+            {
+                if (
+                    flow.Attribute("targetRef")?.Value is not { } targetRef
+                    || !_nodesById.TryGetValue(targetRef, out var targets)
+                )
+                {
+                    continue;
+                }
+
+                foreach (var target in targets)
+                {
+                    if (target.Name.LocalName != "exclusiveGateway")
+                    {
+                        if (reached.Add(targetRef))
+                            pending.Push(targetRef);
+                    }
+                    else if (gateways.Add(target))
+                    {
+                        // The gateway does not evaluate its default, so the default's condition rules nothing out.
+                        var defaultId = target.Attribute("default")?.Value;
+                        foreach (var listed in ListedFlows(target))
+                        {
+                            if (
+                                (defaultId is { Length: > 0 } && listed.Attribute("id")?.Value == defaultId)
+                                || listed.Element(_bpmnNs + "conditionExpression") is not { } condition
+                                || !HoldsOnlyForReject(condition.Value)
+                            )
+                            {
+                                leaving.Push(listed);
+                            }
+                        }
+                    }
+                }
+            }
+
+            Follow(reached, pending, notThrough: taskId);
+            return reached.Contains(laterId);
+        }
+
+        private void Follow(HashSet<string> reached, Stack<string> pending, string? notThrough)
+        {
+            while (pending.TryPop(out var id))
+            {
+                if (id == notThrough || !_nodesById.TryGetValue(id, out var nodes))
+                    continue;
+
+                foreach (var node in nodes)
+                {
+                    var followed = node.Name.LocalName switch
+                    {
+                        "endEvent" => [],
+                        "exclusiveGateway" => ListedFlows(node),
+                        _ => FlowsFrom(id),
+                    };
+                    foreach (var flow in followed)
+                    {
+                        if (
+                            flow.Attribute("targetRef")?.Value is { } targetRef
+                            && _nodesById.ContainsKey(targetRef)
+                            && reached.Add(targetRef)
+                        )
+                        {
+                            pending.Push(targetRef);
+                        }
+                    }
+                }
+            }
+        }
+
+        private IEnumerable<XElement> FlowsFrom(string id) =>
+            _flows.Where(flow => flow.Attribute("sourceRef")?.Value == id);
+
+        private IEnumerable<XElement> ListedFlows(XElement gateway)
+        {
+            var listed = gateway.Elements(_bpmnNs + "outgoing").Select(outgoing => outgoing.Value).ToHashSet();
+            return _flows.Where(flow => flow.Attribute("id")?.Value is { Length: > 0 } id && listed.Contains(id));
+        }
+
+        /// <summary>Whether the condition is <c>["equals", ["gatewayAction"], "reject"]</c>, in either order.</summary>
+        private static bool HoldsOnlyForReject(string condition)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(condition);
+                var items = document.RootElement;
+                return items.ValueKind == JsonValueKind.Array
+                    && items.GetArrayLength() == 3
+                    && IsText(items[0], "equals", trimmed: true)
+                    && (
+                        (IsGatewayAction(items[1]) && IsText(items[2], "reject", trimmed: false))
+                        || (IsGatewayAction(items[2]) && IsText(items[1], "reject", trimmed: false))
+                    );
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+
+            static bool IsGatewayAction(JsonElement item) =>
+                item.ValueKind == JsonValueKind.Array
+                && item.GetArrayLength() == 1
+                && IsText(item[0], "gatewayAction", trimmed: true);
+
+            static bool IsText(JsonElement item, string text, bool trimmed) =>
+                item.ValueKind == JsonValueKind.String
+                && (trimmed ? item.GetString()?.Trim() : item.GetString()) == text;
+        }
+    }
 
     /// <param name="Id">The task's id</param>
     /// <param name="Config">The task's first <c>signatureConfig</c> element</param>
@@ -1105,18 +1293,54 @@ internal static class SigningSetupMigration
     /// <param name="NeedsListing">
     /// Whether a <c>minCount</c> would apply in the task only if the data type's <c>taskIds</c> listed it
     /// </param>
-    /// <param name="Reason">Why nothing requires a signature</param>
-    /// <param name="Fix">What would</param>
     private sealed record Unenforced(
         SigningTask Task,
         DataType Signatures,
         bool AddsValidator,
         bool NeedsMinCount,
-        bool NeedsListing,
-        string Reason,
-        string Fix
+        bool NeedsListing
     )
     {
+        /// <summary>What to do in place of <see cref="Describe"/>'s fix, when the upgrade knows better</summary>
+        public string? FixInstead { get; set; }
+
+        /// <summary>
+        /// Why nothing requires a signature in the task and what would, as the upgrade leaves the data type, or
+        /// null when nothing is left to do.
+        /// </summary>
+        public (string Reason, string Fix)? Describe()
+        {
+            const string Setting = "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig>";
+            var signatures = $"the data type '{Signatures.Id}'";
+            var needsMinCount = NeedsMinCount && !Signatures.MinCountSet;
+
+            var fix = new List<string>();
+            if (AddsValidator)
+                fix.Add($"set {Setting} to true, which requires every signee to sign");
+            if (needsMinCount)
+            {
+                fix.Add(
+                    Task.HasSignees
+                        ? $"set minCount on {signatures} to at least 1"
+                        : $"set minCount on {signatures} to the number of signatures the task needs"
+                );
+            }
+
+            if (NeedsListing)
+                fix.Add("add the task to the data type's taskIds");
+            if (fix.Count == 0)
+                return null;
+
+            var steps = string.Join(", and ", fix);
+            return (
+                needsMinCount
+                    ? $"{signatures} has no minCount above 0"
+                    : $"the minCount of {signatures} applies in a task only when the data type's taskIds lists the "
+                        + $"task or {Setting} is true",
+                char.ToUpperInvariant(steps[0]) + steps[1..]
+            );
+        }
+
         /// <summary>Why the upgrade leaves the task as it is, or null when it makes the task require a signature</summary>
         public string? LeftBecause { get; set; }
 
@@ -1175,6 +1399,9 @@ internal static class SigningSetupMigration
         public int? MinCount { get; set; } = 0;
 
         public Property? MinCountProperty { get; set; }
+
+        /// <summary>Whether the upgrade sets <c>minCount</c> to 1</summary>
+        public bool MinCountSet { get; set; }
 
         /// <summary>The properties to add after the last one</summary>
         public List<(string Name, string Value)> Added { get; } = [];
