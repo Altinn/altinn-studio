@@ -1,0 +1,58 @@
+# Cilium policy for the PDF generator's pods. A pod a policy selects for a direction only gets
+# the traffic some policy allows in that direction. Traffic from the pod's own node, the
+# kubelet's probes, is allowed by Cilium regardless.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: pdf-generator
+spec:
+  endpointSelector:
+    matchLabels:
+      app: pdf-generator
+  ingress:
+    # Storage, the only caller.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: product-studio-storage
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+  # Chrome loads whatever the HTML in a request refers to, so the pods may only reach DNS and
+  # the public internet. A CIDR rule never matches pods or nodes in the cluster, so the allow
+  # rule below doesn't reach the cluster's pods, Services or nodes. It allows every address; the
+  # private and link-local ranges are excluded once, in egressDeny, which wins over this and
+  # every other allow.
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toCIDR:
+        - 0.0.0.0/0
+        - ::/0
+  # Denied even if another policy, such as one for the whole cluster, allows it. The ranges are
+  # the ones pdf3's workers are denied (src/Runtime/pdf3/infra/core/base/network-policies.yaml),
+  # which says what each of them covers.
+  egressDeny:
+    - toCIDRSet:
+        - cidr: 10.0.0.0/8
+        - cidr: 172.16.0.0/12
+        - cidr: 192.168.0.0/16
+        - cidr: 100.64.0.0/10
+        - cidr: 169.254.0.0/16
+        - cidr: 127.0.0.0/8
+        - cidr: 168.63.129.16/32
+        - cidr: fc00::/7
+        - cidr: fe80::/10
+        - cidr: ::1/128
+    - toEntities:
+        - host
+        - remote-node
+        - kube-apiserver
