@@ -10,7 +10,7 @@ describe('SignatureAccessPolicyBuilder', () => {
       description: 'Rule that gives the service owner access to the signatures in ttd/my-app',
       subject: ['urn:altinn:org:[org]'],
       actions: ['signature-access'],
-      resources: [['urn:altinn:org:ttd', 'urn:altinn:app:my-app']],
+      resources: [['urn:altinn:org:[ORG]', 'urn:altinn:app:[APP]']],
     });
   });
 });

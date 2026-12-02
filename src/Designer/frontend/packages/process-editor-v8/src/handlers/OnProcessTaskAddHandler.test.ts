@@ -32,11 +32,12 @@ const addLayoutSetMock = vi.fn();
 const mutateApplicationPolicyMock = vi.fn();
 const addDataTypeToAppMetadataMock = vi.fn();
 
-const createOnProcessTaskHandler = () =>
+const createOnProcessTaskHandler = (signatureRequirementSupported: boolean = true) =>
   new OnProcessTaskAddHandler(
     org,
     app,
     currentPolicyMock,
+    signatureRequirementSupported,
     addLayoutSetMock,
     mutateApplicationPolicyMock,
     addDataTypeToAppMetadataMock,
@@ -139,6 +140,7 @@ describe('OnProcessTaskAddHandler', () => {
       allowedContributors: [AllowedContributor.AppOwned],
       dataTypeId: 'signatureInformation-1234',
       minCount: 1,
+      maxCount: 0,
       taskId: testElementId,
     });
     expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
@@ -163,10 +165,25 @@ describe('OnProcessTaskAddHandler', () => {
       allowedContributors: [AllowedContributor.AppOwned],
       dataTypeId: 'signatureInformation-1234',
       minCount: 1,
+      maxCount: 0,
       taskId: testElementId,
     });
 
     expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
+  });
+
+  it('does not require a signature when the app library validates before it signs', () => {
+    createOnProcessTaskHandler(false).handleOnProcessTaskAdd({
+      taskType: 'signing',
+      taskEvent: createTaskEvent(getMockBpmnElementForTask('signing').businessObject),
+    });
+
+    expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
+      allowedContributors: [AllowedContributor.AppOwned],
+      dataTypeId: 'signatureInformation-1234',
+      maxCount: 0,
+      taskId: testElementId,
+    });
   });
 
   it.each(['confirmation', 'feedback'])(

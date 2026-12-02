@@ -68,6 +68,7 @@ public interface IProcessModelingService
     /// <param name="allowedContributors">Allowed allowed contributors</param>
     /// <param name="allowedContentTypes">Content types the data type accepts; defaults to <c>application/json</c> when not given.</param>
     /// <param name="minCount">The number of data elements the task requires; defaults to 0 when not given.</param>
+    /// <param name="maxCount">The most data elements the task allows, 0 for no limit; defaults to 1 when not given.</param>
     /// <param name="actionRequiredToRead">The policy action a caller needs to read the data elements in Storage.</param>
     /// <param name="actionRequiredToWrite">The policy action a caller needs to write the data elements in Storage.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
@@ -78,6 +79,7 @@ public interface IProcessModelingService
         List<string> allowedContributors,
         List<string> allowedContentTypes = null,
         int? minCount = null,
+        int? maxCount = null,
         string actionRequiredToRead = null,
         string actionRequiredToWrite = null,
         CancellationToken cancellationToken = default

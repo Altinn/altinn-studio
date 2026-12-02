@@ -37,6 +37,8 @@ describe('compareFunctions', () => {
       ['9.0.0-local.3', '9.0.0-preview.17', true],
       ['9.0.0-preview.17+abc123', '9.0.0-preview.17', false],
       ['10.0.0', '9.0.0-preview.17', false],
+      ['8.5.6', '8.6.0', true],
+      ['8.6.0', '8.6.0', false],
     ])('%s below %s is %s', (current, minimum, expected) => {
       expect(isBelowMinimumVersion(current, minimum)).toBe(expected);
     });

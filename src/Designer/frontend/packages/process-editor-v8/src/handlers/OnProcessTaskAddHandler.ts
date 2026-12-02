@@ -18,6 +18,7 @@ export class OnProcessTaskAddHandler {
     private readonly org: string,
     private readonly app: string,
     private readonly currentPolicy: Policy,
+    private readonly signatureRequirementSupported: boolean,
     private readonly addLayoutSet: AddLayoutSetMutation,
     private readonly mutateApplicationPolicy: (policy: Policy) => void,
     private readonly addDataTypeToAppMetadata: (data: {
@@ -25,6 +26,7 @@ export class OnProcessTaskAddHandler {
       taskId: string;
       allowedContributors?: Array<string>;
       minCount?: number;
+      maxCount?: number;
     }) => void,
   ) {}
 
@@ -133,7 +135,8 @@ export class OnProcessTaskAddHandler {
       dataTypeId,
       taskId: taskMetadata.taskEvent.element.id,
       allowedContributors: [AllowedContributor.AppOwned],
-      minCount: 1,
+      maxCount: 0,
+      ...(this.signatureRequirementSupported && { minCount: 1 }),
     });
   }
 

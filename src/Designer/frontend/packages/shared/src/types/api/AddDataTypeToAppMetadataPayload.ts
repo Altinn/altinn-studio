@@ -4,6 +4,7 @@ export type AddDataTypeToAppMetadataPayload = {
   allowedContributors?: Array<string>;
   allowedContentTypes?: Array<string>;
   minCount?: number;
+  maxCount?: number;
   actionRequiredToRead?: string;
   actionRequiredToWrite?: string;
 };

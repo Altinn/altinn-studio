@@ -167,6 +167,7 @@ public class ProcessModelingController : ControllerBase
         [FromBody] List<string>? allowedContributors,
         [FromQuery] List<string>? allowedContentTypes = null,
         [FromQuery] int? minCount = null,
+        [FromQuery] int? maxCount = null,
         [FromQuery] string? actionRequiredToRead = null,
         [FromQuery] string? actionRequiredToWrite = null
     )
@@ -180,6 +181,7 @@ public class ProcessModelingController : ControllerBase
             allowedContributors,
             allowedContentTypes,
             minCount,
+            maxCount,
             actionRequiredToRead,
             actionRequiredToWrite,
             cancellationToken

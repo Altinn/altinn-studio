@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Authorization.ABAC.Xacml;
@@ -104,13 +105,16 @@ public class PolicyController : ControllerBase
     /// <param name="app">Application identifier which is unique within an organization.</param>
     /// <param name="rule">The rule to add</param>
     [HttpPost]
+    [Authorize]
     [ValidateAntiForgeryToken]
     [Route("rules")]
     public async Task<ActionResult> AddApplicationPolicyRule(string org, string app, [FromBody] PolicyRule rule)
     {
         if (!IsScopedToApp(rule, org, app))
         {
-            return BadRequest("The rule needs an id, at least one action, and resources that all name this app.");
+            return BadRequest(
+                "The rule needs an id, at least one subject and action, and resources that all name this app."
+            );
         }
 
         if (!System.IO.File.Exists(_repository.GetPolicyPath(org, app, null)))
@@ -130,6 +134,7 @@ public class PolicyController : ControllerBase
     /// <param name="app">Application identifier which is unique within an organization.</param>
     /// <param name="ruleId">The id of the rule to remove</param>
     [HttpDelete]
+    [Authorize]
     [ValidateAntiForgeryToken]
     [Route("rules")]
     public async Task<ActionResult> RemoveApplicationPolicyRule(string org, string app, [FromQuery] string ruleId)
@@ -150,14 +155,21 @@ public class PolicyController : ControllerBase
 
     private static bool IsScopedToApp(PolicyRule rule, string org, string app) =>
         !string.IsNullOrWhiteSpace(rule.RuleId)
-        && rule.Actions is { Count: > 0 }
-        && rule.Actions.TrueForAll(action => !string.IsNullOrWhiteSpace(action))
+        && HasValues(rule.Subject)
+        && HasValues(rule.Actions)
         && rule.Resources is { Count: > 0 }
         && rule.Resources.TrueForAll(resource =>
             resource is not null
-            && resource.Contains($"urn:altinn:org:{org}")
-            && resource.Contains($"urn:altinn:app:{app}")
+            && resource.Exists(value => NamesThis(value, "urn:altinn:org:", org, "[ORG]"))
+            && resource.Exists(value => NamesThis(value, "urn:altinn:app:", app, "[APP]"))
         );
+
+    private static bool HasValues(List<string>? values) =>
+        values is { Count: > 0 } && values.TrueForAll(value => !string.IsNullOrWhiteSpace(value));
+
+    // Deploying the policy replaces the placeholders with the app's org and name, as in the app template.
+    private static bool NamesThis(string value, string prefix, string name, string placeholder) =>
+        value == prefix + name || string.Equals(value, prefix + placeholder, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Puts the resource policy, url PUT "/designer/api/org/app/apppolicy

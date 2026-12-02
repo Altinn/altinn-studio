@@ -101,20 +101,22 @@ public class ApplicationPolicyRuleTests
     }
 
     [Theory]
-    [InlineData("urn:altinn:org:ttd", "urn:altinn:app:another-app", "signature-access")]
-    [InlineData("urn:altinn:org:another-org", null, "signature-access")]
-    [InlineData("urn:altinn:org:ttd", null, null)]
+    [InlineData("urn:altinn:org:ttd", "urn:altinn:app:another-app", "signature-access", "urn:altinn:org:[org]")]
+    [InlineData("urn:altinn:org:another-org", null, "signature-access", "urn:altinn:org:[org]")]
+    [InlineData("urn:altinn:org:ttd", null, null, "urn:altinn:org:[org]")]
+    [InlineData("urn:altinn:org:ttd", null, "signature-access", null)]
     public async Task AddRule_ThatIsNotScopedToTheApp_IsRejectedAndLeavesThePolicyUnchanged(
         string orgResource,
         string appResource,
-        string action
+        string action,
+        string subject
     )
     {
         string targetRepository = await CreateRepositoryWithPolicy();
         var rule = new PolicyRule
         {
             RuleId = NewRuleId,
-            Subject = ["urn:altinn:org:[org]"],
+            Subject = subject is null ? [] : [subject],
             Actions = action is null ? [] : [action],
             Resources =
             [
@@ -125,6 +127,82 @@ public class ApplicationPolicyRuleTests
         using HttpResponseMessage response = await PostRule(targetRepository, rule);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(PolicyWithDenyAndCondition, await File.ReadAllTextAsync(PolicyPath));
+    }
+
+    [Fact]
+    public async Task AddRule_WithPlaceholderResources_IsAdded()
+    {
+        string targetRepository = await CreateRepositoryWithPolicy();
+        PolicyRule rule = SignatureAccessRule(targetRepository);
+        rule.Resources =
+        [
+            ["urn:altinn:org:[ORG]", "urn:altinn:app:[APP]"],
+        ];
+
+        using HttpResponseMessage response = await PostRule(targetRepository, rule);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("[APP]", GetRule(ReadPolicy(), NewRuleId).InnerXml);
+    }
+
+    [Fact]
+    public async Task AddRule_WhenThePolicyEditorRewroteTheRuleId_DoesNotAddItAgain()
+    {
+        string targetRepository = await CreateRepositoryWithPolicy();
+        await File.WriteAllTextAsync(
+            PolicyPath,
+            PolicyWithDenyAndCondition.Replace(
+                "urn:altinn:example:ruleid:conditional",
+                "urn:altinn:example:ruleid:signature-access"
+            )
+        );
+        string policyBefore = await File.ReadAllTextAsync(PolicyPath);
+
+        using HttpResponseMessage response = await PostRule(targetRepository);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(policyBefore, await File.ReadAllTextAsync(PolicyPath));
+    }
+
+    [Fact]
+    public async Task RemoveRule_WhenThePolicyEditorRewroteTheRuleId_RemovesIt()
+    {
+        string targetRepository = await CreateRepositoryWithPolicy();
+
+        using HttpResponseMessage response = await DeleteRule(
+            targetRepository,
+            "urn:altinn:resource:app_ttd_apps-test:policyid:1:ruleid:conditional"
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain(
+            ReadPolicy().GetElementsByTagName("Rule", XacmlNamespace).Cast<XmlElement>(),
+            rule => rule.GetAttribute("RuleId") == "urn:altinn:example:ruleid:conditional"
+        );
+    }
+
+    [Fact]
+    public async Task AddAndRemoveRule_WithoutAuthentication_AreRejected()
+    {
+        string targetRepository = await CreateRepositoryWithPolicy();
+        using HttpClient anonymousClient = CreateTestClientWithAuthHandler<UnauthenticatedTestAuthHandler>();
+        using var content = new StringContent(
+            JsonConvert.SerializeObject(SignatureAccessRule(targetRepository)),
+            Encoding.UTF8,
+            "application/json"
+        );
+
+        using HttpResponseMessage postResponse = await anonymousClient.PostAsync(
+            $"designer/api/ttd/{targetRepository}/policy/rules",
+            content
+        );
+        using HttpResponseMessage deleteResponse = await anonymousClient.DeleteAsync(
+            $"designer/api/ttd/{targetRepository}/policy/rules?ruleId=urn:altinn:example:ruleid:conditional"
+        );
+
+        Assert.Equal(HttpStatusCode.Unauthorized, postResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, deleteResponse.StatusCode);
         Assert.Equal(PolicyWithDenyAndCondition, await File.ReadAllTextAsync(PolicyPath));
     }
 

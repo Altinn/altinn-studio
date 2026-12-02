@@ -13,6 +13,8 @@ public static class PolicyRuleEditor
 {
     private const string XacmlNamespace = "urn:oasis:names:tc:xacml:3.0:core:schema:wd-17";
 
+    private const string RuleIdSegment = ":ruleid:";
+
     /// <summary>
     /// Adds the rule after the policy's last rule, unless the policy has a rule with the same id.
     /// </summary>
@@ -22,7 +24,7 @@ public static class PolicyRuleEditor
         XmlElement policyElement = GetPolicyElement(policyDocument);
         List<XmlElement> children = policyElement.ChildNodes.OfType<XmlElement>().ToList();
         List<XmlElement> rules = children.Where(child => IsXacml(child, "Rule")).ToList();
-        if (rules.Exists(existingRule => existingRule.GetAttribute("RuleId") == rule.RuleId))
+        if (rules.Exists(existingRule => IsSameRuleId(existingRule.GetAttribute("RuleId"), rule.RuleId)))
         {
             return false;
         }
@@ -45,7 +47,8 @@ public static class PolicyRuleEditor
     }
 
     /// <summary>
-    /// Removes the Permit rules that have the given id. Deny rules stay, since removing one would grant more.
+    /// Removes the Permit rules that have the given id, as <see cref="IsSameRuleId"/> compares them. Deny rules stay,
+    /// since removing one would grant more.
     /// </summary>
     /// <returns>Whether a rule was removed.</returns>
     public static bool RemovePermitRule(XmlDocument policyDocument, string ruleId)
@@ -55,7 +58,7 @@ public static class PolicyRuleEditor
             .ChildNodes.OfType<XmlElement>()
             .Where(child =>
                 IsXacml(child, "Rule")
-                && child.GetAttribute("RuleId") == ruleId
+                && IsSameRuleId(child.GetAttribute("RuleId"), ruleId)
                 && child.GetAttribute("Effect") == "Permit"
             )
             .ToList();
@@ -71,6 +74,21 @@ public static class PolicyRuleEditor
         }
 
         return rulesToRemove.Count > 0;
+    }
+
+    /// <summary>
+    /// Whether two rule ids name the same rule. Saving in Designer's policy editor replaces everything before the
+    /// <c>:ruleid:</c> segment, so ids that end in the same segment are the same rule.
+    /// </summary>
+    public static bool IsSameRuleId(string existingRuleId, string? ruleId)
+    {
+        if (ruleId is null || existingRuleId == ruleId)
+        {
+            return ruleId is not null;
+        }
+
+        int segmentStart = ruleId.LastIndexOf(RuleIdSegment, StringComparison.Ordinal);
+        return segmentStart >= 0 && existingRuleId.EndsWith(ruleId[segmentStart..], StringComparison.Ordinal);
     }
 
     private static XmlElement GetPolicyElement(XmlDocument policyDocument) =>

@@ -26,6 +26,8 @@ import { useAppMetadataModelIdsQuery } from 'app-shared/hooks/queries/useAppMeta
 import { useLayoutSetsQuery } from 'app-shared/hooks/queries/useLayoutSetsQuery';
 import { useCustomReceiptLayoutSetName } from 'app-shared/hooks/useCustomReceiptLayoutSetName';
 import { useAppPolicyQuery } from 'app-development/hooks/queries';
+import { REQUIRED_SIGNATURE_MIN_BACKEND_VERSION } from 'app-shared/constants';
+import { isBelowMinimumVersion } from 'app-shared/utils/compareFunctions';
 import { useAppPolicyMutation } from 'app-development/hooks/mutations';
 import { useAddLayoutSetMutation } from 'app-development/hooks/mutations/useAddLayoutSetMutation';
 import { useDeleteLayoutSetMutation } from 'app-development/hooks/mutations/useDeleteLayoutSetMutation';
@@ -112,6 +114,7 @@ export const ProcessEditor = (): JSX.Element => {
       org,
       app,
       currentPolicy,
+      !isBelowMinimumVersion(appVersion?.backendVersion, REQUIRED_SIGNATURE_MIN_BACKEND_VERSION),
       addLayoutSet,
       mutateApplicationPolicy,
       addDataTypeToAppMetadata,

@@ -186,6 +186,7 @@ public class ProcessModelingService : IProcessModelingService
         List<string>? allowedContributors,
         List<string>? allowedContentTypes = null,
         int? minCount = null,
+        int? maxCount = null,
         string? actionRequiredToRead = null,
         string? actionRequiredToWrite = null,
         CancellationToken cancellationToken = default
@@ -209,7 +210,7 @@ public class ProcessModelingService : IProcessModelingService
                 AllowedContentTypes =
                     allowedContentTypes?.Count > 0 ? allowedContentTypes : new List<string> { "application/json" },
                 MinCount = minCount ?? 0,
-                MaxCount = 1,
+                MaxCount = maxCount ?? 1,
                 ActionRequiredToRead = actionRequiredToRead,
                 ActionRequiredToWrite = actionRequiredToWrite,
             };

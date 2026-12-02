@@ -214,7 +214,7 @@ public class AddDataTypeToApplicationMetadataTests
     }
 
     [Fact]
-    public async Task AddDataType_WithMinCountAndRequiredActions_WritesThem()
+    public async Task AddDataType_WithCountsAndRequiredActions_WritesThem()
     {
         const string org = "ttd";
         const string developer = "testUser";
@@ -224,7 +224,7 @@ public class AddDataTypeToApplicationMetadataTests
         TestDataHelper.WriteAppLibVersion(TestRepoPath, "9.0.0");
         string url =
             $"{VersionPrefix(org, targetRepository, dataTypeId, "Task_1")}"
-            + "&minCount=1&actionRequiredToRead=signature-access&actionRequiredToWrite=signature-access";
+            + "&minCount=1&maxCount=0&actionRequiredToRead=signature-access&actionRequiredToWrite=signature-access";
         using var content = new StringContent("[\"app:owned\"]", Encoding.UTF8, "application/json");
 
         using var response = await HttpClient.PostAsync(url, content);
@@ -232,7 +232,7 @@ public class AddDataTypeToApplicationMetadataTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         JsonObject dataType = DataTypeTaskBindingTestHelper.ReadDataType(TestRepoPath, dataTypeId);
         Assert.Equal(1, (int)dataType["minCount"]);
-        Assert.Equal(1, (int)dataType["maxCount"]);
+        Assert.Equal(0, (int?)dataType["maxCount"] ?? 0);
         Assert.Equal("signature-access", (string)dataType["actionRequiredToRead"]);
         Assert.Equal("signature-access", (string)dataType["actionRequiredToWrite"]);
         Assert.Equal(["app:owned"], dataType["allowedContributors"].AsArray().Select(node => (string)node));

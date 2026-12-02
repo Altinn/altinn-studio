@@ -29,6 +29,9 @@ export const MAXIMUM_SUPPORTED_FRONTEND_VERSION = 4;
 export const NEXT_V9_VERSION = 9;
 // The first app library release that reads signatures with the service owner's token everywhere signing reads them
 // (Altinn/altinn-studio#22200). Assumed to be the release after 9.0.0-preview.16; correct it when the release is out.
+// From this app library release the sign action runs before the task is validated, so a signing task can require a
+// signature. Earlier releases validate first and would refuse to sign.
+export const REQUIRED_SIGNATURE_MIN_BACKEND_VERSION = '8.6.0';
 export const SIGNATURE_ACCESS_MIN_BACKEND_VERSION = '9.0.0-preview.17';
 export const MINIMUM_SUPPORTED_BACKEND_VERSION = 7;
 export const MAXIMUM_SUPPORTED_BACKEND_VERSION = 8;
