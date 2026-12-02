@@ -183,16 +183,7 @@ describe('editSubformTableColumnsUtils', () => {
     };
     const components = [nameComponent, nicknameComponent, addressComponent];
 
-    it('should return the component with the title of the column when several are bound to its field', () => {
-      const tableColumn: TableColumn = {
-        headerContent: 'nicknameTitle',
-        cellContent: { query: 'name' },
-      };
-
-      expect(findComponentForTableColumn(components, tableColumn)).toBe(nicknameComponent);
-    });
-
-    it('should return the first component bound to the field when none has the title of the column', () => {
+    it('should return the first component bound to the field of the column', () => {
       const tableColumn: TableColumn = { headerContent: 'custom', cellContent: { query: 'name' } };
 
       expect(findComponentForTableColumn(components, tableColumn)).toBe(nameComponent);

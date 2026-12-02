@@ -24,6 +24,7 @@ import {
 } from '../../utils/editSubformTableColumnsUtils';
 import { DataModelBindingsCombobox } from './DataModelBindingsCombobox';
 import { useLayoutSetsQuery } from 'app-shared/hooks/queries/useLayoutSetsQuery';
+import type { IDataModelBindingsKeyValueExplicit } from '../../../../../types/global';
 import { getTextResourceId } from '../../../../../utils/textResourceUtils';
 
 export type EditColumnElementProps = {
@@ -48,7 +49,11 @@ export const EditColumnElement = ({
   const { data: formLayouts } = useFormLayoutsQuery(org, app, subformLayout);
   const { data: layoutSets } = useLayoutSetsQuery(org, app);
 
-  const [selectedComponentId, setSelectedComponentId] = useState<string>();
+  const subformDefaultDataModel = getDefaultDataModel(layoutSets, subformLayout);
+  const availableComponents = getComponentsForSubformTable(formLayouts, subformDefaultDataModel);
+  const [selectedComponentId, setSelectedComponentId] = useState<string>(
+    () => findComponentForTableColumn(availableComponents, tableColumn)?.id,
+  );
 
   const selectComponent = (componentId: string) => {
     setSelectedComponentId(componentId);
@@ -71,20 +76,18 @@ export const EditColumnElement = ({
     onChange({ ...tableColumn, cellContent: { query: '' } });
   };
 
-  const handleBindingChange = (bindingComponent: FormItem, dataModelBindingKey: string) => {
-    setSelectedComponentId(bindingComponent.id);
-    const field = bindingComponent.dataModelBindings[dataModelBindingKey]?.field ?? '';
+  const handleBindingChange = (
+    dataModelBindings: IDataModelBindingsKeyValueExplicit,
+    dataModelBindingKey: string,
+  ) => {
+    const field = dataModelBindings[dataModelBindingKey]?.field ?? '';
     onChange({ ...tableColumn, cellContent: { query: field } });
   };
 
-  const subformDefaultDataModel = getDefaultDataModel(layoutSets, subformLayout);
-  const availableComponents = getComponentsForSubformTable(formLayouts, subformDefaultDataModel);
   const cellValue = getTableColumnCellValue(tableColumn);
   const isSaveButtonDisabled = !tableColumn.headerContent || !cellValue;
 
-  const component =
-    availableComponents.find((comp) => comp.id === selectedComponentId) ??
-    findComponentForTableColumn(availableComponents, tableColumn);
+  const component = availableComponents.find((comp) => comp.id === selectedComponentId);
   const dataModelBindingKeys = Object.keys(component?.dataModelBindings ?? {});
   const hasMultipleDataModelBindings = dataModelBindingKeys.length > 1;
   const isTableColumnDefined = tableColumn.headerContent || cellValue;
@@ -96,7 +99,7 @@ export const EditColumnElement = ({
         components={availableComponents}
         onSelectComponent={selectComponent}
         onClearComponent={clearComponent}
-        selectedId={component?.id}
+        selectedId={selectedComponentId}
       />
       {hasMultipleDataModelBindings && (
         <DataModelBindingsCombobox
@@ -104,7 +107,7 @@ export const EditColumnElement = ({
           componentType={component?.type}
           dataModelBindings={component?.dataModelBindings}
           onDataModelBindingChange={(dataModelBindingKey: string) =>
-            handleBindingChange(component, dataModelBindingKey)
+            handleBindingChange(component?.dataModelBindings, dataModelBindingKey)
           }
           initialDataModelBindingKey={
             findDataModelBindingKey(component, cellValue) ?? dataModelBindingKeys[0]
