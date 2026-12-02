@@ -52,6 +52,7 @@ public sealed class AssistantWorkflowController(IAssistantWorkflowService workfl
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
     public async Task<IActionResult> StartWorkflow(
         string org,
         string app,
@@ -152,6 +153,7 @@ public sealed class AssistantWorkflowController(IAssistantWorkflowService workfl
             AssistantWorkflowStatus.Success => NoContent(),
             AssistantWorkflowStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden),
             AssistantWorkflowStatus.NotFound => NotFound(),
+            AssistantWorkflowStatus.AppTooLarge => StatusCode(StatusCodes.Status413PayloadTooLarge),
             _ => throw new ArgumentOutOfRangeException(nameof(status), status, null),
         };
 

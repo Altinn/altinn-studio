@@ -80,5 +80,5 @@ _The event bridge. A `tool_use_id` lets the frontend replace a placeholder line 
 
 The final message can also have these fields:
 
-- `changes` is the change set, which [Git and repo](git-and-repo.md) describes. `filesChanged` lists its paths. A cancelled turn sends no final message, so its changes do not go into the app. [System context](../2-system-context.md) says what Designer does with the field.
+- `changes` is the change set, which [Git and repo](git-and-repo.md) describes. `filesChanged` lists its paths. A cancelled turn sends no final message, so its changes do not go into the app. `branch` is the branch that Designer sent in the start request. [System context](../2-system-context.md) says what Designer does with the fields.
 - `attachmentInstructionFlagged` tells Designer to show the injection warning.

@@ -57,6 +57,8 @@ class StartReq(BaseModel):
     app: str
     # The developer's working copy, with the changes that are not committed
     files: list[AppFile]
+    # The branch of the working copy. The final message gives it back, so Designer can see a branch change.
+    branch: str | None = None
     # Fail closed: write access is opt-in. A caller that omits the flag
     # gets a read-only (chat mode) session, never silent write access.
     allow_app_changes: bool = False
@@ -130,6 +132,7 @@ async def start_agent(
             app_name=req.app,
             developer=developer,
             repo_owner=req.org,
+            branch=req.branch,
             cost_org=req.cost_org,
             allow_app_changes=req.allow_app_changes,
             attachments=saved_attachments,

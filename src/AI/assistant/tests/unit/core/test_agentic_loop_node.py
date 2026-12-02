@@ -908,6 +908,15 @@ class TestChangeSetInFinalMessage:
             }
         ]
 
+    async def test_gives_back_the_branch_of_the_working_copy(self, monkeypatch, repo):
+        events: list = []
+        _patch_loop(monkeypatch, _loop_ending(TerminationReason.COMPLETED))
+        monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.sink.send", events.append)
+
+        await handle(_state(repo_path=str(repo), start_commit=_baseline(repo), branch="feature"))
+
+        assert next(e for e in events if e.type == "assistant_message").data["branch"] == "feature"
+
     @pytest.mark.parametrize("steps", [{}, {"edits": (_A,)}, {"undone": (_A,)}])
     async def test_is_empty_when_nothing_is_saved(self, monkeypatch, repo, steps):
         _, message, _ = await _handle_events(monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, **steps))

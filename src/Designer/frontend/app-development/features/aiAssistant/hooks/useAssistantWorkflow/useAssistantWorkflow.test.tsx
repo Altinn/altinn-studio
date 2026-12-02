@@ -1,26 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
 import { act, waitFor } from '@testing-library/react';
-import { QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import type { AssistantMessageEvent, UserMessage, WorkflowEvent } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
+import { textMock } from '@designer/testing/mocks/i18nMock';
 import { app, org } from '@designer/testing/testids';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
 import { useAssistantWorkflow } from './useAssistantWorkflow';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
-import { useCurrentBranchQuery } from 'app-shared/hooks/queries/useCurrentBranchQuery';
 import { renderHookWithProviders } from '../../../../test/mocks';
-import type { CurrentBranchInfo } from 'app-shared/types/api/BranchTypes';
 import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
+import { QueryKey } from 'app-shared/types/QueryKey';
+import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
 
 vi.mock('../useAssistantWebSocket/useAssistantWebSocket');
-vi.mock('app-shared/hooks/queries/useCurrentBranchQuery');
 
 const mockUseAssistantWebSocket = useAssistantWebSocket as MockedFunction<
   typeof useAssistantWebSocket
->;
-const mockUseCurrentBranchQuery = useCurrentBranchQuery as MockedFunction<
-  typeof useCurrentBranchQuery
 >;
 
 describe('useAssistantWorkflow', () => {
@@ -32,9 +29,6 @@ describe('useAssistantWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       startAssistantWorkflow: startWorkflow,
@@ -65,9 +59,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -105,9 +96,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -134,9 +122,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     // Controlled clock: the second run must start after the post-terminal
     // adoption grace window, like a real follow-up request does.
@@ -185,9 +170,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -229,9 +211,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -257,7 +236,6 @@ describe('useAssistantWorkflow', () => {
   it.each([{ eventId: 'event-1' }, { traceId: 'trace-1' }])(
     'handles the copies of an answer with %o once, and gets the messages for each copy',
     async (answerId) => {
-      const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
       const threads = createThreadState({ selectedThreadId: 'thread-a' });
 
       let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
@@ -267,28 +245,27 @@ describe('useAssistantWorkflow', () => {
           capturedOnAgentMessage = callback;
         }),
       });
-      mockUseCurrentBranchQuery.mockReturnValue({
-        data: createMockCurrentBranchInfo(),
-      } as UseQueryResult<CurrentBranchInfo>);
-
-      const { result } = renderUseAssistantWorkflow(threads, { resetRepoChanges });
+      const { result } = renderUseAssistantWorkflow(threads);
 
       // Each Designer replica forwards its own copy of the event. The copy from a replica that could not
       // save the answer can come first, so each copy gets the messages again.
       const copyOfAnswer: AssistantMessageEvent = {
         type: 'assistant_message',
         session_id: 'thread-a',
-        data: { content: 'Svar', pushedBranch: 'assistant_thread-a', ...answerId },
+        data: { content: 'Svar', ...answerId },
       };
 
+      // The second copy differs only so that the test can see that the hook ignores it.
       await act(async () => {
-        capturedOnAgentMessage!(copyOfAnswer);
-        capturedOnAgentMessage!(copyOfAnswer);
+        capturedOnAgentMessage!(withFilesChanged(copyOfAnswer, ['first.json']));
+        capturedOnAgentMessage!(withFilesChanged(copyOfAnswer, ['second.json']));
       });
 
       expect(threads.refreshMessages).toHaveBeenCalledTimes(2);
       expect(threads.createMessage).not.toHaveBeenCalled();
-      expect(resetRepoChanges).toHaveBeenCalledTimes(1);
+      expect(result.current.workflowStatusByThread['thread-a']?.filesChanged).toEqual([
+        'first.json',
+      ]);
       expect(result.current.workflowStatusByThread['thread-a']?.isActive).toBe(false);
     },
   );
@@ -313,9 +290,6 @@ describe('useAssistantWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: vi.fn().mockRejectedValue(new Error('Hub disconnected')),
@@ -331,7 +305,6 @@ describe('useAssistantWorkflow', () => {
   });
 
   it('evicts the oldest dedupe keys so late duplicates of old runs are reprocessed', async () => {
-    const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
     const threads = createThreadState({ selectedThreadId: 'thread-a' });
 
     let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
@@ -341,33 +314,34 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
-    renderUseAssistantWorkflow(threads, { resetRepoChanges });
+    const { result } = renderUseAssistantWorkflow(threads);
 
     const dedupeCapacity = 200;
     const sendAssistantMessage = (traceId: string) =>
       capturedOnAgentMessage!({
         type: 'assistant_message',
         session_id: 'thread-a',
-        data: { content: 'Svar', traceId, pushedBranch: 'assistant_thread-a' },
+        data: { content: 'Svar', traceId, filesChanged: [traceId] },
       });
+    const handledFiles = () => result.current.workflowStatusByThread['thread-a']?.filesChanged;
 
     await act(async () => {
       for (let index = 0; index <= dedupeCapacity; index++) {
         sendAssistantMessage(`trace-${index}`);
       }
     });
-    expect(resetRepoChanges).toHaveBeenCalledTimes(dedupeCapacity + 1);
+    await act(async () => {
+      sendAssistantMessage(`trace-${dedupeCapacity}`);
+    });
+    expect(handledFiles()).toEqual([`trace-${dedupeCapacity}`]);
 
     // trace-0 was evicted from the bounded set — a late duplicate is
     // processed again instead of leaking memory forever.
     await act(async () => {
       sendAssistantMessage('trace-0');
     });
-    expect(resetRepoChanges).toHaveBeenCalledTimes(dedupeCapacity + 2);
+    expect(handledFiles()).toEqual(['trace-0']);
   });
 
   it('marks the workflow inactive on a terminal status event', async () => {
@@ -380,9 +354,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -412,9 +383,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result, rerender } = renderUseAssistantWorkflow(threads);
 
@@ -456,9 +424,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result, rerender } = renderUseAssistantWorkflow(threads);
 
@@ -502,9 +467,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -552,9 +514,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -587,9 +546,6 @@ describe('useAssistantWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       startAssistantWorkflow: startWorkflow,
@@ -615,7 +571,7 @@ describe('useAssistantWorkflow', () => {
     expect(startWorkflow).toHaveBeenCalledWith(org, app, 'new-thread-id', expect.any(FormData));
     const payload: FormData = startWorkflow.mock.calls[0][3];
     expect(payload.get('goal')).toBe('Hello');
-    expect(payload.get('branch')).toBe('feature-branch');
+    expect(payload.has('branch')).toBe(false);
     expect(payload.get('allowAppChanges')).toBe('false');
   });
 
@@ -638,9 +594,6 @@ describe('useAssistantWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       startAssistantWorkflow: startWorkflow,
@@ -698,9 +651,6 @@ describe('useAssistantWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       startAssistantWorkflow: startWorkflow,
@@ -740,9 +690,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       respondToAssistantPermission: respondToPermission,
@@ -791,9 +738,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -819,9 +763,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       respondToAssistantPermission: respondToPermission,
@@ -868,9 +809,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       respondToAssistantPermission: respondToPermission,
@@ -919,9 +857,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     renderUseAssistantWorkflow(threads);
 
@@ -955,9 +890,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     renderUseAssistantWorkflow(threads);
 
@@ -989,9 +921,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     renderUseAssistantWorkflow(threads);
 
@@ -1017,9 +946,6 @@ describe('useAssistantWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       respondToAssistantPermission: respondToPermission,
@@ -1051,9 +977,6 @@ describe('useAssistantWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: cancelWorkflow,
@@ -1088,9 +1011,6 @@ describe('useAssistantWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: cancelWorkflow,
@@ -1127,9 +1047,6 @@ describe('useAssistantWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: vi.fn().mockRejectedValue(new Error('agents unreachable')),
@@ -1164,9 +1081,6 @@ describe('useAssistantWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: vi.fn().mockRejectedValue(new Error('agents unreachable')),
@@ -1211,9 +1125,6 @@ describe('useAssistantWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: cancelWorkflow,
@@ -1227,150 +1138,121 @@ describe('useAssistantWorkflow', () => {
     expect(cancelWorkflow).toHaveBeenCalledWith(org, app, 'thread-1');
   });
 
-  it('checks out the branch that the finished run pushed', async () => {
-    const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
-    const checkoutBranch = vi.fn().mockResolvedValue({});
-    const threads = createThreadState({
-      selectedThreadId: 'thread-a',
-      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
-    });
-
-    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
-    mockUseAssistantWebSocket.mockReturnValue({
-      connectionStatus: 'connected',
-      onAgentMessage: vi.fn((callback) => {
-        capturedOnAgentMessage = callback;
-      }),
-    });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
-
-    renderUseAssistantWorkflow(threads, { resetRepoChanges, checkoutBranch });
+  it("refreshes the app's queries, the repo status among them, after an answer that changed files", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData([QueryKey.RepoStatus, org, app], {});
+    queryClient.setQueryData([QueryKey.TextResources, org, app], {});
+    queryClient.setQueryData([QueryKey.TextResources, org, 'other-app'], {});
+    const { sendEvent } = renderWithAgentEvents(
+      createThreadState({ selectedThreadId: 'thread-a' }),
+      {},
+      queryClient,
+    );
 
     await act(async () => {
-      capturedOnAgentMessage!({
+      sendEvent({
         type: 'assistant_message',
         session_id: 'thread-a',
-        data: { content: 'Svar', pushedBranch: 'assistant_thread-a' },
+        data: { content: 'Svar', filesChanged: ['App/config/texts/resource.en.json'] },
       });
     });
 
-    expect(resetRepoChanges).toHaveBeenCalledTimes(1);
-    await waitFor(() =>
-      expect(checkoutBranch).toHaveBeenCalledWith(org, app, 'assistant_thread-a'),
-    );
+    const isInvalidated = (key: string[]) => queryClient.getQueryState(key)?.isInvalidated;
+    expect(isInvalidated([QueryKey.RepoStatus, org, app])).toBe(true);
+    expect(isInvalidated([QueryKey.TextResources, org, app])).toBe(true);
+    expect(isInvalidated([QueryKey.TextResources, org, 'other-app'])).toBe(false);
   });
 
-  it('checks out the pushed branch when the hook unmounts during the reset', async () => {
-    let finishReset: () => void = () => {};
-    const resetRepoChanges = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          finishReset = resolve;
-        }),
-    );
-    const checkoutBranch = vi.fn().mockResolvedValue({});
-    const threads = createThreadState({
-      selectedThreadId: 'thread-a',
-      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
-    });
+  it.each([
+    { content: 'Svar' },
+    { content: 'Svar', filesChanged: [] },
+    {
+      content: 'Ingen endringer',
+      filesChanged: [],
+      conflictingFiles: ['App/ui/layouts/Side1.json'],
+    },
+  ])(
+    "leaves the app's queries as they were after an answer that changed no files: %o",
+    async (data) => {
+      const queryClient = new QueryClient();
+      queryClient.setQueryData([QueryKey.RepoStatus, org, app], {});
+      const { sendEvent } = renderWithAgentEvents(
+        createThreadState({ selectedThreadId: 'thread-a' }),
+        {},
+        queryClient,
+      );
 
-    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
-    mockUseAssistantWebSocket.mockReturnValue({
-      connectionStatus: 'connected',
-      onAgentMessage: vi.fn((callback) => {
-        capturedOnAgentMessage = callback;
-      }),
-    });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
-
-    const { unmount } = renderUseAssistantWorkflow(threads, { resetRepoChanges, checkoutBranch });
-
-    await act(async () => {
-      capturedOnAgentMessage!({
-        type: 'assistant_message',
-        session_id: 'thread-a',
-        data: { content: 'Svar', pushedBranch: 'assistant_thread-a' },
+      await act(async () => {
+        sendEvent({ type: 'assistant_message', session_id: 'thread-a', data });
       });
-    });
-    expect(resetRepoChanges).toHaveBeenCalledTimes(1);
 
-    unmount();
-    finishReset();
+      expect(queryClient.getQueryState([QueryKey.RepoStatus, org, app])?.isInvalidated).toBe(false);
+    },
+  );
 
-    await waitFor(() =>
-      expect(checkoutBranch).toHaveBeenCalledWith(org, app, 'assistant_thread-a'),
-    );
-  });
-
-  it('leaves the repository and branch as they were when the finished run pushed nothing', async () => {
+  it('neither resets the repository nor checks out a branch after an answer', async () => {
     const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
     const checkoutBranch = vi.fn().mockResolvedValue({});
-    const threads = createThreadState({
-      selectedThreadId: 'thread-a',
-      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
-    });
-
-    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
-    mockUseAssistantWebSocket.mockReturnValue({
-      connectionStatus: 'connected',
-      onAgentMessage: vi.fn((callback) => {
-        capturedOnAgentMessage = callback;
-      }),
-    });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
-
-    renderUseAssistantWorkflow(threads, { resetRepoChanges, checkoutBranch });
+    const { sendEvent } = renderWithAgentEvents(
+      createThreadState({ selectedThreadId: 'thread-a' }),
+      { resetRepoChanges, checkoutBranch },
+    );
 
     await act(async () => {
-      capturedOnAgentMessage!({
+      sendEvent({
         type: 'assistant_message',
         session_id: 'thread-a',
-        data: { content: 'Svar' },
+        data: { content: 'Svar', filesChanged: ['App/ui/layouts/Side1.json'] },
       });
     });
 
-    expect(threads.refreshMessages).toHaveBeenCalledWith('thread-a');
     expect(resetRepoChanges).not.toHaveBeenCalled();
     expect(checkoutBranch).not.toHaveBeenCalled();
   });
 
-  it("does not reset this app's repository for a run belonging to another app", async () => {
-    const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
-    const threads = createThreadState({
-      selectedThreadId: 'thread-a',
-      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
-    });
-
-    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
-    mockUseAssistantWebSocket.mockReturnValue({
-      connectionStatus: 'connected',
-      onAgentMessage: vi.fn((callback) => {
-        capturedOnAgentMessage = callback;
-      }),
-    });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
-
-    renderUseAssistantWorkflow(threads, { resetRepoChanges });
+  it("does not refresh this app's queries for a run belonging to another app", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData([QueryKey.RepoStatus, org, app], {});
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+    const { sendEvent } = renderWithAgentEvents(threads, {}, queryClient);
 
     await act(async () => {
-      capturedOnAgentMessage!({
+      sendEvent({
         type: 'assistant_message',
         session_id: 'thread-from-other-app',
-        data: { content: 'Svar', pushedBranch: 'assistant_thread-from-other-app' },
+        data: { content: 'Svar', filesChanged: ['App/ui/layouts/Side1.json'] },
       });
     });
 
-    expect(resetRepoChanges).not.toHaveBeenCalled();
+    expect(queryClient.getQueryState([QueryKey.RepoStatus, org, app])?.isInvalidated).toBe(false);
     expect(threads.createMessage).not.toHaveBeenCalled();
     expect(threads.refreshMessages).not.toHaveBeenCalled();
+  });
+
+  it('says that the app is too large when Designer refuses to send it to the assistant', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+    const { result } = renderWithAgentEvents(threads, {
+      startAssistantWorkflow: vi.fn().mockRejectedValue(createApiErrorMock(413)),
+    });
+
+    await act(async () => {
+      await result.current.onSubmitMessage({
+        role: MessageAuthor.User,
+        content: 'Oversett tekstene',
+        createdAt: new Date().toISOString(),
+        allowAppChanges: true,
+      });
+    });
+
+    expect(threads.createMessage).toHaveBeenLastCalledWith(
+      'thread-a',
+      expect.objectContaining({
+        role: MessageAuthor.Assistant,
+        content: textMock('ai_assistant.app_too_large'),
+      }),
+    );
+    consoleErrorSpy.mockRestore();
   });
 
   it('ignores an error event for a run belonging to another app', async () => {
@@ -1386,9 +1268,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -1418,9 +1297,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -1447,9 +1323,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: vi.fn().mockRejectedValue(new Error('Hub disconnected')),
@@ -1501,9 +1374,6 @@ describe('useAssistantWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
     const { result } = renderUseAssistantWorkflow(threads, {
       startAssistantWorkflow: vi.fn().mockRejectedValue(new Error('start failed')),
     });
@@ -1596,9 +1466,6 @@ const renderWithPendingStart = async (threadOverrides: Partial<AssistantThreadSt
     connectionStatus: 'connected',
     onAgentMessage: vi.fn(),
   });
-  mockUseCurrentBranchQuery.mockReturnValue({
-    data: createMockCurrentBranchInfo(),
-  } as UseQueryResult<CurrentBranchInfo>);
   const { result } = renderUseAssistantWorkflow(threads, {
     startAssistantWorkflow: startWorkflow,
     cancelAssistantWorkflow: cancelWorkflow,
@@ -1646,18 +1513,29 @@ const createThreadState = (overrides: Partial<AssistantThreadState> = {}): Assis
 const renderUseAssistantWorkflow = (
   threads: AssistantThreadState,
   queries: Partial<ServicesContextProps> = {},
+  queryClient = new QueryClient(),
 ) => {
-  const queryClient = new QueryClient();
   return renderHookWithProviders(queries, queryClient)(() => useAssistantWorkflow(threads))
     .renderHookResult;
 };
 
-const createMockCurrentBranchInfo = (
-  overrides?: Partial<CurrentBranchInfo>,
-): CurrentBranchInfo => ({
-  branchName: 'feature-branch',
-  commitSha: 'abc123def456',
-  isTracking: true,
-  remoteName: 'origin',
-  ...overrides,
-});
+const renderWithAgentEvents = (
+  threads: AssistantThreadState,
+  queries: Partial<ServicesContextProps> = {},
+  queryClient?: QueryClient,
+) => {
+  let sendEvent: (event: WorkflowEvent) => void = () => {};
+  mockUseAssistantWebSocket.mockReturnValue({
+    connectionStatus: 'connected',
+    onAgentMessage: vi.fn((callback) => {
+      sendEvent = callback;
+    }),
+  });
+  const { result } = renderUseAssistantWorkflow(threads, queries, queryClient);
+  return { result, sendEvent: (event: WorkflowEvent) => sendEvent(event) };
+};
+
+const withFilesChanged = (
+  event: AssistantMessageEvent,
+  filesChanged: string[],
+): AssistantMessageEvent => ({ ...event, data: { ...event.data, filesChanged } });

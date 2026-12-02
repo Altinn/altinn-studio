@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -12,6 +13,8 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Hubs.Assistant;
+using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.Models.Assistant;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
@@ -299,6 +302,7 @@ public class AssistantWebSocketService : IAssistantWebSocketService, IDisposable
                         continue;
                     }
 
+                    await TryApplyChangeSetAsync(developer, messageNode);
                     await TryPersistAssistantMessageAsync(developer, messageNode);
 
                     var message = JsonSerializer.SerializeToElement(messageNode);
@@ -338,6 +342,84 @@ public class AssistantWebSocketService : IAssistantWebSocketService, IDisposable
     private void RemoveConnection(string developer, DeveloperConnection connection)
     {
         _connections.TryRemove(new KeyValuePair<string, DeveloperConnection>(developer, connection));
+    }
+
+    /// <summary>
+    /// Writes the change set of an assistant answer into the developer's working copy of the thread's app. Then it
+    /// replaces the change set in the event with the files that changed, so the browser and the database get only
+    /// the paths. If Designer writes nothing, the answer ends with a sentence that says why. Any replica can do
+    /// this, and a second apply of the same answer finds the files already changed.
+    /// </summary>
+    internal async Task TryApplyChangeSetAsync(string developer, JsonNode message)
+    {
+        if (
+            message["type"]?.GetValue<string>() != "assistant_message"
+            || message["data"] is not JsonObject data
+            || data["changes"] is not JsonNode changesNode
+        )
+        {
+            return;
+        }
+
+        data.Remove("changes");
+        string? branch = ReadOptional(data, "branch", AsString);
+        data.Remove("branch");
+        data["filesChanged"] = new JsonArray();
+        string? notice = null;
+        try
+        {
+            List<AssistantFileChange> changes = changesNode.Deserialize<List<AssistantFileChange>>() ?? [];
+            if (changes.Count == 0 || !Guid.TryParse(message["session_id"]?.GetValue<string>(), out Guid threadId))
+            {
+                return;
+            }
+
+            using var scope = _scopeFactory.CreateScope();
+            var chatService = scope.ServiceProvider.GetRequiredService<IChatService>();
+            ChatThreadEntity? thread = await chatService.GetDeveloperThreadAsync(threadId, developer);
+            if (thread is null)
+            {
+                return;
+            }
+
+            var workingCopy = scope.ServiceProvider.GetRequiredService<IAssistantWorkingCopy>();
+            AssistantChangeSetOutcome outcome = await workingCopy.ApplyAsync(
+                AltinnRepoEditingContext.FromOrgRepoDeveloper(thread.Org, thread.App, developer),
+                branch,
+                changes
+            );
+            data["filesChanged"] = ToJsonArray(outcome.AppliedFiles);
+            if (outcome.BranchChanged)
+            {
+                notice = "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet.";
+            }
+            else if (outcome.ConflictingFiles.Count > 0)
+            {
+                data["conflictingFiles"] = ToJsonArray(outcome.ConflictingFiles);
+                notice =
+                    $"Jeg la ikke inn endringene i appen, fordi du endret {NorwegianList(outcome.ConflictingFiles)} "
+                    + "mens jeg jobbet. Be meg om endringene igjen hvis du fortsatt vil ha dem.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to apply the changes of an assistant message for {Developer}", developer);
+            notice = "Jeg fikk ikke lagt inn endringene i appen. Prøv igjen om litt.";
+        }
+
+        if (notice is not null)
+        {
+            data["content"] = $"{ReadOptional(data, "content", AsString)}\n\n{notice}".TrimStart();
+        }
+    }
+
+    private static JsonArray ToJsonArray(IEnumerable<string> values) =>
+        new([.. values.Select(value => JsonValue.Create(value))]);
+
+    private static string NorwegianList(IReadOnlyList<string> paths)
+    {
+        string[] items = [.. paths.Select(path => $"`{path}`")];
+        return items.Length < 2 ? string.Concat(items) : $"{string.Join(", ", items[..^1])} og {items[^1]}";
     }
 
     /// <summary>

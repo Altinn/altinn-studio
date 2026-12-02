@@ -53,7 +53,7 @@ _Connection setup. The assistant service sends events by developer, not by tab._
 
 ## Start a run
 
-Designer sends the files of the developer's working copy in the start request, also the changes that are not committed. It leaves out `.git` and the files that git ignores. Designer also makes an API key for each run, which expires after 20 minutes. The assistant service uses the key only to let the Designer API generate data model files.
+Designer sends the files of the developer's working copy in the start request, also the changes that are not committed. It leaves out `.git` and the files that git ignores, and refuses an app with more than 20 MB of files. Designer also makes an API key for each run, which expires after 20 minutes. The assistant service uses the key only to let the Designer API generate data model files.
 
 Designer also selects the organization that the model usage of the run is recorded on, and sends it as `cost_org`. In a repository of an organization, it is that organization. In the developer's own repository, it is the one organization with access to the assistant that the developer is a member of. If the developer is a member of more than one, it is `unattributed`.
 
@@ -78,7 +78,7 @@ _The start request returns quickly. The real work happens after the response._
 
 ## Events come back
 
-The assistant service pushes events on the WebSocket. Designer sends each event to the SignalR group of the developer, and the Redis backplane delivers it to tabs on other replicas. Designer also saves the final answer in its own database, so the answer is not lost when no tab is open. If the events move to the socket of another replica when an answer comes, both replicas can save the answer. The database keeps one message for each event id, so the thread shows the answer one time. The browser does not save the answer. It gets the saved answer from Designer. Before Designer saves the answer, it writes the change set into the working copy. If a file no longer has the content that the assistant started from, Designer writes nothing and names the files. Designer removes the change set before the event goes to the browser.
+The assistant service pushes events on the WebSocket. Designer sends each event to the SignalR group of the developer, and the Redis backplane delivers it to tabs on other replicas. Designer also saves the final answer in its own database, so the answer is not lost when no tab is open. If the events move to the socket of another replica when an answer comes, both replicas can save the answer. The database keeps one message for each event id, so the thread shows the answer one time. The browser does not save the answer. It gets the saved answer from Designer. Before Designer saves the answer, it writes the change set into the working copy. If the working copy is on another branch, or a file no longer has the content that the assistant started from, Designer writes nothing and says why at the end of the answer. Designer removes the change set before the event goes to the browser, and the browser gets the app data again. The next commit in Studio names the assistant as co-author: Designer marks the working copy with the file `.git/studio-assistant-changes`, and adds a `Co-authored-by: Studio Assistant` trailer to the next commit message.
 
 ```mermaid
 sequenceDiagram
