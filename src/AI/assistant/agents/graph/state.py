@@ -154,4 +154,5 @@ class AgentState(BaseModel):
     changed_files: list[str] = []
     verify_notes: list[str] = []
     tests_passed: bool | None = None
-    next_action: Literal["plan", "scan", "spec", "act", "verify", "review", "stop"] = "plan"
+    # Nothing routes on it. The runner records the final value in the trace output.
+    next_action: Literal["continue", "stop"] = "continue"

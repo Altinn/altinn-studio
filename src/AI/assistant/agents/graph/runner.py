@@ -68,8 +68,7 @@ def build_graph():
 
     Repo scan, planning, code generation, verification, and review all
     collapse into tools the model can invoke from inside the agentic
-    loop. The spec node still runs up front to extract any attached
-    FormSpec.
+    loop. The spec node runs up front to extract any attached FormSpec.
     """
     g = StateGraph(AgentState)
 
