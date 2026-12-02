@@ -799,6 +799,79 @@ func TestReconcile_ApiJwksMismatchSecret(t *testing.T) {
 	snapshot.Match(t, toCompactSnapshotJSON(commands), "", "json")
 }
 
+func TestReconcile_ExpiredPreviousKey(t *testing.T) {
+	newState := func(g *WithT, deps *fixture, apiKeys func(secret *crypto.Jwks) *crypto.Jwks) (*ClientState, *crypto.Jwks) {
+		jwks, err := deps.crypto.CreateJwks(testCertSubj, deps.getNotAfter())
+		g.Expect(err).NotTo(HaveOccurred())
+		deps.clock.Advance(time.Hour * 24 * 25)
+		rotated, err := deps.crypto.RotateJwks(testCertSubj, deps.getNotAfter(), jwks)
+		g.Expect(err).NotTo(HaveOccurred())
+		deps.clock.Advance(time.Hour * 24 * 6) // the previous key has expired; the active one is 6 days old
+		public, err := rotated.ToPublic()
+		g.Expect(err).NotTo(HaveOccurred())
+
+		state, err := NewClientState(
+			createCrd(WithFinalizer()),
+			&ClientResponse{ClientId: testClientId, Scopes: testScopes},
+			apiKeys(public),
+			createSecret("ttd-"+testAppId),
+			&SecretStateContent{
+				ClientId:  testClientId,
+				Authority: testSecretStateContentAuthority,
+				Jwks:      rotated,
+				Jwk:       rotated.Keys[0],
+			},
+		)
+		g.Expect(err).NotTo(HaveOccurred())
+		return state, public
+	}
+
+	t.Run("kept by the API", func(t *testing.T) {
+		g := NewWithT(t)
+		deps := newFixture()
+		state, _ := newState(g, deps, func(secret *crypto.Jwks) *crypto.Jwks {
+			// As HttpApiClient decodes them.
+			data, err := json.Marshal(secret)
+			g.Expect(err).NotTo(HaveOccurred())
+			var decoded crypto.Jwks
+			g.Expect(json.Unmarshal(data, &decoded)).To(Succeed())
+			return &decoded
+		})
+
+		commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(commands.Strings()).To(BeEmpty())
+	})
+
+	t.Run("dropped by the API", func(t *testing.T) {
+		g := NewWithT(t)
+		deps := newFixture()
+		state, _ := newState(g, deps, func(secret *crypto.Jwks) *crypto.Jwks {
+			return crypto.NewJwks(secret.Keys[0])
+		})
+
+		commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(commands.Strings()).To(BeEmpty())
+	})
+
+	t.Run("left out when the keys are uploaded again", func(t *testing.T) {
+		g := NewWithT(t)
+		deps := newFixture()
+		state, public := newState(g, deps, func(*crypto.Jwks) *crypto.Jwks {
+			return crypto.NewJwks() // emptied in the portal
+		})
+
+		commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(commands).To(HaveLen(1))
+		update, ok := commands[0].Data.(*UpdateClientInApiCommand)
+		g.Expect(ok).To(BeTrue())
+		g.Expect(update.Api.Jwks.Keys).To(HaveLen(1))
+		g.Expect(update.Api.Jwks.Keys[0].KeyID()).To(Equal(public.Keys[0].KeyID()))
+	})
+}
+
 func TestReconcile_ApiJwksEmpty(t *testing.T) {
 	g := NewWithT(t)
 	deps := newFixture()
