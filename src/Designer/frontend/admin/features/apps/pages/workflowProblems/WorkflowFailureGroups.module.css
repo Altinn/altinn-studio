@@ -24,12 +24,25 @@
   display: block;
 }
 
+.task {
+  color: var(--ds-color-neutral-text-subtle);
+}
+
+.oneLine {
+  white-space: nowrap;
+}
+
 .variantToggle {
   align-self: flex-start;
 }
 
 .variantRow {
   background-color: var(--ds-color-neutral-background-tinted);
+}
+
+/* The dialog sits in a cell whose text stays on one line. */
+.dialog {
+  white-space: normal;
 }
 
 .dialogFields {

@@ -16,10 +16,9 @@ import { useTranslation } from 'react-i18next';
 import { useWorkflowFailureGroupsQuery } from 'admin/features/apps/hooks/queries/useWorkflowFailureGroupsQuery';
 import { useResumedWorkflowsOutcomeQuery } from 'admin/features/apps/hooks/queries/useResumedWorkflowsOutcomeQuery';
 import { useResumeFailedWorkflowsMutation } from 'admin/features/apps/hooks/mutations/useResumeFailedWorkflowsMutation';
-import type {
-  WorkflowFailureGroup,
-  WorkflowFailureMessageVariant,
-} from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
+import type { TaskNameOf } from 'admin/features/apps/hooks/useTaskNames';
+import { useTaskNames } from 'admin/features/apps/hooks/useTaskNames';
+import type { WorkflowFailureGroup } from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
 import { formatEngineErrorMessage } from 'admin/features/apps/utils/engineErrorMessage';
 import type {
   ResumeGroupResult,
@@ -32,8 +31,10 @@ import {
   TEST_BATCH_SIZE,
   failureGroupKey,
   failureGroupStepName,
+  failureGroupTask,
   hasSeveralMessages,
   resumeTargetCount,
+  variantMessageTexts,
 } from 'admin/features/apps/utils/failureGroups';
 import { formatDateAndTime } from 'admin/features/apps/utils/formatDateAndTime';
 import { extractInstanceGuid } from 'admin/features/apps/utils/workflowHealth';
@@ -82,6 +83,7 @@ export const WorkflowFailureGroups = ({
   const [lastRun, setLastRun] = useState<ResumeRun>();
   const [openGroups, setOpenGroups] = useState<string[]>([]);
   const { data } = useWorkflowFailureGroupsQuery(org, environment, app, watchUntil);
+  const taskNameOf = useTaskNames(org, environment, app);
   const {
     mutate: resume,
     isPending,
@@ -98,7 +100,7 @@ export const WorkflowFailureGroups = ({
     if (!data) {
       return;
     }
-    const stepName = failureGroupStepName(target.group);
+    const stepName = failureGroupStepName(target.group, t, taskNameOf);
     resume(
       { target, failedBefore: data.evaluatedAt, scope, perMinute },
       {
@@ -119,9 +121,11 @@ export const WorkflowFailureGroups = ({
       open.includes(key) ? open.filter((openKey) => openKey !== key) : [...open, key],
     );
 
-  const renderResumeDialog = (target: ResumeTarget) => (
+  const renderResumeDialog = (target: ResumeTarget, variantText?: string) => (
     <ResumeGroupDialog
       target={target}
+      stepName={failureGroupStepName(target.group, t, taskNameOf)}
+      variantText={variantText}
       evaluatedAt={data?.evaluatedAt}
       isPending={pendingKey === failureGroupKey(target)}
       disabled={isPending}
@@ -167,10 +171,13 @@ export const WorkflowFailureGroups = ({
             {groups.map((group) => {
               const key = failureGroupKey({ group });
               const isOpen = hasSeveralMessages(group) && openGroups.includes(key);
+              const variantTexts = variantMessageTexts(group);
               return (
                 <Fragment key={key}>
                   <StudioTable.Row>
-                    <StudioTable.Cell>{failureGroupStepName(group)}</StudioTable.Cell>
+                    <StudioTable.Cell>
+                      <FailedStep group={group} taskNameOf={taskNameOf} />
+                    </StudioTable.Cell>
                     <StudioTable.Cell>
                       <FailureCause
                         group={group}
@@ -179,31 +186,35 @@ export const WorkflowFailureGroups = ({
                       />
                     </StudioTable.Cell>
                     <StudioTable.Cell>{group.count}</StudioTable.Cell>
-                    <StudioTable.Cell>{formatDateAndTime(group.lastFailedAt)}</StudioTable.Cell>
-                    <StudioTable.Cell>
+                    <StudioTable.Cell className={classes.oneLine}>
+                      {formatDateAndTime(group.lastFailedAt)}
+                    </StudioTable.Cell>
+                    <StudioTable.Cell className={classes.oneLine}>
                       <ExampleInstanceLink collectionKey={group.sampleCollectionKey} />
                     </StudioTable.Cell>
-                    <StudioTable.Cell>{renderResumeDialog({ group })}</StudioTable.Cell>
+                    <StudioTable.Cell className={classes.oneLine}>
+                      {renderResumeDialog({ group })}
+                    </StudioTable.Cell>
                   </StudioTable.Row>
                   {isOpen &&
-                    group.messageVariants.map((variant) => (
+                    group.messageVariants.map((variant, index) => (
                       <StudioTable.Row
                         key={failureGroupKey({ group, variant })}
                         className={classes.variantRow}
                       >
                         <StudioTable.Cell />
                         <StudioTable.Cell>
-                          <VariantMessage variant={variant} />
+                          <VariantMessage text={variantTexts[index]} />
                         </StudioTable.Cell>
                         <StudioTable.Cell>{variant.count}</StudioTable.Cell>
-                        <StudioTable.Cell>
+                        <StudioTable.Cell className={classes.oneLine}>
                           {formatDateAndTime(variant.lastFailedAt)}
                         </StudioTable.Cell>
-                        <StudioTable.Cell>
+                        <StudioTable.Cell className={classes.oneLine}>
                           <ExampleInstanceLink collectionKey={variant.sampleCollectionKey} />
                         </StudioTable.Cell>
-                        <StudioTable.Cell>
-                          {renderResumeDialog({ group, variant })}
+                        <StudioTable.Cell className={classes.oneLine}>
+                          {renderResumeDialog({ group, variant }, variantTexts[index])}
                         </StudioTable.Cell>
                       </StudioTable.Row>
                     ))}
@@ -225,6 +236,29 @@ export const WorkflowFailureGroups = ({
         </StudioTable>
       )}
     </section>
+  );
+};
+
+type FailedStepProps = { group: WorkflowFailureGroup; taskNameOf: TaskNameOf };
+
+/**
+ * The step that failed, and under it the process task it ran for, unless the step's name already
+ * says which.
+ */
+const FailedStep = ({ group, taskNameOf }: FailedStepProps): ReactElement => {
+  const { t } = useTranslation();
+  const stepName = failureGroupStepName(group, t, taskNameOf);
+  const taskId = failureGroupTask(group);
+  const taskName = taskId === undefined ? undefined : taskNameOf(taskId);
+  return (
+    <div className={classes.cause}>
+      <span>{stepName}</span>
+      {taskName !== undefined && !stepName.includes(taskName) && (
+        <span className={classes.task}>
+          {t('admin.workflows.failure_groups.task', { task: taskName })}
+        </span>
+      )}
+    </div>
   );
 };
 
@@ -286,14 +320,12 @@ const FailureCause = ({ group, isOpen, onToggle }: FailureCauseProps): ReactElem
 };
 
 /** A variant's message, with an asterisk where its failures differ. */
-const VariantMessage = ({ variant }: { variant: WorkflowFailureMessageVariant }): ReactElement => {
+const VariantMessage = ({ text }: { text: string }): ReactElement => {
   const { t } = useTranslation();
-  if (!variant.normalizedMessage) {
+  if (!text) {
     return <span>{t('admin.workflows.failure_groups.variants.no_message')}</span>;
   }
-  return (
-    <code className={`${classes.engineText} ${classes.message}`}>{variant.normalizedMessage}</code>
-  );
+  return <code className={`${classes.engineText} ${classes.message}`}>{text}</code>;
 };
 
 /** The newest failure's instance, when the engine's collection key is an instance id. */
@@ -314,6 +346,10 @@ const ExampleInstanceLink = ({
 
 type ResumeGroupDialogProps = {
   target: ResumeTarget;
+  /** What the failed step is called in the table. */
+  stepName: string;
+  /** What the target's message variant is listed as, when the target is one. */
+  variantText?: string;
   /** When the groups were counted. Only workflows that failed before it are resumed. */
   evaluatedAt: string | undefined;
   /** This target is being resumed. */
@@ -329,6 +365,8 @@ type ResumeGroupDialogProps = {
  */
 const ResumeGroupDialog = ({
   target,
+  stepName,
+  variantText,
   evaluatedAt,
   isPending,
   disabled,
@@ -367,7 +405,7 @@ const ResumeGroupDialog = ({
         {isPending && <StudioSpinner aria-label={t('general.loading')} />}
         {t('admin.workflows.failure_groups.resume')}
       </StudioButton>
-      <StudioDialog ref={dialogRef}>
+      <StudioDialog ref={dialogRef} className={classes.dialog}>
         <StudioDialog.Block>
           <StudioHeading level={2} data-size='xs'>
             {t('admin.workflows.failure_groups.resume.heading')}
@@ -376,7 +414,7 @@ const ResumeGroupDialog = ({
         <StudioDialog.Block className={classes.dialogFields}>
           <StudioParagraph data-size='sm'>
             {t('admin.workflows.failure_groups.resume.description', {
-              step: failureGroupStepName(group),
+              step: stepName,
               time: formatDateAndTime(evaluatedAt),
             })}
           </StudioParagraph>
@@ -385,7 +423,7 @@ const ResumeGroupDialog = ({
               <StudioParagraph data-size='sm'>
                 {t('admin.workflows.failure_groups.resume.variant')}
               </StudioParagraph>
-              <VariantMessage variant={variant} />
+              <VariantMessage text={variantText ?? variant.normalizedMessage} />
             </>
           )}
           {!variant && hasSeveralMessages(group) && (

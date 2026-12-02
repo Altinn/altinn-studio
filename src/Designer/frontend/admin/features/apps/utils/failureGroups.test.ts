@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { textMock } from '@designer/testing/mocks/i18nMock';
 import type {
   ResumeFailedWorkflowsRequest,
   ResumeFailedWorkflowsResponse,
@@ -14,10 +15,12 @@ import {
   TEST_BATCH_SIZE,
   failureGroupKey,
   failureGroupStepName,
+  failureGroupTask,
   hasSeveralMessages,
   resumeFailureGroup,
   resumeTargetCount,
   summarizeResumedWorkflows,
+  variantMessageTexts,
 } from './failureGroups';
 
 const failedBefore = '2026-11-30T10:00:00Z';
@@ -58,11 +61,36 @@ const answer = (
 
 describe('failureGroupStepName', () => {
   it('names the step by the method it runs when the app libraries sent one', () => {
-    expect(failureGroupStepName(group())).toBe('SendToArchive');
+    expect(failureGroupStepName(group(), textMock)).toBe('SendToArchive');
   });
 
-  it('falls back to the operation id', () => {
-    expect(failureGroupStepName(group({ stepLabels: {} }))).toBe('ExecuteServiceTask: 2');
+  it("names a pipeline step without a name by its position, as an instance's workflows do", () => {
+    expect(failureGroupStepName(group({ stepLabels: {} }), textMock)).toBe(
+      textMock('admin.workflows.step.position.stage', { number: 3 }),
+    );
+    expect(
+      failureGroupStepName(
+        group({ stepOperationId: 'EndTask: 0', stepLabels: { processNextElement: 'Form' } }),
+        textMock,
+        () => 'Utfylling',
+      ),
+    ).toBe(textMock('admin.workflows.step.position.task_end', { number: 1, task: 'Utfylling' }));
+  });
+
+  it('keeps the operation id of every other step', () => {
+    expect(
+      failureGroupStepName(
+        group({ stepOperationId: 'OnTaskEndingHook', stepLabels: {} }),
+        textMock,
+      ),
+    ).toBe('OnTaskEndingHook');
+  });
+});
+
+describe('failureGroupTask', () => {
+  it('is the process task the step ran for, when the labels say which', () => {
+    expect(failureGroupTask(group({ stepLabels: { processNextElement: 'Form' } }))).toBe('Form');
+    expect(failureGroupTask(group({ stepLabels: {} }))).toBeUndefined();
   });
 });
 
@@ -101,6 +129,49 @@ describe('resumeTargetCount', () => {
   it('counts the variant when the target is one, and otherwise the group', () => {
     expect(resumeTargetCount({ group: group() })).toBe(2400);
     expect(resumeTargetCount({ group: group(), variant: variant('Archive is down', 7) })).toBe(7);
+  });
+});
+
+describe('variantMessageTexts', () => {
+  const problem = (detail: string, extra = ''): string =>
+    `AppCommand failed with client error UnprocessableEntity: {"title":"ServiceTaskFailedException","status":422,"detail":"${detail}"${extra}}`;
+
+  it('lists each variant by the detail of its problem', () => {
+    const mixed = group({
+      messageVariantCount: 2,
+      messageVariants: [
+        variant(problem('Archive answered 503 for *')),
+        variant(problem('Signee list is empty')),
+      ],
+    });
+
+    expect(variantMessageTexts(mixed)).toEqual([
+      'Archive answered 503 for *',
+      'Signee list is empty',
+    ]);
+  });
+
+  it('lists the whole messages when one of them has no detail', () => {
+    const messages = [problem('Archive answered 503 for *'), 'Timed out after 30 seconds', ''];
+    const mixed = group({
+      messageVariantCount: 3,
+      messageVariants: messages.map((m) => variant(m)),
+    });
+
+    expect(variantMessageTexts(mixed)).toEqual(messages);
+  });
+
+  it('lists the whole messages when two variants have the same detail', () => {
+    const messages = [
+      problem('Archive is down'),
+      problem('Archive is down', ',"workflowFailureCode":"ARCHIVE"'),
+    ];
+    const mixed = group({
+      messageVariantCount: 2,
+      messageVariants: messages.map((m) => variant(m)),
+    });
+
+    expect(variantMessageTexts(mixed)).toEqual(messages);
   });
 });
 

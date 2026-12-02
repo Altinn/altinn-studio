@@ -96,6 +96,9 @@ const respondWithGroups = (
     if (url.endsWith('/workflows/failures')) {
       return groups === null ? null : { evaluatedAt, groups };
     }
+    if (url.endsWith('/process-metadata')) {
+      return [{ id: 'Form', name: 'Utfylling', dataTypeTags: [] }];
+    }
     const workflowId = url.slice(url.lastIndexOf('/') + 1);
     return { databaseId: workflowId, overallStatus: statusOf(workflowId), steps: [] };
   });
@@ -143,6 +146,22 @@ describe('WorkflowFailureGroups', () => {
       untyped.getByText(textMock('admin.workflows.failure_groups.no_error_type')),
     ).toBeInTheDocument();
     expect(untyped.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('says which process task the failed step ran for, by the name the app gives the task', async () => {
+    respondWithGroups([
+      {
+        ...smallGroup,
+        stepOperationId: 'OnTaskEndingHook',
+        stepLabels: { processNextElement: 'Form' },
+      },
+    ]);
+    renderFailureGroups();
+
+    const row = within(await screen.findByRole('row', { name: /OnTaskEndingHook/ }));
+    expect(
+      await row.findByText(textMock('admin.workflows.failure_groups.task', { task: 'Utfylling' })),
+    ).toBeInTheDocument();
   });
 
   it('shows nothing when no workflow has failed', async () => {
@@ -348,6 +367,40 @@ describe('WorkflowFailureGroups', () => {
       }),
     );
     expect(screen.queryByText(archiveDown)).not.toBeInTheDocument();
+  });
+
+  it("lists a message that is the app's problem details by its detail, in the table and in the dialog", async () => {
+    const user = userEvent.setup();
+    const problem = (detail: string): string =>
+      `AppCommand failed with client error UnprocessableEntity: {"title":"ServiceTaskFailedException","status":422,"detail":"${detail}","nonRetryable":true}`;
+    respondWithGroups([
+      {
+        ...mixedGroup,
+        messageVariants: [
+          {
+            ...mixedGroup.messageVariants[0],
+            normalizedMessage: problem('Cost centre lookup failed for *'),
+          },
+          {
+            ...mixedGroup.messageVariants[1],
+            normalizedMessage: problem('The registry is closed'),
+          },
+        ],
+      },
+    ]);
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await showVariants(user);
+
+    expect(screen.queryByText(/AppCommand failed/)).not.toBeInTheDocument();
+    const row = within(screen.getByRole('row', { name: /^Cost centre lookup failed for \*/ }));
+    await user.click(
+      row.getByRole('button', { name: textMock('admin.workflows.failure_groups.resume') }),
+    );
+    expect(
+      within(screen.getByRole('dialog')).getByText('Cost centre lookup failed for *'),
+    ).toBeInTheDocument();
   });
 
   it('says so when the engine returned only the largest of the messages', async () => {

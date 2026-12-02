@@ -5,7 +5,11 @@ import type {
   WorkflowFailureMessageVariant,
 } from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
 import type { WorkflowStatus } from 'admin/features/apps/types/workflows/WorkflowStatus';
-import { STEP_NAME_LABEL } from './stepNames';
+import { readEngineErrorMessage } from './engineErrorMessage';
+import type { TFunction } from 'i18next';
+import type { TaskNameOf } from 'admin/features/apps/hooks/useTaskNames';
+import { stepDisplayName } from './stepNames';
+import { PROCESS_ELEMENT_LABEL } from './workflowPhases';
 import { ACTIVE_WORKFLOW_STATUSES } from './workflowRefetch';
 
 /** How many workflows a test resumes before the operator decides on the rest. */
@@ -61,11 +65,45 @@ export function hasSeveralMessages(group: WorkflowFailureGroup): boolean {
 }
 
 /**
- * What the failed step is called in the panel: the name of the method it runs, when the app
- * libraries send one, and otherwise the step's operation id.
+ * What each message variant of a group is listed as, in the order of `group.messageVariants`.
+ *
+ * The engine records the app's whole answer as the message, and the group's row already shows the
+ * error type and the HTTP status from it. What tells the variants apart is the problem's `detail`,
+ * so that is what is listed. When a message has no detail, or two variants would then read the
+ * same, every variant of the group is listed with its whole message instead.
  */
-export function failureGroupStepName(group: WorkflowFailureGroup): string {
-  return group.stepLabels?.[STEP_NAME_LABEL] || group.stepOperationId;
+export function variantMessageTexts(group: WorkflowFailureGroup): string[] {
+  const whole = group.messageVariants.map((variant) => variant.normalizedMessage);
+  const details = whole.map((message) => readEngineErrorMessage(message).detail);
+  const allDistinct = new Set(details).size === details.length;
+  return details.every((detail) => detail !== undefined) && allDistinct
+    ? (details as string[])
+    : whole;
+}
+
+/** A failure group knows the step that failed, not the workflows it failed in. */
+const NO_WORKFLOW = { operationId: '' };
+
+/**
+ * What the failed step is called in the panel. It is the name the step has in an instance's
+ * workflows, so that an operator who opens the example instance finds the step again.
+ */
+export function failureGroupStepName(
+  group: WorkflowFailureGroup,
+  t: TFunction,
+  taskNameOf?: TaskNameOf,
+): string {
+  return stepDisplayName(
+    { operationId: group.stepOperationId, labels: group.stepLabels ?? undefined },
+    NO_WORKFLOW,
+    t,
+    taskNameOf,
+  );
+}
+
+/** The id of the process task the failed step ran for, when the app libraries say which. */
+export function failureGroupTask(group: WorkflowFailureGroup): string | undefined {
+  return group.stepLabels?.[PROCESS_ELEMENT_LABEL] || undefined;
 }
 
 /**
