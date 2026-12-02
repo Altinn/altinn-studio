@@ -30,12 +30,10 @@ the rule.
 
 ## Several sessions on one machine
 
-There is one environment per machine, so sessions that test in parallel, such as several agents, share it.
-`studioctl env use -- <command>` marks it as in use until the command exits, and `env use` without a command marks it
-until the process that ran it exits, as the App backend integration tests do. While it is in use, `env down` and
-`env reset` from other processes refuse, and an `env up` that would change running containers, such as one with
-another `--port` or `--dev-workflow-engine`, waits for them. Two that wait for each other go in the order they
-marked the environment. `--force` goes ahead anyway, and `env status` lists who uses it.
+There is one environment per machine, so parallel sessions, such as several agents, share it. `studioctl env use`
+marks it as in use until the process that ran it exits, as the App backend integration tests do. Meanwhile `env down`,
+`env reset` and an `env up` that would change running containers, such as one with another `--port` or
+`--dev-workflow-engine`, refuse when other processes run them, and name who uses it. `--force` goes ahead anyway.
 
 ## Development
 

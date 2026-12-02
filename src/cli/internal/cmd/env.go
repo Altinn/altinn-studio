@@ -76,7 +76,6 @@ func (o envDownOutput) Print(out *ui.Output) error {
 type envStatusOutput struct {
 	Status     *envlocaltest.Status `json:"-"`
 	Runtime    string               `json:"-"`
-	Leases     []envlease.Lease     `json:"-"`
 	JSONOutput bool                 `json:"-"`
 }
 
@@ -98,7 +97,6 @@ func (o envStatusOutput) Print(out *ui.Output) error {
 	}
 	out.Println("")
 	renderLocaltestStatus(out, o.Status)
-	renderEnvLeases(out, o.Leases)
 	return nil
 }
 
@@ -175,7 +173,7 @@ func (c *EnvCommand) Usage() string {
 		"  reset    Delete persisted environment data",
 		"  status   Show environment status",
 		"  logs     Stream environment logs",
-		"  use      Mark the environment as in use while a command runs",
+		"  use      Mark the environment as in use until this process exits",
 		"",
 		"Common options:",
 		"  -r, --runtime    Runtime to use (default: localtest)",
@@ -187,7 +185,7 @@ func (c *EnvCommand) Usage() string {
 		"  --monitoring     Start monitoring stack",
 		"  --pgadmin        Start pgAdmin for the workflow-engine database",
 		"  --open           Open localtest in browser after starting",
-		"  --force          Recreate containers without waiting for others using them",
+		"  --force          Change containers even while others use the environment",
 		"",
 		"Options for 'env down':",
 		"  --force          Stop even while others use the environment",
@@ -307,7 +305,7 @@ func (c *EnvCommand) parseUpFlags(args []string) (envUpFlags, bool, error) {
 			"  --monitoring     Start monitoring stack",
 			"  --pgadmin        Start pgAdmin for the workflow-engine database",
 			"  --open           Open localtest in browser after starting",
-			"  --force          Recreate containers without waiting for others using them",
+			"  --force          Change containers even while others use the environment",
 			"  --json           Output as JSON",
 		))
 	}
@@ -322,7 +320,7 @@ func (c *EnvCommand) parseUpFlags(args []string) (envUpFlags, bool, error) {
 	fs.BoolVar(&f.jsonOutput, "json", false, "Output as JSON")
 	fs.BoolVar(&f.devWorkflowEngine, "dev-workflow-engine", false, "Route workflow-engine to a host process")
 	fs.IntVar(&f.port, "port", 0, "Serve localtest on this host port")
-	fs.BoolVar(&f.force, "force", false, "Recreate containers without waiting for others using them")
+	fs.BoolVar(&f.force, "force", false, "Change containers even while others use the environment")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -406,89 +404,44 @@ func (c *EnvCommand) runLocaltestUp(
 		return fmt.Errorf("preflight check: %w", preflightErr)
 	}
 
-	waiter := newEnvChangeWaiter(c, envOut)
-	for {
-		started, err := c.tryLocaltestUp(ctx, env, flags, upOpts, waiter)
-		if err != nil || started != nil {
-			if doneErr := waiter.done(); doneErr != nil && err == nil {
-				err = doneErr
-			}
-			if err != nil {
-				return err
-			}
-			return started.Print(c.out)
-		}
-		if err := waiter.pause(ctx); err != nil {
-			return fmt.Errorf("wait for the environment: %w", err)
-		}
-	}
-}
-
-// tryLocaltestUp starts or reconciles the environment, unless that would recreate containers that other processes
-// use. Then it returns no output, and the caller waits and tries again.
-func (c *EnvCommand) tryLocaltestUp(
-	ctx context.Context,
-	env *envlocaltest.Env,
-	flags envUpFlags,
-	upOpts envtypes.UpOptions,
-	waiter *envChangeWaiter,
-) (*envUpOutput, error) {
-	lock, err := waiter.store.Lock(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("%w", err)
-	}
-	locked := true
-	defer func() {
-		if locked {
-			closeLock(c.out, lock)
-		}
-	}()
-
 	status, err := env.StatusForUp(ctx, upOpts)
 	if err != nil {
-		return nil, fmt.Errorf("get status: %w", err)
+		return fmt.Errorf("get status: %w", err)
 	}
 	portChanged, err := localtestPortChanged(c.cfg, flags.port)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if status.Running && !flags.devWorkflowEngine && !portChanged {
-		return newEnvUpOutput(waiter.out, flags, false), nil
+		return envUpOutput{
+			Runtime:        runtimeLocaltest,
+			Warnings:       envOut.Warnings(),
+			Running:        true,
+			Started:        false,
+			AlreadyRunning: true,
+			JSONOutput:     flags.jsonOutput,
+		}.Print(c.out)
 	}
-	if status.AnyRunning && !flags.force {
-		blocked, err := waiter.blocked()
-		if err != nil || blocked {
-			return nil, err
+	if status.AnyRunning {
+		if err := c.refuseIfInUseLocked(ctx, "up", flags.force); err != nil {
+			return err
 		}
 	}
 
-	// A foreground environment runs until it is stopped, so it cannot hold the lock that long.
-	if !flags.detach {
-		closeLock(c.out, lock)
-		locked = false
-	}
 	if err := env.Up(ctx, upOpts); err != nil {
-		return nil, fmt.Errorf("env up: %w", err)
+		return fmt.Errorf("env up: %w", err)
 	}
-	c.warnAboutMovedPort(flags, portChanged && status.AnyRunning)
-	return newEnvUpOutput(waiter.out, flags, true), nil
-}
-
-func (c *EnvCommand) warnAboutMovedPort(flags envUpFlags, moved bool) {
-	if moved && !flags.jsonOutput {
+	if portChanged && status.AnyRunning && !flags.jsonOutput {
 		c.out.Warning("Restart any app you started before the port changed: it still uses the previous port.")
 	}
-}
-
-func newEnvUpOutput(envOut *ui.Output, flags envUpFlags, started bool) *envUpOutput {
-	return &envUpOutput{
+	return envUpOutput{
 		Runtime:        runtimeLocaltest,
 		Warnings:       envOut.Warnings(),
 		Running:        true,
-		Started:        started,
-		AlreadyRunning: !started,
+		Started:        true,
+		AlreadyRunning: false,
 		JSONOutput:     flags.jsonOutput,
-	}
+	}.Print(c.out)
 }
 
 // envDownFlags holds parsed flags for the env down command.
@@ -733,15 +686,10 @@ func (c *EnvCommand) runLocaltestStatus(
 	if err != nil {
 		return fmt.Errorf("get status: %w", err)
 	}
-	leases, err := envlease.NewStore(c.cfg).Active()
-	if err != nil {
-		return fmt.Errorf("%w", err)
-	}
 
 	return envStatusOutput{
 		Runtime:    runtimeLocaltest,
 		Status:     status,
-		Leases:     leases,
 		JSONOutput: jsonOutput,
 	}.Print(c.out)
 }

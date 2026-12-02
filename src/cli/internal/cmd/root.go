@@ -107,9 +107,6 @@ func (c *CLI) Run(ctx context.Context, args []string) int {
 	}
 
 	runErr := cmd.Run(ctx, args[1:])
-	if exitErr, ok := errors.AsType[exitCodeError](runErr); ok {
-		return exitErr.code
-	}
 	if runErr != nil {
 		c.out.Error(runErr.Error())
 	}

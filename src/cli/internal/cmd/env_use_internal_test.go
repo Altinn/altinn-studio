@@ -1,14 +1,12 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,33 +14,20 @@ import (
 	"altinn.studio/devenv/pkg/container/mock"
 	containertypes "altinn.studio/devenv/pkg/container/types"
 	containerbackend "altinn.studio/devenv/pkg/resource/executor/container"
-	envtypes "altinn.studio/studioctl/internal/cmd/env"
-	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/cmd/env/localtest/components"
 	"altinn.studio/studioctl/internal/envlease"
 	"altinn.studio/studioctl/internal/ui"
 )
 
-const (
-	envLeaseHelperRun      = "-test.run=^TestEnvLeaseHelperProcess$"
-	envLeaseHelperExitCode = 3
-)
+const envLeaseHelperRun = "-test.run=^TestEnvLeaseHelperProcess$"
 
-// TestEnvLeaseHelperProcess is not a test: the tests below run it as another process, with what it does after --.
+// TestEnvLeaseHelperProcess is not a test: the tests below run it as another process that sleeps.
 func TestEnvLeaseHelperProcess(t *testing.T) {
 	t.Parallel()
 
-	args := flag.Args()
-	switch {
-	case len(args) == 1 && args[0] == "sleep":
+	if args := flag.Args(); len(args) == 1 && args[0] == "sleep" {
 		time.Sleep(time.Minute)
 		os.Exit(0)
-	case len(args) == 2 && args[0] == "use":
-		id := os.Getenv(envlease.EnvVar)
-		if _, err := os.Stat(filepath.Join(args[1], id+".json")); id == "" || err != nil {
-			os.Exit(1)
-		}
-		os.Exit(envLeaseHelperExitCode)
 	}
 }
 
@@ -51,14 +36,14 @@ func TestEnvDownRefusesWhileAnotherProcessUsesTheEnvironment(t *testing.T) {
 
 	command := &EnvCommand{cfg: testEnvCommandConfig(t), out: ui.NewOutput(io.Discard, io.Discard, false)}
 	store := envlease.NewStore(command.cfg)
-	if _, err := store.Take(os.Getpid(), "/work/own", ""); err != nil {
+	if _, err := store.Take(os.Getpid(), "/work/own"); err != nil {
 		t.Fatalf("Take() error = %v", err)
 	}
 	if err := command.refuseIfInUse("down", false); err != nil {
 		t.Fatalf("refuseIfInUse() with only its own lease error = %v", err)
 	}
 
-	if _, err := store.Take(otherRunningProcess(t), "/work/other", "dotnet test"); err != nil {
+	if _, err := store.Take(otherRunningProcess(t), "/work/other"); err != nil {
 		t.Fatalf("Take() error = %v", err)
 	}
 	err := command.refuseIfInUse("down", false)
@@ -73,7 +58,7 @@ func TestEnvDownRefusesWhileAnotherProcessUsesTheEnvironment(t *testing.T) {
 	}
 }
 
-func TestEnvUpWaitsBeforeRecreatingAnEnvironmentOthersUse(t *testing.T) {
+func TestEnvUpRefusesToChangeAnEnvironmentOthersUse(t *testing.T) {
 	t.Parallel()
 
 	client := mock.New()
@@ -87,50 +72,38 @@ func TestEnvUpWaitsBeforeRecreatingAnEnvironmentOthersUse(t *testing.T) {
 		}, nil
 	}
 
-	var out bytes.Buffer
-	command := &EnvCommand{cfg: testEnvCommandConfig(t), out: ui.NewOutput(&out, io.Discard, false)}
-	if _, err := envlease.NewStore(command.cfg).Take(otherRunningProcess(t), "/work/other", "dotnet test"); err != nil {
+	command := &EnvCommand{cfg: testEnvCommandConfig(t), out: ui.NewOutput(io.Discard, io.Discard, false)}
+	if _, err := envlease.NewStore(command.cfg).Take(otherRunningProcess(t), "/work/other"); err != nil {
 		t.Fatalf("Take() error = %v", err)
 	}
 
-	flags := envUpFlags{runtime: runtimeLocaltest, detach: true, devWorkflowEngine: true}
-	result, err := command.tryLocaltestUp(
-		context.Background(),
-		envlocaltest.NewEnv(command.cfg, command.out, client),
-		flags,
-		envtypes.UpOptions{Detach: true, DevWorkflowEngine: true},
-		newEnvChangeWaiter(command, command.out),
-	)
-	if err != nil {
-		t.Fatalf("tryLocaltestUp() error = %v", err)
+	err := command.runLocaltestUp(context.Background(), client, envUpFlags{
+		runtime:           runtimeLocaltest,
+		detach:            true,
+		devWorkflowEngine: true,
+	})
+	if !errors.Is(err, errEnvironmentInUse) {
+		t.Fatalf("runLocaltestUp() error = %v, want %v", err, errEnvironmentInUse)
 	}
-	if result != nil {
-		t.Fatalf("tryLocaltestUp() = %+v, want it to wait", result)
-	}
-	printed := out.String()
-	if !strings.Contains(printed, "Waiting for 1 other process") || !strings.Contains(printed, "/work/other") {
-		t.Fatalf("output = %q, want the process it waits for", printed)
+	if !strings.Contains(err.Error(), "/work/other") || !strings.Contains(err.Error(), "env up --force") {
+		t.Fatalf("upUnlessInUse() error = %q, want the other process and --force named", err)
 	}
 }
 
-func TestEnvUseRunsTheCommandUnderALease(t *testing.T) {
+func TestEnvUseMarksTheCallingProcess(t *testing.T) {
 	t.Parallel()
 
 	command := &EnvCommand{cfg: testEnvCommandConfig(t), out: ui.NewOutput(io.Discard, io.Discard, false)}
-	err := command.runUse(context.Background(), []string{
-		"--", os.Args[0], envLeaseHelperRun, "--", "use", command.cfg.EnvLeasesDir(),
-	})
-	exitErr, ok := errors.AsType[exitCodeError](err)
-	if !ok || exitErr.code != envLeaseHelperExitCode {
-		t.Fatalf("runUse() error = %v, want exit code %d", err, envLeaseHelperExitCode)
+	if err := command.runUse(context.Background(), nil); err != nil {
+		t.Fatalf("runUse() error = %v", err)
 	}
 
 	leases, err := envlease.NewStore(command.cfg).Active()
 	if err != nil {
 		t.Fatalf("Active() error = %v", err)
 	}
-	if len(leases) != 0 {
-		t.Fatalf("Active() after the command = %+v, want none", leases)
+	if len(leases) != 1 || leases[0].PID != os.Getppid() {
+		t.Fatalf("Active() = %+v, want a lease for pid %d", leases, os.Getppid())
 	}
 }
 
