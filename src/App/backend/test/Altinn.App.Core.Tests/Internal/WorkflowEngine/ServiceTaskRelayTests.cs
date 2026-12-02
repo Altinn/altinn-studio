@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
@@ -46,6 +47,12 @@ public class ServiceTaskRelayTests
 
         public List<Guid> Closes { get; } = [];
 
+        /// <summary>Whether the engine answers every enqueue with 409, as it does a replay whose fingerprint differs.</summary>
+        public bool ConflictOnEnqueue { get; set; }
+
+        /// <summary>What the engine lists in the instance's collection.</summary>
+        public List<WorkflowStatusResponse> Listed { get; } = [];
+
         public RecordingCallbackTokenGenerator Tokens { get; } = new();
 
         public List<(
@@ -72,6 +79,8 @@ public class ServiceTaskRelayTests
             // would pass on the wrong one. A receiver is the workflow with a mailbox declaration.
             recorder.Calls.Add(request.Workflows[0].Mailbox is null ? "enqueue-continuation" : "enqueue-receiver");
             recorder.Enqueues.Add((ns, idempotencyKey, collectionKey, request));
+            if (recorder.ConflictOnEnqueue)
+                throw new HttpRequestException("Conflict", null, HttpStatusCode.Conflict);
             return Task.FromResult(
                 new WorkflowEnqueueResponse.Accepted
                 {
@@ -116,7 +125,13 @@ public class ServiceTaskRelayTests
             Dictionary<string, string>? labels = null,
             IReadOnlyList<PersistentItemStatus>? statuses = null,
             CancellationToken cancellationToken = default
-        ) => throw new NotSupportedException();
+        )
+        {
+            recorder.Calls.Add("list");
+            return Task.FromResult<IReadOnlyList<WorkflowStatusResponse>>([
+                .. recorder.Listed.Where(workflow => workflow.CollectionKey == collectionKey),
+            ]);
+        }
 
         public Task<CancelWorkflowResponse> CancelWorkflow(
             string ns,
@@ -182,6 +197,7 @@ public class ServiceTaskRelayTests
             new RecordingEngineClient(recorder),
             recorder.Tokens,
             new ProcessStepOptionsResolver([]),
+            TestWorkflowDataEncryptor.Create(),
             processEngine.Object
         );
     }
@@ -661,6 +677,56 @@ public class ServiceTaskRelayTests
                 : recorder.Enqueues.Select(enqueue => (string?)enqueue.IdempotencyKey).ToList();
         Assert.Equal([_stepId.ToString(), _stepId.ToString(), otherStepId.ToString()], keys);
     }
+
+    public static TheoryData<string> EnqueueingHops =>
+        new() { "receiver", "first-receiver", "continuation", "next-item" };
+
+    /// <summary>
+    /// A replay whose rebuilt request differs, as an encrypted payload does after the app code rotates, gets a 409.
+    /// The workflow an earlier attempt enqueued under the step's key stands in for it.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EnqueueingHops))]
+    public async Task Conflict_WithAWorkflowUnderTheStepsKey_CountsAsEnqueued(string hop)
+    {
+        var recorder = new RelayRecorder { ConflictOnEnqueue = true };
+        recorder.Listed.Add(Listed(_stepId.ToString(), PersistentItemStatus.Enqueued));
+        ServiceTaskRelay relay = CreateRelay(recorder);
+
+        await relay.Continue(Hop(hop), CreateRequest(_stepId), CancellationToken.None);
+
+        Assert.Equal("list", recorder.Calls[^1]);
+    }
+
+    [Theory]
+    [MemberData(nameof(EnqueueingHops))]
+    public async Task Conflict_WithoutALiveWorkflowUnderTheStepsKey_Throws(string hop)
+    {
+        var recorder = new RelayRecorder { ConflictOnEnqueue = true };
+        recorder.Listed.Add(Listed(Guid.NewGuid().ToString(), PersistentItemStatus.Enqueued));
+        recorder.Listed.Add(Listed(_stepId.ToString(), PersistentItemStatus.Abandoned));
+        ServiceTaskRelay relay = CreateRelay(recorder);
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            relay.Continue(Hop(hop), CreateRequest(_stepId), CancellationToken.None)
+        );
+
+        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+    }
+
+    private static WorkflowStatusResponse Listed(string idempotencyKey, PersistentItemStatus status) =>
+        new()
+        {
+            DatabaseId = Guid.NewGuid(),
+            Namespace = "ttd",
+            CollectionKey = ProcessNextRequestFactory.CreateCollectionKey(CreateRequest(_stepId).InstanceId),
+            IdempotencyKey = idempotencyKey,
+            OperationId = "successor",
+            CreatedAt = DateTimeOffset.UtcNow,
+            OverallStatus = status,
+            Role = WorkflowRole.Primary,
+            Steps = [],
+        };
 
     // ---------------------------------------------------------------------------------------------
     // The decisions, where only a direct call reaches them.

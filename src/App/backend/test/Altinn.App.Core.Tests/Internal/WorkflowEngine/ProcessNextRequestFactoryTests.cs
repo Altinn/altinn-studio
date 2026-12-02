@@ -100,6 +100,7 @@ public class ProcessNextRequestFactoryTests
             appSettings,
             callbackTokenGenerator ?? callbackTokenGeneratorMock.Object,
             stepOptionsResolver,
+            TestWorkflowDataEncryptor.Create(),
             appMetadataMock.Object
         );
     }

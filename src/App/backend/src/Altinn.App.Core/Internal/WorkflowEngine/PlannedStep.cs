@@ -42,15 +42,22 @@ internal sealed record PlannedStep
     /// The engine's request for this step, its options resolved: the declared options win field-wise over the
     /// command's default, and a field no tier sets stays off the wire so the engine applies its own default.
     /// </summary>
-    public StepRequest ToStepRequest(ProcessStepOptionsResolver resolver)
+    /// <param name="resolver">Resolves the step's options.</param>
+    /// <param name="encryptor">Encrypts the payload, when the app is set to.</param>
+    public StepRequest ToStepRequest(ProcessStepOptionsResolver resolver, WorkflowDataEncryptor encryptor)
     {
         ProcessStepOptions? options = resolver.Resolve(CommandKey, DeclaredOptions);
+        string? payload = CommandPayloadSerializer.Serialize(Payload);
         return new StepRequest
         {
             OperationId = OperationId,
             Command = CommandDefinition.Create(
                 "app",
-                new AppCommandData { CommandKey = CommandKey, Payload = CommandPayloadSerializer.Serialize(Payload) },
+                new AppCommandData
+                {
+                    CommandKey = CommandKey,
+                    Payload = payload is null ? null : encryptor.Protect(payload, WorkflowDataKind.CommandPayload),
+                },
                 maxExecutionTime: options?.MaxExecutionTime,
                 waitBudget: options?.WaitBudget
             ),
@@ -67,10 +74,11 @@ internal static class PlannedStepExtensions
     /// <summary>The engine's requests for the steps, in order; see <see cref="PlannedStep.ToStepRequest"/>.</summary>
     public static IEnumerable<StepRequest> ToStepRequests(
         this IEnumerable<PlannedStep> steps,
-        ProcessStepOptionsResolver resolver
+        ProcessStepOptionsResolver resolver,
+        WorkflowDataEncryptor encryptor
     )
     {
         foreach (PlannedStep step in steps)
-            yield return step.ToStepRequest(resolver);
+            yield return step.ToStepRequest(resolver, encryptor);
     }
 }

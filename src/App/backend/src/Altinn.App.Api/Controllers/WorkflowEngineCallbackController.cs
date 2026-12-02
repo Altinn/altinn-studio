@@ -30,6 +30,7 @@ public class WorkflowEngineCallbackController : ControllerBase
 
     private readonly IServiceProvider _serviceProvider;
     private readonly WorkflowCallbackStateService _workflowCallbackStateService;
+    private readonly WorkflowDataEncryptor _encryptor;
     private readonly ILogger<WorkflowEngineCallbackController> _logger;
     private readonly Telemetry? _telemetry;
 
@@ -44,6 +45,7 @@ public class WorkflowEngineCallbackController : ControllerBase
     {
         _serviceProvider = serviceProvider;
         _workflowCallbackStateService = serviceProvider.GetRequiredService<WorkflowCallbackStateService>();
+        _encryptor = serviceProvider.GetRequiredService<WorkflowDataEncryptor>();
         _logger = logger;
         _telemetry = telemetry;
     }
@@ -105,6 +107,32 @@ public class WorkflowEngineCallbackController : ControllerBase
                 "State blob is missing from callback payload.",
                 StatusCodes.Status422UnprocessableEntity
             );
+        }
+
+        if (payload.Payload is { } commandPayload)
+        {
+            try
+            {
+                payload = payload with
+                {
+                    Payload = _encryptor.Unprotect(commandPayload, WorkflowDataKind.CommandPayload),
+                };
+            }
+            catch (WorkflowCallbackStateException e)
+            {
+                _logger.LogError(
+                    e,
+                    "Failed to decrypt the command payload. CommandKey: {CommandKey}, Instance: {InstanceId}.",
+                    commandKey,
+                    instanceId
+                );
+                activity?.SetStatus(ActivityStatusCode.Error, "Invalid command payload");
+                return NonRetryableProblem(
+                    "Invalid Payload",
+                    "The command payload could not be decrypted.",
+                    StatusCodes.Status422UnprocessableEntity
+                );
+            }
         }
 
         if (commandKey == ProcessingStatusAcquirer.Key)
