@@ -69,7 +69,6 @@ public class AssistantWorkflowControllerTests
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Equal(AltinnRepoEditingContext.FromOrgRepoDeveloper(Org, App, Developer), _receivedContext);
         Assert.Equal("Lag et skjema fra vedlegget", _receivedStartRequest.Goal);
-        Assert.Equal("master", _receivedStartRequest.Branch);
         Assert.True(_receivedStartRequest.AllowAppChanges);
         var attachment = Assert.Single(_receivedStartRequest.Attachments);
         Assert.Equal("krav.pdf", attachment.FileName);
@@ -114,6 +113,7 @@ public class AssistantWorkflowControllerTests
     [Theory]
     [InlineData(AssistantWorkflowStatus.Forbidden, HttpStatusCode.Forbidden)]
     [InlineData(AssistantWorkflowStatus.NotFound, HttpStatusCode.NotFound)]
+    [InlineData(AssistantWorkflowStatus.AppTooLarge, HttpStatusCode.RequestEntityTooLarge)]
     public async Task StartWorkflow_ReturnsTheStatusOfARefusedStart(
         AssistantWorkflowStatus status,
         HttpStatusCode expectedStatusCode
@@ -187,7 +187,6 @@ public class AssistantWorkflowControllerTests
         var form = new MultipartFormDataContent
         {
             { new StringContent("Lag et skjema fra vedlegget"), "goal" },
-            { new StringContent("master"), "branch" },
             { new StringContent("true"), "allowAppChanges" },
         };
         foreach ((string fileName, string contentType, int length) in attachments)

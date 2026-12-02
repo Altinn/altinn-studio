@@ -86,6 +86,7 @@ def _completion_events(
         allow_app_changes=True,
         tests_passed=True,
         trace_id=None,
+        branch=None,
         attachments=[object()] if with_attachment else [],
         form_spec=None,
     )

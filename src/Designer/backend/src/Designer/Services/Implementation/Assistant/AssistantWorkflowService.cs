@@ -4,9 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Evaluators;
-using Altinn.Studio.Designer.Helpers.Extensions;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.ApiKey;
 using Altinn.Studio.Designer.Models.Assistant;
@@ -16,7 +14,6 @@ using Altinn.Studio.Designer.Services.Interfaces.Assistant;
 using Altinn.Studio.Designer.Services.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Altinn.Studio.Designer.Services.Implementation.Assistant;
 
@@ -26,7 +23,7 @@ internal sealed class AssistantWorkflowService(
     IAssistantWebSocketService webSocketService,
     IApiKeyService apiKeyService,
     IAssistantServiceClient assistantClient,
-    IOptions<ServiceRepositorySettings> serviceRepositorySettings,
+    IAssistantWorkingCopy workingCopy,
     TimeProvider timeProvider,
     ILogger<AssistantWorkflowService> logger
 ) : IAssistantWorkflowService
@@ -51,6 +48,12 @@ internal sealed class AssistantWorkflowService(
             return access.Status;
         }
 
+        AssistantWorkingCopyFiles? files = workingCopy.ReadFiles(editingContext);
+        if (files is null)
+        {
+            return AssistantWorkflowStatus.AppTooLarge;
+        }
+
         IReadOnlyList<AssistantWorkflowAttachment> attachments = await ReadAttachments(
             request.Attachments,
             cancellationToken
@@ -66,8 +69,10 @@ internal sealed class AssistantWorkflowService(
             new AssistantWorkflowStartRequest(
                 SessionId: threadId.ToString(),
                 Goal: request.Goal,
-                RepoUrl: GetRepoUrl(editingContext),
-                Branch: request.Branch,
+                Org: editingContext.Org,
+                App: editingContext.Repo,
+                Files: files.Files,
+                Branch: files.Branch,
                 AllowAppChanges: request.AllowAppChanges,
                 CostOrg: access.CostOrg,
                 Attachments: attachments
@@ -216,11 +221,6 @@ internal sealed class AssistantWorkflowService(
         );
         return rawKey;
     }
-
-    private string GetRepoUrl(AltinnRepoEditingContext editingContext) =>
-        new Uri(serviceRepositorySettings.Value.RepositoryBaseURL)
-            .Append(editingContext.Org, $"{editingContext.Repo}.git")
-            .ToString();
 
     private sealed class SessionAccess
     {

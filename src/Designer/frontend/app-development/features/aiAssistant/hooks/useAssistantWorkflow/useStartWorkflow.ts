@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { UserAttachment, UserMessage } from '@designer/assistant';
-import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
-import { useCurrentBranchQuery } from 'app-shared/hooks/queries/useCurrentBranchQuery';
+import { ServerCodes } from 'app-shared/enums/ServerCodes';
+import { isHttpError } from 'app-shared/utils/networking';
 import { useStartAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useStartAssistantWorkflowMutation';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
 import { createWorkflowFormData } from '../../utils/workflowFormData';
@@ -26,11 +27,9 @@ export const useStartWorkflow = ({
   runTracker,
   setWorkflowStatus,
 }: UseStartWorkflowProps): UseStartWorkflowResult => {
+  const { t } = useTranslation();
   const { selectedThreadId, selectThread, createThread, createMessage } = threads;
-  const { org, app } = useStudioEnvironmentParams();
-  const { data: currentBranchInfo } = useCurrentBranchQuery(org, app);
   const { mutateAsync: startWorkflow } = useStartAssistantWorkflowMutation();
-  const currentBranch = currentBranchInfo?.branchName;
 
   const startAgentWorkflow = useCallback(
     async (
@@ -39,15 +38,12 @@ export const useStartWorkflow = ({
       allowAppChanges: boolean,
       attachments?: UserAttachment[],
     ): Promise<void> => {
-      if (!currentBranch)
-        throw new Error('Current branch is unknown — branch query has not loaded');
       runTracker.markStarted(threadId);
       setWorkflowStatus(threadId, createStartedStatus());
       const start = startWorkflow({
         threadId,
         payload: createWorkflowFormData({
           goal,
-          branch: currentBranch,
           allowAppChanges,
           attachments,
         }),
@@ -63,7 +59,7 @@ export const useStartWorkflow = ({
         runTracker.clearPendingStart(threadId, start);
       }
     },
-    [currentBranch, runTracker, startWorkflow, setWorkflowStatus],
+    [runTracker, startWorkflow, setWorkflowStatus],
   );
 
   const runWorkflowForSession = useCallback(
@@ -78,10 +74,15 @@ export const useStartWorkflow = ({
         );
       } catch (error) {
         console.error('Workflow request failed:', error);
-        createMessage(threadId, createWorkflowErrorMessage(WORKFLOW_ERROR_MESSAGE));
+        createMessage(
+          threadId,
+          createWorkflowErrorMessage(
+            isAppTooLarge(error) ? t('ai_assistant.app_too_large') : WORKFLOW_ERROR_MESSAGE,
+          ),
+        );
       }
     },
-    [createMessage, startAgentWorkflow],
+    [createMessage, startAgentWorkflow, t],
   );
 
   const onSubmitMessage = useCallback(
@@ -112,4 +113,9 @@ function createThreadTitle(messageContent: string): string {
   const truncatedMessageContent = messageContent.slice(0, titleMaxLength);
   const punctuation = messageContent.length > titleMaxLength ? '...' : '';
   return truncatedMessageContent + punctuation;
+}
+
+// Designer sends the files of the app to the assistant, and refuses when they are too large.
+function isAppTooLarge(error: unknown): boolean {
+  return isHttpError(error) && error.response?.status === ServerCodes.TooLargeContent;
 }

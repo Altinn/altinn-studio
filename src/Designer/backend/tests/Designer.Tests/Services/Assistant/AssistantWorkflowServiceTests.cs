@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Evaluators;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.ApiKey;
@@ -15,7 +14,6 @@ using Altinn.Studio.Designer.Services.Interfaces.Assistant;
 using Altinn.Studio.Designer.Services.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
@@ -32,6 +30,7 @@ public class AssistantWorkflowServiceTests
     private const string PermissionCommand = "permission";
 
     private static readonly DateTimeOffset s_now = new(2026, 11, 12, 10, 0, 0, TimeSpan.Zero);
+    private static readonly AssistantWorkflowFile s_layout = new("App/ui/layouts/Side1.json", [0xEF, 0xBB, 0xBF]);
 
     private readonly Guid _threadId = Guid.NewGuid();
     private readonly Mock<IChatService> _chatServiceMock = new();
@@ -39,6 +38,7 @@ public class AssistantWorkflowServiceTests
     private readonly Mock<IAssistantWebSocketService> _webSocketServiceMock = new();
     private readonly Mock<IApiKeyService> _apiKeyServiceMock = new();
     private readonly Mock<IAssistantServiceClient> _assistantClientMock = new();
+    private readonly Mock<IAssistantWorkingCopy> _workingCopyMock = new();
     private readonly List<string> _calls = [];
 
     private AssistantWorkflowStartRequest _sentStartRequest;
@@ -47,6 +47,9 @@ public class AssistantWorkflowServiceTests
     {
         SetupCostOrg(Org, resolvedCostOrg: Org);
         SetupThreadOwnership(Org, App, Developer);
+        _workingCopyMock
+            .Setup(w => w.ReadFiles(It.IsAny<AltinnRepoEditingContext>()))
+            .Returns(new AssistantWorkingCopyFiles("master", [s_layout]));
         _webSocketServiceMock
             .Setup(ws => ws.RegisterSessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback(() => _calls.Add("register"))
@@ -96,7 +99,9 @@ public class AssistantWorkflowServiceTests
         Assert.Equal("master", _sentStartRequest.Branch);
         Assert.True(_sentStartRequest.AllowAppChanges);
         Assert.Equal(Org, _sentStartRequest.CostOrg);
-        Assert.Equal($"http://test-repos/{Org}/{App}.git", _sentStartRequest.RepoUrl);
+        Assert.Equal(Org, _sentStartRequest.Org);
+        Assert.Equal(App, _sentStartRequest.App);
+        Assert.Equal([s_layout], _sentStartRequest.Files);
         AssistantWorkflowAttachment attachment = Assert.Single(_sentStartRequest.Attachments);
         Assert.Equal("krav.pdf", attachment.Name);
         Assert.Equal("application/pdf", attachment.MimeType);
@@ -129,7 +134,22 @@ public class AssistantWorkflowServiceTests
 
         Assert.Equal(AssistantWorkflowStatus.Success, status);
         Assert.Equal("nfk", _sentStartRequest.CostOrg);
-        Assert.Equal($"http://test-repos/{OwnOrg}/{App}.git", _sentStartRequest.RepoUrl);
+        Assert.Equal(OwnOrg, _sentStartRequest.Org);
+    }
+
+    [Fact]
+    public async Task StartWorkflow_RefusesAnAppThatIsTooLargeForTheAssistant()
+    {
+        _workingCopyMock
+            .Setup(w => w.ReadFiles(It.IsAny<AltinnRepoEditingContext>()))
+            .Returns((AssistantWorkingCopyFiles)null);
+
+        var status = await CreateService()
+            .StartWorkflow(EditingContext(), _threadId, CreateStartRequest(), CancellationToken.None);
+
+        Assert.Equal(AssistantWorkflowStatus.AppTooLarge, status);
+        _apiKeyServiceMock.VerifyNoOtherCalls();
+        _assistantClientMock.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -337,7 +357,6 @@ public class AssistantWorkflowServiceTests
         new()
         {
             Goal = "Lag et skjema fra vedlegget",
-            Branch = "master",
             AllowAppChanges = true,
             Attachments = [.. attachments],
         };
@@ -356,7 +375,7 @@ public class AssistantWorkflowServiceTests
             _webSocketServiceMock.Object,
             _apiKeyServiceMock.Object,
             _assistantClientMock.Object,
-            Options.Create(new ServiceRepositorySettings { RepositoryBaseURL = "http://test-repos" }),
+            _workingCopyMock.Object,
             new FakeTimeProvider(s_now),
             NullLogger<AssistantWorkflowService>.Instance
         );

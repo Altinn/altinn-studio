@@ -3,8 +3,11 @@ import type { MockedFunction } from 'vitest';
 import { act } from '@testing-library/react';
 import type { UserMessage, WorkflowEvent } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
+import { app, org } from '@designer/testing/testids';
+import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
+import { QueryKey } from 'app-shared/types/QueryKey';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
-import { createThreadState, renderUseAssistantWorkflow } from './testUtils';
+import { createThreadState, renderUseAssistantWorkflow, renderWithAgentEvents } from './testUtils';
 
 vi.mock('../useAssistantWebSocket/useAssistantWebSocket');
 
@@ -467,32 +470,21 @@ describe('useWorkflowEvents', () => {
     expect(threads.refreshMessages).toHaveBeenCalledWith('thread-a');
   });
 
-  it("does not reset this app's repository for a run belonging to another app", async () => {
-    const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
-    const threads = createThreadState({
-      selectedThreadId: 'thread-a',
-      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
-    });
+  it("does not refresh this app's queries for a run belonging to another app", async () => {
+    const queryClient = createQueryClientMock();
+    queryClient.setQueryData([QueryKey.RepoStatus, org, app], {});
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+    const { sendEvent } = renderWithAgentEvents(threads, {}, queryClient);
 
-    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
-    mockUseAssistantWebSocket.mockReturnValue({
-      connectionStatus: 'connected',
-      onAgentMessage: vi.fn((callback) => {
-        capturedOnAgentMessage = callback;
-      }),
-    });
-
-    renderUseAssistantWorkflow(threads, { resetRepoChanges });
-
-    await act(async () => {
-      capturedOnAgentMessage!({
+    await act(async () =>
+      sendEvent({
         type: 'assistant_message',
         session_id: 'thread-from-other-app',
-        data: { pushedBranch: 'assistant_thread-from-other-app' },
-      });
-    });
+        data: { filesChanged: ['App/ui/layouts/Side1.json'] },
+      }),
+    );
 
-    expect(resetRepoChanges).not.toHaveBeenCalled();
+    expect(queryClient.getQueryState([QueryKey.RepoStatus, org, app])?.isInvalidated).toBe(false);
     expect(threads.createMessage).not.toHaveBeenCalled();
     expect(threads.refreshMessages).not.toHaveBeenCalled();
   });

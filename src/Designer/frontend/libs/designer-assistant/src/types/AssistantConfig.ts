@@ -1,6 +1,6 @@
 export interface AssistantMessageData {
-  /** The session branch that the assistant pushed a commit to. Designer checks out only this branch. */
-  pushedBranch?: string;
+  /** The files that Designer wrote into the working copy. */
+  filesChanged?: string[];
   traceId?: string;
   eventId?: string;
 }
