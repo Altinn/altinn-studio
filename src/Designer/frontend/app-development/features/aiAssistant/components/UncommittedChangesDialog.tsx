@@ -1,26 +1,17 @@
 import { useId, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  StudioButton,
-  StudioDialog,
-  StudioHeading,
-  StudioParagraph,
-  StudioSpinner,
-} from '@designer/components';
+import { StudioButton, StudioDialog, StudioHeading, StudioParagraph } from '@designer/components';
 import type { UserMessage } from '@designer/assistant';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { useRepoMetadataQuery, useRepoStatusQuery } from 'app-shared/hooks/queries';
 import { usePreviewContext } from 'app-shared/contexts/PreviewContext';
-import type { RepoStatus } from 'app-shared/types/RepoStatus';
 import { GiteaHeaderContextProvider } from 'app-shared/components/GiteaHeader/context/GiteaHeaderContext';
 import { VersionControlButtonsContextProvider } from 'app-shared/components/GiteaHeader/VersionControlButtons/context';
 import { CommitAndPushContent } from 'app-shared/components/GiteaHeader/VersionControlButtons/components/ShareChangesPopover/CommitAndPushContent';
+import { SyncLoadingIndicator } from 'app-shared/components/GiteaHeader/VersionControlButtons/components/SyncLoadingIndicator';
+import { hasUncommittedChanges } from 'app-shared/components/GiteaHeader/VersionControlButtons/utils/repoStatus';
 import { useGenerateDataModelsBeforeShare } from 'app-development/features/appBuilder/useGenerateDataModelsBeforeShare';
 import classes from './UncommittedChangesDialog.module.css';
-
-// Ignored files are never shared, so they do not count.
-export const hasUncommittedChanges = (repoStatus: RepoStatus): boolean =>
-  repoStatus.contentStatus.some((file) => file.fileStatus !== 'Ignored');
 
 export type UncommittedChangesDialogProps = {
   /** The message that waits for the user's choice. The dialog is open while there is one. */
@@ -105,7 +96,7 @@ export function UncommittedChangesDialog({
           </>
         )}
         {step === 'preparing' && (
-          <StudioSpinner aria-hidden spinnerTitle={t('sync_header.controlling_service_status')} />
+          <SyncLoadingIndicator heading={t('sync_header.controlling_service_status')} />
         )}
         {step === 'sharing' && repoStatus && (
           <GiteaHeaderContextProvider owner={org} repoName={app}>

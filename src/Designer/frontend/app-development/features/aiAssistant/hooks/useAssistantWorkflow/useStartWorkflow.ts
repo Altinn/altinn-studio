@@ -1,9 +1,10 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { UserAttachment, UserMessage } from '@designer/assistant';
-import { ServerCodes } from 'app-shared/enums/ServerCodes';
-import { isHttpError } from 'app-shared/utils/networking';
-import { useStartAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useStartAssistantWorkflowMutation';
+import {
+  isAppTooLargeError,
+  useStartAssistantWorkflowMutation,
+} from 'app-shared/hooks/mutations/useStartAssistantWorkflowMutation';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
 import { createWorkflowFormData } from '../../utils/workflowFormData';
 import { createWorkflowErrorMessage, WORKFLOW_ERROR_MESSAGE } from '../../utils/messageUtils';
@@ -77,7 +78,7 @@ export const useStartWorkflow = ({
         createMessage(
           threadId,
           createWorkflowErrorMessage(
-            isAppTooLarge(error) ? t('ai_assistant.app_too_large') : WORKFLOW_ERROR_MESSAGE,
+            isAppTooLargeError(error) ? t('ai_assistant.app_too_large') : WORKFLOW_ERROR_MESSAGE,
           ),
         );
       }
@@ -115,7 +116,3 @@ function createThreadTitle(messageContent: string): string {
   return truncatedMessageContent + punctuation;
 }
 
-// Designer sends the files of the app to the assistant, and refuses when they are too large.
-function isAppTooLarge(error: unknown): boolean {
-  return isHttpError(error) && error.response?.status === ServerCodes.TooLargeContent;
-}

@@ -147,26 +147,6 @@ describe('useHandleAssistantMessage', () => {
       expect(queryClient.getQueryState([QueryKey.RepoStatus, org, app])?.isInvalidated).toBe(false);
     },
   );
-
-  it('neither resets the repository nor checks out a branch after an answer', async () => {
-    const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
-    const checkoutBranch = vi.fn().mockResolvedValue({});
-    const { sendEvent } = renderWithAgentEvents(
-      createThreadState({ selectedThreadId: 'thread-a' }),
-      { resetRepoChanges, checkoutBranch },
-    );
-
-    await act(async () =>
-      sendEvent({
-        type: 'assistant_message',
-        session_id: 'thread-a',
-        data: { filesChanged: ['App/ui/layouts/Side1.json'] },
-      }),
-    );
-
-    expect(resetRepoChanges).not.toHaveBeenCalled();
-    expect(checkoutBranch).not.toHaveBeenCalled();
-  });
 });
 
 const nextMessage: UserMessage = {

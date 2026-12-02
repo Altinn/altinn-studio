@@ -97,8 +97,7 @@ public class AssistantWorkingCopyTests : IDisposable
             Change("App/old.json", "[]", null)
         );
 
-        Assert.Equal(["App/a.json", "App/ui/new.json", "App/old.json"], outcome.AppliedFiles);
-        Assert.Empty(outcome.ConflictingFiles);
+        Assert.True(outcome.Applied);
         Assert.Equal("{\"a\": 1}", Read("App/a.json"));
         Assert.Equal("{}", Read("App/ui/new.json"));
         Assert.False(File.Exists(Path.Join(_repoDir, "App/old.json")));
@@ -115,7 +114,6 @@ public class AssistantWorkingCopyTests : IDisposable
             Change("App/old.json", "[]", "[2]")
         );
 
-        Assert.Empty(outcome.AppliedFiles);
         Assert.Equal(["App/old.json"], outcome.ConflictingFiles);
         Assert.Equal("{}", Read("App/a.json"));
         Assert.False(AssistantAttribution.IsMarked(Path.Join(_repoDir, ".git")));
@@ -129,8 +127,7 @@ public class AssistantWorkingCopyTests : IDisposable
 
         AssistantChangeSetOutcome outcome = await Apply(changes);
 
-        Assert.Equal(["App/a.json", "App/old.json"], outcome.AppliedFiles);
-        Assert.Empty(outcome.ConflictingFiles);
+        Assert.True(outcome.Applied);
     }
 
     [Fact]
@@ -143,7 +140,6 @@ public class AssistantWorkingCopyTests : IDisposable
         );
 
         Assert.True(outcome.BranchChanged);
-        Assert.Empty(outcome.AppliedFiles);
         Assert.Equal("{}", Read("App/a.json"));
     }
 

@@ -83,7 +83,7 @@ public class AssistantWebSocketServiceTests
     public async Task TryApplyChangeSet_WritesTheChangesIntoTheAppOfTheThreadAndKeepsOnlyThePaths()
     {
         SetupThread();
-        SetupApply(new AssistantChangeSetOutcome(["App/a.json"], [], BranchChanged: false));
+        SetupApply(new AssistantChangeSetOutcome([], BranchChanged: false));
         JsonNode message = CreateAnswerWithChanges();
 
         await CreateService().TryApplyChangeSetAsync(Developer, message);
@@ -114,14 +114,13 @@ public class AssistantWebSocketServiceTests
     public async Task TryApplyChangeSet_NamesTheFilesThatTheDeveloperChangedWhileTheAssistantWorked()
     {
         SetupThread();
-        SetupApply(new AssistantChangeSetOutcome([], ["App/a.json", "App/b.json"], BranchChanged: false));
+        SetupApply(new AssistantChangeSetOutcome(["App/a.json", "App/b.json"], BranchChanged: false));
         JsonNode message = CreateAnswerWithChanges();
 
         await CreateService().TryApplyChangeSetAsync(Developer, message);
 
         JsonNode data = message["data"]!;
         Assert.Empty(data["filesChanged"]!.AsArray());
-        Assert.Equal(2, data["conflictingFiles"]!.AsArray().Count);
         Assert.Equal(
             "Ferdig.\n\nJeg la ikke inn endringene i appen, fordi du endret `App/a.json` og `App/b.json` mens jeg "
                 + "jobbet. Be meg om endringene igjen hvis du fortsatt vil ha dem.",
@@ -133,7 +132,7 @@ public class AssistantWebSocketServiceTests
     public async Task TryApplyChangeSet_SaysSoWhenTheBranchChanged()
     {
         SetupThread();
-        SetupApply(new AssistantChangeSetOutcome([], ["App/a.json"], BranchChanged: true));
+        SetupApply(new AssistantChangeSetOutcome([], BranchChanged: true));
         JsonNode message = CreateAnswerWithChanges();
 
         await CreateService().TryApplyChangeSetAsync(Developer, message);
@@ -215,7 +214,6 @@ public class AssistantWebSocketServiceTests
               "session_id": "{{s_threadId}}",
               "data": {
                 "content": "Ferdig.",
-                "filesChanged": ["App/a.json"],
                 "changes": [{"path": "App/a.json", "baseSha256": "abc", "dataBase64": "e30="}],
                 "branch": "master"
               }

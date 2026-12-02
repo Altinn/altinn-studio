@@ -388,14 +388,16 @@ public class AssistantWebSocketService : IAssistantWebSocketService, IDisposable
                 branch,
                 changes
             );
-            data["filesChanged"] = ToJsonArray(outcome.AppliedFiles);
-            if (outcome.BranchChanged)
+            if (outcome.Applied)
+            {
+                data["filesChanged"] = new JsonArray([.. changes.Select(change => JsonValue.Create(change.Path))]);
+            }
+            else if (outcome.BranchChanged)
             {
                 notice = "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet.";
             }
-            else if (outcome.ConflictingFiles.Count > 0)
+            else
             {
-                data["conflictingFiles"] = ToJsonArray(outcome.ConflictingFiles);
                 notice =
                     $"Jeg la ikke inn endringene i appen, fordi du endret {NorwegianList(outcome.ConflictingFiles)} "
                     + "mens jeg jobbet. Be meg om endringene igjen hvis du fortsatt vil ha dem.";
@@ -412,9 +414,6 @@ public class AssistantWebSocketService : IAssistantWebSocketService, IDisposable
             data["content"] = $"{ReadOptional(data, "content", AsString)}\n\n{notice}".TrimStart();
         }
     }
-
-    private static JsonArray ToJsonArray(IEnumerable<string> values) =>
-        new([.. values.Select(value => JsonValue.Create(value))]);
 
     private static string NorwegianList(IReadOnlyList<string> paths)
     {

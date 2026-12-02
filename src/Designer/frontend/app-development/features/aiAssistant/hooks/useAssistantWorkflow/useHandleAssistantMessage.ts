@@ -42,8 +42,6 @@ export const useHandleAssistantMessage = ({
       // replica that could not save the answer, so each copy gets the messages again.
       // If you save a copy here, the thread shows the answer two times.
       refreshMessages(threadId);
-      // Each replica that forwards the answer has applied it, so each copy can refresh.
-      if (assistantMessage.filesChanged?.length) refreshAppQueries();
 
       // eventId is stamped on every answer; traceId only exists when Langfuse is on.
       const dedupeId = assistantMessage.eventId ?? assistantMessage.traceId;
@@ -59,6 +57,7 @@ export const useHandleAssistantMessage = ({
 
       runTracker.markTerminated(threadId);
       setWorkflowStatus(threadId, { isActive: false });
+      if (assistantMessage.filesChanged?.length) refreshAppQueries();
     },
     [refreshMessages, refreshAppQueries, runTracker, setWorkflowStatus],
   );

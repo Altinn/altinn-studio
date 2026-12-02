@@ -10,7 +10,6 @@ import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
 import { renderWithProviders } from 'app-development/test/mocks';
 import {
   UncommittedChangesDialog,
-  hasUncommittedChanges,
   type UncommittedChangesDialogProps,
 } from './UncommittedChangesDialog';
 
@@ -35,16 +34,6 @@ const changedTexts = statusWith({
 });
 const clean = statusWith();
 const withPushRights = { ...repository, permissions: { admin: false, pull: true, push: true } };
-
-describe('hasUncommittedChanges', () => {
-  it('counts changed files, but not ignored ones', () => {
-    expect(hasUncommittedChanges(changedTexts)).toBe(true);
-    expect(
-      hasUncommittedChanges(statusWith({ filePath: 'bin/a.dll', fileStatus: 'Ignored' })),
-    ).toBe(false);
-    expect(hasUncommittedChanges({ ...clean, aheadBy: 2 })).toBe(false);
-  });
-});
 
 describe('UncommittedChangesDialog', () => {
   it('tells the user that the assistant works on top of their changes', () => {

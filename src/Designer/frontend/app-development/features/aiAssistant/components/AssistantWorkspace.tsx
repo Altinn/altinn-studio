@@ -8,7 +8,8 @@ import {
 } from '../hooks';
 import { Preview } from './Preview';
 import { FileBrowser } from './FileBrowser';
-import { UncommittedChangesDialog, hasUncommittedChanges } from './UncommittedChangesDialog';
+import { UncommittedChangesDialog } from './UncommittedChangesDialog';
+import { hasUncommittedChanges } from 'app-shared/components/GiteaHeader/VersionControlButtons/utils/repoStatus';
 import classes from '../AiAssistant.module.css';
 import { useRepoStatusQuery, useUserQuery } from 'app-shared/hooks/queries';
 import { useChatFeedbackMutation } from 'app-shared/hooks/mutations/useChatFeedbackMutation';
