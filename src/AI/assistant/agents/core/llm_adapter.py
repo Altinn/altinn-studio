@@ -7,12 +7,14 @@ import json
 import os
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from shared.config.base_config import get_config
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
+from shared.utils.pii_tokens import PiiTokens, current_tokens
 
 from .messages import (
     AssistantMessage,
@@ -27,6 +29,49 @@ from .messages import (
 )
 
 log = get_logger(__name__)
+
+
+def _with_swapped_text[M: UserMessage | AssistantMessage](message: M, swap: Callable[[str], str]) -> M:
+    """The message with `swap` applied to its text, its tool inputs and its tool results."""
+    if isinstance(message.content, str):
+        return replace(message, content=swap(message.content))
+    return replace(message, content=[_with_swapped_block(block, swap) for block in message.content])
+
+
+def _with_swapped_block(block: ContentBlock, swap: Callable[[str], str]) -> ContentBlock:
+    if isinstance(block, TextBlock):
+        return replace(block, text=swap(block.text))
+    if isinstance(block, ToolUseBlock):
+        return replace(block, input={key: _swap_strings(value, swap) for key, value in block.input.items()})
+    return replace(block, content=swap(block.content))
+
+
+def _swap_strings(value: Any, swap: Callable[[str], str]) -> Any:
+    if isinstance(value, str):
+        return swap(value)
+    if isinstance(value, dict):
+        return {key: _swap_strings(item, swap) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_swap_strings(item, swap) for item in value]
+    return value
+
+
+def _unmasked_text_deltas(callback: TextDeltaCallback | None, tokens: PiiTokens) -> TextDeltaCallback | None:
+    """Stream the text with the values in place of the tokens. A token that is not complete waits for its end."""
+    if callback is None:
+        return None
+    shown = ""
+
+    def forward(_delta: str, accumulated: str) -> None:
+        nonlocal shown
+        visible = tokens.unmask_streamed(accumulated)
+        if visible == shown:
+            return
+        delta = visible[len(shown) :] if visible.startswith(shown) else visible
+        shown = visible
+        callback(delta, visible)
+
+    return forward
 
 
 def _trace_input_summary(
@@ -112,7 +157,11 @@ for the entire tool-generation window.
 
 
 class LLMAdapter(ABC):
-    """Provider-neutral chat interface used by the loop."""
+    """Provider-neutral chat interface used by the loop.
+
+    The model sees a token such as «EMAIL_1» in place of each personal identifier. The messages that `chat` gets and
+    returns have the real values.
+    """
 
     model: str
 
@@ -224,6 +273,9 @@ class AnthropicAdapter(LLMAdapter):
         on_text_delta: TextDeltaCallback | None = None,
         on_tool_use_start: ToolUseStartCallback | None = None,
     ) -> AssistantMessage:
+        tokens = current_tokens()
+        messages = [_with_swapped_text(message, tokens.mask) for message in messages]
+        system_prompt = tokens.mask(system_prompt)
         with trace_generation(
             "agentic_loop_llm_call",
             model=self.model,
@@ -266,7 +318,7 @@ class AnthropicAdapter(LLMAdapter):
             # mid-token typing for that turn, but the turn itself recovers.
             response = await self._stream_or_fallback(
                 kwargs=kwargs,
-                on_text_delta=on_text_delta,
+                on_text_delta=_unmasked_text_deltas(on_text_delta, tokens),
                 on_tool_use_start=on_tool_use_start,
             )
 
@@ -318,7 +370,7 @@ class AnthropicAdapter(LLMAdapter):
                         cache_creation=usage["cache_creation_input_tokens"],
                     ),
                 )
-            return assistant
+            return _with_swapped_text(assistant, tokens.unmask)
 
 
 def _with_tool_cache_breakpoint(tool_schemas: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -476,6 +528,9 @@ class OpenAIAdapter(LLMAdapter):
         # Streaming for OpenAI/Azure-OpenAI tool calls isn't wired yet;
         # silently fall back to non-streaming and ignore the callbacks.
         del on_text_delta, on_tool_use_start
+        tokens = current_tokens()
+        messages = [_with_swapped_text(message, tokens.mask) for message in messages]
+        system_prompt = tokens.mask(system_prompt)
         with trace_generation(
             "agentic_loop_llm_call",
             model=self.model,
@@ -545,7 +600,7 @@ class OpenAIAdapter(LLMAdapter):
                         cache_creation=usage["cache_creation_input_tokens"],
                     ),
                 )
-            return assistant
+            return _with_swapped_text(assistant, tokens.unmask)
 
 
 def _message_to_openai(message: Message) -> list[dict[str, Any]]:

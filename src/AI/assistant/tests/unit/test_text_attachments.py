@@ -14,6 +14,7 @@ import pytest
 
 from agents.services.llm.llm_client import _build_anthropic_user_content
 from shared.models.attachments import AgentAttachment
+from shared.utils.pii_tokens import PiiTokens
 from shared.utils.spotlight import ATTACHMENT_TAG, close_delimiter, open_delimiter
 
 from .attachment_helpers import content_blocks, make_attachment, stub_llm_client
@@ -29,11 +30,11 @@ CONVERTERS = [
 
 
 def _openai_content(attachment: AgentAttachment) -> list[dict]:
-    return content_blocks(stub_llm_client()._build_human_message("Extract fields", [attachment]))
+    return content_blocks(stub_llm_client()._build_human_message("Extract fields", [attachment], PiiTokens()))
 
 
 def _anthropic_content(attachment: AgentAttachment) -> list[dict]:
-    content = _build_anthropic_user_content("Extract fields", [attachment])
+    content = _build_anthropic_user_content("Extract fields", [attachment], PiiTokens())
     assert isinstance(content, list)
     return content
 

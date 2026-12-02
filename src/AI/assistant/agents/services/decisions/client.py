@@ -10,6 +10,7 @@ import httpx
 
 from shared.config.base_config import get_config
 from shared.utils.langfuse_utils import trace_span
+from shared.utils.pii_tokens import current_tokens
 
 # A call takes about half a second.
 TIMEOUT_SECONDS = 10
@@ -33,7 +34,10 @@ async def decide(messages: list[dict[str, str]], questions: list[dict[str, Any]]
     """Ask the questions about the messages, and return each answer by question name. Raises when the call fails.
 
     An answer is `{"type": "predicate", "probability": …}`, or `{"type": "refusal"}` when the model would not answer.
+    The model sees a token such as «EMAIL_1» in place of each personal identifier in the messages.
     """
+    tokens = current_tokens()
+    messages = [{**message, "content": tokens.mask(message["content"])} for message in messages]
     config = get_config()
     body = {"model": config.DECISION_MODEL, "input": messages, "questions": questions}
     fingerprint = hashlib.sha256(json.dumps([messages[:-1], questions]).encode()).hexdigest()[:FINGERPRINT_LENGTH]

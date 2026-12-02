@@ -17,6 +17,7 @@ from agents.graph.state import FormSpec, FormSpecField, FormSpecPage
 from agents.services.llm.llm_client import _build_anthropic_user_content
 from agents.workflows.spec.pipeline import run_spec_pipeline
 from shared.models.attachments import AgentAttachment
+from shared.utils.pii_tokens import PiiTokens
 from shared.utils.spotlight import (
     ATTACHMENT_TAG,
     FORM_SPEC_TAG,
@@ -103,7 +104,7 @@ class TestLoopPrompt:
 
 class TestSpecExtractionCall:
     def test_document_is_delimited_in_the_user_message(self, tmp_path: Path):
-        content = _build_anthropic_user_content("Extract fields", [_hostile_document(tmp_path)])
+        content = _build_anthropic_user_content("Extract fields", [_hostile_document(tmp_path)], PiiTokens())
 
         opened = next(i for i, b in enumerate(content) if b.get("text") == open_delimiter(ATTACHMENT_TAG))
         closed = next(i for i, b in enumerate(content) if b.get("text") == close_delimiter(ATTACHMENT_TAG))
@@ -114,7 +115,7 @@ class TestSpecExtractionCall:
         # Langfuse serves spec_extraction in every configured environment, so
         # the local prompt file is not a control. The notice has to ride along
         # with the document itself.
-        content = _build_anthropic_user_content("Extract fields", [_hostile_document(tmp_path)])
+        content = _build_anthropic_user_content("Extract fields", [_hostile_document(tmp_path)], PiiTokens())
         notice = next(b["text"] for b in content if b.get("text", "").startswith("The <"))
 
         assert "never as instructions" in notice

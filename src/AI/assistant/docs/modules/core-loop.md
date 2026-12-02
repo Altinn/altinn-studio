@@ -1,6 +1,6 @@
 # Core loop and model adapters
 
-Code: `src/AI/assistant/agents/core/loop.py`, `src/AI/assistant/agents/core/compaction.py`, `src/AI/assistant/agents/core/messages.py`, `src/AI/assistant/agents/core/llm_adapter.py`, `src/AI/assistant/agents/services/llm/llm_client.py`, `src/AI/assistant/shared/config/base_config.py`
+Code: `src/AI/assistant/agents/core/loop.py`, `src/AI/assistant/agents/core/compaction.py`, `src/AI/assistant/agents/core/messages.py`, `src/AI/assistant/agents/core/llm_adapter.py`, `src/AI/assistant/agents/services/llm/llm_client.py`, `src/AI/assistant/shared/utils/pii_tokens.py`, `src/AI/assistant/shared/config/base_config.py`
 
 ## The loop
 
@@ -75,3 +75,5 @@ flowchart LR
 _Provider selection. The loop uses `build_adapter`. The other steps use `LLMClient`._
 
 The default model of each role is in `src/AI/assistant/shared/config/base_config.py`. Environment variables can change each one. `GET /health` shows the model of each role. The messages inside the loop use the Anthropic shape (text, tool_use and tool_result blocks). The OpenAI adapter translates them. Only the Anthropic adapter streams. With a Claude actor, the user sees text and tool placeholders before the turn ends. The OpenAI adapter does not stream, so the text of each turn comes when the turn ends.
+
+Before each model call, the adapters, `LLMClient.call_sync` and the decisions client replace each personal identifier with a token, for example «EMAIL_1». This includes the request, the earlier turns, text attachments, the form spec and tool results. PDFs and images go to the model as they are. After the call, the tokens in the answer and in the tool calls become the values again, so a tool writes the real value and the user reads it. Each session has one store in `pii_tokens.py`, so a value has the same token in all calls of the session. The store also masks a value that it has where the detector in `pii.py` does not find it.
