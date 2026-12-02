@@ -19,12 +19,16 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// service owner, so the policy is made to grant the service owner every action these data types name.
 /// </item>
 /// <item>
-/// In a task in which neither the signing validator nor the <c>minCount</c> of the signature data type requires a
-/// signature (ALTINNAPP1031): <c>runDefaultValidator</c> in the task's signature configuration, and a
-/// <c>minCount</c> of 1 on the data type when the task has no signee provider whose signees must sign. The app
-/// frontend signs before it sends an instance on, so this is what the task already assumes. A task that does not
-/// list the <c>sign</c> action, one whose <c>runDefaultValidator</c> is written out as false, and one whose
-/// <c>minCount</c> would then apply in a task that is not changed, get a to-do instead.
+/// In a task in which no <c>minCount</c> above 0 on the signature data type applies (ALTINNAPP1031): a
+/// <c>minCount</c> of 1 on the data type, which applies in a task that the data type's <c>taskIds</c> lists and in
+/// a task whose signing validator runs. A task with a signee provider gets <c>runDefaultValidator</c> too, which
+/// requires every signee to sign. A task without one does not: the count then applies through <c>taskIds</c>, and
+/// the signing validator fails for a signature with neither a national identity number nor an organisation number,
+/// such as a system user's. The app frontend signs before it sends an instance on, so this is what the task
+/// already assumes. A task that does not list the <c>sign</c> action, one whose <c>runDefaultValidator</c> is
+/// written out as false, one whose data type's <c>taskIds</c> do not list it, one whose <c>minCount</c> would
+/// then apply in a task that is not changed, and one that shares its signature data type with an earlier signing
+/// task, get a to-do instead.
 /// </item>
 /// </list>
 ///
@@ -127,14 +131,28 @@ internal static class SigningSetupMigration
         foreach (var dataType in signingDataTypes)
             Plan(json, dataType, edits, changes);
 
+        var sharing = FindSharing(process, dataTypes);
         var unsigned = tasks.Select(task => FindUnenforced(task, dataTypes)).OfType<Unenforced>().ToList();
-        var updatedProcess = PlanRequiredSignatures(processText, process, dataTypes, unsigned, edits);
+        var updatedProcess = PlanRequiredSignatures(processText, process, dataTypes, unsigned, sharing, edits);
 
         foreach (var dataType in dataTypes)
         {
             if (dataType.Added.Count > 0 && dataType.Last is { } last)
                 edits.Add(Append(json, last, dataType.Added));
         }
+
+        // Before the data types are written: they require the actions from then on, whatever the policy grants.
+        var requiredActions = signingDataTypes
+            .SelectMany(dataType => new[] { dataType.ReadAction?.Action, dataType.WriteAction?.Action })
+            .Select(action => action ?? DefaultAction)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        IReadOnlyList<UpgradeMessage> policyMessages =
+            requiredActions.Count > 0
+                ? (
+                    await new ServiceOwnerPolicyMigrator(projectFolder).GrantSigningDataActions(requiredActions)
+                ).Messages
+                : [];
 
         if (edits.Count > 0)
             await Utf8TextFile.Write(metadataFile, Apply(json, edits), hadBom);
@@ -152,34 +170,102 @@ internal static class SigningSetupMigration
             );
         }
 
-        var requiredActions = signingDataTypes
-            .SelectMany(dataType => new[] { dataType.ReadAction?.Action, dataType.WriteAction?.Action })
-            .Select(action => action ?? DefaultAction)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-        if (requiredActions.Count > 0)
-        {
-            var policy = await new ServiceOwnerPolicyMigrator(projectFolder).GrantSigningDataActions(requiredActions);
-            messages.AddRange(policy.Messages);
-        }
+        messages.AddRange(policyMessages);
 
         foreach (var task in unsigned.Where(task => task.LeftBecause is null))
-            messages.Warn(DescribeRequired(task));
+            messages.Add(DescribeRequired(task));
 
-        foreach (var left in unsigned.Where(task => task.LeftBecause is not null))
+        // A task that shares its signature data type with an earlier one is told about that instead, whatever the
+        // upgrade set on the data type for the earlier task.
+        foreach (var task in unsigned.Where(task => task.LeftBecause is not null && !sharing.ContainsKey(task.Task)))
         {
-            // A minCount set for another task changes what is left to do in a task that shares the data type.
-            if (FindUnenforced(left.Task, dataTypes) is not { } task)
-                continue;
-
             messages.Todo(
                 $"Nothing in the configuration of signing task '{task.Task.Id}' requires a signature: {task.Reason}. "
-                    + $"The upgrade leaves it as it is, since {left.LeftBecause}. {task.Fix}, unless a validator of "
+                    + $"The upgrade leaves it as it is, since {task.LeftBecause}. {task.Fix}, unless a validator of "
                     + "the app's own requires the signatures."
             );
         }
 
+        foreach (var (task, earlier) in sharing)
+        {
+            messages.Todo(
+                $"Signing task '{task.Id}' keeps its signatures in the data type '{task.SignatureDataType}', as "
+                    + $"signing task '{earlier.Id}' does, so a signature from '{earlier.Id}' also counts towards the "
+                    + $"data type's minCount in '{task.Id}'. The upgrade leaves the task as it is. Give each signing "
+                    + "task a signature data type of its own, unless a validator of the app's own requires the "
+                    + $"signatures of '{task.Id}'."
+            );
+        }
+
+        foreach (var task in tasks)
+        {
+            foreach (
+                var (setting, id) in new[]
+                {
+                    ("signatureDataType", task.SignatureDataType),
+                    ("signeeStatesDataTypeId", task.SigneeStatesDataType),
+                }
+            )
+            {
+                if (string.IsNullOrEmpty(id) || dataTypes.Exists(dataType => dataType.Id == id))
+                    continue;
+
+                messages.Todo(
+                    $"Signing task '{task.Id}' names the data type '{id}' in <altinn:{setting}>, and {MetadataPath} "
+                        + $"has no data type with that id, so the upgrade could not set it up. Add the data type "
+                        + $"with {ContributorsName} of [\"{AppOwned}\"], and with {ReadActionName} and "
+                        + $"{WriteActionName} of an action that policy.xml grants to the service owner only."
+                );
+            }
+        }
+
         return new MigrationResult(messages);
+    }
+
+    /// <summary>
+    /// The signing tasks that keep their signatures in the data type of an earlier signing task, each with the
+    /// first such task. A task is earlier when an instance can move on from it to the other, and a data type
+    /// counts its signatures whatever task they were made in.
+    /// </summary>
+    private static Dictionary<SigningTask, SigningTask> FindSharing(ProcessContent process, List<DataType> dataTypes)
+    {
+        var sharing = new Dictionary<SigningTask, SigningTask>();
+        foreach (
+            var sameDataType in process
+                .SigningTasks.Where(task => dataTypes.Exists(dataType => dataType.Id == task.SignatureDataType))
+                .GroupBy(task => task.SignatureDataType, StringComparer.Ordinal)
+                .Where(tasks => tasks.Count() > 1)
+        )
+        {
+            foreach (var earlier in sameDataType)
+            {
+                var reached = ReachableFrom(earlier.Id, process.Flows);
+                foreach (var task in sameDataType)
+                {
+                    if (task != earlier && reached.Contains(task.Id))
+                        sharing.TryAdd(task, earlier);
+                }
+            }
+        }
+
+        return sharing;
+    }
+
+    /// <summary>The ids an instance can move on to from the element, following the sequence flows.</summary>
+    private static HashSet<string> ReachableFrom(string id, ILookup<string, string> flows)
+    {
+        var reached = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>([id]);
+        while (pending.TryPop(out var from))
+        {
+            foreach (var target in flows[from])
+            {
+                if (reached.Add(target))
+                    pending.Push(target);
+            }
+        }
+
+        return reached;
     }
 
     /// <summary>
@@ -192,12 +278,17 @@ internal static class SigningSetupMigration
         ProcessContent process,
         List<DataType> dataTypes,
         List<Unenforced> unsigned,
+        Dictionary<SigningTask, SigningTask> sharing,
         List<Edit> edits
     )
     {
         foreach (var task in unsigned)
         {
-            if (!task.Task.ListsSign)
+            if (sharing.TryGetValue(task.Task, out var earlier))
+            {
+                task.LeftBecause = $"signing task '{earlier.Id}' keeps its signatures in the same data type";
+            }
+            else if (!task.Task.ListsSign)
             {
                 task.LeftBecause =
                     "the task does not list the sign action, so requiring a signature would leave no way to "
@@ -207,17 +298,23 @@ internal static class SigningSetupMigration
             {
                 task.LeftBecause = "<altinn:runDefaultValidator> is written out as false";
             }
+            else if (task.NeedsListing)
+            {
+                task.LeftBecause =
+                    $"the taskIds of the data type '{task.Signatures.Id}' do not list the task, and the upgrade "
+                    + "does not change the tasks a data type belongs to";
+            }
         }
 
         // A minCount applies in every task the data type's taskIds list, and in every signing task that runs the
         // signing validator on the data type. It is set only when the upgrade changes all of them.
         foreach (
-            var sharing in unsigned
+            var sameDataType in unsigned
                 .Where(task => task.LeftBecause is null && task.NeedsMinCount)
                 .GroupBy(t => t.Signatures)
         )
         {
-            var dataType = sharing.Key;
+            var dataType = sameDataType.Key;
             var changed = unsigned
                 .Where(task => task.LeftBecause is null && task.Signatures == dataType)
                 .Select(task => task.Task.Id)
@@ -240,7 +337,7 @@ internal static class SigningSetupMigration
             if (others.Count == 0)
                 continue;
 
-            foreach (var task in sharing)
+            foreach (var task in sameDataType)
             {
                 task.LeftBecause =
                     $"a minCount on the data type '{dataType.Id}' would apply in task(s) "
@@ -250,7 +347,7 @@ internal static class SigningSetupMigration
 
         string? updatedProcess = null;
         var withoutValidator = unsigned
-            .Where(task => task is { LeftBecause: null, Task.HasValidatorElement: false })
+            .Where(task => task is { LeftBecause: null, AddsValidator: true })
             .Select(task => task.Task)
             .ToList();
         if (withoutValidator.Count > 0)
@@ -273,16 +370,19 @@ internal static class SigningSetupMigration
                 edits.Add(new Edit(minCount.ValueStart, minCount.ValueEnd, "1"));
             else
                 dataType.Added.Add(("minCount", "1"));
-            dataType.MinCount = 1;
         }
 
         return updatedProcess;
     }
 
-    private static string DescribeRequired(Unenforced task)
+    /// <summary>
+    /// What the upgrade did to make the task require a signature. A to-do when it turned the signing validator on
+    /// for the signees of a signee provider, since an app may have a rule of its own for them.
+    /// </summary>
+    private static UpgradeMessage DescribeRequired(Unenforced task)
     {
         var done = new List<string>();
-        if (!task.Task.HasValidatorElement)
+        if (task.AddsValidator)
         {
             done.Add(
                 "added <altinn:runDefaultValidator>true</altinn:runDefaultValidator> to its "
@@ -293,10 +393,27 @@ internal static class SigningSetupMigration
         if (task.NeedsMinCount)
             done.Add($"set minCount to 1 on data type '{task.Signatures.Id}' in {MetadataPath}");
 
-        var requires = task.Task.HasSignees ? "a signature from every signee" : "a signature";
-        return $"Signing task '{task.Task.Id}' now requires {requires} before the instance can move on: the upgrade "
-            + $"{string.Join(" and ", done)}. Change {(done.Count > 1 ? "both" : "it")} back if an instance is meant "
-            + "to leave the task unsigned.";
+        var changes = string.Join(" and ", done);
+        if (task.AddsValidator)
+        {
+            return new UpgradeMessage(
+                $"Check signing task '{task.Task.Id}': it now requires a signature from every signee that its "
+                    + $"signee provider names, and at least one signature, before the instance can move on. The "
+                    + $"upgrade {changes}. If a validator of the app's own lets the task end with fewer signatures, "
+                    + "such as some of the signees or without an optional signee, set <altinn:runDefaultValidator> "
+                    + "to false to keep that rule.",
+                UpgradeMessageStatus.Todo
+            );
+        }
+
+        var requires = task.Task.HasSignees
+            ? "at least one signature, also when its signee provider names no signees,"
+            : "a signature";
+        return new UpgradeMessage(
+            $"Signing task '{task.Task.Id}' now requires {requires} before the instance can move on: the upgrade "
+                + $"{changes}. Change it back if an instance is meant to leave the task unsigned.",
+            UpgradeMessageStatus.Warning
+        );
     }
 
     /// <summary>
@@ -448,11 +565,11 @@ internal static class SigningSetupMigration
     }
 
     /// <summary>
-    /// Why nothing requires a signature in the task and what would, or null when something does. The signing
-    /// validator runs only with <c>runDefaultValidator</c>, and requires the <c>minCount</c> of the signature data
-    /// type and a signature from every signee of a signee provider; apart from it, a data type's <c>minCount</c>
-    /// applies only in the tasks its <c>taskIds</c> lists. A configuration the app cannot read is left to the build
-    /// checks that report it.
+    /// Why nothing requires a signature in the task and what would, or null when something does. A signature is
+    /// required when the signature data type has a <c>minCount</c> above 0 that applies in the task: the default
+    /// validation applies it in the tasks that the data type's <c>taskIds</c> lists, and the signing validator,
+    /// which runs only with <c>runDefaultValidator</c>, in its own task. A configuration the app cannot read is
+    /// left to the build checks that report it.
     /// </summary>
     private static Unenforced? FindUnenforced(SigningTask task, List<DataType> dataTypes)
     {
@@ -469,43 +586,43 @@ internal static class SigningSetupMigration
         var minCountAppliesInTask = dataTypes.Exists(dataType =>
             dataType.Id == signatureDataTypeId && dataType.MinCount > 0 && dataType.TaskIds?.Contains(task.Id) is true
         );
-        if (minCountAppliesInTask || (runDefaultValidator && (minCount > 0 || task.HasSignees)))
+        if (minCountAppliesInTask || (runDefaultValidator && minCount > 0))
             return null;
 
         var signatures = $"the data type '{signatureDataTypeId}'";
         const string Setting = "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig>";
-        var setMinCount = $"minCount on {signatures} to the number of signatures the task needs";
-        var needsMinCount = minCount <= 0 && !task.HasSignees;
-        if (runDefaultValidator)
+        var addsValidator = task.HasSignees && !runDefaultValidator;
+        var needsMinCount = minCount <= 0;
+        var needsListing =
+            !task.HasSignees && !runDefaultValidator && signatureDataType.TaskIds?.Contains(task.Id) is not true;
+
+        var fix = new List<string>();
+        if (addsValidator)
+            fix.Add($"set {Setting} to true, which requires every signee to sign");
+        if (needsMinCount)
         {
-            return new Unenforced(
-                task,
-                signatureDataType,
-                needsMinCount,
-                $"{signatures} has no minCount above 0, and the task has no signee provider whose signees must sign",
-                $"Set {setMinCount}"
+            fix.Add(
+                task.HasSignees
+                    ? $"set minCount on {signatures} to at least 1"
+                    : $"set minCount on {signatures} to the number of signatures the task needs"
             );
         }
 
-        if (minCount > 0)
-        {
-            return new Unenforced(
-                task,
-                signatureDataType,
-                needsMinCount,
-                $"{Setting} is not true, and the minCount of {signatures} applies only in a task that its taskIds lists",
-                $"Set {Setting} to true"
-            );
-        }
+        if (needsListing)
+            fix.Add("add the task to the data type's taskIds");
 
+        var steps = string.Join(", and ", fix);
         return new Unenforced(
             task,
             signatureDataType,
+            addsValidator,
             needsMinCount,
-            $"{Setting} is not true, and {signatures} has no minCount above 0",
-            task.HasSignees
-                ? $"Set {Setting} to true, which requires every signee to sign"
-                : $"Set {Setting} to true, and {setMinCount}"
+            needsListing,
+            needsMinCount
+                ? $"{signatures} has no minCount above 0"
+                : $"the minCount of {signatures} applies in a task only when the data type's taskIds lists the task "
+                    + $"or {Setting} is true",
+            char.ToUpperInvariant(steps[0]) + steps[1..]
         );
     }
 
@@ -516,11 +633,15 @@ internal static class SigningSetupMigration
     private static ProcessContent ReadProcess(string text)
     {
         var doc = XDocument.Parse(text, LoadOptions.SetLineInfo);
-        var content = new ProcessContent(doc, [], new HashSet<string>(StringComparer.Ordinal));
-        if (doc.Root is not { } definitions || definitions.Name != _bpmnNs + "definitions")
-            return content;
-
-        var process = definitions.Element(_bpmnNs + "process");
+        var process =
+            doc.Root is { } definitions && definitions.Name == _bpmnNs + "definitions"
+                ? definitions.Element(_bpmnNs + "process")
+                : null;
+        var flows = (process?.Elements(_bpmnNs + "sequenceFlow") ?? [])
+            .Select(flow => (Source: flow.Attribute("sourceRef")?.Value, Target: flow.Attribute("targetRef")?.Value))
+            .Where(flow => flow is { Source: not null, Target: not null })
+            .ToLookup(flow => flow.Source ?? "", flow => flow.Target ?? "", StringComparer.Ordinal);
+        var content = new ProcessContent(doc, [], new HashSet<string>(StringComparer.Ordinal), flows);
         var candidates =
             process?.Elements().Where(e => e.Name == _bpmnNs + "task" || e.Name == _bpmnNs + "serviceTask") ?? [];
         foreach (var task in candidates)
@@ -548,8 +669,10 @@ internal static class SigningSetupMigration
                     signeeStates?.Value,
                     ReadBoolean(validator),
                     HasValidatorElement: validator is not null,
-                    // The app resolves signees only when both are set, and checks them for null only.
-                    HasSignees: signeeStates is not null && config.Element(_altinnNs + "signeeProviderId") is not null,
+                    // An empty signeeProviderId names no provider, and the app reads no signees back with an
+                    // empty signeeStatesDataTypeId.
+                    HasSignees: !string.IsNullOrEmpty(signeeStates?.Value)
+                        && !string.IsNullOrEmpty(config.Element(_altinnNs + "signeeProviderId")?.Value),
                     // The app frontend offers signing only in a task that lists the action, matched exactly.
                     ListsSign: extension
                         .Elements(_altinnNs + "actions")
@@ -564,7 +687,7 @@ internal static class SigningSetupMigration
 
     /// <summary>
     /// The element's value as the app reads a <c>bool</c>: false when the element is absent, and null when the app
-    /// cannot read the value.
+    /// cannot read the value, as with an empty element.
     /// </summary>
     private static bool? ReadBoolean(XElement? element)
     {
@@ -730,7 +853,13 @@ internal static class SigningSetupMigration
     /// <param name="Document">The process as parsed, with the position of each element</param>
     /// <param name="SigningTasks">The signing tasks that have a signature configuration</param>
     /// <param name="TaskIds">The ids of every task, which a data type's <c>taskIds</c> can name</param>
-    private sealed record ProcessContent(XDocument Document, List<SigningTask> SigningTasks, HashSet<string> TaskIds);
+    /// <param name="Flows">The targets of the sequence flows, by their source</param>
+    private sealed record ProcessContent(
+        XDocument Document,
+        List<SigningTask> SigningTasks,
+        HashSet<string> TaskIds,
+        ILookup<string, string> Flows
+    );
 
     /// <param name="Id">The task's id</param>
     /// <param name="Config">The task's first <c>signatureConfig</c> element</param>
@@ -753,15 +882,21 @@ internal static class SigningSetupMigration
 
     /// <summary>A signing task in which nothing requires a signature</summary>
     /// <param name="Signatures">The data type the task keeps its signatures in</param>
-    /// <param name="NeedsMinCount">
-    /// Whether the signing validator requires a signature in the task only with a <c>minCount</c> on the data type
+    /// <param name="AddsValidator">
+    /// Whether the task needs <c>runDefaultValidator</c>: it has a signee provider, and the validator does not run
+    /// </param>
+    /// <param name="NeedsMinCount">Whether the data type has no <c>minCount</c> above 0</param>
+    /// <param name="NeedsListing">
+    /// Whether a <c>minCount</c> would apply in the task only if the data type's <c>taskIds</c> listed it
     /// </param>
     /// <param name="Reason">Why nothing requires a signature</param>
     /// <param name="Fix">What would</param>
     private sealed record Unenforced(
         SigningTask Task,
         DataType Signatures,
+        bool AddsValidator,
         bool NeedsMinCount,
+        bool NeedsListing,
         string Reason,
         string Fix
     )

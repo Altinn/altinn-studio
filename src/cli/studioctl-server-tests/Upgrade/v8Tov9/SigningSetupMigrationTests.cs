@@ -629,59 +629,89 @@ public sealed class SigningSetupMigrationTests : IDisposable
     }
 
     [Theory]
-    // Neither the signing validator nor a minCount: the task gets both.
-    [InlineData("", "\"minCount\": 0", true, "\"minCount\": 1")]
-    [InlineData("", "\"maxCount\": 1", true, "\"maxCount\": 1, \"minCount\": 1")]
-    // A minCount that applies in no task, or only in another: the signing validator makes it apply in this one.
-    [InlineData("", "\"minCount\": 2", true, "\"minCount\": 2")]
-    [InlineData("", "\"minCount\": 1, \"taskIds\": [\"Task_1\"]", true, "\"minCount\": 1, \"taskIds\": [\"Task_1\"]")]
-    // The signing validator runs, and has neither a minCount nor signees to require.
-    [InlineData(RunDefaultValidator, "\"minCount\": 0", false, "\"minCount\": 1")]
-    public async Task MakesASigningTaskRequireASignature(
+    // The data type lists the task, so a minCount applies there without the signing validator.
+    [InlineData("", "\"taskIds\": [\"Task_2\"], \"minCount\": 0", "\"taskIds\": [\"Task_2\"], \"minCount\": 1")]
+    [InlineData("", "\"taskIds\": [\"Task_2\"]", "\"taskIds\": [\"Task_2\"], \"minCount\": 1")]
+    // The signing validator runs already, and has no minCount to require.
+    [InlineData(RunDefaultValidator, "\"minCount\": 0", "\"minCount\": 1")]
+    // An empty signee provider names no provider.
+    [InlineData(
+        "<altinn:signeeProviderId></altinn:signeeProviderId>",
+        "\"taskIds\": [\"Task_2\"]",
+        "\"taskIds\": [\"Task_2\"], \"minCount\": 1"
+    )]
+    public async Task ATaskWithoutASigneeProvider_GetsAMinCountAndNoValidator(
         string signatureConfig,
         string properties,
-        bool addsValidator,
         string propertiesAfter
     )
     {
-        var process = Process(Task("Task_1", "data"), SigningTask("Task_2", signatureConfig, signeeStates: null));
+        var process = Process(Task("Task_1", "data"), SigningTask("Task_2", signatureConfig));
         _app.Write(ProcessPath, process);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
-        _app.Write(MetadataPath, Metadata(Configured("signatures", "", properties)));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "", properties), Configured("signeeStates", "")));
 
         var result = await Migrate();
 
-        Assert.Equal(addsValidator ? WithValidator(process) : process, _app.Read(ProcessPath));
-        Assert.Equal(Metadata(Configured("signatures", "", propertiesAfter)), _app.Read(MetadataPath));
-
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(
+            Metadata(Configured("signatures", "", propertiesAfter), Configured("signeeStates", "")),
+            _app.Read(MetadataPath)
+        );
         var message = Assert.Single(result.Messages);
         Assert.Equal(UpgradeMessageStatus.Warning, message.Status);
-        Assert.StartsWith(
-            "Signing task 'Task_2' now requires a signature before the instance can move on: the upgrade ",
-            message.Text,
-            StringComparison.Ordinal
-        );
-        var setsMinCount = properties != propertiesAfter;
         Assert.Equal(
-            addsValidator,
-            message.Text.Contains(
-                "added <altinn:runDefaultValidator>true</altinn:runDefaultValidator> to its <altinn:signatureConfig> "
-                    + "in config/process/process.bpmn",
-                StringComparison.Ordinal
-            )
+            "Signing task 'Task_2' now requires a signature before the instance can move on: the upgrade set "
+                + "minCount to 1 on data type 'signatures' in config/applicationmetadata.json. Change it back if an "
+                + "instance is meant to leave the task unsigned.",
+            message.Text
         );
+
+        var metadataAfterFirstRun = _app.Read(MetadataPath);
+        var second = await Migrate();
+
+        Assert.Empty(second.Messages);
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(metadataAfterFirstRun, _app.Read(MetadataPath));
+    }
+
+    [Theory]
+    [InlineData("\"minCount\": 0", "\"minCount\": 1", true)]
+    // A minCount that applies in no task: the signing validator makes it apply in this one.
+    [InlineData("\"minCount\": 2", "\"minCount\": 2", false)]
+    public async Task ATaskWithASigneeProvider_GetsTheValidator_AndATodoToCheckIt(
+        string properties,
+        string propertiesAfter,
+        bool setsMinCount
+    )
+    {
+        var process = Process(SigningTask("Task_2", SigneeProvider));
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", properties), Configured("signeeStates", "")));
+
+        var result = await Migrate();
+
+        Assert.Equal(WithValidator(process), _app.Read(ProcessPath));
         Assert.Equal(
-            setsMinCount,
-            message.Text.Contains(
-                "set minCount to 1 on data type 'signatures' in config/applicationmetadata.json",
-                StringComparison.Ordinal
-            )
+            Metadata(Configured("signatures", propertiesAfter), Configured("signeeStates", "")),
+            _app.Read(MetadataPath)
         );
-        Assert.EndsWith(
-            $"Change {(addsValidator && setsMinCount ? "both" : "it")} back if an instance is meant to leave the task "
-                + "unsigned.",
-            message.Text,
-            StringComparison.Ordinal
+        var message = Assert.Single(result.Messages);
+        Assert.Equal(UpgradeMessageStatus.Todo, message.Status);
+        Assert.Equal(
+            "Check signing task 'Task_2': it now requires a signature from every signee that its signee provider "
+                + "names, and at least one signature, before the instance can move on. The upgrade added "
+                + "<altinn:runDefaultValidator>true</altinn:runDefaultValidator> to its <altinn:signatureConfig> in "
+                + "config/process/process.bpmn"
+                + (
+                    setsMinCount
+                        ? " and set minCount to 1 on data type 'signatures' in config/applicationmetadata.json"
+                        : ""
+                )
+                + ". If a validator of the app's own lets the task end with fewer signatures, such as some of the "
+                + "signees or without an optional signee, set <altinn:runDefaultValidator> to false to keep that rule.",
+            message.Text
         );
 
         var processAfterFirstRun = _app.Read(ProcessPath);
@@ -694,44 +724,76 @@ public sealed class SigningSetupMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ATaskWithASigneeProvider_GetsTheValidatorOnly()
+    public async Task ATaskWhoseValidatorRunsForASigneeProvider_GetsAMinCount()
     {
-        var process = Process(SigningTask("Task_2", "<altinn:signeeProviderId>founders</altinn:signeeProviderId>"));
+        var process = Process(SigningTask("Task_2", RunDefaultValidator + SigneeProvider));
         _app.Write(ProcessPath, process);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
-        var metadata = Metadata(Configured("signatures", ""), Configured("signeeStates", ""));
-        _app.Write(MetadataPath, metadata);
+        _app.Write(MetadataPath, Metadata(Configured("signatures", ""), Configured("signeeStates", "")));
 
         var result = await Migrate();
 
-        Assert.Equal(WithValidator(process), _app.Read(ProcessPath));
-        Assert.Equal(metadata, _app.Read(MetadataPath));
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(
+            Metadata(Configured("signatures", "", "\"minCount\": 1"), Configured("signeeStates", "")),
+            _app.Read(MetadataPath)
+        );
         Assert.StartsWith(
-            "Signing task 'Task_2' now requires a signature from every signee before the instance can move on: ",
+            "Signing task 'Task_2' now requires at least one signature, also when its signee provider names no "
+                + "signees, before the instance can move on: the upgrade set minCount to 1 on data type 'signatures'",
             Assert.Single(result.Warnings),
             StringComparison.Ordinal
         );
         Assert.Empty(result.Todos);
     }
 
+    [Theory]
+    // Without a signee states data type the app reads no signees back.
+    [InlineData("", "\"taskIds\": [\"Task_2\"]")]
+    public async Task ASigneeProviderWithoutSigneeStates_IsReadAsNoSigneeProvider(
+        string signeeStates,
+        string properties
+    )
+    {
+        var process = Process(SigningTask("Task_2", SigneeProvider, signeeStates: signeeStates));
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", properties)));
+
+        var result = await Migrate();
+
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(Metadata(Configured("signatures", properties, "\"minCount\": 1")), _app.Read(MetadataPath));
+        Assert.StartsWith("Signing task 'Task_2' now requires a signature before", Assert.Single(result.Warnings));
+        Assert.Empty(result.Todos);
+    }
+
     [Fact]
     public async Task AddsTheValidatorWhereTheConfigurationIsWritten_OnOneLineOrWithOtherLineEndings()
     {
-        var oneLine = """
+        var oneLine = $"""
                 <bpmn:task id="Task_2">
                   <bpmn:extensionElements>
                     <altinn:taskExtension>
                       <altinn:taskType>signing</altinn:taskType>
                       <altinn:actions><altinn:action>sign</altinn:action></altinn:actions>
-                      <altinn:signatureConfig><altinn:signatureDataType>signatures</altinn:signatureDataType></altinn:signatureConfig>
+                      <altinn:signatureConfig><altinn:signatureDataType>signatures</altinn:signatureDataType><altinn:signeeStatesDataTypeId>signeeStates</altinn:signeeStatesDataTypeId>{SigneeProvider}</altinn:signatureConfig>
                     </altinn:taskExtension>
                   </bpmn:extensionElements>
                 </bpmn:task>
             """;
-        var process = Process(oneLine, SigningTask("Task_3", "", signeeStates: null)).Replace("\n", "\r\n");
+        var process = Process(oneLine, SigningTask("Task_3", SigneeProvider, signatureDataType: "other"))
+            .Replace("\n", "\r\n");
         _app.WriteBytes(ProcessPath, [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(process)]);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
-        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"minCount\": 1")));
+        _app.Write(
+            MetadataPath,
+            Metadata(
+                Configured("signatures", "\"minCount\": 1"),
+                Configured("other", "\"minCount\": 1"),
+                Configured("signeeStates", "")
+            )
+        );
 
         var result = await Migrate();
 
@@ -740,8 +802,8 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(
             process
                 .Replace(
-                    "</altinn:signatureDataType></altinn:signatureConfig>",
-                    $"</altinn:signatureDataType>{RunDefaultValidator}</altinn:signatureConfig>"
+                    $"{SigneeProvider}</altinn:signatureConfig>",
+                    $"{SigneeProvider}{RunDefaultValidator}</altinn:signatureConfig>"
                 )
                 .Replace(
                     "\r\n          </altinn:signatureConfig>",
@@ -749,15 +811,85 @@ public sealed class SigningSetupMigrationTests : IDisposable
                 ),
             Encoding.UTF8.GetString(after[3..])
         );
-        Assert.Equal(2, result.Warnings.Count);
+        Assert.Equal(2, result.Todos.Count);
+        Assert.All(result.Todos, todo => Assert.StartsWith("Check signing task 'Task_", todo));
+    }
+
+    [Theory]
+    // The first task gets its minCount, which a signature from it then meets in the second.
+    [InlineData("\"taskIds\": [\"Task_2\"], \"minCount\": 0", "\"taskIds\": [\"Task_2\"], \"minCount\": 1", null)]
+    // The count applies in both, and the second task is not one the upgrade changes.
+    [InlineData(
+        "\"taskIds\": [\"Task_2\", \"Task_3\"], \"minCount\": 0",
+        "\"taskIds\": [\"Task_2\", \"Task_3\"], \"minCount\": 0",
+        "would apply in task(s) 'Task_3' as well"
+    )]
+    // Nothing is missing in either task by itself.
+    [InlineData(
+        "\"taskIds\": [\"Task_2\", \"Task_3\"], \"minCount\": 1",
+        "\"taskIds\": [\"Task_2\", \"Task_3\"], \"minCount\": 1",
+        null
+    )]
+    public async Task ATaskThatKeepsItsSignaturesWhereAnEarlierTaskDoes_GetsATodo(
+        string properties,
+        string propertiesAfter,
+        string? firstTaskLeftBecause
+    )
+    {
+        // The second task only offers to reject, which makes no difference to what it is told.
+        var process = Process(
+            SigningTask("Task_2", "", signeeStates: null),
+            SigningTask("Task_3", "", signeeStates: null, actions: ["reject"]),
+            Flow("Flow_1", "Task_2", "Gateway_1"),
+            Flow("Flow_2", "Gateway_1", "Task_3")
+        );
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", properties)));
+
+        var first = await Migrate();
+
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(Metadata(Configured("signatures", propertiesAfter)), _app.Read(MetadataPath));
+        const string Sharing =
+            "Signing task 'Task_3' keeps its signatures in the data type 'signatures', as signing task 'Task_2' "
+            + "does, so a signature from 'Task_2' also counts towards the data type's minCount in 'Task_3'. The "
+            + "upgrade leaves the task as it is. Give each signing task a signature data type of its own, unless a "
+            + "validator of the app's own requires the signatures of 'Task_3'.";
+        Assert.Equal(Sharing, first.Todos[^1]);
+        if (firstTaskLeftBecause is null)
+        {
+            Assert.Single(first.Todos);
+            Assert.Equal(properties != propertiesAfter ? 1 : 0, first.Warnings.Count);
+        }
+        else
+        {
+            Assert.Empty(first.Warnings);
+            Assert.Equal(2, first.Todos.Count);
+            Assert.StartsWith(
+                "Nothing in the configuration of signing task 'Task_2' requires a signature",
+                first.Todos[0]
+            );
+            Assert.Contains(firstTaskLeftBecause, first.Todos[0], StringComparison.Ordinal);
+        }
+
+        var metadataAfterFirstRun = _app.Read(MetadataPath);
+        var second = await Migrate();
+
+        Assert.Equal(first.Todos, second.Todos);
+        Assert.Empty(second.Warnings);
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(metadataAfterFirstRun, _app.Read(MetadataPath));
     }
 
     [Fact]
-    public async Task TasksThatShareADataType_AllGetTheValidator_AndTheDataTypeItsMinCountOnce()
+    public async Task TasksThatShareADataTypeWithNoWayFromOneToTheOther_GetTheMinCountOnce()
     {
         var process = Process(
             SigningTask("Task_2", "", signeeStates: null),
-            SigningTask("Task_3", "", signeeStates: null)
+            SigningTask("Task_3", "", signeeStates: null),
+            Flow("Flow_1", "Task_1", "Task_2"),
+            Flow("Flow_2", "Task_1", "Task_3")
         );
         _app.Write(ProcessPath, process);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
@@ -769,7 +901,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
 
         var result = await Migrate();
 
-        Assert.Equal(WithValidator(process), _app.Read(ProcessPath));
+        Assert.Equal(process, _app.Read(ProcessPath));
         Assert.Equal(
             Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\", \"Task_3\", \"Task_gone\"], \"minCount\": 1")),
             _app.Read(MetadataPath)
@@ -782,82 +914,27 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Empty(result.Todos);
     }
 
-    [Fact]
-    public async Task ATaskLeftAlone_GetsATodoForTheDataTypeAsTheUpgradeLeavesIt()
-    {
-        // Task_3 only offers to reject and does not run the signing validator, so the minCount set for Task_2
-        // does not apply in it, and what is left to do there is the validator alone.
-        var process = Process(
-            SigningTask("Task_2", "", signeeStates: null),
-            SigningTask("Task_3", "", signeeStates: null, actions: ["reject"])
-        );
-        _app.Write(ProcessPath, process);
-        _app.Write(PolicyPath, PolicyGranting("signature-access"));
-        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"minCount\": 0")));
-
-        var first = await Migrate();
-
-        Assert.Equal(
-            process.Replace(
-                "            <altinn:action>sign</altinn:action>\n            <altinn:action>reject</altinn:action>\n"
-                    + "          </altinn:actions>\n          <altinn:signatureConfig>\n"
-                    + "            <altinn:signatureDataType>signatures</altinn:signatureDataType>\n",
-                "            <altinn:action>sign</altinn:action>\n            <altinn:action>reject</altinn:action>\n"
-                    + "          </altinn:actions>\n          <altinn:signatureConfig>\n"
-                    + "            <altinn:signatureDataType>signatures</altinn:signatureDataType>\n"
-                    + $"            {RunDefaultValidator}\n"
-            ),
-            _app.Read(ProcessPath)
-        );
-        Assert.Equal(Metadata(Configured("signatures", "\"minCount\": 1")), _app.Read(MetadataPath));
-        Assert.StartsWith(
-            "Signing task 'Task_2' now requires a signature",
-            Assert.Single(first.Warnings),
-            StringComparison.Ordinal
-        );
-        var todo = Assert.Single(first.Todos);
-        Assert.Equal(
-            "Nothing in the configuration of signing task 'Task_3' requires a signature: "
-                + "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig> is not true, and the minCount of "
-                + "the data type 'signatures' applies only in a task that its taskIds lists. The upgrade leaves it as "
-                + "it is, since the task does not list the sign action, so requiring a signature would leave no way "
-                + "to complete it. Set <altinn:runDefaultValidator> in the task's <altinn:signatureConfig> to true, "
-                + "unless a validator of the app's own requires the signatures.",
-            todo
-        );
-
-        var processAfterFirstRun = _app.Read(ProcessPath);
-        var metadataAfterFirstRun = _app.Read(MetadataPath);
-        var second = await Migrate();
-
-        Assert.Equal(todo, Assert.Single(second.Messages).Text);
-        Assert.Equal(processAfterFirstRun, _app.Read(ProcessPath));
-        Assert.Equal(metadataAfterFirstRun, _app.Read(MetadataPath));
-    }
-
     [Theory]
-    // A signing task that only offers to reject, and whose signing validator would read the minCount.
-    [InlineData("reject-only")]
-    // A signing task whose signing validator requires every signee to sign.
+    // A signing task whose signing validator requires the minCount for its signees.
     [InlineData("signees")]
     // A task of another type that the data type's taskIds lists.
     [InlineData("data")]
     public async Task LeavesATask_WhenTheMinCountWouldApplyInATaskTheUpgradeDoesNotChange(string other)
     {
-        var otherTask = other switch
-        {
-            "reject-only" => SigningTask("Task_3", RunDefaultValidator, signeeStates: null, actions: ["reject"]),
-            "signees" => SigningTask(
-                "Task_3",
-                RunDefaultValidator + "<altinn:signeeProviderId>founders</altinn:signeeProviderId>"
-            ),
-            _ => Task("Task_3", "data"),
-        };
-        var process = Process(SigningTask("Task_2", "", signeeStates: null), otherTask);
+        var otherTask =
+            other == "signees" ? SigningTask("Task_3", RunDefaultValidator + SigneeProvider) : Task("Task_3", "data");
+        var process = Process(
+            SigningTask("Task_2", "", signeeStates: null),
+            otherTask,
+            Flow("Flow_1", "Task_2", "Task_3")
+        );
         _app.Write(ProcessPath, process);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
         var metadata = Metadata(
-            Configured("signatures", other == "data" ? "\"taskIds\": [\"Task_2\", \"Task_3\"]" : ""),
+            Configured(
+                "signatures",
+                other == "data" ? "\"taskIds\": [\"Task_2\", \"Task_3\"]" : "\"taskIds\": [\"Task_2\"]"
+            ),
             Configured("signeeStates", "")
         );
         _app.Write(MetadataPath, metadata);
@@ -867,19 +944,55 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(process, _app.Read(ProcessPath));
         Assert.Equal(metadata, _app.Read(MetadataPath));
         Assert.Empty(result.Warnings);
-        var todo = Assert.Single(
-            result.Todos,
-            todo => todo.Contains("signing task 'Task_2'", StringComparison.Ordinal)
+        Assert.Equal(
+            "Nothing in the configuration of signing task 'Task_2' requires a signature: the data type 'signatures' "
+                + "has no minCount above 0. The upgrade leaves it as it is, since a minCount on the data type "
+                + "'signatures' would apply in task(s) 'Task_3' as well. Set minCount on the data type 'signatures' to "
+                + "the number of signatures the task needs, unless a validator of the app's own requires the "
+                + "signatures.",
+            result.Todos[0]
         );
-        Assert.Contains(
-            "The upgrade leaves it as it is, since a minCount on the data type 'signatures' would apply in task(s) "
-                + "'Task_3' as well. Set <altinn:runDefaultValidator> in the task's <altinn:signatureConfig> to true, and "
-                + "minCount on the data type 'signatures' to the number of signatures the task needs, unless a "
-                + "validator of the app's own requires the signatures.",
-            todo,
-            StringComparison.Ordinal
+        Assert.Equal(other == "signees" ? 2 : 1, result.Todos.Count);
+    }
+
+    [Theory]
+    [InlineData(
+        "\"minCount\": 0",
+        "the data type 'signatures' has no minCount above 0",
+        "Set minCount on the data type 'signatures' to the number of signatures the task needs, and add the task to "
+            + "the data type's taskIds"
+    )]
+    [InlineData(
+        "\"minCount\": 1, \"taskIds\": [\"Task_1\"]",
+        "the minCount of the data type 'signatures' applies in a task only when the data type's taskIds lists the "
+            + "task or <altinn:runDefaultValidator> in the task's <altinn:signatureConfig> is true",
+        "Add the task to the data type's taskIds"
+    )]
+    public async Task LeavesATaskWithoutASigneeProvider_WhenItsDataTypeDoesNotListIt(
+        string properties,
+        string reason,
+        string fix
+    )
+    {
+        var process = Process(Task("Task_1", "data"), SigningTask("Task_2", "", signeeStates: null));
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        var metadata = Metadata(Configured("signatures", properties));
+        _app.Write(MetadataPath, metadata);
+
+        var result = await Migrate();
+
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(metadata, _app.Read(MetadataPath));
+        var todo = Assert.Single(result.Messages);
+        Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
+        Assert.Equal(
+            $"Nothing in the configuration of signing task 'Task_2' requires a signature: {reason}. The upgrade "
+                + "leaves it as it is, since the taskIds of the data type 'signatures' do not list the task, and the "
+                + $"upgrade does not change the tasks a data type belongs to. {fix}, unless a validator of the app's "
+                + "own requires the signatures.",
+            todo.Text
         );
-        Assert.Equal(other == "reject-only" ? 2 : 1, result.Todos.Count);
     }
 
     [Fact]
@@ -888,7 +1001,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
         var process = Process(SigningTask("Task_2", "", signeeStates: null, actions: ["reject", "Sign"]));
         _app.Write(ProcessPath, process);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
-        var metadata = Metadata(Configured("signatures", "\"minCount\": 0"));
+        var metadata = Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\"], \"minCount\": 0"));
         _app.Write(MetadataPath, metadata);
 
         var result = await Migrate();
@@ -911,15 +1024,11 @@ public sealed class SigningSetupMigrationTests : IDisposable
     public async Task LeavesATaskWhoseValidatorIsWrittenOutAsFalse(string value)
     {
         var process = Process(
-            SigningTask(
-                "Task_2",
-                $"<altinn:runDefaultValidator>{value}</altinn:runDefaultValidator>",
-                signeeStates: null
-            )
+            SigningTask("Task_2", $"<altinn:runDefaultValidator>{value}</altinn:runDefaultValidator>" + SigneeProvider)
         );
         _app.Write(ProcessPath, process);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
-        var metadata = Metadata(Configured("signatures", "\"minCount\": 1"));
+        var metadata = Metadata(Configured("signatures", "\"minCount\": 1"), Configured("signeeStates", ""));
         _app.Write(MetadataPath, metadata);
 
         var result = await Migrate();
@@ -929,8 +1038,9 @@ public sealed class SigningSetupMigrationTests : IDisposable
         var todo = Assert.Single(result.Messages);
         Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
         Assert.Contains(
-            "since <altinn:runDefaultValidator> is written out as false. Set <altinn:runDefaultValidator> in the "
-                + "task's <altinn:signatureConfig> to true, unless a validator of the app's own requires the signatures.",
+            "since <altinn:runDefaultValidator> is written out as false. Set <altinn:runDefaultValidator> in "
+                + "the task's <altinn:signatureConfig> to true, which requires every signee to sign, unless a "
+                + "validator of the app's own requires the signatures.",
             todo.Text,
             StringComparison.Ordinal
         );
@@ -941,12 +1051,16 @@ public sealed class SigningSetupMigrationTests : IDisposable
     {
         // The first closing tag after the configuration opens is inside a comment.
         var process = Process(
-            SigningTask("Task_2", "<!-- </altinn:signatureConfig> -->", signeeStates: null),
-            SigningTask("Task_3", RunDefaultValidator, signeeStates: null, signatureDataType: "other")
+            SigningTask("Task_2", "<!-- </altinn:signatureConfig> -->" + SigneeProvider),
+            SigningTask("Task_3", "", signeeStates: null, signatureDataType: "other")
         );
         _app.Write(ProcessPath, process);
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
-        var metadata = Metadata(Configured("signatures", "\"minCount\": 0"), Configured("other", "\"minCount\": 0"));
+        var metadata = Metadata(
+            Configured("signatures", "\"minCount\": 0"),
+            Configured("other", "\"taskIds\": [\"Task_3\"], \"minCount\": 0"),
+            Configured("signeeStates", "")
+        );
         _app.Write(MetadataPath, metadata);
 
         var result = await Migrate();
@@ -966,10 +1080,10 @@ public sealed class SigningSetupMigrationTests : IDisposable
     [InlineData("", "\"minCount\": 1, \"taskIds\": [\"Task_2\"]")]
     // The signing validator requires the minCount.
     [InlineData(RunDefaultValidator, "\"minCount\": 1")]
-    // The signing validator requires every signee to sign.
-    [InlineData(RunDefaultValidator + "<altinn:signeeProviderId>founders</altinn:signeeProviderId>", "\"minCount\": 0")]
+    [InlineData(RunDefaultValidator + SigneeProvider, "\"minCount\": 1")]
     // Configuration the app cannot read is for the build checks to report.
     [InlineData("<altinn:runDefaultValidator>yes</altinn:runDefaultValidator>", "\"minCount\": 0")]
+    [InlineData("<altinn:runDefaultValidator></altinn:runDefaultValidator>", "\"minCount\": 0")]
     [InlineData("", "\"minCount\": \"1\"")]
     public async Task LeavesASigningTaskThatRequiresASignature(string signatureConfig, string properties)
     {
@@ -984,6 +1098,161 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Empty(result.Messages);
         Assert.Equal(process, _app.Read(ProcessPath));
         Assert.Equal(metadata, _app.Read(MetadataPath));
+    }
+
+    [Theory]
+    [InlineData("nope", "signeeStates", "signatureDataType")]
+    [InlineData("signatures", "nope", "signeeStatesDataTypeId")]
+    public async Task ATaskThatNamesADataTypeTheAppDoesNotHave_GetsATodo(
+        string signatureDataType,
+        string signeeStates,
+        string setting
+    )
+    {
+        _app.Write(
+            ProcessPath,
+            Process(
+                SigningTask(
+                    "Task_2",
+                    RunDefaultValidator,
+                    signeeStates: signeeStates,
+                    signatureDataType: signatureDataType
+                )
+            )
+        );
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        var metadata = Metadata(Configured("signatures", "\"minCount\": 1"), Configured("signeeStates", ""));
+        _app.Write(MetadataPath, metadata);
+
+        var result = await Migrate();
+
+        Assert.Equal(metadata, _app.Read(MetadataPath));
+        var todo = Assert.Single(result.Messages);
+        Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
+        Assert.Equal(
+            $"Signing task 'Task_2' names the data type 'nope' in <altinn:{setting}>, and "
+                + "config/applicationmetadata.json has no data type with that id, so the upgrade could not set it up. "
+                + "Add the data type with allowedContributors of [\"app:owned\"], and with actionRequiredToRead and "
+                + "actionRequiredToWrite of an action that policy.xml grants to the service owner only.",
+            todo.Text
+        );
+    }
+
+    [Theory]
+    [InlineData("signature-access", "")]
+    [InlineData("read", "\"actionRequiredToRead\": \"read\", \"actionRequiredToWrite\": \"read\", ")]
+    public async Task ActionThatARuleCanGrantToOthers_GetsATodoThatNamesTheRule(string action, string actions)
+    {
+        _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator, signeeStates: null)));
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectRole("dagl"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"), ResourceTask("Task_2"))),
+                AnyOf(AllOf(Action(action)), AllOf(Action("sign")))
+            ),
+            Rule(
+                "2",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action(action)))
+            ),
+            Rule(
+                "3",
+                AnyOf(AllOf(SubjectRole("dagl"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("another-app"))),
+                AnyOf(AllOf(Action(action)))
+            ),
+            Rule("4", AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))))
+        );
+        _app.Write(PolicyPath, policy);
+        _app.Write(
+            MetadataPath,
+            "{ \"id\": \"ttd/myapp\", \"dataTypes\": [{ \"id\": \"signatures\", \"allowedContributors\": [\"app:owned\"], "
+                + actions
+                + "\"minCount\": 1 }] }"
+        );
+
+        var result = await Migrate();
+
+        Assert.Equal(policy, _app.Read(PolicyPath));
+        Assert.Equal(
+            "In policy.xml, rule(s) 'urn:altinn:example:ruleid:1', 'urn:altinn:example:ruleid:4' can grant the "
+                + $"action '{action}' on ttd/myapp to others than the app owner 'ttd'. The data types a signing task "
+                + "keeps its signatures and signee states in require the action, which keeps that data to the app "
+                + "when the policy grants the action to the service owner only. Name an action of their own in "
+                + "actionRequiredToRead and actionRequiredToWrite of those data types, or take the action out of the "
+                + "rule(s).",
+            Assert.Single(result.Todos)
+        );
+    }
+
+    [Fact]
+    public async Task MetadataWithCommentsAndAnOrgThatIsNotText_StillNamesTheAppInTheInsertedRule()
+    {
+        _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator, signeeStates: null)));
+        // The first org and app the policy names are another app's.
+        _app.Write(
+            PolicyPath,
+            Policy(
+                Rule(
+                    "1",
+                    AnyOf(AllOf(SubjectOrg("brg"))),
+                    AnyOf(AllOf(ResourceOrg("brg"), ResourceApp("their-app"))),
+                    AnyOf(AllOf(Action("read")))
+                )
+            )
+        );
+        _app.Write(
+            MetadataPath,
+            """
+            {
+              // The app
+              "id": "ttd/myapp",
+              "org": 5,
+              "dataTypes": [{ "id": "signatures", "allowedContributors": ["app:owned"], "actionRequiredToRead": "signature-access", "actionRequiredToWrite": "signature-access", "minCount": 1 }],
+            }
+            """
+        );
+
+        var result = await Migrate();
+
+        Assert.Contains(
+            "[signature-access] on ttd/myapp",
+            Assert.Single(result.Messages).Text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("grants the app owner ttd the action(s) signature-access on ttd/myapp", _app.Read(PolicyPath));
+    }
+
+    [Fact]
+    public async Task PolicyThatCannotBeWritten_GetsATodoThatNamesTheActions()
+    {
+        if (Environment.IsPrivilegedProcess)
+            Assert.Skip("A privileged process can write a read-only file.");
+
+        _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator)));
+        var policy = PolicyWithoutSigningAction();
+        var policyFile = _app.Write(PolicyPath, policy);
+        _app.Write(MetadataPath, Metadata("""{ "id": "signatures", "minCount": 1 }""", """{ "id": "signeeStates" }"""));
+        File.SetAttributes(policyFile, FileAttributes.ReadOnly);
+        try
+        {
+            var result = await Migrate();
+
+            Assert.Equal(policy, _app.Read(PolicyPath));
+            Assert.Contains("\"actionRequiredToRead\": \"signature-access\"", _app.Read(MetadataPath));
+            Assert.Equal(
+                "Grant the app owner 'ttd' the action(s) [signature-access] on ttd/myapp in policy.xml by hand, which "
+                    + "the app needs to read and write the signatures and signee states of its signing tasks.",
+                Assert.Single(result.Todos)
+            );
+            Assert.Contains(result.Warnings, w => w.StartsWith("Could not write policy.xml", StringComparison.Ordinal));
+        }
+        finally
+        {
+            File.SetAttributes(policyFile, FileAttributes.Normal);
+        }
     }
 
     [Fact]
@@ -1014,6 +1283,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
     }
 
     private const string RunDefaultValidator = "<altinn:runDefaultValidator>true</altinn:runDefaultValidator>";
+    private const string SigneeProvider = "<altinn:signeeProviderId>founders</altinn:signeeProviderId>";
 
     /// <summary>
     /// A data type that is app-owned and restricted, with <paramref name="properties"/> after its id and

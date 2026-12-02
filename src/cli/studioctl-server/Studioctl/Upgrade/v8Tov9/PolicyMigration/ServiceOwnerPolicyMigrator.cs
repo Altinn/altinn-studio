@@ -196,9 +196,15 @@ internal sealed class ServiceOwnerPolicyMigrator
                 appValue,
                 missingActions
             );
-            if (updatedText is not null)
+            if (updatedText is not null && !await TryWrite(policyFile, updatedText, hadBom))
             {
-                await Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom);
+                _messages.Todo(
+                    $"Grant the app owner '{orgValue}' the action(s) [{string.Join(", ", missingActions)}] on "
+                        + $"{orgValue}/{appValue} in policy.xml by hand, {purpose.Requirement}."
+                );
+            }
+            else if (updatedText is not null)
+            {
                 _messages.Warn(
                     $"Added a policy rule granting the app owner '{orgValue}' the action(s) "
                         + $"[{string.Join(", ", missingActions)}] on {orgValue}/{appValue} in any process state. "
@@ -211,16 +217,46 @@ internal sealed class ServiceOwnerPolicyMigrator
             }
         }
 
+        if (purpose.OwnerOnly is { } ownerOnly)
+        {
+            foreach (var action in required)
+            {
+                var rules = RulesThatCanGrantOthers(root, RequestFor(action));
+                if (rules.Count == 0)
+                    continue;
+
+                _messages.Todo(
+                    $"In policy.xml, rule(s) {string.Join(", ", rules)} can grant the action '{action}' on "
+                        + $"{orgValue}/{appValue} to others than the app owner '{orgValue}'. {ownerOnly}"
+                );
+            }
+        }
+
         return Result();
     }
 
     private MigrationResult Result() => new(_messages);
+
+    private async Task<bool> TryWrite(string policyFile, string text, bool withBom)
+    {
+        try
+        {
+            await Utf8TextFile.Write(policyFile, text, withBom);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _messages.Warn($"Could not write {Path.GetFileName(policyFile)} ({ex.Message}). Left the file unchanged.");
+            return false;
+        }
+    }
 
     private static readonly Purpose _workflowEngine = new(
         Name: "service-owner policy migration",
         ManualFix: "Please verify the org has read/write/complete rights manually.",
         SkippedLeavesWork: false,
         CompletesAtEndEvent: true,
+        OwnerOnly: null,
         Requirement: "as the v9 workflow engine requires",
         Reason: "The v9 workflow engine reads and writes the instance as the service owner while it moves "
             + "the process on, so these rights are required for the process to advance.",
@@ -240,6 +276,10 @@ internal sealed class ServiceOwnerPolicyMigrator
                 + "data types as the service owner.",
             SkippedLeavesWork: true,
             CompletesAtEndEvent: false,
+            OwnerOnly: "The data types a signing task keeps its signatures and signee states in require the action, "
+                + "which keeps that data to the app when the policy grants the action to the service owner only. "
+                + "Name an action of their own in actionRequiredToRead and actionRequiredToWrite of those data "
+                + "types, or take the action out of the rule(s).",
             Requirement: "which the app needs to read and write the signatures and signee states of its signing tasks",
             Reason: "The data types a signing task keeps its signatures and signee states in require these actions, "
                 + "and the app reads and writes them as the service owner.",
@@ -261,6 +301,10 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// process counts. The data of a signing task is read and written while a task is active, so there only a
     /// grant that holds in any process state counts.
     /// </param>
+    /// <param name="OwnerOnly">
+    /// Why the actions are for the service owner only and what to do when a rule can grant one to others, or null
+    /// when others may have them too.
+    /// </param>
     /// <param name="Requirement">Ends the request to check a policy with Deny rules by hand.</param>
     /// <param name="Reason">Why the rule was added, for the upgrade's output.</param>
     /// <param name="RuleDescription">
@@ -271,6 +315,7 @@ internal sealed class ServiceOwnerPolicyMigrator
         string ManualFix,
         bool SkippedLeavesWork,
         bool CompletesAtEndEvent,
+        string? OwnerOnly,
         string Requirement,
         string Reason,
         Func<string, string, IReadOnlyList<string>, string> RuleDescription
@@ -319,8 +364,11 @@ internal sealed class ServiceOwnerPolicyMigrator
 
         try
         {
-            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(metadataFile));
-            var org = doc.RootElement.TryGetProperty("org", out var orgProp) ? orgProp.GetString() : null;
+            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(metadataFile), _metadataOptions);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return (null, null);
+
+            var org = doc.RootElement.TryGetProperty("org", out var orgProp) ? StringOrNull(orgProp) : null;
 
             // An app that deletes its own instances at process end does so as the service owner, so
             // the org needs 'delete' too.
@@ -332,7 +380,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             string? app = null;
             if (
                 doc.RootElement.TryGetProperty("id", out var idProp)
-                && idProp.GetString() is { } id
+                && StringOrNull(idProp) is { } id
                 && id.IndexOf('/', StringComparison.Ordinal) is var slash and > 0
                 && slash < id.Length - 1
             )
@@ -348,6 +396,16 @@ internal sealed class ServiceOwnerPolicyMigrator
             return (null, null);
         }
     }
+
+    /// <summary>The app reads its metadata with comments and trailing commas in it.</summary>
+    private static readonly JsonDocumentOptions _metadataOptions = new()
+    {
+        CommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    private static string? StringOrNull(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static bool HasMatchWithValue(XElement root, string attributeId, string category, string value) =>
         root.Descendants()
@@ -407,7 +465,14 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// XACML semantics (AND over AnyOf, OR over AllOf, AND over Match). Per XACML, a missing or empty Target
     /// applies to any request.
     /// </summary>
-    private static bool TargetApplies(XElement policyOrRule, Request request)
+    private static bool TargetApplies(XElement policyOrRule, Request request) =>
+        TargetApplies(policyOrRule, request, MatchSatisfied);
+
+    private static bool TargetApplies(
+        XElement policyOrRule,
+        Request request,
+        Func<XElement, Request, bool> matchSatisfied
+    )
     {
         var target = policyOrRule.Elements().FirstOrDefault(e => e.Name.LocalName == "Target");
         return target is null
@@ -422,7 +487,7 @@ internal sealed class ServiceOwnerPolicyMigrator
                             allOf
                                 .Elements()
                                 .Where(e => e.Name.LocalName == "Match")
-                                .All(match => MatchSatisfied(match, request))
+                                .All(match => matchSatisfied(match, request))
                         )
                 );
     }
@@ -462,6 +527,58 @@ internal sealed class ServiceOwnerPolicyMigrator
                 && request.EndEventIds is { } endEventIds
                 && endEventIds.Any(ValueIs),
             _ => false,
+        };
+    }
+
+    /// <summary>
+    /// The Permit rules that can apply when someone other than the app owner asks for the action of
+    /// <paramref name="request"/> on this app, by rule id. A rule counts unless its Target rules it out, so one
+    /// with a Condition, or one scoped to a task or by an attribute this analysis does not model, counts too.
+    /// </summary>
+    private static List<string> RulesThatCanGrantOthers(XElement root, Request request)
+    {
+        if (!TargetApplies(root, request, MatchCanHoldForOthers))
+            return [];
+
+        return
+        [
+            .. root.Elements()
+                .Where(e => e.Name.LocalName == "Rule")
+                .Select((rule, index) => (Rule: rule, Number: index + 1))
+                .Where(rule =>
+                    string.Equals(rule.Rule.Attribute("Effect")?.Value, "Permit", StringComparison.OrdinalIgnoreCase)
+                    && TargetApplies(rule.Rule, request, MatchCanHoldForOthers)
+                )
+                .Select(rule =>
+                    rule.Rule.Attribute("RuleId")?.Value is { Length: > 0 } id ? $"'{id}'" : $"number {rule.Number}"
+                ),
+        ];
+    }
+
+    /// <summary>
+    /// Whether a single Match can hold for a request for the action on this app from someone other than the app
+    /// owner. Only a Match that names the app owner as subject, another org or app as the resource, or another
+    /// action rules that out.
+    /// </summary>
+    private static bool MatchCanHoldForOthers(XElement match, Request request)
+    {
+        var designator = match.Elements().FirstOrDefault(e => e.Name.LocalName == "AttributeDesignator");
+        var value = MatchValue(match);
+        StringComparison? function = match.Attribute("MatchId")?.Value switch
+        {
+            StringEqual => StringComparison.Ordinal,
+            StringEqualIgnoreCase => StringComparison.OrdinalIgnoreCase,
+            _ => null,
+        };
+        bool CanBe(string expected) => function is not { } comparison || string.Equals(value, expected, comparison);
+
+        return (designator?.Attribute("Category")?.Value, designator?.Attribute("AttributeId")?.Value) switch
+        {
+            (SubjectCategory, OrgAttributeId) => !string.Equals(value, request.Org, StringComparison.OrdinalIgnoreCase),
+            (ResourceCategory, OrgAttributeId) => CanBe(request.Org),
+            (ResourceCategory, AppAttributeId) => CanBe(request.App),
+            (ActionCategory, ActionAttributeId) => CanBe(request.Action),
+            _ => true,
         };
     }
 

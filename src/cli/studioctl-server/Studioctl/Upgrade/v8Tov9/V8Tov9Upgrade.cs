@@ -2414,8 +2414,8 @@ internal static class V8Tov9Upgrade
 
     /// <summary>
     /// Makes the data types a signing task keeps its signatures and signee states in app-owned and restricted by
-    /// an action, as the v9 build requires, grants the service owner the actions in policy.xml, and reports a
-    /// signing task that requires no signature.
+    /// an action, as the v9 build requires, grants the service owner the actions in policy.xml, and makes a
+    /// signing task require a signature.
     /// </summary>
     static async Task<int> MigrateSigningSetup(string projectFolder)
     {

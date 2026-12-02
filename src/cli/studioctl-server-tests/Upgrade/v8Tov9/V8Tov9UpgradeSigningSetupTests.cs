@@ -56,7 +56,7 @@ public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
     }
 
     [Fact]
-    public async Task SigningStepDoesNotSetAMinCountThatTheReplacedTaskIdBindsToAnotherTask()
+    public async Task SigningStepSeesThatTheReplacedTaskIdBindsTheDataTypeToAnotherTask()
     {
         WriteApp(
             """
@@ -73,7 +73,11 @@ public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
         var step = await SigningStepOfTheUpgrade();
 
         var todo = Assert.Single(step.Messages, message => message.Status == UpgradeMessageStatus.Todo);
-        Assert.Contains("would apply in task(s) 'Task_1' as well", todo.Text, StringComparison.Ordinal);
+        Assert.Contains(
+            "since the taskIds of the data type 'signatures' do not list the task",
+            todo.Text,
+            StringComparison.Ordinal
+        );
         Assert.DoesNotContain("minCount", _app.Read("config/applicationmetadata.json"));
         Assert.DoesNotContain("runDefaultValidator", _app.Read("config/process/process.bpmn"));
     }
