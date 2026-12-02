@@ -75,7 +75,7 @@ class VerifyChangesTool(WriteTool[VerifyChangesArgs]):
         "`{passed, checked_files, notes, old_errors}` where notes list "
         "per-file outcomes and the errors to fix.\n\n"
         "`old_errors` lists errors in text resources and text keys that the "
-        "app already had when this turn started.  They don't block the "
+        "app already had before this request.  They don't block the "
         "save, and you don't fix them unless the user asks: name them in "
         "your final message instead.  The other checks have no `old_errors`: "
         "they fail on every error in the files you changed, including ones "
@@ -405,7 +405,7 @@ def _check_forbidden_new_files(ctx: LoopContext, changed: list[str]) -> _Result:
         f"{file_path}: {replacement}"
         for file_path in changed
         if (replacement := ctx.app_version_profile.forbidden_file(file_path))
-        and not git_ops.exists_at(ctx.repo_path, ctx.start_commit or "HEAD", file_path)
+        and not git_ops.exists_at(ctx.repo_path, ctx.baseline, file_path)
     ]
     return _Result(not notes, notes)
 

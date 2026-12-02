@@ -19,7 +19,7 @@ export interface AssistantMessageData {
  * sync with `_PHASE_*` constants in
  * `src/AI/assistant/agents/graph/nodes/agentic_loop_node.py`.
  */
-export type WorkflowPhase = 'thinking' | 'reading' | 'writing' | 'verifying' | 'committing';
+export type WorkflowPhase = 'thinking' | 'reading' | 'writing' | 'verifying' | 'saving';
 
 export interface WorkflowStatusData {
   message?: string;

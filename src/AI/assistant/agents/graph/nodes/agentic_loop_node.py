@@ -122,7 +122,7 @@ def _status_for_tool_pending(name: str) -> str | None:
 _PHASE_READING = "reading"
 _PHASE_WRITING = "writing"
 _PHASE_VERIFYING = "verifying"
-_PHASE_COMMITTING = "committing"
+_PHASE_SAVING = "saving"
 _PHASE_THINKING = "thinking"
 
 _TOOL_PHASES: dict[str, str] = {
@@ -137,7 +137,7 @@ _TOOL_PHASES: dict[str, str] = {
     "discard_file_changes": _PHASE_WRITING,
     "altinn_datamodel_sync": _PHASE_WRITING,
     "verify_changes": _PHASE_VERIFYING,
-    "save_changes": _PHASE_COMMITTING,
+    "save_changes": _PHASE_SAVING,
 }
 
 
@@ -296,7 +296,7 @@ def _unsaved_files(ctx: LoopContext) -> list[str]:
         return sorted(ctx.extras.get("changed_files") or set())
 
 
-def _change_set(ctx: LoopContext) -> list[dict]:
+def _change_set(ctx: LoopContext) -> list[git_ops.FileChange]:
     """The saved changes, which Designer writes into the app. Empty if git cannot read the working copy."""
     if not ctx.start_commit:
         return []

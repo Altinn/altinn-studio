@@ -11,7 +11,6 @@ import { useAssistantWorkflow } from './useAssistantWorkflow';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
 import { renderHookWithProviders } from '../../../../test/mocks';
 import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
-import { QueryKey } from 'app-shared/types/QueryKey';
 import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
 
 vi.mock('../useAssistantWebSocket/useAssistantWebSocket');
@@ -1138,69 +1137,6 @@ describe('useAssistantWorkflow', () => {
     expect(cancelWorkflow).toHaveBeenCalledWith(org, app, 'thread-1');
   });
 
-  it("refreshes the app's queries, the repo status among them, after an answer that changed files", async () => {
-    const queryClient = new QueryClient();
-    queryClient.setQueryData([QueryKey.RepoStatus, org, app], {});
-    queryClient.setQueryData([QueryKey.TextResources, org, app], {});
-    queryClient.setQueryData([QueryKey.TextResources, org, 'other-app'], {});
-    const { sendEvent } = renderWithAgentEvents(
-      createThreadState({ selectedThreadId: 'thread-a' }),
-      {},
-      queryClient,
-    );
-
-    await act(async () => {
-      sendEvent({
-        type: 'assistant_message',
-        session_id: 'thread-a',
-        data: { content: 'Svar', filesChanged: ['App/config/texts/resource.en.json'] },
-      });
-    });
-
-    const isInvalidated = (key: string[]) => queryClient.getQueryState(key)?.isInvalidated;
-    expect(isInvalidated([QueryKey.RepoStatus, org, app])).toBe(true);
-    expect(isInvalidated([QueryKey.TextResources, org, app])).toBe(true);
-    expect(isInvalidated([QueryKey.TextResources, org, 'other-app'])).toBe(false);
-  });
-
-  it.each([{ content: 'Svar' }, { content: 'Svar', filesChanged: [] }])(
-    "leaves the app's queries as they were after an answer that changed no files: %o",
-    async (data) => {
-      const queryClient = new QueryClient();
-      queryClient.setQueryData([QueryKey.RepoStatus, org, app], {});
-      const { sendEvent } = renderWithAgentEvents(
-        createThreadState({ selectedThreadId: 'thread-a' }),
-        {},
-        queryClient,
-      );
-
-      await act(async () => {
-        sendEvent({ type: 'assistant_message', session_id: 'thread-a', data });
-      });
-
-      expect(queryClient.getQueryState([QueryKey.RepoStatus, org, app])?.isInvalidated).toBe(false);
-    },
-  );
-
-  it("does not refresh this app's queries for a run belonging to another app", async () => {
-    const queryClient = new QueryClient();
-    queryClient.setQueryData([QueryKey.RepoStatus, org, app], {});
-    const threads = createThreadState({ selectedThreadId: 'thread-a' });
-    const { sendEvent } = renderWithAgentEvents(threads, {}, queryClient);
-
-    await act(async () => {
-      sendEvent({
-        type: 'assistant_message',
-        session_id: 'thread-from-other-app',
-        data: { content: 'Svar', filesChanged: ['App/ui/layouts/Side1.json'] },
-      });
-    });
-
-    expect(queryClient.getQueryState([QueryKey.RepoStatus, org, app])?.isInvalidated).toBe(false);
-    expect(threads.createMessage).not.toHaveBeenCalled();
-    expect(threads.refreshMessages).not.toHaveBeenCalled();
-  });
-
   it('says that the app is too large when Designer refuses to send it to the assistant', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const threads = createThreadState({ selectedThreadId: 'thread-a' });
@@ -1485,8 +1421,8 @@ const createThreadState = (overrides: Partial<AssistantThreadState> = {}): Assis
 const renderUseAssistantWorkflow = (
   threads: AssistantThreadState,
   queries: Partial<ServicesContextProps> = {},
-  queryClient = new QueryClient(),
 ) => {
+  const queryClient = new QueryClient();
   return renderHookWithProviders(queries, queryClient)(() => useAssistantWorkflow(threads))
     .renderHookResult;
 };
@@ -1494,7 +1430,6 @@ const renderUseAssistantWorkflow = (
 const renderWithAgentEvents = (
   threads: AssistantThreadState,
   queries: Partial<ServicesContextProps> = {},
-  queryClient?: QueryClient,
 ) => {
   let sendEvent: (event: WorkflowEvent) => void = () => {};
   mockUseAssistantWebSocket.mockReturnValue({
@@ -1503,7 +1438,7 @@ const renderWithAgentEvents = (
       sendEvent = callback;
     }),
   });
-  const { result } = renderUseAssistantWorkflow(threads, queries, queryClient);
+  const { result } = renderUseAssistantWorkflow(threads, queries);
   return { result, sendEvent: (event: WorkflowEvent) => sendEvent(event) };
 };
 

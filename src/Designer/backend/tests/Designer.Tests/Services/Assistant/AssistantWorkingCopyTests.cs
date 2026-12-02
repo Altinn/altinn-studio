@@ -89,7 +89,7 @@ public class AssistantWorkingCopyTests : IDisposable
     }
 
     [Fact]
-    public async Task ApplyAsync_WritesNewChangedAndDeletedFilesAndMarksTheWorkingCopy()
+    public async Task Apply_WritesNewChangedAndDeletedFilesAndMarksTheWorkingCopy()
     {
         AssistantChangeSetOutcome outcome = await Apply(
             Change("App/a.json", "{}", "{\"a\": 1}"),
@@ -97,15 +97,15 @@ public class AssistantWorkingCopyTests : IDisposable
             Change("App/old.json", "[]", null)
         );
 
-        Assert.True(outcome.Applied);
+        Assert.IsType<AssistantChangeSetOutcome.Applied>(outcome);
         Assert.Equal("{\"a\": 1}", Read("App/a.json"));
         Assert.Equal("{}", Read("App/ui/new.json"));
         Assert.False(File.Exists(Path.Join(_repoDir, "App/old.json")));
-        Assert.True(AssistantAttribution.IsMarked(Path.Join(_repoDir, ".git")));
+        Assert.True(AssistantAttribution.IsMarked(GitDirectory));
     }
 
     [Fact]
-    public async Task ApplyAsync_WritesNothingWhenTheDeveloperChangedAFileWhileTheAssistantWorked()
+    public async Task Apply_WritesNothingWhenTheDeveloperChangedAFileWhileTheAssistantWorked()
     {
         Write("App/old.json", "[1]");
 
@@ -114,32 +114,54 @@ public class AssistantWorkingCopyTests : IDisposable
             Change("App/old.json", "[]", "[2]")
         );
 
-        Assert.Equal(["App/old.json"], outcome.ConflictingFiles);
+        Assert.Equal(["App/old.json"], Assert.IsType<AssistantChangeSetOutcome.Conflict>(outcome).Files);
         Assert.Equal("{}", Read("App/a.json"));
-        Assert.False(AssistantAttribution.IsMarked(Path.Join(_repoDir, ".git")));
+        Assert.False(AssistantAttribution.IsMarked(GitDirectory));
     }
 
     [Fact]
-    public async Task ApplyAsync_AcceptsAChangeSetThatAnotherReplicaAppliedAlready()
+    public async Task Apply_AcceptsAChangeSetThatAnotherReplicaAppliedAlready()
     {
         AssistantFileChange[] changes = [Change("App/a.json", "{}", "{\"a\": 1}"), Change("App/old.json", "[]", null)];
         await Apply(changes);
+        // The developer committed the changes before the second apply.
+        AssistantAttribution.Clear(GitDirectory);
 
         AssistantChangeSetOutcome outcome = await Apply(changes);
 
-        Assert.True(outcome.Applied);
+        Assert.IsType<AssistantChangeSetOutcome.Applied>(outcome);
+        Assert.False(AssistantAttribution.IsMarked(GitDirectory));
     }
 
     [Fact]
-    public async Task ApplyAsync_WritesNothingWhenTheWorkingCopyIsOnAnotherBranch()
+    public async Task Apply_PutsBackTheFilesWhenAWriteFails()
     {
-        AssistantChangeSetOutcome outcome = await _workingCopy.ApplyAsync(
+        // A file cannot replace a folder.
+        Write("App/folder/file.json", "{}");
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Apply(
+                Change("App/a.json", "{}", "{\"a\": 1}"),
+                Change("App/old.json", "[]", null),
+                Change("App/folder", null, "{}")
+            )
+        );
+
+        Assert.Equal("{}", Read("App/a.json"));
+        Assert.Equal("[]", Read("App/old.json"));
+        Assert.False(AssistantAttribution.IsMarked(GitDirectory));
+    }
+
+    [Fact]
+    public async Task Apply_WritesNothingWhenTheWorkingCopyIsOnAnotherBranch()
+    {
+        AssistantChangeSetOutcome outcome = await _workingCopy.Apply(
             _editingContext,
             "another-branch",
             [Change("App/a.json", "{}", "{\"a\": 1}")]
         );
 
-        Assert.True(outcome.BranchChanged);
+        Assert.IsType<AssistantChangeSetOutcome.BranchChanged>(outcome);
         Assert.Equal("{}", Read("App/a.json"));
     }
 
@@ -147,7 +169,7 @@ public class AssistantWorkingCopyTests : IDisposable
     [InlineData("../outside.json")]
     [InlineData(".git/config")]
     [InlineData("App/.GIT/hooks/pre-commit")]
-    public async Task ApplyAsync_RefusesAPathThatTheFileApisRefuse(string path)
+    public async Task Apply_RefusesAPathThatTheFileApisRefuse(string path)
     {
         await Assert.ThrowsAsync<ArgumentException>(() =>
             Apply(Change("App/a.json", "{}", "{\"a\": 1}"), Change(path, null, "x"))
@@ -157,7 +179,7 @@ public class AssistantWorkingCopyTests : IDisposable
     }
 
     private Task<AssistantChangeSetOutcome> Apply(params AssistantFileChange[] changes) =>
-        _workingCopy.ApplyAsync(_editingContext, CurrentBranch(), changes);
+        _workingCopy.Apply(_editingContext, CurrentBranch(), changes);
 
     private static AssistantFileChange Change(string path, string before, string after) =>
         new(
@@ -180,6 +202,8 @@ public class AssistantWorkingCopyTests : IDisposable
     }
 
     private string Read(string path) => File.ReadAllText(Path.Join(_repoDir, path));
+
+    private string GitDirectory => Path.Join(_repoDir, ".git");
 
     public void Dispose()
     {

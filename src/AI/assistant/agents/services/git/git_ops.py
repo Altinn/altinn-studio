@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
+from typing import TypedDict
 
 WORKING_COPIES = Path(tempfile.gettempdir()) / "altinity_repos"
 
@@ -79,19 +80,27 @@ def save(repo_path: str, message: str) -> bool:
     return True
 
 
-def change_set(repo_path: str, baseline: str) -> list[dict]:
+class FileChange(TypedDict):
+    """A file of the change set, with the keys that Designer reads."""
+
+    path: str
+    # The SHA-256 of the baseline version, or None for a new file.
+    baseSha256: str | None
+    # The saved content as base64, or None for a deleted file.
+    dataBase64: str | None
+
+
+def change_set(repo_path: str, baseline: str) -> list[FileChange]:
     """The files that the saves changed, for Designer.
 
-    For each file: the path, the SHA-256 of the baseline version, or None for a
-    new file, and the saved content as base64, or None for a deleted file.
     Raise `subprocess.CalledProcessError` if git cannot read the repository.
     """
     return [
-        {
-            "path": path,
-            "baseSha256": _sha256(_blob(repo_path, baseline, path)),
-            "dataBase64": _base64(_blob(repo_path, "HEAD", path)),
-        }
+        FileChange(
+            path=path,
+            baseSha256=_sha256(_blob(repo_path, baseline, path)),
+            dataBase64=_base64(_blob(repo_path, "HEAD", path)),
+        )
         for path in sorted(_paths(repo_path, "diff", "--name-only", "--no-renames", "-z", baseline, "HEAD"))
     ]
 

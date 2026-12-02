@@ -9,7 +9,7 @@ namespace Altinn.Studio.Designer.Services.Interfaces.Assistant;
 /// <summary>
 /// The developer's working copy as the assistant sees it: the files it starts from, and the changes it gives back.
 /// </summary>
-public interface IAssistantWorkingCopy
+internal interface IAssistantWorkingCopy
 {
     /// <summary>
     /// Reads the files of the working copy, with the changes that are not committed.
@@ -21,7 +21,7 @@ public interface IAssistantWorkingCopy
     /// Writes the change set of an answer into the working copy, if each file still has the content that the
     /// assistant started from and the working copy is still on <paramref name="branch"/>. Otherwise it writes nothing.
     /// </summary>
-    Task<AssistantChangeSetOutcome> ApplyAsync(
+    Task<AssistantChangeSetOutcome> Apply(
         AltinnRepoEditingContext editingContext,
         string? branch,
         IReadOnlyList<AssistantFileChange> changes,

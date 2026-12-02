@@ -9,7 +9,10 @@ import { GiteaHeaderContextProvider } from 'app-shared/components/GiteaHeader/co
 import { VersionControlButtonsContextProvider } from 'app-shared/components/GiteaHeader/VersionControlButtons/context';
 import { CommitAndPushContent } from 'app-shared/components/GiteaHeader/VersionControlButtons/components/ShareChangesPopover/CommitAndPushContent';
 import { SyncLoadingIndicator } from 'app-shared/components/GiteaHeader/VersionControlButtons/components/SyncLoadingIndicator';
-import { hasUncommittedChanges } from 'app-shared/components/GiteaHeader/VersionControlButtons/utils/repoStatus';
+import {
+  hasUncommittedChanges,
+  prepareShare,
+} from 'app-shared/components/GiteaHeader/VersionControlButtons/utils/repoStatus';
 import { useGenerateDataModelsBeforeShare } from 'app-development/features/appBuilder/useGenerateDataModelsBeforeShare';
 import classes from './UncommittedChangesDialog.module.css';
 
@@ -49,13 +52,7 @@ export function UncommittedChangesDialog({
   // As the header's share button does, so the form lists the generated data model files too.
   const startSharing = async () => {
     setStep('preparing');
-    try {
-      await generateDataModels?.();
-    } catch (error) {
-      // Sharing must still be possible when the preparation fails.
-      console.error(error);
-    }
-    await refetchRepoStatus();
+    await prepareShare(generateDataModels, refetchRepoStatus);
     setStep('sharing');
   };
 

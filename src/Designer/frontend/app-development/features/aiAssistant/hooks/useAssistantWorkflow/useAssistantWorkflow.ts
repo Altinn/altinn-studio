@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQueryClient } from '@tanstack/react-query';
 import type {
   UserMessage,
   Message,
@@ -13,8 +12,6 @@ import type {
   PermissionRequest,
 } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
-import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
-import { isAppSpecificQuery } from 'app-shared/utils/tanstackQueryUtils';
 import {
   isAppTooLargeError,
   useStartAssistantWorkflowMutation,
@@ -55,8 +52,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
   const { mutateAsync: startWorkflow } = useStartAssistantWorkflowMutation();
   const { mutateAsync: cancelWorkflow } = useCancelAssistantWorkflowMutation();
   const { mutateAsync: sendPermissionResponse } = useRespondToAssistantPermissionMutation();
-  const { org, app } = useStudioEnvironmentParams();
-  const queryClient = useQueryClient();
   // Trail-clock anchor per thread; each step records its offset from this.
   const workflowStartedAtMsByThreadRef = useRef<Record<string, number>>({});
   const handledAssistantEventsRef = useRef<Set<string>>(new Set());
@@ -231,14 +226,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     [threads.chatThreads],
   );
 
-  // Designer has written the changes into the working copy before it forwards the answer. The editors
-  // and the count of changes to share read the files again.
-  const refreshAppQueries = useCallback(
-    () =>
-      queryClient.invalidateQueries({ predicate: (query) => isAppSpecificQuery(query, org, app) }),
-    [queryClient, org, app],
-  );
-
   const handleAssistantMessage = useCallback(
     (event: WorkflowEvent & { type: 'assistant_message' }) => {
       const threadId = event.session_id;
@@ -263,9 +250,8 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       }
 
       markWorkflowCompleted(threadId, assistantMessage);
-      if (assistantMessage.filesChanged?.length) refreshAppQueries();
     },
-    [markWorkflowCompleted, refreshMessages, refreshAppQueries],
+    [markWorkflowCompleted, refreshMessages],
   );
 
   const handleWorkflowEvent = useCallback(
