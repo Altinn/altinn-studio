@@ -1,6 +1,6 @@
 """LLM client for Altinity agents"""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -14,7 +14,7 @@ from shared.models import AgentAttachment
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
-from shared.utils.pii_tokens import PiiTokens, current_tokens
+from shared.utils.pii_tokens import current_tokens
 from shared.utils.recent_turns import prepend_recent_turns
 from shared.utils.spotlight import (
     ATTACHMENT_TAG,
@@ -36,30 +36,25 @@ ATTACHMENT_PAYLOAD_FIELDS = frozenset({"data", "file_data", "url"})
 OPENAI_TIMEOUT_SECONDS = 120.0
 
 
-def _attachment_value_for_model(value: Any, tokens: PiiTokens) -> Any:
-    """Defang and mask every string in a block. A base64 payload cannot contain the delimiter, and a PDF or an image
-    goes to the model as it is."""
+def _map_text(value: Any, swap: Callable[[str], str]) -> Any:
+    """Apply `swap` to every string in message content, except the base64 payload of a PDF or an image."""
     if isinstance(value, str):
-        return tokens.mask(defang_delimiter(value, ATTACHMENT_TAG))
+        return swap(value)
     if isinstance(value, dict):
-        return {
-            key: item if key in ATTACHMENT_PAYLOAD_FIELDS else _attachment_value_for_model(item, tokens)
-            for key, item in value.items()
-        }
+        return {key: item if key in ATTACHMENT_PAYLOAD_FIELDS else _map_text(item, swap) for key, item in value.items()}
     if isinstance(value, list):
-        return [_attachment_value_for_model(item, tokens) for item in value]
+        return [_map_text(item, swap) for item in value]
     return value
 
 
-def _attachment_blocks_for_model(blocks: list[dict], tokens: PiiTokens) -> list[dict]:
-    """Stop an attachment closing the block it sits inside, and mask the identifiers in its text."""
-    return [_attachment_value_for_model(block, tokens) for block in blocks]
+def _defang_attachment_blocks(blocks: list[dict]) -> list[dict]:
+    """Stop an attachment closing the block it sits inside. A base64 payload cannot contain the delimiter."""
+    return _map_text(blocks, lambda text: defang_delimiter(text, ATTACHMENT_TAG))
 
 
 def _build_anthropic_user_content(
     user_prompt: str,
     attachments: list[AgentAttachment] | None,
-    tokens: PiiTokens,
 ) -> Any:
     """Compose an Anthropic Messages-API `content` value."""
     stripped = user_prompt.strip() if user_prompt else ""
@@ -68,7 +63,7 @@ def _build_anthropic_user_content(
     blocks: list[dict] = [{"type": "text", "text": stripped}] if stripped else []
     blocks.append({"type": "text", "text": open_delimiter(ATTACHMENT_TAG)})
     for attachment in attachments:
-        blocks.extend(_attachment_blocks_for_model(attachment.to_anthropic_blocks(), tokens))
+        blocks.extend(_defang_attachment_blocks(attachment.to_anthropic_blocks()))
     blocks.append({"type": "text", "text": close_delimiter(ATTACHMENT_TAG)})
     return blocks
 
@@ -227,9 +222,7 @@ class LLMClient:
         # Fallback to string representation
         return str(response)
 
-    def _build_human_message(
-        self, user_prompt: str, attachments: list[AgentAttachment] | None, tokens: PiiTokens
-    ) -> HumanMessage:
+    def _build_human_message(self, user_prompt: str, attachments: list[AgentAttachment] | None = None) -> HumanMessage:
         if attachments and not self.supports_vision:
             log.warning(
                 "Attachments provided but model %s does not support multimodal input; attachments will be ignored.",
@@ -239,7 +232,7 @@ class LLMClient:
             content: list[str | dict] = [{"type": "text", "text": user_prompt}]
             content.append({"type": "text", "text": open_delimiter(ATTACHMENT_TAG)})
             for attachment in attachments:
-                content.extend(_attachment_blocks_for_model(attachment.to_content_blocks(), tokens))
+                content.extend(_defang_attachment_blocks(attachment.to_content_blocks()))
             content.append({"type": "text", "text": close_delimiter(ATTACHMENT_TAG)})
             return HumanMessage(content=content)
         return HumanMessage(content=user_prompt)
@@ -274,8 +267,8 @@ class LLMClient:
     ) -> str:
         """Synchronous call to LLM  Args: system_message: System prompt user_message: User message (current question) attachments: Optional attachments for vision models  Returns: Response text
 
-        The model sees a token such as «EMAIL_1» in place of each personal identifier, and the response has the real
-        values."""
+        The model sees a token such as «EMAIL_1» in place of each personal identifier, also in a text attachment, and
+        the response has the real values. A PDF or an image goes to the model as it is."""
         tokens = current_tokens()
         system_message = tokens.mask(system_message)
         user_message = tokens.mask(user_message)
@@ -301,7 +294,7 @@ class LLMClient:
 
             try:
                 if self.use_anthropic:
-                    user_content = _build_anthropic_user_content(user_message, attachments, tokens)
+                    user_content = _map_text(_build_anthropic_user_content(user_message, attachments), tokens.mask)
 
                     import time
 
@@ -358,9 +351,10 @@ class LLMClient:
                 elif self.llm is None:
                     raise ValueError("LLM client not initialized")
                 else:
+                    human_message = self._build_human_message(user_message, attachments)
                     messages = [
                         SystemMessage(content=system_message),
-                        self._build_human_message(user_message, attachments, tokens),
+                        HumanMessage(content=_map_text(human_message.content, tokens.mask)),
                     ]
 
                     llm_response = self.llm.invoke(messages)

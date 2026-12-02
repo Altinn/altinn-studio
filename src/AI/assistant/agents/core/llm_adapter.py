@@ -65,11 +65,9 @@ def _unmasked_text_deltas(callback: TextDeltaCallback | None, tokens: PiiTokens)
     def forward(_delta: str, accumulated: str) -> None:
         nonlocal shown
         visible = tokens.unmask_streamed(accumulated)
-        if visible == shown:
-            return
-        delta = visible[len(shown) :] if visible.startswith(shown) else visible
-        shown = visible
-        callback(delta, visible)
+        if visible != shown:
+            delta, shown = visible[len(shown) :], visible
+            callback(delta, visible)
 
     return forward
 

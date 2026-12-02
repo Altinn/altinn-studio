@@ -28,7 +28,6 @@ class PiiTokens:
         self._tokens: dict[str, str] = {}
         self._values: dict[str, str] = {}
         self._counts: Counter[str] = Counter()
-        self._known: re.Pattern[str] | None = None
         self._lock = threading.Lock()
 
     def mask(self, text: str) -> str:
@@ -43,14 +42,10 @@ class PiiTokens:
                     token = f"«{match.category}_{self._counts[match.category]}»"
                     self._tokens[match.value] = token
                     self._values[token] = match.value
-                    self._known = None
-            if not self._tokens:
-                return text
-            if self._known is None:
-                # The longest value first, so a value inside a longer value does not split it.
-                values = sorted(self._tokens, key=len, reverse=True)
-                self._known = re.compile("|".join(re.escape(value) for value in values))
-            return self._known.sub(lambda match: self._tokens[match.group()], text)
+            # The longest value first, so a value inside a longer value does not split it.
+            for value in sorted(self._tokens, key=len, reverse=True):
+                text = text.replace(value, self._tokens[value])
+            return text
 
     def unmask(self, text: str) -> str:
         """Replace each token in `text` with its value. A token that the store does not have stays."""
