@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 
 namespace NanoJsonReader;
@@ -178,10 +179,10 @@ public class JsonValue
     {
         Debug.Assert(Type == JsonType.Number);
 #if NET8_0_OR_GREATER
-        if (double.TryParse(InnerJson, out var number))
+        if (double.TryParse(InnerJson, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
 #else
         // netStandard2.0 does not support TryParse for double with ReadOnlySpan<char>
-        if (double.TryParse(InnerJson.ToString(), out var number))
+        if (double.TryParse(InnerJson.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
 #endif
         {
             return number;

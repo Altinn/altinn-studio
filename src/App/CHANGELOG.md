@@ -12,13 +12,13 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- Build check `ALTINNAPP1031` (warning) reports a signing task that requires no signature, because neither `runDefaultValidator` nor a `minCount` on the signature data type applies in it. An instance can then leave the task unsigned. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
-- Build check `ALTINNAPP1032` (error) reports a signing task whose signature or signee state data type lacks `actionRequiredToRead` or `actionRequiredToWrite`, which keep that data to the app. Set both to an action only the service owner has, such as `signature-access`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
+- Build check `ALTINNAPP1031` (warning) reports a signing task that requires no signature of its own: no `minCount` above 0 on the signature data type applies in the task, or an earlier signing task uses the same signature data type. An instance can then leave the task unsigned. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - Repeating group rows show an icon for their most severe validation message. The icon lists the row's messages, each leading to its field, and rows edited in the table show them in a panel below the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853), [#19946](https://github.com/Altinn/altinn-studio/issues/19946))
 
 ### Changed
 
 - Breaking: A signing or payment task whose signature, signee state or payment data type is not app-owned now fails the build with error `ALTINNAPP1016`, which was a warning. Set `allowedContributors` to `["app:owned"]` on the data type. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
+- Breaking: A signing task whose signature or signee state data type lacks `actionRequiredToRead` or `actionRequiredToWrite` fails the build with the new error `ALTINNAPP1032`. The two keep that data to the app. Set both to an action only the service owner has, such as `signature-access`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - Repeating group rows with errors keep their configured edit-button text. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 - Validations on the data object of a repeating group row, such as `Pets[2]`, now show on that row and in the error summary, and stop **Next** and saving the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 

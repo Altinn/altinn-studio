@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using Altinn.App.Analyzers.Process;
 using Altinn.App.Analyzers.Tests.Fixtures;
 using Microsoft.CodeAnalysis;
@@ -21,24 +22,24 @@ public class SigningTaskUtilsTests
         "<altinn:signeeProviderId>founders</altinn:signeeProviderId><altinn:signeeStatesDataTypeId>signeeStates</altinn:signeeStatesDataTypeId>";
 
     [Theory]
-    // The default validator requires the minCount, and every signee of a signee provider.
+    // The default validator requires the minCount.
     [InlineData(RunDefaultValidator, """ "minCount": 1 """, null)]
-    [InlineData(RunDefaultValidator + SigneeProvider, "", null)]
+    [InlineData(RunDefaultValidator + SigneeProvider, """ "minCount": 1 """, null)]
     [InlineData("<altinn:runDefaultValidator> 1 </altinn:runDefaultValidator>", """ "minCount": 1 """, null)]
-    [InlineData(RunDefaultValidator, "", "has no minCount above 0, and the task has no signee provider")]
-    [InlineData(RunDefaultValidator, """ "minCount": 0 """, "has no minCount above 0, and the task has no signee")]
+    [InlineData(RunDefaultValidator, "", "the data type 'signatures' has no minCount above 0. An instance")]
+    [InlineData(RunDefaultValidator, """ "minCount": 0 """, "has no minCount above 0. An instance")]
+    // It also requires every signee of a signee provider to sign, which holds only when the provider names one.
+    [InlineData(
+        RunDefaultValidator + SigneeProvider,
+        "",
+        "has no minCount above 0, and the signee provider can name no signees"
+    )]
     // An empty signeeProviderId names no provider.
     [InlineData(
         RunDefaultValidator
             + "<altinn:signeeProviderId/><altinn:signeeStatesDataTypeId>signeeStates</altinn:signeeStatesDataTypeId>",
         "",
-        "has no minCount above 0, and the task has no signee provider"
-    )]
-    // A signee provider resolves signees only with a data type to keep them in.
-    [InlineData(
-        RunDefaultValidator + "<altinn:signeeProviderId>founders</altinn:signeeProviderId>",
-        "",
-        "has no minCount above 0, and the task has no signee provider"
+        "has no minCount above 0. An instance"
     )]
     // Without it, a minCount applies only in a task the data type's taskIds lists.
     [InlineData("", """ "minCount": 1, "taskIds": ["Task_Sign"] """, null)]
@@ -85,9 +86,9 @@ public class SigningTaskUtilsTests
         Assert.Equal(
             "Signing task 'Task_Sign' requires no signature: <altinn:signatureConfig><altinn:runDefaultValidator> is "
                 + "not true, and the data type 'signatures' has no minCount above 0. An instance can then leave the "
-                + "task unsigned. Set <altinn:signatureConfig><altinn:runDefaultValidator> to true, which requires "
-                + "every signee to sign. Suppress this warning if a validator of the app's own requires the "
-                + "signatures.",
+                + "task unsigned. Set <altinn:signatureConfig><altinn:runDefaultValidator> to true, and the data "
+                + "type's minCount to the fewest signatures the task needs, 1 or more. Add ALTINNAPP1031 to "
+                + "<NoWarn> in the project file if a validator of the app's own requires the signatures.",
             diagnostic.GetMessage()
         );
         Assert.Equal(ProcessPath, diagnostic.Location.GetLineSpan().Path);
@@ -96,8 +97,10 @@ public class SigningTaskUtilsTests
 
     [Theory]
     [InlineData("", """ "minCount": 1 """, "Set <altinn:signatureConfig><altinn:runDefaultValidator> to true.")]
-    [InlineData("", "", "to true, and the data type's minCount to the number of signatures the task needs.")]
-    [InlineData(RunDefaultValidator, "", "Set the data type's minCount to the number of signatures the task needs.")]
+    [InlineData("", "", "to true, and the data type's minCount to the fewest signatures the task needs, 1 or more.")]
+    [InlineData(SigneeProvider, "", "to true, and the data type's minCount to the fewest signatures the task needs")]
+    [InlineData(RunDefaultValidator, "", "Set the data type's minCount to the fewest signatures the task needs, 1")]
+    [InlineData(RunDefaultValidator + SigneeProvider, "", "Set the data type's minCount to the fewest signatures")]
     public void The_Fix_Is_What_The_Task_Lacks(string config, string dataType, string expectedFix)
     {
         var process = Process(SigningTask("Task_Sign", config));
@@ -164,6 +167,75 @@ public class SigningTaskUtilsTests
         Assert.Empty(Collect(Process(Task("Task_Other", "myTask", config)), metadata));
         Assert.Empty(Collect(Process(connected: false, Task("Task_Sign", "signing", config)), metadata));
         Assert.Single(Collect(Process(Task("Task_Sign", "signing", config)), metadata));
+    }
+
+    [Fact]
+    public void A_Signing_Task_Needs_A_Signature_Data_Type_That_No_Earlier_Signing_Task_Uses()
+    {
+        var required = RunDefaultValidator;
+        var metadata = Metadata(SignatureDataType(""" "minCount": 1 """));
+        var inSequence = Process(
+            [SigningTask("Task_First", required), SigningTask("Task_Second", required)],
+            ("StartEvent_1", "Task_First"),
+            ("Task_First", "Task_Second"),
+            ("Task_Second", "EndEvent_1")
+        );
+        var onSeparatePaths = Process(
+            [SigningTask("Task_First", required), SigningTask("Task_Second", required)],
+            ("StartEvent_1", "Task_First"),
+            ("StartEvent_1", "Task_Second"),
+            ("Task_First", "EndEvent_1"),
+            ("Task_Second", "EndEvent_1")
+        );
+
+        var diagnostic = Assert.Single(Collect(inSequence, metadata));
+
+        Assert.Equal(RequiresNoSignature, diagnostic.Id);
+        Assert.StartsWith(
+            "Signing task 'Task_Second' requires no signature: the data type 'signatures' also holds the signatures "
+                + "of the signing task 'Task_First', which count in this task. An instance can then leave the task "
+                + "unsigned. Give the task a signatureDataType of its own.",
+            diagnostic.GetMessage()
+        );
+        Assert.Equal("<altinn:signatureDataType", Text(inSequence, diagnostic));
+        Assert.Empty(Collect(onSeparatePaths, metadata));
+    }
+
+    [Fact]
+    public void Signing_Tasks_That_Lead_To_Each_Other_Each_Need_A_Signature_Data_Type_Of_Their_Own()
+    {
+        var process = Process(
+            [SigningTask("Task_First", RunDefaultValidator), SigningTask("Task_Second", RunDefaultValidator)],
+            ("StartEvent_1", "Task_First"),
+            ("Task_First", "Task_Second"),
+            ("Task_Second", "Task_First")
+        );
+
+        var diagnostics = Collect(process, Metadata(SignatureDataType(""" "minCount": 1 """)));
+
+        Assert.Equal(2, diagnostics.Count);
+        Assert.All(diagnostics, d => Assert.Contains("also holds the signatures of the signing task", d.GetMessage()));
+    }
+
+    [Fact]
+    public void A_Fractional_MinCount_Is_Read_The_Same_In_Every_Culture()
+    {
+        var process = Process(SigningTask("Task_Sign", RunDefaultValidator + SigneeProvider));
+        var metadata = Metadata(
+            SignatureDataType(""" "minCount": 1 """),
+            """{ "id": "signeeStates", "allowedContributors": ["app:owned"], "minCount": 1.5 }"""
+        );
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("nb-NO");
+
+            Assert.Equal(NotRestricted, Assert.Single(Collect(process, metadata)).Id);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
     }
 
     [Theory]
@@ -300,6 +372,23 @@ public class SigningTaskUtilsTests
             """;
 
     private static string Process(string task) => Process(connected: true, task);
+
+    private static string Process(string[] tasks, params (string Source, string Target)[] flows) =>
+        $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" id="Definitions_1">
+              <bpmn:process id="Altinn_Process_Definition" isExecutable="true">
+                <bpmn:startEvent id="StartEvent_1" />
+            {string.Concat(tasks)}    <bpmn:endEvent id="EndEvent_1" />
+            {string.Concat(
+                flows.Select(
+                    (flow, index) =>
+                        $"""    <bpmn:sequenceFlow id="Flow_{index}" sourceRef="{flow.Source}" targetRef="{flow.Target}" />"""
+                        + "\n"
+                )
+            )}  </bpmn:process>
+            </bpmn:definitions>
+            """;
 
     /// <param name="connected">Whether a sequence flow leads from the start event to the task.</param>
     private static string Process(bool connected, string task)

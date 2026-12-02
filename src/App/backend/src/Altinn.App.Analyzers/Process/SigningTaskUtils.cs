@@ -13,12 +13,13 @@ namespace Altinn.App.Analyzers.Process;
 /// <list type="bullet">
 /// <item>
 /// SigningTaskValidator, which runs only when <c>runDefaultValidator</c> is true. It requires the <c>minCount</c> of
-/// the signature data type, and a signature from every signee of a signee provider.
+/// the signature data type, and a signature from every signee of a signee provider, which can name none.
 /// </item>
 /// <item>
 /// DefaultTaskValidator, which requires the <c>minCount</c> of a data type only in a task its <c>taskIds</c> lists.
 /// </item>
 /// </list>
+/// Both count every signature in the data type, whichever task it was made in.
 /// </para>
 /// <para>
 /// And only the app may read and write the signatures and signee states. A data type's
@@ -33,8 +34,8 @@ internal static class SigningTaskUtils
 
     /// <summary>
     /// Appends a diagnostic for every signing task an instance can reach in which neither validator requires a
-    /// signature, and for each data type such a task keeps its signatures and signee states in that does not
-    /// require an action to read and to write.
+    /// signature of the task's own, and for each data type such a task keeps its signatures and signee states in
+    /// that does not require an action to read and to write.
     /// </summary>
     internal static void CollectDiagnostics(
         ImmutableArray<AdditionalText> additionalFiles,
@@ -55,22 +56,30 @@ internal static class SigningTaskUtils
             return;
         }
 
-        var reachable = new ProcessGraph(process).ReachableIds();
+        var graph = new ProcessGraph(process);
+        var reachable = graph.ReachableIds();
+        var signingTasks = new List<(string Id, XElement Config)>();
         foreach (var task in process.Elements())
         {
             if (
-                (task.Name != ProcessFile.Task && task.Name != ProcessFile.ServiceTask)
-                || task.Attribute("id")?.Value is not { Length: > 0 } taskId
-                || !reachable.Contains(taskId)
-                || task.Element(ProcessFile.ExtensionElements)?.Element(ProcessFile.TaskExtension) is not { } extension
-                || extension.Element(ProcessFile.TaskType)?.Value != SigningTaskType
-                || extension.Element(ProcessFile.Altinn + "signatureConfig") is not { } config
+                (task.Name == ProcessFile.Task || task.Name == ProcessFile.ServiceTask)
+                && task.Attribute("id")?.Value is { Length: > 0 } id
+                && reachable.Contains(id)
+                && task.Element(ProcessFile.ExtensionElements)?.Element(ProcessFile.TaskExtension) is { } extension
+                && extension.Element(ProcessFile.TaskType)?.Value == SigningTaskType
+                && extension.Element(ProcessFile.Altinn + "signatureConfig") is { } signatureConfig
             )
             {
-                continue;
+                signingTasks.Add((id, signatureConfig));
             }
+        }
 
-            if (FindUnenforced(config, taskId, metadata.DataTypes) is (var anchor, var reason, var fix))
+        foreach (var (taskId, config) in signingTasks)
+        {
+            var unenforced =
+                FindUnenforced(config, taskId, metadata.DataTypes)
+                ?? FindSharedSignatures(config, taskId, signingTasks, graph, metadata.DataTypes);
+            if (unenforced is (var anchor, var reason, var fix))
             {
                 diagnostics.Add(
                     Diagnostic.Create(
@@ -150,17 +159,12 @@ internal static class SigningTaskUtils
             return null;
         }
 
-        // An empty signeeProviderId names no provider, so no signees are resolved (SigneeContextsManager), and an
-        // empty signeeStatesDataTypeId means none are read back.
-        var hasSignees =
-            !string.IsNullOrEmpty(config.Element(ProcessFile.Altinn + "signeeProviderId")?.Value)
-            && !string.IsNullOrEmpty(config.Element(ProcessFile.Altinn + "signeeStatesDataTypeId")?.Value);
         var minCountAppliesInTask = dataTypes.All.Exists(dataType =>
             dataType.Id == signatureDataTypeId
             && dataType.MinCount > 0
             && dataType.TaskIds?.Exists(t => t.Value == taskId) is true
         );
-        if (minCountAppliesInTask || (runDefaultValidator && (minCount > 0 || hasSignees)))
+        if (minCountAppliesInTask || (runDefaultValidator && minCount > 0))
         {
             return null;
         }
@@ -168,12 +172,19 @@ internal static class SigningTaskUtils
         var signatures = $"the data type '{signatureDataTypeId}'";
         var setting = ProcessFile.Tag("signatureConfig") + ProcessFile.Tag("runDefaultValidator");
         var anchor = runDefaultValidatorElement ?? config;
+        const string SetMinCount = "the data type's minCount to the fewest signatures the task needs, 1 or more";
         if (runDefaultValidator)
         {
+            // Every signee must then sign, but only a minCount holds when the signee provider names no signees.
+            var hasSigneeProvider = !string.IsNullOrEmpty(
+                config.Element(ProcessFile.Altinn + "signeeProviderId")?.Value
+            );
             return (
                 anchor,
-                $"{signatures} has no minCount above 0, and the task has no signee provider whose signees must sign",
-                "Set the data type's minCount to the number of signatures the task needs"
+                hasSigneeProvider
+                    ? $"{signatures} has no minCount above 0, and the signee provider can name no signees"
+                    : $"{signatures} has no minCount above 0",
+                $"Set {SetMinCount}"
             );
         }
 
@@ -189,10 +200,46 @@ internal static class SigningTaskUtils
         return (
             anchor,
             $"{setting} is not true, and {signatures} has no minCount above 0",
-            hasSignees
-                ? $"Set {setting} to true, which requires every signee to sign"
-                : $"Set {setting} to true, and the data type's minCount to the number of signatures the task needs"
+            $"Set {setting} to true, and {SetMinCount}"
         );
+    }
+
+    /// <summary>
+    /// The earlier signing task whose signatures count in this one because the two share a signature data type, or
+    /// null. A task counts as earlier when an instance can move on from it to this one.
+    /// </summary>
+    private static (XElement Anchor, string Reason, string Fix)? FindSharedSignatures(
+        XElement config,
+        string taskId,
+        List<(string Id, XElement Config)> signingTasks,
+        ProcessGraph graph,
+        MetadataDataTypes dataTypes
+    )
+    {
+        var element = config.Element(ProcessFile.Altinn + "signatureDataType");
+        if (element?.Value is not { Length: > 0 } dataTypeId || dataTypes.Find(dataTypeId) is null)
+        {
+            return null;
+        }
+
+        foreach (var (otherId, otherConfig) in signingTasks)
+        {
+            if (
+                otherId != taskId
+                && otherConfig.Element(ProcessFile.Altinn + "signatureDataType")?.Value == dataTypeId
+                && graph.ReachableFrom(otherId).Contains(taskId)
+            )
+            {
+                return (
+                    element,
+                    $"the data type '{dataTypeId}' also holds the signatures of the signing task '{otherId}', "
+                        + "which count in this task",
+                    "Give the task a signatureDataType of its own"
+                );
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

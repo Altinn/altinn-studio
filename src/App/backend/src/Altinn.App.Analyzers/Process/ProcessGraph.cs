@@ -59,10 +59,34 @@ internal sealed class ProcessGraph
             }
         }
 
+        Follow(reached, pending);
+        return reached;
+    }
+
+    /// <summary>
+    /// The ids of every node an instance can move on to from the node. The node itself is among them only when a
+    /// flow leads back to it.
+    /// </summary>
+    internal HashSet<string> ReachableFrom(string id)
+    {
+        var reached = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>();
+        pending.Push(id);
+        Follow(reached, pending);
+        return reached;
+    }
+
+    private void Follow(HashSet<string> reached, Stack<string> pending)
+    {
         while (pending.Count > 0)
         {
             var id = pending.Pop();
-            foreach (var node in NodesById[id])
+            if (!NodesById.TryGetValue(id, out var nodes))
+            {
+                continue;
+            }
+
+            foreach (var node in nodes)
             {
                 foreach (var flow in FollowedFlows(node, id))
                 {
@@ -77,8 +101,6 @@ internal sealed class ProcessGraph
                 }
             }
         }
-
-        return reached;
     }
 
     /// <summary>The flows the runtime takes out of the gateway (<c>GetOutgoingSequenceFlows</c>), in document order.</summary>
