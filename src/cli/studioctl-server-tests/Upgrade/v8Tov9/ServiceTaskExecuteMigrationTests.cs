@@ -205,8 +205,11 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         Assert.True(errors.Count == 0, "Expected the app to compile against v9:\n" + string.Join("\n", errors));
     }
 
+    /// <summary>The texts of the messages with the status, with the file paths in them written with '/'.</summary>
     private static IEnumerable<string> Texts(MigrationResult result, UpgradeMessageStatus status) =>
-        result.Messages.Where(message => message.Status == status).Select(static message => message.Text);
+        result
+            .Messages.Where(message => message.Status == status)
+            .Select(static message => message.Text.Replace('\\', '/'));
 
     [Theory]
     [InlineData(true)]
