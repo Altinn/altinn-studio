@@ -96,7 +96,7 @@ def _completion_events(
         error=None,
         messages=[],
     )
-    ctx = SimpleNamespace(extras={"sources": []})
+    ctx = SimpleNamespace(extras={"sources": []}, start_commit=None)
     _emit_workflow_completion(
         cast(AgentState, state), result, cast(LoopContext, ctx), unsaved_files=list(unsaved_files)
     )

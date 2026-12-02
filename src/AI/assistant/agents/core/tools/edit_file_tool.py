@@ -65,7 +65,7 @@ class EditFileTool(WriteTool[EditFileArgs]):
         "  - `new_string equals old_string` — nothing to do.\n\n"
         "Each successful edit lands on disk immediately and the file is "
         "marked as changed — call `verify_changes` once your set of edits "
-        "is complete, then `commit_session_branch`."
+        "is complete, then `save_changes`."
     )
     input_schema = EditFileArgs
     is_concurrency_safe = False  # writes — must serialize

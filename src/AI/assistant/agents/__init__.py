@@ -2,5 +2,5 @@
 
 Turns natural-language goals into changes to an Altinn app: the runner
 drives spec → agentic loop, and the loop invokes tools
-(scan/read/edit/write/verify/commit) to do the work.
+(scan/read/edit/write/verify/save) to do the work.
 """

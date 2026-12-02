@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 
 import pytest
 
 from benchmarks import agent_task
-from benchmarks.agent_task import STRUCTURAL_SCORE_NAMES, AgentTask, item_field
+from benchmarks.agent_task import STRUCTURAL_SCORE_NAMES, AgentTask, app_files, apply_changes, item_field
 from benchmarks.bench_app import BenchApp
 from benchmarks.evaluators import Score
 from benchmarks.experiment import SCORES_KEY
 from benchmarks.rubric import RUBRIC_VERSION
 
 RUBRIC = {"rubric_version": RUBRIC_VERSION, "expected_pages": 2}
+CHANGE = {"path": "App/a.txt", "baseSha256": None, "dataBase64": base64.b64encode(b"new").decode()}
 
 
 def _item(**overrides):
@@ -28,12 +30,23 @@ def _item(**overrides):
     return item
 
 
+def _clone(repo, branch, destination: Path, api_key) -> Path:
+    (destination / "App").mkdir(parents=True)
+    (destination / "App" / "old.txt").write_text("old", encoding="utf-8")
+    return destination
+
+
 @pytest.fixture
 def task(monkeypatch, tmp_path):
-    """A task whose agent always succeeds and whose branch always clones."""
+    """A task whose agent always succeeds with one saved file."""
+    monkeypatch.setenv("AGENT_DESIGNER_API_KEY", "key")
     monkeypatch.setattr(agent_task, "start_agent", lambda *a, **k: None)
-    monkeypatch.setattr(agent_task, "await_workflow", lambda *a, **k: {"status": "done", "success": True})
-    monkeypatch.setattr(agent_task, "clone_result_branch", lambda app, s, w: tmp_path / "clone")
+    monkeypatch.setattr(
+        agent_task,
+        "await_workflow",
+        lambda *a, **k: {"status": "done", "success": True, "last_message": {"changes": [CHANGE]}},
+    )
+    monkeypatch.setattr(agent_task, "clone_branch", _clone)
     monkeypatch.setattr(agent_task, "load_app", lambda path, template=None: object())
     monkeypatch.setattr(
         agent_task.app_checks, "evaluate", lambda app, rubric: [Score("bench_pages", 1.0, "BOOLEAN", "2/2")]
@@ -62,7 +75,6 @@ class TestTheOutputCarriesTheScores:
         output = task(item=_item())
 
         assert output["session_id"]
-        assert output["session_branch"] == f"assistant_{output['session_id'][:8]}"
 
     def test_a_finished_workflow_scores_completed(self, task):
         output = task(item=_item())
@@ -91,7 +103,6 @@ class TestAnAppThatWasNeverBuilt:
     """A build that stops to ask is one failure, so the app scores are left out rather than set to zero."""
 
     def test_it_scores_built_zero_with_what_the_assistant_said(self, task, monkeypatch):
-        monkeypatch.setattr(agent_task, "clone_result_branch", lambda app, s, w: None)
         monkeypatch.setattr(
             agent_task,
             "await_workflow",
@@ -109,6 +120,39 @@ class TestAnAppThatWasNeverBuilt:
         output = task(item=_item())
 
         assert next(s for s in output[SCORES_KEY] if s.name == "bench_built").value == 1.0
+
+
+class TestTheAppGoesInAndTheChangeSetComesOut:
+    """The bench sends the files and applies the answer, as Designer does."""
+
+    def test_the_agent_gets_the_files_of_the_app_and_scores_them_with_the_changes(self, task, monkeypatch):
+        sent, scored = [], []
+        monkeypatch.setattr(agent_task, "start_agent", lambda *args, **kwargs: sent.append(args[5]))
+        monkeypatch.setattr(
+            agent_task, "load_app", lambda path, template=None: scored.append((path / "App/a.txt").read_bytes())
+        )
+
+        task(item=_item())
+
+        assert [file["path"] for file in sent[0]] == ["App/old.txt"]
+        assert scored == [b"new"]
+
+    def test_the_files_leave_out_git(self, tmp_path):
+        (tmp_path / ".git").mkdir()
+        (tmp_path / ".git" / "HEAD").write_text("ref", encoding="utf-8")
+        (tmp_path / "App.sln").write_bytes(b"\xef\xbb\xbfsln\r\n")
+
+        assert app_files(tmp_path) == [
+            {"path": "App.sln", "dataBase64": base64.b64encode(b"\xef\xbb\xbfsln\r\n").decode()}
+        ]
+
+    def test_a_change_writes_and_a_deletion_removes(self, tmp_path):
+        (tmp_path / "gone.txt").write_text("old", encoding="utf-8")
+
+        apply_changes(tmp_path, [CHANGE, {"path": "gone.txt", "baseSha256": "x", "dataBase64": None}])
+
+        assert (tmp_path / "App/a.txt").read_bytes() == b"new"
+        assert not (tmp_path / "gone.txt").exists()
 
 
 class TestTheAgentTraceJoinsTheRun:

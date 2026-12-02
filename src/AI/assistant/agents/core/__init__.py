@@ -1,7 +1,7 @@
 """Agentic core: the model-driven loop and its supporting primitives.
 
 Everything the loop needs: the provider adapters, the tool registry and
-its built-in tools (scan/read/edit/write/verify/commit + Altinn schema
+its built-in tools (scan/read/edit/write/verify/save + Altinn schema
 tools + skills + docs fetch), the message types, and `run_loop` itself.
 """
 
@@ -34,13 +34,13 @@ from .registry import (
 from .skills import Skill, discover_skills, format_skill_listing
 from .tool import LoopContext, PermissionResult, Tool, ToolResult
 from .tools import (
-    CommitSessionBranchTool,
     DatamodelSyncTool,
     DiscardFileChangesTool,
     EditFileTool,
     LayoutPropsTool,
     PolicySubjectsTool,
     ReadFileTool,
+    SaveChangesTool,
     ScanRepoTool,
     SkillTool,
     VerifyChangesTool,
@@ -51,7 +51,6 @@ from .tools import (
 __all__ = [
     "AnthropicAdapter",
     "AssistantMessage",
-    "CommitSessionBranchTool",
     "CompactionConfig",
     "ContentBlock",
     "DatamodelSyncTool",
@@ -68,6 +67,7 @@ __all__ = [
     "PolicySubjectsTool",
     "PreparedCall",
     "ReadFileTool",
+    "SaveChangesTool",
     "ScanRepoTool",
     "SessionContext",
     "Skill",
