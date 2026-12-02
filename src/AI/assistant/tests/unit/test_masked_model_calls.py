@@ -32,8 +32,8 @@ CONVERSATION: list[Message] = [
     UserMessage(content=[ToolResultBlock(tool_use_id="t1", content=f"Telefon: {PHONE}")]),
 ]
 SYSTEM_PROMPT = f"- Goal: Legg til {EMAIL} som kontaktadresse"
-REPLY = "Skriver «EMAIL_1» og «PHONE_1»"
-WRITE_INPUT = {"path": "kontakt.md", "content": "«EMAIL_1», «PHONE_1»", "lines": ["«EMAIL_1»"]}
+REPLY = "Skriver «MASKED_EMAIL_1» og «MASKED_PHONE_1»"
+WRITE_INPUT = {"path": "kontakt.md", "content": "«MASKED_EMAIL_1», «MASKED_PHONE_1»", "lines": ["«MASKED_EMAIL_1»"]}
 
 
 def _sent_text(payload: Any) -> str:
@@ -47,7 +47,7 @@ class TestAnthropicAdapter:
         async def stream(*, kwargs, on_text_delta, on_tool_use_start):
             sent.update(kwargs)
             if on_text_delta:
-                for accumulated in ("Skriver «EM", "Skriver «EMAIL_1» og ", REPLY):
+                for accumulated in ("Skriver «EM", "Skriver «MASKED_EMAIL_1» og ", REPLY):
                     on_text_delta("", accumulated)
             return SimpleNamespace(
                 content=[
@@ -65,9 +65,9 @@ class TestAnthropicAdapter:
     async def test_the_model_sees_tokens(self, claude):
         _, sent = await self._chat(claude)
 
-        assert sent["system"][0]["text"] == "- Goal: Legg til «EMAIL_1» som kontaktadresse"
-        assert sent["messages"][0]["content"] == "Legg til «EMAIL_1» som kontaktadresse"
-        assert sent["messages"][2]["content"][0]["content"] == "Telefon: «PHONE_1»"
+        assert sent["system"][0]["text"] == "- Goal: Legg til «MASKED_EMAIL_1» som kontaktadresse"
+        assert sent["messages"][0]["content"] == "Legg til «MASKED_EMAIL_1» som kontaktadresse"
+        assert sent["messages"][2]["content"][0]["content"] == "Telefon: «MASKED_PHONE_1»"
         assert EMAIL not in _sent_text(sent) and PHONE not in _sent_text(sent)
 
     async def test_the_answer_and_the_tool_call_have_the_values(self, claude):
@@ -107,7 +107,7 @@ class TestOpenAIAdapter:
         response = await gpt.chat(CONVERSATION, SYSTEM_PROMPT, [])
 
         sent = gpt._client.chat.completions.create.call_args.kwargs["messages"]
-        assert "«EMAIL_1»" in sent[0]["content"]
+        assert "«MASKED_EMAIL_1»" in sent[0]["content"]
         assert EMAIL not in _sent_text(sent) and PHONE not in _sent_text(sent)
         assert response.content[0] == TextBlock(text=f"Skriver {EMAIL} og {PHONE}")
         assert isinstance(response.content[1], ToolUseBlock)
@@ -124,7 +124,7 @@ class TestLLMClient:
         client.use_anthropic = True
         client.anthropic_client = MagicMock()
         client.anthropic_client.messages.create.return_value = SimpleNamespace(
-            content=[SimpleNamespace(type="text", text='{"title": "Kontakt «EMAIL_1»"}')], usage=None
+            content=[SimpleNamespace(type="text", text='{"title": "Kontakt «MASKED_EMAIL_1»"}')], usage=None
         )
 
         response = client.call_sync("Hent ut feltene", f"Skjema for {EMAIL}", attachments=[pdf, notes])
@@ -133,9 +133,9 @@ class TestLLMClient:
         blocks = sent["messages"][0]["content"]
         document = next(block for block in blocks if block["type"] == "document")
         assert document["source"]["data"] == pdf.data_base64
-        assert document["title"] == "«NATIONAL_ID_1».pdf"
-        assert blocks[0]["text"] == "Skjema for «EMAIL_1»"
-        assert "Telefon: «PHONE_1»" in _sent_text(blocks)
+        assert document["title"] == "«MASKED_NATIONAL_ID_1».pdf"
+        assert blocks[0]["text"] == "Skjema for «MASKED_EMAIL_1»"
+        assert "Telefon: «MASKED_PHONE_1»" in _sent_text(blocks)
         assert EMAIL not in _sent_text(blocks) and PHONE not in _sent_text(blocks)
         assert response == f'{{"title": "Kontakt {EMAIL}"}}'
 
@@ -156,7 +156,7 @@ class TestDecisionsGate:
             await judge_request(f"Bruk {EMAIL}", conversation=[{"role": "assistant", "content": f"Ring {PHONE}?"}])
 
         request = sent[0]["input"][-1]["content"]
-        assert "Bruk «EMAIL_1»" in request and "Ring «PHONE_1»?" in request
+        assert "Bruk «MASKED_EMAIL_1»" in request and "Ring «MASKED_PHONE_1»?" in request
         assert EMAIL not in request and PHONE not in request
 
 

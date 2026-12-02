@@ -16,23 +16,23 @@ class TestMask:
     def test_replaces_each_identifier_with_a_numbered_token_for_its_category(self):
         masked = PiiTokens().mask(f"Kari, fnr {NATIONAL_ID}, {EMAIL} og {OTHER_EMAIL}")
 
-        assert masked == "Kari, fnr «NATIONAL_ID_1», «EMAIL_1» og «EMAIL_2»"
+        assert masked == "Kari, fnr «MASKED_NATIONAL_ID_1», «MASKED_EMAIL_1» og «MASKED_EMAIL_2»"
 
     def test_an_identifier_inside_an_email_address_is_part_of_the_address(self):
-        assert PiiTokens().mask(f"{NATIONAL_ID}@example.com") == "«EMAIL_1»"
+        assert PiiTokens().mask(f"{NATIONAL_ID}@example.com") == "«MASKED_EMAIL_1»"
 
     def test_a_value_keeps_its_token_in_later_calls(self):
         tokens = PiiTokens()
         tokens.mask(f"Skriv til {EMAIL}")
 
-        assert tokens.mask(f"{OTHER_EMAIL} og {EMAIL}") == "«EMAIL_2» og «EMAIL_1»"
+        assert tokens.mask(f"{OTHER_EMAIL} og {EMAIL}") == "«MASKED_EMAIL_2» og «MASKED_EMAIL_1»"
 
     def test_a_known_value_is_masked_where_the_detector_does_not_find_it(self):
         # The model can write a token directly after a letter, and the detector finds no phone number there.
         tokens = PiiTokens()
         tokens.mask(f"Ring {PHONE}")
 
-        assert tokens.mask(f"tlf{PHONE}") == "tlf«PHONE_1»"
+        assert tokens.mask(f"tlf{PHONE}") == "tlf«MASKED_PHONE_1»"
 
     def test_a_known_value_inside_a_longer_number_stays(self):
         tokens = PiiTokens()
@@ -55,14 +55,14 @@ class TestUnmask:
         tokens = PiiTokens()
         tokens.mask(EMAIL)
 
-        assert tokens.unmask("«EMAIL_1» og «EMAIL_2»") == f"{EMAIL} og «EMAIL_2»"
+        assert tokens.unmask("«MASKED_EMAIL_1» og «MASKED_EMAIL_2»") == f"{EMAIL} og «MASKED_EMAIL_2»"
 
     def test_streamed_text_holds_back_a_token_that_is_not_complete(self):
         tokens = PiiTokens()
         tokens.mask(EMAIL)
 
-        assert tokens.unmask_streamed("Skriver til «EMAIL_") == "Skriver til "
-        assert tokens.unmask_streamed("Skriver til «EMAIL_1»") == f"Skriver til {EMAIL}"
+        assert tokens.unmask_streamed("Skriver til «MASKED_EMAIL_") == "Skriver til "
+        assert tokens.unmask_streamed("Skriver til «MASKED_EMAIL_1»") == f"Skriver til {EMAIL}"
 
     def test_streamed_quotation_marks_show_when_they_cannot_start_a_token(self):
         assert PiiTokens().unmask_streamed("Feltet «Navn") == "Feltet «Navn"
@@ -81,8 +81,8 @@ class TestMapStrings:
         }
 
         assert map_strings(data, PiiTokens().mask) == {
-            "user_goal": "Bruk «NATIONAL_ID_1»",
-            "history": [{"content": "«EMAIL_1»"}, {"content": "«PHONE_1»"}],
+            "user_goal": "Bruk «MASKED_NATIONAL_ID_1»",
+            "history": [{"content": "«MASKED_EMAIL_1»"}, {"content": "«MASKED_PHONE_1»"}],
             "count": 3,
             "flag": None,
         }
@@ -92,7 +92,7 @@ class TestMapStrings:
 
         assert map_strings(block, PiiTokens().mask, skip_keys={"data"}) == {
             "type": "document",
-            "title": "«EMAIL_1»",
+            "title": "«MASKED_EMAIL_1»",
             "source": {"data": EMAIL},
         }
 
@@ -104,14 +104,14 @@ class TestSessions:
             current_tokens().mask(EMAIL)
 
         with session_tokens(session_id):
-            assert current_tokens().unmask("«EMAIL_1»") == EMAIL
+            assert current_tokens().unmask("«MASKED_EMAIL_1»") == EMAIL
 
     def test_sessions_do_not_share_values(self):
         with session_tokens(uuid.uuid4().hex):
             current_tokens().mask(EMAIL)
 
         with session_tokens(uuid.uuid4().hex):
-            assert current_tokens().unmask("«EMAIL_1»") == "«EMAIL_1»"
+            assert current_tokens().unmask("«MASKED_EMAIL_1»") == "«MASKED_EMAIL_1»"
 
     async def test_a_thread_that_the_session_starts_uses_its_store(self):
         with session_tokens(uuid.uuid4().hex) as tokens:

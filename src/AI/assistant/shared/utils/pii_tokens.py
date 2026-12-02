@@ -1,10 +1,10 @@
 """Swaps personal identifiers for tokens before a model call or a trace, and the tokens back after a model call.
 
 The model does not need the identifiers for its task, so the model provider does not get them, and nor does Langfuse.
-The model reads «EMAIL_1» where the text has an email address. Each session has one store, so a value gets the same
-token in every model call and trace of the session. The store swaps a token that the model writes back to its value
-before a tool runs with it or the user reads it. A trace never gets the values back. `pii.py` says which identifiers
-the store finds.
+The model reads «MASKED_EMAIL_1» where the text has an email address. Each session has one store, so a value gets the
+same token in every model call and trace of the session. The store swaps a token that the model writes back to its
+value before a tool runs with it or the user reads it. A trace never gets the values back. `pii.py` says which
+identifiers the store finds.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pydantic import BaseModel
 
 from .pii import find_pii
 
-_TOKEN = re.compile(r"«[A-Z_]+_[0-9]+»")
+_TOKEN = re.compile(r"«MASKED_[A-Z_]+_[0-9]+»")
 # The end of a text that streams can be the start of a token.
 _TOKEN_START = re.compile(r"«[A-Z_0-9]*$")
 
@@ -45,7 +45,7 @@ class PiiTokens:
             for match in find_pii(text):
                 if match.value not in self._tokens:
                     self._counts[match.category] += 1
-                    token = f"«{match.category}_{self._counts[match.category]}»"
+                    token = f"«MASKED_{match.category}_{self._counts[match.category]}»"
                     self._tokens[match.value] = token
                     self._values[token] = match.value
             # The longest value first, so a value inside a longer value does not split it.
