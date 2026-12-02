@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -35,6 +36,9 @@ internal sealed class ProcessXml
     }
 
     public XElement Process { get; }
+
+    /// <summary>The app folder, the one with config/process/process.bpmn in it.</summary>
+    public string AppFolder => Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(_path))) ?? "";
 
     /// <summary>
     /// Reads the app's process.bpmn. Returns no process and no problem when the app has none, and a problem when the
@@ -75,9 +79,10 @@ internal sealed class ProcessXml
             ?.Element(_altinnNs + "taskType")
             ?.Value.Trim();
 
-    public static bool IsExclusiveGateway(XElement? element) => element?.Name == _bpmnNs + "exclusiveGateway";
+    public static bool IsExclusiveGateway([NotNullWhen(true)] XElement? element) =>
+        element?.Name == _bpmnNs + "exclusiveGateway";
 
-    public static bool IsGateway(XElement? element) =>
+    public static bool IsGateway([NotNullWhen(true)] XElement? element) =>
         element is not null
         && element.Name.Namespace == _bpmnNs
         && element.Name.LocalName.EndsWith("Gateway", StringComparison.Ordinal);

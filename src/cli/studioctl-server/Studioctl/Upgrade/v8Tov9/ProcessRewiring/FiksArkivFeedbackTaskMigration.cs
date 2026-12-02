@@ -1,0 +1,183 @@
+using System.Xml.Linq;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
+
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessRewiring;
+
+/// <summary>
+/// Removes the feedback task v8 apps put after a Fiks Arkiv task to wait for the receipt, which in v9 would hold every
+/// instance for good: the v9 Fiks Arkiv task waits for the receipt itself and ends with its error action, by default
+/// <c>reject</c>, when the archiving fails.
+///
+/// The shape removed is the one Altinn Studio's Fiks Arkiv template made: the Fiks Arkiv task, optionally a gateway
+/// with a <c>reject</c> branch and one other, the feedback task on the other branch, and after it either the next
+/// element or a second such gateway. The second gateway goes too, when its <c>reject</c> branch leads where the first
+/// one's does, so a failed receipt still ends up there. The branch that led to the feedback task then leads to what
+/// followed it. Any other shape, or a feedback task that data types, settings, a UI folder or code refer to, is left for the
+/// feedback task advisory to report.
+/// </summary>
+internal static class FiksArkivFeedbackTaskMigration
+{
+    public static async Task<MigrationResult> Migrate(string projectFolder)
+    {
+        var messages = new List<UpgradeMessage>();
+        var (process, problem) = ProcessXml.Load(projectFolder);
+        if (process is null)
+        {
+            if (problem is not null)
+                messages.Todo($"{problem}; skipped removing feedback tasks after Fiks Arkiv tasks.");
+            return new MigrationResult(messages);
+        }
+
+        var removed = new List<string>();
+        foreach (var fiksTask in process.ServiceTasks().Where(t => ProcessXml.TaskType(t) == "fiksArkiv").ToList())
+        {
+            if (FindRemoval(process, fiksTask) is { } removal && !IsReferenced(process, removal.Feedback))
+                removed.Add(Apply(process, fiksTask, removal));
+        }
+
+        if (removed.Count == 0)
+            return new MigrationResult(messages);
+
+        if (await process.Save() is { } saveProblem)
+        {
+            messages.Todo($"{saveProblem}; left it unchanged, so these feedback tasks are still in it.");
+            return new MigrationResult(messages);
+        }
+
+        foreach (var removal in removed)
+            messages.Warn(removal);
+        return new MigrationResult(messages);
+    }
+
+    /// <param name="Into">The flow that leads to the feedback task, from the Fiks Arkiv task or the gateway after it.</param>
+    /// <param name="Feedback">The feedback task.</param>
+    /// <param name="Continuation">The flow whose target <paramref name="Into"/> will lead to.</param>
+    /// <param name="Removed">The elements to remove, the feedback task among them.</param>
+    /// <param name="DroppedReject">The second gateway's reject branch, if it has one.</param>
+    private sealed record Removal(
+        XElement Into,
+        XElement Feedback,
+        XElement Continuation,
+        XElement[] Removed,
+        XElement? DroppedReject
+    );
+
+    private static Removal? FindRemoval(ProcessXml process, XElement fiksTask)
+    {
+        if (process.Outgoing(fiksTask) is not [var into])
+            return null;
+
+        XElement? reject = null;
+        var next = process.Target(into);
+        if (ProcessXml.IsExclusiveGateway(next))
+        {
+            if (RejectSplit(process, next, into) is not { } split)
+                return null;
+            (reject, into) = split;
+            next = process.Target(into);
+        }
+
+        if (next is not { Name.LocalName: "task" } feedback || ProcessXml.TaskType(feedback) != "feedback")
+            return null;
+        if (process.Incoming(feedback) is not [var onlyInto] || onlyInto != into)
+            return null;
+        if (process.Outgoing(feedback) is not [var leaving] || process.Target(leaving) is not { } after)
+            return null;
+        if (!ProcessXml.IsGateway(after))
+            return new Removal(into, feedback, leaving, [feedback, leaving], null);
+
+        if (
+            reject is null
+            || !ProcessXml.IsExclusiveGateway(after)
+            || RejectSplit(process, after, leaving) is not ({ } secondReject, { } secondOther)
+            || secondReject.Attribute("targetRef")?.Value != reject.Attribute("targetRef")?.Value
+            || process.Target(secondOther) is not { } continuation
+            || ProcessXml.IsGateway(continuation)
+        )
+            return null;
+
+        return new Removal(
+            into,
+            feedback,
+            secondOther,
+            [feedback, leaving, after, secondReject, secondOther],
+            secondReject
+        );
+    }
+
+    /// <summary>
+    /// The reject branch and the other branch of a gateway that <paramref name="into"/> alone leads to and that has a
+    /// <c>reject</c> branch and one that is taken otherwise.
+    /// </summary>
+    private static (XElement Reject, XElement Other)? RejectSplit(ProcessXml process, XElement gateway, XElement into)
+    {
+        if (process.Incoming(gateway) is not [var only] || only != into)
+            return null;
+        if (process.Outgoing(gateway) is not [var first, var second])
+            return null;
+
+        var (reject, other) = ProcessXml.Test(gateway, first) == ActionTest.Reject ? (first, second) : (second, first);
+        if (
+            ProcessXml.Test(gateway, reject) != ActionTest.Reject
+            || ProcessXml.Test(gateway, other) is not (ActionTest.NotReject or ActionTest.Otherwise)
+        )
+            return null;
+        return (reject, other);
+    }
+
+    /// <summary>
+    /// Whether anything but the flows around it names the feedback task: a data type or setting, its UI folder, code, or
+    /// another element of the process.
+    /// </summary>
+    private static bool IsReferenced(ProcessXml process, XElement feedback)
+    {
+        var id = ProcessXml.Id(feedback) ?? "";
+        var appFolder = process.AppFolder;
+
+        if (Directory.Exists(Path.Combine(appFolder, "ui", id)))
+            return true;
+
+        var otherElements = process
+            .Process.Descendants()
+            .Where(e =>
+                !e.HasElements
+                && e.Name.LocalName is not ("incoming" or "outgoing")
+                && !e.AncestorsAndSelf().Contains(feedback)
+            );
+        if (otherElements.Any(e => e.Value.Trim() == id))
+            return true;
+
+        var quoted = $"\"{id}\"";
+        return Directory
+            .EnumerateFiles(appFolder, "*", SearchOption.AllDirectories)
+            .Where(file =>
+                Path.GetExtension(file) is ".cs" or ".json"
+                && !Path.GetRelativePath(appFolder, file)
+                    .Split(Path.DirectorySeparatorChar)
+                    .Any(part => part is "bin" or "obj")
+            )
+            .Any(file => File.ReadAllText(file).Contains(quoted, StringComparison.Ordinal));
+    }
+
+    private static string Apply(ProcessXml process, XElement fiksTask, Removal removal)
+    {
+        var feedbackId = ProcessXml.Id(removal.Feedback);
+        var leadingFrom = removal.Into.Attribute("sourceRef")?.Value;
+        var next = removal.Continuation.Attribute("targetRef")?.Value;
+        var secondGateway = removal.DroppedReject?.Attribute("sourceRef")?.Value;
+
+        if (removal.DroppedReject is { } dropped)
+            ProcessXml.Unlist(process.Target(dropped), "incoming", ProcessXml.Id(dropped));
+        process.Retarget(removal.Into, removal.Continuation);
+        process.Remove(removal.Removed);
+
+        var also = secondGateway is null ? "" : $", and the gateway '{secondGateway}' after it,";
+        return $"Removed the feedback task '{feedbackId}'{also} after the Fiks Arkiv service task "
+            + $"'{ProcessXml.Id(fiksTask)}' in {ProcessXml.ProcessPath}; '{leadingFrom}' now leads straight to "
+            + $"'{next}'. In v8 the feedback task held the instance until the receipt arrived. In v9 the Fiks Arkiv "
+            + "task waits for the receipt itself and ends with its error action when the archiving fails, and "
+            + "nothing would move an instance on from the feedback task. Deploy the first v9 version at a quiet time, "
+            + "when no instance is waiting in the feedback task: v9 cannot move those on. "
+            + FeedbackAfterServiceTaskAdvisor.WaitingInstancesQuery(feedbackId ?? "");
+    }
+}

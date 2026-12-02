@@ -25,6 +25,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` ports v8 service tasks: it adds a `DefineExecute` that runs `Execute` as one stage, has `Execute` take a `StageContext`, and changes `FailedAbortProcessNext()` to `FailedPermanent(...)`. Before, the app did not build after the upgrade. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
 - `studioctl app upgrade v9` builds the app when it is done and lists the build errors as to-dos. Before, it could say the upgrade needed some manual follow-up without saying that the app did not build.
 - `studioctl app upgrade v9` removes a gateway that routes on `gatewayAction` right after a pdf, subformPdf or eFormidling task, when it has only a `reject` branch and one other, and names any other such gateway. In v9 those tasks end with no action, and the app did not build with the gateway.
+- `studioctl app upgrade v9` removes the feedback task after a Fiks Arkiv task, and a gateway after it that sends `reject` where the gateway before it does, and connects what came before it to what came after. Where it cannot, the to-do says how to do it.
 
 ## [0.1.0-preview.35] - 2026-11-30
 

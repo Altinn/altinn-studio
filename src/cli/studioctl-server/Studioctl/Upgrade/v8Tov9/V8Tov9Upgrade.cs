@@ -338,6 +338,9 @@ internal static class V8Tov9Upgrade
         returnCode = CombineExitCodes(returnCode, await RemoveGatewayActionGateways(projectFolder));
 
         options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await RemoveFeedbackTasksAfterFiksArkiv(projectFolder));
+
+        options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await WarnFeedbackTasksBehindServiceTasks(projectFolder));
 
         // After the eFormidling migration, which can add an eFormidling task, and before the Fiks Arkiv settings
@@ -2376,6 +2379,28 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error checking the gateways after service tasks", ex);
+        }
+    }
+
+    /// <summary>
+    /// Removes the feedback task after a Fiks Arkiv task, in the shape Altinn Studio's template made, where v9 would
+    /// hold instances for good. The feedback task step reports the ones left.
+    /// </summary>
+    static async Task<int> RemoveFeedbackTasksAfterFiksArkiv(string projectFolder)
+    {
+        UpgradeConsole.BeginStep("Feedback tasks after Fiks Arkiv");
+        try
+        {
+            var result = await ProcessRewiring.FiksArkivFeedbackTaskMigration.Migrate(projectFolder);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No feedback task to remove after a Fiks Arkiv task",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error removing feedback tasks after Fiks Arkiv tasks", ex);
         }
     }
 

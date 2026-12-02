@@ -9,11 +9,13 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 /// task is usually a leftover v8 waiting pattern that now adds a second gate only an authorized
 /// out-of-band process/next can clear.
 ///
-/// Deliberately never rewritten: removing a BPMN task is not mechanical (flows, policy rules, ui
+/// Not rewritten here: removing a BPMN task is not mechanical (flows, policy rules, ui
 /// folders and app code may reference it, and live instances may be parked on it), and the
 /// pattern can be legitimate when the feedback task models a separate decision gate (e.g. a
 /// service-owner review) rather than the service task's own outcome. Only the app team can tell
-/// those apart. Runs after the PDF/eFormidling migrations so service tasks they insert are seen.
+/// those apart. Runs after the PDF/eFormidling migrations so service tasks they insert are seen, and after
+/// <see cref="ProcessRewiring.FiksArkivFeedbackTaskMigration"/>, which removes the feedback tasks after Fiks Arkiv
+/// tasks in the shape Altinn Studio's template made.
 ///
 /// Every feedback task also gets deploy-window advice, since v9 doesn't move an instance on when its
 /// eFormidling or Fiks Arkiv receipt arrives. Behind a service task the advice is part of its to-do;
@@ -112,7 +114,11 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
                             + "waiting in it when the first v9 version is deployed, so deploy that version at a quiet "
                             + "time, when none is waiting. "
                             + WaitingInstancesQuery(feedbackTaskId)
-                            + " Keep the task only if it is a step of its own, such as a review by the service owner, "
+                            + " To remove it, point the flow that leads to it at the element after it, and delete the "
+                            + "task, its outgoing flow and its diagram shape. "
+                            + GatewayAfterFeedbackTaskAdvice(serviceTaskType)
+                            + "Remove what else refers to the task, such as its data types, UI folder and policy "
+                            + "rules. Keep the task only if it is a step of its own, such as a review by the service owner, "
                             + "that your system ends with process/next."
                     );
                     continue;
@@ -131,6 +137,18 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
     }
 
     /// <summary>
+    /// What to do with a gateway after a feedback task once the feedback task is gone and the gateway follows the
+    /// service task.
+    /// </summary>
+    private static string GatewayAfterFeedbackTaskAdvice(string? serviceTaskType) =>
+        string.Equals(serviceTaskType, "fiksArkiv", StringComparison.OrdinalIgnoreCase)
+            ? "A gateway after it that sends 'reject' to an error step goes too, if a gateway right after the Fiks "
+                + "Arkiv task sends 'reject' there already: the Fiks Arkiv task now ends with its error action when "
+                + "the archiving fails. "
+            : "A gateway after it that routes on [\"gatewayAction\"] goes too: after an eFormidling task the action "
+                + "is always null. ";
+
+    /// <summary>
     /// The advice for instances waiting in a feedback task when the first v9 version is deployed.
     /// </summary>
     private static string DeployWindowAdvice(string feedbackTaskId) =>
@@ -139,7 +157,7 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
         + "its receipt arrives. "
         + WaitingInstancesQuery(feedbackTaskId);
 
-    private static string WaitingInstancesQuery(string feedbackTaskId) =>
+    internal static string WaitingInstancesQuery(string feedbackTaskId) =>
         $"To see which are waiting, search the app's instances in Storage with process.currentTask={feedbackTaskId}.";
 
     /// <summary>
