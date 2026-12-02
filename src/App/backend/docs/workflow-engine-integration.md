@@ -106,8 +106,8 @@ elements as they were before the save, so an element the step deleted or replace
 lists it. The step still reads what its first attempt read, and its save reaches the replay.
 
 Every callback reads this way, not only a step that runs again. If something else replaced the element, the callback's
-save is refused as stale, so it cannot overwrite that change. When Storage does not have the version, the callback
-reads the element as it is now and fails if its content has changed.
+save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or refuses to
+serve it, the callback reads the element as it is now and fails if its content has changed.
 
 Storage keeps a deleted or replaced version for seven days, and the record it replays a committed save from for 48
 hours by default. The engine retries a step for a day by default, which is inside both limits.
