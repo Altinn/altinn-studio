@@ -478,7 +478,7 @@ internal static class HandleWorkflows
             loggerFactory
                 .CreateLogger(AuditLoggerCategory)
                 .LogInformation(
-                    "Workflow mutation: {Verb} of at most {Limit} workflows that failed before {FailedBefore} on step {StepOperationId} (labels: {StepLabels}, HTTP status: {HttpStatusCode}, error type: {ErrorType}, message contains: {MessageContains}) in namespace {Namespace} by Maskinporten client {ClientId} (consumer: {Consumer}), outcome: {Outcome}",
+                    "Workflow mutation: {Verb} of at most {Limit} workflows that failed before {FailedBefore} on step {StepOperationId} (labels: {StepLabels}, HTTP status: {HttpStatusCode}, error type: {ErrorType}, message contains: {MessageContains}, message variant: {NormalizedMessage}) in namespace {Namespace} by Maskinporten client {ClientId} (consumer: {Consumer}), outcome: {Outcome}",
                     audit.Verb,
                     group.Limit,
                     group.FailedBefore,
@@ -491,6 +491,7 @@ internal static class HandleWorkflows
                     group.HttpStatusCode,
                     OnOneLine(group.ErrorType),
                     OnOneLine(group.MessageContains),
+                    OnOneLine(group.NormalizedMessage),
                     engineNamespace,
                     clientId,
                     consumer,

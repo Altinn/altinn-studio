@@ -445,6 +445,7 @@ public class WorkflowsControllerTests
                   "stepLabels": { "stepName": "SendToArchive" },
                   "httpStatusCode": 500,
                   "errorType": "System.NullReferenceException",
+                  "normalizedMessage": "Archive answered 503 for instance */*",
                   "failedBefore": "2026-11-30T10:00:00Z",
                   "limit": 5,
                   "perMinute": 4
@@ -463,6 +464,7 @@ public class WorkflowsControllerTests
         Assert.Equal("SendToArchive", forwarded.StepLabels["stepName"]);
         Assert.Equal(500, forwarded.HttpStatusCode);
         Assert.Equal("System.NullReferenceException", forwarded.ErrorType);
+        Assert.Equal("Archive answered 503 for instance */*", forwarded.NormalizedMessage);
         Assert.Equal(new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero), forwarded.FailedBefore);
         Assert.Equal(5, forwarded.Limit);
         Assert.Equal(4, forwarded.PerMinute);
@@ -471,6 +473,10 @@ public class WorkflowsControllerTests
         Assert.Equal(
             "SendToArchive",
             requested.RootElement.GetProperty("request").GetProperty("stepLabels").GetProperty("stepName").GetString()
+        );
+        Assert.Equal(
+            "Archive answered 503 for instance */*",
+            requested.RootElement.GetProperty("request").GetProperty("normalizedMessage").GetString()
         );
         Assert.False(requested.RootElement.TryGetProperty("response", out _));
 

@@ -292,6 +292,7 @@ public sealed class WorkflowPassthroughTests
               "stepLabels": { "stepName": "SendToArchive" },
               "httpStatusCode": 500,
               "errorType": "System.NullReferenceException",
+              "normalizedMessage": "Archive answered 503 for instance */*",
               "failedBefore": "2026-11-30T10:00:00+00:00",
               "limit": 5,
               "cascade": false,
@@ -320,6 +321,7 @@ public sealed class WorkflowPassthroughTests
         Assert.Equal("SendToArchive", body.GetProperty("stepLabels").GetProperty("stepName").GetString());
         Assert.Equal(500, body.GetProperty("httpStatusCode").GetInt32());
         Assert.Equal("System.NullReferenceException", body.GetProperty("errorType").GetString());
+        Assert.Equal("Archive answered 503 for instance */*", body.GetProperty("normalizedMessage").GetString());
         Assert.Equal(
             new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero),
             body.GetProperty("failedBefore").GetDateTimeOffset()
@@ -333,6 +335,7 @@ public sealed class WorkflowPassthroughTests
         Assert.Contains("ExecuteServiceTask: 2", audit.Message, StringComparison.Ordinal);
         Assert.Contains("stepName=SendToArchive", audit.Message, StringComparison.Ordinal);
         Assert.Contains("System.NullReferenceException", audit.Message, StringComparison.Ordinal);
+        Assert.Contains("Archive answered 503 for instance */*", audit.Message, StringComparison.Ordinal);
         Assert.Contains("ttd/my-app", audit.Message, StringComparison.Ordinal);
         Assert.Contains("studio-designer-client", audit.Message, StringComparison.Ordinal);
         Assert.Contains("202", audit.Message, StringComparison.Ordinal);

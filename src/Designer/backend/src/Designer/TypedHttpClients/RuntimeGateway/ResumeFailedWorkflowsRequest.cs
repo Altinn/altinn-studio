@@ -31,6 +31,12 @@ public sealed record ResumeFailedWorkflowsRequest
     [JsonPropertyName("messageContains")]
     public string? MessageContains { get; init; }
 
+    /// <summary>
+    /// One message variant of the group: the <c>normalizedMessage</c> the failure group list returned, unchanged.
+    /// </summary>
+    [JsonPropertyName("normalizedMessage")]
+    public string? NormalizedMessage { get; init; }
+
     /// <summary>Only workflows that failed at or after this instant.</summary>
     [JsonPropertyName("failedFrom")]
     public DateTimeOffset? FailedFrom { get; init; }

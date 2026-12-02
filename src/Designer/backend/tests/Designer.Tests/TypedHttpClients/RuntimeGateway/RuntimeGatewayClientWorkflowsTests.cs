@@ -317,6 +317,7 @@ public class RuntimeGatewayClientWorkflowsTests
                 StepOperationId = "ExecuteServiceTask: 2",
                 StepLabels = new Dictionary<string, string> { ["stepName"] = "SendToArchive" },
                 HttpStatusCode = 500,
+                NormalizedMessage = "Archive answered 503 for instance */*",
                 FailedBefore = new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero),
                 Limit = 5,
             },
@@ -330,6 +331,10 @@ public class RuntimeGatewayClientWorkflowsTests
         Assert.Equal("SendToArchive", body.RootElement.GetProperty("stepLabels").GetProperty("stepName").GetString());
         Assert.Equal(500, body.RootElement.GetProperty("httpStatusCode").GetInt32());
         Assert.Equal(5, body.RootElement.GetProperty("limit").GetInt32());
+        Assert.Equal(
+            "Archive answered 503 for instance */*",
+            body.RootElement.GetProperty("normalizedMessage").GetString()
+        );
         Assert.Equal(
             new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero),
             body.RootElement.GetProperty("failedBefore").GetDateTimeOffset()
