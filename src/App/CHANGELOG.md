@@ -18,6 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Repeating group rows with errors keep their configured edit-button text. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 - Validations on the data object of a repeating group row, such as `Pets[2]`, now show on that row and in the error summary, and stop **Next** and saving the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
+- Build check `ALTINNAPP0800` now also requires the `<Target>` of the `<Policy>` element in `config/authorization/policy.xml` to apply to the app owner's requests. When it leaves out an action the app owner needs, the build fails and names that `<Target>`; when that cannot be decided, you get the warning `ALTINNAPP0801`. Policies with the empty `<Target>` Studio generates are unaffected. ([#22231](https://github.com/Altinn/altinn-studio/pull/22231))
 
 ## [9.0.0-preview.16] - 2026-11-30
 
