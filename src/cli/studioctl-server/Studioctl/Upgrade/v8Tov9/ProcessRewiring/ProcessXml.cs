@@ -247,12 +247,20 @@ internal sealed class ProcessXml
             return $"Could not find the root element of {ProcessPath}";
 
         var newline = _text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var body = _doc.Root.ToString(SaveOptions.DisableFormatting);
+        var body = new StringBuilder();
+        // NewLineHandling.None writes the line breaks the reader turned into \n as \n on every platform. The default
+        // writes them as Environment.NewLine, which would double the \r of a CRLF file on Windows.
+        var settings = new XmlWriterSettings { OmitXmlDeclaration = true, NewLineHandling = NewLineHandling.None };
+        using (var writer = XmlWriter.Create(body, settings))
+        {
+            _doc.Root.WriteTo(writer);
+        }
+        var written = body.ToString();
         if (newline != "\n")
-            body = body.Replace("\n", newline, StringComparison.Ordinal);
+            written = written.Replace("\n", newline, StringComparison.Ordinal);
 
         var trimmed = _text.TrimEnd();
-        var updated = _text[..RootOffset(rootStart)] + body + _text[trimmed.Length..];
+        var updated = _text[..RootOffset(rootStart)] + written + _text[trimmed.Length..];
 
         XDocument reread;
         try

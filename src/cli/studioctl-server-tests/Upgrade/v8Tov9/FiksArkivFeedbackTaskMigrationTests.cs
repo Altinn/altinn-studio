@@ -15,6 +15,20 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
+    /// <summary>
+    /// Writes the process with \n line breaks. The fixtures are raw strings, which take the line breaks of this file's
+    /// checkout, joined with \n.
+    /// </summary>
+    private void WriteProcess(string process) => _app.Write(ProcessPath, process.ReplaceLineEndings("\n"));
+
+    /// <summary>Asserts that the process is <paramref name="expected"/>, with \n line breaks as written.</summary>
+    private void AssertProcess(string expected)
+    {
+        var actual = _app.Read(ProcessPath);
+        Assert.DoesNotContain('\r', actual);
+        Assert.Equal(expected.ReplaceLineEndings("\n"), actual);
+    }
+
     private Task<MigrationResult> Migrate() => FiksArkivFeedbackTaskMigration.Migrate(_app.Root);
 
     /// <summary>The shape of Altinn Studio's Fiks Arkiv template, with a second gateway after the feedback task.</summary>
@@ -44,11 +58,11 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
     [Fact]
     public async Task RemovesTheFeedbackTaskAndTheGatewayAfterIt()
     {
-        _app.Write(ProcessPath, TemplateProcess());
+        WriteProcess(TemplateProcess());
 
         var result = await Migrate();
 
-        Assert.Equal(
+        AssertProcess(
             Process(
                 StartEvent("Start"),
                 Task("Task_Form", "data"),
@@ -64,8 +78,7 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
                 ConditionalFlow("f5", "Gateway_Sent", "Task_Error", Reject),
                 Flow("f9", "Task_Error", "Task_Form"),
                 Flow("f10", "Task_Error_2", "Task_Form")
-            ),
-            _app.Read(ProcessPath)
+            )
         );
         Assert.Equal(
             [
@@ -86,8 +99,7 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
     [Fact]
     public async Task RemovesAFeedbackTaskRightAfterTheFiksArkivTask()
     {
-        _app.Write(
-            ProcessPath,
+        WriteProcess(
             Process(
                 ServiceTask("Task_Fiks", "fiksArkiv"),
                 Task("Task_Wait", "feedback"),
@@ -99,10 +111,7 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
 
         var result = await Migrate();
 
-        Assert.Equal(
-            Process(ServiceTask("Task_Fiks", "fiksArkiv"), EndEvent("End"), Flow("f1", "Task_Fiks", "End")),
-            _app.Read(ProcessPath)
-        );
+        AssertProcess(Process(ServiceTask("Task_Fiks", "fiksArkiv"), EndEvent("End"), Flow("f1", "Task_Fiks", "End")));
         Assert.StartsWith(
             "Removed the feedback task 'Task_Wait' after the Fiks Arkiv service task 'Task_Fiks' in "
                 + "config/process/process.bpmn; 'Task_Fiks' now leads straight to 'End'.",
@@ -115,11 +124,11 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
     public async Task LeavesItWhenTheGatewayAfterItRejectsSomewhereElse()
     {
         var process = TemplateProcess(secondRejectTarget: "Task_Error_2");
-        _app.Write(ProcessPath, process);
+        WriteProcess(process);
 
         var result = await Migrate();
 
-        Assert.Equal(process, _app.Read(ProcessPath));
+        AssertProcess(process);
         Assert.Empty(result.Messages);
     }
 
@@ -127,11 +136,11 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
     public async Task LeavesAFeedbackTaskAfterAnotherServiceTask()
     {
         var process = TemplateProcess(fiksType: "eFormidling");
-        _app.Write(ProcessPath, process);
+        WriteProcess(process);
 
         var result = await Migrate();
 
-        Assert.Equal(process, _app.Read(ProcessPath));
+        AssertProcess(process);
         Assert.Empty(result.Messages);
     }
 
@@ -143,19 +152,19 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
     public async Task LeavesAFeedbackTaskThatSomethingElseNames(string file, string content)
     {
         var process = TemplateProcess();
-        _app.Write(ProcessPath, process);
+        WriteProcess(process);
         _app.Write(file, content);
 
         var result = await Migrate();
 
-        Assert.Equal(process, _app.Read(ProcessPath));
+        AssertProcess(process);
         Assert.Empty(result.Messages);
     }
 
     [Fact]
     public async Task ADataFileInBinDoesNotCount()
     {
-        _app.Write(ProcessPath, TemplateProcess());
+        WriteProcess(TemplateProcess());
         _app.Write("bin/Debug/config/applicationmetadata.json", """{ "taskId": "Task_Wait" }""");
 
         var result = await Migrate();

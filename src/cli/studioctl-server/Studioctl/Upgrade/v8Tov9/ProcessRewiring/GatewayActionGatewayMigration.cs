@@ -33,6 +33,7 @@ internal static class GatewayActionGatewayMigration
         }
 
         var removed = new List<string>();
+        var removedGateways = new List<string>();
         var reported = new HashSet<XElement>();
         // Removing a gateway can put another one right after the service task, so look again until nothing changes.
         while (FindGateway(process, reported) is { } found)
@@ -40,6 +41,7 @@ internal static class GatewayActionGatewayMigration
             if (TryRemove(process, found, out var removal))
             {
                 removed.Add(removal);
+                removedGateways.Add($"'{ProcessXml.Id(found.Gateway)}'");
                 continue;
             }
 
@@ -60,7 +62,9 @@ internal static class GatewayActionGatewayMigration
         if (await process.Save() is { } saveProblem)
         {
             messages.Todo(
-                $"{saveProblem}; left it unchanged. Remove these gateways by hand: {string.Join(" ", removed)}"
+                $"{saveProblem}; left it unchanged. Remove the gateways {string.Join(", ", removedGateways)} by "
+                    + "hand: "
+                    + FixByHand
             );
             return new MigrationResult(messages);
         }

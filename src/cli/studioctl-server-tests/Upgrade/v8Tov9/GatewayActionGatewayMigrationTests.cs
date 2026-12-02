@@ -14,6 +14,20 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
+    /// <summary>
+    /// Writes the process with \n line breaks. The fixtures are raw strings, which take the line breaks of this file's
+    /// checkout, joined with \n.
+    /// </summary>
+    private void WriteProcess(string process) => _app.Write(ProcessPath, process.ReplaceLineEndings("\n"));
+
+    /// <summary>Asserts that the process is <paramref name="expected"/>, with \n line breaks as written.</summary>
+    private void AssertProcess(string expected)
+    {
+        var actual = _app.Read(ProcessPath);
+        Assert.DoesNotContain('\r', actual);
+        Assert.Equal(expected.ReplaceLineEndings("\n"), actual);
+    }
+
     private Task<MigrationResult> Migrate() => GatewayActionGatewayMigration.Migrate(_app.Root);
 
     [Theory]
@@ -22,8 +36,7 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
     [InlineData("eFormidling")]
     public async Task RemovesARejectGatewayAfterAServiceTaskWithoutAction(string taskType)
     {
-        _app.Write(
-            ProcessPath,
+        WriteProcess(
             Process(
                 StartEvent("Start"),
                 Task("Task_1", "data"),
@@ -40,7 +53,7 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
 
         var result = await Migrate();
 
-        Assert.Equal(
+        AssertProcess(
             Process(
                 StartEvent("Start"),
                 Task("Task_1", "data"),
@@ -49,8 +62,7 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
                 Flow("f0", "Start", "Task_1"),
                 Flow("f1", "Task_1", "Task_Send"),
                 Flow("f2", "Task_Send", "End")
-            ),
-            _app.Read(ProcessPath)
+            )
         );
         Assert.Equal(
             [
@@ -68,8 +80,7 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
     [Fact]
     public async Task TakesTheBranchWithoutAConditionOrTheDefault()
     {
-        _app.Write(
-            ProcessPath,
+        WriteProcess(
             Process(
                 Task("Task_1", "data"),
                 ServiceTask("Pdf_1", "pdf"),
@@ -89,7 +100,7 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
 
         var result = await Migrate();
 
-        Assert.Equal(
+        AssertProcess(
             Process(
                 Task("Task_1", "data"),
                 ServiceTask("Pdf_1", "pdf"),
@@ -98,8 +109,7 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
                 Flow("f1", "Task_1", "Pdf_1"),
                 Flow("f2", "Pdf_1", "Pdf_2"),
                 Flow("f5", "Pdf_2", "End")
-            ),
-            _app.Read(ProcessPath)
+            )
         );
         Assert.Equal(2, result.Warnings.Count);
     }
@@ -107,8 +117,7 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
     [Fact]
     public async Task RemovesAGatewayThatRemovingTheOneBeforeItPutsRightAfterTheTask()
     {
-        _app.Write(
-            ProcessPath,
+        WriteProcess(
             Process(
                 Task("Task_1", "data"),
                 ServiceTask("Pdf_1", "pdf"),
@@ -126,15 +135,14 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
 
         await Migrate();
 
-        Assert.Equal(
+        AssertProcess(
             Process(
                 Task("Task_1", "data"),
                 ServiceTask("Pdf_1", "pdf"),
                 EndEvent("End"),
                 Flow("f1", "Task_1", "Pdf_1"),
                 Flow("f2", "Pdf_1", "End")
-            ),
-            _app.Read(ProcessPath)
+            )
         );
     }
 
@@ -247,11 +255,11 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
             </bpmn:definitions>
 
             """;
-        _app.Write(ProcessPath, before.Replace("\n", "\r\n", StringComparison.Ordinal));
+        _app.Write(ProcessPath, before.ReplaceLineEndings("\r\n"));
 
         var result = await Migrate();
 
-        Assert.Equal(after.Replace("\n", "\r\n", StringComparison.Ordinal), _app.Read(ProcessPath));
+        Assert.Equal(after.ReplaceLineEndings("\r\n"), _app.Read(ProcessPath));
         Assert.EndsWith(
             " Nothing leads to 'Task_1' any more: remove it if it was only there for that branch.",
             Assert.Single(result.Warnings)
@@ -273,11 +281,11 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
             ConditionalFlow("f4", "Gateway_1", "End", """["equals",["gatewayAction"],"confirm"]"""),
             ConditionalFlow("f5", "Gateway_1", "End_2", NotReject)
         );
-        _app.Write(ProcessPath, process);
+        WriteProcess(process);
 
         var result = await Migrate();
 
-        Assert.Equal(process, _app.Read(ProcessPath));
+        AssertProcess(process);
         Assert.Equal(
             [
                 "The exclusive gateway 'Gateway_1' routes on [\"gatewayAction\"] right after the eFormidling service "
@@ -305,11 +313,11 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
             ConditionalFlow("f3", "Gateway_1", "Task_1", Reject),
             ConditionalFlow("f4", "Gateway_1", "End", NotReject)
         );
-        _app.Write(ProcessPath, process);
+        WriteProcess(process);
 
         var result = await Migrate();
 
-        Assert.Equal(process, _app.Read(ProcessPath));
+        AssertProcess(process);
         Assert.Empty(result.Messages);
     }
 
@@ -325,11 +333,11 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
             ConditionalFlow("f2", "Gateway_1", "End", """["equals",["dataModel","x"],1]"""),
             Flow("f3", "Gateway_1", "End_2")
         );
-        _app.Write(ProcessPath, process);
+        WriteProcess(process);
 
         var result = await Migrate();
 
-        Assert.Equal(process, _app.Read(ProcessPath));
+        AssertProcess(process);
         Assert.Empty(result.Messages);
     }
 }

@@ -29,10 +29,14 @@ internal static class FiksArkivFeedbackTaskMigration
         }
 
         var removed = new List<string>();
+        var removedTasks = new List<string>();
         foreach (var fiksTask in process.ServiceTasks().Where(t => ProcessXml.TaskType(t) == "fiksArkiv").ToList())
         {
             if (FindRemoval(process, fiksTask) is { } removal && !IsReferenced(process, removal.Feedback))
+            {
+                removedTasks.Add($"'{ProcessXml.Id(removal.Feedback)}'");
                 removed.Add(Apply(process, fiksTask, removal));
+            }
         }
 
         if (removed.Count == 0)
@@ -40,7 +44,10 @@ internal static class FiksArkivFeedbackTaskMigration
 
         if (await process.Save() is { } saveProblem)
         {
-            messages.Todo($"{saveProblem}; left it unchanged, so these feedback tasks are still in it.");
+            messages.Todo(
+                $"{saveProblem}; left it unchanged, so the feedback tasks {string.Join(", ", removedTasks)} after "
+                    + "Fiks Arkiv tasks are still in it."
+            );
             return new MigrationResult(messages);
         }
 
