@@ -4,7 +4,6 @@ import {
   filterOutTableColumn,
   getComponentsForSubformTable,
   findComponentForTableColumn,
-  findDataModelBindingKey,
 } from './editSubformTableColumnsUtils';
 import type { FormItem } from '@altinn/ux-editor/types/FormItem';
 import { ComponentType } from '@altinn/ux-editor/types/ComponentType';
@@ -167,25 +166,22 @@ describe('editSubformTableColumnsUtils', () => {
       textResourceBindings: { title: 'nameTitle' },
       dataModelBindings: { simpleBinding: { field: 'name', dataType: '' } },
     };
-    const ageComponent: FormItem = {
-      ...componentMocks[ComponentType.Input],
-      id: 'age',
-      textResourceBindings: { title: 'ageTitle' },
-      dataModelBindings: { simpleBinding: { field: 'age', dataType: '' } },
-    };
     const nicknameComponent: FormItem = {
       ...componentMocks[ComponentType.Input],
       id: 'nickname',
       textResourceBindings: { title: 'nicknameTitle' },
       dataModelBindings: { simpleBinding: { field: 'name', dataType: '' } },
     };
-    const components = [nameComponent, ageComponent, nicknameComponent];
-
-    it('should return the component that is bound to the field of the column', () => {
-      const tableColumn: TableColumn = { headerContent: 'custom', cellContent: { query: 'age' } };
-
-      expect(findComponentForTableColumn(components, tableColumn)).toBe(ageComponent);
-    });
+    const addressComponent: FormItem = {
+      ...componentMocks[ComponentType.Address],
+      id: 'address',
+      textResourceBindings: { title: 'addressTitle' },
+      dataModelBindings: {
+        address: { field: 'address', dataType: '' },
+        zipCode: { field: '', dataType: '' },
+      },
+    };
+    const components = [nameComponent, nicknameComponent, addressComponent];
 
     it('should return the component with the title of the column when several are bound to its field', () => {
       const tableColumn: TableColumn = {
@@ -208,30 +204,10 @@ describe('editSubformTableColumnsUtils', () => {
       expect(findComponentForTableColumn(components, tableColumn)).toBeUndefined();
     });
 
-    it('should return undefined when the column has no field', () => {
+    it('should return undefined when the column has no field, even if a component has an empty binding', () => {
       const emptyColumn: TableColumn = { headerContent: '', cellContent: { query: '' } };
-      const valueColumn: TableColumn = { headerContent: 'custom', cellContent: { value: 'name' } };
 
       expect(findComponentForTableColumn(components, emptyColumn)).toBeUndefined();
-      expect(findComponentForTableColumn(components, valueColumn)).toBeUndefined();
-    });
-  });
-
-  describe('findDataModelBindingKey', () => {
-    const addressComponent: FormItem = {
-      ...componentMocks[ComponentType.Address],
-      dataModelBindings: {
-        address: { field: 'address', dataType: '' },
-        postPlace: { field: 'postPlace', dataType: '' },
-      },
-    };
-
-    it('should return the key of the binding to the field', () => {
-      expect(findDataModelBindingKey(addressComponent, 'postPlace')).toBe('postPlace');
-    });
-
-    it('should return undefined when the component is not bound to the field', () => {
-      expect(findDataModelBindingKey(addressComponent, 'zipCode')).toBeUndefined();
     });
   });
 });

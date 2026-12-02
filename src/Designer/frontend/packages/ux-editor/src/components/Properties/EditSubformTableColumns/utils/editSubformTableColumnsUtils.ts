@@ -47,8 +47,9 @@ const componentsWithTitleAndDefaultDataModel = (
   return components.filter((comp) => comp.textResourceBindings?.title && hasValidDataBinding(comp));
 };
 
-// A column keeps only the title and the data model field it copied from a component, so we find the
-// component again by its field, and by its title when several components are bound to the same field.
+// A column stores the title and data model field of the component chosen for it, but not the
+// component's ID, so we look the component up by its field, and by its title when several components
+// are bound to the same field.
 export const findComponentForTableColumn = (
   components: FormItem[],
   { headerContent, cellContent }: TableColumn,
