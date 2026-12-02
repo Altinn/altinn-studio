@@ -75,6 +75,14 @@ public class InstanceMutationRequest
     /// </summary>
     [JsonProperty(PropertyName = "processState")]
     public ProcessStateUpdate ProcessState { get; set; }
+
+    /// <summary>
+    /// Optional value of 1 to 4096 characters that Storage keeps, without reading it, with the mutation's
+    /// idempotency record and returns on replay. It needs an idempotency key, only the instance's own
+    /// organisation can set it, and it may be the only operation in a mutation.
+    /// </summary>
+    [JsonProperty(PropertyName = "callerResult")]
+    public string CallerResult { get; set; }
 }
 
 /// <summary>
