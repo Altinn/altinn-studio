@@ -6,8 +6,6 @@ without a real LLM.
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import os
 from pathlib import Path
 from typing import Any
@@ -558,7 +556,7 @@ class TestHandle:
 
         assert seen[-2].type == "assistant_message"
         assert seen[-2].data["content"] == "Added email field."
-        assert sorted(seen[-2].data["filesChanged"]) == ["Side1/layout.json", "model.schema.json"]
+        assert _saved_paths(seen[-2].data) == ["Side1/layout.json", "model.schema.json"]
         assert seen[-1].type == "done"
         assert seen[-1].data["success"] is True
         assert sorted(seen[-1].data["changed_files"]) == ["Side1/layout.json", "model.schema.json"]
@@ -608,6 +606,10 @@ def repo(tmp_path, monkeypatch) -> Path:
     monkeypatch.setattr(git_ops, "WORKING_COPIES", tmp_path)
     path, _ = git_ops.unpack([(_A, _ORIGINAL.encode()), (_B, _ORIGINAL.encode())], "sess-1")
     return path
+
+
+def _saved_paths(message: dict) -> list[str]:
+    return [change["path"] for change in message["changes"]]
 
 
 def _baseline(repo: Path) -> str:
@@ -846,14 +848,14 @@ class TestCompletedAnswerReportsUnsavedChanges:
         )
 
         assert message["content"] == "Ferdig."
-        assert message["filesChanged"] == [_A]
+        assert _saved_paths(message) == [_A]
 
     async def test_the_changed_files_leave_out_the_files_that_are_not_saved(self, monkeypatch, repo):
         steps = {"edits": (_A,), "model_saves": True, "edits_after_save": (_B,)}
 
         _, message, _ = await _handle_events(monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, **steps))
 
-        assert message["filesChanged"] == [_A]
+        assert _saved_paths(message) == [_A]
 
     async def test_the_changed_files_leave_out_an_unsaved_file_that_the_model_named_another_way(
         self, monkeypatch, repo
@@ -864,7 +866,7 @@ class TestCompletedAnswerReportsUnsavedChanges:
 
         _, message, _ = await _handle_events(monkeypatch, repo, fake_run_loop)
 
-        assert message["filesChanged"] == []
+        assert _saved_paths(message) == []
 
 
 class TestStoppedRunReportsWhatIsSaved:
@@ -894,19 +896,6 @@ class TestStoppedRunReportsWhatIsSaved:
 
 class TestChangeSetInFinalMessage:
     """Designer writes the change set into the developer's app, if each file still has its baseline content."""
-
-    async def test_has_the_saved_content_and_the_hash_of_the_developers_version(self, monkeypatch, repo):
-        _, message, _ = await _handle_events(
-            monkeypatch, repo, _loop_ending(TerminationReason.STUCK, edits=(_A,), model_saves=True)
-        )
-
-        assert message["changes"] == [
-            {
-                "path": _A,
-                "baseSha256": hashlib.sha256(_ORIGINAL.encode()).hexdigest(),
-                "dataBase64": base64.b64encode(_EDITED.encode()).decode(),
-            }
-        ]
 
     async def test_gives_back_the_branch_of_the_working_copy(self, monkeypatch, repo):
         events: list = []

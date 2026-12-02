@@ -7,8 +7,6 @@ export interface AssistantMessageData {
   timestamp?: string | number;
   /** The files that Designer wrote into the working copy. */
   filesChanged?: string[];
-  /** The files that the user changed while the assistant worked. Designer then wrote none of the changes. */
-  conflictingFiles?: string[];
   sources?: Source[];
   traceId?: string;
   attachmentInstructionFlagged?: boolean;

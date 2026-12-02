@@ -63,15 +63,8 @@ def render_check(
     branch: str,
     page_order: list[str],
     storage_state_path: Path,
-    host_resolver_rules: str | None = None,
 ) -> list[PageRenderResult]:
-    """Render-check every ordered page of `branch`.
-
-    `host_resolver_rules` is Chromium's `--host-resolver-rules`. Chromium pins
-    `*.localhost` to 127.0.0.1 (RFC 6761) and ignores DNS, so in a container it
-    is the only way to reach compose addresses; route rewrites miss the login
-    redirects. Synchronous Playwright; call via `asyncio.to_thread`.
-    """
+    """Render-check every ordered page of `branch`. Synchronous Playwright."""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as error:
@@ -80,10 +73,9 @@ def render_check(
         ) from error
 
     studio_base = studio_base.rstrip("/")
-    launch_args = [f"--host-resolver-rules={host_resolver_rules}"] if host_resolver_rules else []
     with sync_playwright() as playwright:
         try:
-            browser = playwright.chromium.launch(args=launch_args)
+            browser = playwright.chromium.launch()
         except Exception as error:
             raise PreviewCheckUnavailable(f"could not launch Chromium: {error}") from error
         try:

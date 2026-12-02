@@ -29,27 +29,28 @@ internal sealed class AssistantWorkingCopy(
     {
         string root = RepositoryPath(editingContext);
         using var repo = new LibGit2Sharp.Repository(root);
-        var files = new List<AssistantWorkflowFile>();
         long size = 0;
+        var paths = new List<(string File, string Path)>();
         foreach (string file in RepositoryFileAccess.GetFiles(root, root, recursive: true))
         {
             string path = Path.GetRelativePath(root, file).Replace('\\', '/');
             // An app can commit a file that .gitignore matches.
-            if (repo.Ignore.IsPathIgnored(path) && repo.Index[path] is null)
+            if (!repo.Ignore.IsPathIgnored(path) || repo.Index[path] is not null)
             {
-                continue;
+                paths.Add((file, path));
+                size += new FileInfo(file).Length;
             }
-
-            byte[] content = File.ReadAllBytes(file);
-            size += content.Length;
-            if (size > MaxFilesBytes)
-            {
-                return null;
-            }
-
-            files.Add(new AssistantWorkflowFile(path, content));
         }
 
+        if (size > MaxFilesBytes)
+        {
+            return null;
+        }
+
+        List<AssistantWorkflowFile> files =
+        [
+            .. paths.Select(p => new AssistantWorkflowFile(p.Path, File.ReadAllBytes(p.File))),
+        ];
         return new AssistantWorkingCopyFiles(repo.Head.FriendlyName, files);
     }
 
@@ -60,12 +61,6 @@ internal sealed class AssistantWorkingCopy(
         CancellationToken cancellationToken = default
     )
     {
-        string[] paths = changes.Select(change => change.Path).ToArray();
-        if (paths.Length == 0)
-        {
-            return new AssistantChangeSetOutcome([], [], BranchChanged: false);
-        }
-
         // The same lock as the requests that change the working copy, such as a commit or a file save.
         await using var _ = await lockService.AcquireRepoUserWideLockAsync(
             editingContext,
@@ -76,7 +71,7 @@ internal sealed class AssistantWorkingCopy(
         using var repo = new LibGit2Sharp.Repository(root);
         if (branch is not null && repo.Head.FriendlyName != branch)
         {
-            return new AssistantChangeSetOutcome([], paths, BranchChanged: true);
+            return new AssistantChangeSetOutcome([], BranchChanged: true);
         }
 
         var writes = new List<(string FullPath, byte[]? Content)>();
@@ -99,7 +94,7 @@ internal sealed class AssistantWorkingCopy(
 
         if (conflicts.Count > 0)
         {
-            return new AssistantChangeSetOutcome([], conflicts, BranchChanged: false);
+            return new AssistantChangeSetOutcome(conflicts, BranchChanged: false);
         }
 
         // Before the writes: a commit after a write that failed halfway still names the assistant.
@@ -116,7 +111,7 @@ internal sealed class AssistantWorkingCopy(
             await File.WriteAllBytesAsync(fullPath, content, cancellationToken);
         }
 
-        return new AssistantChangeSetOutcome(paths, [], BranchChanged: false);
+        return new AssistantChangeSetOutcome([], BranchChanged: false);
     }
 
     private string RepositoryPath(AltinnRepoEditingContext editingContext) =>

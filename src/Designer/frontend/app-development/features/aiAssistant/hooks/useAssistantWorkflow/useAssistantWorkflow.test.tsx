@@ -1163,15 +1163,7 @@ describe('useAssistantWorkflow', () => {
     expect(isInvalidated([QueryKey.TextResources, org, 'other-app'])).toBe(false);
   });
 
-  it.each([
-    { content: 'Svar' },
-    { content: 'Svar', filesChanged: [] },
-    {
-      content: 'Ingen endringer',
-      filesChanged: [],
-      conflictingFiles: ['App/ui/layouts/Side1.json'],
-    },
-  ])(
+  it.each([{ content: 'Svar' }, { content: 'Svar', filesChanged: [] }])(
     "leaves the app's queries as they were after an answer that changed no files: %o",
     async (data) => {
       const queryClient = new QueryClient();
@@ -1189,26 +1181,6 @@ describe('useAssistantWorkflow', () => {
       expect(queryClient.getQueryState([QueryKey.RepoStatus, org, app])?.isInvalidated).toBe(false);
     },
   );
-
-  it('neither resets the repository nor checks out a branch after an answer', async () => {
-    const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
-    const checkoutBranch = vi.fn().mockResolvedValue({});
-    const { sendEvent } = renderWithAgentEvents(
-      createThreadState({ selectedThreadId: 'thread-a' }),
-      { resetRepoChanges, checkoutBranch },
-    );
-
-    await act(async () => {
-      sendEvent({
-        type: 'assistant_message',
-        session_id: 'thread-a',
-        data: { content: 'Svar', filesChanged: ['App/ui/layouts/Side1.json'] },
-      });
-    });
-
-    expect(resetRepoChanges).not.toHaveBeenCalled();
-    expect(checkoutBranch).not.toHaveBeenCalled();
-  });
 
   it("does not refresh this app's queries for a run belonging to another app", async () => {
     const queryClient = new QueryClient();

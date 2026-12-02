@@ -18,14 +18,12 @@ public sealed record AssistantFileChange(
 /// <summary>
 /// What an apply of a change set did. Designer applies all of the change set, or nothing.
 /// </summary>
-/// <param name="AppliedFiles">The files that the working copy now has as the assistant left them.</param>
 /// <param name="ConflictingFiles">The files that the developer changed while the assistant worked.</param>
 /// <param name="BranchChanged">Whether the working copy is on another branch than the one the assistant got.</param>
-public sealed record AssistantChangeSetOutcome(
-    IReadOnlyList<string> AppliedFiles,
-    IReadOnlyList<string> ConflictingFiles,
-    bool BranchChanged
-);
+public sealed record AssistantChangeSetOutcome(IReadOnlyList<string> ConflictingFiles, bool BranchChanged)
+{
+    public bool Applied => !BranchChanged && ConflictingFiles.Count == 0;
+}
 
 /// <summary>
 /// The files of the developer's working copy, as the assistant gets them.

@@ -15,9 +15,10 @@ import type {
 import { MessageAuthor } from '@designer/assistant';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { isAppSpecificQuery } from 'app-shared/utils/tanstackQueryUtils';
-import { ServerCodes } from 'app-shared/enums/ServerCodes';
-import { isHttpError } from 'app-shared/utils/networking';
-import { useStartAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useStartAssistantWorkflowMutation';
+import {
+  isAppTooLargeError,
+  useStartAssistantWorkflowMutation,
+} from 'app-shared/hooks/mutations/useStartAssistantWorkflowMutation';
 import { useCancelAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useCancelAssistantWorkflowMutation';
 import { useRespondToAssistantPermissionMutation } from 'app-shared/hooks/mutations/useRespondToAssistantPermissionMutation';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
@@ -248,8 +249,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       // replica that could not save the answer, so each copy gets the messages again.
       // If you save a copy here, the thread shows the answer two times.
       refreshMessages(threadId);
-      // Each replica that forwards the answer has applied it, so each copy can refresh.
-      if (assistantMessage.filesChanged?.length) refreshAppQueries();
 
       // eventId is stamped on every answer; traceId only exists when Langfuse is on.
       const dedupeId = assistantMessage.eventId ?? assistantMessage.traceId;
@@ -264,6 +263,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       }
 
       markWorkflowCompleted(threadId, assistantMessage);
+      if (assistantMessage.filesChanged?.length) refreshAppQueries();
     },
     [markWorkflowCompleted, refreshMessages, refreshAppQueries],
   );
@@ -416,7 +416,9 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
         console.error('Workflow request failed:', error);
         createMessage(threadId, {
           role: MessageAuthor.Assistant,
-          content: isAppTooLarge(error) ? t('ai_assistant.app_too_large') : WORKFLOW_ERROR_MESSAGE,
+          content: isAppTooLargeError(error)
+            ? t('ai_assistant.app_too_large')
+            : WORKFLOW_ERROR_MESSAGE,
           createdAt: new Date().toISOString(),
           filesChanged: [],
         });
@@ -527,11 +529,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     messages: chatMessages,
   };
 };
-
-// Designer sends the files of the app to the assistant, and refuses when they are too large.
-function isAppTooLarge(error: unknown): boolean {
-  return isHttpError(error) && error.response?.status === ServerCodes.TooLargeContent;
-}
 
 function findThreadIdByPermissionRequestId(
   workflowStatusByThread: Record<string, WorkflowStatus>,
