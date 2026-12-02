@@ -26,11 +26,4 @@ export default [
       '@typescript-eslint/no-unused-vars': 'error',
     },
   },
-  {
-    // Until the App frontend's code generator writes relative imports, these files import the package by its own name.
-    files: ['src/generated/**/*.ts'],
-    rules: {
-      'import/no-extraneous-dependencies': 'off',
-    },
-  },
 ];
