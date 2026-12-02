@@ -329,7 +329,7 @@ public sealed class WorkflowCrudTests(PostgresFixture fixture) : IAsyncLifetime
         var (request, metadata, _, _) = WorkflowTestHelper.CreateRequest();
         var workflow = await WorkflowTestHelper.EnqueueWorkflow(repo, context, request, metadata);
 
-        workflow.Status = PersistentItemStatus.Processing;
+        workflow.Status = PersistentItemStatus.Requeued;
         await repo.UpdateWorkflow(workflow, cancellationToken: TestContext.Current.CancellationToken);
 
         var status = await repo.GetWorkflowStatus(
@@ -337,11 +337,11 @@ public sealed class WorkflowCrudTests(PostgresFixture fixture) : IAsyncLifetime
             workflow.Namespace,
             TestContext.Current.CancellationToken
         );
-        Assert.Equal(PersistentItemStatus.Processing, status);
+        Assert.Equal(PersistentItemStatus.Requeued, status);
 
         var dbWorkflow = await fixture.GetWorkflow(workflow.DatabaseId);
         Assert.NotNull(dbWorkflow);
-        Assert.Equal(PersistentItemStatus.Processing, dbWorkflow.Status);
+        Assert.Equal(PersistentItemStatus.Requeued, dbWorkflow.Status);
         Assert.NotNull(dbWorkflow.UpdatedAt);
     }
 
@@ -701,7 +701,7 @@ public sealed class WorkflowCrudTests(PostgresFixture fixture) : IAsyncLifetime
         await WorkflowTestHelper.AssignLeaseToken(context, workflow2);
 
         // Act: mutate in-memory state and call the new batch method
-        workflow1.Status = PersistentItemStatus.Completed;
+        workflow1.Status = PersistentItemStatus.Failed;
         workflow1.EngineTraceContext = GetRandomTraceContext();
         var step1a = workflow1.Steps[0];
         step1a.Status = PersistentItemStatus.Completed;
@@ -726,7 +726,7 @@ public sealed class WorkflowCrudTests(PostgresFixture fixture) : IAsyncLifetime
         // Assert: verify all changes persisted
         var dbWorkflow1 = await fixture.GetWorkflow(workflow1.DatabaseId);
         Assert.NotNull(dbWorkflow1);
-        Assert.Equal(PersistentItemStatus.Completed, dbWorkflow1.Status);
+        Assert.Equal(PersistentItemStatus.Failed, dbWorkflow1.Status);
         Assert.NotNull(dbWorkflow1.UpdatedAt);
 
         var dbWorkflow2 = await fixture.GetWorkflow(workflow2.DatabaseId);

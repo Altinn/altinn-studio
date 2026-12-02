@@ -142,9 +142,11 @@ public sealed class LeaseTokenTests(PostgresFixture fixture) : IAsyncLifetime
 
         var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
         wf.Status = PersistentItemStatus.Completed;
+        foreach (var s in wf.Steps)
+            s.Status = PersistentItemStatus.Completed;
 
         var result = await repo.BatchUpdateWorkflowsAndSteps(
-            [new BatchWorkflowStatusUpdate(wf, [])],
+            [new BatchWorkflowStatusUpdate(wf, wf.Steps)],
             TestContext.Current.CancellationToken
         );
 
@@ -194,11 +196,13 @@ public sealed class LeaseTokenTests(PostgresFixture fixture) : IAsyncLifetime
         var stale = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
 
         good.Status = PersistentItemStatus.Completed;
+        foreach (var s in good.Steps)
+            s.Status = PersistentItemStatus.Completed;
         stale.LeaseToken = Guid.NewGuid();
         stale.Status = PersistentItemStatus.Completed;
 
         var result = await repo.BatchUpdateWorkflowsAndSteps(
-            [new BatchWorkflowStatusUpdate(good, []), new BatchWorkflowStatusUpdate(stale, [])],
+            [new BatchWorkflowStatusUpdate(good, good.Steps), new BatchWorkflowStatusUpdate(stale, stale.Steps)],
             TestContext.Current.CancellationToken
         );
 
