@@ -20,7 +20,7 @@ _The three columns of the assistant page._
 Under the input field there is a switch: "Tillat endringer i appen" (allow changes in the app). The switch selects one of two modes:
 
 - **Switch off: chat mode.** The assistant answers questions about Altinn and about the app. It does not change files. If an answer needs a change, the assistant shows a permission prompt in the chat. If the user accepts, the session changes to workflow mode.
-- **Switch on: workflow mode.** The assistant changes the app files. It validates the changes and commits them to a new branch with the name `assistant_` + 8 characters of the thread id.
+- **Switch on: workflow mode.** The assistant changes the app files and validates the changes. Designer writes them into the app as changes that the user has not shared. If the app already has such changes when the user sends a request, a dialog offers to share them first, because to undo the assistant's changes later also undoes the user's own.
 
 ```mermaid
 flowchart TD

@@ -142,6 +142,7 @@ class AgentState(BaseModel):
     cost_org: str  # The organization that the LLM usage is recorded on. This is the Langfuse user_id.
     designer_api_key: str | None = None  # For the Designer endpoints that the tools call
     start_commit: str | None = None  # The baseline commit of the working copy: the files that Designer sent
+    branch: str | None = None  # The branch of the working copy, which the final message gives back
     trace_id: str | None = None  # Langfuse trace id, captured once at the root span
     # Hard permission gate: when False the loop runs read-only (write tools
     # denied) — the "chat mode" of the unified path. Fail closed: write

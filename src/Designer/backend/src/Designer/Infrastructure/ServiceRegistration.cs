@@ -162,6 +162,7 @@ public static class ServiceRegistration
         services.AddSingleton<IAssistantWebSocketService, AssistantWebSocketService>();
         services.AddHttpClient<IAssistantServiceClient, AssistantServiceClient>();
         services.AddTransient<IAssistantWorkflowService, AssistantWorkflowService>();
+        services.AddTransient<IAssistantWorkingCopy, AssistantWorkingCopy>();
         services.RegisterDatamodeling(configuration);
         services.AddTransient<IGiteaContentLibraryService, GiteaContentLibraryService>();
         services.AddTransient<IGitOpsConfigurationManager, GitRepoGitOpsConfigurationManager>();

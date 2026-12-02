@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
 import type {
   UserMessage,
   Message,
@@ -12,9 +14,9 @@ import type {
 } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
-import { useCurrentBranchQuery } from 'app-shared/hooks/queries/useCurrentBranchQuery';
-import { useResetRepositoryMutation } from 'app-shared/hooks/mutations/useResetRepositoryMutation';
-import { useCheckoutBranchMutation } from 'app-shared/hooks/mutations/useCheckoutBranchMutation';
+import { isAppSpecificQuery } from 'app-shared/utils/tanstackQueryUtils';
+import { ServerCodes } from 'app-shared/enums/ServerCodes';
+import { isHttpError } from 'app-shared/utils/networking';
 import { useStartAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useStartAssistantWorkflowMutation';
 import { useCancelAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useCancelAssistantWorkflowMutation';
 import { useRespondToAssistantPermissionMutation } from 'app-shared/hooks/mutations/useRespondToAssistantPermissionMutation';
@@ -43,6 +45,7 @@ export interface UseAssistantWorkflowResult {
 }
 
 export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistantWorkflowResult => {
+  const { t } = useTranslation();
   const [workflowStatusByThread, setWorkflowStatusByThread] = useState<
     Record<string, WorkflowStatus>
   >({});
@@ -52,10 +55,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
   const { mutateAsync: cancelWorkflow } = useCancelAssistantWorkflowMutation();
   const { mutateAsync: sendPermissionResponse } = useRespondToAssistantPermissionMutation();
   const { org, app } = useStudioEnvironmentParams();
-  const { data: currentBranchInfo } = useCurrentBranchQuery(org, app);
-  const { mutateAsync: resetRepository } = useResetRepositoryMutation(org, app);
-  const { mutateAsync: checkoutBranch } = useCheckoutBranchMutation(org, app);
-  const currentBranch = currentBranchInfo?.branchName;
+  const queryClient = useQueryClient();
   // Trail-clock anchor per thread; each step records its offset from this.
   const workflowStartedAtMsByThreadRef = useRef<Record<string, number>>({});
   const handledAssistantEventsRef = useRef<Set<string>>(new Set());
@@ -230,18 +230,12 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     [threads.chatThreads],
   );
 
-  // A callback on `mutate` does not run after this hook unmounts. The reset is slow,
-  // and the user can go to a different page before the checkout starts.
-  const switchToPushedBranch = useCallback(
-    async (branch: string) => {
-      try {
-        await resetRepository();
-        await checkoutBranch(branch);
-      } catch {
-        // The mutation cache shows the error to the user, except for a checkout conflict.
-      }
-    },
-    [resetRepository, checkoutBranch],
+  // Designer has written the changes into the working copy before it forwards the answer. The editors
+  // and the count of changes to share read the files again.
+  const refreshAppQueries = useCallback(
+    () =>
+      queryClient.invalidateQueries({ predicate: (query) => isAppSpecificQuery(query, org, app) }),
+    [queryClient, org, app],
   );
 
   const handleAssistantMessage = useCallback(
@@ -254,6 +248,8 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       // replica that could not save the answer, so each copy gets the messages again.
       // If you save a copy here, the thread shows the answer two times.
       refreshMessages(threadId);
+      // Each replica that forwards the answer has applied it, so each copy can refresh.
+      if (assistantMessage.filesChanged?.length) refreshAppQueries();
 
       // eventId is stamped on every answer; traceId only exists when Langfuse is on.
       const dedupeId = assistantMessage.eventId ?? assistantMessage.traceId;
@@ -268,12 +264,8 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       }
 
       markWorkflowCompleted(threadId, assistantMessage);
-
-      if (assistantMessage.pushedBranch) {
-        switchToPushedBranch(assistantMessage.pushedBranch);
-      }
     },
-    [switchToPushedBranch, markWorkflowCompleted, refreshMessages],
+    [markWorkflowCompleted, refreshMessages, refreshAppQueries],
   );
 
   const handleWorkflowEvent = useCallback(
@@ -369,8 +361,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       allowAppChanges: boolean,
       attachments?: UserAttachment[],
     ): Promise<void> => {
-      if (!currentBranch)
-        throw new Error('Current branch is unknown — branch query has not loaded');
       delete terminatedAtMsByThreadRef.current[threadId];
       // No adoption refetch needed — this tab wrote the user message itself.
       runMessagesRefreshedThreadsRef.current.add(threadId);
@@ -391,7 +381,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
         threadId,
         payload: createWorkflowFormData({
           goal,
-          branch: currentBranch,
           allowAppChanges,
           attachments,
         }),
@@ -410,7 +399,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
         }
       }
     },
-    [currentBranch, startWorkflow, setWorkflowStatus],
+    [startWorkflow, setWorkflowStatus],
   );
 
   const runWorkflowForSession = useCallback(
@@ -427,13 +416,13 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
         console.error('Workflow request failed:', error);
         createMessage(threadId, {
           role: MessageAuthor.Assistant,
-          content: WORKFLOW_ERROR_MESSAGE,
+          content: isAppTooLarge(error) ? t('ai_assistant.app_too_large') : WORKFLOW_ERROR_MESSAGE,
           createdAt: new Date().toISOString(),
           filesChanged: [],
         });
       }
     },
-    [createMessage, startAgentWorkflow],
+    [createMessage, startAgentWorkflow, t],
   );
 
   const onSubmitMessage = useCallback(
@@ -538,6 +527,11 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     messages: chatMessages,
   };
 };
+
+// Designer sends the files of the app to the assistant, and refuses when they are too large.
+function isAppTooLarge(error: unknown): boolean {
+  return isHttpError(error) && error.response?.status === ServerCodes.TooLargeContent;
+}
 
 function findThreadIdByPermissionRequestId(
   workflowStatusByThread: Record<string, WorkflowStatus>,

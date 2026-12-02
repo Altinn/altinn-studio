@@ -503,6 +503,7 @@ def _emit_workflow_completion(
         "content": summary,
         "filesChanged": [change["path"] for change in change_set],
         "changes": change_set,
+        "branch": state.branch,
         "sources": _sources_the_user_can_open(ctx),
     }
     if security_notice:

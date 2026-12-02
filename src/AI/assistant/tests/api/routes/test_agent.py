@@ -31,6 +31,7 @@ def _start_payload() -> dict:
         "org": "ttd",
         "app": "my-app",
         "files": [{"path": "App/ui/layouts/Side1.json", "dataBase64": base64.b64encode(SIDE1).decode()}],
+        "branch": "master",
         "cost_org": "ttd",
     }
 
@@ -161,6 +162,7 @@ class TestWorkingCopy:
         assert (Path(state.repo_path) / "App/ui/layouts/Side1.json").read_bytes() == SIDE1
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=state.repo_path, capture_output=True, text=True)
         assert state.start_commit == head.stdout.strip()
+        assert state.branch == "master"
 
     @pytest.mark.parametrize("path", ["../outside.json", "/etc/passwd", ".git/config", "App/.git/hooks/pre-commit"])
     def test_rejects_a_path_out_of_the_app_before_the_session_is_registered(self, tmp_path, path):

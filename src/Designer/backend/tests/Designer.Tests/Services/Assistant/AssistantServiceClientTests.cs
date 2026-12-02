@@ -58,7 +58,9 @@ public class AssistantServiceClientTests
         var request = new AssistantWorkflowStartRequest(
             SessionId: "session-1",
             Goal: "Lag et skjema",
-            RepoUrl: "http://repos/ttd/app.git",
+            Org: "ttd",
+            App: "app",
+            Files: [new AssistantWorkflowFile("App/config/texts/resource.nb.json", "{}"u8.ToArray())],
             Branch: "master",
             AllowAppChanges: true,
             CostOrg: "ttd",
@@ -73,7 +75,12 @@ public class AssistantServiceClientTests
         Assert.Equal("testUser", capturedRequest.Headers.GetValues("X-Developer").Single());
         Assert.Equal("session-1", capturedRequest.Headers.GetValues("X-Session-Id").Single());
         Assert.Equal("session-1", capturedBody.GetProperty("session_id").GetString());
-        Assert.Equal("http://repos/ttd/app.git", capturedBody.GetProperty("repo_url").GetString());
+        Assert.Equal("ttd", capturedBody.GetProperty("org").GetString());
+        Assert.Equal("app", capturedBody.GetProperty("app").GetString());
+        Assert.Equal("master", capturedBody.GetProperty("branch").GetString());
+        JsonElement file = Assert.Single(capturedBody.GetProperty("files").EnumerateArray());
+        Assert.Equal("App/config/texts/resource.nb.json", file.GetProperty("path").GetString());
+        Assert.Equal("e30=", file.GetProperty("dataBase64").GetString());
         Assert.True(capturedBody.GetProperty("allow_app_changes").GetBoolean());
         Assert.Equal("ttd", capturedBody.GetProperty("cost_org").GetString());
         JsonElement attachment = Assert.Single(capturedBody.GetProperty("attachments").EnumerateArray());
@@ -155,7 +162,9 @@ public class AssistantServiceClientTests
         var request = new AssistantWorkflowStartRequest(
             SessionId: "session-1",
             Goal: "Lag et skjema",
-            RepoUrl: "http://repos/ttd/app.git",
+            Org: "ttd",
+            App: "app",
+            Files: [],
             Branch: "main",
             AllowAppChanges: false,
             CostOrg: "ttd",

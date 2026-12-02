@@ -5,10 +5,11 @@ export interface AssistantMessageData {
   message?: string;
   content?: string;
   timestamp?: string | number;
+  /** The files that Designer wrote into the working copy. */
   filesChanged?: string[];
+  /** The files that the user changed while the assistant worked. Designer then wrote none of the changes. */
+  conflictingFiles?: string[];
   sources?: Source[];
-  /** The session branch that the assistant pushed a commit to. Designer checks out only this branch. */
-  pushedBranch?: string;
   traceId?: string;
   attachmentInstructionFlagged?: boolean;
   eventId?: string;
