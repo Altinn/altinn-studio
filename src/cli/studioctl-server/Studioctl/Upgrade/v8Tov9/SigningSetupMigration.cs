@@ -673,11 +673,17 @@ internal static class SigningSetupMigration
             );
         }
 
-        return new UpgradeMessage(
-            (limit > 0 ? $"Check signing task '{task.Task.Id}': it" : $"Signing task '{task.Task.Id}'")
-                + $" now requires {requires} before the instance can move on: the upgrade {changes}.{gives}",
-            limit > 0 ? UpgradeMessageStatus.Todo : UpgradeMessageStatus.Warning
-        );
+        return limit > 0
+            ? new UpgradeMessage(
+                $"Check signing task '{task.Task.Id}': it now requires {requires} before the instance can move "
+                    + $"on. The upgrade {changes}.{gives}",
+                UpgradeMessageStatus.Todo
+            )
+            : new UpgradeMessage(
+                $"Signing task '{task.Task.Id}' now requires {requires} before the instance can move on: the "
+                    + $"upgrade {changes}.{gives}",
+                UpgradeMessageStatus.Warning
+            );
     }
 
     /// <summary>

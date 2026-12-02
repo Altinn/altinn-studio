@@ -13,7 +13,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - `studioctl app upgrade v9` tells you to deploy the first v9 version at a quiet time when the app has a feedback task, since v9 won't move on instances waiting there for an eFormidling or Fiks Arkiv receipt. ([#21261](https://github.com/Altinn/altinn-studio/pull/21261))
 - `studioctl app upgrade v9` sets `AppSettings:RemoveHiddenData` to `false` for apps whose layouts can hide fields that hold data, so hidden data is kept as in v8 instead of being deleted when a task ends. Remove the setting to use the v9 default. ([#21251](https://github.com/Altinn/altinn-studio/pull/21251))
-- `studioctl app upgrade v9` sets up signing tasks for v9. The data types for signatures and signee states get `allowedContributors` of `["app:owned"]`, and `actionRequiredToRead` and `actionRequiredToWrite`, granted to the service owner in `policy.xml`, which keeps this data to the app. A signing task that requires no signature gets a `minCount` of 1, and `runDefaultValidator` with a signee provider. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
+- `studioctl app upgrade v9` sets up signing tasks for v9. The data types for signatures and signee states get `allowedContributors` of `["app:owned"]`, `actionRequiredToRead` and `actionRequiredToWrite`, granted to the service owner in `policy.xml`, which keeps this data to the app. A signing task that lists `sign` and requires no signature gets a `minCount` of 1, and `runDefaultValidator` with a signee provider. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
 
 ### Changed
 
@@ -22,6 +22,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - `studioctl app upgrade v9` reads `policy.xml` more exactly when it checks what the service owner is granted: a rule counts only when its match functions accept the letter case of the request. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
+- `studioctl app upgrade v9` leaves a file as it was when writing it fails partway. Before, the file could end up cut short. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
 
 ## [0.1.0-preview.35] - 2026-11-30
 

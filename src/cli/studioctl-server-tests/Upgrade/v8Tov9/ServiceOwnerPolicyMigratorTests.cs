@@ -160,57 +160,23 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         Assert.Contains("[read, write, complete] on ttd/myapp", Assert.Single(warnings), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("[org]", "[app]", "[org]", "[app]")]
-    [InlineData("[ORG]", "[app]", "[ORG]", "[app]")]
-    [InlineData("[org]", "[APP]", "[org]", "[APP]")]
-    public async Task PlaceholdersInLowerCase_AreReadAsTheOrgAndTheApp(
-        string org,
-        string app,
-        string insertedOrg,
-        string insertedApp
-    )
+    [Fact]
+    public async Task PlaceholdersInLowerCase_AreNotCountedAsAGrant_AsTheBuildCheckDoesNotCountThem()
     {
+        // ALTINNAPP0800 reads the upper case placeholders only, and stops the build of an app whose policy has
+        // no rule that it reads as a grant.
         var policy = Policy(
             Rule(
                 "1",
-                AnyOf(AllOf(Match(EqualFunction, "[org]", "urn:altinn:org", SubjectCategory))),
-                AnyOf(AllOf(ResourceOrg(org), ResourceApp(app))),
-                AnyOf(AllOf(Action("read")), AllOf(Action("write")))
+                AnyOf(AllOf(SubjectOrg("[org]"))),
+                AnyOf(AllOf(ResourceOrg("[org]"), ResourceApp("[app]"))),
+                AnyOf(AllOf(Action("read")), AllOf(Action("write")), AllOf(Action("complete")))
             )
         );
 
         var warnings = await Migrate(policy);
 
-        Assert.Contains(
-            $"the action(s) [complete] on {insertedOrg}/{insertedApp}",
-            Assert.Single(warnings),
-            StringComparison.Ordinal
-        );
-    }
-
-    [Fact]
-    public async Task RuleThatNamesTheOrgAsWrittenOut_CountsInAPolicyThatUsesThePlaceholders()
-    {
-        var policy = Policy(
-            Rule(
-                "1",
-                AnyOf(AllOf(SubjectRole("dagl"))),
-                AnyOf(AllOf(ResourceOrg("[ORG]"), ResourceApp("[APP]"))),
-                AnyOf(AllOf(Action("read")))
-            ),
-            Rule(
-                "2",
-                AnyOf(AllOf(SubjectOrg("ttd"))),
-                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
-                AnyOf(AllOf(Action("read")), AllOf(Action("write")), AllOf(Action("complete")))
-            )
-        );
-
-        var result = await MigrateResult(policy);
-
-        Assert.Empty(result.Messages);
-        Assert.Equal(policy, PolicyAfter());
+        Assert.Contains("[read, write, complete] on ttd/myapp", Assert.Single(warnings), StringComparison.Ordinal);
     }
 
     [Fact]

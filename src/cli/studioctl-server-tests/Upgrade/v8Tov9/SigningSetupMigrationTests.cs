@@ -716,14 +716,21 @@ public sealed class SigningSetupMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task RuleThatNamesTheAppByALowerCasePlaceholder_IsReadAsOneForTheApp()
+    public async Task RuleForOthersThatNamesTheAppByALowerCasePlaceholder_GetsATodoThatNamesTheRule()
     {
         _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator, signeeStates: null)));
         var policy = Policy(
             Rule(
                 "1",
-                AnyOf(AllOf(Match(EqualFunction, "[org]", "urn:altinn:org", SubjectCategory))),
+                AnyOf(AllOf(SubjectOrg("[ORG]"))),
                 AnyOf(AllOf(ResourceOrg("[ORG]"), ResourceApp("[APP]"))),
+                AnyOf(AllOf(Action("signature-access")))
+            ),
+            // The app owner by the placeholder in lower case, which rules out everyone else.
+            Rule(
+                "3",
+                AnyOf(AllOf(SubjectOrg("[org]"))),
+                AnyOf(AllOf(ResourceOrg("[org]"), ResourceApp("[app]"))),
                 AnyOf(AllOf(Action("signature-access")))
             ),
             Rule(
@@ -738,7 +745,6 @@ public sealed class SigningSetupMigrationTests : IDisposable
 
         var result = await Migrate();
 
-        // The first rule grants the app owner the action, so none is added.
         Assert.Equal(policy, _app.Read(PolicyPath));
         Assert.StartsWith(
             "In policy.xml, rule(s) 'urn:altinn:example:ruleid:2' can grant the action 'signature-access' on "

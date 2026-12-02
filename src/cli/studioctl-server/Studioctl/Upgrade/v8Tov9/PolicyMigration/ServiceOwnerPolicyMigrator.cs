@@ -43,7 +43,11 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// <summary>The categories the platform reads of a rule's Target, each on its own.</summary>
     private static readonly string[] _categories = [SubjectCategory, ResourceCategory, ActionCategory];
 
-    /// <summary>What a policy can name the org and the app by, which Designer replaces when the app is deployed.</summary>
+    /// <summary>
+    /// What a policy can name the org and the app by, which Designer replaces when the app is deployed. A grant
+    /// to the app owner is read with the upper case ones only, as the ALTINNAPP0800 build check reads them: a
+    /// rule that check does not count has to be added for the app to build.
+    /// </summary>
     private static readonly string[] _orgPlaceholders = ["[ORG]", "[org]"];
     private static readonly string[] _appPlaceholders = ["[APP]", "[app]"];
 
@@ -325,7 +329,7 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// <summary>
     /// Determines the org/app values to check grants for and to use in the inserted rule.
     /// Studio-generated policies use the <c>[ORG]</c>/<c>[APP]</c> template placeholders (substituted
-    /// at deploy time, in lower case too); when the policy uses them anywhere, so do we. Otherwise the authoritative
+    /// at deploy time); when the policy uses them anywhere, so do we. Otherwise the authoritative
     /// source is applicationmetadata.json - a policy can legally mention other orgs (e.g. a cross-org
     /// data-access rule), so scanning the policy for "the" org risks picking the wrong one. Only when
     /// neither is available do we fall back to the first value the policy uses, then the placeholders.
@@ -342,17 +346,13 @@ internal sealed class ServiceOwnerPolicyMigrator
         // placeholder next to a substituted app value (or the reverse), and assuming both follow the
         // same convention would compare a substituted value against a placeholder, fail the resource
         // match, and insert a rule for grants the policy already makes.
-        var org =
-            Array.Find(_orgPlaceholders, name => HasMatchWithValue(root, OrgAttributeId, ResourceCategory, name))
-            ?? metadataOrg
-            ?? FindFirstMatchValue(root, OrgAttributeId, ResourceCategory)
-            ?? "[ORG]";
+        var org = HasMatchWithValue(root, OrgAttributeId, ResourceCategory, "[ORG]")
+            ? "[ORG]"
+            : metadataOrg ?? FindFirstMatchValue(root, OrgAttributeId, ResourceCategory) ?? "[ORG]";
 
-        var app =
-            Array.Find(_appPlaceholders, name => HasMatchWithValue(root, AppAttributeId, ResourceCategory, name))
-            ?? metadataApp
-            ?? FindFirstMatchValue(root, AppAttributeId, ResourceCategory)
-            ?? "[APP]";
+        var app = HasMatchWithValue(root, AppAttributeId, ResourceCategory, "[APP]")
+            ? "[APP]"
+            : metadataApp ?? FindFirstMatchValue(root, AppAttributeId, ResourceCategory) ?? "[APP]";
 
         return (org, app, metadataOrg, metadataApp);
     }
@@ -445,14 +445,14 @@ internal sealed class ServiceOwnerPolicyMigrator
     )
     {
         /// <summary>
-        /// Whether <paramref name="value"/> names the app owner: by a placeholder, in the two cases Designer
+        /// Whether <paramref name="value"/> can name the app owner: by a placeholder, in the two cases Designer
         /// replaces, or written out, compared as the Match compares it.
         /// </summary>
-        public bool IsOrg(string? value, StringComparison comparison) =>
+        public bool CanBeOrg(string? value, StringComparison comparison) =>
             Names(value, comparison, _orgPlaceholders, Org, NamedOrg);
 
-        /// <summary>Whether <paramref name="value"/> names this app, as <see cref="IsOrg"/> does for the org.</summary>
-        public bool IsApp(string? value, StringComparison comparison) =>
+        /// <summary>Whether <paramref name="value"/> can name this app, as <see cref="CanBeOrg"/> does for the org.</summary>
+        public bool CanBeApp(string? value, StringComparison comparison) =>
             Names(value, comparison, _appPlaceholders, App, NamedApp);
 
         private static bool Names(
@@ -585,14 +585,13 @@ internal sealed class ServiceOwnerPolicyMigrator
         if (attributeId is null || category is null || function is not { } comparison)
             return false;
 
-        var value = MatchValue(match);
-        bool ValueIs(string expected) => string.Equals(value, expected, comparison);
+        bool ValueIs(string expected) => string.Equals(MatchValue(match), expected, comparison);
 
         return (category, attributeId) switch
         {
-            (SubjectCategory, OrgAttributeId) => request.IsOrg(value, comparison),
-            (ResourceCategory, OrgAttributeId) => request.IsOrg(value, comparison),
-            (ResourceCategory, AppAttributeId) => request.IsApp(value, comparison),
+            (SubjectCategory, OrgAttributeId) => ValueIs(request.Org),
+            (ResourceCategory, OrgAttributeId) => ValueIs(request.Org),
+            (ResourceCategory, AppAttributeId) => ValueIs(request.App),
             (ActionCategory, ActionAttributeId) => ValueIs(request.Action),
             // 'complete' only happens at an end event, so end-event scoping does not narrow it -
             // but only when the Match names an end event the process actually has.
@@ -632,7 +631,7 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// <summary>
     /// Whether a single Match can hold for a request for the action on this app from someone other than the app
     /// owner. Only a Match that names the app owner as subject, another org or app as the resource, or another
-    /// action rules that out.
+    /// action rules that out. The org and the app can be named by placeholder, in either case, and written out.
     /// </summary>
     private static bool MatchCanHoldForOthers(XElement match, Request request)
     {
@@ -646,9 +645,9 @@ internal sealed class ServiceOwnerPolicyMigrator
         };
         return (designator?.Attribute("Category")?.Value, designator?.Attribute("AttributeId")?.Value) switch
         {
-            (SubjectCategory, OrgAttributeId) => !request.IsOrg(value, StringComparison.OrdinalIgnoreCase),
-            (ResourceCategory, OrgAttributeId) => function is not { } comparison || request.IsOrg(value, comparison),
-            (ResourceCategory, AppAttributeId) => function is not { } comparison || request.IsApp(value, comparison),
+            (SubjectCategory, OrgAttributeId) => !request.CanBeOrg(value, StringComparison.OrdinalIgnoreCase),
+            (ResourceCategory, OrgAttributeId) => function is not { } comparison || request.CanBeOrg(value, comparison),
+            (ResourceCategory, AppAttributeId) => function is not { } comparison || request.CanBeApp(value, comparison),
             (ActionCategory, ActionAttributeId) => function is not { } comparison
                 || string.Equals(value, request.Action, comparison),
             _ => true,
