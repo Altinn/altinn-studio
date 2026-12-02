@@ -11,6 +11,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- `studioctl env use -- <command>` marks the environment as in use while the command runs. Meanwhile `env down` and `env reset` from other terminals refuse, and an `env up` that would change running containers waits, so parallel sessions stop pulling the environment away from each other. `--force` goes ahead anyway. ([#22240](https://github.com/Altinn/altinn-studio/pull/22240))
+
 - `studioctl app upgrade v9` tells you to deploy the first v9 version at a quiet time when the app has a feedback task, since v9 won't move on instances waiting there for an eFormidling or Fiks Arkiv receipt. ([#21261](https://github.com/Altinn/altinn-studio/pull/21261))
 - `studioctl app upgrade v9` sets `AppSettings:RemoveHiddenData` to `false` for apps whose layouts can hide fields that hold data, so hidden data is kept as in v8 instead of being deleted when a task ends. Remove the setting to use the v9 default. ([#21251](https://github.com/Altinn/altinn-studio/pull/21251))
 
