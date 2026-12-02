@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -26,15 +27,14 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// requires every signee to sign. A task without one does not: the count then applies through <c>taskIds</c>, and
 /// the signing validator fails for a signature with neither a national identity number nor an organisation number,
 /// such as a system user's. The app frontend signs before it sends an instance on, so this is what the task
-/// already assumes. A data type without <c>taskIds</c> gets the task as its <c>taskIds</c>. A task that lists
-/// neither <c>sign</c> nor only <c>reject</c>, one whose <c>runDefaultValidator</c> is written out as false, one
-/// whose data type's <c>taskIds</c> list other tasks only, one whose <c>minCount</c> would then apply in a task
-/// that is not changed, and one that shares its signature data type with an earlier signing task, get a to-do
-/// instead.
+/// already assumes. A data type without <c>taskIds</c> gets the task as its <c>taskIds</c>. A task that does not
+/// list <c>sign</c>, one whose <c>runDefaultValidator</c> is written out as false, one whose data type's
+/// <c>taskIds</c> list other tasks only, one whose <c>minCount</c> would then apply in a task that is not changed,
+/// and one that shares its signature data type with an earlier signing task, get a to-do instead.
 /// </item>
 /// <item>
-/// A signing task that does not list <c>sign</c> and keeps its signatures where another signing task does gets a
-/// signature data type of its own, since a data type counts its signatures whatever task they were made in.
+/// Each signing task needs a signature data type of its own. A signing task that does not list <c>sign</c> and
+/// names the data type of a later signing task that does gets one, when the task shows the same with it.
 /// </item>
 /// </list>
 ///
@@ -64,6 +64,8 @@ internal static class SigningSetupMigration
         + $"{ContributorsName} to [\"{AppOwned}\"], and {ReadActionName} and {WriteActionName} to an action that policy.xml "
         + "grants to the service owner only.";
 
+    private const string NotForSigning = "If no one signs in the task, a task type other than signing fits it.";
+
     private const string WhyAppOwned =
         "v9 requires the data types a signing task keeps its signatures and signee states in to be app-owned, "
         + "which leaves writing them to the app.";
@@ -82,7 +84,11 @@ internal static class SigningSetupMigration
         AllowTrailingCommas = true,
     };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder)
+    public static Task<MigrationResult> Migrate(string projectFolder) =>
+        Migrate(projectFolder, Utf8TextFile.WriteBytes);
+
+    /// <param name="write">Replaces what a file holds, or leaves the file as it was when it fails.</param>
+    internal static async Task<MigrationResult> Migrate(string projectFolder, Func<string, byte[], Task> write)
     {
         var messages = new List<UpgradeMessage>();
 
@@ -121,7 +127,8 @@ internal static class SigningSetupMigration
             hadBom = decoded.HadBom;
             dataTypes = ReadDataTypes(json);
         }
-        catch (Exception ex) when (ex is DecoderFallbackException or JsonException)
+        // A string that holds half a surrogate pair cannot be read.
+        catch (Exception ex) when (ex is DecoderFallbackException or JsonException or InvalidOperationException)
         {
             messages.Todo($"Could not read {MetadataPath} ({ex.Message}); {ManualCheck}");
             return new MigrationResult(messages);
@@ -177,14 +184,15 @@ internal static class SigningSetupMigration
         try
         {
             if (edits.Count > 0 || separated is not null)
-                await Utf8TextFile.Write(metadataFile, Apply(json, edits), hadBom);
+                await write(metadataFile, Utf8TextFile.Encode(Apply(json, edits), hadBom));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             messages.AddRange(policyMessages);
             messages.Todo(
-                $"Could not write {MetadataPath} ({ex.Message}), so the upgrade left the signing setup as it was. "
-                    + $"Run the upgrade again when the file can be written, or {ManualCheck}"
+                $"Could not write {MetadataPath} ({ex.Message}), so the upgrade left {MetadataPath} and "
+                    + $"{ProcessPath} as they were. Run the upgrade again when the file can be written, or "
+                    + ManualCheck
             );
             return new MigrationResult(messages);
         }
@@ -192,15 +200,16 @@ internal static class SigningSetupMigration
         try
         {
             if (writesProcess)
-                await Utf8TextFile.Write(processFile, updatedProcess ?? processText, processHadBom);
+                await write(processFile, Utf8TextFile.Encode(updatedProcess ?? processText, processHadBom));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             messages.AddRange(policyMessages);
             messages.Todo(
-                await TryRestore(metadataFile, metadataAsRead)
-                    ? $"Could not write {ProcessPath} ({ex.Message}), so the upgrade left the signing setup as it "
-                        + $"was. Run the upgrade again when the file can be written, or {ManualCheck}"
+                await TryRestore(write, metadataFile, metadataAsRead)
+                    ? $"Could not write {ProcessPath} ({ex.Message}), so the upgrade left {MetadataPath} and "
+                        + $"{ProcessPath} as they were. Run the upgrade again when the file can be written, or "
+                        + ManualCheck
                     : $"Could not write {ProcessPath} ({ex.Message}) after it had changed {MetadataPath}, which it "
                         + "could not put back. Check that each signing task names a signature data type in "
                         + $"<altinn:signatureDataType> that {MetadataPath} has, and run the upgrade again when the "
@@ -237,20 +246,26 @@ internal static class SigningSetupMigration
 
             messages.Todo(
                 $"Nothing in the configuration of signing task '{task.Task.Id}' requires a signature: {reason}. "
-                    + $"The upgrade leaves it as it is, since {task.LeftBecause}. {task.FixInstead ?? fix}, unless "
-                    + "a validator of the app's own requires the signatures."
+                    + $"The upgrade does not change that, since {task.LeftBecause}. "
+                    + (
+                        task.FixInstead?.Invoke(fix)
+                        ?? $"{fix}, unless a validator of the app's own requires the signatures."
+                    )
             );
         }
 
         foreach (var (task, earlier) in sharing)
         {
             messages.Todo(
-                $"Signing task '{task.Id}' keeps its signatures in the data type '{task.SignatureDataType}', as "
-                    + $"signing task '{earlier.Id}' does, so a signature from '{earlier.Id}' also counts towards the "
-                    + $"data type's minCount in '{task.Id}'. The upgrade leaves the task as it is. Give each signing "
-                    + "task a signature data type of its own, which lists the task in its taskIds and has a "
-                    + "minCount of at least 1, unless a validator of the app's own requires the signatures of "
-                    + $"'{task.Id}'."
+                $"Signing task '{task.Id}' names the data type '{task.SignatureDataType}' in "
+                    + $"<altinn:signatureDataType>, as signing task '{earlier.Id}' does, and the upgrade leaves it as "
+                    + "it is. Each signing task needs a signature data type of its own, which lists the task in "
+                    + "its taskIds and has a minCount of at least 1"
+                    + (
+                        task.ListsSign
+                            ? $", unless a validator of the app's own requires the signatures of '{task.Id}'."
+                            : $". '{task.Id}' does not list the sign action. {NotForSigning}"
+                    )
             );
         }
 
@@ -280,10 +295,11 @@ internal static class SigningSetupMigration
     }
 
     /// <summary>
-    /// Gives a signing task that does not list <c>sign</c> a signature data type of its own when it keeps its
-    /// signatures where a signing task that lists <c>sign</c> does, and one of the two is earlier than the other
-    /// (see <see cref="FindSharing"/>): a data type added after the shared one, which the task's
-    /// <c>signatureDataType</c> then names.
+    /// Gives a signing task that does not list <c>sign</c> a signature data type of its own when it names the data
+    /// type of a signing task that lists <c>sign</c> and that it is earlier than (see <see cref="FindSharing"/>):
+    /// a data type added after the shared one, which the task's <c>signatureDataType</c> then names. Only when no
+    /// task with the same data type is earlier than the task, so that the task shows the same with a data type of
+    /// its own. The task still gets a to-do, since it cannot require a signature that no one can make.
     /// Returns null when no task is changed, or when process.bpmn could not be changed safely.
     /// </summary>
     private static Separated? SeparateSignatures(
@@ -310,12 +326,19 @@ internal static class SigningSetupMigration
             )
                 continue;
 
-            foreach (var task in sameDataType.Where(task => !task.ListsSign))
-            {
-                var signs = sameDataType.FirstOrDefault(other =>
-                    other.ListsSign
-                    && (process.Graph.IsEarlier(task.Id, other.Id) || process.Graph.IsEarlier(other.Id, task.Id))
+            // A task that got a data type of its own no longer counts for the ones that are left.
+            var left = sameDataType.ToList();
+            SigningTask? Next() =>
+                left.Find(task =>
+                    !task.ListsSign
+                    && left.TrueForAll(other => !process.Graph.IsEarlier(other.Id, task.Id))
+                    && left.Exists(other => other.ListsSign && process.Graph.IsEarlier(task.Id, other.Id))
                 );
+
+            while (Next() is { } task)
+            {
+                left.Remove(task);
+                var signs = left.Find(other => other.ListsSign && process.Graph.IsEarlier(task.Id, other.Id));
                 var element = task.Config.Element(_altinnNs + "signatureDataType");
                 if (signs is null || element is null)
                     continue;
@@ -349,7 +372,7 @@ internal static class SigningSetupMigration
                     (ReadActionName, JsonString(shared.ReadAction?.Action ?? DefaultAction)),
                     (WriteActionName, JsonString(shared.WriteAction?.Action ?? DefaultAction)),
                     ("taskIds", $"[{JsonString(task.Id)}]"),
-                    ("maxCount", "1"),
+                    ("maxCount", shared.MaxCountProperty is { } maxCount ? Written(json, maxCount) : "0"),
                     ("minCount", "0"),
                 ];
                 var written = string.Join(
@@ -359,10 +382,10 @@ internal static class SigningSetupMigration
                 metadataEdits.Add(new Edit(shared.End, shared.End, $",{objectSeparator}{{{written}{closing}}}"));
 
                 messages.Warn(
-                    $"Signing task '{task.Id}' kept its signatures in the data type '{sharedId}', as signing task "
-                        + $"'{signs.Id}' does, and a data type counts its signatures whatever task they were made "
-                        + $"in. The task does not list the sign action, so the upgrade gave it a signature data "
-                        + $"type of its own: it added the data type '{ownId}' to {MetadataPath} and named it in "
+                    $"Signing task '{task.Id}' named the data type '{sharedId}' in <altinn:signatureDataType>, as "
+                        + $"signing task '{signs.Id}' does, and each signing task needs a signature data type of "
+                        + $"its own. The upgrade gave '{task.Id}' one: it added the data type '{ownId}' to "
+                        + $"{MetadataPath}, with the settings of '{sharedId}', and named it in "
                         + $"<altinn:signatureDataType> of the task in {ProcessPath}."
                 );
             }
@@ -399,10 +422,10 @@ internal static class SigningSetupMigration
     }
 
     /// <summary>
-    /// The signing tasks that keep their signatures in the data type of an earlier signing task, each with the
-    /// first such task. A data type counts its signatures whatever task they were made in. A task is earlier when
-    /// an instance can reach it, and can move on from it to the other without rejecting it, since abandoning a
-    /// signing task removes its signatures. This is the shared data type case of SigningTaskUtils.
+    /// The signing tasks that name the signature data type of an earlier signing task, each with the first such
+    /// task. Each signing task needs a signature data type of its own. A task is earlier when an instance can
+    /// reach it, and can move on from it to the other without rejecting it, since abandoning a signing task
+    /// removes its signatures. This is the shared data type case of SigningTaskUtils.
     /// </summary>
     private static Dictionary<SigningTask, SigningTask> FindSharing(ProcessContent process, List<DataType> dataTypes)
     {
@@ -445,13 +468,17 @@ internal static class SigningSetupMigration
         {
             if (sharing.TryGetValue(task.Task, out var earlier))
             {
-                task.LeftBecause = $"signing task '{earlier.Id}' keeps its signatures in the same data type";
+                task.LeftBecause = $"signing task '{earlier.Id}' names the same signature data type";
             }
-            else if (task.Task is { ListsSign: false, OnlyRejects: false })
+            else if (!task.Task.ListsSign)
             {
+                // An instance can leave a signing task by a plain next as well, which the task's validation applies to.
                 task.LeftBecause =
                     "the task does not list the sign action, so requiring a signature would leave no way to "
                     + "complete it";
+                task.FixInstead = fix =>
+                    $"If the task is for signing, list the sign action in it, and {char.ToLowerInvariant(fix[0])}"
+                    + $"{fix[1..]}. {NotForSigning}";
             }
             else if (task.Task is { HasValidatorElement: true, RunDefaultValidator: false })
             {
@@ -463,11 +490,11 @@ internal static class SigningSetupMigration
                 task.LeftBecause =
                     $"the taskIds of the data type '{task.Signatures.Id}' do not list the task, and list "
                     + $"{listedTasks}, where a minCount on the data type applies";
-                task.FixInstead =
+                task.FixInstead = _ =>
                     "Give the task a signature data type of its own, which lists the task in its taskIds and has "
                     + "a minCount of the number of signatures the task needs. Or, if no other task uses the data "
                     + $"type '{task.Signatures.Id}', replace what its taskIds list with the task, and set its "
-                    + "minCount";
+                    + "minCount, unless a validator of the app's own requires the signatures.";
             }
         }
 
@@ -585,7 +612,8 @@ internal static class SigningSetupMigration
 
     /// <summary>
     /// What the upgrade did to make the task require a signature. A to-do when it turned the signing validator on
-    /// for the signees of a signee provider, since an app may have a rule of its own for them.
+    /// for the signees of a signee provider, since an app may have a rule of its own for them, and when a
+    /// <c>maxCount</c> comes to apply in the task.
     /// </summary>
     private static UpgradeMessage DescribeRequired(Unenforced task)
     {
@@ -632,13 +660,23 @@ internal static class SigningSetupMigration
             );
         }
 
-        if (!task.Task.ListsSign)
-            gives.Append(" The task lists only the reject action, which needs no signature.");
+        gives.Append(" Change it back if an instance is meant to leave the task unsigned.");
+
+        // A limit that did not apply in the task before is one the app may not keep to.
+        var limit = task.TaskIdsSet is not null && task.Signatures.MaxCount is > 0 and var maxCount ? maxCount : 0;
+        if (limit > 0)
+        {
+            gives.Append(
+                CultureInfo.InvariantCulture,
+                $" The data type has a maxCount of {limit}, so the task now takes no more than {limit} "
+                    + $"signature(s): raise maxCount if more are to sign in the task."
+            );
+        }
 
         return new UpgradeMessage(
-            $"Signing task '{task.Task.Id}' now requires {requires} before the instance can move on: the upgrade "
-                + $"{changes}.{gives} Change it back if an instance is meant to leave the task unsigned.",
-            UpgradeMessageStatus.Warning
+            (limit > 0 ? $"Check signing task '{task.Task.Id}': it" : $"Signing task '{task.Task.Id}'")
+                + $" now requires {requires} before the instance can move on: the upgrade {changes}.{gives}",
+            limit > 0 ? UpgradeMessageStatus.Todo : UpgradeMessageStatus.Warning
         );
     }
 
@@ -880,9 +918,7 @@ internal static class SigningSetupMigration
                     HasSignees: !string.IsNullOrEmpty(signeeStates?.Value)
                         && !string.IsNullOrEmpty(config.Element(_altinnNs + "signeeProviderId")?.Value),
                     // The app frontend offers signing only in a task that lists the action, matched exactly.
-                    ListsSign: actions.Contains("sign"),
-                    // An instance leaves a task by the reject action without the task's validation.
-                    OnlyRejects: actions.Count > 0 && actions.TrueForAll(action => action == "reject")
+                    ListsSign: actions.Contains("sign")
                 )
             );
         }
@@ -975,7 +1011,9 @@ internal static class SigningSetupMigration
             else if (IsProperty(name, WriteActionName))
                 dataType.WriteAction = property;
             else if (IsProperty(name, "minCount"))
-                (dataType.MinCount, dataType.MinCountProperty) = (ReadMinCount(value), property);
+                (dataType.MinCount, dataType.MinCountProperty) = (ReadCount(value), property);
+            else if (IsProperty(name, "maxCount"))
+                (dataType.MaxCount, dataType.MaxCountProperty) = (ReadCount(value), property);
             else if (IsProperty(name, "taskIds"))
                 (dataType.TaskIds, dataType.TaskIdsProperty) = (property.Strings, property);
         }
@@ -984,7 +1022,7 @@ internal static class SigningSetupMigration
     }
 
     /// <summary>The count when the value is a whole number, otherwise null: the app cannot read it.</summary>
-    private static int? ReadMinCount(JsonElement value) =>
+    private static int? ReadCount(JsonElement value) =>
         value.ValueKind == JsonValueKind.Number
         && value.TryGetDouble(out var number)
         && number >= int.MinValue
@@ -1030,11 +1068,11 @@ internal static class SigningSetupMigration
         );
     }
 
-    private static async Task<bool> TryRestore(string file, byte[] content)
+    private static async Task<bool> TryRestore(Func<string, byte[], Task> write, string file, byte[] content)
     {
         try
         {
-            await File.WriteAllBytesAsync(file, content);
+            await write(file, content);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1057,6 +1095,10 @@ internal static class SigningSetupMigration
             start--;
         return Encoding.UTF8.GetString(json, start, position - start);
     }
+
+    /// <summary>The value of <paramref name="property"/> as the file has it</summary>
+    private static string Written(byte[] json, Property property) =>
+        Encoding.UTF8.GetString(json, property.ValueStart, property.ValueEnd - property.ValueStart);
 
     private static string JsonString(string value) =>
         $"\"{JsonEncodedText.Encode(value, JavaScriptEncoder.UnsafeRelaxedJsonEscaping)}\"";
@@ -1247,7 +1289,8 @@ internal static class SigningSetupMigration
                         || (IsGatewayAction(items[2]) && IsText(items[1], "reject", trimmed: false))
                     );
             }
-            catch (JsonException)
+            // A string that holds half a surrogate pair cannot be read.
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
                 return false;
             }
@@ -1271,7 +1314,6 @@ internal static class SigningSetupMigration
     /// <param name="HasValidatorElement">Whether <c>runDefaultValidator</c> is written out</param>
     /// <param name="HasSignees">Whether the task has a signee provider whose signees it keeps the states of</param>
     /// <param name="ListsSign">Whether the task lists the <c>sign</c> action</param>
-    /// <param name="OnlyRejects">Whether <c>reject</c> is the only action the task lists</param>
     private sealed record SigningTask(
         string Id,
         XElement Config,
@@ -1280,8 +1322,7 @@ internal static class SigningSetupMigration
         bool? RunDefaultValidator,
         bool HasValidatorElement,
         bool HasSignees,
-        bool ListsSign,
-        bool OnlyRejects
+        bool ListsSign
     );
 
     /// <summary>A signing task in which nothing requires a signature</summary>
@@ -1301,8 +1342,8 @@ internal static class SigningSetupMigration
         bool NeedsListing
     )
     {
-        /// <summary>What to do in place of <see cref="Describe"/>'s fix, when the upgrade knows better</summary>
-        public string? FixInstead { get; set; }
+        /// <summary>What to do, from <see cref="Describe"/>'s fix, when the upgrade knows better than that alone</summary>
+        public Func<string, string>? FixInstead { get; set; }
 
         /// <summary>
         /// Why nothing requires a signature in the task and what would, as the upgrade leaves the data type, or
@@ -1402,6 +1443,11 @@ internal static class SigningSetupMigration
 
         /// <summary>Whether the upgrade sets <c>minCount</c> to 1</summary>
         public bool MinCountSet { get; set; }
+
+        /// <summary>0, which is no limit, when absent, and null when the app cannot read it</summary>
+        public int? MaxCount { get; set; } = 0;
+
+        public Property? MaxCountProperty { get; set; }
 
         /// <summary>The properties to add after the last one</summary>
         public List<(string Name, string Value)> Added { get; } = [];

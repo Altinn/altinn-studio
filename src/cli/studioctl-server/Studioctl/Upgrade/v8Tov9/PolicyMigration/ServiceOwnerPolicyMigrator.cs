@@ -40,6 +40,13 @@ internal sealed class ServiceOwnerPolicyMigrator
     private const string StringEqual = "urn:oasis:names:tc:xacml:1.0:function:string-equal";
     private const string StringEqualIgnoreCase = "urn:oasis:names:tc:xacml:3.0:function:string-equal-ignore-case";
 
+    /// <summary>The categories the platform reads of a rule's Target, each on its own.</summary>
+    private static readonly string[] _categories = [SubjectCategory, ResourceCategory, ActionCategory];
+
+    /// <summary>What a policy can name the org and the app by, which Designer replaces when the app is deployed.</summary>
+    private static readonly string[] _orgPlaceholders = ["[ORG]", "[org]"];
+    private static readonly string[] _appPlaceholders = ["[APP]", "[app]"];
+
     /// <summary>
     /// Actions the engine needs in any process state (read/write) and at the end event (complete).
     /// <c>complete</c> is required unconditionally rather than only for apps that confirm instances at
@@ -318,7 +325,7 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// <summary>
     /// Determines the org/app values to check grants for and to use in the inserted rule.
     /// Studio-generated policies use the <c>[ORG]</c>/<c>[APP]</c> template placeholders (substituted
-    /// at deploy time); when the policy uses them anywhere, so do we. Otherwise the authoritative
+    /// at deploy time, in lower case too); when the policy uses them anywhere, so do we. Otherwise the authoritative
     /// source is applicationmetadata.json - a policy can legally mention other orgs (e.g. a cross-org
     /// data-access rule), so scanning the policy for "the" org risks picking the wrong one. Only when
     /// neither is available do we fall back to the first value the policy uses, then the placeholders.
@@ -335,13 +342,17 @@ internal sealed class ServiceOwnerPolicyMigrator
         // placeholder next to a substituted app value (or the reverse), and assuming both follow the
         // same convention would compare a substituted value against a placeholder, fail the resource
         // match, and insert a rule for grants the policy already makes.
-        var org = HasMatchWithValue(root, OrgAttributeId, ResourceCategory, "[ORG]")
-            ? "[ORG]"
-            : metadataOrg ?? FindFirstMatchValue(root, OrgAttributeId, ResourceCategory) ?? "[ORG]";
+        var org =
+            Array.Find(_orgPlaceholders, name => HasMatchWithValue(root, OrgAttributeId, ResourceCategory, name))
+            ?? metadataOrg
+            ?? FindFirstMatchValue(root, OrgAttributeId, ResourceCategory)
+            ?? "[ORG]";
 
-        var app = HasMatchWithValue(root, AppAttributeId, ResourceCategory, "[APP]")
-            ? "[APP]"
-            : metadataApp ?? FindFirstMatchValue(root, AppAttributeId, ResourceCategory) ?? "[APP]";
+        var app =
+            Array.Find(_appPlaceholders, name => HasMatchWithValue(root, AppAttributeId, ResourceCategory, name))
+            ?? metadataApp
+            ?? FindFirstMatchValue(root, AppAttributeId, ResourceCategory)
+            ?? "[APP]";
 
         return (org, app, metadataOrg, metadataApp);
     }
@@ -431,7 +442,33 @@ internal sealed class ServiceOwnerPolicyMigrator
         IReadOnlySet<string>? EndEventIds,
         string? NamedOrg = null,
         string? NamedApp = null
-    );
+    )
+    {
+        /// <summary>
+        /// Whether <paramref name="value"/> names the app owner: by a placeholder, in the two cases Designer
+        /// replaces, or written out, compared as the Match compares it.
+        /// </summary>
+        public bool IsOrg(string? value, StringComparison comparison) =>
+            Names(value, comparison, _orgPlaceholders, Org, NamedOrg);
+
+        /// <summary>Whether <paramref name="value"/> names this app, as <see cref="IsOrg"/> does for the org.</summary>
+        public bool IsApp(string? value, StringComparison comparison) =>
+            Names(value, comparison, _appPlaceholders, App, NamedApp);
+
+        private static bool Names(
+            string? value,
+            StringComparison comparison,
+            string[] placeholders,
+            string resolved,
+            string? named
+        ) =>
+            value is not null
+            && (
+                placeholders.Contains(value, StringComparer.Ordinal)
+                || string.Equals(value, resolved, comparison)
+                || (named is not null && string.Equals(value, named, comparison))
+            );
+    }
 
     /// <summary>
     /// Checks whether some Permit rule grants the action of <paramref name="request"/> to the org subject for
@@ -460,13 +497,18 @@ internal sealed class ServiceOwnerPolicyMigrator
     }
 
     /// <summary>
-    /// Whether the Target of <paramref name="rule"/> applies to <paramref name="request"/>, with proper XACML
-    /// semantics (AND over AnyOf, OR over AllOf, AND over Match). Per XACML, a missing or empty Target applies to
-    /// any request. The Target of the Policy element itself is not read: the platform decides from the rules alone.
+    /// Whether the Target of <paramref name="rule"/> applies to <paramref name="request"/>. A Target is read in
+    /// two ways, and a grant counts only when it applies in both: as XACML defines it
+    /// (<see cref="AppliesByAnyOf"/>), and as the platform reads it (<see cref="AppliesByCategory"/>). The two
+    /// agree for a Target with one AnyOf for each of subject, resource and action, which is what Studio writes.
+    /// A missing Target applies to any request. The Target of the Policy element itself is not read: the
+    /// platform decides from the rules alone.
     /// </summary>
-    private static bool TargetApplies(XElement rule, Request request) => TargetApplies(rule, request, MatchSatisfied);
+    private static bool TargetApplies(XElement rule, Request request) =>
+        AppliesByAnyOf(rule, request, MatchSatisfied) && AppliesByCategory(rule, request, MatchSatisfied);
 
-    private static bool TargetApplies(XElement rule, Request request, Func<XElement, Request, bool> matchSatisfied)
+    /// <summary>XACML: every AnyOf has an AllOf whose Matches are all satisfied.</summary>
+    private static bool AppliesByAnyOf(XElement rule, Request request, Func<XElement, Request, bool> matchSatisfied)
     {
         var target = rule.Elements().FirstOrDefault(e => e.Name.LocalName == "Target");
         return target is null
@@ -485,6 +527,42 @@ internal sealed class ServiceOwnerPolicyMigrator
                         )
                 );
     }
+
+    /// <summary>
+    /// The platform (XacmlRule.MatchAttributes in Altinn.Authorization.ABAC): one category at a time, for
+    /// subject, resource and action. A category applies when no Match in the Target is of it, or when some AllOf
+    /// has Matches of it that are all satisfied. Which AnyOf an AllOf is in does not count, nor do the Matches
+    /// of other categories in the same AllOf.
+    /// </summary>
+    private static bool AppliesByCategory(XElement rule, Request request, Func<XElement, Request, bool> matchSatisfied)
+    {
+        var target = rule.Elements().FirstOrDefault(e => e.Name.LocalName == "Target");
+        if (target is null)
+            return true;
+
+        var allOfs = target
+            .Elements()
+            .Where(e => e.Name.LocalName == "AnyOf")
+            .Elements()
+            .Where(e => e.Name.LocalName == "AllOf")
+            .Select(allOf => allOf.Elements().Where(e => e.Name.LocalName == "Match").ToList())
+            .ToList();
+        return Array.TrueForAll(
+            _categories,
+            category =>
+            {
+                var ofCategory = allOfs
+                    .Select(matches => matches.FindAll(match => MatchCategory(match) == category))
+                    .Where(matches => matches.Count > 0)
+                    .ToList();
+                return ofCategory.Count == 0
+                    || ofCategory.Exists(matches => matches.TrueForAll(match => matchSatisfied(match, request)));
+            }
+        );
+    }
+
+    private static string? MatchCategory(XElement match) =>
+        match.Elements().FirstOrDefault(e => e.Name.LocalName == "AttributeDesignator")?.Attribute("Category")?.Value;
 
     /// <summary>
     /// Whether a single Match is satisfied by <paramref name="request"/>. Matches on attributes the request
@@ -507,13 +585,14 @@ internal sealed class ServiceOwnerPolicyMigrator
         if (attributeId is null || category is null || function is not { } comparison)
             return false;
 
-        bool ValueIs(string expected) => string.Equals(MatchValue(match), expected, comparison);
+        var value = MatchValue(match);
+        bool ValueIs(string expected) => string.Equals(value, expected, comparison);
 
         return (category, attributeId) switch
         {
-            (SubjectCategory, OrgAttributeId) => ValueIs(request.Org),
-            (ResourceCategory, OrgAttributeId) => ValueIs(request.Org),
-            (ResourceCategory, AppAttributeId) => ValueIs(request.App),
+            (SubjectCategory, OrgAttributeId) => request.IsOrg(value, comparison),
+            (ResourceCategory, OrgAttributeId) => request.IsOrg(value, comparison),
+            (ResourceCategory, AppAttributeId) => request.IsApp(value, comparison),
             (ActionCategory, ActionAttributeId) => ValueIs(request.Action),
             // 'complete' only happens at an end event, so end-event scoping does not narrow it -
             // but only when the Match names an end event the process actually has.
@@ -526,8 +605,9 @@ internal sealed class ServiceOwnerPolicyMigrator
 
     /// <summary>
     /// The Permit rules that can apply when someone other than the app owner asks for the action of
-    /// <paramref name="request"/> on this app, by rule id. A rule counts unless its Target rules it out, so one
-    /// with a Condition, or one scoped to a task or by an attribute this analysis does not model, counts too.
+    /// <paramref name="request"/> on this app, by rule id. A rule counts unless its Target rules it out in both
+    /// ways of reading it (see <see cref="TargetApplies"/>), so one with a Condition, or one scoped to a task or
+    /// by an attribute this analysis does not model, counts too.
     /// </summary>
     private static List<string> RulesThatCanGrantOthers(XElement root, Request request)
     {
@@ -538,7 +618,10 @@ internal sealed class ServiceOwnerPolicyMigrator
                 .Select((rule, index) => (Rule: rule, Number: index + 1))
                 .Where(rule =>
                     string.Equals(rule.Rule.Attribute("Effect")?.Value, "Permit", StringComparison.OrdinalIgnoreCase)
-                    && TargetApplies(rule.Rule, request, MatchCanHoldForOthers)
+                    && (
+                        AppliesByAnyOf(rule.Rule, request, MatchCanHoldForOthers)
+                        || AppliesByCategory(rule.Rule, request, MatchCanHoldForOthers)
+                    )
                 )
                 .Select(rule =>
                     rule.Rule.Attribute("RuleId")?.Value is { Length: > 0 } id ? $"'{id}'" : $"number {rule.Number}"
@@ -561,21 +644,13 @@ internal sealed class ServiceOwnerPolicyMigrator
             StringEqualIgnoreCase => StringComparison.OrdinalIgnoreCase,
             _ => null,
         };
-        bool CanBe(params string?[] expected) =>
-            function is not { } comparison
-            || expected.Any(candidate => candidate is not null && string.Equals(value, candidate, comparison));
-
-        // A policy can name the org and the app both by placeholder and as written out.
-        string?[] orgs = [request.Org, "[ORG]", request.NamedOrg];
-        string?[] apps = [request.App, "[APP]", request.NamedApp];
         return (designator?.Attribute("Category")?.Value, designator?.Attribute("AttributeId")?.Value) switch
         {
-            (SubjectCategory, OrgAttributeId) => !orgs.Any(org =>
-                org is not null && string.Equals(value, org, StringComparison.OrdinalIgnoreCase)
-            ),
-            (ResourceCategory, OrgAttributeId) => CanBe(orgs),
-            (ResourceCategory, AppAttributeId) => CanBe(apps),
-            (ActionCategory, ActionAttributeId) => CanBe(request.Action),
+            (SubjectCategory, OrgAttributeId) => !request.IsOrg(value, StringComparison.OrdinalIgnoreCase),
+            (ResourceCategory, OrgAttributeId) => function is not { } comparison || request.IsOrg(value, comparison),
+            (ResourceCategory, AppAttributeId) => function is not { } comparison || request.IsApp(value, comparison),
+            (ActionCategory, ActionAttributeId) => function is not { } comparison
+                || string.Equals(value, request.Action, comparison),
             _ => true,
         };
     }

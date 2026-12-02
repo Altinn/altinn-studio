@@ -113,6 +113,106 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         Assert.Contains("v8 to v9 upgrade", PolicyAfter(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    // XACML: the first AllOf applies to the org whatever the action. The platform reads the action by itself.
+    [InlineData("an action in an AllOf of its own beside the subject")]
+    // XACML: the first AnyOf applies to the org. The platform reads the other AllOf of the action, too.
+    [InlineData("the org's AllOf without the action")]
+    public async Task RuleThatGrantsTheOrgInOneReadingOfItsTargetOnly_IsNotCountedAsAGrant(string shape)
+    {
+        var resource = AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp")));
+        var policy = Policy(
+            shape == "an action in an AllOf of its own beside the subject"
+                ? Rule("1", AnyOf(AllOf(SubjectOrg("ttd")), AllOf(Action("instantiate"))), resource)
+                : Rule(
+                    "1",
+                    AnyOf(
+                        AllOf(SubjectOrg("brg"), Action("read")),
+                        AllOf(SubjectOrg("brg"), Action("write")),
+                        AllOf(SubjectOrg("brg"), Action("complete")),
+                        AllOf(SubjectOrg("ttd"), Action("instantiate"))
+                    ),
+                    resource
+                )
+        );
+
+        var warnings = await Migrate(policy);
+
+        Assert.Contains("[read, write, complete] on ttd/myapp", Assert.Single(warnings), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ResourceSplitOverSeveralAnyOfs_IsNotCountedAsAGrantInAnyProcessState()
+    {
+        // The platform takes the AllOf that names the app alone. XACML requires the task as well.
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(ResourceTask("Task_1"))),
+                AnyOf(AllOf(Action("read")), AllOf(Action("write")), AllOf(Action("complete")))
+            )
+        );
+
+        var warnings = await Migrate(policy);
+
+        Assert.Contains("[read, write, complete] on ttd/myapp", Assert.Single(warnings), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("[org]", "[app]", "[org]", "[app]")]
+    [InlineData("[ORG]", "[app]", "[ORG]", "[app]")]
+    [InlineData("[org]", "[APP]", "[org]", "[APP]")]
+    public async Task PlaceholdersInLowerCase_AreReadAsTheOrgAndTheApp(
+        string org,
+        string app,
+        string insertedOrg,
+        string insertedApp
+    )
+    {
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(Match(EqualFunction, "[org]", "urn:altinn:org", SubjectCategory))),
+                AnyOf(AllOf(ResourceOrg(org), ResourceApp(app))),
+                AnyOf(AllOf(Action("read")), AllOf(Action("write")))
+            )
+        );
+
+        var warnings = await Migrate(policy);
+
+        Assert.Contains(
+            $"the action(s) [complete] on {insertedOrg}/{insertedApp}",
+            Assert.Single(warnings),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task RuleThatNamesTheOrgAsWrittenOut_CountsInAPolicyThatUsesThePlaceholders()
+    {
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectRole("dagl"))),
+                AnyOf(AllOf(ResourceOrg("[ORG]"), ResourceApp("[APP]"))),
+                AnyOf(AllOf(Action("read")))
+            ),
+            Rule(
+                "2",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action("read")), AllOf(Action("write")), AllOf(Action("complete")))
+            )
+        );
+
+        var result = await MigrateResult(policy);
+
+        Assert.Empty(result.Messages);
+        Assert.Equal(policy, PolicyAfter());
+    }
+
     [Fact]
     public async Task PolicyLeadingWithForeignOrgRule_InsertedRuleNamesTheAppOwner()
     {
