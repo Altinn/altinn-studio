@@ -1,0 +1,168 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
+using NuGet.Versioning;
+
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+
+/// <summary>
+/// Finds the packages still built for v8 after the upgrade: an <c>Altinn.App.*</c> package the project references at
+/// a v8 version, and, from the restore the build check ran, any package that depends on an <c>Altinn.App.*</c>
+/// package at a v8 version. Restore resolves such a dependency to the app's v9 version, so the build succeeds, but
+/// the package was compiled against v8 and can fail when it runs.
+/// </summary>
+internal static class V8PackageCheck
+{
+    private const string AppPackagePrefix = "Altinn.App.";
+    private const int TargetMajor = 9;
+
+    /// <param name="projectFile">The app's project file.</param>
+    /// <param name="readRestoreResult">
+    /// Whether obj/project.assets.json is from a restore of the upgraded project, which the build check runs.
+    /// </param>
+    public static MigrationResult Check(string projectFile, bool readRestoreResult)
+    {
+        var messages = new List<UpgradeMessage>();
+        var references = PackageReferences(projectFile);
+        var coreVersion = references.GetValueOrDefault("Altinn.App.Core");
+        var moveTo = coreVersion is null ? "the v9 version" : coreVersion;
+        var reported = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (id, version) in references)
+        {
+            if (IsAppPackage(id) && version is not null && IsBeforeV9(version))
+            {
+                reported[id] =
+                    $"{id} {version} in {Path.GetFileName(projectFile)} is a v8 package. Move it to {moveTo}, the "
+                    + "version of Altinn.App.Core, or remove it.";
+            }
+        }
+
+        if (readRestoreResult && RestoredPackages(projectFile, references) is { } restored)
+        {
+            foreach (var (name, version, dependencies) in restored)
+            {
+                if (reported.ContainsKey(name))
+                    continue;
+                if (IsAppPackage(name) && IsBeforeV9(version))
+                {
+                    reported[name] =
+                        $"{name} {version} is a v8 package, and the app gets it through another package. Find the "
+                        + "package that brings it in, and update or remove it.";
+                    continue;
+                }
+
+                foreach (var (dependency, range) in dependencies)
+                {
+                    if (!IsAppPackage(dependency) || !IsBeforeV9(range))
+                        continue;
+                    reported[name] =
+                        $"{name} {version} is built for v8: it depends on {dependency} {range}. The app builds, as "
+                        + $"restore gives it the app's {dependency}, but the package can fail when it runs. Update "
+                        + "it to a version built for v9, or remove it.";
+                    break;
+                }
+            }
+        }
+
+        foreach (var text in reported.Values)
+            messages.Todo(text);
+        return new MigrationResult(messages);
+    }
+
+    private static bool IsAppPackage(string id) => id.StartsWith(AppPackagePrefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the lowest version a version or version range allows is from before v9.</summary>
+    private static bool IsBeforeV9(string versionOrRange) =>
+        VersionRange.TryParse(versionOrRange, out var range) && range.MinVersion is { } min && min.Major < TargetMajor;
+
+    /// <summary>The project's package references and the versions written on them, if any.</summary>
+    private static Dictionary<string, string?> PackageReferences(string projectFile)
+    {
+        var references = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (
+            var reference in XDocument
+                .Load(projectFile)
+                .Descendants()
+                .Where(e => e.Name.LocalName == "PackageReference")
+        )
+        {
+            if (reference.Attribute("Include")?.Value is not { } id)
+                continue;
+            references[id] =
+                reference.Attribute("Version")?.Value
+                ?? reference.Elements().FirstOrDefault(e => e.Name.LocalName == "Version")?.Value;
+        }
+
+        return references;
+    }
+
+    /// <summary>
+    /// The packages in obj/project.assets.json, with the dependencies each asked for. Null when there is none, or when
+    /// it is from before the upgrade: it then asks for other versions of the project's packages than the project file
+    /// does.
+    /// </summary>
+    private static List<(string Name, string Version, List<(string Id, string Range)> Dependencies)>? RestoredPackages(
+        string projectFile,
+        Dictionary<string, string?> references
+    )
+    {
+        var assetsFile = Path.Combine(Path.GetDirectoryName(projectFile) ?? "", "obj", "project.assets.json");
+        if (!File.Exists(assetsFile))
+            return null;
+
+        JsonNode? assets;
+        try
+        {
+            assets = JsonNode.Parse(File.ReadAllText(assetsFile));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        if (!AsksForTheProjectsVersions(assets, references))
+            return null;
+
+        var packages = new List<(string, string, List<(string, string)>)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in (assets?["targets"] as JsonObject)?.Select(t => t.Value).OfType<JsonObject>() ?? [])
+        {
+            foreach (var (key, library) in target)
+            {
+                if (library?["type"]?.GetValue<string>() != "package" || !seen.Add(key))
+                    continue;
+                var separator = key.IndexOf('/', StringComparison.Ordinal);
+                if (separator <= 0)
+                    continue;
+                var dependencies = new List<(string, string)>();
+                foreach (var (id, range) in library["dependencies"] as JsonObject ?? [])
+                {
+                    if (range?.GetValueKind() == JsonValueKind.String)
+                        dependencies.Add((id, range.GetValue<string>()));
+                }
+                packages.Add((key[..separator], key[(separator + 1)..], dependencies));
+            }
+        }
+
+        return packages;
+    }
+
+    private static bool AsksForTheProjectsVersions(JsonNode? assets, Dictionary<string, string?> references)
+    {
+        var frameworks = (assets?["project"]?["frameworks"] as JsonObject)?.Select(f => f.Value).OfType<JsonObject>();
+        foreach (var framework in frameworks ?? [])
+        {
+            foreach (var (id, version) in references)
+            {
+                if (version is null || !NuGetVersion.TryParse(version, out var written))
+                    continue;
+                var asked = framework["dependencies"]?[id]?["version"]?.GetValue<string>();
+                if (asked is null || !VersionRange.TryParse(asked, out var range) || range.MinVersion != written)
+                    return false;
+            }
+        }
+
+        return true;
+    }
+}

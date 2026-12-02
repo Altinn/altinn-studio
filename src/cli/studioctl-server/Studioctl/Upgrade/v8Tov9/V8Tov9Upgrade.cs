@@ -388,7 +388,33 @@ internal static class V8Tov9Upgrade
             );
         }
 
+        // After the build, whose restore says which packages the app gets. An upgrade that leaves the project file
+        // alone leaves its packages on v8 on purpose.
+        if (!options.SkipCsprojUpgrade)
+        {
+            returnCode = CombineExitCodes(returnCode, CheckV8Packages(projectFile, readRestoreResult: buildChecked));
+        }
+
         return returnCode;
+    }
+
+    /// <summary>
+    /// Lists the packages still built for v8: Altinn.App packages on a v8 version, and packages that depend on one.
+    /// </summary>
+    static int CheckV8Packages(string projectFile, bool readRestoreResult)
+    {
+        UpgradeConsole.BeginStep("Packages built for v8");
+        try
+        {
+            return ReportMigrationResult(
+                V8PackageCheck.Check(projectFile, readRestoreResult),
+                cleanText: "No package is built for v8"
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error checking for packages built for v8", ex);
+        }
     }
 
     /// <summary>
