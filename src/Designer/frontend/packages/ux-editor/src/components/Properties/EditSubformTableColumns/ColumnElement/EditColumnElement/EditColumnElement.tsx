@@ -72,8 +72,6 @@ export const EditColumnElement = ({
   };
 
   const handleBindingChange = (bindingComponent: FormItem, dataModelBindingKey: string) => {
-    // The component picker finds its component by the column's field. Remember the component, so
-    // that it stays chosen when its field is cleared and the column has no field to find it by.
     setSelectedComponentId(bindingComponent.id);
     const field = bindingComponent.dataModelBindings[dataModelBindingKey]?.field ?? '';
     onChange({ ...tableColumn, cellContent: { query: field } });
