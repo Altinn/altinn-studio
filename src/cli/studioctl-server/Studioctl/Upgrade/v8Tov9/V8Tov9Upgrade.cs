@@ -24,7 +24,8 @@ internal sealed record V8Tov9UpgradeOptions(
     UpgradeReport Report,
     TextWriter Error,
     CancellationToken CancellationToken,
-    bool SkipSemanticAnalysis = false
+    bool SkipSemanticAnalysis = false,
+    bool SkipBuildCheck = false
 );
 
 internal static class V8Tov9Upgrade
@@ -368,7 +369,77 @@ internal static class V8Tov9Upgrade
             options.CancellationToken
         );
 
+        // Last, so it builds what every step left. Skipped with the semantic analysis, which the tests turn off
+        // because their fixtures do not restore, and in tests whose fixture packages cannot build an app.
+        var buildChecked = !options.SkipSemanticAnalysis && !options.SkipBuildCheck;
+        if (buildChecked)
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+            returnCode = CombineExitCodes(
+                returnCode,
+                await CheckBuild(projectFolder, projectFile, options.CancellationToken)
+            );
+        }
+
         return returnCode;
+    }
+
+    /// <summary>
+    /// Builds the upgraded app and lists its build errors as to-dos. An app that does not build is part of the
+    /// manual follow-up: the errors usually come from the to-dos the other steps reported.
+    /// </summary>
+    internal static async Task<int> CheckBuild(
+        string projectFolder,
+        string projectFile,
+        CancellationToken cancellationToken,
+        Func<CancellationToken, Task<(string Output, int ExitCode)>>? build = null
+    )
+    {
+        UpgradeConsole.BeginStep("Build");
+        try
+        {
+            var (output, exitCode) = await (build ?? (token => BuildCheck.RunAsync(projectFolder, projectFile, token)))(
+                cancellationToken
+            );
+            if (exitCode == 0)
+            {
+                UpgradeConsole.Ok("The upgraded app builds");
+                return ExitSuccess;
+            }
+
+            var errors = BuildCheck.FindErrors(output, projectFolder);
+            if (errors.Count == 0)
+            {
+                UpgradeConsole.Todo(
+                    $"The upgraded app does not build yet: dotnet build exited with code {exitCode}. Run dotnet build "
+                        + "to see why."
+                );
+                return ExitManualActionRequired;
+            }
+
+            UpgradeConsole.Todo(
+                $"The upgraded app does not build yet: dotnet build reports {errors.Count} error(s). Fix them, then "
+                    + "run dotnet build again."
+            );
+            foreach (var error in errors.Take(BuildCheck.MaxListedErrors))
+                UpgradeConsole.Todo(error);
+            if (errors.Count > BuildCheck.MaxListedErrors)
+                UpgradeConsole.Todo(
+                    $"... and {errors.Count - BuildCheck.MaxListedErrors} more. Run dotnet build to see them all."
+                );
+            return ExitManualActionRequired;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            UpgradeConsole.Warning(
+                $"Could not build the upgraded app ({FileAccessDiagnostics.Describe(ex)}). Run dotnet build to check it."
+            );
+            return ExitManualActionRequired;
+        }
     }
 
     /// <summary>

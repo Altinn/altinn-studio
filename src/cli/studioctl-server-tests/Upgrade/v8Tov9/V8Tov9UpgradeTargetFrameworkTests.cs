@@ -128,7 +128,9 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
                 _app.Root,
                 StudioRoot: studioRoot,
                 ConvertPackageReferences: convertPackageReferences,
-                AllowDirty: true
+                AllowDirty: true,
+                // The fixture's package source has no reference packs to build an app with.
+                SkipBuildCheck: true
             ),
             TestContext.Current.CancellationToken
         );
