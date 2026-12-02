@@ -45,7 +45,8 @@ const forwardToWorkflowEngine = (suffix) => async (req, res) => {
   const engineNamespace = encodeURIComponent(`${org.toLowerCase()}/${app}`);
   const search = new URL(req.originalUrl, 'http://mock').search;
   const url = `${localtestUrl()}/api/v1/${engineNamespace}${suffix(req.params)}${search}`;
-  // A JSON body (the fail verb's reason) travels as it came; everything else sends none.
+  // A JSON body (the fail verb's reason, a bulk resume's selection) travels as it came; everything
+  // else sends none.
   const body = req.is('json') && req.body && Object.keys(req.body).length ? req.body : undefined;
 
   let upstream;
@@ -90,6 +91,8 @@ export const workflowCollectionRoute = forwardToWorkflowEngine(
   ({ key }) => `/collections/${encodeURIComponent(key)}`,
 );
 export const workflowsRoute = forwardToWorkflowEngine(() => '/workflows');
+export const workflowFailureGroupsRoute = forwardToWorkflowEngine(() => '/workflows/failures');
+export const resumeFailedWorkflowsRoute = forwardToWorkflowEngine(() => '/workflows/resume');
 export const workflowRoute = forwardToWorkflowEngine(
   ({ workflowId }) => `/workflows/${encodeURIComponent(workflowId)}`,
 );
