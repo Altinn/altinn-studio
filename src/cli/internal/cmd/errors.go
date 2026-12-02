@@ -1,6 +1,9 @@
 package cmd
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Sentinel errors for the cmd package.
 var (
@@ -49,3 +52,12 @@ var (
 	// ErrInvalidFlagValue is returned when a flag value is invalid.
 	ErrInvalidFlagValue = errors.New("invalid flag value")
 )
+
+// exitCodeError ends studioctl with a command's own exit code, without printing anything more.
+type exitCodeError struct {
+	code int
+}
+
+func (e exitCodeError) Error() string {
+	return fmt.Sprintf("exit status %d", e.code)
+}
