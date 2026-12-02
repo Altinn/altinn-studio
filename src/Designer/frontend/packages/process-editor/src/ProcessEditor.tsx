@@ -17,7 +17,7 @@ import type { MetadataForm } from 'app-shared/types/BpmnMetadataForm';
 import type { OnProcessTaskEvent } from './types/OnProcessTask';
 import { OnProcessTaskAddHandler } from './handlers/OnProcessTaskAddHandler';
 import { OnProcessTaskRemoveHandler } from './handlers/OnProcessTaskRemoveHandler';
-import { StudioModeler } from './utils/bpmnModeler/StudioModeler';
+import { getCurrentTaskId } from './utils/bpmnModeler/getCurrentTaskId';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { useBpmnQuery } from 'app-shared/hooks/queries/useBpmnQuery';
 import { useBpmnMutation } from 'app-shared/hooks/mutations/useBpmnMutation';
@@ -47,7 +47,11 @@ export const ProcessEditor = ({
   const { t } = useTranslation();
   const { org, app } = useStudioEnvironmentParams();
 
-  const { data: currentPolicy, isPending: isPendingCurrentPolicy } = useAppPolicyQuery(org, app);
+  const {
+    data: currentPolicy,
+    isPending: isPendingCurrentPolicy,
+    refetch: refetchPolicy,
+  } = useAppPolicyQuery(org, app);
   const { mutateAsync: addApplicationPolicyRule } = useAddAppPolicyRuleMutation(org, app);
   const { mutate: removeApplicationPolicyRule } = useRemoveAppPolicyRuleMutation(org, app);
   // The editor imports the process once, when it opens. Renaming or deleting a subform's UI folder changes the saved
@@ -127,7 +131,8 @@ export const ProcessEditor = ({
       signatureAccessSupported,
       addLayoutSet,
       addApplicationPolicyRule,
-      (taskId) => !!new StudioModeler().getElement(taskId),
+      async () => (await refetchPolicy({ throwOnError: true })).data,
+      getCurrentTaskId,
       addDataTypeToAppMetadata,
     ).handleOnProcessTaskAdd(taskMetadata);
   };

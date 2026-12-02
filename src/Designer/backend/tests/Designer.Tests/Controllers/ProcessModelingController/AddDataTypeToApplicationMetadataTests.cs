@@ -232,7 +232,7 @@ public class AddDataTypeToApplicationMetadataTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         JsonObject dataType = DataTypeTaskBindingTestHelper.ReadDataType(TestRepoPath, dataTypeId);
         Assert.Equal(1, (int)dataType["minCount"]);
-        Assert.Equal(0, (int?)dataType["maxCount"] ?? 0);
+        Assert.Equal(0, (int)dataType["maxCount"]);
         Assert.Equal("signature-access", (string)dataType["actionRequiredToRead"]);
         Assert.Equal("signature-access", (string)dataType["actionRequiredToWrite"]);
         Assert.Equal(["app:owned"], dataType["allowedContributors"].AsArray().Select(node => (string)node));

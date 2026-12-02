@@ -23,7 +23,10 @@ const emptyPolicy: Policy = {
   requiredAuthenticationLevelEndUser: '3',
   rules: [],
 };
-const isTaskInProcessMock = vi.fn((): boolean => true);
+const getLatestPolicyMock = vi.fn((): Promise<Policy | undefined> =>
+  Promise.resolve({ ...emptyPolicy, rules: [signatureAccessRule] }),
+);
+const getCurrentTaskIdMock = vi.fn((task: { id: string }): string | undefined => task.id);
 
 const createOnProcessTaskHandler = (
   currentPolicy: Policy | undefined = emptyPolicy,
@@ -36,7 +39,8 @@ const createOnProcessTaskHandler = (
     signatureAccessSupported,
     addLayoutSetMock,
     addApplicationPolicyRuleMock,
-    isTaskInProcessMock,
+    getLatestPolicyMock,
+    getCurrentTaskIdMock,
     addDataTypeToAppMetadataMock,
   );
 
@@ -171,7 +175,7 @@ describe('OnProcessTaskAddHandler', () => {
   });
 
   it('adds no data types when the task is removed before the rule is saved', async () => {
-    isTaskInProcessMock.mockReturnValueOnce(false);
+    getCurrentTaskIdMock.mockReturnValueOnce(undefined);
 
     createOnProcessTaskHandler().handleOnProcessTaskAdd({
       taskType: 'signing',
@@ -179,9 +183,79 @@ describe('OnProcessTaskAddHandler', () => {
     });
     await waitForPendingRequests();
 
-    expect(isTaskInProcessMock).toHaveBeenCalledWith(testElementId);
     expect(addDataTypeToAppMetadataMock).not.toHaveBeenCalled();
   });
+
+  it('binds the data types to the new id when the task is renamed before the rule is saved', async () => {
+    getCurrentTaskIdMock.mockReturnValueOnce('RenamedTask');
+
+    createOnProcessTaskHandler().handleOnProcessTaskAdd({
+      taskType: 'signing',
+      taskEvent: createTaskEvent(getMockBpmnElementForTask('signing').businessObject),
+    });
+    await waitForPendingRequests();
+
+    expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
+      ...expectedSignatureDataType,
+      taskId: 'RenamedTask',
+    });
+  });
+
+  it('adds the data types without signature-access when the saved policy still does not grant it for the task', async () => {
+    const narrowedRule: PolicyRule = {
+      ...signatureAccessRule,
+      resources: [[...signatureAccessRule.resources[0], 'urn:altinn:task:Task_1']],
+    };
+    const policyWithNarrowedRule: Policy = { ...emptyPolicy, rules: [narrowedRule] };
+    getLatestPolicyMock.mockResolvedValueOnce(policyWithNarrowedRule);
+
+    createOnProcessTaskHandler(policyWithNarrowedRule).handleOnProcessTaskAdd({
+      taskType: 'signing',
+      taskEvent: createTaskEvent(getMockBpmnElementForTask('signing').businessObject),
+    });
+    await waitForPendingRequests();
+
+    expect(addApplicationPolicyRuleMock).toHaveBeenCalledWith(signatureAccessRule);
+    expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
+      ...expectedUnprotectedSignatureDataType,
+      taskId: testElementId,
+    });
+  });
+
+  it('adds the data types without signature-access when the policy cannot be read again', async () => {
+    getLatestPolicyMock.mockRejectedValueOnce(new Error('Policy not loaded'));
+
+    createOnProcessTaskHandler().handleOnProcessTaskAdd({
+      taskType: 'signing',
+      taskEvent: createTaskEvent(getMockBpmnElementForTask('signing').businessObject),
+    });
+    await waitForPendingRequests();
+
+    expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
+      ...expectedUnprotectedSignatureDataType,
+      taskId: testElementId,
+    });
+  });
+
+  it.each(['urn:altinn:org:[Org]', 'urn:altinn:org:[ORG]'])(
+    'counts only the placeholders that deploying replaces, here %s',
+    async (orgResource) => {
+      const rule: PolicyRule = {
+        ...signatureAccessRule,
+        ruleId: 'custom',
+        resources: [[orgResource, 'urn:altinn:app:[APP]']],
+      };
+
+      createOnProcessTaskHandler({ ...emptyPolicy, rules: [rule] }).handleOnProcessTaskAdd({
+        taskType: 'signing',
+        taskEvent: createTaskEvent(getMockBpmnElementForTask('signing').businessObject),
+      });
+
+      expect(addApplicationPolicyRuleMock).toHaveBeenCalledTimes(
+        orgResource.endsWith('[ORG]') ? 0 : 1,
+      );
+    },
+  );
 
   it.each([
     ['payment', 'signing'],

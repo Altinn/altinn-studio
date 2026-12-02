@@ -105,6 +105,7 @@ public class ApplicationPolicyRuleTests
     [InlineData("urn:altinn:org:another-org", null, "signature-access", "urn:altinn:org:[org]")]
     [InlineData("urn:altinn:org:ttd", null, null, "urn:altinn:org:[org]")]
     [InlineData("urn:altinn:org:ttd", null, "signature-access", null)]
+    [InlineData("urn:altinn:org:[Org]", null, "signature-access", "urn:altinn:org:[org]")]
     public async Task AddRule_ThatIsNotScopedToTheApp_IsRejectedAndLeavesThePolicyUnchanged(
         string orgResource,
         string appResource,
@@ -166,7 +167,32 @@ public class ApplicationPolicyRuleTests
     }
 
     [Fact]
-    public async Task RemoveRule_WhenThePolicyEditorRewroteTheRuleId_RemovesIt()
+    public async Task RemoveRule_WhenThePolicyEditorRewroteTheRuleId_RemovesTheRuleForThatTask()
+    {
+        string targetRepository = await CreateRepositoryWithPolicy();
+        PolicyRule taskRule = SignatureAccessRule(targetRepository);
+        taskRule.RuleId = "urn:altinn:example:ruleid:Task_1";
+        taskRule.Resources =
+        [
+            ["urn:altinn:org:ttd", $"urn:altinn:app:{targetRepository}", "urn:altinn:task:Task_1"],
+        ];
+        using HttpResponseMessage addResponse = await PostRule(targetRepository, taskRule);
+
+        using HttpResponseMessage response = await DeleteRule(
+            targetRepository,
+            "urn:altinn:resource:app_ttd_apps-test:policyid:1:ruleid:Task_1"
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain(
+            ReadPolicy().GetElementsByTagName("Rule", XacmlNamespace).Cast<XmlElement>(),
+            rule => rule.GetAttribute("RuleId") == "urn:altinn:example:ruleid:Task_1"
+        );
+        Assert.Equal(2, ReadPolicy().GetElementsByTagName("Rule", XacmlNamespace).Count);
+    }
+
+    [Fact]
+    public async Task RemoveRule_WhenOnlyTheIdEndingMatches_KeepsARuleThatDoesNotNameThatTask()
     {
         string targetRepository = await CreateRepositoryWithPolicy();
 
@@ -176,10 +202,7 @@ public class ApplicationPolicyRuleTests
         );
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.DoesNotContain(
-            ReadPolicy().GetElementsByTagName("Rule", XacmlNamespace).Cast<XmlElement>(),
-            rule => rule.GetAttribute("RuleId") == "urn:altinn:example:ruleid:conditional"
-        );
+        Assert.Equal(PolicyWithDenyAndCondition, await File.ReadAllTextAsync(PolicyPath));
     }
 
     [Fact]

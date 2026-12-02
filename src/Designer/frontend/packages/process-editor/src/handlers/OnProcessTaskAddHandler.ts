@@ -8,6 +8,9 @@ import type { Policy, PolicyRule } from 'app-shared/types/Policy';
 import type { AddLayoutSetMutation } from 'app-development/hooks/mutations/useAddLayoutSetMutation';
 import type { BpmnTaskType as LayoutSetTaskType } from 'app-shared/types/BpmnTaskType';
 import { TaskUtils } from '../utils/taskUtils';
+import type { TaskEvent } from '../types/TaskEvent';
+
+type TaskElement = TaskEvent['element'];
 
 export enum AllowedContributor {
   AppOwned = 'app:owned',
@@ -40,7 +43,8 @@ export class OnProcessTaskAddHandler {
     private readonly signatureAccessSupported: boolean,
     private readonly addLayoutSet: AddLayoutSetMutation,
     private readonly addApplicationPolicyRule: (rule: PolicyRule) => Promise<unknown>,
-    private readonly isTaskInProcess: (taskId: string) => boolean,
+    private readonly getLatestPolicy: () => Promise<Policy | undefined>,
+    private readonly getCurrentTaskId: (task: TaskElement) => string | undefined,
     private readonly addDataTypeToAppMetadata: (
       data: {
         dataTypeId: string;
@@ -74,17 +78,18 @@ export class OnProcessTaskAddHandler {
     }
 
     if (taskType === 'signing') {
-      this.addSigningDataTypes(id, taskExtension?.signatureConfig);
+      this.addSigningDataTypes(taskEvent.element, taskExtension?.signatureConfig);
     }
   }
 
-  // The signature data types require signature-access only once the policy grants it to the service owner for this
-  // task, so that a failed rule leaves them readable as before. The task may be gone by the time the rule is saved.
+  // The signature data types require signature-access only when the saved policy grants it to the service owner for
+  // this task. The server keeps a rule whose id is already there, even one that has been narrowed, so the policy is read
+  // again after the rule is sent. The task may have been renamed or removed by then.
   private addSigningDataTypes(
-    taskId: string,
+    task: TaskElement,
     signatureConfig: SigningDataTypeIds | undefined,
   ): void {
-    const addDataTypes = (requireSignatureAccess: boolean): void => {
+    const addDataTypes = (taskId: string, requireSignatureAccess: boolean): void => {
       const access = requireSignatureAccess ? signatureAccess : {};
       this.addDataType(signatureConfig?.signatureDataType, taskId, {
         minCount: 1,
@@ -98,20 +103,19 @@ export class OnProcessTaskAddHandler {
     };
 
     if (!this.signatureAccessSupported) {
-      addDataTypes(false);
-    } else if (this.policyGrantsSignatureAccess(taskId)) {
-      addDataTypes(true);
+      addDataTypes(task.id, false);
+    } else if (this.policyGrantsSignatureAccess(this.currentPolicy, task.id)) {
+      addDataTypes(task.id, true);
     } else {
       this.addApplicationPolicyRule(
         new SignatureAccessPolicyBuilder(this.org, this.app).getSignatureAccessRule(),
-      ).then(
-        () => {
-          if (this.isTaskInProcess(taskId)) addDataTypes(true);
-        },
-        () => {
-          if (this.isTaskInProcess(taskId)) addDataTypes(false);
-        },
-      );
+      )
+        .then(() => this.getLatestPolicy())
+        .catch((): undefined => undefined)
+        .then((policy) => {
+          const taskId = this.getCurrentTaskId(task);
+          if (taskId) addDataTypes(taskId, this.policyGrantsSignatureAccess(policy, taskId));
+        });
     }
   }
 
@@ -129,8 +133,8 @@ export class OnProcessTaskAddHandler {
     });
   }
 
-  private policyGrantsSignatureAccess(taskId: string): boolean {
-    return (this.currentPolicy?.rules ?? []).some(
+  private policyGrantsSignatureAccess(policy: Policy | undefined, taskId: string): boolean {
+    return (policy?.rules ?? []).some(
       (rule) =>
         rule.actions?.includes(SIGNATURE_ACCESS_ACTION) &&
         rule.subject?.some((subject) => this.isServiceOwner(subject)) &&
@@ -138,15 +142,20 @@ export class OnProcessTaskAddHandler {
     );
   }
 
+  // Deploying the policy replaces only these spellings of the placeholders.
   private isServiceOwner(subject: string): boolean {
-    const serviceOwners = [`urn:altinn:org:${this.org}`, 'urn:altinn:org:[org]'];
-    return serviceOwners.some((owner) => owner.toLowerCase() === subject.toLowerCase());
+    return (
+      subject.toLowerCase() === `urn:altinn:org:${this.org}`.toLowerCase() ||
+      ['urn:altinn:org:[org]', 'urn:altinn:org:[ORG]'].includes(subject)
+    );
   }
 
   // A resource covers the task when it names this app, by name or placeholder, and no other task.
   private coversTask(resource: string[], taskId: string): boolean {
     const names = (prefix: string, name: string, placeholder: string) => (value: string) =>
-      value === `${prefix}${name}` || value.toLowerCase() === `${prefix}${placeholder}`;
+      [name, placeholder.toLowerCase(), placeholder.toUpperCase()].some(
+        (allowed) => value === `${prefix}${allowed}`,
+      );
     const namesOrg = names('urn:altinn:org:', this.org, '[org]');
     const namesApp = names('urn:altinn:app:', this.app, '[app]');
     const namesTask = (value: string) => value === `urn:altinn:task:${taskId}`;

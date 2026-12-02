@@ -47,8 +47,8 @@ public static class PolicyRuleEditor
     }
 
     /// <summary>
-    /// Removes the Permit rules that have the given id, as <see cref="IsSameRuleId"/> compares them. Deny rules stay,
-    /// since removing one would grant more.
+    /// Removes the Permit rules that have the given id. A rule whose id only ends in the same <c>:ruleid:</c> segment is
+    /// removed only when that segment is a task the rule names. Deny rules stay, since removing one would grant more.
     /// </summary>
     /// <returns>Whether a rule was removed.</returns>
     public static bool RemovePermitRule(XmlDocument policyDocument, string ruleId)
@@ -57,9 +57,7 @@ public static class PolicyRuleEditor
         List<XmlElement> rulesToRemove = policyElement
             .ChildNodes.OfType<XmlElement>()
             .Where(child =>
-                IsXacml(child, "Rule")
-                && IsSameRuleId(child.GetAttribute("RuleId"), ruleId)
-                && child.GetAttribute("Effect") == "Permit"
+                IsXacml(child, "Rule") && IsRuleToRemove(child, ruleId) && child.GetAttribute("Effect") == "Permit"
             )
             .ToList();
 
@@ -89,6 +87,36 @@ public static class PolicyRuleEditor
 
         int segmentStart = ruleId.LastIndexOf(RuleIdSegment, StringComparison.Ordinal);
         return segmentStart >= 0 && existingRuleId.EndsWith(ruleId[segmentStart..], StringComparison.Ordinal);
+    }
+
+    private static bool IsRuleToRemove(XmlElement rule, string ruleId)
+    {
+        string existingRuleId = rule.GetAttribute("RuleId");
+        if (existingRuleId == ruleId)
+        {
+            return true;
+        }
+
+        if (!IsSameRuleId(existingRuleId, ruleId))
+        {
+            return false;
+        }
+
+        string taskId = ruleId[(ruleId.LastIndexOf(RuleIdSegment, StringComparison.Ordinal) + RuleIdSegment.Length)..];
+        return rule.GetElementsByTagName("Match", XacmlNamespace)
+            .OfType<XmlElement>()
+            .Any(match =>
+                match
+                    .GetElementsByTagName("AttributeDesignator", XacmlNamespace)
+                    .OfType<XmlElement>()
+                    .FirstOrDefault()
+                    ?.GetAttribute("AttributeId") == "urn:altinn:task"
+                && match
+                    .GetElementsByTagName("AttributeValue", XacmlNamespace)
+                    .OfType<XmlElement>()
+                    .FirstOrDefault()
+                    ?.InnerText == taskId
+            );
     }
 
     private static XmlElement GetPolicyElement(XmlDocument policyDocument) =>

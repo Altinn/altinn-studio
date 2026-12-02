@@ -160,16 +160,16 @@ public class PolicyController : ControllerBase
         && rule.Resources is { Count: > 0 }
         && rule.Resources.TrueForAll(resource =>
             resource is not null
-            && resource.Exists(value => NamesThis(value, "urn:altinn:org:", org, "[ORG]"))
-            && resource.Exists(value => NamesThis(value, "urn:altinn:app:", app, "[APP]"))
+            && resource.Exists(value => NamesThis(value, "urn:altinn:org:", org, "[ORG]", "[org]"))
+            && resource.Exists(value => NamesThis(value, "urn:altinn:app:", app, "[APP]", "[app]"))
         );
 
     private static bool HasValues(List<string>? values) =>
         values is { Count: > 0 } && values.TrueForAll(value => !string.IsNullOrWhiteSpace(value));
 
-    // Deploying the policy replaces the placeholders with the app's org and name, as in the app template.
-    private static bool NamesThis(string value, string prefix, string name, string placeholder) =>
-        value == prefix + name || string.Equals(value, prefix + placeholder, StringComparison.OrdinalIgnoreCase);
+    // Deploying the policy replaces these placeholders, and only these spellings, with the app's org and name.
+    private static bool NamesThis(string value, string prefix, params string[] names) =>
+        Array.Exists(names, name => value == prefix + name);
 
     /// <summary>
     /// Puts the resource policy, url PUT "/designer/api/org/app/apppolicy
