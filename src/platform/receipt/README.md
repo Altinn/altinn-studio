@@ -1,8 +1,10 @@
-# Altinn Platform Receipt
+# Receipt
 
-## Build status
+Receipt shows a user the receipt for an instance they have submitted, with the instance's attachments. It reads the
+instance from Storage, the instance owner from Register and the user from Profile.
 
-[![Receipt build status](https://dev.azure.com/brreg/altinn-studio/_apis/build/status/altinn-platform/receipt-master?label=platform/receipt)](https://dev.azure.com/brreg/altinn-studio/_build/latest?definitionId=58)
+Receipt runs in the [platform cluster](../../../docs/infrastructure/environments.md#platform-cluster).
+[altinn-receipt](../../../docs/repositories.md#platform) still builds and deploys it.
 
 ## Getting Started
 
@@ -20,15 +22,6 @@ These instructions will get you a copy of the receipt component up and running o
 #### Running Platform Receipt Locally
 
 The platform receipt component need to be run in **Docker**.
-
-### Cloning the application
-
-Clone [Altinn Receipt repo](https://github.com/Altinn/altinn-receipt) and navigate to the folder.
-
-```bash
-git clone https://github.com/Altinn/altinn-receipt
-cd altinn-receipt
-```
 
 **Prerequisite**
 
@@ -72,5 +65,5 @@ cd altinn-receipt
    ```
 
 2. Start the app you have made in the **Altinn Studio** and run it. Check if this app is working fine with the `app-localtest` backend service.
-3. Then go to the altinn-receipt directory and run `podman compose up -d --build`. If you make changes to the code, you will need to re-run `podman compose up -d --build` to see the change in action.
+3. Then go to this folder and run `podman compose up -d --build`. If you make changes to the code, you will need to re-run `podman compose up -d --build` to see the change in action.
 4. The application should now be available at `local.altinn.cloud/receipt/{instanceOwnerId}/{instanceId}`. You'll find the `{instanceOwnerId}` and `{instanceId}` in the URL after you successfully submitted the **Altinn Studio** app form.
