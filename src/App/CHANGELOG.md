@@ -24,6 +24,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - A workflow step reads a file as it is now when Storage refuses to serve it by the version the step's state lists. Since 9.0.0-preview.16 the step failed then, also for a file that had not changed. ([#22233](https://github.com/Altinn/altinn-studio/pull/22233))
 
+### Security
+
+- `process/next` with an action, such as `{"action":"read"}`, also requires an action that completes the current task, such as `write` on a data task or `sign` on a signing task. Before, a user who could only read the instance could submit it. A `reject` listed among the task's actions in the process still needs only `reject`. ([#22220](https://github.com/Altinn/altinn-studio/pull/22220))
+
 ## [9.0.0-preview.16] - 2026-11-30
 
 ### Added
