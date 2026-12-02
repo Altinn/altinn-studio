@@ -1297,7 +1297,7 @@ public class WorkflowCallbackStateTests
             Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
-            new ModelSerializationService(appModel!),
+            new ModelSerializationService(appModel ?? Mock.Of<IAppModel>()),
             Mock.Of<IAppResources>(),
             Options.Create(new FrontEndSettings())
         );
