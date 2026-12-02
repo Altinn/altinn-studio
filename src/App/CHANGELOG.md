@@ -27,6 +27,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - A workflow step reads a file as it is now when Storage refuses to serve it by the version the step's state lists. Since 9.0.0-preview.16 the step failed then, also for a file that had not changed. ([#22233](https://github.com/Altinn/altinn-studio/pull/22233))
+- `UserProfile` prefill fills its fields again when a task starts, and when a process hook calls `IPrefill.PrefillDataModel`. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 
 ## [9.0.0-preview.16] - 2026-11-30
 
