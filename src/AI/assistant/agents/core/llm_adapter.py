@@ -159,11 +159,7 @@ class LLMAdapter(ABC):
         on_text_delta: TextDeltaCallback | None = None,
         on_tool_use_start: ToolUseStartCallback | None = None,
     ) -> AssistantMessage:
-        """Send one turn and return the model's response.
-
-        The model sees a token such as «EMAIL_1» in place of each personal identifier. The messages that `chat` gets
-        and returns, and the text it streams, have the real values.
-        """
+        """Send one turn and return the model's response."""
         tokens = current_tokens()
         response = await self._send(
             [_map_message_strings(message, tokens.mask) for message in messages],
