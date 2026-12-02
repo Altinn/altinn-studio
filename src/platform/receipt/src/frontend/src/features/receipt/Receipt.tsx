@@ -66,7 +66,7 @@ function Receipt(props: WithStyles<typeof styles>) {
   const [attachments, setAttachments] = React.useState<IAttachment[]>();
   const [pdf, setPdf] = React.useState<IAttachment[]>();
 
-  const { application, textResources, party, instance, organisations, user } = useFetchInitialData();
+  const { application, textResources, party, instance, organizations, user } = useFetchInitialData();
 
   const { language } = useLanguageWithOverrides({
     textResources,
@@ -100,7 +100,7 @@ function Receipt(props: WithStyles<typeof styles>) {
     }
   };
 
-  const isLoading = !party || !instance || !organisations || !application || !language || !user || !textResources;
+  const isLoading = !party || !instance || !organizations || !application || !language || !user || !textResources;
 
   React.useEffect(() => {
     if (instance && application) {
@@ -168,7 +168,7 @@ function Receipt(props: WithStyles<typeof styles>) {
         subHeaderText={
           isLoading
             ? undefined
-            : getAppReceiver(textResources, organisations, instance.org, user.profileSettingPreference.language)
+            : getAppReceiver(textResources, organizations, instance.org, user.profileSettingPreference.language)
         }
       >
         {isLoading ? (
@@ -186,7 +186,7 @@ function Receipt(props: WithStyles<typeof styles>) {
               instance,
               party,
               language,
-              organisations,
+              organizations,
               application,
               textResources,
               user.profileSettingPreference.language,

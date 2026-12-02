@@ -39,14 +39,14 @@ export const getInstanceMetaDataObject = (
   instance: IInstance,
   party: IParty,
   language: ILanguage,
-  organisations: IAltinnOrgs,
+  organizations: IAltinnOrgs,
   application: IApplication,
   textResources: ITextResource[],
   userLanguage: string,
 ) => {
   const obj = {} as any;
 
-  if (!instance || !party || !language || !organisations) {
+  if (!instance || !party || !language || !organizations) {
     return obj;
   }
 
@@ -66,7 +66,7 @@ export const getInstanceMetaDataObject = (
 
   if (!instance.isA2Lookup) {
     obj[getLanguageFromKey('receipt_platform.sender', language)] = sender;
-    obj[getLanguageFromKey('receipt_platform.receiver', language)] = getAppReceiver(textResources, organisations, instance.org, userLanguage);
+    obj[getLanguageFromKey('receipt_platform.receiver', language)] = getAppReceiver(textResources, organizations, instance.org, userLanguage);
   }
 
   obj[getLanguageFromKey('receipt_platform.reference_number', language)] = getArchiveRef();

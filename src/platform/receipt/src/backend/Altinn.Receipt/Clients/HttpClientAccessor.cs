@@ -20,7 +20,7 @@ namespace Altinn.Platform.Receipt.Clients
         private const string SubscriptionKeyHeaderName = "Ocp-Apim-Subscription-Key";
 
         /// <summary>
-        /// Initialises a new instance of the <see cref="HttpClientAccessor"/> class with the given platform settings.
+        /// Initializes a new instance of the <see cref="HttpClientAccessor"/> class with the given platform settings.
         /// <param name="platformSettings">The platform settings used to configure the HTTP clients.</param>
         /// </summary>
         public HttpClientAccessor(IOptions<PlatformSettings> platformSettings)
