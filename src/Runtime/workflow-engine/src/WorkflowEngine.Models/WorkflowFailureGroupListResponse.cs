@@ -27,6 +27,14 @@ public sealed record WorkflowFailureGroupListResponse(
 /// <param name="SampleMessage">The last error's message from the newest failure in the group, cut to 2000 characters.</param>
 /// <param name="SampleWorkflowId">Database ID of the workflow <paramref name="SampleMessage"/> came from.</param>
 /// <param name="SampleCollectionKey">That workflow's collection key, or <c>null</c> when it has none.</param>
+/// <param name="MessageVariantCount">
+/// How many different messages the group's failures have, once the parts that differ per failure are replaced.
+/// More than one can mean that the group holds more than one cause.
+/// </param>
+/// <param name="MessageVariants">
+/// The group's largest message variants, largest first. All of them when there are at most 20, and then their
+/// counts add up to <paramref name="Count"/>.
+/// </param>
 public sealed record WorkflowFailureGroupResponse(
     string StepOperationId,
     IReadOnlyDictionary<string, string> StepLabels,
@@ -36,6 +44,30 @@ public sealed record WorkflowFailureGroupResponse(
     DateTimeOffset FirstFailedAt,
     DateTimeOffset LastFailedAt,
     string? SampleMessage,
+    Guid SampleWorkflowId,
+    string? SampleCollectionKey,
+    int MessageVariantCount,
+    IReadOnlyList<WorkflowFailureMessageVariantResponse> MessageVariants
+);
+
+/// <summary>
+/// The failures of one group that have the same message once the parts that differ per failure are replaced.
+/// </summary>
+/// <param name="NormalizedMessage">
+/// The last error's message with UUIDs, trace ids, timestamps, long hex strings and numbers of four digits or more
+/// replaced by an asterisk, cut to 500 characters. Empty when the step recorded no message. Pass it as
+/// <see cref="ResumeFailedWorkflowsRequest.NormalizedMessage"/> to resume this variant only.
+/// </param>
+/// <param name="Count">How many workflows are in the variant.</param>
+/// <param name="FirstFailedAt">When the first of them failed.</param>
+/// <param name="LastFailedAt">When the last of them failed.</param>
+/// <param name="SampleWorkflowId">Database ID of the newest failure in the variant.</param>
+/// <param name="SampleCollectionKey">That workflow's collection key, or <c>null</c> when it has none.</param>
+public sealed record WorkflowFailureMessageVariantResponse(
+    string NormalizedMessage,
+    int Count,
+    DateTimeOffset FirstFailedAt,
+    DateTimeOffset LastFailedAt,
     Guid SampleWorkflowId,
     string? SampleCollectionKey
 );

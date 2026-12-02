@@ -10,6 +10,7 @@ namespace WorkflowEngine.Data;
 /// <param name="HttpStatusCode">The HTTP status of the step's last error.</param>
 /// <param name="ErrorType">The error type of the step's last error.</param>
 /// <param name="MessageContains">Text the last error's message must contain, or <c>null</c> for any message.</param>
+/// <param name="NormalizedMessage">The message variant the last error must belong to, or <c>null</c> for any.</param>
 /// <param name="FailedFrom">Only workflows that failed at or after this instant, or <c>null</c> for no lower bound.</param>
 /// <param name="FailedBefore">Only workflows that failed before this instant.</param>
 internal sealed record WorkflowFailureSelection(
@@ -18,6 +19,7 @@ internal sealed record WorkflowFailureSelection(
     int? HttpStatusCode,
     string? ErrorType,
     string? MessageContains,
+    string? NormalizedMessage,
     DateTimeOffset? FailedFrom,
     DateTimeOffset FailedBefore
 );
@@ -34,6 +36,21 @@ internal sealed record WorkflowFailureGroup(
     DateTimeOffset FirstFailedAt,
     DateTimeOffset LastFailedAt,
     string? SampleMessage,
+    Guid SampleWorkflowId,
+    string? SampleCollectionKey,
+    int VariantCount,
+    IReadOnlyList<WorkflowFailureVariant> Variants
+);
+
+/// <summary>
+/// The workflows of one failure group whose last error message is the same once the parts that differ per failure
+/// are replaced, counted.
+/// </summary>
+internal sealed record WorkflowFailureVariant(
+    string NormalizedMessage,
+    int Count,
+    DateTimeOffset FirstFailedAt,
+    DateTimeOffset LastFailedAt,
     Guid SampleWorkflowId,
     string? SampleCollectionKey
 );

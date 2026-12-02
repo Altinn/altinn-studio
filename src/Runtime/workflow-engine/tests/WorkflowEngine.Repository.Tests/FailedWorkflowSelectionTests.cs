@@ -40,7 +40,7 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
         await Fail(repo, context, _t0.AddMinutes(5), step: "SendReceipt");
         await Fail(repo, context, _t0.AddMinutes(6), httpStatusCode: null, errorType: null);
 
-        var groups = await repo.GetFailureGroups(Ns, null, null, 100, TestContext.Current.CancellationToken);
+        var groups = await repo.GetFailureGroups(Ns, null, null, 100, 20, TestContext.Current.CancellationToken);
 
         Assert.Equal(5, groups.Count);
         var largest = groups[0];
@@ -86,12 +86,13 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
             await SetWorkflowStatus(context, other, status);
         }
 
-        var all = await repo.GetFailureGroups(Ns, null, null, 100, TestContext.Current.CancellationToken);
+        var all = await repo.GetFailureGroups(Ns, null, null, 100, 20, TestContext.Current.CancellationToken);
         var window = await repo.GetFailureGroups(
             Ns,
             failedFrom: _t0.AddMinutes(10),
             failedBefore: _t0.AddMinutes(20),
             100,
+            20,
             TestContext.Current.CancellationToken
         );
 
@@ -113,13 +114,14 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
         );
 
         var group = Assert.Single(
-            await repo.GetFailureGroups(Ns, null, null, 100, TestContext.Current.CancellationToken)
+            await repo.GetFailureGroups(Ns, null, null, 100, 20, TestContext.Current.CancellationToken)
         );
 
         Assert.Equal(Step, group.StepOperationId);
         Assert.Null(group.HttpStatusCode);
         Assert.Null(group.ErrorType);
         Assert.Null(group.SampleMessage);
+        Assert.Equal("", Assert.Single(group.Variants).NormalizedMessage);
     }
 
     [Fact]
@@ -132,7 +134,14 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
         await Fail(repo, context, _t0, errorType: "B");
         await Fail(repo, context, _t0, errorType: "C");
 
-        var groups = await repo.GetFailureGroups(Ns, null, null, maxGroups: 1, TestContext.Current.CancellationToken);
+        var groups = await repo.GetFailureGroups(
+            Ns,
+            null,
+            null,
+            maxGroups: 1,
+            maxVariants: 20,
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal("B", Assert.Single(groups).ErrorType);
     }
@@ -192,7 +201,7 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
         await Fail(repo, context, _t0.AddMinutes(4), labels: "null");
         await Fail(repo, context, _t0.AddMinutes(5), labels: "{}");
 
-        var groups = await repo.GetFailureGroups(Ns, null, null, 100, TestContext.Current.CancellationToken);
+        var groups = await repo.GetFailureGroups(Ns, null, null, 100, 20, TestContext.Current.CancellationToken);
 
         Assert.Equal(3, groups.Count);
         var unlabelled = Assert.Single(groups, group => group.StepLabels.Count == 0);
@@ -311,6 +320,160 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
     }
 
     [Fact]
+    public async Task GetFailureGroups_SplitsAGroupIntoItsMessageVariants_LargestFirst()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        static string ArchiveDown(int party) =>
+            $"Archive answered 503 for instance {party}/{Guid.NewGuid()}, "
+            + $"trace 00-{Guid.NewGuid():N}-{Guid.NewGuid().ToString("N")[..16]}-01";
+
+        await Fail(repo, context, _t0, message: ArchiveDown(50012345));
+        await Fail(repo, context, _t0.AddMinutes(1), message: ArchiveDown(50067890));
+        var newestArchiveDown = await Fail(repo, context, _t0.AddMinutes(2), message: ArchiveDown(51000001));
+        await Fail(repo, context, _t0.AddMinutes(3), message: "Signee list is empty");
+        var newest = await Fail(repo, context, _t0.AddMinutes(4), message: "Signee list is empty");
+        await Fail(repo, context, _t0.AddMinutes(5), errorType: "System.TimeoutException");
+
+        var groups = await repo.GetFailureGroups(Ns, null, null, 100, 20, TestContext.Current.CancellationToken);
+
+        var group = groups[0];
+        Assert.Equal(5, group.Count);
+        Assert.Equal(newest.DatabaseId, group.SampleWorkflowId);
+        Assert.Equal(2, group.VariantCount);
+        Assert.Equal(group.Count, group.Variants.Sum(variant => variant.Count));
+
+        var archiveDown = group.Variants[0];
+        Assert.Equal("Archive answered 503 for instance */*, trace *", archiveDown.NormalizedMessage);
+        Assert.Equal(3, archiveDown.Count);
+        Assert.Equal(_t0, archiveDown.FirstFailedAt);
+        Assert.Equal(_t0.AddMinutes(2), archiveDown.LastFailedAt);
+        Assert.Equal(newestArchiveDown.DatabaseId, archiveDown.SampleWorkflowId);
+        Assert.Equal(newestArchiveDown.CollectionKey, archiveDown.SampleCollectionKey);
+
+        var emptyList = group.Variants[1];
+        Assert.Equal("Signee list is empty", emptyList.NormalizedMessage);
+        Assert.Equal(2, emptyList.Count);
+
+        var otherGroup = groups[1];
+        Assert.Equal(1, otherGroup.VariantCount);
+        Assert.Equal("boom", Assert.Single(otherGroup.Variants).NormalizedMessage);
+    }
+
+    [Theory]
+    [InlineData("Instance 50012345/3a0e0f6e-4b1d-4a2a-9d31-6f8e2b7c1d55 not found", "Instance */* not found")]
+    [InlineData(
+        """{"title":"NullReferenceException","traceId":"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"}""",
+        """{"title":"NullReferenceException","traceId":"*"}"""
+    )]
+    [InlineData("Timed out at 2026-11-30T10:00:05.1234567+01:00 after 3 tries", "Timed out at * after 3 tries")]
+    [InlineData("Lock held since 2026-11-30 10:00:05Z", "Lock held since *")]
+    [InlineData("Blob 0AF7651916CD43DD8448EB211C80319C is gone", "Blob * is gone")]
+    [InlineData("Storage answered 409 for element 12 of Task_1", "Storage answered 409 for element 12 of Task_1")]
+    [InlineData("Faded cafe facade", "Faded cafe facade")]
+    public async Task GetFailureGroups_NormalizedMessage_ReplacesOnlyWhatDiffersPerFailure(
+        string message,
+        string expected
+    )
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        await Fail(repo, context, _t0, message: message);
+
+        var group = Assert.Single(
+            await repo.GetFailureGroups(Ns, null, null, 100, 20, TestContext.Current.CancellationToken)
+        );
+
+        Assert.Equal(expected, Assert.Single(group.Variants).NormalizedMessage);
+    }
+
+    [Fact]
+    public async Task GetFailureGroups_NormalizedMessage_IsCutToItsLongestLength()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var start = new string('x', ResumeFailedWorkflowsRequest.MaxNormalizedMessageLength);
+        var first = await Fail(repo, context, _t0, message: start + " one ending");
+        var second = await Fail(repo, context, _t0.AddMinutes(1), message: start + " another ending");
+
+        var group = Assert.Single(
+            await repo.GetFailureGroups(Ns, null, null, 100, 20, TestContext.Current.CancellationToken)
+        );
+        var variant = Assert.Single(group.Variants);
+        var result = await Resume(repo, Selection(normalizedMessage: variant.NormalizedMessage));
+
+        Assert.Equal(start, variant.NormalizedMessage);
+        Assert.Equal(2, variant.Count);
+        Assert.Equal([first.DatabaseId, second.DatabaseId], result.Resumed);
+    }
+
+    [Fact]
+    public async Task GetFailureGroups_ReturnsAtMostTheAskedNumberOfVariants_AndCountsThemAll()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        await Fail(repo, context, _t0, message: "rare");
+        await Fail(repo, context, _t0, message: "common");
+        await Fail(repo, context, _t0, message: "common");
+        await Fail(repo, context, _t0, message: "most common");
+        await Fail(repo, context, _t0, message: "most common");
+        await Fail(repo, context, _t0, message: "most common");
+
+        var group = Assert.Single(
+            await repo.GetFailureGroups(Ns, null, null, 100, maxVariants: 2, TestContext.Current.CancellationToken)
+        );
+
+        Assert.Equal(6, group.Count);
+        Assert.Equal(3, group.VariantCount);
+        Assert.Equal(["most common", "common"], group.Variants.Select(variant => variant.NormalizedMessage));
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_NormalizedMessage_ResumesExactlyTheVariantTheListCounted()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var first = await Fail(repo, context, _t0, message: $"Archive down for {Guid.NewGuid()}");
+        var second = await Fail(repo, context, _t0.AddMinutes(1), message: $"Archive down for {Guid.NewGuid()}");
+        var otherCause = await Fail(repo, context, _t0.AddMinutes(2), message: "Signee list is empty");
+        var otherGroup = await Fail(
+            repo,
+            context,
+            _t0.AddMinutes(3),
+            message: $"Archive down for {Guid.NewGuid()}",
+            errorType: "System.TimeoutException"
+        );
+
+        var groups = await repo.GetFailureGroups(Ns, null, null, 100, 20, TestContext.Current.CancellationToken);
+        var variant = groups[0].Variants[0];
+        var result = await Resume(repo, Selection(normalizedMessage: variant.NormalizedMessage));
+
+        Assert.Equal(2, variant.Count);
+        Assert.Equal([first.DatabaseId, second.DatabaseId], result.Resumed);
+        Assert.Equal(0, result.Remaining);
+        Assert.Equal(PersistentItemStatus.Failed, (await fixture.GetWorkflow(otherCause.DatabaseId))?.Status);
+        Assert.Equal(PersistentItemStatus.Failed, (await fixture.GetWorkflow(otherGroup.DatabaseId))?.Status);
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_EmptyNormalizedMessage_SelectsTheFailuresWithoutAMessage()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var withMessage = await Fail(repo, context, _t0, httpStatusCode: null, errorType: null);
+        var withoutMessage = await Fail(repo, context, _t0.AddMinutes(1));
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.steps SET error_history = 'null'::jsonb WHERE job_id = {withoutMessage.DatabaseId}",
+            TestContext.Current.CancellationToken
+        );
+
+        var result = await Resume(repo, Selection(httpStatusCode: null, errorType: null, normalizedMessage: ""));
+
+        Assert.Equal([withoutMessage.DatabaseId], result.Resumed);
+        Assert.Equal(PersistentItemStatus.Failed, (await fixture.GetWorkflow(withMessage.DatabaseId))?.Status);
+    }
+
+    [Fact]
     public async Task ResumeFailedWorkflows_Paced_ReleasesEachWorkflowAnIntervalAfterTheOneBefore()
     {
         await using var context = fixture.CreateDbContext();
@@ -403,7 +566,8 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
         string? messageContains = null,
         DateTimeOffset? failedFrom = null,
         DateTimeOffset? failedBefore = null,
-        Dictionary<string, string>? labels = null
+        Dictionary<string, string>? labels = null,
+        string? normalizedMessage = null
     ) =>
         new(
             step,
@@ -411,6 +575,7 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
             httpStatusCode,
             errorType,
             messageContains,
+            normalizedMessage,
             failedFrom,
             failedBefore ?? _t0.AddHours(1)
         );

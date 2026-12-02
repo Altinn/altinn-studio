@@ -256,13 +256,15 @@ internal interface IEngineRepository
     /// <summary>
     /// Groups the namespace's Failed workflows by how they failed: the failed step, and the HTTP status and error
     /// type of its last error. Largest group first, at most <paramref name="maxGroups"/> of them. Each group
-    /// carries the newest failure's message and workflow as a sample.
+    /// carries the newest failure's message and workflow as a sample, and its largest message variants, at most
+    /// <paramref name="maxVariants"/> of them.
     /// </summary>
     Task<IReadOnlyList<WorkflowFailureGroup>> GetFailureGroups(
         string ns,
         DateTimeOffset? failedFrom,
         DateTimeOffset? failedBefore,
         int maxGroups,
+        int maxVariants,
         CancellationToken cancellationToken = default
     );
 
