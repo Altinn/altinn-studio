@@ -13,12 +13,16 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Added
 
 - Repeating group rows show an icon for their most severe validation message. The icon lists the row's messages, each leading to its field, and rows edited in the table show them in a panel below the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853), [#19946](https://github.com/Altinn/altinn-studio/issues/19946))
+- `Authenticated.App.OnBehalfOf` tells code that runs in a process hook or service task who started the work: a user, a system user or a service owner. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 
 ### Changed
 
 - Repeating group rows with errors keep their configured edit-button text. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 - Validations on the data object of a repeating group row, such as `Pets[2]`, now show on that row and in the error summary, and stop **Next** and saving the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 - Breaking: the app no longer starts if an `IServiceTask` has a built-in task's type, such as `signing` or `pdf`, or an `IProcessTask` has a built-in service task's type. Give the task its own type and use it in `process.bpmn`. ([#20919](https://github.com/Altinn/altinn-studio/issues/20919))
+- Breaking: A workflow that an earlier v9 preview queued fails at its next step after the upgrade, also when resumed. To finish it, resume it on the previous version. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
+- Breaking: The app needs a newer workflow engine. Update localtest to run locally. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
+- Breaking: A Maskinporten token for an organization, without the service owner scope or a system user, cannot create instances or move the process, as it could in v8. Use a system user. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 
 ### Fixed
 

@@ -83,11 +83,6 @@ public class ProcessNextRequestFactoryTests
 
         var appSettings = Options.Create(new AppSettings { RegisterEventsWithEventsComponent = registerEvents });
 
-        var callbackTokenGeneratorMock = new Mock<IWorkflowCallbackTokenGenerator>();
-        callbackTokenGeneratorMock
-            .Setup(x => x.GenerateToken(It.IsAny<Guid>(), It.IsAny<Actor>(), It.IsAny<IEnumerable<WorkflowRequest>>()))
-            .Returns("test-callback-token");
-
         var appMetadataMock = new Mock<IAppMetadata>();
         appMetadataMock
             .Setup(x => x.ApplicationMetadata)
@@ -98,7 +93,7 @@ public class ProcessNextRequestFactoryTests
             authContextMock.Object,
             TestAppIdentifier,
             appSettings,
-            callbackTokenGenerator ?? callbackTokenGeneratorMock.Object,
+            callbackTokenGenerator ?? CreateSigningTokenGenerator(),
             stepOptionsResolver,
             appMetadataMock.Object
         );
@@ -526,9 +521,16 @@ public class ProcessNextRequestFactoryTests
     [Fact]
     public async Task EveryEnqueue_MintsItsTokenForTheActorAndCommandsItCarries()
     {
-        var factory = CreateFactory(callbackTokenGenerator: CreateSigningTokenGenerator());
+        var factory = CreateFactory();
         var transition = CreateTaskToTaskTransition();
         var instance = new Instance { Id = TestInstance.Id, Process = transition.OldProcessState };
+        var dependentActor = new Actor
+        {
+            SystemUserId = Guid.NewGuid(),
+            SystemUserOwnerOrgNo = "991825827",
+            AuthenticationLevel = 3,
+            Language = "nb",
+        };
 
         var acquire = await factory.CreateAcquire(
             instance,
@@ -541,11 +543,13 @@ public class ProcessNextRequestFactoryTests
             TestInstance,
             transition,
             "saved-state",
-            new Actor { SystemUserId = Guid.NewGuid(), Language = "nb" },
+            dependentActor,
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
             "dependent-key"
         );
 
+        Assert.Equal(TestAuthentication.DefaultUserId, GetActor(acquire).UserId);
+        Assert.Equal(dependentActor, GetActor(dependent));
         AssertTokenBindsItsRequest(acquire);
         AssertTokenBindsItsRequest(dependent);
     }
@@ -568,17 +572,12 @@ public class ProcessNextRequestFactoryTests
     }
 
     /// <summary>
-    /// Decodes the token the request actually carries and checks it against the request's own actor and steps.
+    /// Decodes the token the request actually carries and checks it against the request's own steps.
     /// </summary>
     private static void AssertTokenBindsItsRequest(WorkflowEnqueueEnvelope envelope)
     {
-        var context = JsonSerializer.Deserialize<AppWorkflowContext>(envelope.Request.Context!.Value)!;
-        var jwt = new JsonWebTokenHandler().ReadJsonWebToken(context.CallbackToken);
+        var jwt = new JsonWebTokenHandler().ReadJsonWebToken(GetContext(envelope).CallbackToken);
 
-        Assert.Equal(
-            WorkflowCallbackTokenGenerator.ActorHash(context.Actor),
-            jwt.GetClaim(JwtClaimTypes.WorkflowCallback.ActorHash).Value
-        );
         Assert.True(jwt.TryGetPayloadValue(JwtClaimTypes.WorkflowCallback.Commands, out string[]? commands));
         Assert.Equal(
             envelope.Request.Workflows.SelectMany(ExtractCommandKeys).Distinct().Order(StringComparer.Ordinal),
@@ -610,15 +609,13 @@ public class ProcessNextRequestFactoryTests
         Assert.Equal("acquire-key", acquire.IdempotencyKey);
         Assert.Equal("ttd/test-app", acquire.Namespace);
         Assert.Equal(new InstanceIdentifier(TestInstance).InstanceGuid.ToString(), acquire.CollectionKey);
-        var context = JsonSerializer.Deserialize<AppWorkflowContext>(acquire.Request.Context!.Value)!;
-        Assert.Equal(TestAuthentication.DefaultUserId, context.Actor.UserId);
-        Assert.Equal("test-callback-token", context.CallbackToken);
+        Assert.Equal(TestAuthentication.DefaultUserId, GetActor(acquire).UserId);
 
         var dependent = await factory.CreateDependent(
             TestInstance,
             transition,
             "saved-state",
-            context.Actor,
+            GetActor(acquire),
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
             "dependent-key"
         );
@@ -664,8 +661,6 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Theory]
-    [InlineData(AuthenticationTypes.Org, "en", "en")]
-    [InlineData(AuthenticationTypes.Org, null, "nb")]
     [InlineData(AuthenticationTypes.ServiceOwner, "en", "en")]
     [InlineData(AuthenticationTypes.ServiceOwner, null, "nb")]
     [InlineData(AuthenticationTypes.SystemUser, "en", "en")]
@@ -678,7 +673,6 @@ public class ProcessNextRequestFactoryTests
     {
         Authenticated authentication = kind switch
         {
-            AuthenticationTypes.Org => TestAuthentication.GetOrgAuthentication(),
             AuthenticationTypes.ServiceOwner => TestAuthentication.GetServiceOwnerAuthentication(),
             AuthenticationTypes.SystemUser => TestAuthentication.GetSystemUserAuthentication(),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
@@ -697,12 +691,28 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
-    public async Task CreateAcquire_RequestsDifferingOnlyInLanguage_AreOneRequestToTheEngineAndTheToken()
+    public async Task CreateAcquire_OrgActor_IsRefused()
+    {
+        var factory = CreateFactory(authentication: TestAuthentication.GetOrgAuthentication());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            factory.CreateAcquire(
+                CreateTask1Instance(),
+                CreateTaskToTaskTransition(),
+                SignedTestState,
+                "acquire-key",
+                language: null
+            )
+        );
+        Assert.Contains("not a service owner", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CreateAcquire_RequestsDifferingOnlyInLanguage_AreOneRequestToTheEngine()
     {
         // A process/next retried in another language must reach the engine as the same W1, not as an idempotency
-        // conflict, and its token must bind the same actor: the engine hashes the body without its context, and
-        // the actor hash leaves the language out.
-        var factory = CreateFactory(callbackTokenGenerator: CreateSigningTokenGenerator());
+        // conflict: the engine hashes the body without its context, which holds the token and so the language.
+        var factory = CreateFactory();
         Instance instance = CreateTask1Instance();
 
         var english = await factory.CreateAcquire(
@@ -727,7 +737,6 @@ public class ProcessNextRequestFactoryTests
             JsonSerializer.Serialize(english.Request with { Context = null }),
             JsonSerializer.Serialize(bokmal.Request with { Context = null })
         );
-        Assert.Equal(GetActorHashClaim(english), GetActorHashClaim(bokmal));
         AssertTokenBindsItsRequest(english);
         AssertTokenBindsItsRequest(bokmal);
     }
@@ -794,13 +803,13 @@ public class ProcessNextRequestFactoryTests
     private static AppWorkflowContext GetContext(WorkflowEnqueueEnvelope envelope) =>
         JsonSerializer.Deserialize<AppWorkflowContext>(envelope.Request.Context!.Value)!;
 
-    private static Actor GetActor(WorkflowEnqueueEnvelope envelope) => GetContext(envelope).Actor;
-
-    private static string? GetActorHashClaim(WorkflowEnqueueEnvelope envelope) =>
-        new JsonWebTokenHandler()
-            .ReadJsonWebToken(GetContext(envelope).CallbackToken)
-            .GetClaim(JwtClaimTypes.WorkflowCallback.ActorHash)
-            .Value;
+    private static Actor GetActor(WorkflowEnqueueEnvelope envelope) =>
+        WorkflowCallbackActorClaim.Deserialize(
+            new JsonWebTokenHandler()
+                .ReadJsonWebToken(GetContext(envelope).CallbackToken)
+                .GetClaim(JwtClaimTypes.WorkflowCallback.Actor)
+                .Value
+        )!;
 
     [Fact]
     public async Task Create_TaskToTaskTransition_ProducesCorrectCommandSequence()
@@ -1960,14 +1969,12 @@ public class ProcessNextRequestFactoryTests
             SignedTestState
         );
 
-        // Assert - Actor is now in Context
-        Assert.NotNull(bundle.Request.Context);
-        var context = JsonSerializer.Deserialize<AppWorkflowContext>(bundle.Request.Context.Value);
-        Assert.NotNull(context);
-        Assert.Equal(42, context.Actor.UserId);
-        Assert.Equal(2, context.Actor.AuthenticationLevel);
-        Assert.Equal("12345678901", context.Actor.NationalIdentityNumber);
-        Assert.Equal("nb", context.Actor.Language);
+        // Assert
+        var actor = GetActor(bundle);
+        Assert.Equal(42, actor.UserId);
+        Assert.Equal(2, actor.AuthenticationLevel);
+        Assert.Equal("12345678901", actor.NationalIdentityNumber);
+        Assert.Equal("nb", actor.Language);
     }
 
     [Fact]
@@ -1987,12 +1994,10 @@ public class ProcessNextRequestFactoryTests
         );
 
         // Assert
-        Assert.NotNull(bundle.Request.Context);
-        var context = JsonSerializer.Deserialize<AppWorkflowContext>(bundle.Request.Context.Value);
-        Assert.NotNull(context);
-        Assert.Equal(TestAuthentication.DefaultOrg, context.Actor.OrgId);
-        Assert.Equal(3, context.Actor.AuthenticationLevel);
-        Assert.Equal("nb", context.Actor.Language);
+        var actor = GetActor(bundle);
+        Assert.Equal(TestAuthentication.DefaultOrg, actor.OrgId);
+        Assert.Equal(3, actor.AuthenticationLevel);
+        Assert.Equal("nb", actor.Language);
     }
 
     [Fact]
@@ -2012,13 +2017,11 @@ public class ProcessNextRequestFactoryTests
         );
 
         // Assert
-        Assert.NotNull(bundle.Request.Context);
-        var context = JsonSerializer.Deserialize<AppWorkflowContext>(bundle.Request.Context.Value);
-        Assert.NotNull(context);
-        Assert.Equal(Guid.Parse(TestAuthentication.DefaultSystemUserId), context.Actor.SystemUserId);
-        Assert.Equal(TestAuthentication.DefaultSystemUserOrgNumber, context.Actor.SystemUserOwnerOrgNo);
-        Assert.Equal(3, context.Actor.AuthenticationLevel);
-        Assert.Equal("nb", context.Actor.Language);
+        var actor = GetActor(bundle);
+        Assert.Equal(Guid.Parse(TestAuthentication.DefaultSystemUserId), actor.SystemUserId);
+        Assert.Equal(TestAuthentication.DefaultSystemUserOrgNumber, actor.SystemUserOwnerOrgNo);
+        Assert.Equal(3, actor.AuthenticationLevel);
+        Assert.Equal("nb", actor.Language);
     }
 
     [Fact]

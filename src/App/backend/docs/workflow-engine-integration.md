@@ -57,7 +57,7 @@ and returns the re-signed state.
 | 401                     | The callback token is missing, invalid or expired, or does not cover the instance or command. |
 | 404                     | No command has the key. The problem details carry the `nonRetryable` marker.                  |
 | 409                     | A binary element changed and its captured version is gone. See [known gaps](#known-gaps).     |
-| 422                     | A permanent failure, such as invalid state, an actor mismatch or a stale save.                |
+| 422                     | A permanent failure, such as invalid state or a stale save.                                   |
 | 500                     | A retryable failure, including an exception that a command throws.                            |
 
 - The 404 and 422 answers set `nonRetryable: true` in their problem details. The engine fails the step on a 4xx other
@@ -179,10 +179,15 @@ The engine stores the callback state and passes it to each callback, so a callba
 Storage. The app signs the state with an HMAC.
 
 A callback token, signed with the newest `WorkflowEngineCallback` app code from the
-[operator](../../../Runtime/operator/README.md), names the instance, a hash of the actor and the commands of the
-workflows in the enqueue. The state has its own signature, so a leaked token cannot be combined with forged state. The
-token for auxiliary workflows lists the commands in a step payload that the engine stores unsigned, so an engine that
-changed the payload could widen that list. The token stays bound to the verified actor and instance.
+[operator](../../../Runtime/operator/README.md), names the instance, the actor and the commands of the workflows in
+the enqueue. The engine stores the token without reading it and replays it on every callback, so the actor reaches the
+callback as the app minted it. A callback runs as `Authenticated.App`, whose `OnBehalfOf` is the client the actor
+names, and the profile lookups for a user go through the service owner. An organization authenticated without being a
+service owner cannot start a transition: the app refuses it when it builds the actor.
+
+The state has its own signature, so a leaked token cannot be combined with forged state. The token for auxiliary
+workflows lists the commands in a step payload that the engine stores unsigned, so an engine that changed the payload
+could widen that list. The token stays bound to its actor and instance.
 
 Neither the token nor the state of a waiting workflow is refreshed, and both expire with the app code that signed
 them. A workflow still waiting then fails with a permanent 401, and so does a resume. Nothing checks this per
