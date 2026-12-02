@@ -48,7 +48,7 @@ const styles = createStyles({
   },
 });
 
-interface ICollapsibleAttacments {
+interface ICollapsibleAttachments {
   attachments: IAttachment[];
   title: React.ReactNode;
   hideCollapsibleCount?: boolean;
@@ -58,7 +58,7 @@ const CollapsibleAttachments = ({
   attachments,
   title,
   hideCollapsibleCount,
-}: ICollapsibleAttacments) => {
+}: ICollapsibleAttachments) => {
   return (
     <AltinnCollapsibleAttachmentsComponent
       attachments={attachments}

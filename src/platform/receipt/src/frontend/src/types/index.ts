@@ -135,9 +135,9 @@ export interface IOrganisation {
   telephoneNumber: string;
   mobileNumber: string;
   faxNumber: string;
-  emailAdress: string;
-  internetAdress: string;
-  mailingAdress: string;
+  emailAddress: string;
+  internetAddress: string;
+  mailingAddress: string;
   mailingPostalCode: string;
   mailingPostalCity: string;
   businessPostalCode: string;

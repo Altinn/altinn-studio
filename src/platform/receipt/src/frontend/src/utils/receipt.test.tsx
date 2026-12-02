@@ -46,7 +46,7 @@ describe('utils > receipt', () => {
     },
   };
 
-  const organisations: IAltinnOrgs = {
+  const organizations: IAltinnOrgs = {
     testOrg: {
       name: {
         nb: 'TEST ORG',
@@ -67,12 +67,12 @@ describe('utils > receipt', () => {
 
   describe('getInstanceMetaDataObject', () => {
     it('should return instance metadata object with correct values for person', () => {
-      const result = getInstanceMetaDataObject(instance, partyPerson, language, organisations, application, [], 'nb');
+      const result = getInstanceMetaDataObject(instance, partyPerson, language, organizations, application, [], 'nb');
       expect(result).toEqual(expectedResult);
     });
 
     it('should return instance metadata object with correct values for org', () => {
-      const result = getInstanceMetaDataObject(instance, partyOrg, language, organisations, application, [], 'nb');
+      const result = getInstanceMetaDataObject(instance, partyOrg, language, organizations, application, [], 'nb');
       const expectedOrgResult = expectedResult;
       expectedOrgResult.Avsender = '12345-FIRMA AS';
       expect(result).toEqual(expectedOrgResult);
@@ -83,7 +83,7 @@ describe('utils > receipt', () => {
         instance,
         partySelfIdentified,
         language,
-        organisations,
+        organizations,
         application,
         [],
         'nb',
@@ -92,29 +92,29 @@ describe('utils > receipt', () => {
     });
 
     it('should return an empty sender when the party has no ssn, orgNumber or name', () => {
-      const result = getInstanceMetaDataObject(instance, {} as IParty, language, organisations, application, [], 'nb');
+      const result = getInstanceMetaDataObject(instance, {} as IParty, language, organizations, application, [], 'nb');
       expect(result.Avsender).toEqual('');
     });
 
     it('should return empty object if no instance is provided', () => {
-      const result = getInstanceMetaDataObject(undefined, partyOrg, language, organisations, application, [], 'nb');
+      const result = getInstanceMetaDataObject(undefined, partyOrg, language, organizations, application, [], 'nb');
 
       expect(result).toEqual({});
     });
 
     it('should return empty object if no party is provided', () => {
-      const result = getInstanceMetaDataObject(instance, undefined, language, organisations, application, [], 'nb');
+      const result = getInstanceMetaDataObject(instance, undefined, language, organizations, application, [], 'nb');
 
       expect(result).toEqual({});
     });
 
     it('should return empty object if no language is provided', () => {
-      const result = getInstanceMetaDataObject(instance, partyOrg, undefined, organisations, application, [], 'nb');
+      const result = getInstanceMetaDataObject(instance, partyOrg, undefined, organizations, application, [], 'nb');
 
       expect(result).toEqual({});
     });
 
-    it('should return empty object if no organisations is provided', () => {
+    it('should return empty object if no organizations is provided', () => {
       const result = getInstanceMetaDataObject(instance, partyOrg, language, undefined, application, [], 'nb');
 
       expect(result).toEqual({});
@@ -131,7 +131,7 @@ describe('utils > receipt', () => {
         instance,
         partyOrg,
         language,
-        organisations,
+        organizations,
         application,
         textResourceWithAppOwner,
         'nb',
@@ -151,7 +151,7 @@ describe('utils > receipt', () => {
         instanceWithEndedProcess,
         partyPerson,
         language,
-        organisations,
+        organizations,
         application,
         [],
         'nb',

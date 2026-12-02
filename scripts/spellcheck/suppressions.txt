@@ -34,7 +34,7 @@
 # in the contract-adjacent trees. The bare word stays enforced everywhere:
 # prose, comments, docs and any standalone `organisation` variable.
 @identifier-part
-@paths src/App/backend/** src/App/frontend/** src/Designer/backend/** src/Designer/frontend/** src/Runtime/localtest/**
+@paths src/App/backend/** src/App/frontend/** src/Designer/backend/** src/Designer/frontend/** src/Runtime/localtest/** src/platform/receipt/**
 Organisation
 organisation
 
@@ -80,6 +80,17 @@ Marshalling
 @identifiers organisation
 @paths src/core/preview/src/Altinn.Studio.Preview/AppApi/MockUser.cs
 organisation
+
+# Register's Party.organisation property and the application metadata's
+# partyTypesAllowed.organisation key, which Receipt's frontend reads
+@identifiers organisation
+@paths src/platform/receipt/src/frontend/src/types/index.ts src/platform/receipt/src/frontend/testConfig/apiResponses.ts
+organisation
+
+# Norwegian text resource ids (BegrunnelseGard1, …) in Receipt's test responses
+@identifier-part
+@paths src/platform/receipt/src/frontend/testConfig/apiResponses.ts
+Gard
 
 # Storage's InstanceOwner.organisationNumber wire property
 @identifiers OrganisationNumber
@@ -191,7 +202,7 @@ Noen
 som
 
 # Norwegian JSX text nodes
-@paths **/AddItem/ToggleAddComponentPoc.tsx **/DownloadXMLButton/DownloadXMLButton.tsx **/MergeConflictWarning/MergeConflictWarning.tsx
+@paths **/AddItem/ToggleAddComponentPoc.tsx **/DownloadXMLButton/DownloadXMLButton.tsx **/MergeConflictWarning/MergeConflictWarning.tsx src/platform/receipt/src/frontend/src/components/atoms/AltinnAttachment.tsx
 ned
 
 # Norwegian JSX text node

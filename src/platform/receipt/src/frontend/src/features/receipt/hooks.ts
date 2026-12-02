@@ -16,7 +16,7 @@ import type {
 } from 'src/types';
 
 import {
-  altinnOrganisationsUrl,
+  altinnOrganizationsUrl,
   getApplicationMetadataUrl,
   getUserUrl,
   getUserLanguageUrl,
@@ -122,7 +122,7 @@ const logFetchError = (error: any) => {
 export const useFetchInitialData = () => {
   const [party, setParty] = useState<IParty>();
   const [instance, setInstance] = useState<IInstance>();
-  const [organisations, setOrganisations] = useState<IAltinnOrgs>();
+  const [organizations, setOrganizations] = useState<IAltinnOrgs>();
   const [application, setApplication] = useState<IApplication>();
   const [user, setUser] = useState<IProfile>();
   const [textResources, setTextResources] = useState<ITextResource[]>();
@@ -183,7 +183,7 @@ export const useFetchInitialData = () => {
             Axios.get<IExtendedInstance>(getExtendedInstanceUrl(), {
               signal: instanceAbortController.signal,
             }),
-            Axios.get(altinnOrganisationsUrl, {
+            Axios.get(altinnOrganizationsUrl, {
               signal: orgAbortController.signal,
             }),
             Axios.get<IProfile>(getUserUrl(), {
@@ -204,7 +204,7 @@ export const useFetchInitialData = () => {
 
         const langs = Object.keys(languageLookup).filter(
           element => element !== userResponse.data.profileSettingPreference.language
-        ); // Getting all the laguages except the current language
+        ); // Getting all the languages except the current language
         langs.unshift(userResponse.data.profileSettingPreference.language); // Putting the current language in the beginning.
 
         const app = instanceResponse.data.instance.appId.split('/')[1];
@@ -242,7 +242,7 @@ export const useFetchInitialData = () => {
         setTextResources(appTextResourcesResponse.response.data.resources);
         setParty(instanceResponse.data.party);
         setInstance(instanceResponse.data.instance);
-        setOrganisations(orgResponse.data.orgs);
+        setOrganizations(orgResponse.data.orgs);
         setUser(userResponse.data);
       } catch (error) {
         logFetchError(error);
@@ -263,7 +263,7 @@ export const useFetchInitialData = () => {
     textResources,
     party,
     instance,
-    organisations,
+    organizations,
     user,
   };
 };

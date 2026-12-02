@@ -2,7 +2,7 @@ import { getInstanceId, getInstanceOwnerId } from './instance';
 
 export const altinnAt22PlatformUrl = 'https://platform.at22.altinn.cloud/';
 export const altinnAt22Url = 'https://at22.altinn.cloud/';
-export const altinnOrganisationsUrl =
+export const altinnOrganizationsUrl =
   'https://altinncdn.no/orgs/altinn-orgs.json';
 
 export function getExtendedInstanceUrl() {
