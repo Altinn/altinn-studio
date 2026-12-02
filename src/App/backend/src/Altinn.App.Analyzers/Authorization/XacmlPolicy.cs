@@ -20,6 +20,16 @@ internal enum GrantResult
     Inconclusive,
 }
 
+/// <summary>What the policy says about one grant the app owner needs.</summary>
+/// <param name="Result">Whether the policy makes the grant.</param>
+/// <param name="LimitedByPolicyTarget">
+/// Whether the Target of the Policy element, and not the rules, is what stands in the way. For
+/// <see cref="GrantResult.Missing"/>, that Target applies to none of the actions, so no rule can grant
+/// one. For <see cref="GrantResult.Inconclusive"/>, a rule grants an action and only whether that
+/// Target applies is undecided.
+/// </param>
+internal readonly record struct GrantEvaluation(GrantResult Result, bool LimitedByPolicyTarget);
+
 /// <summary>
 /// The app's XACML policy, evaluated against the request Storage makes on the app's behalf: the app
 /// owner as subject, this app as the resource, and one of a set of candidate actions.
@@ -126,32 +136,42 @@ internal sealed class XacmlPolicy
     /// Whether the app owner is permitted at least one of <paramref name="anyOfActions"/>. Storage
     /// permits an operation when any single candidate action is permitted, so this mirrors that.
     /// </summary>
-    internal GrantResult Evaluate(
+    /// <remarks>
+    /// A rule applies only to a request that the Target of the Policy element applies to, so each
+    /// action is granted by that Target and the rules together.
+    /// </remarks>
+    internal GrantEvaluation Evaluate(
         string org,
         string app,
         IReadOnlyList<string> anyOfActions,
         HashSet<string>? endEventIds
     )
     {
-        var result = GrantResult.Missing;
+        var granted = MatchOutcome.Unsatisfied;
+        var policyApplies = MatchOutcome.Unsatisfied;
+        var onlyPolicyTargetUndecided = false;
         foreach (var action in anyOfActions)
         {
-            switch (EvaluateSingleAction(org, app, action, endEventIds))
-            {
-                case GrantResult.Granted:
-                    return GrantResult.Granted;
-                case GrantResult.Inconclusive:
-                    result = GrantResult.Inconclusive;
-                    break;
-            }
+            var policyTarget = EvaluateTarget(_root, org, app, action, endEventIds);
+            var rules = EvaluateRules(org, app, action, endEventIds);
+
+            granted = Or(granted, And(policyTarget, rules));
+            policyApplies = Or(policyApplies, policyTarget);
+            onlyPolicyTargetUndecided |= policyTarget == MatchOutcome.Unknown && rules == MatchOutcome.Satisfied;
         }
 
-        return result;
+        return granted switch
+        {
+            MatchOutcome.Satisfied => new GrantEvaluation(GrantResult.Granted, LimitedByPolicyTarget: false),
+            MatchOutcome.Unknown => new GrantEvaluation(GrantResult.Inconclusive, onlyPolicyTargetUndecided),
+            _ => new GrantEvaluation(GrantResult.Missing, policyApplies == MatchOutcome.Unsatisfied),
+        };
     }
 
-    private GrantResult EvaluateSingleAction(string org, string app, string action, HashSet<string>? endEventIds)
+    /// <summary>Whether some Permit rule's own Target applies to the app owner's request for the action.</summary>
+    private MatchOutcome EvaluateRules(string org, string app, string action, HashSet<string>? endEventIds)
     {
-        var result = GrantResult.Missing;
+        var result = MatchOutcome.Unsatisfied;
         foreach (var rule in Rules())
         {
             if (!string.Equals(rule.Attribute("Effect")?.Value, "Permit", StringComparison.OrdinalIgnoreCase))
@@ -168,32 +188,25 @@ internal sealed class XacmlPolicy
                 outcome = MatchOutcome.Unknown;
             }
 
-            switch (outcome)
-            {
-                case MatchOutcome.Satisfied:
-                    return GrantResult.Granted;
-                case MatchOutcome.Unknown:
-                    result = GrantResult.Inconclusive;
-                    break;
-            }
+            result = Or(result, outcome);
         }
 
         return result;
     }
 
     /// <summary>
-    /// Evaluates a rule's Target with XACML semantics: AND across AnyOf, OR across AllOf, AND
-    /// across Match. A missing or empty Target applies to every request.
+    /// Evaluates the Target of a rule or of the policy itself with XACML semantics: AND across
+    /// AnyOf, OR across AllOf, AND across Match. A missing or empty Target applies to every request.
     /// </summary>
     private static MatchOutcome EvaluateTarget(
-        XElement rule,
+        XElement policyOrRule,
         string org,
         string app,
         string action,
         HashSet<string>? endEventIds
     )
     {
-        var target = Children(rule, "Target").FirstOrDefault();
+        var target = Children(policyOrRule, "Target").FirstOrDefault();
         if (target is null)
         {
             return MatchOutcome.Satisfied;

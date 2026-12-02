@@ -75,8 +75,7 @@ public static class Diagnostics
             Category.Authorization,
             "Service owner is missing required authorization",
             "policy.xml does not permit the app owner '{0}' any of the action(s) [{1}] on {0}/{2}, which is "
-                + "required because the app {3} as the service owner. Grant the action(s) to the org subject in "
-                + "config/authorization/policy.xml, or run the v8 to v9 upgrade to have a rule inserted."
+                + "required because the app {3} as the service owner. {4}."
         );
 
         public static readonly DiagnosticDescriptor ServiceOwnerGrantNotVerifiable = Warning(

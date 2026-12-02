@@ -16,6 +16,20 @@ internal static class ServiceOwnerPolicyUtils
         "the policy grants it only through a rule this analysis cannot decide statically (a condition, "
         + "a grant scoped to a single task, or an attribute or match function it does not model)";
 
+    private const string InconclusivePolicyTarget =
+        "the <Target> of the <Policy> element limits which requests the policy applies to in a way this "
+        + "analysis cannot decide statically (a single task, or an attribute or match function it does not model)";
+
+    // The two remedies end the ALTINNAPP0800 message, whose format adds the full stop.
+    private const string GrantInRule =
+        "Grant the action(s) to the org subject in config/authorization/policy.xml, or run the v8 to v9 "
+        + "upgrade to have a rule inserted";
+
+    private const string WidenPolicyTarget =
+        "The <Target> of the <Policy> element does not apply to that request, and a rule only applies within "
+        + "it. Change that <Target> in config/authorization/policy.xml so that the policy applies to the app "
+        + "owner's request";
+
     private const string EndEventsUnknown =
         "process.bpmn is missing or could not be parsed, so a grant scoped to an end event could not be checked";
 
@@ -95,8 +109,8 @@ internal static class ServiceOwnerPolicyUtils
 
         foreach (var requirement in requirements)
         {
-            var result = policy.Evaluate(org, app, requirement.AnyOfActions, endEventIds);
-            switch (result)
+            var evaluation = policy.Evaluate(org, app, requirement.AnyOfActions, endEventIds);
+            switch (evaluation.Result)
             {
                 case GrantResult.Missing:
                     diagnostics.Add(
@@ -106,18 +120,22 @@ internal static class ServiceOwnerPolicyUtils
                             org,
                             Format(requirement.AnyOfActions),
                             app,
-                            requirement.Reason
+                            requirement.Reason,
+                            evaluation.LimitedByPolicyTarget ? WidenPolicyTarget : GrantInRule
                         )
                     );
                     break;
                 case GrantResult.Inconclusive:
                     // Evaluated again with no end events, a grant scoped to one does not apply. If nothing
                     // else grants the action then, only the unreadable process left it undecided.
-                    var reason =
+                    var onlyEndEventsUnknown =
                         endEventIds is null
-                        && policy.Evaluate(org, app, requirement.AnyOfActions, _noEndEvents) == GrantResult.Missing
-                            ? EndEventsUnknown
-                            : InconclusiveRule;
+                        && policy.Evaluate(org, app, requirement.AnyOfActions, _noEndEvents).Result
+                            == GrantResult.Missing;
+                    var reason =
+                        onlyEndEventsUnknown ? EndEventsUnknown
+                        : evaluation.LimitedByPolicyTarget ? InconclusivePolicyTarget
+                        : InconclusiveRule;
                     diagnostics.Add(NotVerifiable(location, org, app, Format(requirement.AnyOfActions), reason));
                     break;
             }

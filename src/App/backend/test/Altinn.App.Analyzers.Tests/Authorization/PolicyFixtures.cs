@@ -28,14 +28,36 @@ internal static class PolicyFixtures
     internal static string StandardOrgRules =>
         OrgRule(["read", "write", "instantiate"]) + OrgRule(["complete"], endEvent: ProcessFixtures.EndEventId);
 
-    internal static string Policy(params string[] rules) =>
+    /// <summary>A policy with the empty root Target Studio generates, which applies to every request.</summary>
+    internal static string Policy(params string[] rules) => PolicyWithTarget("<xacml:Target />", rules);
+
+    /// <summary>A policy whose root Target is <paramref name="target"/>, as <see cref="Target"/> builds it.</summary>
+    internal static string PolicyWithTarget(string target, params string[] rules) =>
         $"""
             <?xml version="1.0" encoding="utf-8"?>
             <xacml:Policy PolicyId="urn:altinn:resource:app_org_app:policyid:1" Version="1.0" RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides" xmlns:xacml="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17">
-              <xacml:Target />
+              {target}
             {string.Concat(rules)}
             </xacml:Policy>
             """;
+
+    /// <summary>A Target that applies to a request every one of <paramref name="anyOfs"/> applies to.</summary>
+    internal static string Target(params string[] anyOfs) => $"<xacml:Target>{string.Concat(anyOfs)}</xacml:Target>";
+
+    /// <summary>An AnyOf that applies to a request for one of <paramref name="actions"/>.</summary>
+    internal static string AnyOfActions(params string[] actions) =>
+        AnyOf(actions.Select(action => Match(StringEqualIgnoreCase, action, ActionAttributeId, ActionCategory)));
+
+    /// <summary>An AnyOf that applies to a request whose resource has the given attribute value.</summary>
+    internal static string AnyOfResource(string attributeId, string value, string matchId = StringEqual) =>
+        AnyOf([Match(matchId, value, attributeId, ResourceCategory)]);
+
+    /// <summary>An AnyOf that applies to a request whose subject has the given attribute value.</summary>
+    internal static string AnyOfSubject(string attributeId, string value) =>
+        AnyOf([Match(StringEqualIgnoreCase, value, attributeId, SubjectCategory)]);
+
+    private static string AnyOf(IEnumerable<string> alternatives) =>
+        $"<xacml:AnyOf>{string.Concat(alternatives.Select(match => $"<xacml:AllOf>{match}</xacml:AllOf>"))}</xacml:AnyOf>";
 
     /// <summary>A rule granting the org subject the given actions on this app.</summary>
     internal static string OrgRule(

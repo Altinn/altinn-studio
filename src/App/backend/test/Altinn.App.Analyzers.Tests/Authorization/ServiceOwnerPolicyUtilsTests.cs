@@ -160,6 +160,122 @@ public class ServiceOwnerPolicyUtilsTests
         Assert.All(diagnostics, d => Assert.Equal(NotVerifiable, d.Id));
     }
 
+    [Theory]
+    [MemberData(nameof(PolicyTargetsThatApplyToTheAppOwner))]
+    public void A_Policy_Target_That_Applies_To_The_App_Owner_Request_Changes_Nothing(string target)
+    {
+        var diagnostics = Collect(
+            PolicyFixtures.PolicyWithTarget(target, PolicyFixtures.StandardOrgRules),
+            ProcessFixtures.Process(new ProcessTask("Task_1", "data")),
+            metadata: Metadata(Confirm)
+        );
+
+        Assert.Empty(diagnostics);
+    }
+
+    public static TheoryData<string> PolicyTargetsThatApplyToTheAppOwner =>
+        [
+            PolicyFixtures.Target(
+                PolicyFixtures.AnyOfResource("urn:altinn:org", PolicyFixtures.Org),
+                PolicyFixtures.AnyOfResource("urn:altinn:app", PolicyFixtures.App)
+            ),
+            PolicyFixtures.Target(PolicyFixtures.AnyOfActions("read", "write", "complete", "instantiate")),
+            PolicyFixtures.Target(PolicyFixtures.AnyOfSubject("urn:altinn:org", "[org]")),
+        ];
+
+    [Fact]
+    public async Task A_Policy_Target_That_Leaves_Out_An_Action_Is_Missing_That_Action()
+    {
+        // A rule applies only to a request the policy's own Target applies to, so the rule below
+        // grants 'read' and nothing else.
+        var diagnostics = Collect(
+            PolicyFixtures.PolicyWithTarget(
+                PolicyFixtures.Target(PolicyFixtures.AnyOfActions("read", "instantiate")),
+                PolicyFixtures.OrgRule(["read", "write", "delete"])
+            ),
+            ProcessFixtures.Process(new ProcessTask("Task_1", "data")),
+            metadata: Metadata(AutoDelete)
+        );
+
+        Assert.All(diagnostics, d => Assert.Equal(MissingGrant, d.Id));
+        Assert.Equal(["write", "delete"], Actions(diagnostics, MissingGrant));
+        await Verify(diagnostics);
+    }
+
+    [Fact]
+    public void A_Policy_Target_For_Another_Subject_Is_Missing_Every_Action()
+    {
+        var diagnostics = Collect(
+            PolicyFixtures.PolicyWithTarget(
+                PolicyFixtures.Target(PolicyFixtures.AnyOfSubject("urn:altinn:rolecode", "dagl")),
+                PolicyFixtures.StandardOrgRules
+            ),
+            ProcessFixtures.Process(new ProcessTask("Task_1", "data"))
+        );
+
+        Assert.All(diagnostics, d => Assert.Equal(MissingGrant, d.Id));
+        Assert.Equal(["read", "write"], Actions(diagnostics, MissingGrant));
+    }
+
+    [Theory]
+    [InlineData("urn:example:environment", "production", PolicyFixtures.StringEqual)]
+    [InlineData("urn:altinn:task", "Task_1", PolicyFixtures.StringEqual)]
+    [InlineData("urn:altinn:app", ".*", "urn:oasis:names:tc:xacml:1.0:function:string-regexp-match")]
+    public void A_Policy_Target_The_Analysis_Cannot_Decide_Is_Inconclusive_Not_Missing(
+        string attributeId,
+        string value,
+        string matchId
+    )
+    {
+        var diagnostics = Collect(
+            PolicyFixtures.PolicyWithTarget(
+                PolicyFixtures.Target(PolicyFixtures.AnyOfResource(attributeId, value, matchId)),
+                PolicyFixtures.OrgRule(["read", "write"])
+            ),
+            ProcessFixtures.Process(new ProcessTask("Task_1", "data"))
+        );
+
+        Assert.All(diagnostics, d => Assert.Equal(NotVerifiable, d.Id));
+        Assert.Equal(["read", "write"], Actions(diagnostics, NotVerifiable));
+        Assert.All(diagnostics, d => Assert.Contains("the <Target> of the <Policy> element", d.GetMessage()));
+    }
+
+    [Fact]
+    public void An_Undecidable_Policy_Target_Does_Not_Hide_A_Grant_No_Rule_Makes()
+    {
+        var diagnostics = Collect(
+            PolicyFixtures.PolicyWithTarget(
+                PolicyFixtures.Target(PolicyFixtures.AnyOfResource("urn:example:environment", "production")),
+                PolicyFixtures.OrgRule(["read"]),
+                PolicyFixtures.OrgRule(["write"], condition: true)
+            ),
+            ProcessFixtures.Process(new ProcessTask("Task_1", "data")),
+            metadata: Metadata(AutoDelete)
+        );
+
+        Assert.Equal(["delete"], Actions(diagnostics, MissingGrant));
+        Assert.Equal(["read", "write"], Actions(diagnostics, NotVerifiable));
+        var write = diagnostics.Single(d => d.GetMessage().Contains("[write]", StringComparison.Ordinal));
+        Assert.Contains("a rule this analysis cannot decide statically", write.GetMessage());
+    }
+
+    [Fact]
+    public void An_End_Event_Scoped_Policy_Target_Is_Inconclusive_Without_A_Readable_Process()
+    {
+        var diagnostics = Collect(
+            PolicyFixtures.PolicyWithTarget(
+                PolicyFixtures.Target(PolicyFixtures.AnyOfResource("urn:altinn:end-event", ProcessFixtures.EndEventId)),
+                PolicyFixtures.OrgRule(["complete"])
+            ),
+            "<bpmn:definitions",
+            metadata: Metadata(Confirm)
+        );
+
+        Assert.Equal(["read", "write"], Actions(diagnostics, MissingGrant));
+        var complete = Assert.Single(diagnostics, d => d.Id == NotVerifiable);
+        Assert.Contains("process.bpmn is missing or could not be parsed", complete.GetMessage());
+    }
+
     [Fact]
     public void An_Unreadable_Policy_Is_Inconclusive()
     {

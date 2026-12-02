@@ -1,0 +1,24 @@
+﻿[
+  {
+    Id: ALTINNAPP0800,
+    Title: Service owner is missing required authorization,
+    Severity: Error,
+    WarningLevel: 0,
+    Location: /repo/App/config/authorization/policy.xml(2,1),
+    HelpLink: https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp0800,
+    MessageFormat: policy.xml does not permit the app owner '{0}' any of the action(s) [{1}] on {0}/{2}, which is required because the app {3} as the service owner. {4}.,
+    Message: policy.xml does not permit the app owner '[ORG]' any of the action(s) [write] on [ORG]/[APP], which is required because the app writes instance data as the service owner. The <Target> of the <Policy> element does not apply to that request, and a rule only applies within it. Change that <Target> in config/authorization/policy.xml so that the policy applies to the app owner's request.,
+    Category: Authorization
+  },
+  {
+    Id: ALTINNAPP0800,
+    Title: Service owner is missing required authorization,
+    Severity: Error,
+    WarningLevel: 0,
+    Location: /repo/App/config/authorization/policy.xml(2,1),
+    HelpLink: https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp0800,
+    MessageFormat: policy.xml does not permit the app owner '{0}' any of the action(s) [{1}] on {0}/{2}, which is required because the app {3} as the service owner. {4}.,
+    Message: policy.xml does not permit the app owner '[ORG]' any of the action(s) [delete] on [ORG]/[APP], which is required because the app deletes the instance at process end (autoDeleteOnProcessEnd) as the service owner. The <Target> of the <Policy> element does not apply to that request, and a rule only applies within it. Change that <Target> in config/authorization/policy.xml so that the policy applies to the app owner's request.,
+    Category: Authorization
+  }
+]
