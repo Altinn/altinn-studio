@@ -97,6 +97,23 @@ describe('WebSocketSyncWrapper', () => {
       );
     });
   });
+
+  it('should ignore an entity update of another app', () => {
+    const entityUpdateMock: EntityUpdated = { resourceName: 'AppFiles', org, app: 'other-app' };
+    const invalidator = EntityUpdatedQueriesInvalidator.getInstance(
+      createQueryClientMock(),
+      org,
+      app,
+    );
+    invalidator.invalidateQueriesByResourceName = vi.fn();
+    (useWebSocket as Mock).mockImplementation(({ onWSMessageReceived }) => {
+      onWSMessageReceived(entityUpdateMock);
+    });
+
+    renderWebSocketSyncWrapper();
+
+    expect(invalidator.invalidateQueriesByResourceName).not.toHaveBeenCalled();
+  });
 });
 
 const mockChildren: ReactNode = <div></div>;

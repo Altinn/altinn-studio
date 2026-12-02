@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
+import type { Query } from '@tanstack/react-query';
 import { EntityUpdatedQueriesInvalidator } from './EntityUpdatedQueriesInvalidator';
 import { QueryKey } from 'app-shared/types/QueryKey';
 import { waitFor } from '@testing-library/react';
@@ -85,5 +87,22 @@ describe('EntityUpdatedQueriesInvalidator', () => {
     });
 
     expect(queryClientMock.invalidateQueries).toHaveBeenCalledTimes(1);
+  });
+
+  it('should invalidate every query of the app when the assistant changed its files', async () => {
+    const queriesInvalidator = EntityUpdatedQueriesInvalidator.getInstance(
+      queryClientMock,
+      org,
+      app,
+    );
+
+    queriesInvalidator.invalidateQueriesByResourceName('AppFiles');
+
+    await waitFor(() => expect(queryClientMock.invalidateQueries).toHaveBeenCalledTimes(1));
+    const [{ predicate }] = (queryClientMock.invalidateQueries as Mock).mock.calls[0];
+    const isInvalidated = (queryKey: string[]) => predicate({ queryKey } as unknown as Query);
+    expect(isInvalidated([QueryKey.RepoStatus, org, app])).toBe(true);
+    expect(isInvalidated([QueryKey.TextResources, org, app])).toBe(true);
+    expect(isInvalidated([QueryKey.RepoStatus, org, 'other-app'])).toBe(false);
   });
 });

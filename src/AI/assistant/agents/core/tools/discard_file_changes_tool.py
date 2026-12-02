@@ -1,4 +1,4 @@
-"""`discard_file_changes` — reset one file to the developer's version.
+"""`discard_file_changes` — reset one file to the user's version.
 
 A narrow replacement for the old broad rollback: the model undoes one
 file at a time instead of wiping all progress.  The tool deletes a file
@@ -28,8 +28,8 @@ class DiscardFileChangesArgs(BaseModel):
 class DiscardFileChangesTool(WriteTool[DiscardFileChangesArgs]):
     name = "discard_file_changes"
     description = (
-        "Reset ONE file back to the version the user had when this turn "
-        "started, also if you saved it.  Use when an `edit_file` or "
+        "Reset ONE file back to the version the user had before this "
+        "request, also if you saved it.  Use when an `edit_file` or "
         "`write_file` introduced something you can't easily fix with another "
         "edit and you'd rather start that file over.  Deletes a file that "
         "the user did not have.\n\n"
@@ -48,7 +48,7 @@ class DiscardFileChangesTool(WriteTool[DiscardFileChangesArgs]):
         except PathError as exc:
             return ToolResult(content=str(exc), is_error=True)
         try:
-            deleted = await asyncio.to_thread(_discard, ctx.repo_path, ctx.start_commit or "HEAD", args.path)
+            deleted = await asyncio.to_thread(_discard, ctx.repo_path, ctx.baseline, args.path)
         except subprocess.CalledProcessError as exc:
             return ToolResult(
                 content=f"Discard failed: {exc.stderr.strip() or exc}",

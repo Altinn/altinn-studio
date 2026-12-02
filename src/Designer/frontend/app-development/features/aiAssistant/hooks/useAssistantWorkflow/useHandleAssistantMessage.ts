@@ -1,8 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import type { AssistantMessageEvent } from '@designer/assistant';
-import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
-import { isAppSpecificQuery } from 'app-shared/utils/tanstackQueryUtils';
 import type { SetWorkflowStatus } from './workflowStatus';
 import type { RunTracker } from './RunTracker';
 
@@ -14,23 +11,13 @@ export type UseHandleAssistantMessageProps = {
   setWorkflowStatus: SetWorkflowStatus;
 };
 
-/** Gets the saved answer, stops the run and refreshes the app after the changes of the assistant. */
+/** Gets the saved answer and stops the run. */
 export const useHandleAssistantMessage = ({
   refreshMessages,
   runTracker,
   setWorkflowStatus,
 }: UseHandleAssistantMessageProps): ((event: AssistantMessageEvent) => void) => {
-  const { org, app } = useStudioEnvironmentParams();
-  const queryClient = useQueryClient();
   const handledAssistantEventsRef = useRef<Set<string>>(new Set());
-
-  // Designer has written the changes into the working copy before it forwards the answer. The editors
-  // and the count of changes to share read the files again.
-  const refreshAppQueries = useCallback(
-    () =>
-      queryClient.invalidateQueries({ predicate: (query) => isAppSpecificQuery(query, org, app) }),
-    [queryClient, org, app],
-  );
 
   return useCallback(
     (event: AssistantMessageEvent) => {
@@ -57,8 +44,7 @@ export const useHandleAssistantMessage = ({
 
       runTracker.markTerminated(threadId);
       setWorkflowStatus(threadId, { isActive: false });
-      if (assistantMessage.filesChanged?.length) refreshAppQueries();
     },
-    [refreshMessages, refreshAppQueries, runTracker, setWorkflowStatus],
+    [refreshMessages, runTracker, setWorkflowStatus],
   );
 };

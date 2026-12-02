@@ -54,7 +54,7 @@ internal sealed class AssistantWorkingCopy(
         return new AssistantWorkingCopyFiles(repo.Head.FriendlyName, files);
     }
 
-    public async Task<AssistantChangeSetOutcome> ApplyAsync(
+    public async Task<AssistantChangeSetOutcome> Apply(
         AltinnRepoEditingContext editingContext,
         string? branch,
         IReadOnlyList<AssistantFileChange> changes,
@@ -71,22 +71,23 @@ internal sealed class AssistantWorkingCopy(
         using var repo = new LibGit2Sharp.Repository(root);
         if (branch is not null && repo.Head.FriendlyName != branch)
         {
-            return new AssistantChangeSetOutcome([], BranchChanged: true);
+            return new AssistantChangeSetOutcome.BranchChanged();
         }
 
-        var writes = new List<(string FullPath, byte[]? Content)>();
+        var writes = new List<FileWrite>();
         var conflicts = new List<string>();
         foreach (AssistantFileChange change in changes)
         {
             // A model made the change set, so each path must pass the checks of the file APIs.
             string fullPath = RepositoryFileAccess.Validate(root, Path.Join(root, change.Path));
-            string? current = File.Exists(fullPath) ? Sha256(File.ReadAllBytes(fullPath)) : null;
-            if (current == change.BaseSha256)
+            byte[]? current = File.Exists(fullPath) ? File.ReadAllBytes(fullPath) : null;
+            string? currentSha256 = current is null ? null : Sha256(current);
+            if (currentSha256 == change.BaseSha256)
             {
-                writes.Add((fullPath, change.Content));
+                writes.Add(new FileWrite(fullPath, current, change.Content));
             }
             // Two replicas can get the same answer. A file that has the new content is already applied.
-            else if (current != (change.Content is null ? null : Sha256(change.Content)))
+            else if (currentSha256 != (change.Content is null ? null : Sha256(change.Content)))
             {
                 conflicts.Add(change.Path);
             }
@@ -94,28 +95,77 @@ internal sealed class AssistantWorkingCopy(
 
         if (conflicts.Count > 0)
         {
-            return new AssistantChangeSetOutcome(conflicts, BranchChanged: false);
+            return new AssistantChangeSetOutcome.Conflict(conflicts);
         }
 
-        // Before the writes: a commit after a write that failed halfway still names the assistant.
-        AssistantAttribution.Mark(repo.Info.Path);
-        foreach ((string fullPath, byte[]? content) in writes)
+        if (writes.Count > 0)
         {
-            if (content is null)
+            WriteAllOrNothing(writes, repo.Info.Path);
+            AssistantAttribution.Mark(repo.Info.Path);
+        }
+
+        return new AssistantChangeSetOutcome.Applied();
+    }
+
+    /// <summary>
+    /// If a write fails, puts back the files written before it and the file that failed, which can be half written.
+    /// The working copy is marked only if that fails too, since then some of the assistant's changes can be left.
+    /// </summary>
+    private static void WriteAllOrNothing(List<FileWrite> writes, string gitDirectory)
+    {
+        int written = 0;
+        try
+        {
+            for (; written < writes.Count; written++)
             {
-                File.Delete(fullPath);
-                continue;
+                Write(writes[written].FullPath, writes[written].Content);
+            }
+        }
+        catch
+        {
+            bool restored = true;
+            for (int i = written; i >= 0; i--)
+            {
+                try
+                {
+                    Write(writes[i].FullPath, writes[i].Original);
+                }
+                catch (Exception)
+                {
+                    restored = false;
+                }
             }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-            await File.WriteAllBytesAsync(fullPath, content, cancellationToken);
+            if (!restored)
+            {
+                AssistantAttribution.Mark(gitDirectory);
+            }
+
+            throw;
+        }
+    }
+
+    private static void Write(string fullPath, byte[]? content)
+    {
+        if (content is null)
+        {
+            // File.Exists is false for a directory, which File.Delete refuses.
+            if (File.Exists(fullPath))
+            {
+                File.Delete(fullPath);
+            }
+
+            return;
         }
 
-        return new AssistantChangeSetOutcome([], BranchChanged: false);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        File.WriteAllBytes(fullPath, content);
     }
 
     private string RepositoryPath(AltinnRepoEditingContext editingContext) =>
         repositorySettings.Value.GetServicePath(editingContext.Org, editingContext.Repo, editingContext.Developer);
 
     private static string Sha256(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
+
+    private sealed record FileWrite(string FullPath, byte[]? Original, byte[]? Content);
 }

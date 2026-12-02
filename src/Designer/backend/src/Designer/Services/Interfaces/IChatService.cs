@@ -53,7 +53,7 @@ public interface IChatService
     /// Gets a thread that the developer created, in any app.
     /// </summary>
     /// <returns>The thread, or null if the developer has no thread with this id.</returns>
-    Task<ChatThreadEntity?> GetDeveloperThreadAsync(
+    Task<ChatThreadEntity?> GetDeveloperThread(
         Guid threadId,
         string developer,
         CancellationToken cancellationToken = default

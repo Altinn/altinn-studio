@@ -105,7 +105,8 @@ public class ChatService(IChatRepository repository, TimeProvider timeProvider, 
         return await repository.CreateMessageAsync(BuildMessage(threadId, request), cancellationToken);
     }
 
-    public Task<ChatThreadEntity?> GetDeveloperThreadAsync(
+    /// <inheritdoc/>
+    public Task<ChatThreadEntity?> GetDeveloperThread(
         Guid threadId,
         string developer,
         CancellationToken cancellationToken = default

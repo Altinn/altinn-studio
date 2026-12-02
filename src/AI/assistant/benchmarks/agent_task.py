@@ -14,6 +14,8 @@ from typing import Any
 
 import httpx
 
+from agents.services.git.git_ops import FileChange
+
 from . import app_checks, build_check
 from .app_model import load_app
 from .bench_app import DEFAULT_BRANCH, BenchApp, bench_org, clone_branch, create_bench_app
@@ -56,12 +58,12 @@ def app_files(tree: Path) -> list[dict]:
     ]
 
 
-def saved_changes(status: dict) -> list[dict]:
+def saved_changes(status: dict) -> list[FileChange]:
     """The change set of the final answer."""
     return (status.get("last_message") or {}).get("changes") or []
 
 
-def apply_changes(tree: Path, changes: list[dict]) -> None:
+def apply_changes(tree: Path, changes: list[FileChange]) -> None:
     """Write the change set into the app, as Designer does."""
     for change in changes:
         target = tree / change["path"]

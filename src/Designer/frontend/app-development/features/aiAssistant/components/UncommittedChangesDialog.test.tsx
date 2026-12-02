@@ -35,9 +35,15 @@ const changedTexts = statusWith({
 const clean = statusWith();
 const withPushRights = { ...repository, permissions: { admin: false, pull: true, push: true } };
 
+const defaultProps: UncommittedChangesDialogProps = {
+  message,
+  onSend: vi.fn(),
+  onClose: vi.fn(),
+};
+
 describe('UncommittedChangesDialog', () => {
   it('tells the user that the assistant works on top of their changes', () => {
-    renderDialog();
+    renderUncommittedChangesDialog();
 
     expect(
       screen.getByRole('dialog', { name: textMock('ai_assistant.uncommitted_changes_heading') }),
@@ -48,7 +54,7 @@ describe('UncommittedChangesDialog', () => {
   });
 
   it('is closed when no message waits', () => {
-    renderDialog({ message: null });
+    renderUncommittedChangesDialog({ message: null });
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -56,7 +62,7 @@ describe('UncommittedChangesDialog', () => {
   it('sends the message when the user continues without sharing', async () => {
     const user = userEvent.setup();
     const onSend = vi.fn();
-    renderDialog({ onSend });
+    renderUncommittedChangesDialog({ onSend });
 
     await user.click(continueButton());
 
@@ -67,7 +73,7 @@ describe('UncommittedChangesDialog', () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const onSend = vi.fn();
-    renderDialog({ onClose, onSend });
+    renderUncommittedChangesDialog({ onClose, onSend });
 
     await user.click(screen.getByRole('button', { name: textMock('general.close') }));
 
@@ -76,7 +82,7 @@ describe('UncommittedChangesDialog', () => {
   });
 
   it('offers to share first only to a user who can push', async () => {
-    renderDialog({}, { getRepoMetadata: vi.fn().mockResolvedValue(repository) });
+    renderUncommittedChangesDialog({}, { getRepoMetadata: vi.fn().mockResolvedValue(repository) });
 
     await screen.findByRole('button', {
       name: textMock('ai_assistant.uncommitted_changes_continue'),
@@ -91,7 +97,7 @@ describe('UncommittedChangesDialog', () => {
     const commitAndPushChanges = vi.fn().mockImplementation(async () => {
       getRepoStatus.mockResolvedValue(clean);
     });
-    renderDialog({ onSend }, { getRepoStatus, commitAndPushChanges });
+    renderUncommittedChangesDialog({ onSend }, { getRepoStatus, commitAndPushChanges });
 
     await user.click(await findShareFirstButton());
     await user.type(
@@ -116,7 +122,7 @@ describe('UncommittedChangesDialog', () => {
     const onSend = vi.fn();
     const getRepoStatus = vi.fn().mockResolvedValue(changedTexts);
     const commitAndPushChanges = vi.fn().mockRejectedValue(new Error('Gitea is down'));
-    renderDialog({ onSend }, { getRepoStatus, commitAndPushChanges });
+    renderUncommittedChangesDialog({ onSend }, { getRepoStatus, commitAndPushChanges });
 
     await user.click(await findShareFirstButton());
     await user.click(
@@ -141,7 +147,7 @@ const shareFirstButton = () =>
 const findShareFirstButton = () =>
   screen.findByRole('button', { name: textMock('ai_assistant.uncommitted_changes_share_first') });
 
-const renderDialog = (
+const renderUncommittedChangesDialog = (
   props: Partial<UncommittedChangesDialogProps> = {},
   queries: Partial<ServicesContextProps> = {},
 ) =>
@@ -154,4 +160,4 @@ const renderDialog = (
     undefined,
     {},
     `/${org}/${app}`,
-  )(<UncommittedChangesDialog message={message} onSend={vi.fn()} onClose={vi.fn()} {...props} />);
+  )(<UncommittedChangesDialog {...defaultProps} {...props} />);

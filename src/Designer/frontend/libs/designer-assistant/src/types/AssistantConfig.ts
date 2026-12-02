@@ -1,6 +1,4 @@
 export interface AssistantMessageData {
-  /** The files that Designer wrote into the working copy. */
-  filesChanged?: string[];
   traceId?: string;
   eventId?: string;
 }

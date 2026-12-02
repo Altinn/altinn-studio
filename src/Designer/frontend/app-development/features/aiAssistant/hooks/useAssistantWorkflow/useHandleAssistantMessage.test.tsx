@@ -3,9 +3,6 @@ import type { MockedFunction } from 'vitest';
 import { act } from '@testing-library/react';
 import type { AssistantMessageEvent, UserMessage, WorkflowEvent } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
-import { app, org } from '@designer/testing/testids';
-import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
-import { QueryKey } from 'app-shared/types/QueryKey';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
 import { createThreadState, renderUseAssistantWorkflow, renderWithAgentEvents } from './testUtils';
 
@@ -105,48 +102,6 @@ describe('useHandleAssistantMessage', () => {
     expect(threads.refreshMessages).toHaveBeenCalledWith('thread-a');
     expect(threads.refreshMessages).not.toHaveBeenCalledWith('thread-b');
   });
-
-  it("refreshes the app's queries, the repo status among them, after an answer that changed files", async () => {
-    const queryClient = createQueryClientMock();
-    queryClient.setQueryData([QueryKey.RepoStatus, org, app], {});
-    queryClient.setQueryData([QueryKey.TextResources, org, app], {});
-    queryClient.setQueryData([QueryKey.TextResources, org, 'other-app'], {});
-    const { sendEvent } = renderWithAgentEvents(
-      createThreadState({ selectedThreadId: 'thread-a' }),
-      {},
-      queryClient,
-    );
-
-    await act(async () =>
-      sendEvent({
-        type: 'assistant_message',
-        session_id: 'thread-a',
-        data: { filesChanged: ['App/config/texts/resource.en.json'] },
-      }),
-    );
-
-    const isInvalidated = (key: string[]) => queryClient.getQueryState(key)?.isInvalidated;
-    expect(isInvalidated([QueryKey.RepoStatus, org, app])).toBe(true);
-    expect(isInvalidated([QueryKey.TextResources, org, app])).toBe(true);
-    expect(isInvalidated([QueryKey.TextResources, org, 'other-app'])).toBe(false);
-  });
-
-  it.each([{}, { filesChanged: [] }])(
-    "leaves the app's queries as they were after an answer that changed no files: %o",
-    async (data) => {
-      const queryClient = createQueryClientMock();
-      queryClient.setQueryData([QueryKey.RepoStatus, org, app], {});
-      const { sendEvent } = renderWithAgentEvents(
-        createThreadState({ selectedThreadId: 'thread-a' }),
-        {},
-        queryClient,
-      );
-
-      await act(async () => sendEvent({ type: 'assistant_message', session_id: 'thread-a', data }));
-
-      expect(queryClient.getQueryState([QueryKey.RepoStatus, org, app])?.isInvalidated).toBe(false);
-    },
-  );
 });
 
 const nextMessage: UserMessage = {

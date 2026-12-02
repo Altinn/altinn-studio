@@ -3,11 +3,8 @@ import type { MockedFunction } from 'vitest';
 import { act } from '@testing-library/react';
 import type { UserMessage, WorkflowEvent } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
-import { app, org } from '@designer/testing/testids';
-import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
-import { QueryKey } from 'app-shared/types/QueryKey';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
-import { createThreadState, renderUseAssistantWorkflow, renderWithAgentEvents } from './testUtils';
+import { createThreadState, renderUseAssistantWorkflow } from './testUtils';
 
 vi.mock('../useAssistantWebSocket/useAssistantWebSocket');
 
@@ -468,25 +465,6 @@ describe('useWorkflowEvents', () => {
     // The cancelling tab deleted the aborted user message — every tab must
     // refetch the thread so the deleted message disappears everywhere.
     expect(threads.refreshMessages).toHaveBeenCalledWith('thread-a');
-  });
-
-  it("does not refresh this app's queries for a run belonging to another app", async () => {
-    const queryClient = createQueryClientMock();
-    queryClient.setQueryData([QueryKey.RepoStatus, org, app], {});
-    const threads = createThreadState({ selectedThreadId: 'thread-a' });
-    const { sendEvent } = renderWithAgentEvents(threads, {}, queryClient);
-
-    await act(async () =>
-      sendEvent({
-        type: 'assistant_message',
-        session_id: 'thread-from-other-app',
-        data: { filesChanged: ['App/ui/layouts/Side1.json'] },
-      }),
-    );
-
-    expect(queryClient.getQueryState([QueryKey.RepoStatus, org, app])?.isInvalidated).toBe(false);
-    expect(threads.createMessage).not.toHaveBeenCalled();
-    expect(threads.refreshMessages).not.toHaveBeenCalled();
   });
 
   it('ignores an error event for a run belonging to another app', async () => {
