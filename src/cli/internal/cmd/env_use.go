@@ -70,7 +70,7 @@ func (c *EnvCommand) refuseIfInUse(subcommand string, force bool) error {
 		holders.WriteString("\n  " + envlease.Describe(lease))
 	}
 	return fmt.Errorf(
-		"%w by %s; run '%s env %s --force' to go ahead anyway%s",
+		"%w by %s, so it is left as it is; '%s env %s --force' would pull it away from them%s",
 		errEnvironmentInUse, processCount(len(others)), osutil.CurrentBin(), subcommand, holders.String(),
 	)
 }
