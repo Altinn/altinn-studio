@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Authorization.ABAC.Xacml.JsonProfile;
 using Altinn.Common.PEP.Configuration;
@@ -15,6 +16,9 @@ using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Configuration;
 using Altinn.Platform.Storage.Helpers;
 using Altinn.Platform.Storage.Models;
+using Altinn.Platform.Storage.Repository;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -33,16 +37,19 @@ namespace Altinn.Platform.Storage.Authorization;
 /// <param name="settings">General configuration settings</param>
 /// <param name="memoryCache">The memory cache</param>
 /// <param name="pepSettings">The settings for pep</param>
+/// <param name="instanceRepository">Repository used to load the instance an authorization decision concerns.</param>
 public class AuthorizationService(
     IPDP pdp,
     IClaimsPrincipalProvider claimsPrincipalProvider,
     ILogger<AuthorizationService> logger,
     IOptions<GeneralSettings> settings,
     IMemoryCache memoryCache,
-    IOptions<PepSettings> pepSettings
+    IOptions<PepSettings> pepSettings,
+    IInstanceRepository instanceRepository
 ) : IAuthorization
 {
     private readonly IPDP _pdp = pdp;
+    private readonly IInstanceRepository _instanceRepository = instanceRepository;
     private readonly IClaimsPrincipalProvider _claimsPrincipalProvider = claimsPrincipalProvider;
     private readonly ILogger<AuthorizationService> _logger = logger;
     private readonly GeneralSettings _settings = settings.Value;
@@ -59,31 +66,35 @@ public class AuthorizationService(
     private const string ResourceId = "r";
 
     /// <inheritdoc />
-    public async Task<List<MessageBoxInstance>> AuthorizeMesseageBoxInstances(
+    public async Task<(
+        List<MessageBoxInstance> Instances,
+        ProblemDetails Problem
+    )> AuthorizeMessageBoxInstances(
         List<InstanceInternal> instances,
-        bool keyAccessMode
+        bool keyAccessMode,
+        bool unavailableWhenUndecided = false
     )
     {
-        if (instances.Count <= 0)
+        if (instances.Count == 0)
         {
-            return [];
+            return ([], null);
         }
 
         SortedList<Guid, MessageBoxInstance> authorizedInstanceList = [];
-        List<string> actionTypes = ["read"];
+        List<string> actionTypes = [AuthorizationActions.Read];
         if (_settings.AuthorizeA2ListInstancesWrite || keyAccessMode)
         {
-            actionTypes.Add("write");
+            actionTypes.Add(AuthorizationActions.Write);
         }
 
         if (_settings.AuthorizeA2ListInstancesDelete || keyAccessMode)
         {
-            actionTypes.Add("delete");
+            actionTypes.Add(AuthorizationActions.Delete);
         }
 
         if (keyAccessMode)
         {
-            actionTypes.Add("instantiate");
+            actionTypes.Add(AuthorizationActions.Instantiate);
         }
 
         if (
@@ -96,7 +107,7 @@ public class AuthorizationService(
             )
         )
         {
-            actionTypes.Add("sign");
+            actionTypes.Add(AuthorizationActions.Sign);
         }
 
         ClaimsPrincipal user = _claimsPrincipalProvider.GetUser();
@@ -106,75 +117,123 @@ public class AuthorizationService(
             actionTypes
         );
 
-        XacmlJsonResponse response = await _pdp.GetDecisionForRequest(xacmlJsonRequest);
-        if (response != null && response.Response?.Count > 0)
+        XacmlJsonResponse response = await AskPdp(xacmlJsonRequest);
+        if (response?.Response is not { Count: > 0 })
         {
-            foreach (
-                XacmlJsonResult result in response.Response.Where(result =>
-                    DecisionHelper.ValidateDecisionResult(result, user)
+            LogNoDecision(nameof(AuthorizeMessageBoxInstances), xacmlJsonRequest);
+            return (null, AuthorizationProblems.AuthorizationUnavailable());
+        }
+
+        // An instance is listed when any of its actions is permitted. An instance that Altinn
+        // Authorization could not decide on is left out, as a refused one is: it may stay undecided, for
+        // example when its app has no policy, and must not make the whole list fail.
+        int undecidedResults = 0;
+        HashSet<Guid?> undecidedInstances = [];
+        foreach (XacmlJsonResult result in response.Response)
+        {
+            if (!AuthorizationProblems.IsDecided(result))
+            {
+                undecidedResults++;
+                undecidedInstances.Add(GetInstanceAndAction(result).InstanceGuid);
+                continue;
+            }
+
+            (Guid? instanceGuid, string actiontype) = GetInstanceAndAction(result);
+            if (instanceGuid is null || !DecisionHelper.ValidateDecisionResult(result, user))
+            {
+                continue;
+            }
+
+            InstanceInternal authorizedInstance = instances.First(i => i.Id == instanceGuid);
+
+            if (
+                !authorizedInstanceList.TryGetValue(
+                    authorizedInstance.Id,
+                    out MessageBoxInstance authorizedMessageBoxInstance
                 )
             )
             {
-                string instanceId = string.Empty;
-                string actiontype = string.Empty;
+                authorizedMessageBoxInstance = InstanceHelper.ConvertToMessageBoxInstance(
+                    authorizedInstance
+                );
+                authorizedInstanceList[authorizedInstance.Id] = authorizedMessageBoxInstance;
+            }
 
-                foreach (var attributes in result.Category.Select(c => c.Attribute))
-                {
-                    foreach (var attribute in attributes)
-                    {
-                        if (attribute.AttributeId.Equals(XacmlResourceActionId))
-                        {
-                            actiontype = attribute.Value;
-                        }
-
-                        if (attribute.AttributeId.Equals(AltinnXacmlUrns.InstanceId))
-                        {
-                            instanceId = attribute.Value;
-                        }
-                    }
-                }
-
-                Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
-                InstanceInternal authorizedInstance = instances.First(i => i.Id == instanceGuid);
-
-                if (
-                    !authorizedInstanceList.TryGetValue(
-                        authorizedInstance.Id,
-                        out MessageBoxInstance authorizedMessageBoxInstance
-                    )
-                )
-                {
-                    authorizedMessageBoxInstance = InstanceHelper.ConvertToMessageBoxInstance(
-                        authorizedInstance
-                    );
-                    authorizedInstanceList[authorizedInstance.Id] = authorizedMessageBoxInstance;
-                }
-
-                switch (actiontype)
-                {
-                    case "write":
-                        authorizedMessageBoxInstance.AuthorizedForWrite = true;
-                        break;
-                    case "delete":
-                        authorizedMessageBoxInstance.AllowDelete = true;
-                        break;
-                    case "instantiate":
-                        authorizedMessageBoxInstance.AllowNewCopy = true;
-                        break;
-                    case "sign":
-                        authorizedMessageBoxInstance.AuthorizedForSign = true;
-                        break;
-                    case "read":
-                        break;
-                }
+            switch (actiontype)
+            {
+                case AuthorizationActions.Write:
+                    authorizedMessageBoxInstance.AuthorizedForWrite = true;
+                    break;
+                case AuthorizationActions.Delete:
+                    authorizedMessageBoxInstance.AllowDelete = true;
+                    break;
+                case AuthorizationActions.Instantiate:
+                    authorizedMessageBoxInstance.AllowNewCopy = true;
+                    break;
+                case AuthorizationActions.Sign:
+                    authorizedMessageBoxInstance.AuthorizedForSign = true;
+                    break;
+                case AuthorizationActions.Read:
+                    break;
             }
         }
 
-        return authorizedInstanceList.Values.ToList();
+        // A result that names no instance may be about any of them.
+        if (
+            unavailableWhenUndecided
+            && instances.Exists(i =>
+                !authorizedInstanceList.ContainsKey(i.Id)
+                && (undecidedInstances.Contains(null) || undecidedInstances.Contains(i.Id))
+            )
+        )
+        {
+            LogNoDecision(nameof(AuthorizeMessageBoxInstances), xacmlJsonRequest);
+            return (null, AuthorizationProblems.AuthorizationUnavailable());
+        }
+
+        LogUndecidedResults(
+            nameof(AuthorizeMessageBoxInstances),
+            undecidedResults,
+            xacmlJsonRequest
+        );
+
+        return (authorizedInstanceList.Values.ToList(), null);
+    }
+
+    /// <summary>
+    /// The instance and the action that a result of a multi-decision request is about, from the
+    /// attributes the PDP returns with it.
+    /// </summary>
+    private static (Guid? InstanceGuid, string Action) GetInstanceAndAction(XacmlJsonResult result)
+    {
+        string instanceId = null;
+        string action = null;
+        foreach (
+            XacmlJsonAttribute attribute in result.Category?.SelectMany(c => c.Attribute ?? [])
+                ?? []
+        )
+        {
+            if (attribute.AttributeId == XacmlResourceActionId)
+            {
+                action = attribute.Value;
+            }
+            else if (attribute.AttributeId == AltinnXacmlUrns.InstanceId)
+            {
+                instanceId = attribute.Value;
+            }
+        }
+
+        string[] parts = instanceId?.Split('/');
+        return (
+            parts is [_, var guid] && Guid.TryParse(guid, out Guid instanceGuid)
+                ? instanceGuid
+                : null,
+            action
+        );
     }
 
     /// <inheritdoc />
-    public async Task<bool> AuthorizeInstanceAction(
+    public async Task<ProblemDetails> AuthorizeInstanceAction(
         InstanceInternal instance,
         string action,
         string task = null
@@ -210,83 +269,192 @@ public class AuthorizationService(
             );
         }
 
-        XacmlJsonResponse response = await _pdp.GetDecisionForRequest(request);
-
-        if (response?.Response == null)
-        {
-            _logger.LogInformation(
-                "// Authorization Helper // Authorize instance action failed for request: {request}.",
-                JsonSerializer.Serialize(request)
-            );
-            return false;
-        }
-
-        bool authorized = DecisionHelper.ValidatePdpDecision(response.Response, user);
-        return authorized;
+        XacmlJsonResponse response = await AskPdp(request);
+        return ToProblem(response, user, nameof(AuthorizeInstanceAction), request);
     }
 
     /// <inheritdoc />
-    public async Task<bool> AuthorizeEnrichedInstanceAction(
-        InstanceInternal instance,
-        string action
+    public async Task<(InstanceInternal Instance, ProblemDetails Problem)> GetAuthorizedInstance(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        string action,
+        bool includeElements,
+        CancellationToken cancellationToken,
+        bool syncAdapterBypass = false
     )
     {
-        string org = instance.Org;
-        string app = instance.AppId.Split('/')[1];
-        int instanceOwnerPartyId = int.Parse(instance.InstanceOwner.PartyId);
-
-        ClaimsPrincipal user = _claimsPrincipalProvider.GetUser();
-        XacmlJsonRequestRoot request = DecisionHelper.CreateDecisionRequest(
-            org,
-            app,
-            user,
-            action,
-            instanceOwnerPartyId,
-            instance.Id
+        InstanceInternal instance = await _instanceRepository.GetOne(
+            instanceGuid,
+            includeElements,
+            cancellationToken
         );
 
-        EnrichXacmlJsonRequest(request, instance);
-
-        string cacheKey = GetCacheKeyForDecisionRequest(request);
-        if (!_memoryCache.TryGetValue(cacheKey, out XacmlJsonResponse response))
+        // Altinn Authorization looks a missing instance up in Storage and cannot decide, so it is not asked.
+        if (instance is null)
         {
-            response = await _pdp.GetDecisionForRequest(request);
-
-            if (response?.Response is not null)
-            {
-                _memoryCache.Set(
-                    cacheKey,
-                    response,
-                    new MemoryCacheEntryOptions()
-                        .SetPriority(CacheItemPriority.High)
-                        .SetAbsoluteExpiration(
-                            new TimeSpan(0, _pepSettings.PdpDecisionCachingTimeout, 0)
-                        )
-                );
-            }
+            return (null, AuthorizationProblems.NotFound(instanceOwnerPartyId, instanceGuid));
         }
 
-        if (response?.Response == null)
-        {
-            _logger.LogInformation(
-                "// Authorization Helper // AuthorizeEnrichedInstanceAction failed for request: {request}.",
-                JsonSerializer.Serialize(request)
-            );
-            return false;
-        }
-
-        return DecisionHelper.ValidatePdpDecision(response.Response, user);
+        ProblemDetails problem = await AuthorizeInstanceRequest(
+            instance,
+            action,
+            syncAdapterBypass,
+            cancellationToken
+        );
+        return problem is null ? (instance, null) : (null, problem);
     }
 
     /// <inheritdoc />
-    public async Task<bool> AuthorizeAnyOfInstanceActions(
+    public async Task<ProblemDetails> AuthorizeInstanceRequest(
+        InstanceInternal instance,
+        string action,
+        bool syncAdapterBypass = false,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (syncAdapterBypass && HasSyncAdapterScope())
+        {
+            return null;
+        }
+
+        // Altinn Authorization looks a missing instance up in Storage and answers Indeterminate, so it
+        // is not asked. Every caller gets the same answer whether or not the instance exists.
+        if (instance is null)
+        {
+            return AuthorizationProblems.Forbidden();
+        }
+
+        ClaimsPrincipal user = _claimsPrincipalProvider.GetUser();
+
+        XacmlJsonRequestRoot request = DecisionHelper.CreateDecisionRequest(
+            null,
+            null,
+            user,
+            action
+        );
+        SetResourceFromInstance(request, instance);
+        XacmlJsonResponse response = await GetDecisionForRequestWithCache(
+            request,
+            cancellationToken
+        );
+
+        return ToProblem(response, user, nameof(AuthorizeInstanceRequest), request);
+    }
+
+    /// <summary>
+    /// Turns a single PDP decision into the problem to answer with: null when the user is authorized,
+    /// 503 when Altinn Authorization gave no decision, and 403 otherwise.
+    /// </summary>
+    private ProblemDetails ToProblem(
+        XacmlJsonResponse response,
+        ClaimsPrincipal user,
+        string operation,
+        XacmlJsonRequestRoot request
+    )
+    {
+        if (!AuthorizationProblems.HasDecision(response))
+        {
+            LogNoDecision(operation, request);
+            return AuthorizationProblems.AuthorizationUnavailable();
+        }
+
+        return DecisionHelper.ValidatePdpDecision(response.Response, user)
+            ? null
+            : AuthorizationProblems.Forbidden();
+    }
+
+    /// <summary>
+    /// Logs that Altinn Authorization gave no decision. The subject is left out, because it holds the
+    /// caller's identifiers.
+    /// </summary>
+    private void LogNoDecision(string operation, XacmlJsonRequestRoot request) =>
+        _logger.LogWarning(
+            "// Authorization Helper // {Operation} got no decision from Altinn Authorization for actions {Actions} on {ResourceCount} resources of apps {Apps}.",
+            operation,
+            string.Join(',', GetAttributeValues(request.Request.Action, XacmlResourceActionId)),
+            request.Request.Resource?.Count ?? 0,
+            GetApps(request)
+        );
+
+    /// <summary>
+    /// Logs that a list left out instances because Altinn Authorization gave no decision on some of
+    /// their actions. The subject is left out, because it holds the caller's identifiers.
+    /// </summary>
+    private void LogUndecidedResults(
+        string operation,
+        int undecidedResults,
+        XacmlJsonRequestRoot request
+    )
+    {
+        if (undecidedResults == 0)
+        {
+            return;
+        }
+
+        _logger.LogWarning(
+            "// Authorization Helper // {Operation} got no decision on {UndecidedResults} of the results for actions {Actions} on {ResourceCount} resources of apps {Apps}, and left those out.",
+            operation,
+            undecidedResults,
+            string.Join(',', GetAttributeValues(request.Request.Action, XacmlResourceActionId)),
+            request.Request.Resource?.Count ?? 0,
+            GetApps(request)
+        );
+    }
+
+    private static string GetApps(XacmlJsonRequestRoot request) =>
+        string.Join(
+            ',',
+            GetAttributeValues(request.Request.Resource, AltinnXacmlUrns.OrgId)
+                .Zip(
+                    GetAttributeValues(request.Request.Resource, AltinnXacmlUrns.AppId),
+                    (org, app) => $"{org}/{app}"
+                )
+                .Distinct()
+        );
+
+    private static IEnumerable<string> GetAttributeValues(
+        List<XacmlJsonCategory> categories,
+        string attributeId
+    ) =>
+        (categories ?? [])
+            .SelectMany(category => category.Attribute ?? [])
+            .Where(attribute => attribute.AttributeId == attributeId)
+            .Select(attribute => attribute.Value);
+
+    /// <summary>
+    /// Asks Altinn Authorization for a decision. A request that times out gives no decision, like an
+    /// unanswered one, so that the caller can retry. Cancellation by the caller is passed on.
+    /// </summary>
+    private async Task<XacmlJsonResponse> AskPdp(
+        XacmlJsonRequestRoot request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        try
+        {
+            return await _pdp.GetDecisionForRequest(request, cancellationToken);
+        }
+        catch (TaskCanceledException e)
+            when (e.InnerException is TimeoutException && !cancellationToken.IsCancellationRequested
+            )
+        {
+            _logger.LogWarning(
+                e,
+                "// Authorization Helper // The request to Altinn Authorization timed out."
+            );
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<ProblemDetails> AuthorizeAnyOfInstanceActions(
         InstanceInternal instance,
         List<string> actions
     )
     {
         if (actions.Count == 0)
         {
-            return false;
+            return AuthorizationProblems.Forbidden();
         }
 
         ClaimsPrincipal user = _claimsPrincipalProvider.GetUser();
@@ -296,36 +464,47 @@ public class AuthorizationService(
             "// Authorization Helper // AuthorizeAnyOfInstanceActions // request: {Request}",
             JsonSerializer.Serialize(request)
         );
-        XacmlJsonResponse response = await _pdp.GetDecisionForRequest(request);
+        XacmlJsonResponse response = await AskPdp(request);
 
         _logger.LogDebug(
             "// Authorization Helper // AuthorizeAnyOfInstanceActions // response: {Response}",
             JsonSerializer.Serialize(response)
         );
-        if (response?.Response != null)
+
+        // One permitted action is enough, even when Altinn Authorization could not decide on another.
+        if (
+            response?.Response is not null
+            && response.Response.Exists(result =>
+                AuthorizationProblems.IsDecided(result)
+                && DecisionHelper.ValidateDecisionResult(result, user)
+            )
+        )
         {
-            return response.Response.Exists(result =>
-                DecisionHelper.ValidateDecisionResult(result, user)
-            );
+            return null;
         }
 
-        _logger.LogInformation(
-            "// Authorization Helper // Authorize instance action failed for request: {request}.",
-            JsonSerializer.Serialize(request)
-        );
-        return false;
+        if (!AuthorizationProblems.HasDecision(response))
+        {
+            LogNoDecision(nameof(AuthorizeAnyOfInstanceActions), request);
+            return AuthorizationProblems.AuthorizationUnavailable();
+        }
+
+        return AuthorizationProblems.Forbidden();
     }
 
     /// <inheritdoc />
-    public async Task<List<InstanceInternal>> AuthorizeInstances(List<InstanceInternal> instances)
+    public async Task<(
+        List<InstanceInternal> Instances,
+        ProblemDetails Problem
+    )> AuthorizeInstances(List<InstanceInternal> instances)
     {
-        if (instances.Count <= 0)
+        if (instances.Count == 0)
         {
-            return instances;
+            return ([], null);
         }
 
         List<InstanceInternal> authorizedInstanceList = [];
-        List<string> actionTypes = new() { "read" };
+        List<string> actionTypes = new() { AuthorizationActions.Read };
 
         ClaimsPrincipal user = _claimsPrincipalProvider.GetUser();
         XacmlJsonRequestRoot xacmlJsonRequest = CreateMultiDecisionRequest(
@@ -333,11 +512,23 @@ public class AuthorizationService(
             instances,
             actionTypes
         );
-        XacmlJsonResponse response = await _pdp.GetDecisionForRequest(xacmlJsonRequest);
+        XacmlJsonResponse response = await AskPdp(xacmlJsonRequest);
+        if (response?.Response is not { Count: > 0 })
+        {
+            LogNoDecision(nameof(AuthorizeInstances), xacmlJsonRequest);
+            return (null, AuthorizationProblems.AuthorizationUnavailable());
+        }
 
+        // An instance that Altinn Authorization could not decide on is left out, as a refused one is.
+        LogUndecidedResults(
+            nameof(AuthorizeInstances),
+            response.Response.Count(result => !AuthorizationProblems.IsDecided(result)),
+            xacmlJsonRequest
+        );
         foreach (
             XacmlJsonResult result in response.Response.Where(result =>
-                DecisionHelper.ValidateDecisionResult(result, user)
+                AuthorizationProblems.IsDecided(result)
+                && DecisionHelper.ValidateDecisionResult(result, user)
             )
         )
         {
@@ -361,7 +552,7 @@ public class AuthorizationService(
             authorizedInstanceList.Add(instance);
         }
 
-        return authorizedInstanceList;
+        return (authorizedInstanceList, null);
     }
 
     /// <inheritdoc />
@@ -371,8 +562,11 @@ public class AuthorizationService(
 
         if (!string.IsNullOrWhiteSpace(contextScope))
         {
+            // A null or empty required scope must never match: null would throw in Contains and
+            // empty would match any scope, silently granting access on a misconfiguration.
             return requiredScope.Exists(scope =>
-                contextScope.Contains(scope, StringComparison.InvariantCultureIgnoreCase)
+                !string.IsNullOrEmpty(scope)
+                && contextScope.Contains(scope, StringComparison.InvariantCultureIgnoreCase)
             );
         }
 
@@ -382,6 +576,13 @@ public class AuthorizationService(
     /// <inheritdoc />
     public bool UserHasRequiredScope(string requiredScope)
     {
+        // A null or empty required scope must never match: null would throw in Contains and
+        // empty would match any scope, silently granting access on a misconfiguration.
+        if (string.IsNullOrEmpty(requiredScope))
+        {
+            return false;
+        }
+
         var contextScope = GetContextScope();
 
         if (!string.IsNullOrWhiteSpace(contextScope))
@@ -400,7 +601,35 @@ public class AuthorizationService(
         XacmlJsonRequestRoot xacmlJsonRequest
     )
     {
-        return await _pdp.GetDecisionForRequest(xacmlJsonRequest);
+        return await AskPdp(xacmlJsonRequest);
+    }
+
+    /// <summary>
+    /// Gets the decision from the cache when present, otherwise asks the PDP and caches a non-null response.
+    /// </summary>
+    private async Task<XacmlJsonResponse> GetDecisionForRequestWithCache(
+        XacmlJsonRequestRoot request,
+        CancellationToken cancellationToken
+    )
+    {
+        string cacheKey = GetCacheKeyForDecisionRequest(request);
+
+        if (!_memoryCache.TryGetValue(cacheKey, out XacmlJsonResponse response))
+        {
+            // Key not in cache, so get decision from PDP.
+            response = await AskPdp(request, cancellationToken);
+
+            // Set the cache options
+            MemoryCacheEntryOptions cacheEntryOptions = new MemoryCacheEntryOptions()
+                .SetPriority(CacheItemPriority.High)
+                .SetAbsoluteExpiration(new TimeSpan(0, _pepSettings.PdpDecisionCachingTimeout, 0));
+            if (AuthorizationProblems.HasDecision(response))
+            {
+                _memoryCache.Set(cacheKey, response, cacheEntryOptions);
+            }
+        }
+
+        return response;
     }
 
     /// <summary>
@@ -431,82 +660,62 @@ public class AuthorizationService(
     }
 
     /// <summary>
-    /// Replaces Resource attributes with data from instance. Add all relevant values so PDP have it all
+    /// Replaces the resource attributes with the instance's identity and process context so the PDP has it all.
     /// </summary>
-    /// <param name="jsonRequest">The JSON Request</param>
-    /// <param name="instance">The instance</param>
-    public static void EnrichXacmlJsonRequest(
-        XacmlJsonRequestRoot jsonRequest,
+    private static void SetResourceFromInstance(
+        XacmlJsonRequestRoot request,
         InstanceInternal instance
     )
     {
-        XacmlJsonCategory resourceCategory = new() { Attribute = new List<XacmlJsonAttribute>() };
-
         var instanceProps = GetInstanceProperties(instance);
 
+        XacmlJsonCategory resource = new() { Attribute = [] };
         if (instanceProps.Task != null)
         {
-            resourceCategory.Attribute.Add(
-                DecisionHelper.CreateXacmlJsonAttribute(
-                    XacmlResourceTaskId,
-                    instanceProps.Task,
-                    DefaultType,
-                    DefaultIssuer
-                )
-            );
+            AddResourceAttribute(resource, XacmlResourceTaskId, instanceProps.Task);
         }
-        else if (instance.Process?.EndEvent != null)
+        else
         {
-            resourceCategory.Attribute.Add(
-                DecisionHelper.CreateXacmlJsonAttribute(
-                    XacmlResourceEndId,
-                    instance.Process.EndEvent,
-                    DefaultType,
-                    DefaultIssuer
-                )
-            );
+            AddResourceAttribute(resource, XacmlResourceEndId, instance.Process?.EndEvent);
         }
 
-        if (!string.IsNullOrWhiteSpace(instanceProps.InstanceId))
+        AddResourceAttribute(
+            resource,
+            AltinnXacmlUrns.InstanceId,
+            instanceProps.InstanceId,
+            includeResult: true
+        );
+        AddResourceAttribute(resource, AltinnXacmlUrns.PartyId, instanceProps.InstanceOwnerPartyId);
+        AddResourceAttribute(resource, AltinnXacmlUrns.OrgId, instanceProps.Org);
+        AddResourceAttribute(resource, AltinnXacmlUrns.AppId, instanceProps.App);
+
+        request.Request.Resource = [resource];
+    }
+
+    /// <summary>
+    /// Adds a resource attribute unless the value is empty.
+    /// </summary>
+    private static void AddResourceAttribute(
+        XacmlJsonCategory resource,
+        string attributeId,
+        string value,
+        bool includeResult = false
+    )
+    {
+        if (string.IsNullOrWhiteSpace(value))
         {
-            resourceCategory.Attribute.Add(
-                DecisionHelper.CreateXacmlJsonAttribute(
-                    AltinnXacmlUrns.InstanceId,
-                    instanceProps.InstanceId,
-                    DefaultType,
-                    DefaultIssuer,
-                    true
-                )
-            );
+            return;
         }
 
-        resourceCategory.Attribute.Add(
+        resource.Attribute.Add(
             DecisionHelper.CreateXacmlJsonAttribute(
-                AltinnXacmlUrns.PartyId,
-                instanceProps.InstanceOwnerPartyId,
+                attributeId,
+                value,
                 DefaultType,
-                DefaultIssuer
+                DefaultIssuer,
+                includeResult
             )
         );
-        resourceCategory.Attribute.Add(
-            DecisionHelper.CreateXacmlJsonAttribute(
-                AltinnXacmlUrns.OrgId,
-                instanceProps.Org,
-                DefaultType,
-                DefaultIssuer
-            )
-        );
-        resourceCategory.Attribute.Add(
-            DecisionHelper.CreateXacmlJsonAttribute(
-                AltinnXacmlUrns.AppId,
-                instanceProps.App,
-                DefaultType,
-                DefaultIssuer
-            )
-        );
-
-        // Replaces the current Resource attributes
-        jsonRequest.Request.Resource = new List<XacmlJsonCategory> { resourceCategory };
     }
 
     private string GetContextScope()
@@ -769,5 +978,20 @@ public class AuthorizationService(
             + subjectKey.ToString()
             + actionKey.ToString()
             + resourceKey.ToString();
+    }
+
+    /// <inheritdoc />
+    public bool HasSyncAdapterScope()
+    {
+        string scope = _settings.InstanceSyncAdapterScope;
+        string contextScope = GetContextScope();
+        if (string.IsNullOrEmpty(scope) || string.IsNullOrWhiteSpace(contextScope))
+        {
+            return false;
+        }
+
+        return contextScope
+            .Split((char[])null, StringSplitOptions.RemoveEmptyEntries)
+            .Contains(scope, StringComparer.Ordinal);
     }
 }

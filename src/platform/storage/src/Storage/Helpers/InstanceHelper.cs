@@ -57,7 +57,7 @@ public static class InstanceHelper
 
         if (instance.Status?.Substatus != null)
         {
-            messageBoxInstance.Substatus = new Substatus
+            messageBoxInstance.Substatus = new MessageBoxSubstatus
             {
                 Label = instance.Status.Substatus.Label,
                 Description = instance.Status.Substatus.Description,

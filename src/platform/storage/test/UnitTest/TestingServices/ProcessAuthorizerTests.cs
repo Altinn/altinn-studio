@@ -1,11 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading.Tasks;
+using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Authorization;
-using Altinn.Platform.Storage.Configuration;
+using Altinn.Platform.Storage.Helpers;
 using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Models;
+using Altinn.Platform.Storage.Repository;
+using Altinn.Platform.Storage.UnitTest.Mocks;
 using AltinnCore.Authentication.Constants;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
@@ -16,61 +21,59 @@ public class ProcessAuthorizerTests
 {
     private const string AppOrg = "ttd";
 
-    private readonly Mock<IAuthorization> _authorizationMock = new();
-    private readonly Mock<IClaimsPrincipalProvider> _claimsPrincipalProviderMock = new();
+    private readonly Mock<IPDP> _pdp = new();
+    private readonly DefaultHttpContext _httpContext = new();
+
+    // The PDP's decision per action and task. Every other question is denied.
+    private readonly Dictionary<(string Action, string? Task), string> _decisions = [];
 
     public ProcessAuthorizerTests()
     {
-        _claimsPrincipalProviderMock.Setup(p => p.GetUser()).Returns(new ClaimsPrincipal());
+        _pdp.SetupDecisions(question =>
+            _decisions.GetValueOrDefault((question.Action, question.Task), PdpMockExtensions.Deny)
+        );
     }
 
-    private static readonly IOptions<GeneralSettings> _settings = Options.Create(
-        new GeneralSettings { InstanceSyncAdapterScope = "altinn:storage/instances.syncadapter" }
-    );
-
     private ProcessAuthorizer CreateSut() =>
-        new(_authorizationMock.Object, _claimsPrincipalProviderMock.Object, _settings);
+        new(
+            AuthorizationServiceFactory.Create(_pdp, new Mock<IInstanceRepository>(), _httpContext),
+            new ClaimsPrincipalProvider(new HttpContextAccessor { HttpContext = _httpContext })
+        );
 
     private static InstanceInternal CreateInstance(
         string taskId = "Task_1",
         string altinnTaskType = "data"
     ) =>
-        new()
-        {
-            Id = Guid.NewGuid(),
-            Org = AppOrg,
-            Process = new ProcessState
+        CreateInstance(
+            new ProcessState
             {
                 CurrentTask = new ProcessElementInfo
                 {
                     ElementId = taskId,
                     AltinnTaskType = altinnTaskType,
                 },
-            },
+            }
+        );
+
+    private static InstanceInternal CreateInstance(ProcessState? process) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            Org = AppOrg,
+            AppId = $"{AppOrg}/test-app",
+            InstanceOwner = new InstanceOwner { PartyId = "1337" },
+            Process = process,
         };
 
     private void SetupCallerOrg(string org) =>
-        _claimsPrincipalProviderMock
-            .Setup(p => p.GetUser())
-            .Returns(
-                new ClaimsPrincipal(new ClaimsIdentity([new Claim(AltinnCoreClaimTypes.Org, org)]))
-            );
-
-    private void VerifyPdpNeverAsked() =>
-        _authorizationMock.Verify(
-            a =>
-                a.AuthorizeInstanceAction(
-                    It.IsAny<InstanceInternal>(),
-                    It.IsAny<string>(),
-                    It.IsAny<string>()
-                ),
-            Times.Never
+        _httpContext.User = new ClaimsPrincipal(
+            new ClaimsIdentity([new Claim(AltinnCoreClaimTypes.Org, org)])
         );
 
-    private void SetupAuthorizeAction(string action, string taskId, bool returns) =>
-        _authorizationMock
-            .Setup(a => a.AuthorizeInstanceAction(It.IsAny<InstanceInternal>(), action, taskId))
-            .ReturnsAsync(returns);
+    private void VerifyPdpNeverAsked() => _pdp.VerifyNotAsked();
+
+    private void SetupAuthorizeAction(string action, string? taskId, bool returns) =>
+        _decisions[(action, taskId)] = returns ? PdpMockExtensions.Permit : PdpMockExtensions.Deny;
 
     #region AuthorizeProcessNext
 
@@ -91,8 +94,45 @@ public class ProcessAuthorizerTests
 
         var result = await CreateSut().AuthorizeProcessNext(instance, new ProcessState());
 
-        Assert.True(result);
+        Assert.Null(result);
     }
+
+    // On a signing task, sign is tried before write. One permitted action is enough, and 503 wins over
+    // 403 when none is permitted, because the unavailable decision might have been a permit.
+    [Theory]
+    [InlineData(StatusCodes.Status503ServiceUnavailable, null, null)]
+    [InlineData(StatusCodes.Status403Forbidden, StatusCodes.Status503ServiceUnavailable, 503)]
+    [InlineData(StatusCodes.Status503ServiceUnavailable, StatusCodes.Status403Forbidden, 503)]
+    [InlineData(StatusCodes.Status403Forbidden, StatusCodes.Status403Forbidden, 403)]
+    public async Task AuthorizeProcessNext_SigningTask_CombinesUnavailableAndForbidden(
+        int? signStatus,
+        int? writeStatus,
+        int? expectedStatus
+    )
+    {
+        var instance = CreateInstance(altinnTaskType: "signing");
+        SetupActionProblem("sign", signStatus);
+        SetupActionProblem("write", writeStatus);
+
+        var result = await CreateSut().AuthorizeProcessNext(instance, new ProcessState());
+
+        if (expectedStatus is null)
+        {
+            Assert.Null(result);
+        }
+        else
+        {
+            Assert.Equal(expectedStatus, result?.Status);
+        }
+    }
+
+    private void SetupActionProblem(string action, int? status) =>
+        _decisions[(action, "Task_1")] = status switch
+        {
+            null => PdpMockExtensions.Permit,
+            StatusCodes.Status503ServiceUnavailable => PdpMockExtensions.Indeterminate,
+            _ => PdpMockExtensions.Deny,
+        };
 
     [Theory]
     [InlineData("data")]
@@ -105,23 +145,37 @@ public class ProcessAuthorizerTests
 
         var result = await CreateSut().AuthorizeProcessNext(instance, new ProcessState());
 
-        Assert.False(result);
+        Assert.Equal(StatusCodes.Status403Forbidden, (result)?.Status);
     }
 
     [Fact]
     public async Task AuthorizeProcessNext_NoCurrentTask_ReturnsFalse()
     {
-        var instance = new InstanceInternal { Process = new ProcessState { CurrentTask = null } };
+        // Unlike a lock, process next without a current task is refused even with write access.
+        var instance = CreateInstance(new ProcessState { CurrentTask = null });
+        SetupAuthorizeAction("write", null, true);
+        SetupAuthorizeAction("reject", null, true);
 
-        Assert.False(await CreateSut().AuthorizeProcessNext(instance, new ProcessState()));
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeProcessNext(instance, new ProcessState()))?.Status
+        );
+        VerifyPdpNeverAsked();
     }
 
     [Fact]
     public async Task AuthorizeProcessNext_NullProcess_ReturnsFalse()
     {
-        var instance = new InstanceInternal { Process = null };
+        // Unlike a lock, process next without a current task is refused even with write access.
+        var instance = CreateInstance(process: null);
+        SetupAuthorizeAction("write", null, true);
+        SetupAuthorizeAction("reject", null, true);
 
-        Assert.False(await CreateSut().AuthorizeProcessNext(instance, new ProcessState()));
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeProcessNext(instance, new ProcessState()))?.Status
+        );
+        VerifyPdpNeverAsked();
     }
 
     [Fact]
@@ -134,16 +188,8 @@ public class ProcessAuthorizerTests
         };
         SetupAuthorizeAction("reject", "Task_1", true);
 
-        Assert.True(await CreateSut().AuthorizeProcessNext(instance, nextState));
-        _authorizationMock.Verify(
-            a =>
-                a.AuthorizeInstanceAction(
-                    It.IsAny<InstanceInternal>(),
-                    "write",
-                    It.IsAny<string>()
-                ),
-            Times.Never
-        );
+        Assert.Null(await CreateSut().AuthorizeProcessNext(instance, nextState));
+        _pdp.VerifyAsked(AuthorizationActions.Write, Times.Never());
     }
 
     [Fact]
@@ -161,7 +207,7 @@ public class ProcessAuthorizerTests
         };
         SetupAuthorizeAction("sign", "Task_2", true);
 
-        Assert.True(await CreateSut().AuthorizeProcessNext(instance, nextState));
+        Assert.Null(await CreateSut().AuthorizeProcessNext(instance, nextState));
     }
 
     [Fact]
@@ -179,7 +225,7 @@ public class ProcessAuthorizerTests
         };
         SetupAuthorizeAction("sign", "Task_1", true);
 
-        Assert.True(await CreateSut().AuthorizeProcessNext(instance, nextState));
+        Assert.Null(await CreateSut().AuthorizeProcessNext(instance, nextState));
     }
 
     [Theory]
@@ -190,7 +236,10 @@ public class ProcessAuthorizerTests
         var instance = CreateInstance(altinnTaskType: taskType);
         SetupAuthorizeAction("write", "Task_1", true);
 
-        Assert.False(await CreateSut().AuthorizeProcessNext(instance, new ProcessState()));
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeProcessNext(instance, new ProcessState()))?.Status
+        );
     }
 
     #endregion
@@ -206,7 +255,7 @@ public class ProcessAuthorizerTests
         var instance = CreateInstance(altinnTaskType: taskType);
         SetupCallerOrg(AppOrg);
 
-        Assert.True(await CreateSut().AuthorizeProcessNext(instance, new ProcessState()));
+        Assert.Null(await CreateSut().AuthorizeProcessNext(instance, new ProcessState()));
         VerifyPdpNeverAsked();
     }
 
@@ -220,21 +269,17 @@ public class ProcessAuthorizerTests
         };
         SetupCallerOrg(AppOrg);
 
-        Assert.True(await CreateSut().AuthorizeProcessNext(instance, nextState));
+        Assert.Null(await CreateSut().AuthorizeProcessNext(instance, nextState));
         VerifyPdpNeverAsked();
     }
 
     [Fact]
     public async Task AuthorizeProcessNext_AppNoCurrentTask_ReturnsTrueWithoutAskingThePdp()
     {
-        var instance = new InstanceInternal
-        {
-            Org = AppOrg,
-            Process = new ProcessState { CurrentTask = null },
-        };
+        var instance = CreateInstance(new ProcessState { CurrentTask = null });
         SetupCallerOrg(AppOrg);
 
-        Assert.True(await CreateSut().AuthorizeProcessNext(instance, new ProcessState()));
+        Assert.Null(await CreateSut().AuthorizeProcessNext(instance, new ProcessState()));
         VerifyPdpNeverAsked();
     }
 
@@ -245,19 +290,15 @@ public class ProcessAuthorizerTests
     public async Task AuthorizeLockAndUpdate_App_ReturnsTrueWithoutAskingThePdp(string? taskType)
     {
         var instance = taskType is null
-            ? new InstanceInternal
-            {
-                Org = AppOrg,
-                Process = new ProcessState { CurrentTask = null },
-            }
+            ? CreateInstance(new ProcessState { CurrentTask = null })
             : CreateInstance(altinnTaskType: taskType);
         SetupCallerOrg(AppOrg);
         var sut = CreateSut();
 
-        Assert.True(await sut.AuthorizeInstanceLock(instance));
-        Assert.True(await sut.AuthorizeDataElementLock(instance));
-        Assert.True(await sut.AuthorizePresentationTextsUpdate(instance));
-        Assert.True(await sut.AuthorizeDataValuesUpdate(instance));
+        Assert.Null(await sut.AuthorizeInstanceLock(instance));
+        Assert.Null(await sut.AuthorizeDataElementLock(instance));
+        Assert.Null(await sut.AuthorizePresentationTextsUpdate(instance));
+        Assert.Null(await sut.AuthorizeDataValuesUpdate(instance));
         VerifyPdpNeverAsked();
     }
 
@@ -269,11 +310,12 @@ public class ProcessAuthorizerTests
         SetupAuthorizeAction("write", "Task_1", true);
         var sut = CreateSut();
 
-        Assert.True(await sut.AuthorizeProcessNext(instance, new ProcessState()));
-        Assert.True(await sut.AuthorizeInstanceLock(instance));
-        Assert.True(await sut.AuthorizeDataElementLock(instance));
-        Assert.True(await sut.AuthorizePresentationTextsUpdate(instance));
-        Assert.True(await sut.AuthorizeDataValuesUpdate(instance));
+        Assert.Null(await sut.AuthorizeProcessNext(instance, new ProcessState()));
+        Assert.Null(await sut.AuthorizeInstanceLock(instance));
+        Assert.Null(await sut.AuthorizeDataElementLock(instance));
+        Assert.Null(await sut.AuthorizePresentationTextsUpdate(instance));
+        Assert.Null(await sut.AuthorizeDataValuesUpdate(instance));
+        _pdp.VerifyAsked("write", Times.Exactly(5));
     }
 
     [Theory]
@@ -286,11 +328,26 @@ public class ProcessAuthorizerTests
         SetupCallerOrg("other-org");
         var sut = CreateSut();
 
-        Assert.False(await sut.AuthorizeProcessNext(instance, new ProcessState()));
-        Assert.False(await sut.AuthorizeInstanceLock(instance));
-        Assert.False(await sut.AuthorizeDataElementLock(instance));
-        Assert.False(await sut.AuthorizePresentationTextsUpdate(instance));
-        Assert.False(await sut.AuthorizeDataValuesUpdate(instance));
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await sut.AuthorizeProcessNext(instance, new ProcessState()))?.Status
+        );
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await sut.AuthorizeInstanceLock(instance))?.Status
+        );
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await sut.AuthorizeDataElementLock(instance))?.Status
+        );
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await sut.AuthorizePresentationTextsUpdate(instance))?.Status
+        );
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await sut.AuthorizeDataValuesUpdate(instance))?.Status
+        );
     }
 
     #endregion
@@ -312,8 +369,8 @@ public class ProcessAuthorizerTests
         var instance = CreateInstance(altinnTaskType: taskType);
         SetupAuthorizeAction(authorizedAction, "Task_1", true);
 
-        Assert.True(await CreateSut().AuthorizeDataElementLock(instance));
-        Assert.True(await CreateSut().AuthorizeInstanceLock(instance));
+        Assert.Null(await CreateSut().AuthorizeDataElementLock(instance));
+        Assert.Null(await CreateSut().AuthorizeInstanceLock(instance));
     }
 
     [Theory]
@@ -324,40 +381,56 @@ public class ProcessAuthorizerTests
     {
         var instance = CreateInstance(altinnTaskType: taskType);
 
-        Assert.False(await CreateSut().AuthorizeDataElementLock(instance));
-        Assert.False(await CreateSut().AuthorizeInstanceLock(instance));
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeDataElementLock(instance))?.Status
+        );
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeInstanceLock(instance))?.Status
+        );
     }
 
     [Fact]
     public async Task AuthorizeLock_NoCurrentTask_ReturnsFalse()
     {
-        var instance = new InstanceInternal { Process = new ProcessState { CurrentTask = null } };
+        var instance = CreateInstance(new ProcessState { CurrentTask = null });
 
-        Assert.False(await CreateSut().AuthorizeDataElementLock(instance));
-        Assert.False(await CreateSut().AuthorizeInstanceLock(instance));
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeDataElementLock(instance))?.Status
+        );
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeInstanceLock(instance))?.Status
+        );
     }
 
     [Fact]
     public async Task AuthorizeLock_NoCurrentTask_UserHasWriteAccess_ReturnsTrue()
     {
-        var instance = new InstanceInternal { Process = new ProcessState { CurrentTask = null } };
-        _authorizationMock
-            .Setup(a => a.AuthorizeInstanceAction(instance, "write", null))
-            .ReturnsAsync(true);
+        var instance = CreateInstance(new ProcessState { CurrentTask = null });
+        SetupAuthorizeAction("write", null, true);
 
         var sut = CreateSut();
 
-        Assert.True(await sut.AuthorizeInstanceLock(instance));
-        Assert.True(await sut.AuthorizeDataElementLock(instance));
+        Assert.Null(await sut.AuthorizeInstanceLock(instance));
+        Assert.Null(await sut.AuthorizeDataElementLock(instance));
     }
 
     [Fact]
     public async Task AuthorizeLock_NoProcess_ReturnsFalse()
     {
-        var instance = new InstanceInternal { Process = null };
+        var instance = CreateInstance(process: null);
 
-        Assert.False(await CreateSut().AuthorizeDataElementLock(instance));
-        Assert.False(await CreateSut().AuthorizeInstanceLock(instance));
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeDataElementLock(instance))?.Status
+        );
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeInstanceLock(instance))?.Status
+        );
     }
 
     #endregion
@@ -379,8 +452,8 @@ public class ProcessAuthorizerTests
         var instance = CreateInstance(altinnTaskType: taskType);
         SetupAuthorizeAction(authorizedAction, "Task_1", true);
 
-        Assert.True(await CreateSut().AuthorizePresentationTextsUpdate(instance));
-        Assert.True(await CreateSut().AuthorizeDataValuesUpdate(instance));
+        Assert.Null(await CreateSut().AuthorizePresentationTextsUpdate(instance));
+        Assert.Null(await CreateSut().AuthorizeDataValuesUpdate(instance));
     }
 
     [Theory]
@@ -391,51 +464,64 @@ public class ProcessAuthorizerTests
     {
         var instance = CreateInstance(altinnTaskType: taskType);
 
-        Assert.False(await CreateSut().AuthorizePresentationTextsUpdate(instance));
-        Assert.False(await CreateSut().AuthorizeDataValuesUpdate(instance));
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizePresentationTextsUpdate(instance))?.Status
+        );
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeDataValuesUpdate(instance))?.Status
+        );
     }
 
     [Fact]
     public async Task AuthorizeUpdate_NoCurrentTask_ReturnsFalse()
     {
-        var instance = new InstanceInternal { Process = new ProcessState { CurrentTask = null } };
+        var instance = CreateInstance(new ProcessState { CurrentTask = null });
 
-        Assert.False(await CreateSut().AuthorizePresentationTextsUpdate(instance));
-        Assert.False(await CreateSut().AuthorizeDataValuesUpdate(instance));
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizePresentationTextsUpdate(instance))?.Status
+        );
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeDataValuesUpdate(instance))?.Status
+        );
     }
 
     [Fact]
-    public async Task AuthorizeDataValuesUpdate_SyncAdapterScope_ReturnsTrue()
+    public async Task AuthorizeDataValuesUpdate_SyncAdapterBypass_AuthorizesSyncAdapterWithoutPdp()
     {
-        var instance = new InstanceInternal { Process = new ProcessState { CurrentTask = null } };
-        _authorizationMock
-            .Setup(a => a.UserHasRequiredScope("altinn:storage/instances.syncadapter"))
-            .Returns(true);
+        var instance = CreateInstance(new ProcessState { CurrentTask = null });
+        _httpContext.User = AuthorizationServiceFactory.CreateSyncAdapterUser();
 
-        Assert.True(await CreateSut().AuthorizeDataValuesUpdate(instance));
+        Assert.Null(await CreateSut().AuthorizeDataValuesUpdate(instance, syncAdapterBypass: true));
+        VerifyPdpNeverAsked();
+    }
+
+    [Fact]
+    public async Task AuthorizeDataValuesUpdate_NoSyncAdapterBypass_PdpDecidesForSyncAdapter()
+    {
+        var instance = CreateInstance(new ProcessState { CurrentTask = null });
+        _httpContext.User = AuthorizationServiceFactory.CreateSyncAdapterUser();
+
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizeDataValuesUpdate(instance))?.Status
+        );
+        _pdp.VerifyAsked("write", Times.Once());
     }
 
     [Fact]
     public async Task AuthorizePresentationTextsUpdate_SyncAdapterScope_ReturnsFalse()
     {
-        var instance = new InstanceInternal { Process = new ProcessState { CurrentTask = null } };
-        _authorizationMock
-            .Setup(a => a.UserHasRequiredScope("altinn:storage/instances.syncadapter"))
-            .Returns(true);
+        var instance = CreateInstance(new ProcessState { CurrentTask = null });
+        _httpContext.User = AuthorizationServiceFactory.CreateSyncAdapterUser();
 
-        Assert.False(await CreateSut().AuthorizePresentationTextsUpdate(instance));
-    }
-
-    [Fact]
-    public async Task AuthorizeUpdate_NoSyncAdapterScope_NoActions_ReturnsFalse()
-    {
-        var instance = CreateInstance(altinnTaskType: "data");
-        _authorizationMock
-            .Setup(a => a.UserHasRequiredScope("altinn:storage/instances.syncadapter"))
-            .Returns(false);
-
-        Assert.False(await CreateSut().AuthorizePresentationTextsUpdate(instance));
-        Assert.False(await CreateSut().AuthorizeDataValuesUpdate(instance));
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            (await CreateSut().AuthorizePresentationTextsUpdate(instance))?.Status
+        );
     }
 
     #endregion

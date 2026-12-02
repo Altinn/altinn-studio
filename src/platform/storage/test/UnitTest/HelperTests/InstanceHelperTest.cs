@@ -500,7 +500,7 @@ public class InstanceHelperTest
             {
                 Org = "ttd",
                 AppName = "test-app",
-                Substatus = new Helpers.Substatus()
+                Substatus = new Helpers.MessageBoxSubstatus()
                 {
                     Label = "someLabel",
                     Description = "someDescription",

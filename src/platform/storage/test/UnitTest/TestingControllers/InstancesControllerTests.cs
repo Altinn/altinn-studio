@@ -349,6 +349,105 @@ public class InstancesControllerTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Test case: A caller asks for an instance that does not exist.
+    /// Expected: 404 without asking the PDP.
+    /// </summary>
+    [Theory]
+    [InlineData("1337/")]
+    [InlineData("")]
+    public async Task Get_MissingInstance_ReturnsNotFoundWithoutPdp(string partyPrefix)
+    {
+        // Arrange
+        string requestUri = $"{BasePath}/{partyPrefix}{Guid.NewGuid()}";
+        Mock<IPDP> pdpMock = CreatePdpMock("Permit");
+        HttpClient client = GetTestClient(pdpMock: pdpMock);
+        string token = PrincipalUtil.GetToken(3, 1337, 3);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(requestUri);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        pdpMock.Verify(
+            pdp =>
+                pdp.GetDecisionForRequest(
+                    It.IsAny<XacmlJsonRequestRoot>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never()
+        );
+    }
+
+    /// <summary>
+    /// Test case: The Dialogporten sync adapter asks for an instance that does not exist.
+    /// Expected: 404. The Dialogporten adapter treats a 404 as a deleted instance.
+    /// </summary>
+    [Fact]
+    public async Task Get_MissingInstance_SyncAdapter_ReturnsNotFound()
+    {
+        // Arrange
+        string requestUri = $"{BasePath}/1337/{Guid.NewGuid()}";
+        HttpClient client = GetTestClient();
+        string token = PrincipalUtil.GetOrgToken(
+            "digdir",
+            scope: "altinn:storage/instances.syncadapter"
+        );
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(requestUri);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    /// <summary>
+    /// Test case: Altinn Authorization gives no decision for an existing instance.
+    /// Expected: 503 with a problem body, so the caller knows a retry may succeed.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Indeterminate")]
+    public async Task Get_PdpGivesNoDecision_ReturnsServiceUnavailable(string decision)
+    {
+        // Arrange
+        string requestUri = $"{BasePath}/1337/46133fb5-a9f2-45d4-90b1-f6d93ad40713";
+        HttpClient client = GetTestClient(pdpMock: CreatePdpMock(decision));
+        string token = PrincipalUtil.GetToken(3, 1337, 3);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(requestUri);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal("authorization_unavailable", problem?.Type);
+    }
+
+    private static Mock<IPDP> CreatePdpMock(string decision)
+    {
+        Mock<IPDP> pdpMock = new();
+        pdpMock
+            .Setup(pdp =>
+                pdp.GetDecisionForRequest(
+                    It.IsAny<XacmlJsonRequestRoot>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                decision is null
+                    ? null
+                    : new XacmlJsonResponse
+                    {
+                        Response = [new XacmlJsonResult { Decision = decision }],
+                    }
+            );
+        return pdpMock;
+    }
+
+    /// <summary>
     /// Test case: Reading the instance from the repository fails.
     /// Expected: Returns status internal server error, not not found.
     /// </summary>
@@ -998,6 +1097,8 @@ public class InstancesControllerTests : IAsyncLifetime
             "Instance cannot be deleted yet due to application restrictions.",
             responseMessage
         );
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("instance_deletion_prevented", responseMessage);
     }
 
     /// <summary>
@@ -1196,7 +1297,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
         Mock<IPDP> pdpMock = new();
         pdpMock
-            .Setup(pdp => pdp.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>()))
+            .Setup(pdp =>
+                pdp.GetDecisionForRequest(
+                    It.IsAny<XacmlJsonRequestRoot>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
             .ThrowsAsync(thrownException);
 
         Mock<ILogger<InstancesController>> loggerMock = new();
@@ -1215,7 +1321,11 @@ public class InstancesControllerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
 
         pdpMock.Verify(
-            pdp => pdp.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>()),
+            pdp =>
+                pdp.GetDecisionForRequest(
+                    It.IsAny<XacmlJsonRequestRoot>(),
+                    It.IsAny<CancellationToken>()
+                ),
             Times.Once
         );
 
@@ -1517,14 +1627,12 @@ public class InstancesControllerTests : IAsyncLifetime
                     Instances = [authorizedInstance, deniedInstance],
                 }
             );
-        Mock<IAuthorization> authorization = new();
-        authorization
-            .Setup(service => service.UserHasRequiredScope(It.IsAny<string>()))
-            .Returns(false);
-        authorization
-            .Setup(service => service.AuthorizeInstances(It.IsAny<List<InstanceInternal>>()))
-            .ReturnsAsync([authorizedInstance]);
-        HttpClient client = GetTestClient(repository, authorizationService: authorization);
+        Mock<IPDP> pdp = new Mock<IPDP>().SetupDecisions(question =>
+            question.InstanceGuid == authorizedInstance.Id
+                ? PdpMockExtensions.Permit
+                : PdpMockExtensions.Deny
+        );
+        HttpClient client = GetTestClient(repository, pdpMock: pdp);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
             PrincipalUtil.GetToken(3, 1337)
@@ -1587,10 +1695,7 @@ public class InstancesControllerTests : IAsyncLifetime
         );
         Assert.Equal(2, authorizedInstance.Data.Count);
         repository.VerifyAll();
-        authorization.Verify(
-            service => service.AuthorizeInstances(It.IsAny<List<InstanceInternal>>()),
-            Times.Once
-        );
+        pdp.VerifyAsked(question => question.InstanceGuid == deniedInstance.Id, Times.Once());
     }
 
     [Theory]
@@ -1633,12 +1738,9 @@ public class InstancesControllerTests : IAsyncLifetime
                 )
             )
             .ReturnsAsync(new InstanceQueryResult { Instances = [instance] });
-        Mock<IAuthorization> authorization = new(MockBehavior.Strict);
-        authorization
-            .Setup(service => service.UserHasRequiredScope("altinn:storage/instances.syncadapter"))
-            .Returns(syncAdapter);
+        Mock<IPDP> pdp = new();
 
-        HttpClient client = GetTestClient(repository, authorizationService: authorization);
+        HttpClient client = GetTestClient(repository, pdpMock: pdp);
         string token = syncAdapter
             ? PrincipalUtil.GetOrgToken("digdir", scope: "altinn:storage/instances.syncadapter")
             : PrincipalUtil.GetToken(3, 1337, scopes: ["altinn:serviceowner/instances.read"]);
@@ -1658,10 +1760,7 @@ public class InstancesControllerTests : IAsyncLifetime
         Assert.Equal(hardDeletedDataId.ToString(), responseData.Value<string>("id"));
         Assert.True(responseData["deleteStatus"].Value<bool>("isHardDeleted"));
         Assert.NotNull(responseData["selfLinks"].Value<string>("platform"));
-        authorization.Verify(
-            service => service.AuthorizeInstances(It.IsAny<List<InstanceInternal>>()),
-            Times.Never
-        );
+        pdp.VerifyNotAsked();
         repository.VerifyAll();
     }
 
@@ -1705,15 +1804,12 @@ public class InstancesControllerTests : IAsyncLifetime
                 )
             )
             .ReturnsAsync(new InstanceQueryResult { Exception = "request cancelled" });
-        Mock<IAuthorization> authorization = new();
-        authorization
-            .Setup(service => service.UserHasRequiredScope(It.IsAny<string>()))
-            .Returns(false);
+        DefaultHttpContext httpContext = new() { User = PrincipalUtil.GetPrincipal(3, 1337) };
         InstancesController controller = new(
             repository.Object,
             Mock.Of<IPartiesWithInstancesClient>(),
             Mock.Of<ILogger<InstancesController>>(),
-            authorization.Object,
+            AuthorizationServiceFactory.Create(new Mock<IPDP>(), repository, httpContext),
             Mock.Of<IInstanceEventService>(),
             Mock.Of<IRegisterService>(),
             Mock.Of<IApplicationService>(),
@@ -1721,10 +1817,7 @@ public class InstancesControllerTests : IAsyncLifetime
             Mock.Of<IProcessAuthorizer>()
         )
         {
-            ControllerContext = new ControllerContext
-            {
-                HttpContext = new DefaultHttpContext { User = PrincipalUtil.GetPrincipal(3, 1337) },
-            },
+            ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
 
         ActionResult<QueryResponse<Instance>> action = await controller.GetInstances(
@@ -2534,6 +2627,35 @@ public class InstancesControllerTests : IAsyncLifetime
 
     /// <summary>
     /// Scenario:
+    ///   A user without the required role calls the complete operation.
+    /// Result:
+    ///   The inline authorization denies the request and returns status Forbidden.
+    /// </summary>
+    [Fact]
+    public async Task AddCompleteConfirmation_UserNotAuthorized_ReturnsForbidden()
+    {
+        // Arrange
+        int instanceOwnerPartyId = 1337;
+        string instanceGuid = "2f7fa5ce-e878-4e1f-a241-8c0eb1a83eab";
+        string requestUri = $"{BasePath}/{instanceOwnerPartyId}/{instanceGuid}/complete";
+
+        HttpClient client = GetTestClient();
+
+        string token = PrincipalUtil.GetToken(3, 1337, 3);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            requestUri,
+            new StringContent(string.Empty)
+        );
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    /// <summary>
+    /// Scenario:
     ///   A stakeholder calls the complete operation to indicate that they consider the instance as completed, but
     ///   they have already done so from before. The API makes no changes and return the original instancee.
     /// Result:
@@ -2582,13 +2704,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
     /// <summary>
     /// Scenario:
-    ///   A stakeholder calls the complete operation to indicate that they consider the instance as completed, but
-    ///   the attempt to get the instance from the document database fails in an exception.
+    ///   A stakeholder calls the complete operation on an instance that does not exist.
     /// Result:
-    ///   The response has status code 500.
+    ///   The response has status code 404.
     /// </summary>
     [Fact]
-    public async Task AddCompleteConfirmation_CompleteNonExistentInstance_ExceptionDuringAuthorization_RespondsWithInternalServerError()
+    public async Task AddCompleteConfirmation_CompleteNonExistentInstance_RespondsWithNotFound()
     {
         // Arrange
         string org = "tdd";
@@ -2608,18 +2729,17 @@ public class InstancesControllerTests : IAsyncLifetime
         );
 
         // Assert
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     /// <summary>
     /// Scenario:
-    ///   A stakeholder calls the complete operation to indicate that they consider the instance as completed, but
-    ///   the attempt to get the instance from the document database fails in an exception.
+    ///   An org that does not own the app calls the complete operation.
     /// Result:
-    ///   The response has status code 500.
+    ///   The response has status code 403.
     /// </summary>
     [Fact]
-    public async Task AddCompleteConfirmation_AttemptToCompleteInstanceAsUser_ReturnsForbidden()
+    public async Task AddCompleteConfirmation_OrgNotOwningApp_ReturnsForbidden()
     {
         // Arrange
         string org = "brg";
@@ -3408,13 +3528,16 @@ public class InstancesControllerTests : IAsyncLifetime
         repository
             .Setup(repo => repo.GetOne(instance.Id, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(instance);
-        var authorizer = new Mock<IProcessAuthorizer>();
-        authorizer.Setup(auth => auth.AuthorizeDataValuesUpdate(instance)).ReturnsAsync(true);
+        var authorizer = new Mock<IProcessAuthorizer>(MockBehavior.Strict);
+        authorizer
+            .Setup(auth => auth.AuthorizeDataValuesUpdate(instance, true))
+            .ReturnsAuthorization(true);
+        DefaultHttpContext httpContext = new();
         return new InstancesController(
             repository.Object,
             Mock.Of<IPartiesWithInstancesClient>(),
             NullLogger<InstancesController>.Instance,
-            Mock.Of<IAuthorization>(),
+            AuthorizationServiceFactory.Create(new Mock<IPDP>(), repository, httpContext),
             Mock.Of<IInstanceEventService>(),
             Mock.Of<IRegisterService>(),
             Mock.Of<IApplicationService>(),
@@ -3422,7 +3545,7 @@ public class InstancesControllerTests : IAsyncLifetime
             authorizer.Object
         )
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+            ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
     }
 
@@ -3538,13 +3661,13 @@ public class InstancesControllerTests : IAsyncLifetime
         applicationService
             .Setup(service => service.GetApplicationOrErrorAsync(internalInstance.AppId))
             .ReturnsAsync((new Application { Id = internalInstance.AppId }, null));
-        Mock<IProcessAuthorizer> processAuthorizer = new();
+        Mock<IProcessAuthorizer> processAuthorizer = new(MockBehavior.Strict);
         processAuthorizer
             .Setup(authorizer => authorizer.AuthorizePresentationTextsUpdate(internalInstance))
-            .ReturnsAsync(true);
+            .ReturnsAuthorization(true);
         processAuthorizer
-            .Setup(authorizer => authorizer.AuthorizeDataValuesUpdate(internalInstance))
-            .ReturnsAsync(true);
+            .Setup(authorizer => authorizer.AuthorizeDataValuesUpdate(internalInstance, true))
+            .ReturnsAuthorization(true);
         DefaultHttpContext httpContext = new()
         {
             User = new ClaimsPrincipal(
@@ -3561,7 +3684,11 @@ public class InstancesControllerTests : IAsyncLifetime
             repository.Object,
             Mock.Of<IPartiesWithInstancesClient>(),
             NullLogger<InstancesController>.Instance,
-            Mock.Of<IAuthorization>(),
+            AuthorizationServiceFactory.Create(
+                new Mock<IPDP>().SetupPermit(),
+                repository,
+                httpContext
+            ),
             instanceEventService.Object,
             Mock.Of<IRegisterService>(),
             applicationService.Object,
@@ -3624,7 +3751,6 @@ public class InstancesControllerTests : IAsyncLifetime
         Mock<IInstanceRepository> repositoryMock = null,
         Mock<IRegisterService> registerService = null,
         Mock<IApplicationService> applicationService = null,
-        Mock<IAuthorization> authorizationService = null,
         Mock<IPartiesWithInstancesClient> partiesWithInstancesClient = null,
         Mock<IPDP> pdpMock = null,
         Mock<ILogger<InstancesController>> loggerMock = null
@@ -3653,11 +3779,6 @@ public class InstancesControllerTests : IAsyncLifetime
                 if (applicationService != null)
                 {
                     services.AddSingleton(applicationService.Object);
-                }
-
-                if (authorizationService != null)
-                {
-                    services.AddSingleton(authorizationService.Object);
                 }
 
                 services.AddSingleton(keyVaultWrapper.Object);

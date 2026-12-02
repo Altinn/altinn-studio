@@ -6,6 +6,7 @@ using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Authorization.ABAC.Xacml.JsonProfile;
+using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Authorization;
 using Altinn.Platform.Storage.Clients;
 using Altinn.Platform.Storage.Configuration;
@@ -14,6 +15,7 @@ using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Models;
 using Altinn.Platform.Storage.Services;
+using Altinn.Platform.Storage.UnitTest.Mocks;
 using Altinn.Platform.Storage.UnitTest.TestingRepositories;
 using Altinn.Platform.Storage.UnitTest.Utils;
 using Microsoft.AspNetCore.Http;
@@ -45,12 +47,7 @@ public class InstancesControllerCreationIntegrationTests : IClassFixture<Instanc
     [Fact]
     public async Task Post_ProcessingStatus_PersistsExactlyAndBlocksOrdinaryWriteWithoutSideEffects()
     {
-        Mock<IAuthorization> authorization = new();
-        authorization
-            .Setup(service => service.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>()))
-            .ReturnsAsync(
-                new XacmlJsonResponse { Response = [new XacmlJsonResult { Decision = "Permit" }] }
-            );
+        Mock<IPDP> pdp = new Mock<IPDP>().SetupPermit();
         Mock<IApplicationService> applicationService = new();
         applicationService
             .Setup(service => service.GetApplicationOrErrorAsync(_appId))
@@ -70,7 +67,7 @@ public class InstancesControllerCreationIntegrationTests : IClassFixture<Instanc
             .Setup(authorizer =>
                 authorizer.AuthorizePresentationTextsUpdate(It.IsAny<InstanceInternal>())
             )
-            .ReturnsAsync(true);
+            .ReturnsAuthorization(true);
         DefaultHttpContext httpContext = new()
         {
             User = PrincipalUtil.GetPrincipal(3, _partyId, 3),
@@ -79,7 +76,7 @@ public class InstancesControllerCreationIntegrationTests : IClassFixture<Instanc
             _instanceFixture.InstanceRepo,
             partiesWithInstancesClient.Object,
             NullLogger<InstancesController>.Instance,
-            authorization.Object,
+            AuthorizationServiceFactory.Create(pdp, _instanceFixture.InstanceRepo, httpContext),
             instanceEventService.Object,
             Mock.Of<IRegisterService>(),
             applicationService.Object,

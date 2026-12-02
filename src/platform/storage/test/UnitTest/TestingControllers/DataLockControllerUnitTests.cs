@@ -5,12 +5,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Authorization;
 using Altinn.Platform.Storage.Controllers;
 using Altinn.Platform.Storage.Extensions;
 using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Models;
 using Altinn.Platform.Storage.Repository;
+using Altinn.Platform.Storage.UnitTest.Mocks;
 using Altinn.Platform.Storage.UnitTest.Utils;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -252,7 +254,7 @@ public class DataLockControllerUnitTests
         );
 
         // Assert
-        Assert.IsType<ForbidResult>(result.Result);
+        await ProblemAsserts.AssertProblemAsync(result.Result, StatusCodes.Status403Forbidden);
     }
 
     [Fact]
@@ -283,7 +285,7 @@ public class DataLockControllerUnitTests
         );
 
         // Assert
-        Assert.IsType<ForbidResult>(result.Result);
+        await ProblemAsserts.AssertProblemAsync(result.Result, StatusCodes.Status403Forbidden);
     }
 
     private static bool VerifyPropertyListInput(
@@ -334,8 +336,12 @@ public class DataLockControllerUnitTests
     {
         Mock<IDataRepository> dataRepositoryMock = new();
         Mock<IInstanceRepository> instanceRepositoryMock = new();
-        Mock<IAuthorization> authorizationMock = new();
+        Mock<IPDP> pdpMock = new();
         Mock<IProcessAuthorizer> processAuthorizerMock = new();
+        HttpContext httpContext = new DefaultHttpContext
+        {
+            User = PrincipalUtil.GetPrincipal(200001, 1337),
+        };
 
         if (exception == null)
         {
@@ -364,17 +370,10 @@ public class DataLockControllerUnitTests
                 .ThrowsAsync(exception);
         }
 
-        authorizationMock
-            .Setup(a =>
-                a.AuthorizeAnyOfInstanceActions(
-                    It.IsAny<InstanceInternal>(),
-                    It.IsAny<List<string>>()
-                )
-            )
-            .ReturnsAsync(authorized);
+        pdpMock.SetupPermit(authorized);
         processAuthorizerMock
             .Setup(a => a.AuthorizeDataElementLock(It.IsAny<InstanceInternal>()))
-            .ReturnsAsync(authorized);
+            .ReturnsAuthorization(authorized);
         if (instanceFound)
         {
             instanceRepositoryMock
@@ -416,23 +415,18 @@ public class DataLockControllerUnitTests
         else
         {
             instanceRepositoryMock
-                .Setup(ir => ir.GetOne(It.IsAny<Guid>(), true, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(
-                    (Guid instanceGuid, bool dummy, CancellationToken cancellationToken) => null
-                );
+                .Setup(ir =>
+                    ir.GetOne(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+                )
+                .ReturnsAsync((InstanceInternal)null);
         }
-
-        HttpContext httpContext = new DefaultHttpContext
-        {
-            User = PrincipalUtil.GetPrincipal(200001, 1337),
-        };
 
         ControllerContext controllerContext = new() { HttpContext = httpContext };
 
         var sut = new DataLockController(
             instanceRepositoryMock.Object,
             dataRepositoryMock.Object,
-            authorizationMock.Object,
+            AuthorizationServiceFactory.Create(pdpMock, instanceRepositoryMock, httpContext),
             processAuthorizerMock.Object
         )
         {

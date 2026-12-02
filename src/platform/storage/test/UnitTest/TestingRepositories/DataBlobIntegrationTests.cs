@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Authorization;
 using Altinn.Platform.Storage.Clients;
 using Altinn.Platform.Storage.Configuration;
@@ -18,9 +19,9 @@ using Altinn.Platform.Storage.Models;
 using Altinn.Platform.Storage.Repository;
 using Altinn.Platform.Storage.Services;
 using Altinn.Platform.Storage.UnitTest.Extensions;
+using Altinn.Platform.Storage.UnitTest.Mocks;
 using Altinn.Platform.Storage.UnitTest.Utils;
 using AltinnCore.Authentication.Constants;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -224,12 +225,7 @@ public class DataBlobIntegrationTests
                 repository.FindOne(application.Id, application.Org, It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(application);
-        Mock<IAuthorization> authorization = new();
-        authorization
-            .Setup(service =>
-                service.AuthorizeEnrichedInstanceAction(It.IsAny<InstanceInternal>(), "read")
-            )
-            .ReturnsAsync(true);
+        Mock<IPDP> pdp = new Mock<IPDP>().SetupPermit();
         Mock<IInstanceEventService> eventService = new();
         eventService
             .Setup(service =>
@@ -270,17 +266,20 @@ public class DataBlobIntegrationTests
         IOptions<GeneralSettings> settings = Options.Create(
             new GeneralSettings { Hostname = "https://altinn.no/" }
         );
+        AuthorizationService authorization = AuthorizationServiceFactory.Create(
+            pdp,
+            _dataElementFixture.InstanceRepo,
+            httpContext
+        );
         InstanceMutationsController mutationController = new(
             _dataElementFixture.DataRepo,
             _blobFixture.Repository,
-            _dataElementFixture.InstanceRepo,
             _dataElementFixture.InstanceMutationRepo,
             applicationRepository.Object,
             dataService,
             eventService.Object,
             settings,
-            authorization.Object,
-            Mock.Of<IAuthorizationService>(),
+            authorization,
             Mock.Of<IProcessAuthorizer>()
         )
         {
@@ -296,7 +295,7 @@ public class DataBlobIntegrationTests
             eventService.Object,
             settings,
             null,
-            authorization.Object
+            authorization
         )
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

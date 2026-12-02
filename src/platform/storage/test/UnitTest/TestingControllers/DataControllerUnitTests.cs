@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Authorization;
 using Altinn.Platform.Storage.Clients;
 using Altinn.Platform.Storage.Configuration;
@@ -22,6 +23,7 @@ using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Models;
 using Altinn.Platform.Storage.Repository;
 using Altinn.Platform.Storage.Services;
+using Altinn.Platform.Storage.UnitTest.Mocks;
 using Altinn.Platform.Storage.UnitTest.Utils;
 using AltinnCore.Authentication.Constants;
 using Microsoft.AspNetCore.Http;
@@ -670,15 +672,7 @@ public class DataControllerUnitTests
         string blobVersionId = BlobVersionId.Encode(blobVersion.Id);
         BlobVersionReadFixture fixture = CreateBlobVersionReadFixture(instanceGuid, blobVersion);
         fixture.Application.DataTypes.Single().ActionRequiredToRead = "sign";
-        fixture
-            .Authorization.Setup(a =>
-                a.AuthorizeInstanceAction(
-                    It.Is<InstanceInternal>(instance => instance.Id == instanceGuid),
-                    "sign",
-                    It.IsAny<string>()
-                )
-            )
-            .ReturnsAsync(authorized);
+        fixture.Pdp.SetupPermitAction("sign", authorized);
         fixture
             .DataRepository.Setup(d =>
                 d.Read(instanceGuid, dataGuid, It.IsAny<CancellationToken>())
@@ -714,14 +708,9 @@ public class DataControllerUnitTests
         );
 
         // Assert
-        fixture.Authorization.Verify(
-            a =>
-                a.AuthorizeInstanceAction(
-                    It.Is<InstanceInternal>(instance => instance.Id == instanceGuid),
-                    "sign",
-                    It.IsAny<string>()
-                ),
-            Times.Once
+        fixture.Pdp.VerifyAsked(
+            question => question.Action == "sign" && question.InstanceGuid == instanceGuid,
+            Times.Once()
         );
         fixture.DataRepository.Verify(
             d => d.Read(instanceGuid, dataGuid, It.IsAny<CancellationToken>()),
@@ -734,7 +723,7 @@ public class DataControllerUnitTests
         }
         else
         {
-            Assert.IsType<ForbidResult>(result);
+            await ProblemAsserts.AssertProblemAsync(result, StatusCodes.Status403Forbidden);
             VerifyNoContentReadSideEffects(fixture.DataRepository, fixture.BlobRepository);
         }
     }
@@ -895,11 +884,7 @@ public class DataControllerUnitTests
         fixture.HttpContext.User = org is null
             ? PrincipalUtil.GetPrincipal(200001, 1337)
             : CreateOrgPrincipal(org);
-        fixture
-            .Authorization.Setup(a =>
-                a.AuthorizeEnrichedInstanceAction(It.IsAny<InstanceInternal>(), "read")
-            )
-            .ReturnsAsync(authorized);
+        fixture.Pdp.SetupPermitAction("read", authorized);
 
         // Act
         ActionResult result = await fixture.Sut.GetBlobVersion(
@@ -911,7 +896,55 @@ public class DataControllerUnitTests
         );
 
         // Assert
-        Assert.IsType<ForbidResult>(result);
+        ProblemDetails forbiddenProblem = await ProblemAsserts.AssertProblemAsync(
+            result,
+            StatusCodes.Status403Forbidden
+        );
+        fixture.DataRepository.Verify(
+            d =>
+                d.ReadBlobVersion(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+        VerifyNoContentReadSideEffects(fixture.DataRepository, fixture.BlobRepository);
+    }
+
+    [Fact]
+    public async Task GetBlobVersion_SyncAdapter_ReturnsForbiddenBeforeReadingBlob()
+    {
+        // Arrange - the sync adapter's PDP bypass does not extend to blob versions, so the PDP's
+        // refusal stands although the bypass would have let the sync adapter through.
+        Guid instanceGuid = Guid.NewGuid();
+        BlobVersionReadFixture fixture = CreateBlobVersionReadFixture(instanceGuid);
+        fixture.HttpContext.User = new ClaimsPrincipal(
+            new ClaimsIdentity(
+                [
+                    new Claim(AltinnCoreClaimTypes.Org, "ttd"),
+                    new Claim("scope", AuthorizationServiceFactory.SyncAdapterScope),
+                ],
+                "test"
+            )
+        );
+        fixture.Pdp.SetupPermitAction("read", false);
+
+        // Act
+        ActionResult result = await fixture.Sut.GetBlobVersion(
+            12345,
+            instanceGuid,
+            Guid.NewGuid(),
+            BlobVersionId.Encode(Guid.CreateVersion7()),
+            CancellationToken.None
+        );
+
+        // Assert
+        ProblemDetails forbiddenProblem = await ProblemAsserts.AssertProblemAsync(
+            result,
+            StatusCodes.Status403Forbidden
+        );
         fixture.DataRepository.Verify(
             d =>
                 d.ReadBlobVersion(
@@ -1146,7 +1179,10 @@ public class DataControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<ForbidResult>(result);
+        ProblemDetails forbiddenProblem = await ProblemAsserts.AssertProblemAsync(
+            result,
+            StatusCodes.Status403Forbidden
+        );
         dataRepositoryMock.Verify(
             repository =>
                 repository.Read(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
@@ -2872,7 +2908,7 @@ public class DataControllerUnitTests
         );
 
         // Assert
-        Assert.IsType<ForbidResult>(result.Result);
+        await ProblemAsserts.AssertProblemAsync(result.Result, StatusCodes.Status403Forbidden);
     }
 
     [Theory]
@@ -3307,7 +3343,13 @@ public class DataControllerUnitTests
         Mock<IApplicationRepository> applicationRepositoryMock = new();
         Mock<IInstanceEventService> instanceEventServiceMock = new();
         dataServiceMock ??= new();
-        Mock<IAuthorization> authorizationServiceMock = new();
+
+        // A data type that the user may not write requires "sign", which the PDP denies.
+        Mock<IPDP> pdpMock = new Mock<IPDP>().SetupDecisions(question =>
+            authorized && question.Action != "sign"
+                ? PdpMockExtensions.Permit
+                : PdpMockExtensions.Deny
+        );
 
         var updateSetup = dataRepositoryMock.Setup(d =>
             d.Update(
@@ -3516,7 +3558,7 @@ public class DataControllerUnitTests
                                     AutoDeleteOnProcessEnd = dataTypeAutoDeleteOnProcessEnd,
                                 },
                                 TaskIds = dataTypeTaskIds,
-                                ActionRequiredToWrite = dataTypeWriteAuthorized ? null : "write",
+                                ActionRequiredToWrite = dataTypeWriteAuthorized ? null : "sign",
                             },
                         ],
                     }
@@ -3598,17 +3640,6 @@ public class DataControllerUnitTests
             );
         }
         configureDataService?.Invoke(dataServiceMock);
-
-        authorizationServiceMock
-            .Setup(a =>
-                a.AuthorizeEnrichedInstanceAction(It.IsAny<InstanceInternal>(), It.IsAny<string>())
-            )
-            .ReturnsAsync(authorized);
-        authorizationServiceMock
-            .Setup(a =>
-                a.AuthorizeInstanceAction(It.IsAny<InstanceInternal>(), "write", It.IsAny<string>())
-            )
-            .ReturnsAsync(dataTypeWriteAuthorized);
 
         Mock<HttpContext> httpContextMock = new();
         httpContextMock.Setup(c => c.User).Returns(PrincipalUtil.GetPrincipal(200001, 1337));
@@ -3703,7 +3734,11 @@ public class DataControllerUnitTests
             instanceEventServiceMock.Object,
             generalSettings,
             onDemandClient,
-            authorizationServiceMock.Object
+            AuthorizationServiceFactory.Create(
+                pdpMock,
+                instanceRepositoryMock,
+                httpContextMock.Object
+            )
         )
         {
             ControllerContext = controllerContext,
@@ -3743,7 +3778,7 @@ public class DataControllerUnitTests
         Mock<IBlobRepository> blobRepository = new();
         Mock<IInstanceRepository> instanceRepository = new();
         Mock<IApplicationRepository> applicationRepository = new();
-        Mock<IAuthorization> authorization = new();
+        Mock<IPDP> pdp = new Mock<IPDP>().SetupPermit();
 
         if (blobVersion is not null)
         {
@@ -3768,10 +3803,6 @@ public class DataControllerUnitTests
         applicationRepository
             .Setup(repository => repository.FindOne(_appId, _org, It.IsAny<CancellationToken>()))
             .ReturnsAsync(application);
-        authorization
-            .Setup(a => a.AuthorizeEnrichedInstanceAction(instance, "read"))
-            .ReturnsAsync(true);
-
         DefaultHttpContext httpContext = new() { User = CreateOrgPrincipal(_org) };
         DataController sut = new(
             dataRepository.Object,
@@ -3783,7 +3814,7 @@ public class DataControllerUnitTests
             Mock.Of<IInstanceEventService>(),
             Options.Create(new GeneralSettings { Hostname = "https://altinn.no/" }),
             null,
-            authorization.Object
+            AuthorizationServiceFactory.Create(pdp, instanceRepository, httpContext)
         )
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
@@ -3795,7 +3826,7 @@ public class DataControllerUnitTests
             application,
             dataRepository,
             blobRepository,
-            authorization
+            pdp
         );
     }
 
@@ -3805,7 +3836,7 @@ public class DataControllerUnitTests
         Application Application,
         Mock<IDataRepository> DataRepository,
         Mock<IBlobRepository> BlobRepository,
-        Mock<IAuthorization> Authorization
+        Mock<IPDP> Pdp
     );
 
     private ImmediateDeleteFixture CreateImmediateDeleteFixture()
@@ -3843,8 +3874,6 @@ public class DataControllerUnitTests
         Mock<IApplicationRepository> applicationRepositoryMock = new();
         Mock<IDataService> dataServiceMock = new();
         Mock<IInstanceEventService> instanceEventServiceMock = new();
-        Mock<IAuthorization> authorizationServiceMock = new();
-
         dataRepositoryMock
             .Setup(repository =>
                 repository.Read(instanceGuid, dataElementId, It.IsAny<CancellationToken>())
@@ -3888,7 +3917,11 @@ public class DataControllerUnitTests
             instanceEventServiceMock.Object,
             Options.Create(new GeneralSettings { Hostname = "https://altinn.no/" }),
             null,
-            authorizationServiceMock.Object
+            AuthorizationServiceFactory.Create(
+                new Mock<IPDP>().SetupPermit(),
+                instanceRepositoryMock,
+                httpContext
+            )
         )
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

@@ -70,7 +70,7 @@ public class MessageBoxInstance
     /// <summary>
     /// The substatus of the instance.
     /// </summary>
-    public Substatus Substatus { get; set; }
+    public MessageBoxSubstatus Substatus { get; set; }
 
     /// <summary>
     /// Boolean indicating if user is allowed to delete instance.
@@ -136,7 +136,7 @@ public enum DeleteStatusType : int
 /// <summary>
 /// Status containing label and description.
 /// </summary>
-public class Substatus
+public class MessageBoxSubstatus
 {
     /// <summary>
     /// A text key pointing to a short description of the substatus.

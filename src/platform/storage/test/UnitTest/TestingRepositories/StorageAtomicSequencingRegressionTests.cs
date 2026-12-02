@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Authorization;
 using Altinn.Platform.Storage.Clients;
 using Altinn.Platform.Storage.Configuration;
@@ -20,6 +21,7 @@ using Altinn.Platform.Storage.Models;
 using Altinn.Platform.Storage.Repository;
 using Altinn.Platform.Storage.Services;
 using Altinn.Platform.Storage.UnitTest.Extensions;
+using Altinn.Platform.Storage.UnitTest.Mocks;
 using Altinn.Platform.Storage.UnitTest.Utils;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -75,7 +77,6 @@ public class StorageAtomicSequencingRegressionTests : IClassFixture<StorageAtomi
         StorageVersions versions = await ReadVersions(instanceGuid);
 
         ProcessController controller = CreateProcessController(blobRepository);
-        SetHttpContext(controller);
 
         ActionResult<Instance> result = await controller.PutInstanceAndEvents(
             _partyId,
@@ -117,7 +118,6 @@ public class StorageAtomicSequencingRegressionTests : IClassFixture<StorageAtomi
         StorageVersions versions = await ReadVersions(instanceGuid);
 
         ProcessController controller = CreateProcessController(blobRepository);
-        SetHttpContext(controller);
 
         ActionResult<Instance> result = await controller.PutInstanceAndEvents(
             _partyId,
@@ -193,7 +193,6 @@ public class StorageAtomicSequencingRegressionTests : IClassFixture<StorageAtomi
         StorageVersions versions = await ReadVersions(instanceGuid);
 
         SignController controller = CreateSignController(blobRepository);
-        SetHttpContext(controller);
 
         Exception exception = await Record.ExceptionAsync(async () =>
         {
@@ -280,7 +279,6 @@ public class StorageAtomicSequencingRegressionTests : IClassFixture<StorageAtomi
 
         StorageVersions versions = await ReadVersions(instanceGuid);
         SignController controller = CreateSignController(blobRepository);
-        SetHttpContext(controller);
 
         Exception exception = await Record.ExceptionAsync(async () =>
         {
@@ -360,7 +358,6 @@ public class StorageAtomicSequencingRegressionTests : IClassFixture<StorageAtomi
         await BumpInstanceVersion(instanceGuid);
 
         SignController controller = CreateSignController(blobRepository);
-        SetHttpContext(controller);
 
         ActionResult result = await controller.Sign(
             _partyId,
@@ -407,8 +404,9 @@ public class StorageAtomicSequencingRegressionTests : IClassFixture<StorageAtomi
             .Setup(a =>
                 a.AuthorizeProcessNext(It.IsAny<InstanceInternal>(), It.IsAny<ProcessState>())
             )
-            .ReturnsAsync(true);
+            .ReturnsAuthorization(true);
 
+        DefaultHttpContext httpContext = CreateHttpContext();
         return new ProcessController(
             _fixture.InstanceRepo,
             Mock.Of<IInstanceEventRepository>(),
@@ -418,14 +416,17 @@ public class StorageAtomicSequencingRegressionTests : IClassFixture<StorageAtomi
             CreateInstanceEventService().Object,
             cleanupService,
             CreateApplicationService().Object,
-            dataService
-        );
+            dataService,
+            CreatePermissiveAuthorization(httpContext)
+        )
+        {
+            ControllerContext = new ControllerContext { HttpContext = httpContext },
+        };
     }
 
     private SignController CreateSignController(InMemoryBlobRepository blobRepository)
     {
         SigningService signingService = new(
-            _fixture.InstanceRepo,
             CreateDataService(blobRepository),
             CreateApplicationService().Object,
             CreateInstanceEventService().Object,
@@ -435,7 +436,11 @@ public class StorageAtomicSequencingRegressionTests : IClassFixture<StorageAtomi
             NullLogger<SigningService>.Instance
         );
 
-        return new SignController(signingService);
+        DefaultHttpContext httpContext = CreateHttpContext();
+        return new SignController(signingService, CreatePermissiveAuthorization(httpContext))
+        {
+            ControllerContext = new ControllerContext { HttpContext = httpContext },
+        };
     }
 
     private DataService CreateDataService(InMemoryBlobRepository blobRepository)
@@ -588,14 +593,19 @@ public class StorageAtomicSequencingRegressionTests : IClassFixture<StorageAtomi
         ).DataElement.ToApiModel();
     }
 
-    private static void SetHttpContext(ControllerBase controller)
-    {
-        DefaultHttpContext httpContext = new()
-        {
-            User = PrincipalUtil.GetPrincipal(_userId, _partyId, 3),
-        };
-        controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
-    }
+    private static DefaultHttpContext CreateHttpContext() =>
+        new() { User = PrincipalUtil.GetPrincipal(_userId, _partyId, 3) };
+
+    /// <summary>
+    /// The real authorization service over the database-backed instance repository, with a PDP that
+    /// permits every action.
+    /// </summary>
+    private AuthorizationService CreatePermissiveAuthorization(HttpContext httpContext) =>
+        AuthorizationServiceFactory.Create(
+            new Mock<IPDP>().SetupPermit(),
+            _fixture.InstanceRepo,
+            httpContext
+        );
 
     private static string DescribeActionResult(ActionResult result)
     {

@@ -243,6 +243,7 @@ void ConfigureServices(IServiceCollection services, IConfiguration config)
     }
 
     services.AddControllersWithViews().AddNewtonsoftJson();
+    services.AddProblemDetails();
     services.AddMemoryCache();
     services.AddHealthChecks().AddCheck<HealthCheck>("storage_health_check");
 
@@ -295,21 +296,6 @@ void ConfigureServices(IServiceCollection services, IConfiguration config)
 
     services
         .AddAuthorizationBuilder()
-        .AddPolicy(AuthzConstants.POLICY_INSTANCE_READ, policy =>
-            policy.Requirements.Add(new AppAccessRequirement("read"))
-        )
-        .AddPolicy(AuthzConstants.POLICY_INSTANCE_WRITE, policy =>
-            policy.Requirements.Add(new AppAccessRequirement("write"))
-        )
-        .AddPolicy(AuthzConstants.POLICY_INSTANCE_DELETE, policy =>
-            policy.Requirements.Add(new AppAccessRequirement("delete"))
-        )
-        .AddPolicy(AuthzConstants.POLICY_INSTANCE_COMPLETE, policy =>
-            policy.Requirements.Add(new AppAccessRequirement("complete"))
-        )
-        .AddPolicy(AuthzConstants.POLICY_INSTANCE_SIGN, policy =>
-            policy.Requirements.Add(new AppAccessRequirement("sign"))
-        )
         .AddPolicy(AuthzConstants.POLICY_SCOPE_APPDEPLOY, policy =>
             policy.Requirements.Add(new ScopeAccessRequirement("altinn:appdeploy"))
         )
@@ -342,7 +328,6 @@ void ConfigureServices(IServiceCollection services, IConfiguration config)
     services.AddSingleton<IPDP, PDPAppSI>();
     services.AddSingleton<IFileScanQueueClient, FileScanQueueClient>();
 
-    services.AddTransient<IAuthorizationHandler, StorageAccessHandler>();
     services.AddTransient<IAuthorizationHandler, ScopeAccessHandler>();
     services.AddTransient<IAuthorizationHandler, ClaimAccessHandler>();
     services.AddTransient<IAuthorization, AuthorizationService>();

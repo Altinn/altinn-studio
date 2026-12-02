@@ -254,8 +254,9 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        string content = await response.Content.ReadAsStringAsync();
-        Assert.True(string.IsNullOrEmpty(content));
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal(StatusCodes.Status403Forbidden, problem.Status);
     }
 
     /// <summary>
@@ -280,8 +281,9 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        string content = await response.Content.ReadAsStringAsync();
-        Assert.True(string.IsNullOrEmpty(content));
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal(StatusCodes.Status403Forbidden, problem.Status);
     }
 
     /// <summary>
@@ -321,7 +323,7 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
     /// Scenario:
     ///   Non-existent instance to be restored
     /// Expected result:
-    ///   Internal server error
+    ///   Not found
     /// </summary>
     [Fact]
     public async Task Undelete_RestoreNonExistentInstance_ReturnsNotFound()
@@ -340,7 +342,7 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
         );
 
         // Assert
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     /// <summary>
@@ -401,8 +403,9 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        string content = await response.Content.ReadAsStringAsync();
-        Assert.True(string.IsNullOrEmpty(content));
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal(StatusCodes.Status403Forbidden, problem.Status);
     }
 
     /// <summary>
@@ -426,8 +429,9 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        string content = await response.Content.ReadAsStringAsync();
-        Assert.True(string.IsNullOrEmpty(content));
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal(StatusCodes.Status403Forbidden, problem.Status);
     }
 
     /// <summary>
@@ -692,6 +696,8 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
             "Instance cannot be deleted yet due to application restrictions.",
             responseMessage
         );
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("instance_deletion_prevented", responseMessage);
     }
 
     /// <summary>
@@ -827,7 +833,7 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
             Mock.Of<IInstanceEventRepository>(),
             Mock.Of<ITextRepository>(),
             Mock.Of<IApplicationRepository>(),
-            Mock.Of<IAuthorization>(),
+            CreateAuthorization(repository.Object),
             Mock.Of<IApplicationService>(),
             Mock.Of<Microsoft.Extensions.Logging.ILogger<MessageBoxInstancesController>>()
         );
@@ -1696,10 +1702,41 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetMessageBoxInstanceEvents_CallerNotAuthorized_ReturnsForbiddenWithoutReadingEvents()
+    {
+        // Arrange
+        Mock<IInstanceEventRepository> repoMock = new();
+        IInstanceRepository instanceRepository = Mock.Of<IInstanceRepository>(r =>
+            r.GetOne(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            == Task.FromResult(CreateAuthorizableInstance())
+        );
+        IAuthorization authorization = CreateAuthorization(instanceRepository, permitted: false);
+        var sut = new MessageBoxInstancesController(
+            instanceRepository,
+            repoMock.Object,
+            null,
+            null,
+            authorization,
+            null,
+            null
+        );
+
+        // Act
+        ActionResult result = await sut.GetMessageBoxInstanceEvents(1606, Guid.NewGuid());
+
+        // Assert
+        ProblemDetails forbiddenProblem = await ProblemAsserts.AssertProblemAsync(
+            result,
+            StatusCodes.Status403Forbidden
+        );
+        repoMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task GetMessageBoxInstanceEvents_AllEventTypesIncludedInSearch()
     {
         // Arrange
-        string[] extepctedEventTypes =
+        string[] expectedEventTypes =
         {
             "Created",
             "Deleted",
@@ -1716,19 +1753,23 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
             .Setup(rm =>
                 rm.ListInstanceEvents(
                     It.IsAny<Guid>(),
-                    It.Is<string[]>(eventTypes => !extepctedEventTypes.Except(eventTypes).Any()),
+                    It.Is<string[]>(eventTypes => !expectedEventTypes.Except(eventTypes).Any()),
                     It.IsAny<DateTime?>(),
                     It.IsAny<DateTime?>()
                 )
             )
             .ReturnsAsync(new List<InstanceEvent>());
 
+        IInstanceRepository instanceRepository = Mock.Of<IInstanceRepository>(r =>
+            r.GetOne(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            == Task.FromResult(CreateAuthorizableInstance())
+        );
         var sut = new MessageBoxInstancesController(
-            null,
+            instanceRepository,
             repoMock.Object,
             null,
             null,
-            null,
+            CreateAuthorization(instanceRepository),
             null,
             null
         );
@@ -1783,12 +1824,16 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
             )
             .ReturnsAsync(eventList);
 
+        IInstanceRepository instanceRepository = Mock.Of<IInstanceRepository>(r =>
+            r.GetOne(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            == Task.FromResult(CreateAuthorizableInstance())
+        );
         var sut = new MessageBoxInstancesController(
-            null,
+            instanceRepository,
             repoMock.Object,
             null,
             null,
-            null,
+            CreateAuthorization(instanceRepository),
             null,
             null
         );
@@ -1836,12 +1881,16 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
             )
             .ReturnsAsync(largeNumberOfEvents);
 
+        IInstanceRepository instanceRepository = Mock.Of<IInstanceRepository>(r =>
+            r.GetOne(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            == Task.FromResult(CreateAuthorizableInstance())
+        );
         var sut = new MessageBoxInstancesController(
-            null,
+            instanceRepository,
             repoMock.Object,
             null,
             null,
-            null,
+            CreateAuthorization(instanceRepository),
             null,
             null
         );
@@ -1902,7 +1951,7 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
             instanceEventRepository.Object,
             Mock.Of<ITextRepository>(),
             Mock.Of<IApplicationRepository>(),
-            Mock.Of<IAuthorization>(),
+            CreateAuthorization(repository.Object),
             applicationService.Object,
             NullLogger<MessageBoxInstancesController>.Instance
         )
@@ -1928,6 +1977,71 @@ public class MessageBoxInstancesControllerTests : IAsyncLifetime
         );
         instanceEventRepository.VerifyNoOtherCalls();
     }
+
+    /// <summary>
+    /// A single instance that Altinn Authorization could not decide on gives 503, so the caller can
+    /// retry, where a list leaves such an instance out.
+    /// </summary>
+    [Theory]
+    [InlineData(PdpMockExtensions.Indeterminate, StatusCodes.Status503ServiceUnavailable)]
+    [InlineData(PdpMockExtensions.Deny, StatusCodes.Status403Forbidden)]
+    public async Task GetMessageBoxInstance_NotPermitted_AnswersByWhetherAuthorizationDecided(
+        string decision,
+        int expectedStatus
+    )
+    {
+        InstanceInternal instance = CreateAuthorizableInstance();
+        instance.Status = new InstanceStatus();
+        Mock<IInstanceRepository> instanceRepository = new();
+        instanceRepository
+            .Setup(r => r.GetOne(instance.Id, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(instance);
+        MessageBoxInstancesController sut = new(
+            instanceRepository.Object,
+            Mock.Of<IInstanceEventRepository>(),
+            Mock.Of<ITextRepository>(),
+            Mock.Of<IApplicationRepository>(),
+            AuthorizationServiceFactory.Create(
+                new Mock<IPDP>().SetupDecision(decision),
+                instanceRepository,
+                new DefaultHttpContext { User = PrincipalUtil.GetPrincipal(1337, 1606) }
+            ),
+            Mock.Of<IApplicationService>(),
+            NullLogger<MessageBoxInstancesController>.Instance
+        );
+
+        ActionResult result = await sut.GetMessageBoxInstance(
+            1606,
+            instance.Id,
+            "nb",
+            CancellationToken.None
+        );
+
+        await ProblemAsserts.AssertProblemAsync(result, expectedStatus);
+    }
+
+    /// <summary>
+    /// The real authorization service over <paramref name="instanceRepository"/>, with a PDP that
+    /// permits every action when <paramref name="permitted"/> is true and denies them otherwise.
+    /// </summary>
+    private static IAuthorization CreateAuthorization(
+        IInstanceRepository instanceRepository,
+        bool permitted = true
+    ) =>
+        AuthorizationServiceFactory.Create(
+            new Mock<IPDP>().SetupPermit(permitted),
+            instanceRepository,
+            new DefaultHttpContext { User = PrincipalUtil.GetPrincipal(1337, 1606) }
+        );
+
+    private static InstanceInternal CreateAuthorizableInstance() =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            InstanceOwner = new InstanceOwner { PartyId = "1606" },
+            Org = "ttd",
+            AppId = "ttd/test-app",
+        };
 
     private static MessageBoxQueryModel GetMessageBoxQueryModel(int instanceOwnerPartyId)
     {

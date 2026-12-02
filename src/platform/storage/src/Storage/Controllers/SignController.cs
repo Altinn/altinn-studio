@@ -3,6 +3,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Platform.Storage.Authorization;
 using Altinn.Platform.Storage.Helpers;
 using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Models;
@@ -22,14 +23,17 @@ namespace Altinn.Platform.Storage.Controllers;
 public class SignController : ControllerBase
 {
     private readonly ISigningService _signingService;
+    private readonly IAuthorization _authorizationService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SignController"/> class
     /// </summary>
     /// <param name="signingService">An instance service with instance related business logic.</param>
-    public SignController(ISigningService signingService)
+    /// <param name="authorizationService">the authorization service</param>
+    public SignController(ISigningService signingService, IAuthorization authorizationService)
     {
         _signingService = signingService;
+        _authorizationService = authorizationService;
     }
 
     /// <summary>
@@ -41,12 +45,20 @@ public class SignController : ControllerBase
     /// <param name="cancellationToken">CancellationToken</param>
     /// <param name="ifInstanceVersionMatch">Optional expected aggregate instance version.</param>
     /// <param name="ifProcessStateVersionMatch">Optional expected process-state version.</param>
-    [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_SIGN)]
+    [Authorize]
     [HttpPost("{instanceOwnerPartyId:int}/{instanceGuid:guid}/sign")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status403Forbidden,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status503ServiceUnavailable,
+        "application/problem+json"
+    )]
     public async Task<ActionResult> Sign(
         [FromRoute] int instanceOwnerPartyId,
         [FromRoute] Guid instanceGuid,
@@ -83,11 +95,24 @@ public class SignController : ControllerBase
             return Unauthorized();
         }
 
+        (InstanceInternal instance, ProblemDetails problem) =
+            await _authorizationService.GetAuthorizedInstance(
+                instanceOwnerPartyId,
+                instanceGuid,
+                AuthorizationActions.Sign,
+                includeElements: true,
+                cancellationToken
+            );
+        if (problem is not null)
+        {
+            return problem.ToResult();
+        }
+
         SignDocumentCreateResult result;
         try
         {
             result = await _signingService.CreateSignDocument(
-                instanceGuid,
+                instance,
                 signRequest,
                 performedBy,
                 preconditions.InstanceVersion,

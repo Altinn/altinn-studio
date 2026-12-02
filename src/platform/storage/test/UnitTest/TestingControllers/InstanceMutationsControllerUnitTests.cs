@@ -12,6 +12,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Authorization;
 using Altinn.Platform.Storage.Configuration;
 using Altinn.Platform.Storage.Controllers;
@@ -22,9 +23,9 @@ using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Models;
 using Altinn.Platform.Storage.Repository;
 using Altinn.Platform.Storage.Services;
+using Altinn.Platform.Storage.UnitTest.Mocks;
 using Altinn.Platform.Storage.UnitTest.Utils;
 using AltinnCore.Authentication.Constants;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -710,9 +711,9 @@ public class InstanceMutationsControllerUnitTests
         {
             fixture
                 .ProcessAuthorizer.Setup(authorizer =>
-                    authorizer.AuthorizeDataValuesUpdate(It.IsAny<InstanceInternal>())
+                    authorizer.AuthorizeDataValuesUpdate(It.IsAny<InstanceInternal>(), true)
                 )
-                .ReturnsAsync(false);
+                .ReturnsAuthorization(false);
         }
         else
         {
@@ -720,7 +721,7 @@ public class InstanceMutationsControllerUnitTests
                 .ProcessAuthorizer.Setup(authorizer =>
                     authorizer.AuthorizePresentationTextsUpdate(It.IsAny<InstanceInternal>())
                 )
-                .ReturnsAsync(false);
+                .ReturnsAuthorization(false);
         }
 
         ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
@@ -729,7 +730,7 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<ForbidResult>(result.Result);
+        await ProblemAsserts.AssertProblemAsync(result.Result, StatusCodes.Status403Forbidden);
         fixture.DataRepository.Verify(
             repository =>
                 repository.CreateBlobVersionId(
@@ -1194,7 +1195,7 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<ForbidResult>(result.Result);
+        await ProblemAsserts.AssertProblemAsync(result.Result, StatusCodes.Status403Forbidden);
         fixture.InstanceRepository.Verify(
             repository =>
                 repository.GetOne(
@@ -1208,7 +1209,39 @@ public class InstanceMutationsControllerUnitTests
     }
 
     [Fact]
-    public async Task CommitMutation_DeleteInstanceHard_WhenDeletePolicyFails_ReturnsForbid()
+    public async Task CommitMutation_WhenWriteAuthorizationFails_ReturnsForbid()
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        InstanceInternal instanceInternal = CreateAggregateInstanceInternal(instanceGuid, []);
+        AggregateMutationFixture fixture = CreateAggregateMutationFixture(
+            instanceGuid,
+            instanceInternal,
+            CreateAggregateApplication(),
+            """
+            {
+              "presentationTexts": { "title": "Updated" }
+            }
+            """
+        );
+        fixture.Pdp.SetupPermitAction(AuthorizationActions.Write, false);
+
+        ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
+            555,
+            instanceGuid,
+            CancellationToken.None
+        );
+
+        ProblemDetails forbiddenProblem = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status403Forbidden
+        );
+        Assert.Equal("instance_forbidden", forbiddenProblem.Type);
+        fixture.Pdp.VerifyAsked(AuthorizationActions.Write, Times.Once());
+        InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
+    }
+
+    [Fact]
+    public async Task CommitMutation_DeleteInstanceHard_WhenDeleteAuthorizationFails_ReturnsForbid()
     {
         Guid instanceGuid = Guid.NewGuid();
         AggregateMutationFixture fixture = CreateAggregateMutationFixture(
@@ -1223,15 +1256,7 @@ public class InstanceMutationsControllerUnitTests
             }
             """
         );
-        fixture
-            .PolicyAuthorizationService.Setup(service =>
-                service.AuthorizeAsync(
-                    It.IsAny<System.Security.Claims.ClaimsPrincipal>(),
-                    It.Is<object>(resource => resource == null),
-                    AuthzConstants.POLICY_INSTANCE_DELETE
-                )
-            )
-            .ReturnsAsync(AuthorizationResult.Failed());
+        fixture.Pdp.SetupPermitAction(AuthorizationActions.Delete, false);
 
         ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
             555,
@@ -1239,16 +1264,12 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<ForbidResult>(result.Result);
-        fixture.PolicyAuthorizationService.Verify(
-            service =>
-                service.AuthorizeAsync(
-                    It.IsAny<System.Security.Claims.ClaimsPrincipal>(),
-                    It.Is<object>(resource => resource == null),
-                    AuthzConstants.POLICY_INSTANCE_DELETE
-                ),
-            Times.Once
+        ProblemDetails forbiddenProblem = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status403Forbidden
         );
+        Assert.Equal("instance_forbidden", forbiddenProblem.Type);
+        fixture.Pdp.VerifyAsked(AuthorizationActions.Delete, Times.Once());
         fixture.InstanceRepository.Verify(
             repository => repository.GetOne(instanceGuid, true, It.IsAny<CancellationToken>()),
             Times.Once
@@ -1285,15 +1306,7 @@ public class InstanceMutationsControllerUnitTests
             }
             """
         );
-        fixture
-            .PolicyAuthorizationService.Setup(service =>
-                service.AuthorizeAsync(
-                    It.IsAny<ClaimsPrincipal>(),
-                    It.Is<object>(resource => resource == null),
-                    AuthzConstants.POLICY_INSTANCE_DELETE
-                )
-            )
-            .ReturnsAsync(AuthorizationResult.Success());
+        fixture.Pdp.SetupPermitAction(AuthorizationActions.Delete, true);
 
         ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
             555,
@@ -1301,21 +1314,16 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        ObjectResult forbidden = Assert.IsType<ObjectResult>(result.Result);
-        Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
+        ProblemDetails forbidden = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status403Forbidden
+        );
+        Assert.Equal("instance_deletion_prevented", forbidden.Type);
         Assert.Equal(
             "Instance cannot be deleted yet due to application restrictions.",
-            forbidden.Value
+            forbidden.Detail
         );
-        fixture.PolicyAuthorizationService.Verify(
-            service =>
-                service.AuthorizeAsync(
-                    It.IsAny<ClaimsPrincipal>(),
-                    It.Is<object>(resource => resource == null),
-                    AuthzConstants.POLICY_INSTANCE_DELETE
-                ),
-            Times.Once
-        );
+        fixture.Pdp.VerifyAsked(AuthorizationActions.Delete, Times.Once());
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
     }
 
@@ -1340,15 +1348,7 @@ public class InstanceMutationsControllerUnitTests
                 repository.GetOne(instanceGuid, true, It.IsAny<CancellationToken>())
             )
             .ReturnsAsync((InstanceInternal)null);
-        fixture
-            .PolicyAuthorizationService.Setup(service =>
-                service.AuthorizeAsync(
-                    It.IsAny<ClaimsPrincipal>(),
-                    It.Is<object>(resource => resource == null),
-                    AuthzConstants.POLICY_INSTANCE_DELETE
-                )
-            )
-            .ReturnsAsync(AuthorizationResult.Failed());
+        fixture.Pdp.SetupPermitAction(AuthorizationActions.Delete, false);
 
         ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
             555,
@@ -1356,17 +1356,8 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        NotFoundObjectResult notFound = Assert.IsType<NotFoundObjectResult>(result.Result);
-        Assert.Equal($"Unable to find any instance with id: 555/{instanceGuid}.", notFound.Value);
-        fixture.PolicyAuthorizationService.Verify(
-            service =>
-                service.AuthorizeAsync(
-                    It.IsAny<ClaimsPrincipal>(),
-                    It.IsAny<object>(),
-                    AuthzConstants.POLICY_INSTANCE_DELETE
-                ),
-            Times.Never
-        );
+        await ProblemAsserts.AssertProblemAsync(result.Result, StatusCodes.Status404NotFound);
+        fixture.Pdp.VerifyAsked(AuthorizationActions.Delete, Times.Never());
         fixture.MutationRepository.Verify(
             repository =>
                 repository.Apply(
@@ -1584,15 +1575,7 @@ public class InstanceMutationsControllerUnitTests
         Assert.Empty(capturedMutation.CreateDataElements);
         Assert.Empty(capturedMutation.UpdateDataElements);
         Assert.Empty(capturedMutation.DeleteDataElements);
-        fixture.PolicyAuthorizationService.Verify(
-            service =>
-                service.AuthorizeAsync(
-                    It.IsAny<System.Security.Claims.ClaimsPrincipal>(),
-                    It.Is<object>(resource => resource == null),
-                    AuthzConstants.POLICY_INSTANCE_DELETE
-                ),
-            Times.Once
-        );
+        fixture.Pdp.VerifyAsked(AuthorizationActions.Delete, Times.Once());
     }
 
     [Fact]
@@ -1806,15 +1789,7 @@ public class InstanceMutationsControllerUnitTests
             "deleteInstance cannot be combined with other aggregate mutation operations.",
             badRequest.Value
         );
-        fixture.PolicyAuthorizationService.Verify(
-            service =>
-                service.AuthorizeAsync(
-                    It.IsAny<System.Security.Claims.ClaimsPrincipal>(),
-                    It.IsAny<object>(),
-                    AuthzConstants.POLICY_INSTANCE_DELETE
-                ),
-            Times.Never
-        );
+        fixture.Pdp.VerifyAsked(AuthorizationActions.Delete, Times.Never());
         fixture.MutationRepository.Verify(
             repository =>
                 repository.Apply(
@@ -2277,15 +2252,7 @@ public class InstanceMutationsControllerUnitTests
                 ),
             Times.Once
         );
-        fixture.PolicyAuthorizationService.Verify(
-            service =>
-                service.AuthorizeAsync(
-                    It.IsAny<ClaimsPrincipal>(),
-                    It.IsAny<object>(),
-                    AuthzConstants.POLICY_INSTANCE_DELETE
-                ),
-            Times.Never
-        );
+        fixture.Pdp.VerifyAsked(AuthorizationActions.Delete, Times.Never());
         fixture.ProcessAuthorizer.Verify(
             authorizer =>
                 authorizer.AuthorizeProcessNext(
@@ -2437,15 +2404,7 @@ public class InstanceMutationsControllerUnitTests
             """
         );
         fixture.HttpContext.User = CreateOrgPrincipal(_org);
-        fixture
-            .PolicyAuthorizationService.Setup(service =>
-                service.AuthorizeAsync(
-                    It.IsAny<System.Security.Claims.ClaimsPrincipal>(),
-                    It.Is<object>(resource => resource == null),
-                    AuthzConstants.POLICY_INSTANCE_COMPLETE
-                )
-            )
-            .ReturnsAsync(AuthorizationResult.Failed());
+        fixture.Pdp.SetupPermitAction(AuthorizationActions.Complete, false);
 
         ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
             555,
@@ -2453,12 +2412,17 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<ForbidResult>(result.Result);
+        ProblemDetails forbiddenProblem = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status403Forbidden
+        );
+        Assert.Equal("instance_forbidden", forbiddenProblem.Type);
+        fixture.Pdp.VerifyAsked(AuthorizationActions.Complete, Times.Once());
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
     }
 
     [Fact]
-    public async Task CommitMutation_AddCompleteConfirmation_WithoutOrganisation_ReturnsForbidBeforePolicy()
+    public async Task CommitMutation_AddCompleteConfirmation_WithoutOrganisation_ReturnsForbidBeforeAuthorization()
     {
         Guid instanceGuid = Guid.NewGuid();
         AggregateMutationFixture fixture = CreateAggregateMutationFixture(
@@ -2478,16 +2442,8 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<ForbidResult>(result.Result);
-        fixture.PolicyAuthorizationService.Verify(
-            service =>
-                service.AuthorizeAsync(
-                    It.IsAny<System.Security.Claims.ClaimsPrincipal>(),
-                    It.IsAny<object>(),
-                    AuthzConstants.POLICY_INSTANCE_COMPLETE
-                ),
-            Times.Never
-        );
+        await ProblemAsserts.AssertProblemAsync(result.Result, StatusCodes.Status403Forbidden);
+        fixture.Pdp.VerifyAsked(AuthorizationActions.Complete, Times.Never());
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
     }
 
@@ -2639,7 +2595,7 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<ForbidResult>(result.Result);
+        await ProblemAsserts.AssertProblemAsync(result.Result, StatusCodes.Status403Forbidden);
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
     }
 
@@ -3106,7 +3062,7 @@ public class InstanceMutationsControllerUnitTests
             DataType = _dataType,
         };
         Application application = CreateAggregateApplication();
-        application.DataTypes[0].ActionRequiredToWrite = "write";
+        application.DataTypes[0].ActionRequiredToWrite = "sign";
         AggregateMutationFixture fixture = CreateAggregateMutationFixture(
             instanceGuid,
             CreateAggregateInstanceInternal(
@@ -3131,9 +3087,10 @@ public class InstanceMutationsControllerUnitTests
         );
         fixture
             .ProcessAuthorizer.Setup(authorizer =>
-                authorizer.AuthorizeDataValuesUpdate(It.IsAny<InstanceInternal>())
+                authorizer.AuthorizeDataValuesUpdate(It.IsAny<InstanceInternal>(), true)
             )
-            .ReturnsAsync(false);
+            .ReturnsAuthorization(false);
+        fixture.Pdp.SetupPermitAction("sign", false);
         fixture
             .MutationRepository.Setup(repository =>
                 repository.TryReplayAdmission(
@@ -3172,9 +3129,14 @@ public class InstanceMutationsControllerUnitTests
             Times.Once
         );
         fixture.ProcessAuthorizer.Verify(
-            authorizer => authorizer.AuthorizeDataValuesUpdate(It.IsAny<InstanceInternal>()),
+            authorizer =>
+                authorizer.AuthorizeDataValuesUpdate(
+                    It.IsAny<InstanceInternal>(),
+                    It.IsAny<bool>()
+                ),
             Times.Never
         );
+        fixture.Pdp.VerifyAsked("sign", Times.Never());
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
     }
 
@@ -3255,7 +3217,11 @@ public class InstanceMutationsControllerUnitTests
             Times.Never
         );
         fixture.ProcessAuthorizer.Verify(
-            authorizer => authorizer.AuthorizeDataValuesUpdate(It.IsAny<InstanceInternal>()),
+            authorizer =>
+                authorizer.AuthorizeDataValuesUpdate(
+                    It.IsAny<InstanceInternal>(),
+                    It.IsAny<bool>()
+                ),
             Times.Never
         );
         fixture.DataRepository.Verify(
@@ -3448,7 +3414,7 @@ public class InstanceMutationsControllerUnitTests
                     It.IsAny<ProcessState>()
                 )
             )
-            .ReturnsAsync(false);
+            .ReturnsAuthorization(false);
 
         ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
             555,
@@ -3456,7 +3422,7 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<ForbidResult>(result.Result);
+        await ProblemAsserts.AssertProblemAsync(result.Result, StatusCodes.Status403Forbidden);
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
     }
 
@@ -3485,7 +3451,7 @@ public class InstanceMutationsControllerUnitTests
                     It.IsAny<ProcessState>()
                 )
             )
-            .ReturnsAsync(false);
+            .ReturnsAuthorization(false);
 
         ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
             555,
@@ -3493,7 +3459,7 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<ForbidResult>(result.Result);
+        await ProblemAsserts.AssertProblemAsync(result.Result, StatusCodes.Status403Forbidden);
         fixture.ProcessAuthorizer.Verify(
             authorizer =>
                 authorizer.AuthorizeProcessNext(fixture.InstanceInternal, It.IsAny<ProcessState>()),
@@ -5389,7 +5355,7 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<ForbidResult>(result.Result);
+        await ProblemAsserts.AssertProblemAsync(result.Result, StatusCodes.Status403Forbidden);
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
         VerifyNoBlobWritten(fixture);
     }
@@ -5568,8 +5534,7 @@ public class InstanceMutationsControllerUnitTests
         Mock<IApplicationRepository> applicationRepositoryMock = new();
         Mock<IDataService> dataServiceMock = new();
         Mock<IInstanceEventService> instanceEventServiceMock = new();
-        Mock<IAuthorization> authorizationServiceMock = new();
-        Mock<IAuthorizationService> policyAuthorizationServiceMock = new();
+        Mock<IPDP> pdpMock = new Mock<IPDP>().SetupPermit();
         Mock<IProcessAuthorizer> processAuthorizerMock = new();
 
         dataRepositoryMock
@@ -5662,10 +5627,12 @@ public class InstanceMutationsControllerUnitTests
             .Setup(authorizer =>
                 authorizer.AuthorizePresentationTextsUpdate(It.IsAny<InstanceInternal>())
             )
-            .ReturnsAsync(true);
+            .ReturnsAuthorization(true);
         processAuthorizerMock
-            .Setup(authorizer => authorizer.AuthorizeDataValuesUpdate(It.IsAny<InstanceInternal>()))
-            .ReturnsAsync(true);
+            .Setup(authorizer =>
+                authorizer.AuthorizeDataValuesUpdate(It.IsAny<InstanceInternal>(), true)
+            )
+            .ReturnsAuthorization(true);
         processAuthorizerMock
             .Setup(authorizer =>
                 authorizer.AuthorizeProcessNext(
@@ -5673,25 +5640,7 @@ public class InstanceMutationsControllerUnitTests
                     It.IsAny<ProcessState>()
                 )
             )
-            .ReturnsAsync(true);
-        policyAuthorizationServiceMock
-            .Setup(service =>
-                service.AuthorizeAsync(
-                    It.IsAny<System.Security.Claims.ClaimsPrincipal>(),
-                    It.Is<object>(resource => resource == null),
-                    AuthzConstants.POLICY_INSTANCE_DELETE
-                )
-            )
-            .ReturnsAsync(AuthorizationResult.Success());
-        policyAuthorizationServiceMock
-            .Setup(service =>
-                service.AuthorizeAsync(
-                    It.IsAny<System.Security.Claims.ClaimsPrincipal>(),
-                    It.Is<object>(resource => resource == null),
-                    AuthzConstants.POLICY_INSTANCE_COMPLETE
-                )
-            )
-            .ReturnsAsync(AuthorizationResult.Success());
+            .ReturnsAuthorization(true);
 
         DefaultHttpContext httpContext = new() { User = PrincipalUtil.GetPrincipal(200001, 1337) };
         if (mutationJson is not null)
@@ -5702,14 +5651,12 @@ public class InstanceMutationsControllerUnitTests
         InstanceMutationsController sut = new(
             dataRepositoryMock.Object,
             blobRepositoryMock.Object,
-            instanceRepositoryMock.Object,
             mutationRepositoryMock.Object,
             applicationRepositoryMock.Object,
             dataServiceMock.Object,
             instanceEventServiceMock.Object,
             Options.Create(new GeneralSettings { Hostname = "https://altinn.no/" }),
-            authorizationServiceMock.Object,
-            policyAuthorizationServiceMock.Object,
+            AuthorizationServiceFactory.Create(pdpMock, instanceRepositoryMock, httpContext),
             processAuthorizerMock.Object
         )
         {
@@ -5726,8 +5673,7 @@ public class InstanceMutationsControllerUnitTests
             dataServiceMock,
             mutationRepositoryMock,
             instanceEventServiceMock,
-            authorizationServiceMock,
-            policyAuthorizationServiceMock,
+            pdpMock,
             processAuthorizerMock
         );
     }
@@ -5818,7 +5764,7 @@ public class InstanceMutationsControllerUnitTests
         };
         Application application = CreateAggregateApplication();
         application.DataTypes[0].TaskIds = taskIds;
-        application.DataTypes[0].ActionRequiredToWrite = writeAuthorized ? null : "write";
+        application.DataTypes[0].ActionRequiredToWrite = writeAuthorized ? null : "sign";
         if (autoDeleteOnProcessEnd)
         {
             application.DataTypes[0].AppLogic = new ApplicationLogic
@@ -5833,15 +5779,7 @@ public class InstanceMutationsControllerUnitTests
             mutation.ToJsonString(),
             fileParts
         );
-        fixture
-            .Authorization.Setup(authorization =>
-                authorization.AuthorizeInstanceAction(
-                    It.IsAny<InstanceInternal>(),
-                    "write",
-                    It.IsAny<string>()
-                )
-            )
-            .ReturnsAsync(writeAuthorized);
+        fixture.Pdp.SetupPermitAction("sign", writeAuthorized);
 
         return fixture;
     }
@@ -6105,8 +6043,7 @@ public class InstanceMutationsControllerUnitTests
         Mock<IDataService> DataService,
         Mock<IInstanceMutationRepository> MutationRepository,
         Mock<IInstanceEventService> InstanceEventService,
-        Mock<IAuthorization> Authorization,
-        Mock<IAuthorizationService> PolicyAuthorizationService,
+        Mock<IPDP> Pdp,
         Mock<IProcessAuthorizer> ProcessAuthorizer
     );
 }

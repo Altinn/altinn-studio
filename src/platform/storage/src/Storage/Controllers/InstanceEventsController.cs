@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Platform.Storage.Authorization;
 using Altinn.Platform.Storage.Configuration;
 using Altinn.Platform.Storage.Helpers;
 using Altinn.Platform.Storage.Interface.Models;
@@ -21,23 +23,23 @@ namespace Altinn.Platform.Storage.Controllers;
 [ApiController]
 public class InstanceEventsController : ControllerBase
 {
-    private readonly IInstanceRepository _instanceRepository;
+    private readonly IAuthorization _authorizationService;
     private readonly IInstanceEventRepository _repository;
     private readonly WolverineSettings _wolverineSettings;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InstanceEventsController"/> class
     /// </summary>
-    /// <param name="instanceRepository">the instance repository handler</param>
+    /// <param name="authorizationService">the authorization service</param>
     /// <param name="instanceEventRepository">the instance event repository handler</param>
     /// <param name="wolverineSettings">Wolverine settings</param>
     public InstanceEventsController(
-        IInstanceRepository instanceRepository,
+        IAuthorization authorizationService,
         IInstanceEventRepository instanceEventRepository,
         IOptions<WolverineSettings> wolverineSettings
     )
     {
-        _instanceRepository = instanceRepository;
+        _authorizationService = authorizationService;
         _repository = instanceEventRepository;
         _wolverineSettings = wolverineSettings.Value;
     }
@@ -49,12 +51,20 @@ public class InstanceEventsController : ControllerBase
     /// <param name="instanceGuid">The id of the instance that the event is associated with.</param>
     /// <param name="instanceEvent">The instance event object to be inserted</param>
     /// <returns>The stored instance event.</returns>
-    [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_READ)]
+    [Authorize]
     [HttpPost]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status403Forbidden,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status503ServiceUnavailable,
+        "application/problem+json"
+    )]
     public async Task<ActionResult<string>> Post(
         int instanceOwnerPartyId,
         Guid instanceGuid,
@@ -68,19 +78,37 @@ public class InstanceEventsController : ControllerBase
             );
         }
 
-        instanceEvent.Created = instanceEvent.Created?.ToUniversalTime() ?? DateTime.UtcNow;
-
-        InstanceInternal? instance = null;
-        if (_wolverineSettings.EnableSending)
+        if (!IsRouteInstance(instanceEvent.InstanceId, instanceOwnerPartyId, instanceGuid))
         {
-            instance = await _instanceRepository.GetOne(
-                instanceGuid,
-                false,
-                CancellationToken.None
-            );
+            return new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Type = "instance_event_instance_mismatch",
+                Title = "Instance event for another instance",
+                Detail = "The instanceId of the instance event must be the instance in the route.",
+            }.ToResult();
         }
 
-        InstanceEvent result = await _repository.InsertInstanceEvent(instanceEvent, instance);
+        instanceEvent.Created = instanceEvent.Created?.ToUniversalTime() ?? DateTime.UtcNow;
+
+        (InstanceInternal? instance, ProblemDetails? problem) =
+            await _authorizationService.GetAuthorizedInstance(
+                instanceOwnerPartyId,
+                instanceGuid,
+                AuthorizationActions.Read,
+                includeElements: false,
+                CancellationToken.None,
+                syncAdapterBypass: true
+            );
+        if (problem is not null)
+        {
+            return problem.ToResult();
+        }
+
+        InstanceEvent result = await _repository.InsertInstanceEvent(
+            instanceEvent,
+            _wolverineSettings.EnableSending ? instance : null
+        );
         if (result == null)
         {
             return BadRequest("Unable to write new instance event to database");
@@ -96,17 +124,38 @@ public class InstanceEventsController : ControllerBase
     /// <param name="instanceGuid">The id of the instance that the event is associated with.</param>
     /// <param name="eventGuid">The unique id of the specific event to retrieve.</param>
     /// <returns>Information about the specified event.</returns>
-    [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_READ)]
+    [Authorize]
     [HttpGet("{eventGuid:guid}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status403Forbidden,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status503ServiceUnavailable,
+        "application/problem+json"
+    )]
     public async Task<ActionResult<InstanceEvent>> GetOne(
         int instanceOwnerPartyId,
         Guid instanceGuid,
         Guid eventGuid
     )
     {
+        (_, ProblemDetails? problem) = await _authorizationService.GetAuthorizedInstance(
+            instanceOwnerPartyId,
+            instanceGuid,
+            AuthorizationActions.Read,
+            includeElements: false,
+            CancellationToken.None,
+            syncAdapterBypass: true
+        );
+        if (problem is not null)
+        {
+            return problem.ToResult();
+        }
+
         InstanceEvent theEvent = await _repository.GetOneEvent(instanceGuid, eventGuid);
         if (theEvent != null)
         {
@@ -133,11 +182,19 @@ public class InstanceEventsController : ControllerBase
     /// GET  storage/api/v1/instances/{instanceId}/events?from=2019-05-03T11:55:23&to=2019-05-03T12:55:23
     /// GET  storage/api/v1/instances/{instanceId}/events?from=2019-05-03T11:55:23&to=2019-05-03T12:55:23&eventTypes=deleted,submited
     /// -->
-    [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_READ)]
+    [Authorize]
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status403Forbidden,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status503ServiceUnavailable,
+        "application/problem+json"
+    )]
     public async Task<ActionResult<InstanceEventList>> Get(
         [FromRoute] int instanceOwnerPartyId,
         [FromRoute] Guid instanceGuid,
@@ -164,6 +221,19 @@ public class InstanceEventsController : ControllerBase
             }
         }
 
+        (_, ProblemDetails? problem) = await _authorizationService.GetAuthorizedInstance(
+            instanceOwnerPartyId,
+            instanceGuid,
+            AuthorizationActions.Read,
+            includeElements: false,
+            CancellationToken.None,
+            syncAdapterBypass: true
+        );
+        if (problem is not null)
+        {
+            return problem.ToResult();
+        }
+
         List<InstanceEvent> instanceEvents = await _repository.ListInstanceEvents(
             instanceGuid,
             eventTypes,
@@ -178,4 +248,24 @@ public class InstanceEventsController : ControllerBase
 
         return Ok(instanceEventList);
     }
+
+    /// <summary>
+    /// Whether the instance id of an event, <c>{instanceOwnerPartyId}/{instanceGuid}</c> or the instance guid
+    /// alone, names the instance in the route. The event is stored for the instance the id names, while the
+    /// caller is authorized for the instance in the route.
+    /// </summary>
+    private static bool IsRouteInstance(
+        string instanceId,
+        int instanceOwnerPartyId,
+        Guid instanceGuid
+    ) =>
+        instanceId.Split('/') switch
+        {
+            [var guid] => Guid.TryParse(guid, out Guid eventGuid) && eventGuid == instanceGuid,
+            [var partyId, var guid] => partyId
+                == instanceOwnerPartyId.ToString(CultureInfo.InvariantCulture)
+                && Guid.TryParse(guid, out Guid eventGuid)
+                && eventGuid == instanceGuid,
+            _ => false,
+        };
 }

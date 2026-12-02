@@ -20,6 +20,7 @@ using Altinn.Platform.Storage.UnitTest.Mocks.Repository;
 using Altinn.Platform.Storage.UnitTest.Utils;
 using Altinn.Platform.Storage.Wrappers;
 using AltinnCore.Authentication.JwtCookie;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -48,11 +49,11 @@ public class InstanceEventsControllerTests : IAsyncLifetime
         string token = PrincipalUtil.GetToken(3, 1337);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        InstanceEvent instance = new InstanceEvent { InstanceId = null };
+        InstanceEvent instanceEvent = new InstanceEvent { InstanceId = null };
 
         // Act
         JsonContent content = JsonContent.Create(
-            instance,
+            instanceEvent,
             new MediaTypeHeaderValue("application/json")
         );
         HttpResponseMessage response = await client.PostAsync(requestUri, content);
@@ -64,8 +65,10 @@ public class InstanceEventsControllerTests : IAsyncLifetime
     /// <summary>
     /// Add a new event to an instance.
     /// </summary>
-    [Fact]
-    public async Task Post_CreateNewEvent_ReturnsCreated()
+    [Theory]
+    [InlineData("3c42ee2a-9464-42a8-a976-16eb926bd20a")]
+    [InlineData("1337/3c42ee2a-9464-42a8-a976-16eb926bd20a")]
+    public async Task Post_CreateNewEvent_ReturnsCreated(string instanceId)
     {
         // Arrange
         string requestUri =
@@ -75,20 +78,53 @@ public class InstanceEventsControllerTests : IAsyncLifetime
         string token = PrincipalUtil.GetToken(3, 1337);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        InstanceEvent instance = new InstanceEvent
-        {
-            InstanceId = "3c42ee2a-9464-42a8-a976-16eb926bd20a",
-        };
+        InstanceEvent instanceEvent = new InstanceEvent { InstanceId = instanceId };
 
         // Act
         JsonContent content = JsonContent.Create(
-            instance,
+            instanceEvent,
             new MediaTypeHeaderValue("application/json")
         );
         HttpResponseMessage response = await client.PostAsync(requestUri, content);
 
         // Assert
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    /// <summary>
+    /// The event is stored for the instance its instanceId names, so it must be the instance the caller
+    /// is authorized for.
+    /// </summary>
+    [Theory]
+    [InlineData("46133fb5-a9f2-45d4-90b1-f6d93ad40713")]
+    [InlineData("1337/46133fb5-a9f2-45d4-90b1-f6d93ad40713")]
+    [InlineData("1338/3c42ee2a-9464-42a8-a976-16eb926bd20a")]
+    [InlineData("1337/not-a-guid")]
+    [InlineData("1/1337/3c42ee2a-9464-42a8-a976-16eb926bd20a")]
+    public async Task Post_InstanceIdIsNotTheRouteInstance_ReturnsBadRequest(string instanceId)
+    {
+        // Arrange
+        string requestUri =
+            "storage/api/v1/instances/1337/3c42ee2a-9464-42a8-a976-16eb926bd20a/events/";
+
+        HttpClient client = GetTestClient();
+        string token = PrincipalUtil.GetToken(3, 1337);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            requestUri,
+            JsonContent.Create(
+                new InstanceEvent { InstanceId = instanceId },
+                new MediaTypeHeaderValue("application/json")
+            )
+        );
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal("instance_event_instance_mismatch", problem?.Type);
     }
 
     [Fact]
@@ -107,14 +143,14 @@ public class InstanceEventsControllerTests : IAsyncLifetime
         string token = PrincipalUtil.GetToken(3, 1337);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        InstanceEvent instance = new InstanceEvent
+        InstanceEvent instanceEvent = new InstanceEvent
         {
             InstanceId = "3c42ee2a-9464-42a8-a976-16eb926bd20a",
         };
 
         // Act
         JsonContent content = JsonContent.Create(
-            instance,
+            instanceEvent,
             new MediaTypeHeaderValue("application/json")
         );
         HttpResponseMessage response = await client.PostAsync(requestUri, content);
@@ -138,12 +174,15 @@ public class InstanceEventsControllerTests : IAsyncLifetime
         string token = PrincipalUtil.GetToken(3, 1337, 0);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        InstanceEvent instance = new InstanceEvent();
+        InstanceEvent instanceEvent = new InstanceEvent
+        {
+            InstanceId = "1337/3c42ee2a-9464-42a8-a976-16eb926bd20a",
+        };
 
         // Act
         HttpResponseMessage response = await client.PostAsync(
             requestUri,
-            JsonContent.Create(instance, new MediaTypeHeaderValue("application/json"))
+            JsonContent.Create(instanceEvent, new MediaTypeHeaderValue("application/json"))
         );
 
         if (response.StatusCode.Equals(HttpStatusCode.InternalServerError))
@@ -171,12 +210,15 @@ public class InstanceEventsControllerTests : IAsyncLifetime
         string token = PrincipalUtil.GetToken(-1, 1);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        InstanceEvent instance = new InstanceEvent();
+        InstanceEvent instanceEvent = new InstanceEvent
+        {
+            InstanceId = "1337/3c42ee2a-9464-42a8-a976-16eb926bd20a",
+        };
 
         // Act
         HttpResponseMessage response = await client.PostAsync(
             requestUri,
-            JsonContent.Create(instance, new MediaTypeHeaderValue("application/json"))
+            JsonContent.Create(instanceEvent, new MediaTypeHeaderValue("application/json"))
         );
 
         // Assert

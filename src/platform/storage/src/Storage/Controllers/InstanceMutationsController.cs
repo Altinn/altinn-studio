@@ -32,28 +32,24 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 /// <param name="dataRepository">the data repository handler</param>
 /// <param name="blobRepository">the blob repository handler</param>
-/// <param name="instanceRepository">the instance repository</param>
 /// <param name="instanceMutationRepository">the aggregate instance mutation repository.</param>
 /// <param name="applicationRepository">the application repository</param>
 /// <param name="dataService">A data service with data element related business logic.</param>
 /// <param name="instanceEventService">An instance event service with event related business logic.</param>
 /// <param name="generalSettings">the general settings.</param>
 /// <param name="authorizationService">The authorization service</param>
-/// <param name="policyAuthorizationService">The ASP.NET Core policy authorization service.</param>
 /// <param name="processAuthorizer">The process-state authorizer.</param>
 [Route("storage/api/v1/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/mutations")]
 [ApiController]
 public class InstanceMutationsController(
     IDataRepository dataRepository,
     IBlobRepository blobRepository,
-    IInstanceRepository instanceRepository,
     IInstanceMutationRepository instanceMutationRepository,
     IApplicationRepository applicationRepository,
     IDataService dataService,
     IInstanceEventService instanceEventService,
     IOptions<GeneralSettings> generalSettings,
     IAuthorization authorizationService,
-    IAuthorizationService policyAuthorizationService,
     IProcessAuthorizer processAuthorizer
 ) : ControllerBase
 {
@@ -76,10 +72,11 @@ public class InstanceMutationsController(
     /// Unknown, duplicate, or missing file parts are rejected with 400 Bad Request.
     /// </summary>
     /// <remarks>
-    /// After the endpoint's outer <c>InstanceWrite</c> policy admits the request, idempotent replay
+    /// After the request is validated, the instance is loaded and the caller is authorized to
+    /// <c>write</c> to it. Then idempotent replay
     /// is checked before process-state, presentation-text, data-value, substatus, per-data-type write,
-    /// complete-confirmation, and delete-instance authorization. A complete confirmation is
-    /// additionally subject to the <c>InstanceComplete</c> policy and is recorded for the calling
+    /// complete-confirmation, and delete-instance authorization. A complete confirmation
+    /// additionally requires the <c>complete</c> action and is recorded for the calling
     /// organisation only; an organisation that already has a confirmation keeps the one it has, and
     /// the remaining operations commit either way. Only the instance's own organisation can set the
     /// substatus. An admitted replay is a no-op and uses the snapshot
@@ -89,8 +86,7 @@ public class InstanceMutationsController(
     /// mutation on an instance without a current task only from the app that owns the instance. A
     /// delete-instance mutation returns 403 while the application's
     /// <c>PreventInstanceDeletionForDays</c> period, counted from when the instance was archived, has
-    /// not passed. A delete-instance mutation checks instance existence before delete authorization,
-    /// so a missing instance returns 404 before a possible delete-policy 403.
+    /// not passed. A missing instance returns 404 before any authorization.
     /// <c>processState.state</c> cannot be combined with data-element creates, updates, or deletes
     /// (400). A data-element create, update, or delete of a data type with <c>taskIds</c> returns 409
     /// unless the instance's current task is in <c>taskIds</c>; once the process has ended, elements
@@ -103,19 +99,26 @@ public class InstanceMutationsController(
     /// <param name="ifProcessStateVersionMatch">Optional expected process-state version.</param>
     /// <param name="idempotencyKeyHeader">Optional idempotency key. Requires an expected instance version.</param>
     /// <returns>The updated instance, including current blob version ids on its data elements.</returns>
-    [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_WRITE)]
+    [Authorize]
     [HttpPost]
     [DisableFormValueModelBinding]
     [RequestSizeLimit(_requestSizeLimit)]
     [Consumes("application/json", "multipart/form-data")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status412PreconditionFailed)]
     [ProducesResponseType(StatusCodes.Status415UnsupportedMediaType)]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status403Forbidden,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status503ServiceUnavailable,
+        "application/problem+json"
+    )]
     public async Task<ActionResult<InstanceMutationResponse>> CommitMutation(
         [FromRoute] int instanceOwnerPartyId,
         [FromRoute] Guid instanceGuid,
@@ -145,7 +148,7 @@ public class InstanceMutationsController(
 
         if (User.GetUserOrOrgNo() is null)
         {
-            return Forbid();
+            return AuthorizationProblems.Forbidden().ToResult();
         }
 
         (
@@ -195,15 +198,18 @@ public class InstanceMutationsController(
             return instanceEventError;
         }
 
-        (InstanceInternal instance, ActionResult instanceError) = await GetInstanceAsync(
-            instanceGuid,
-            instanceOwnerPartyId,
-            true,
-            cancellationToken
-        );
-        if (instanceError is not null)
+        (InstanceInternal instance, ProblemDetails problem) =
+            await authorizationService.GetAuthorizedInstance(
+                instanceOwnerPartyId,
+                instanceGuid,
+                AuthorizationActions.Write,
+                includeElements: true,
+                cancellationToken,
+                syncAdapterBypass: true
+            );
+        if (problem is not null)
         {
-            return instanceError;
+            return problem.ToResult();
         }
 
         StorageVersions snapshotVersions = instance.Versions;
@@ -280,10 +286,7 @@ public class InstanceMutationsController(
             instance.Status ??= new InstanceStatus();
             if (InstanceHelper.IsPreventedFromDeletion(instance.Status, application))
             {
-                return StatusCode(
-                    403,
-                    "Instance cannot be deleted yet due to application restrictions."
-                );
+                return AuthorizationProblems.DeletionPrevented().ToResult();
             }
         }
 
@@ -410,7 +413,8 @@ public class InstanceMutationsController(
     )
     {
         ActionResult deleteInstanceAuthorizationError = await AuthorizeDeleteInstanceMutation(
-            mutationRequest
+            mutationRequest,
+            instance
         );
         if (deleteInstanceAuthorizationError is not null)
         {
@@ -418,7 +422,7 @@ public class InstanceMutationsController(
         }
 
         ActionResult completeConfirmationAuthorizationError =
-            await AuthorizeCompleteConfirmationMutation(mutationRequest);
+            await AuthorizeCompleteConfirmationMutation(mutationRequest, instance);
         if (completeConfirmationAuthorizationError is not null)
         {
             return completeConfirmationAuthorizationError;
@@ -427,31 +431,34 @@ public class InstanceMutationsController(
         // Only the instance's own org may set the substatus
         if (mutationRequest.Substatus is not null && User.GetOrg() != instance.Org)
         {
-            return Forbid();
+            return AuthorizationProblems.Forbidden().ToResult();
         }
 
         if (
             mutationRequest.ProcessState?.State is { } nextProcessState
-            && !await processAuthorizer.AuthorizeProcessNext(instance, nextProcessState)
+            && await processAuthorizer.AuthorizeProcessNext(instance, nextProcessState)
+                is { } processNextProblem
         )
         {
-            return Forbid();
+            return processNextProblem.ToResult();
         }
 
         if (
             mutationRequest.PresentationTexts?.Count > 0
-            && !await processAuthorizer.AuthorizePresentationTextsUpdate(instance)
+            && await processAuthorizer.AuthorizePresentationTextsUpdate(instance)
+                is { } presentationTextsProblem
         )
         {
-            return Forbid();
+            return presentationTextsProblem.ToResult();
         }
 
         if (
             mutationRequest.DataValues?.Count > 0
-            && !await processAuthorizer.AuthorizeDataValuesUpdate(instance)
+            && await processAuthorizer.AuthorizeDataValuesUpdate(instance, syncAdapterBypass: true)
+                is { } dataValuesProblem
         )
         {
-            return Forbid();
+            return dataValuesProblem.ToResult();
         }
 
         HashSet<string> checkedDataTypeIds = new(StringComparer.Ordinal);
@@ -475,9 +482,11 @@ public class InstanceMutationsController(
                 continue;
             }
 
-            if (!await dataType.CanWrite(authorizationService, instance))
+            if (
+                await dataType.AuthorizeWrite(authorizationService, instance) is { } dataTypeProblem
+            )
             {
-                return Forbid();
+                return dataTypeProblem.ToResult();
             }
         }
 
@@ -1732,7 +1741,8 @@ public class InstanceMutationsController(
     }
 
     private async Task<ActionResult> AuthorizeDeleteInstanceMutation(
-        InstanceMutationRequest request
+        InstanceMutationRequest request,
+        InstanceInternal instance
     )
     {
         if (request.DeleteInstance is null)
@@ -1740,17 +1750,18 @@ public class InstanceMutationsController(
             return null;
         }
 
-        AuthorizationResult authorizationResult = await policyAuthorizationService.AuthorizeAsync(
-            User,
-            resource: null,
-            policyName: AuthzConstants.POLICY_INSTANCE_DELETE
+        ProblemDetails problem = await authorizationService.AuthorizeInstanceRequest(
+            instance,
+            AuthorizationActions.Delete,
+            syncAdapterBypass: true
         );
 
-        return authorizationResult.Succeeded ? null : Forbid();
+        return problem is null ? null : problem.ToResult();
     }
 
     private async Task<ActionResult> AuthorizeCompleteConfirmationMutation(
-        InstanceMutationRequest request
+        InstanceMutationRequest request,
+        InstanceInternal instance
     )
     {
         if (!request.AddCompleteConfirmation)
@@ -1760,16 +1771,15 @@ public class InstanceMutationsController(
 
         if (User.GetOrg() is null)
         {
-            return Forbid();
+            return AuthorizationProblems.Forbidden().ToResult();
         }
 
-        AuthorizationResult authorizationResult = await policyAuthorizationService.AuthorizeAsync(
-            User,
-            resource: null,
-            policyName: AuthzConstants.POLICY_INSTANCE_COMPLETE
+        ProblemDetails problem = await authorizationService.AuthorizeInstanceRequest(
+            instance,
+            AuthorizationActions.Complete
         );
 
-        return authorizationResult.Succeeded ? null : Forbid();
+        return problem is null ? null : problem.ToResult();
     }
 
     private static InstanceStatus BuildHardDeleteStatus(InstanceStatus status, DateTime now)
@@ -2069,29 +2079,6 @@ public class InstanceMutationsController(
         return application is null
             ? (null, NotFound($"Cannot find application {appId} in storage"))
             : (application, null);
-    }
-
-    private async Task<(InstanceInternal Instance, ActionResult ErrorMessage)> GetInstanceAsync(
-        Guid instanceGuid,
-        int instanceOwnerPartyId,
-        bool includeDataelements,
-        CancellationToken cancellationToken
-    )
-    {
-        InstanceInternal instance = await instanceRepository.GetOne(
-            instanceGuid,
-            includeDataelements,
-            cancellationToken
-        );
-
-        return instance is null
-            ? (
-                null,
-                NotFound(
-                    $"Unable to find any instance with id: {instanceOwnerPartyId}/{instanceGuid}."
-                )
-            )
-            : (instance, null);
     }
 
     private (DataType DataType, ActionResult ErrorMessage) GetDataType(
