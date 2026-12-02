@@ -12,6 +12,11 @@ import userEvent from '@testing-library/user-event';
 import { FeatureFlagsContextProvider } from '@designer/feature-flags';
 import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
 import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
+import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
+import { QueryKey } from 'app-shared/types/QueryKey';
+import type { QueryClient } from '@tanstack/react-query';
+import { app, org } from '@designer/testing/testids';
+import type { AppValidationResult } from 'app-development/hooks/queries/useAppValidationQuery';
 
 const mockNavigate = vi.fn();
 
@@ -58,6 +63,35 @@ describe('SubHeader', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 
     expect(getAppValidation).toHaveBeenCalledTimes(1);
+  });
+
+  it('should keep the validation dialog mounted while revalidating', async () => {
+    const validationResult: AppValidationResult = {
+      isValid: false,
+      errors: { 'title.nb': ['required'] },
+    };
+    const queryClient = createQueryClientMock();
+    queryClient.setQueryData([QueryKey.AppValidation, org, app], validationResult);
+    let finishRevalidation: () => void = () => {};
+    const getAppValidation = vi.fn(
+      () =>
+        new Promise<AppValidationResult>((resolve) => {
+          finishRevalidation = () => resolve(validationResult);
+        }),
+    );
+    renderSubHeader({ queries: { getAppValidation }, queryClient });
+    const dialogHeading = screen.getByText(textMock('app_validation.heading'));
+
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: [QueryKey.AppValidation] });
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '1' })).toHaveAttribute('aria-busy', 'true'),
+    );
+    expect(dialogHeading).toBeInTheDocument();
+    await act(async () => finishRevalidation());
+
+    expect(screen.getByText(textMock('app_validation.heading'))).toBe(dialogHeading);
   });
 });
 
@@ -128,14 +162,19 @@ type Props<T> = {
   componentProps?: Partial<T>;
   pageHeaderContextProps?: Partial<PageHeaderContextProps>;
   queries?: Partial<ServicesContextProps>;
+  queryClient?: QueryClient;
 };
 
 const renderSubHeader = ({
   componentProps,
   pageHeaderContextProps,
   queries,
+  queryClient,
 }: Partial<Props<SubHeaderProps>> = {}) => {
-  return renderWithProviders(queries)(
+  return renderWithProviders(
+    queries,
+    queryClient,
+  )(
     <FeatureFlagsContextProvider value={{ flags: [] }}>
       <PageHeaderContext.Provider value={{ ...pageHeaderContextMock, ...pageHeaderContextProps }}>
         <PreviewContext.Provider value={previewContextMock}>

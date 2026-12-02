@@ -27,7 +27,9 @@ export const ProblemStatusIndicator = ({
     refetchValidation();
   };
 
-  if (validationPending) {
+  // Only the first request replaces the indicator with a spinner. Later ones show loading on the button in place, so
+  // that revalidating doesn't unmount the dialog and close it while the user has it open.
+  if (validationPending && !validationResult) {
     return <StudioButton variant='tertiary' loading data-testid='loading-spinner'></StudioButton>;
   }
   if (validationResult?.isValid) {
@@ -35,6 +37,7 @@ export const ProblemStatusIndicator = ({
       <StudioButton
         variant='tertiary'
         icon={<CheckmarkCircleFillIcon data-testid='checkmark-icon' />}
+        loading={validationPending}
         onClick={revalidate}
       ></StudioButton>
     );
@@ -74,6 +77,7 @@ export const ProblemStatusIndicator = ({
         icon={icon}
         data-color={dataColor}
         className={classes.validationButton}
+        loading={validationPending}
       >
         {members.length}
       </StudioDialog.Trigger>

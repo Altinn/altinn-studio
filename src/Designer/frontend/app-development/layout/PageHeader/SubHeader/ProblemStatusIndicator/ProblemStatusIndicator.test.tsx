@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import { ProblemStatusIndicator, type ProblemStatusIndicatorProps } from './ProblemStatusIndicator';
 import { renderWithProviders } from '../../../../test/mocks';
+import { textMock } from '@designer/testing/mocks/i18nMock';
 
 describe('ProblemStatusIndicator', () => {
   it('should show loading spinner when validation is pending', () => {
@@ -43,6 +44,26 @@ describe('ProblemStatusIndicator', () => {
     };
     renderProblemStatusIndicator({ validationResult });
     expect(screen.getByTestId('error-icon')).toBeInTheDocument();
+  });
+
+  it('should keep the validation dialog while revalidating', () => {
+    const validationResult = {
+      errors: { 'title.nb': ['error1'] },
+      isValid: false,
+    };
+    renderProblemStatusIndicator({ validationResult, validationPending: true });
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '1' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText(textMock('app_validation.heading'))).toBeInTheDocument();
+  });
+
+  it('should show loading on the checkmark button while revalidating', () => {
+    renderProblemStatusIndicator({
+      validationResult: { errors: undefined, isValid: true },
+      validationPending: true,
+    });
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+    expect(screen.getByRole('button')).toHaveAttribute('aria-busy', 'true');
   });
 });
 

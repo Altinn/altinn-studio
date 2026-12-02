@@ -27,8 +27,8 @@ import {
 
 type ErrorLinkClickHandler = (path: string) => (event: React.MouseEvent<HTMLAnchorElement>) => void;
 
-// The dialog takes the result from its parent rather than observing the query. The header unmounts the dialog while
-// validation runs, and an observer that mounts on a failed query refetches it, so a failed request repeated endlessly.
+// The dialog takes the result from its parent rather than observing the query. An observer that mounts on a failed or
+// stale query refetches it, so a dialog with its own observer started a request each time a parent mounted it.
 export type AppValidationDialogProps = {
   validationResult: AppValidationResult | undefined;
   validationUpdatedAt: number;
