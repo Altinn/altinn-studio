@@ -14,8 +14,7 @@ from shared.models import AgentAttachment
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
-from shared.utils.pii import map_strings
-from shared.utils.pii_tokens import current_tokens
+from shared.utils.pii_tokens import current_tokens, map_strings
 from shared.utils.recent_turns import prepend_recent_turns
 from shared.utils.spotlight import (
     ATTACHMENT_TAG,

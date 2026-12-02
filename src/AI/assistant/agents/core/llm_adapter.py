@@ -14,8 +14,7 @@ from shared.config.base_config import get_config
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
-from shared.utils.pii import map_strings
-from shared.utils.pii_tokens import PiiTokens, current_tokens
+from shared.utils.pii_tokens import PiiTokens, current_tokens, map_strings
 
 from .messages import (
     AssistantMessage,

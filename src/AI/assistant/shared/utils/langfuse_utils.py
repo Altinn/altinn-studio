@@ -9,7 +9,7 @@ from opentelemetry.sdk.trace import SpanProcessor
 
 from shared.config.base_config import get_config
 from shared.utils.logging_utils import get_logger
-from shared.utils.pii import mask_value
+from shared.utils.pii_tokens import current_tokens, map_strings
 
 log = get_logger(__name__)
 config = get_config()
@@ -49,11 +49,12 @@ def propagate_span_attributes(attributes: dict[str, str]):
 
 
 def mask_personal_data(*, data: Any, **kwargs: Any) -> Any:
-    """`mask_value` with the keyword-only signature that the SDK's `mask` option calls.
+    """Mask the identifiers in `data` with the tokens that the model calls of the session use.
 
-    The SDK calls it on the input, output and metadata of each observation before it sends them.
+    The SDK calls it on the input, output and metadata of each observation before it sends them, in the code that
+    starts or updates the observation, so the session's store applies.
     """
-    return mask_value(data)
+    return map_strings(data, current_tokens().mask)
 
 
 def init_langfuse():

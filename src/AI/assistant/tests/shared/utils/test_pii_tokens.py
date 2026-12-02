@@ -1,7 +1,9 @@
 import asyncio
 import uuid
 
-from shared.utils.pii_tokens import PiiTokens, current_tokens, session_tokens
+from pydantic import BaseModel
+
+from shared.utils.pii_tokens import PiiTokens, current_tokens, map_strings, session_tokens
 
 # The repository is public, so the test data belongs to no one. test_pii.py says where each value comes from.
 NATIONAL_ID = "14035550047"
@@ -15,6 +17,9 @@ class TestMask:
         masked = PiiTokens().mask(f"Kari, fnr {NATIONAL_ID}, {EMAIL} og {OTHER_EMAIL}")
 
         assert masked == "Kari, fnr «NATIONAL_ID_1», «EMAIL_1» og «EMAIL_2»"
+
+    def test_an_identifier_inside_an_email_address_is_part_of_the_address(self):
+        assert PiiTokens().mask(f"{NATIONAL_ID}@example.com") == "«EMAIL_1»"
 
     def test_a_value_keeps_its_token_in_later_calls(self):
         tokens = PiiTokens()
@@ -61,6 +66,35 @@ class TestUnmask:
 
     def test_streamed_quotation_marks_show_when_they_cannot_start_a_token(self):
         assert PiiTokens().unmask_streamed("Feltet «Navn") == "Feltet «Navn"
+
+
+class TestMapStrings:
+    def test_masks_inside_mappings_lists_and_models(self):
+        class Message(BaseModel):
+            content: str
+
+        data = {
+            "user_goal": f"Bruk {NATIONAL_ID}",
+            "history": [{"content": EMAIL}, Message(content=PHONE)],
+            "count": 3,
+            "flag": None,
+        }
+
+        assert map_strings(data, PiiTokens().mask) == {
+            "user_goal": "Bruk «NATIONAL_ID_1»",
+            "history": [{"content": "«EMAIL_1»"}, {"content": "«PHONE_1»"}],
+            "count": 3,
+            "flag": None,
+        }
+
+    def test_the_value_of_a_skipped_key_stays(self):
+        block = {"type": "document", "title": EMAIL, "source": {"data": EMAIL}}
+
+        assert map_strings(block, PiiTokens().mask, skip_keys={"data"}) == {
+            "type": "document",
+            "title": "«EMAIL_1»",
+            "source": {"data": EMAIL},
+        }
 
 
 class TestSessions:

@@ -1,9 +1,10 @@
-"""Swaps personal identifiers for tokens before a model call, and the tokens back after it.
+"""Swaps personal identifiers for tokens before a model call or a trace, and the tokens back after a model call.
 
-The model does not need the identifiers for its task, so the model provider does not get them. The model reads
-«EMAIL_1» where the text has an email address. Each session has one store, so a value gets the same token in every
-model call of the session. The store swaps a token that the model writes back to its value before a tool runs with it
-or the user reads it. `pii.py` says which identifiers the store finds.
+The model does not need the identifiers for its task, so the model provider does not get them, and nor does Langfuse.
+The model reads «EMAIL_1» where the text has an email address. Each session has one store, so a value gets the same
+token in every model call and trace of the session. The store swaps a token that the model writes back to its value
+before a tool runs with it or the user reads it. A trace never gets the values back. `pii.py` says which identifiers
+the store finds.
 """
 
 from __future__ import annotations
@@ -11,9 +12,12 @@ from __future__ import annotations
 import re
 import threading
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Any
+
+from pydantic import BaseModel
 
 from .pii import find_pii
 
@@ -57,6 +61,23 @@ class PiiTokens:
         """Unmask the text that a model has streamed so far, without a token at the end that is not complete."""
         partial = _TOKEN_START.search(text)
         return self.unmask(text[: partial.start()] if partial else text)
+
+
+def map_strings(value: Any, swap: Callable[[str], str], *, skip_keys: Collection[str] = ()) -> Any:
+    """Apply `swap` to every string in `value`, also inside mappings, sequences and Pydantic models. The value of a key
+    in `skip_keys` stays as it is."""
+    if isinstance(value, str):
+        return swap(value)
+    if isinstance(value, Mapping):
+        return {
+            key: item if key in skip_keys else map_strings(item, swap, skip_keys=skip_keys)
+            for key, item in value.items()
+        }
+    if isinstance(value, list | tuple):
+        return [map_strings(item, swap, skip_keys=skip_keys) for item in value]
+    if isinstance(value, BaseModel):
+        return map_strings(value.model_dump(mode="json"), swap, skip_keys=skip_keys)
+    return value
 
 
 # The stores live as long as the conversation history in the event sink, which also keeps each session.

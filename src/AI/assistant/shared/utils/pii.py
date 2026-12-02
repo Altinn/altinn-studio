@@ -1,4 +1,4 @@
-"""Finds and masks personal identifiers in text.
+"""Finds personal identifiers in text.
 
 It finds Norwegian national identity numbers (fødselsnummer) and D-numbers by
 their check digits, and email addresses and phone numbers by their pattern.
@@ -10,13 +10,9 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left
-from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import chain
-from typing import Any
-
-from pydantic import BaseModel
 
 
 class PiiCategory(StrEnum):
@@ -109,37 +105,3 @@ def find_pii(text: str) -> list[PiiMatch]:
     for match in chain(_INTERNATIONAL_PHONE.finditer(text), _NORWEGIAN_PHONE.finditer(text)):
         add(PiiCategory.PHONE, match)
     return found
-
-
-def mask_text(text: str) -> str:
-    """Replace each identifier in `text` with its category, such as «MASKED_EMAIL»."""
-    parts: list[str] = []
-    last = 0
-    for match in find_pii(text):
-        parts.append(text[last : match.start])
-        parts.append(f"«MASKED_{match.category}»")
-        last = match.end
-    parts.append(text[last:])
-    return "".join(parts)
-
-
-def mask_value(value: Any) -> Any:
-    """Mask every string in `value`, also inside mappings, sequences and Pydantic models."""
-    return map_strings(value, mask_text)
-
-
-def map_strings(value: Any, swap: Callable[[str], str], *, skip_keys: Collection[str] = ()) -> Any:
-    """Apply `swap` to every string in `value`, also inside mappings, sequences and Pydantic models. The value of a key
-    in `skip_keys` stays as it is."""
-    if isinstance(value, str):
-        return swap(value)
-    if isinstance(value, Mapping):
-        return {
-            key: item if key in skip_keys else map_strings(item, swap, skip_keys=skip_keys)
-            for key, item in value.items()
-        }
-    if isinstance(value, list | tuple):
-        return [map_strings(item, swap, skip_keys=skip_keys) for item in value]
-    if isinstance(value, BaseModel):
-        return map_strings(value.model_dump(mode="json"), swap, skip_keys=skip_keys)
-    return value
