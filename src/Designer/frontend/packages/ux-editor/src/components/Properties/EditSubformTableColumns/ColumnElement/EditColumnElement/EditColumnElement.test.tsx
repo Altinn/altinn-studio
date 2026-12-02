@@ -333,7 +333,7 @@ describe('EditColumnElementComponentSelect', () => {
     ).toHaveValue('postPlace');
   });
 
-  it('should keep the component of a saved column when the selection is cleared', async () => {
+  it('should leave a saved column as it is when the clear button in the component picker is clicked', async () => {
     const user = userEvent.setup();
     const onChangeMock = vi.fn();
     renderEditColumnElement({
