@@ -51,7 +51,10 @@ export const findComponentForTableColumn = (
   { cellContent }: TableColumn,
 ): FormItem | undefined => {
   if (!('query' in cellContent) || !cellContent.query) return undefined;
-  return components.find((comp) => findDataModelBindingKey(comp, cellContent.query));
+  const matchingComponents = components.filter((comp) =>
+    findDataModelBindingKey(comp, cellContent.query),
+  );
+  return matchingComponents.length === 1 ? matchingComponents[0] : undefined;
 };
 
 export const findDataModelBindingKey = (component: FormItem, field: string): string | undefined =>

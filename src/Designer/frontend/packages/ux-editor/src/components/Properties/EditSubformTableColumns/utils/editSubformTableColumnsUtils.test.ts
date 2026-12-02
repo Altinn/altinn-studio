@@ -183,10 +183,19 @@ describe('editSubformTableColumnsUtils', () => {
     };
     const components = [nameComponent, nicknameComponent, addressComponent];
 
-    it('should return the first component bound to the field of the column', () => {
+    it('should return the component bound to the field of the column', () => {
+      const tableColumn: TableColumn = {
+        headerContent: 'custom',
+        cellContent: { query: 'address' },
+      };
+
+      expect(findComponentForTableColumn(components, tableColumn)).toBe(addressComponent);
+    });
+
+    it('should return undefined when several components are bound to the field of the column', () => {
       const tableColumn: TableColumn = { headerContent: 'custom', cellContent: { query: 'name' } };
 
-      expect(findComponentForTableColumn(components, tableColumn)).toBe(nameComponent);
+      expect(findComponentForTableColumn(components, tableColumn)).toBeUndefined();
     });
 
     it('should return undefined when no component is bound to the field of the column', () => {
