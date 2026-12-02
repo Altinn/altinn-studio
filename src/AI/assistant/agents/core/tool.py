@@ -59,6 +59,11 @@ class LoopContext:
     max_result_chars: int = DEFAULT_MAX_RESULT_CHARS
     extras: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def baseline(self) -> str:
+        """The commit with the files that Designer sent, or HEAD if it is unknown."""
+        return self.start_commit or "HEAD"
+
 
 @dataclass
 class PermissionResult:

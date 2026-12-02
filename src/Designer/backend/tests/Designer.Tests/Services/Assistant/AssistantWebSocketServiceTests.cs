@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Hubs.Assistant;
+using Altinn.Studio.Designer.Hubs.EntityUpdate;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Assistant;
 using Altinn.Studio.Designer.Models.Dto;
@@ -37,6 +38,7 @@ public class AssistantWebSocketServiceTests
 
     private readonly Mock<IChatService> _chatServiceMock = new();
     private readonly Mock<IAssistantWorkingCopy> _workingCopyMock = new();
+    private readonly Mock<IEntityUpdateClient> _entityUpdateClientMock = new();
 
     [Fact]
     public async Task TryPersistAssistantMessage_SavesInTheDevelopersThreadWithoutARegisteredSession()
@@ -83,14 +85,14 @@ public class AssistantWebSocketServiceTests
     public async Task TryApplyChangeSet_WritesTheChangesIntoTheAppOfTheThreadAndKeepsOnlyThePaths()
     {
         SetupThread();
-        SetupApply(new AssistantChangeSetOutcome([], BranchChanged: false));
+        SetupApply(new AssistantChangeSetOutcome.Applied());
         JsonNode message = CreateAnswerWithChanges();
 
-        await CreateService().TryApplyChangeSetAsync(Developer, message);
+        await CreateService().TryApplyChangeSet(Developer, message);
 
         _workingCopyMock.Verify(
             w =>
-                w.ApplyAsync(
+                w.Apply(
                     AltinnRepoEditingContext.FromOrgRepoDeveloper("ttd", "app", Developer),
                     "master",
                     It.Is<IReadOnlyList<AssistantFileChange>>(changes =>
@@ -108,16 +110,20 @@ public class AssistantWebSocketServiceTests
         Assert.Null(data["branch"]);
         Assert.Equal(["App/a.json"], data["filesChanged"]!.AsArray().Select(node => node!.GetValue<string>()));
         Assert.Equal("Ferdig.", data["content"]!.GetValue<string>());
+        _entityUpdateClientMock.Verify(
+            c => c.EntityUpdated(new EntityUpdated(EntityConstants.AppFiles, "ttd", "app")),
+            Times.Once
+        );
     }
 
     [Fact]
     public async Task TryApplyChangeSet_NamesTheFilesThatTheDeveloperChangedWhileTheAssistantWorked()
     {
         SetupThread();
-        SetupApply(new AssistantChangeSetOutcome(["App/a.json", "App/b.json"], BranchChanged: false));
+        SetupApply(new AssistantChangeSetOutcome.Conflict(["App/a.json", "App/b.json"]));
         JsonNode message = CreateAnswerWithChanges();
 
-        await CreateService().TryApplyChangeSetAsync(Developer, message);
+        await CreateService().TryApplyChangeSet(Developer, message);
 
         JsonNode data = message["data"]!;
         Assert.Empty(data["filesChanged"]!.AsArray());
@@ -126,16 +132,17 @@ public class AssistantWebSocketServiceTests
                 + "jobbet. Be meg om endringene igjen hvis du fortsatt vil ha dem.",
             data["content"]!.GetValue<string>()
         );
+        _entityUpdateClientMock.VerifyNoOtherCalls();
     }
 
     [Fact]
     public async Task TryApplyChangeSet_SaysSoWhenTheBranchChanged()
     {
         SetupThread();
-        SetupApply(new AssistantChangeSetOutcome([], BranchChanged: true));
+        SetupApply(new AssistantChangeSetOutcome.BranchChanged());
         JsonNode message = CreateAnswerWithChanges();
 
-        await CreateService().TryApplyChangeSetAsync(Developer, message);
+        await CreateService().TryApplyChangeSet(Developer, message);
 
         Assert.EndsWith("fordi du byttet gren mens jeg jobbet.", message["data"]!["content"]!.GetValue<string>());
     }
@@ -146,7 +153,7 @@ public class AssistantWebSocketServiceTests
         SetupThread();
         _workingCopyMock
             .Setup(w =>
-                w.ApplyAsync(
+                w.Apply(
                     It.IsAny<AltinnRepoEditingContext>(),
                     It.IsAny<string>(),
                     It.IsAny<IReadOnlyList<AssistantFileChange>>(),
@@ -156,7 +163,7 @@ public class AssistantWebSocketServiceTests
             .ThrowsAsync(new ArgumentException("The path must be inside the repository."));
         JsonNode message = CreateAnswerWithChanges();
 
-        await CreateService().TryApplyChangeSetAsync(Developer, message);
+        await CreateService().TryApplyChangeSet(Developer, message);
 
         JsonNode data = message["data"]!;
         Assert.Null(data["changes"]);
@@ -172,7 +179,7 @@ public class AssistantWebSocketServiceTests
     {
         JsonNode message = CreateAssistantMessage();
 
-        await CreateService().TryApplyChangeSetAsync(Developer, message);
+        await CreateService().TryApplyChangeSet(Developer, message);
 
         Assert.Single(message["data"]!["filesChanged"]!.AsArray());
         _chatServiceMock.VerifyNoOtherCalls();
@@ -181,7 +188,7 @@ public class AssistantWebSocketServiceTests
 
     private void SetupThread() =>
         _chatServiceMock
-            .Setup(s => s.GetDeveloperThreadAsync(s_threadId, Developer, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetDeveloperThread(s_threadId, Developer, It.IsAny<CancellationToken>()))
             .ReturnsAsync(
                 new ChatThreadEntity
                 {
@@ -197,7 +204,7 @@ public class AssistantWebSocketServiceTests
     private void SetupApply(AssistantChangeSetOutcome outcome) =>
         _workingCopyMock
             .Setup(w =>
-                w.ApplyAsync(
+                w.Apply(
                     It.IsAny<AltinnRepoEditingContext>(),
                     It.IsAny<string>(),
                     It.IsAny<IReadOnlyList<AssistantFileChange>>(),
@@ -624,6 +631,10 @@ public class AssistantWebSocketServiceTests
         IHubContext<AssistantProxyHub, IAssistantClient> hubContext = null
     )
     {
+        var entityUpdateClients = new Mock<IHubClients<IEntityUpdateClient>>();
+        entityUpdateClients.Setup(c => c.Group(Developer)).Returns(_entityUpdateClientMock.Object);
+        var entityUpdatedHubContext = new Mock<IHubContext<EntityUpdatedHub, IEntityUpdateClient>>();
+        entityUpdatedHubContext.Setup(h => h.Clients).Returns(entityUpdateClients.Object);
         var services = new ServiceCollection();
         services.AddTransient(_ => _chatServiceMock.Object);
         services.AddTransient(_ => _workingCopyMock.Object);
@@ -633,6 +644,7 @@ public class AssistantWebSocketServiceTests
             NullLogger<AssistantWebSocketService>.Instance,
             Options.Create(new AssistantSettings { AgentUrl = agentUrl }),
             hubContext ?? Mock.Of<IHubContext<AssistantProxyHub, IAssistantClient>>(),
+            entityUpdatedHubContext.Object,
             provider.GetRequiredService<IServiceScopeFactory>()
         );
     }

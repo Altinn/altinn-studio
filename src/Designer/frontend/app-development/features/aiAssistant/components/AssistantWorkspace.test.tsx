@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { MessageAuthor, type Assistant, type UserMessage } from '@designer/assistant';
@@ -71,7 +71,7 @@ describe('AssistantWorkspace', () => {
   ])('sends the message right away when %o', async ({ allowAppChanges, changed }) => {
     const user = userEvent.setup();
     sentMessage = message(allowAppChanges);
-    await renderWorkspace(statusWithChanges(changed));
+    renderAssistantWorkspace(statusWithChanges(changed));
 
     await user.click(screen.getByRole('button', { name: 'send' }));
 
@@ -82,7 +82,7 @@ describe('AssistantWorkspace', () => {
   it('asks first when the assistant may change an app with changes that are not shared', async () => {
     const user = userEvent.setup();
     sentMessage = message(true);
-    await renderWorkspace(statusWithChanges(true));
+    renderAssistantWorkspace(statusWithChanges(true));
 
     await user.click(screen.getByRole('button', { name: 'send' }));
 
@@ -101,7 +101,7 @@ describe('AssistantWorkspace', () => {
   it('puts the text back in the composer when the user closes the dialog', async () => {
     const user = userEvent.setup();
     sentMessage = message(true);
-    await renderWorkspace(statusWithChanges(true));
+    renderAssistantWorkspace(statusWithChanges(true));
 
     await user.click(screen.getByRole('button', { name: 'send' }));
     await user.click(screen.getByRole('button', { name: textMock('general.close') }));
@@ -111,11 +111,8 @@ describe('AssistantWorkspace', () => {
   });
 });
 
-const renderWorkspace = async (repoStatus: RepoStatus) => {
+const renderAssistantWorkspace = (repoStatus: RepoStatus) => {
   const queryClient = createQueryClientMock();
-  const getRepoStatus = vi.fn().mockResolvedValue(repoStatus);
-  renderWithProviders({ getRepoStatus }, queryClient, {}, `/${org}/${app}`)(<AssistantWorkspace />);
-  await waitFor(() =>
-    expect(queryClient.getQueryData([QueryKey.RepoStatus, org, app])).toEqual(repoStatus),
-  );
+  queryClient.setQueryData([QueryKey.RepoStatus, org, app], repoStatus);
+  renderWithProviders({}, queryClient, {}, `/${org}/${app}`)(<AssistantWorkspace />);
 };

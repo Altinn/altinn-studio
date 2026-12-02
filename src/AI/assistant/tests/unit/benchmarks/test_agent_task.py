@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from agents.services.git.git_ops import FileChange
 from benchmarks import agent_task
 from benchmarks.agent_task import STRUCTURAL_SCORE_NAMES, AgentTask, app_files, apply_changes, item_field
 from benchmarks.bench_app import BenchApp
@@ -15,7 +16,7 @@ from benchmarks.experiment import SCORES_KEY
 from benchmarks.rubric import RUBRIC_VERSION
 
 RUBRIC = {"rubric_version": RUBRIC_VERSION, "expected_pages": 2}
-CHANGE = {"path": "App/a.txt", "baseSha256": None, "dataBase64": base64.b64encode(b"new").decode()}
+CHANGE = FileChange(path="App/a.txt", baseSha256=None, dataBase64=base64.b64encode(b"new").decode())
 
 
 def _item(**overrides):
@@ -149,7 +150,7 @@ class TestTheAppGoesInAndTheChangeSetComesOut:
     def test_a_change_writes_and_a_deletion_removes(self, tmp_path):
         (tmp_path / "gone.txt").write_text("old", encoding="utf-8")
 
-        apply_changes(tmp_path, [CHANGE, {"path": "gone.txt", "baseSha256": "x", "dataBase64": None}])
+        apply_changes(tmp_path, [CHANGE, FileChange(path="gone.txt", baseSha256="x", dataBase64=None)])
 
         assert (tmp_path / "App/a.txt").read_bytes() == b"new"
         assert not (tmp_path / "gone.txt").exists()
