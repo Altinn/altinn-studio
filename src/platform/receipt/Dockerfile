@@ -4,7 +4,6 @@ WORKDIR /build
 
 COPY src/frontend/package.json .
 COPY src/frontend/yarn.lock .
-COPY src/frontend/.yarn/ ./.yarn/
 COPY src/frontend/.yarnrc.yml .
 
 COPY src/frontend/ ./
