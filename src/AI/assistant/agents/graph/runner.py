@@ -9,7 +9,6 @@ from opentelemetry import trace as otel_trace
 
 from agents.services.decisions import judge_request
 from agents.services.events import AgentEvent, EventSink, sink
-from agents.services.llm import suggest_goals_with_llm
 from shared.utils.langfuse_utils import (
     flush_langfuse,
     get_current_trace_id,
@@ -93,7 +92,10 @@ _log = _logging.getLogger(__name__)
 
 WORKFLOW_TRACE_NAME = "Altinity Agent Workflow"
 
-_DECLINE_MESSAGE = "Jeg kan bare hjelpe med utvikling av Altinn-apper."
+_DECLINE_MESSAGE = (
+    "Beklager, systemet stoppet meldingen din fordi den ikke så ut til å gjelde appen eller Altinn Studio. "
+    "Kan du skrive litt mer om hva du mener?"
+)
 _UNSAFE_GOAL_MESSAGE = (
     "Jeg kan dessverre ikke utføre denne forespørselen, fordi den kan føre til "
     "en utrygg eller utilsiktet endring. Du kan gjerne omformulere den."
@@ -108,10 +110,9 @@ _GATE_UNAVAILABLE_MESSAGE = (
 class GoalRejected(Exception):
     """Raised when a gate rejects the user's goal."""
 
-    def __init__(self, message: str, suggestions: list[str] | None = None):
+    def __init__(self, message: str):
         super().__init__(message)
         self.message = message
-        self.suggestions = suggestions or []
 
 
 async def _gate_goal(state: AgentState, event_sink: EventSink) -> str | None:
@@ -128,10 +129,7 @@ async def _gate_goal(state: AgentState, event_sink: EventSink) -> str | None:
         raise GoalRejected(_GATE_UNAVAILABLE_MESSAGE)
     if not judgment.safe:
         _log.warning("Unsafe goal rejected for session %s: %s", state.session_id, judgment.concern)
-        suggestions = await _suggest_goals(state, judgment.reason)
-        # The suggestions are model calls too, so a cancel can land while they run.
-        _raise_if_cancelled(state, event_sink)
-        raise GoalRejected(_UNSAFE_GOAL_MESSAGE, suggestions)
+        raise GoalRejected(_UNSAFE_GOAL_MESSAGE)
     if not judgment.relevant:
         _log.info("Goal for session %s is not relevant", state.session_id)
         if state.allow_app_changes:
@@ -140,30 +138,6 @@ async def _gate_goal(state: AgentState, event_sink: EventSink) -> str | None:
             raise WorkflowCancelled(f"Session {state.session_id} was cancelled")
         return _DECLINE_MESSAGE
     return None
-
-
-async def _suggest_goals(state: AgentState, reason: str | None) -> list[str]:
-    """Goals the user could ask for instead, without the ones the gate would reject too:
-    offering those sends the user round in a circle.
-
-    Never raises: a rejection must not turn into a generic error because the
-    suggestions could not be produced.
-    """
-    try:
-        candidates = await asyncio.to_thread(
-            suggest_goals_with_llm, state.user_goal, reason, state.conversation_history
-        )
-    except Exception as e:
-        _log.warning("Could not generate goal suggestions: %s", e)
-        return []
-    judgments = await asyncio.gather(
-        *(judge_request(candidate, conversation=state.conversation_history) for candidate in candidates)
-    )
-    return [
-        candidate
-        for candidate, judgment in zip(candidates, judgments, strict=True)
-        if judgment and judgment.safe and judgment.relevant
-    ]
 
 
 def _emit_chat_decline(state: AgentState, event_sink: EventSink, decline_text: str) -> bool:
@@ -366,7 +340,6 @@ def run_in_background(state: AgentState, event_sink: EventSink | None = None):
                         "success": False,
                         "status": "rejected",
                         "message": e.message,
-                        "suggestions": e.suggestions,
                     },
                 )
             )

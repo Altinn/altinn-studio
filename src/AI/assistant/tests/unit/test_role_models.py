@@ -25,12 +25,11 @@ def config(monkeypatch):
 
 
 class TestTheDefaultRole:
-    """The default role is what `get_llm_client()` with no role returns, which is
-    what serves the goal suggestions."""
+    """The default role is what `LLMClient` runs when no role is given."""
 
     def test_an_azure_key_means_the_azure_deployment(self, config):
         """The .env.example marks AZURE_API_KEY required, so this is the real path.
-        Reading LLM_MODEL instead reports a model the suggestions never call."""
+        Reading LLM_MODEL instead reports a model the client never calls."""
         assert default_role_model() == "azure-deployment"
 
     def test_without_an_azure_key_it_falls_back_to_llm_model(self, config):
@@ -48,7 +47,7 @@ class TestTheTwoResolutionPaths:
 
     def test_the_default_role_follows_the_client_that_serves_it(self, config):
         """LLMClient gates on the key; build_adapter uses `or`. With no key the
-        two answer differently, and the suggestions go through LLMClient."""
+        two answer differently, and the default role goes through LLMClient."""
         config.AZURE_API_KEY = None
 
         assert default_role_model() == "llm-model"

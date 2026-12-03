@@ -14,7 +14,7 @@ The service is one Python process. It uses `asyncio`, so many runs can share the
 | `src/AI/assistant/agents/workflows/`  | The spec pipeline. It is one model call.                                                                                                        |
 | `src/AI/assistant/agents/altinn/`     | Altinn domain library: app version profiles, layout schema validation, text resource validation.                                                |
 | `src/AI/assistant/agents/skills/`     | Skills with Altinn knowledge, one folder per topic in the Agent Skills format. The model loads them when it needs them.                         |
-| `src/AI/assistant/agents/prompts/`    | Prompts for spec and goal suggestions. Langfuse can override them.                                                                              |
+| `src/AI/assistant/agents/prompts/`    | Prompts for spec. Langfuse can override them.                                                                                                   |
 | `src/AI/assistant/services/`          | Token usage per service owner, and deletion of old traces. Both read Langfuse.                                                                  |
 | `src/AI/assistant/shared/`            | Configuration, attachment models, Langfuse helpers, spotlight delimiters.                                                                       |
 | `src/AI/assistant/benchmarks/`        | The benchmark workbench: evals, an end to end benchmark, run history and the report page. A developer runs it locally. Not in the runtime path. |
@@ -49,7 +49,7 @@ _The loop knows only the adapter and the tool registry. The tools use the domain
 
 ```mermaid
 flowchart LR
-  F["Langfuse"] -->|label production| G["Spec, suggestions"]
+  F["Langfuse"] -->|label production| G["Spec"]
   P["agents/prompts"] -->|fallback| G
 ```
 

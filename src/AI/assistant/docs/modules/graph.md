@@ -11,13 +11,13 @@ flowchart TD
   D["Decisions call, all runs"] --> F{"Failed?"}
   F -- Yes --> U["Reject: gate not available"]
   F -- No --> S{"Safe?"}
-  S -- No --> R["Reject with suggestions"]
+  S -- No --> R["Reject: unsafe"]
   S -- Yes --> Q{"Relevant?"}
   Q -- No --> X["Chat: fixed decline. Workflow: reject"]
   Q -- Yes --> G["Run the graph"]
 ```
 
-_The request gate. The thresholds for safe and relevant are in `gates.py`. A suggestion is shown only if the gate accepts it. An unclear goal goes to the loop. If the loop cannot tell what to change, its reply says what it needs._
+_The request gate. The thresholds for safe and relevant are in `gates.py`. An unclear goal goes to the loop. If the loop cannot tell what to change, its reply says what it needs._
 
 ```mermaid
 flowchart LR
