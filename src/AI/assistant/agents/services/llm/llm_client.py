@@ -14,6 +14,7 @@ from shared.models import AgentAttachment
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
+from shared.utils.pii_masking import current_masker, map_strings
 from shared.utils.recent_turns import prepend_recent_turns
 from shared.utils.spotlight import (
     ATTACHMENT_TAG,
@@ -35,23 +36,9 @@ ATTACHMENT_PAYLOAD_FIELDS = frozenset({"data", "file_data", "url"})
 OPENAI_TIMEOUT_SECONDS = 120.0
 
 
-def _defang_attachment_value(value: Any) -> Any:
-    """Defang every string in a block; base64 payloads cannot contain the delimiter."""
-    if isinstance(value, str):
-        return defang_delimiter(value, ATTACHMENT_TAG)
-    if isinstance(value, dict):
-        return {
-            key: item if key in ATTACHMENT_PAYLOAD_FIELDS else _defang_attachment_value(item)
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_defang_attachment_value(item) for item in value]
-    return value
-
-
 def _defang_attachment_blocks(blocks: list[dict]) -> list[dict]:
-    """Stop an attachment closing the block it sits inside."""
-    return [_defang_attachment_value(block) for block in blocks]
+    """Stop an attachment closing the block it sits inside. A base64 payload cannot contain the delimiter."""
+    return map_strings(blocks, lambda text: defang_delimiter(text, ATTACHMENT_TAG), skip_keys=ATTACHMENT_PAYLOAD_FIELDS)
 
 
 def _build_anthropic_user_content(
@@ -268,6 +255,9 @@ class LLMClient:
         langfuse_prompt=None,
     ) -> str:
         """Synchronous call to LLM  Args: system_message: System prompt user_message: User message (current question) attachments: Optional attachments for vision models  Returns: Response text"""
+        masker = current_masker()
+        system_message = masker.mask(system_message)
+        user_message = masker.mask(user_message)
         with trace_generation(
             f"llm_call_{self.role}",
             model=self.model,
@@ -290,7 +280,11 @@ class LLMClient:
 
             try:
                 if self.use_anthropic:
-                    user_content = _build_anthropic_user_content(user_message, attachments)
+                    user_content = map_strings(
+                        _build_anthropic_user_content(user_message, attachments),
+                        masker.mask,
+                        skip_keys=ATTACHMENT_PAYLOAD_FIELDS,
+                    )
 
                     import time
 
@@ -347,9 +341,12 @@ class LLMClient:
                 elif self.llm is None:
                     raise ValueError("LLM client not initialized")
                 else:
+                    human_message = self._build_human_message(user_message, attachments)
                     messages = [
                         SystemMessage(content=system_message),
-                        self._build_human_message(user_message, attachments),
+                        HumanMessage(
+                            content=map_strings(human_message.content, masker.mask, skip_keys=ATTACHMENT_PAYLOAD_FIELDS)
+                        ),
                     ]
 
                     llm_response = self.llm.invoke(messages)
@@ -387,7 +384,7 @@ class LLMClient:
                 except Exception as span_e:
                     log.debug("Failed to update Langfuse span with response: %s", span_e)
 
-                return response_text
+                return masker.unmask(response_text)
 
             except Exception as e:
                 try:

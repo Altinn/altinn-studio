@@ -7,12 +7,14 @@ import json
 import os
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from shared.config.base_config import get_config
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
+from shared.utils.pii_masking import PiiMasker, current_masker, map_strings
 
 from .messages import (
     AssistantMessage,
@@ -27,6 +29,37 @@ from .messages import (
 )
 
 log = get_logger(__name__)
+
+
+def _map_message_strings[M: UserMessage | AssistantMessage](message: M, swap: Callable[[str], str]) -> M:
+    """The message with `swap` applied to its text, its tool inputs and its tool results."""
+    if isinstance(message.content, str):
+        return replace(message, content=swap(message.content))
+    return replace(message, content=[_map_block_strings(block, swap) for block in message.content])
+
+
+def _map_block_strings(block: ContentBlock, swap: Callable[[str], str]) -> ContentBlock:
+    if isinstance(block, TextBlock):
+        return replace(block, text=swap(block.text))
+    if isinstance(block, ToolUseBlock):
+        return replace(block, input=map_strings(block.input, swap))
+    return replace(block, content=swap(block.content))
+
+
+def _unmasked_text_deltas(callback: TextDeltaCallback | None, masker: PiiMasker) -> TextDeltaCallback | None:
+    """Stream the text unmasked. A placeholder that is not complete waits for its end."""
+    if callback is None:
+        return None
+    shown = ""
+
+    def forward(_delta: str, accumulated: str) -> None:
+        nonlocal shown
+        visible = masker.unmask_streamed(accumulated)
+        if visible != shown:
+            delta, shown = visible[len(shown) :], visible
+            callback(delta, visible)
+
+    return forward
 
 
 def _trace_input_summary(
@@ -116,7 +149,6 @@ class LLMAdapter(ABC):
 
     model: str
 
-    @abstractmethod
     async def chat(
         self,
         messages: list[Message],
@@ -127,6 +159,27 @@ class LLMAdapter(ABC):
         on_tool_use_start: ToolUseStartCallback | None = None,
     ) -> AssistantMessage:
         """Send one turn and return the model's response."""
+        masker = current_masker()
+        response = await self._send(
+            [_map_message_strings(message, masker.mask) for message in messages],
+            masker.mask(system_prompt),
+            tool_schemas,
+            on_text_delta=_unmasked_text_deltas(on_text_delta, masker),
+            on_tool_use_start=on_tool_use_start,
+        )
+        return _map_message_strings(response, masker.unmask)
+
+    @abstractmethod
+    async def _send(
+        self,
+        messages: list[Message],
+        system_prompt: str,
+        tool_schemas: list[dict[str, Any]],
+        *,
+        on_text_delta: TextDeltaCallback | None = None,
+        on_tool_use_start: ToolUseStartCallback | None = None,
+    ) -> AssistantMessage:
+        """Send one turn with the identifiers masked, and return the model's response."""
 
 
 # ---------------------------------------------------------------------------
@@ -215,7 +268,7 @@ class AnthropicAdapter(LLMAdapter):
             )
             return await self._client.messages.create(**kwargs)
 
-    async def chat(
+    async def _send(
         self,
         messages: list[Message],
         system_prompt: str,
@@ -464,7 +517,7 @@ class OpenAIAdapter(LLMAdapter):
             self.max_tokens = _REASONING_MAX_TOKENS if self._is_reasoning else _DEFAULT_MAX_TOKENS
         self._reasoning_effort = config.LLM_REASONING_EFFORT
 
-    async def chat(
+    async def _send(
         self,
         messages: list[Message],
         system_prompt: str,

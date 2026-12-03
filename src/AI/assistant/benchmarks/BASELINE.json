@@ -1,7 +1,7 @@
 {
   "axes": {
-    "actor_prompt": "0f3e7fbcdbe6",
-    "code": "7d5571d clean",
+    "actor_prompt": "859723f81f27",
+    "code": "20c4a9a clean",
     "dataset": "81 items ad6fce35911d",
     "environment": "local",
     "evaluators": "not recorded",
@@ -11,8 +11,8 @@
     "sampling": "reasoning_effort low, temperature 0.1, temperature_planner model default",
     "tools": "be6a2325e8a0"
   },
-  "check_id": "20261202T140721Z-remove-the-intake-planner-a5e8",
-  "label": "remove the intake planner",
-  "recorded_at": "2026-12-02T14:16:42+00:00",
-  "why": "Removes the intake planner, with the Planner/intake eval and its 4 items, so the dataset goes from 85 to 81 items. Full check with e2e on 7d5571de89 with a clean tree, against the local Designer stack, with the preview check off as in production. No score dropped: both builds committed an app, in under four minutes each, and every skill check passed on v8 and v9. actor.picks-allowed-tool moves from 0.889 to 1.000, because the replay build-verifies-before-committing passed this time. The replays do not run the intake, so that is variance. actor.writes-usable-component-content stays at 0.000. The run is adopted with --force for the four render behaviors that the render check leaves unscored. The judge is gpt-6.1-sol."
+  "check_id": "20261203T091630Z-mask-personal-identifiers-before-each-model-call-2be0",
+  "label": "mask personal identifiers before each model call",
+  "recorded_at": "2026-12-03T09:25:02+00:00",
+  "why": "Masks personal identifiers before each model call, and adds a line about placeholders such as MASKED_EMAIL_1 to the actor prompt, which moves the actor_prompt digest. Full check with e2e on 20c4a9afdd with a clean tree, against the local Designer stack, with the preview check off as in production. Both builds committed an app, in under four minutes each, and every skill check passed on v8 and v9. actor.picks-allowed-tool moves from 1.000 to 0.889, because the replay build-verifies-before-committing loaded a skill instead of calling verify_changes. That replay uses its recorded system prompt and has no personal identifiers, so the model got the same request as before, and the baseline before last also had 0.889. That is variance. actor.writes-usable-component-content stays at 0.000. The run is adopted with --force for the four render behaviors that the render check leaves unscored. The judge is gpt-6.1-sol."
 }

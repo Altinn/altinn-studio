@@ -154,7 +154,7 @@ class FakeAdapter(LLMAdapter):
         self.responses.append(response)
         return self
 
-    async def chat(
+    async def _send(
         self,
         messages: list[Message],
         system_prompt: str,
