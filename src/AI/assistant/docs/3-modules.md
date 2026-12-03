@@ -2,12 +2,12 @@
 
 _What main modules does the service have, and how do they operate together?_
 
-The service is one Python process. It uses `asyncio`, so many runs can share the process. A small LangGraph graph sets the order of the steps. The agentic loop itself is plain Python code in `src/AI/assistant/agents/core/loop.py`.
+The service is one Python process. It uses `asyncio`, so many runs can share the process. Plain function calls run the steps in order. The agentic loop is plain Python code in `src/AI/assistant/agents/core/loop.py`.
 
 | Folder                                | Job                                                                                                                                             |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/AI/assistant/api/`               | FastAPI app. HTTP routes, the `/ws` WebSocket, rate limits.                                                                                     |
-| `src/AI/assistant/agents/graph/`      | Runs the request gate, then the graph: spec → agentic loop. Holds `AgentState`.                                                                 |
+| `src/AI/assistant/agents/graph/`      | Runs the request gate, then spec → agentic loop. Holds `AgentState`.                                                                            |
 | `src/AI/assistant/agents/core/`       | The loop engine: loop, tool interface, tool registry, model adapters, history compaction, system prompt, skills.                                |
 | `src/AI/assistant/agents/core/tools/` | The tools that the model can call.                                                                                                              |
 | `src/AI/assistant/agents/services/`   | Event bus, permission broker, git, Designer API, the request gate (a decision model), the LLM client, repo scan, preview render check.          |
