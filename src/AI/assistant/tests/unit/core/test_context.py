@@ -61,6 +61,16 @@ class TestMode:
 
 
 class TestOptionalSections:
+    def test_app_named_when_known(self):
+        """Without the name, the model that could not find a page asked the user to
+        check that the right app was open, and to send its name."""
+        prompt = build_system_prompt(_base_ctx(org="ttd", app="my-app"))
+        assert "- App: ttd/my-app" in prompt
+
+    def test_app_omitted_when_unknown(self):
+        prompt = build_system_prompt(_base_ctx())
+        assert "- App:" not in prompt
+
     def test_form_spec_omitted_when_absent(self):
         prompt = build_system_prompt(_base_ctx())
         assert "Form spec" not in prompt
