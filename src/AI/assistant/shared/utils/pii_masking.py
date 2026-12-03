@@ -1,6 +1,7 @@
 """Masks personal identifiers before a model call or a trace, so the model provider and Langfuse do not get them.
 
-A value keeps its placeholder, such as «MASKED_EMAIL_1», for the whole session. Traces are never unmasked.
+A value keeps its placeholder, such as MASKED_EMAIL_1, for the whole session. Traces are never unmasked. The
+placeholders have no « » around them, because Norwegian text uses those as quotation marks.
 """
 
 from __future__ import annotations
@@ -17,9 +18,9 @@ from pydantic import BaseModel
 
 from .pii_detection import find_pii
 
-_PLACEHOLDER = re.compile(r"«MASKED_[A-Z_]+_[0-9]+»")
-# The end of a text that streams can be the start of a placeholder.
-_PLACEHOLDER_START = re.compile(r"«[A-Z_0-9]*$")
+_PLACEHOLDER = re.compile(r"MASKED_[A-Z_]+_[0-9]+(?![0-9])")
+# The end of a text that streams can be the start of a placeholder, or a placeholder that more digits can follow.
+_PLACEHOLDER_START = re.compile(r"M(?:A(?:S(?:K(?:E(?:D(?:_[A-Z_]*[0-9]*)?)?)?)?)?)?$")
 
 
 class PiiMasker:
@@ -37,7 +38,7 @@ class PiiMasker:
             for match in find_pii(text):
                 if match.value not in self._placeholders:
                     self._counts[match.category] += 1
-                    placeholder = f"«MASKED_{match.category}_{self._counts[match.category]}»"
+                    placeholder = f"MASKED_{match.category}_{self._counts[match.category]}"
                     self._placeholders[match.value] = placeholder
                     self._values[placeholder] = match.value
             # The longest value first, so a value inside a longer value does not split it.

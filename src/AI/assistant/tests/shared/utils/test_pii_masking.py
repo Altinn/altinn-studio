@@ -16,23 +16,23 @@ class TestMask:
     def test_replaces_each_identifier_with_a_numbered_placeholder_for_its_category(self):
         masked = PiiMasker().mask(f"Kari, fnr {NATIONAL_ID}, {EMAIL} og {OTHER_EMAIL}")
 
-        assert masked == "Kari, fnr «MASKED_NATIONAL_ID_1», «MASKED_EMAIL_1» og «MASKED_EMAIL_2»"
+        assert masked == "Kari, fnr MASKED_NATIONAL_ID_1, MASKED_EMAIL_1 og MASKED_EMAIL_2"
 
     def test_an_identifier_inside_an_email_address_is_part_of_the_address(self):
-        assert PiiMasker().mask(f"{NATIONAL_ID}@example.com") == "«MASKED_EMAIL_1»"
+        assert PiiMasker().mask(f"{NATIONAL_ID}@example.com") == "MASKED_EMAIL_1"
 
     def test_a_value_keeps_its_placeholder_in_later_calls(self):
         masker = PiiMasker()
         masker.mask(f"Skriv til {EMAIL}")
 
-        assert masker.mask(f"{OTHER_EMAIL} og {EMAIL}") == "«MASKED_EMAIL_2» og «MASKED_EMAIL_1»"
+        assert masker.mask(f"{OTHER_EMAIL} og {EMAIL}") == "MASKED_EMAIL_2 og MASKED_EMAIL_1"
 
     def test_a_known_value_is_masked_where_the_detector_does_not_find_it(self):
         # The model can write a placeholder directly after a letter, and the detector finds no phone number there.
         masker = PiiMasker()
         masker.mask(f"Ring {PHONE}")
 
-        assert masker.mask(f"tlf{PHONE}") == "tlf«MASKED_PHONE_1»"
+        assert masker.mask(f"tlf{PHONE}") == "tlfMASKED_PHONE_1"
 
     def test_a_known_value_inside_a_longer_number_stays(self):
         masker = PiiMasker()
@@ -55,17 +55,27 @@ class TestUnmask:
         masker = PiiMasker()
         masker.mask(EMAIL)
 
-        assert masker.unmask("«MASKED_EMAIL_1» og «MASKED_EMAIL_2»") == f"{EMAIL} og «MASKED_EMAIL_2»"
+        assert (
+            masker.unmask("MASKED_EMAIL_1, MASKED_EMAIL_2 og MASKED_EMAIL_12")
+            == f"{EMAIL}, MASKED_EMAIL_2 og MASKED_EMAIL_12"
+        )
+
+    def test_a_placeholder_after_a_letter_or_in_quotation_marks_is_unmasked(self):
+        masker = PiiMasker()
+        masker.mask(f"Ring {PHONE}")
+
+        assert masker.unmask("tlfMASKED_PHONE_1 og «MASKED_PHONE_1»") == f"tlf{PHONE} og «{PHONE}»"
 
     def test_streamed_text_holds_back_a_placeholder_that_is_not_complete(self):
         masker = PiiMasker()
         masker.mask(EMAIL)
 
-        assert masker.unmask_streamed("Skriver til «MASKED_EMAIL_") == "Skriver til "
-        assert masker.unmask_streamed("Skriver til «MASKED_EMAIL_1»") == f"Skriver til {EMAIL}"
+        assert masker.unmask_streamed("Skriver til MASK") == "Skriver til "
+        assert masker.unmask_streamed("Skriver til MASKED_EMAIL_1") == "Skriver til "
+        assert masker.unmask_streamed("Skriver til MASKED_EMAIL_1.") == f"Skriver til {EMAIL}."
 
-    def test_streamed_quotation_marks_show_when_they_cannot_start_a_placeholder(self):
-        assert PiiMasker().unmask_streamed("Feltet «Navn") == "Feltet «Navn"
+    def test_streamed_quotation_marks_show(self):
+        assert PiiMasker().unmask_streamed("Feltet «NAVN") == "Feltet «NAVN"
 
 
 class TestMapStrings:
@@ -81,8 +91,8 @@ class TestMapStrings:
         }
 
         assert map_strings(data, PiiMasker().mask) == {
-            "user_goal": "Bruk «MASKED_NATIONAL_ID_1»",
-            "history": [{"content": "«MASKED_EMAIL_1»"}, {"content": "«MASKED_PHONE_1»"}],
+            "user_goal": "Bruk MASKED_NATIONAL_ID_1",
+            "history": [{"content": "MASKED_EMAIL_1"}, {"content": "MASKED_PHONE_1"}],
             "count": 3,
             "flag": None,
         }
@@ -92,7 +102,7 @@ class TestMapStrings:
 
         assert map_strings(block, PiiMasker().mask, skip_keys={"data"}) == {
             "type": "document",
-            "title": "«MASKED_EMAIL_1»",
+            "title": "MASKED_EMAIL_1",
             "source": {"data": EMAIL},
         }
 
@@ -104,14 +114,14 @@ class TestSessions:
             current_masker().mask(EMAIL)
 
         with session_masker(session_id):
-            assert current_masker().unmask("«MASKED_EMAIL_1»") == EMAIL
+            assert current_masker().unmask("MASKED_EMAIL_1") == EMAIL
 
     def test_sessions_do_not_share_values(self):
         with session_masker(uuid.uuid4().hex):
             current_masker().mask(EMAIL)
 
         with session_masker(uuid.uuid4().hex):
-            assert current_masker().unmask("«MASKED_EMAIL_1»") == "«MASKED_EMAIL_1»"
+            assert current_masker().unmask("MASKED_EMAIL_1") == "MASKED_EMAIL_1"
 
     async def test_a_thread_that_the_session_starts_uses_its_masker(self):
         with session_masker(uuid.uuid4().hex) as masker:

@@ -81,7 +81,7 @@ class TestMaskPersonalData:
             langfuse_utils.init_langfuse()
 
         mask = langfuse.call_args.kwargs["mask"]
-        assert mask(data={"user_goal": "Ring 68051234"}) == {"user_goal": "Ring «MASKED_PHONE_1»"}
+        assert mask(data={"user_goal": "Ring 68051234"}) == {"user_goal": "Ring MASKED_PHONE_1"}
 
     def test_a_trace_has_the_placeholders_that_the_model_calls_of_the_session_have(self):
         with session_masker(uuid.uuid4().hex) as masker:
@@ -89,7 +89,7 @@ class TestMaskPersonalData:
 
             masked = langfuse_utils.mask_personal_data(data={"output": "68051234, kari.nordmann@example.com"})
 
-        assert masked == {"output": "«MASKED_PHONE_1», «MASKED_EMAIL_1»"}
+        assert masked == {"output": "MASKED_PHONE_1, MASKED_EMAIL_1"}
 
 
 class TestPropagateSpanAttributes:
