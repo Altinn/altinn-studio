@@ -650,6 +650,7 @@ namespace Altinn.App.Core.Features.Auth
         {
             public Altinn.App.Core.Models.AppIdentifier AppId { get; }
             public Altinn.App.Core.Models.InstanceIdentifier? InstanceId { get; }
+            public Altinn.App.Core.Features.Auth.InitiatingClient OnBehalfOf { get; }
         }
         public sealed class None : Altinn.App.Core.Features.Auth.Authenticated { }
         public sealed class Org : Altinn.App.Core.Features.Auth.Authenticated
@@ -730,6 +731,24 @@ namespace Altinn.App.Core.Features.Auth
     public interface IAuthenticationContext
     {
         Altinn.App.Core.Features.Auth.Authenticated Current { get; }
+    }
+    public abstract class InitiatingClient
+    {
+        public int AuthenticationLevel { get; }
+        public sealed class ServiceOwner : Altinn.App.Core.Features.Auth.InitiatingClient
+        {
+            public string Name { get; }
+        }
+        public sealed class SystemUser : Altinn.App.Core.Features.Auth.InitiatingClient
+        {
+            public System.Guid SystemUserId { get; }
+            public Altinn.App.Core.Models.OrganizationNumber SystemUserOrgNr { get; }
+        }
+        public sealed class User : Altinn.App.Core.Features.Auth.InitiatingClient
+        {
+            public int UserId { get; }
+            public System.Threading.Tasks.Task<Altinn.Platform.Profile.Models.UserProfile> LookupProfile() { }
+        }
     }
     public readonly struct Scopes : System.IEquatable<Altinn.App.Core.Features.Auth.Scopes>
     {
@@ -3904,8 +3923,6 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand
     public sealed class AppCallbackPayload : System.IEquatable<Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand.AppCallbackPayload>
     {
         public AppCallbackPayload() { }
-        [System.Text.Json.Serialization.JsonPropertyName("actor")]
-        public required Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand.Actor Actor { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("commandKey")]
         public required string CommandKey { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("deferCount")]
