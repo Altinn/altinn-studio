@@ -41,7 +41,7 @@ public sealed class TaskValidationTests(ITestOutputHelper output, AppFixtureClas
         ValidationIssueWithSource missingAttachment = issues.Single(i =>
             i.Code == ValidationIssueCodes.InstanceCodes.TooFewDataElementsOfType
         );
-        Assert.Equal("attachment", missingAttachment.Field);
+        Assert.Equal("attachment", missingAttachment.CustomTextParameters?["dataType"]);
         ValidationIssueWithSource missingField = issues.Single(i => i.Code == "property1-required");
         Assert.Equal(session.ModelElementId, missingField.DataElementId);
         Assert.Equal("property1", missingField.Field);

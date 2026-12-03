@@ -15,6 +15,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Breaking: The `TooFewDataElementsOfType` and `TooManyDataElementsOfType` validation issues no longer have the data type in `field`. It is in `customTextParameters.dataType`. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 
+### Fixed
+
+- Confirming a payment task before its payment is completed no longer leaves the instance stuck in processing. The app refuses with the validation error `PaymentNotCompleted`, and the user can still pay. ([#22276](https://github.com/Altinn/altinn-studio/pull/22276))
+
 ## [9.0.0-preview.17] - 2026-12-03
 
 ### Added
@@ -40,10 +44,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Security
 
 - `process/next` with an action, such as `{"action":"read"}`, also requires an action that completes the current task, such as `write` on a data task or `sign` on a signing task. Before, a user who could only read the instance could submit it. A `reject` listed among the task's actions in the process still needs only `reject`. ([#22220](https://github.com/Altinn/altinn-studio/pull/22220))
-
-### Fixed
-
-- Confirming a payment task before its payment is completed no longer leaves the instance stuck in processing. The app refuses with the validation error `PaymentNotCompleted`, and the user can still pay. ([#22276](https://github.com/Altinn/altinn-studio/pull/22276))
 
 ## [9.0.0-preview.16] - 2026-11-30
 
