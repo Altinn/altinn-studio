@@ -23,13 +23,15 @@ the workflow changes nothing.
 | -------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | A workflow holds a lease and a heartbeat exactly while it is `Processing`. | `workflow.lease-iff-processing`, `workflow.heartbeat-iff-processing` |
 | Once the lease on a row changes, no write from the earlier holder lands.   | `LeaseTokenTests`, `EngineLeaseTokenTests`                           |
+| A worker stops a command at the first heartbeat that finds its lease gone. | `EngineLeaseTokenTests`, `InFlightTrackerTests`                      |
 
 The second promise does not depend on clocks. It holds even when a worker is paused for an hour.
 
-What a lease does **not** promise is that only one worker runs a step. A worker learns that it lost its lease only
-when a write is refused, and it starts a step's command without waiting for the write that marks the step started.
-So a worker that lost its lease runs at most one more command, whose result the engine then discards. Whether two workers
-ever hold the same workflow at once depends on [time](#clocks-and-pauses).
+What a lease does **not** promise is that only one worker runs a step. A worker starts a step's command without
+waiting for the write that marks the step started, and learns that it lost its lease from the next write that matches
+nothing: a heartbeat or a write-back. It then cancels the command and discards its result, without writing. So a
+worker that lost its lease stops its command at its next heartbeat, at most one `HeartbeatInterval` later. A command that ignores cancellation runs to its end, but its result is still discarded. Whether two
+workers ever hold the same workflow at once depends on [time](#clocks-and-pauses).
 
 ### Steps
 
@@ -92,7 +94,8 @@ starved CPU, a lost database connection, or heartbeat writes that fail. The engi
 greater than the interval, so the margin between them is the whole budget for pauses and skew.
 
 When the inequality breaks, the sweep reclaims a live worker's workflow and another worker claims it. Both run the
-same step's command, possibly at the same time. The lease keeps the database consistent, and only one result is
+same step's command, possibly at the same time, until the first worker's next heartbeat finds the lease gone and
+cancels its command. The lease keeps the database consistent, and only one result is
 kept. The command's side effect happens twice, so apps must be safe against that anyway (see [Apps](#apps)). A worker
 that is paused over and over can also be failed as poisoned after `MaxReclaimCount` reclaims, although it never
 crashed.

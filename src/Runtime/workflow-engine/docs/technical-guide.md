@@ -209,7 +209,8 @@ A worker updates `HeartbeatAt` on its in-flight workflows at every `HeartbeatInt
 `StaleWorkflowThreshold`, the maintenance sweep reclaims the workflow: it resets it to `Enqueued` and runs it again.
 After `MaxReclaimCount` reclaims the workflow fails. If one engine instance crashes, another reclaims its work. The
 sweep cannot tell a crashed worker from a paused one, so the threshold must cover pauses and clock skew as well as
-the heartbeat interval (see [Clocks and pauses](correctness.md#clocks-and-pauses)).
+the heartbeat interval (see [Clocks and pauses](correctness.md#clocks-and-pauses)). A heartbeat that finds a
+workflow's lease gone cancels that workflow's command, and the worker lets go of it without writing.
 
 The engine recovers a workflow whose write-back the database refused in the same way. Its worker lets go of it
 without changing its status, so the row stays `Processing` until the reclaim takes it.

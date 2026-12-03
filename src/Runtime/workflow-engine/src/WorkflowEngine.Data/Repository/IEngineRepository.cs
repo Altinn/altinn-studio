@@ -226,7 +226,12 @@ internal interface IEngineRepository
     /// stale-token heartbeats silently no-op so a reclaimed row goes back to <c>HeartbeatAt</c> aging
     /// and remains stale-recoverable.
     /// </summary>
-    Task BatchUpdateHeartbeats(
+    /// <returns>
+    /// The workflows whose row no longer carries the caller's lease, or is no longer <c>Processing</c>: another
+    /// worker may be running them. This includes a workflow the caller itself has just written out of
+    /// <c>Processing</c>, so the caller tells those apart.
+    /// </returns>
+    Task<IReadOnlyList<Guid>> BatchUpdateHeartbeats(
         IReadOnlyList<(Guid WorkflowId, Guid LeaseToken)> leases,
         TimeSpan staleThreshold,
         CancellationToken cancellationToken

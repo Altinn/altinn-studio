@@ -154,6 +154,13 @@ public sealed record Workflow : PersistentItem
     /// </summary>
     internal string? FailureReason { get; set; }
 
+    /// <summary>
+    /// Set when this host's heartbeat finds that the row no longer carries the lease this attempt holds, just before
+    /// the attempt's cancellation fires. The handler then stops without writing, as it would on a refused write-back.
+    /// Not persisted.
+    /// </summary>
+    internal bool LeaseLost { get; set; }
+
     /// <inheritdoc/>
     public override string ToString() => $"[{GetType().Name}] {OperationId} ({Status})";
 

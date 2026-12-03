@@ -198,6 +198,42 @@ public class WorkflowHandlerTests
     }
 
     [Fact]
+    public async Task Handle_HeartbeatFindsTheLeaseLostMidCommand_StopsWithoutWritingBack()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        var executor = new Mock<IWorkflowExecutor>();
+        executor
+            .Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+            .Returns<Workflow, Step, CancellationToken>(
+                async (w, _, ct) =>
+                {
+                    // What InFlightTracker.CancelLostLeases does while the command runs
+                    w.LeaseLost = true;
+                    await cts.CancelAsync();
+                    ct.ThrowIfCancellationRequested();
+                    return ExecutionResult.Success();
+                }
+            );
+        var submitted = new List<PersistentItemStatus>();
+        var buffer = MockBuffer(
+            (w, _) =>
+            {
+                submitted.Add(w.Status);
+                return Task.CompletedTask;
+            }
+        );
+        var handler = CreateHandler(executor.Object, buffer: buffer.Object);
+        var workflow = CreateWorkflow(CreateStep("step-0", processingOrder: 0));
+
+        // Act
+        await handler.Handle(workflow, cts.Token);
+
+        // Assert
+        Assert.Empty(submitted);
+    }
+
+    [Fact]
     public async Task Handle_OwnTokenCancelsFinalSubmit_RethrowsWithoutReportingAnError()
     {
         using var listener = ListenToEngineSpans();
