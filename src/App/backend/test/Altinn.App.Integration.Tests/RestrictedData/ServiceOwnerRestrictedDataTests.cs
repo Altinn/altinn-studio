@@ -116,6 +116,68 @@ public sealed class ServiceOwnerRestrictedDataTests(ITestOutputHelper output, Ap
         Assert.Empty(restrictedAfter.UserDefinedMetadata ?? []);
     }
 
+    [Fact]
+    public async Task User_WithTheActions_GetsTheRestrictedDataInTheFormBootstrap()
+    {
+        await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, Scenario);
+        var fixture = fixtureScope.Fixture;
+        var (instance, userToken, marker) = await CreateInstanceWithMarker(fixture);
+
+        using var response = await fixture.Generic.Get(BootstrapPath(instance), userToken);
+        string body = await response.Response.Content.ReadAsStringAsync();
+
+        Assert.True(response.Response.IsSuccessStatusCode, body);
+        Assert.Contains(marker, body);
+    }
+
+    [Fact]
+    public async Task ServiceOwner_WithoutTheActionsInThePolicy_GetsNoRestrictedDataInTheFormBootstrap()
+    {
+        await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, Scenario);
+        var fixture = fixtureScope.Fixture;
+        var (instance, _, marker) = await CreateInstanceWithMarker(fixture);
+        var serviceOwnerToken = await fixture.Auth.GetServiceOwnerToken();
+
+        using var response = await fixture.Generic.Get(BootstrapPath(instance), serviceOwnerToken);
+        string body = await response.Response.Content.ReadAsStringAsync();
+
+        Assert.True((int)response.Response.StatusCode < 500, body);
+        Assert.DoesNotContain(marker, body);
+    }
+
+    [Fact]
+    public async Task User_WithTheActions_CopiesTheRestrictedData()
+    {
+        await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, Scenario);
+        var fixture = fixtureScope.Fixture;
+        var (source, userToken, marker) = await CreateArchivedInstanceWithMarker(fixture);
+
+        using var response = await PostCopy(fixture, userToken, source);
+        using var read = await response.Read<Instance>();
+
+        Assert.True(read.Response.IsSuccessStatusCode, read.Data.Body ?? read.Data.Exception?.ToString());
+        Assert.True(await RestrictedDataContains(fixture, userToken, read.Data.Model!, marker));
+    }
+
+    [Fact]
+    public async Task ServiceOwner_WithoutTheActionsInThePolicy_DoesNotCopyTheRestrictedData()
+    {
+        await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, Scenario);
+        var fixture = fixtureScope.Fixture;
+        var (source, userToken, marker) = await CreateArchivedInstanceWithMarker(fixture);
+        var serviceOwnerToken = await fixture.Auth.GetServiceOwnerToken();
+
+        using var response = await PostCopy(fixture, serviceOwnerToken, source);
+        using var read = await response.Read<Instance>();
+
+        Assert.True((int)read.Response.StatusCode < 500, read.Data.Body ?? read.Data.Exception?.ToString());
+        // Refusing the copy, or copying without the restricted data, both keep the data where it was
+        if (read.Response.IsSuccessStatusCode)
+        {
+            Assert.False(await RestrictedDataContains(fixture, userToken, read.Data.Model!, marker));
+        }
+    }
+
     private static Task<AppFixture.ApiResponse> Send(
         AppFixture fixture,
         string token,
@@ -208,6 +270,111 @@ public sealed class ServiceOwnerRestrictedDataTests(ITestOutputHelper output, Ap
         Assert.Contains(instance.Data, dataElement => dataElement.DataType == RestrictedDataType);
         return (instance, userToken);
     }
+
+    /// <summary>
+    /// Creates an instance as the user and sets a marker in its restricted data, which the service owner must not get.
+    /// </summary>
+    private static async Task<(Instance Instance, string UserToken, string Marker)> CreateInstanceWithMarker(
+        AppFixture fixture
+    )
+    {
+        var (instance, userToken) = await CreateInstance(fixture);
+        string marker = $"restricted-marker-{Guid.NewGuid()}";
+        using var response = await fixture.Generic.Send(
+            HttpMethod.Patch,
+            $"{InstancePath(instance)}/data",
+            userToken,
+            new StringContent(
+                $$"""
+                {
+                  "patches": [
+                    {
+                      "dataElementId": "{{Restricted(instance).Id}}",
+                      "patch": [{ "op": "add", "path": "/property1", "value": "{{marker}}" }]
+                    }
+                  ],
+                  "ignoredValidators": []
+                }
+                """,
+                Encoding.UTF8,
+                "application/json"
+            )
+        );
+        Assert.True(response.Response.IsSuccessStatusCode, await response.Response.Content.ReadAsStringAsync());
+        return (instance, userToken, marker);
+    }
+
+    /// <summary>
+    /// Creates an instance with the marker, and ends its process as the user, so it is archived and can be copied.
+    /// </summary>
+    private static async Task<(Instance Instance, string UserToken, string Marker)> CreateArchivedInstanceWithMarker(
+        AppFixture fixture
+    )
+    {
+        var (instance, userToken, marker) = await CreateInstanceWithMarker(fixture);
+        using var instanceResponse = await fixture.Generic.Get(InstancePath(instance), userToken);
+        using var readInstance = await instanceResponse.Read<Instance>();
+        using var processNext = await fixture.Instances.ProcessNext(userToken, readInstance);
+        Assert.True(processNext.Response.IsSuccessStatusCode, await processNext.Response.Content.ReadAsStringAsync());
+
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            using var response = await fixture.Generic.Get(InstancePath(instance), userToken);
+            using var read = await response.Read<Instance>();
+            if (read.Data.Model?.Status?.IsArchived is true)
+            {
+                return (read.Data.Model, userToken, marker);
+            }
+
+            Assert.True(DateTime.UtcNow < deadline, $"The instance was not archived: {read.Data.Body}");
+            await Task.Delay(500);
+        }
+    }
+
+    private static Task<AppFixture.ApiResponse> PostCopy(AppFixture fixture, string token, Instance source) =>
+        fixture.Instances.PostSimplified(
+            token,
+            new InstantiationInstance
+            {
+                InstanceOwner = new InstanceOwner { PartyId = source.InstanceOwner.PartyId },
+                SourceInstanceId = source.Id,
+            }
+        );
+
+    /// <summary>
+    /// Whether any restricted element of <paramref name="instance"/> holds <paramref name="marker"/>, read as the user.
+    /// </summary>
+    private static async Task<bool> RestrictedDataContains(
+        AppFixture fixture,
+        string userToken,
+        Instance instance,
+        string marker
+    )
+    {
+        using var instanceResponse = await fixture.Generic.Get(InstancePath(instance), userToken);
+        using var readInstance = await instanceResponse.Read<Instance>();
+        Assert.True(readInstance.Response.IsSuccessStatusCode, readInstance.Data.Body);
+        foreach (
+            var dataElement in readInstance.Data.Model!.Data.Where(dataElement =>
+                dataElement.DataType == RestrictedDataType
+            )
+        )
+        {
+            using var dataResponse = await fixture.Generic.Get(DataPath(instance, dataElement.Id), userToken);
+            string body = await dataResponse.Response.Content.ReadAsStringAsync();
+            Assert.True(dataResponse.Response.IsSuccessStatusCode, body);
+            if (body.Contains(marker, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string BootstrapPath(Instance instance) =>
+        $"{InstancePath(instance)}/bootstrap-form/{RestrictedDataType}";
 
     private static DataElement Restricted(Instance instance) =>
         instance.Data.Single(dataElement => dataElement.DataType == RestrictedDataType);
