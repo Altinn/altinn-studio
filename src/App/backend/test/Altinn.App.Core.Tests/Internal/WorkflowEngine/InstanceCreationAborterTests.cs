@@ -252,6 +252,112 @@ public class InstanceCreationAborterTests
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
     }
 
+    [Fact]
+    public async Task Abort_StorageAppliedTheDeleteButDidNotAnswer_ReportsTheInstanceAsDeleted()
+    {
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        Instance deleted = CreateInstance();
+        deleted.Status = new InstanceStatus { IsHardDeleted = true };
+        _instanceClient
+            .SetupSequence(c =>
+                c.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(CreateInstance(), new StorageVersionMetadata(7, 3)))
+            .ReturnsAsync(new InstanceWithStorageMetadata(deleted, new StorageVersionMetadata(8, 4)));
+        SetupDelete(failFirstWith: new PlatformHttpException(HttpStatusCode.BadGateway, "no answer"));
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
+        Assert.Single(_deletes);
+        _engine.Verify(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Abort_StorageDidNotAnswerTheDelete_DeletesFromAFreshRead()
+    {
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupDelete(failFirstWith: new HttpRequestException("connection reset"));
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
+        Assert.Equal(2, _deletes.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Abort_StorageNeverAnswersTheDelete_ReportsWhatTheLastReadShows(bool lastDeleteWasApplied)
+    {
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        Instance afterTheLastDelete = CreateInstance();
+        afterTheLastDelete.Status = new InstanceStatus { IsHardDeleted = lastDeleteWasApplied };
+        var kept = new InstanceWithStorageMetadata(CreateInstance(), new StorageVersionMetadata(7, 3));
+        _instanceClient
+            .SetupSequence(c =>
+                c.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(kept)
+            .ReturnsAsync(kept)
+            .ReturnsAsync(kept)
+            .ReturnsAsync(new InstanceWithStorageMetadata(afterTheLastDelete, new StorageVersionMetadata(8, 4)));
+        SetupDelete(failAlwaysWith: new PlatformHttpException(HttpStatusCode.ServiceUnavailable, "no answer"));
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(
+            lastDeleteWasApplied ? InstanceCreationAbortOutcome.Deleted : InstanceCreationAbortOutcome.NotDeleted,
+            result.Outcome
+        );
+        Assert.Equal(3, _deletes.Count);
+    }
+
+    [Fact]
+    public async Task Abort_FailedWorkflowWasResumedBeforeTheDelete_StopsItAgainThenDeletes()
+    {
+        var calls = new List<string>();
+        SetupWorkflowStatuses(
+            PersistentItemStatus.Failed,
+            PersistentItemStatus.Processing,
+            PersistentItemStatus.Processing,
+            PersistentItemStatus.Canceled
+        );
+        _engine
+            .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("cancel"))
+            .ReturnsAsync(new CancelWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, false));
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupDelete(() => calls.Add("delete"));
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("abandon"))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
+        Assert.Equal(["cancel", "delete", "abandon"], calls);
+    }
+
     private InstanceCreationAborter CreateAborter() =>
         new(
             _engine.Object,
@@ -306,7 +412,7 @@ public class InstanceCreationAborterTests
         return stored;
     }
 
-    private void SetupDelete(Action? onDelete = null, Exception? failFirstWith = null)
+    private void SetupDelete(Action? onDelete = null, Exception? failFirstWith = null, Exception? failAlwaysWith = null)
     {
         _mutationClient
             .Setup(c =>
@@ -335,6 +441,11 @@ public class InstanceCreationAborterTests
                     if (failFirstWith is not null && _deletes.Count == 1)
                     {
                         throw failFirstWith;
+                    }
+
+                    if (failAlwaysWith is not null)
+                    {
+                        throw failAlwaysWith;
                     }
 
                     onDelete?.Invoke();

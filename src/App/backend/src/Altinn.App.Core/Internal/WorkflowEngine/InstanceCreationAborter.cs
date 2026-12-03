@@ -54,6 +54,7 @@ internal sealed class InstanceCreationAborter
 {
     private const int WorkflowStopPollingDelayMs = 200;
     private const int MaxDeleteAttempts = 3;
+    private const int DeleteRetryDelayMs = 200;
 
     private static readonly IReadOnlyDictionary<string, StorageInstanceMutationContent> _noContentParts =
         new Dictionary<string, StorageInstanceMutationContent>();
@@ -176,6 +177,8 @@ internal sealed class InstanceCreationAborter
     /// write. The fence covers both: Storage refuses the delete when the workflow has written to the instance or
     /// released it since the read, and the delete is then tried again from a fresh read. An instance the workflow
     /// holds is deleted as the service owner, which Storage requires. One it never claimed is deleted as the caller.
+    /// A delete that Storage did not answer may still have been applied, so it is also tried again from a fresh read,
+    /// which shows whether the instance is gone.
     /// </summary>
     private async Task<InstanceCreationAbortResult> DeleteInstance(
         Instance instance,
@@ -192,23 +195,38 @@ internal sealed class InstanceCreationAborter
                     instance,
                     cancellationToken: cancellationToken
                 );
+                if (current.Instance.Status?.IsHardDeleted == true)
+                {
+                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
+                }
 
                 // Read after the instance, so that a workflow that is not completed here had not released the
                 // instance that was just read.
-                if (IsActive(workflow))
-                {
-                    workflow =
-                        await _workflowEngineClient.GetWorkflow(GetNamespace(), workflow.DatabaseId, cancellationToken)
-                        ?? workflow;
-                }
-
-                if (workflow.OverallStatus == PersistentItemStatus.Completed)
+                WorkflowStatusResponse latest =
+                    await _workflowEngineClient.GetWorkflow(GetNamespace(), workflow.DatabaseId, cancellationToken)
+                    ?? workflow;
+                if (latest.OverallStatus == PersistentItemStatus.Completed)
                 {
                     InstanceWithStorageMetadata created = await _instanceClient.GetInstanceWithStorageMetadata(
                         instance,
                         cancellationToken: cancellationToken
                     );
                     return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Created, created.Instance);
+                }
+
+                if (IsActive(latest) && !IsActive(workflow))
+                {
+                    // Someone resumed the workflow after it had stopped. The creation is still given up, so the
+                    // workflow is stopped again, and the instance is read again after that.
+                    workflow = await StopWorkflow(workflow.DatabaseId, cancellationToken) ?? latest;
+                    if (attempt < MaxDeleteAttempts)
+                    {
+                        continue;
+                    }
+                }
+                else
+                {
+                    workflow = latest;
                 }
 
                 ProcessStatus processStatus = current.Instance.Process?.Status ?? ProcessStatus.Idle;
@@ -243,8 +261,22 @@ internal sealed class InstanceCreationAborter
             {
                 continue;
             }
+            catch (Exception exception)
+                when (IsUnanswered(exception)
+                    && attempt < MaxDeleteAttempts
+                    && !cancellationToken.IsCancellationRequested
+                )
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(DeleteRetryDelayMs), _timeProvider, cancellationToken);
+                continue;
+            }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
+                if (IsUnanswered(exception) && await IsDeleted(instance, cancellationToken))
+                {
+                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
+                }
+
                 _logger.LogError(
                     exception,
                     "Could not delete instance {InstanceId} after its creation was aborted. Manual cleanup might be required.",
@@ -254,6 +286,46 @@ internal sealed class InstanceCreationAborter
             }
         }
     }
+
+    private async Task<bool> IsDeleted(Instance instance, CancellationToken cancellationToken)
+    {
+        try
+        {
+            InstanceWithStorageMetadata current = await _instanceClient.GetInstanceWithStorageMetadata(
+                instance,
+                cancellationToken: cancellationToken
+            );
+            return current.Instance.Status?.IsHardDeleted == true;
+        }
+        catch (PlatformHttpException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+        {
+            return true;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether a call failed in a way that leaves open if the other side carried it out.
+    /// </summary>
+    private static bool IsUnanswered(Exception exception) =>
+        exception
+            is PlatformHttpException
+                {
+                    StatusCode: >= HttpStatusCode.InternalServerError
+                        or HttpStatusCode.RequestTimeout
+                        or HttpStatusCode.TooManyRequests
+                }
+                or HttpRequestException
+                {
+                    StatusCode: null
+                        or >= HttpStatusCode.InternalServerError
+                        or HttpStatusCode.RequestTimeout
+                        or HttpStatusCode.TooManyRequests
+                }
+                or OperationCanceledException;
 
     private async Task TryAbandonWorkflow(Instance instance, Guid workflowId, CancellationToken cancellationToken)
     {
