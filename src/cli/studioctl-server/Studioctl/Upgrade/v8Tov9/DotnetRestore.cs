@@ -76,5 +76,8 @@ internal static class DotnetRestore
     /// run of an SDK prints its welcome banner and notices to stderr.
     /// </summary>
     public static string? FindError(string output) =>
-        output.Split('\n').Select(line => line.Trim()).LastOrDefault(line => _errorPattern.IsMatch(line));
+        output.Split('\n').Select(line => line.Trim()).LastOrDefault(IsErrorLine);
+
+    /// <summary>Whether the line is an MSBuild error, in its canonical format.</summary>
+    public static bool IsErrorLine(string line) => _errorPattern.IsMatch(line);
 }
