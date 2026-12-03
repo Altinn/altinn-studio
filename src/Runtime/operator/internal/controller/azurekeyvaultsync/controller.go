@@ -80,16 +80,6 @@ func DefaultMappings(runtime rt.Runtime) []KeyVaultSecretMapping {
 			},
 		},
 		{
-			Name:      "data-plane-azure-monitor-secret",
-			Namespace: "runtime-obs",
-			FileName:  "connection-string",
-			Secrets:   []string{"AzureMonitor--DataPlane--ConnectionString"},
-			Raw:       true,
-			BuildOutput: func(secrets map[string]string) any {
-				return secrets["AzureMonitor--DataPlane--ConnectionString"]
-			},
-		},
-		{
 			Name:      "observability-ingest-token",
 			Namespace: "runtime-obs",
 			FileName:  "token",
@@ -112,7 +102,14 @@ func DefaultMappings(runtime rt.Runtime) []KeyVaultSecretMapping {
 	}
 }
 
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;create;update
+// retiredSecrets are Secrets this controller made from mappings since removed. Each run
+// deletes the ones still there that the operator made.
+var retiredSecrets = []client.ObjectKey{
+	// The same connection string as control-plane-azure-monitor-secret, and nothing read it.
+	{Namespace: "runtime-obs", Name: "data-plane-azure-monitor-secret"},
+}
+
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;create;update;delete
 
 // AzureKeyVaultReconciler polls Azure Key Vault and syncs secrets to Kubernetes.
 // Implements manager.Runnable.
@@ -261,11 +258,57 @@ func (c *AzureKeyVaultReconciler) SyncAll(ctx context.Context) error {
 		}
 	}
 
+	if ctx.Err() == nil {
+		for _, key := range retiredSecrets {
+			if err := c.deleteRetiredSecret(ctx, key); err != nil {
+				syncErr = errors.Join(syncErr, err)
+				c.logger.Error(err, "failed to delete retired secret",
+					"secretName", key.Name,
+					"namespace", key.Namespace,
+				)
+			}
+		}
+	}
+
 	if syncErr != nil {
 		commontelemetry.SetError(span, "sync_mappings", syncErr)
 	}
 
 	return syncErr
+}
+
+func (c *AzureKeyVaultReconciler) deleteRetiredSecret(ctx context.Context, key client.ObjectKey) error {
+	secret := &corev1.Secret{}
+	if err := c.k8sClient.Get(ctx, key, secret); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("failed to get retired secret: %w", err)
+	}
+	if secret.Labels["app.kubernetes.io/managed-by"] != "altinn-studio-operator" {
+		return nil
+	}
+
+	ctx, span := c.runtime.Tracer().Start(ctx, "keyvaultsync.deleteRetiredSecret",
+		trace.WithAttributes(
+			telemetry.AttrObjectKind.String("Secret"),
+			telemetry.AttrObjectNamespace.String(key.Namespace),
+			telemetry.AttrObjectName.String(key.Name),
+		),
+	)
+	defer span.End()
+
+	err := c.k8sClient.Delete(ctx, secret)
+	if err != nil && !apierrors.IsNotFound(err) {
+		commontelemetry.SetError(span, "delete_secret", err)
+		return fmt.Errorf("failed to delete retired secret: %w", err)
+	}
+
+	c.logger.Info("deleted retired secret",
+		"secretName", key.Name,
+		"namespace", key.Namespace,
+	)
+	return nil
 }
 
 func (c *AzureKeyVaultReconciler) syncMapping(ctx context.Context, mapping KeyVaultSecretMapping) error {
