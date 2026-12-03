@@ -89,7 +89,7 @@ ROLE_MODEL_CONFIG_KEYS = {
     "planner": "LLM_MODEL_PLANNER",
 }
 
-# The role LLMClient has no branch for, reached by get_llm_client() with no role.
+# The role LLMClient has no branch for, which it runs when no role is given.
 DEFAULT_ROLE = "default"
 
 

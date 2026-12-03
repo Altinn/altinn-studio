@@ -22,7 +22,7 @@ from agents.graph.runner import (
     _gate_goal,
 )
 from agents.graph.state import AgentState, ConversationMessage
-from agents.services.decisions.questions import CONCERNS
+from agents.services.decisions.gates import CONCERNS
 from agents.services.events.events import AgentEvent
 from agents.services.events.jobs import EventSink
 from shared.models import AgentAttachment
@@ -95,7 +95,7 @@ class TestEachJudgment:
         with _judged(UNSAFE), pytest.raises(GoalRejected) as rejected:
             await _gate_goal(_state(allow_app_changes=True), event_sink=_mock_event_sink())
 
-        assert CONCERNS["secrets"] not in rejected.value.message
+        assert CONCERNS[UNSAFE.concern] not in rejected.value.message
         assert "secrets" not in rejected.value.message
 
     async def test_unsafe_wins_over_not_relevant(self):

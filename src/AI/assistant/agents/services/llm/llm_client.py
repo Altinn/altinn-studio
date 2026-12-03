@@ -75,7 +75,7 @@ class LLMClient:
                         config.LLM_TEMPERATURE_PLANNER,
                     )
         else:
-            # Default fallback, for get_llm_client() with no role.
+            # The default role: what LLMClient runs when no role is given.
             model = model or (config.AZURE_DEPLOYMENT_NAME if config.AZURE_API_KEY else config.LLM_MODEL)
             if config.LLM_TEMPERATURE is not None:
                 try:
@@ -388,36 +388,3 @@ class LLMClient:
                 except Exception as span_e:
                     log.debug("Failed to update Langfuse span with error: %s", span_e)
                 raise
-
-
-# Global client cache to reuse instances
-_clients: dict[str, LLMClient] = {}
-_client_keys: dict[str, tuple[str, ...]] = {}
-
-
-def _build_cache_key(role: str) -> tuple[str, ...]:
-    if role == "planner":
-        return (
-            role,
-            str(config.LLM_MODEL_PLANNER),
-            str(config.LLM_TEMPERATURE_PLANNER),
-        )
-    return (
-        role,
-        str(config.LLM_MODEL),
-        str(config.AZURE_DEPLOYMENT_NAME),
-        str(config.LLM_TEMPERATURE),
-    )
-
-
-def get_llm_client(role: str = "default") -> LLMClient:
-    """Get or create LLM client instance for specific role"""
-    key = _build_cache_key(role)
-    cached = _client_keys.get(role)
-    if cached == key and role in _clients:
-        return _clients[role]
-
-    client = LLMClient(role=role)
-    _clients[role] = client
-    _client_keys[role] = key
-    return client
