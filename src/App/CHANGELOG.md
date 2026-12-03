@@ -21,7 +21,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- Confirming a payment task before its payment is completed no longer leaves the instance stuck in processing. The app refuses with the validation error `PaymentNotCompleted`, and the user can still pay.
+- Confirming a payment task before its payment is completed no longer leaves the instance stuck in processing. The app refuses with the validation error `PaymentNotCompleted`, and the user can still pay. ([#22276](https://github.com/Altinn/altinn-studio/pull/22276))
 
 ## [9.0.0-preview.16] - 2026-11-30
 
