@@ -13,7 +13,9 @@ Storage sends the HTML itself.
 
 The generator runs in the [platform cluster](../../../docs/infrastructure/environments.md#platform-cluster) today.
 [`infra/core`](infra/core) holds its manifests for [DIS Core](../../../docs/infrastructure/environments.md#dis-core),
-which it is moving to, as Storage is. No workflow publishes them yet.
+which it is moving to, as Storage is.
+[`deploy-dis-core-legacy-pdf.yaml`](../../../.github/workflows/deploy-dis-core-legacy-pdf.yaml) publishes them as
+`studio-legacy-pdf/syncroot` and deploys them to at22 only, where the move is tested first.
 
 A [HelmRelease](infra/core/base/helm-release.yaml) installs the `pdf-generator` chart from
 [altinn-studio-charts](https://github.com/Altinn/altinn-studio-charts/tree/main/charts/pdf-generator), which the runtime
