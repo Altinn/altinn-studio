@@ -88,6 +88,12 @@ _REASONING_MAX_TOKENS = 32768
 # with zero files changed).  Env-overridable for models with other caps.
 _ANTHROPIC_MAX_TOKENS = int(os.getenv("ANTHROPIC_MAX_TOKENS", "64000"))
 
+# Without a timeout, a reply that stalls holds the session for the SDK default of 10 minutes. In ten local bench builds
+# on gpt-6.1-terra, no actor reply took longer than 60 s, so this allows twice that. OpenAIAdapter does not stream, so
+# here it limits the whole reply. AnthropicAdapter streams, so there it limits each wait for the next chunk, except in
+# its non-streaming fallback. Both SDKs retry a timeout twice, so a call that never answers costs three times this.
+MODEL_CALL_TIMEOUT_SECONDS = 120.0
+
 
 TextDeltaCallback = Callable[[str, str], None]
 """Signature `(delta, accumulated) -> None`.
@@ -145,7 +151,7 @@ class AnthropicAdapter(LLMAdapter):
             self._client = AsyncAnthropic(
                 api_key=config.AZURE_ANTHROPIC_API_KEY,
                 base_url=config.AZURE_ANTHROPIC_ENDPOINT,
-                timeout=600.0,
+                timeout=MODEL_CALL_TIMEOUT_SECONDS,
             )
         else:
             raise ValueError(
@@ -441,6 +447,7 @@ class OpenAIAdapter(LLMAdapter):
             self._client = AsyncOpenAI(
                 base_url=config.OPENAI_BASE_URL,
                 api_key=api_key,
+                timeout=MODEL_CALL_TIMEOUT_SECONDS,
             )
         elif config.AZURE_API_KEY:
             from openai import AsyncAzureOpenAI
@@ -449,11 +456,12 @@ class OpenAIAdapter(LLMAdapter):
                 azure_endpoint=config.AZURE_OPENAI_ENDPOINT,
                 api_key=config.AZURE_API_KEY,
                 api_version=config.AZURE_API_VERSION,
+                timeout=MODEL_CALL_TIMEOUT_SECONDS,
             )
         elif config.OPENAI_API_KEY:
             from openai import AsyncOpenAI
 
-            self._client = AsyncOpenAI(api_key=config.OPENAI_API_KEY)
+            self._client = AsyncOpenAI(api_key=config.OPENAI_API_KEY, timeout=MODEL_CALL_TIMEOUT_SECONDS)
         else:
             raise ValueError("OpenAIAdapter requires AZURE_API_KEY (Azure) or OPENAI_API_KEY.")
         self.model = model
