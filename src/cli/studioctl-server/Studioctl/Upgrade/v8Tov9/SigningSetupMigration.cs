@@ -180,10 +180,11 @@ internal static class SigningSetupMigration
                 : [];
 
         // The metadata first: a process that names a data type the metadata lacks is worse than the reverse.
+        var writesMetadata = edits.Count > 0 || separated is not null;
         var writesProcess = updatedProcess is not null || separated is not null;
         try
         {
-            if (edits.Count > 0 || separated is not null)
+            if (writesMetadata)
                 await write(metadataFile, Utf8TextFile.Encode(Apply(json, edits), hadBom));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -206,14 +207,13 @@ internal static class SigningSetupMigration
         {
             messages.AddRange(policyMessages);
             messages.Todo(
-                await TryRestore(write, metadataFile, metadataAsRead)
+                !writesMetadata || await TryRestore(write, metadataFile, metadataAsRead)
                     ? $"Could not write {ProcessPath} ({ex.Message}), so the upgrade left {MetadataPath} and "
                         + $"{ProcessPath} as they were. Run the upgrade again when the file can be written, or "
                         + ManualCheck
                     : $"Could not write {ProcessPath} ({ex.Message}) after it had changed {MetadataPath}, which it "
-                        + "could not put back. Check that each signing task names a signature data type in "
-                        + $"<altinn:signatureDataType> that {MetadataPath} has, and run the upgrade again when the "
-                        + "file can be written."
+                        + $"could not put back. Make the changes it had planned for {ProcessPath} by hand, since a "
+                        + $"new run of the upgrade does not plan them again: {NotWritten(separated, unsigned)}."
             );
             return new MigrationResult(messages);
         }
@@ -309,11 +309,23 @@ internal static class SigningSetupMigration
         List<DataType> dataTypes
     )
     {
-        var taken = dataTypes.Select(dataType => dataType.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        // An id that process.bpmn names is taken too, also when no data type has it: a data type added under it
+        // would become the one that is named there.
+        var taken = dataTypes
+            .Select(dataType => dataType.Id)
+            .OfType<string>()
+            .Concat(
+                process
+                    .Document.Descendants()
+                    .Where(element => element.Name.Namespace == _altinnNs && !element.HasElements)
+                    .Select(element => element.Value)
+            )
+            .ToHashSet(StringComparer.Ordinal);
         var lineStarts = ServiceTaskElementMigration.LineStarts(processText);
         var processEdits = new List<(int Start, int End, XElement Element, string Text)>();
         var metadataEdits = new List<Edit>();
         var messages = new List<UpgradeMessage>();
+        var named = new List<(string Task, string DataType)>();
         foreach (
             var sameDataType in process
                 .SigningTasks.GroupBy(task => task.SignatureDataType, StringComparer.Ordinal)
@@ -360,6 +372,7 @@ internal static class SigningSetupMigration
                 }
 
                 processEdits.Add((tagEnd + 1, tagEnd + 1 + sharedId.Length, element, ownId));
+                named.Add((task.Id, ownId));
 
                 var (separator, colon) = Layout(json, last);
                 var objectSeparator = WhitespaceBefore(json, shared.Start);
@@ -418,7 +431,7 @@ internal static class SigningSetupMigration
         if (!onlyThoseChanged)
             return null;
 
-        return new Separated(updatedProcess, Encoding.UTF8.GetBytes(Apply(json, metadataEdits)), messages);
+        return new Separated(updatedProcess, Encoding.UTF8.GetBytes(Apply(json, metadataEdits)), messages, named);
     }
 
     /// <summary>
@@ -1074,6 +1087,30 @@ internal static class SigningSetupMigration
         );
     }
 
+    /// <summary>The changes to process.bpmn that the upgrade planned, in the words of a to-do</summary>
+    private static string NotWritten(Separated? separated, List<Unenforced> unsigned)
+    {
+        var changes = (separated?.Named ?? [])
+            .Select(named =>
+                $"name the data type '{named.DataType}' in <altinn:signatureDataType> of signing task '{named.Task}'"
+            )
+            .ToList();
+        var withoutValidator = unsigned
+            .Where(task => task is { LeftBecause: null, AddsValidator: true })
+            .Select(task => $"'{task.Task.Id}'")
+            .ToList();
+        if (withoutValidator.Count > 0)
+        {
+            changes.Add(
+                "add <altinn:runDefaultValidator>true</altinn:runDefaultValidator> to the <altinn:signatureConfig> "
+                    + $"of signing task(s) {string.Join(", ", withoutValidator)}, unless a validator of the app's "
+                    + "own requires the signatures"
+            );
+        }
+
+        return string.Join(", and ", changes);
+    }
+
     private static async Task<bool> TryRestore(Func<string, byte[], Task> write, string file, byte[] content)
     {
         try
@@ -1396,7 +1433,13 @@ internal static class SigningSetupMigration
     }
 
     /// <summary>The two files with a signature data type of their own for the tasks the messages name</summary>
-    private sealed record Separated(string ProcessText, byte[] Json, List<UpgradeMessage> Messages);
+    /// <param name="Named">The data type that each of those tasks names in <c>signatureDataType</c> from then on</param>
+    private sealed record Separated(
+        string ProcessText,
+        byte[] Json,
+        List<UpgradeMessage> Messages,
+        List<(string Task, string DataType)> Named
+    );
 
     /// <summary>A change to a data type, in the words of the message that reports it</summary>
     private sealed record Change(string DataTypeId, string Properties, string Value, string Why);

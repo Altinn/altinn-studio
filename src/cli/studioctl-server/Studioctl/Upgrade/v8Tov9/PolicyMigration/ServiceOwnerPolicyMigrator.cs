@@ -369,18 +369,17 @@ internal sealed class ServiceOwnerPolicyMigrator
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
                 return (null, null);
 
-            var org = doc.RootElement.TryGetProperty("org", out var orgProp) ? StringOrNull(orgProp) : null;
+            var org = Property(doc.RootElement, "org") is { } orgProp ? StringOrNull(orgProp) : null;
 
             // An app that deletes its own instances at process end does so as the service owner, so
             // the org needs 'delete' too.
             _autoDeleteOnProcessEnd =
-                doc.RootElement.TryGetProperty("autoDeleteOnProcessEnd", out var autoDeleteProp)
-                && autoDeleteProp.ValueKind == JsonValueKind.True;
+                Property(doc.RootElement, "autoDeleteOnProcessEnd") is { ValueKind: JsonValueKind.True };
 
             // "id" is "org/app"; it is also the org fallback when the dedicated field is missing.
             string? app = null;
             if (
-                doc.RootElement.TryGetProperty("id", out var idProp)
+                Property(doc.RootElement, "id") is { } idProp
                 && StringOrNull(idProp) is { } id
                 && id.IndexOf('/', StringComparison.Ordinal) is var slash and > 0
                 && slash < id.Length - 1
@@ -404,6 +403,21 @@ internal sealed class ServiceOwnerPolicyMigrator
         CommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
     };
+
+    /// <summary>
+    /// The property as the app reads it: the name matched without regard to case, and the last of a duplicate.
+    /// </summary>
+    private static JsonElement? Property(JsonElement element, string name)
+    {
+        JsonElement? found = null;
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                found = property.Value;
+        }
+
+        return found;
+    }
 
     private static string? StringOrNull(JsonElement value) =>
         value.ValueKind == JsonValueKind.String ? value.GetString() : null;
@@ -631,7 +645,8 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// <summary>
     /// Whether a single Match can hold for a request for the action on this app from someone other than the app
     /// owner. Only a Match that names the app owner as subject, another org or app as the resource, or another
-    /// action rules that out. The org and the app can be named by placeholder, in either case, and written out.
+    /// action rules that out, and only with one of the two string equalities: what another function accepts is
+    /// not known. The org and the app can be named by placeholder, in either case, and written out.
     /// </summary>
     private static bool MatchCanHoldForOthers(XElement match, Request request)
     {
@@ -645,7 +660,8 @@ internal sealed class ServiceOwnerPolicyMigrator
         };
         return (designator?.Attribute("Category")?.Value, designator?.Attribute("AttributeId")?.Value) switch
         {
-            (SubjectCategory, OrgAttributeId) => !request.CanBeOrg(value, StringComparison.OrdinalIgnoreCase),
+            (SubjectCategory, OrgAttributeId) => function is null
+                || !request.CanBeOrg(value, StringComparison.OrdinalIgnoreCase),
             (ResourceCategory, OrgAttributeId) => function is not { } comparison || request.CanBeOrg(value, comparison),
             (ResourceCategory, AppAttributeId) => function is not { } comparison || request.CanBeApp(value, comparison),
             (ActionCategory, ActionAttributeId) => function is not { } comparison

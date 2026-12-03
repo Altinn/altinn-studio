@@ -87,9 +87,11 @@ without validation. The upgrade does not inspect actions returned by backend cod
 An empty `show` list still checks errors configured to appear immediately. See the
 [navigation validation upgrade guidance](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/#navigasjonskomponenter-bruker-egne-valideringsinnstillinger).
 
-The upgrade makes a signing task that lists the `sign` action require a signature where nothing in its configuration
-did. It sets `minCount` to 1 on the signature data type, and `taskIds` to the task when the data type has none, and
-names each task it changed. Keep that, unless the developer says an instance is meant to leave the task unsigned. When
+Where it can do so safely, the upgrade makes a signing task that lists the `sign` action require a signature where
+nothing in its configuration did. It sets `minCount` to 1 on the signature data type, and `taskIds` to the task when
+the data type has none. Its output names each task it changed, and gives a TODO for each task it left as it was, so
+read the output to tell them apart. Keep a change, unless the developer says an instance is meant to leave the task
+unsigned. When
 it set `taskIds`, the data type's `maxCount` applies in the task too, and a TODO asks you to check it: raise
 `maxCount` if more people sign in the task than it allows. For a task with a signee provider the upgrade also adds
 `runDefaultValidator`, which requires every signee to sign, and leaves a TODO to check the task. Ask the developer
@@ -103,7 +105,8 @@ something as it was, and says why and what to change. Ask the developer whether 
 the signatures before you make the reported change. Keep what the upgrade set on the data types of the signing task
 and in `policy.xml`: the v9 build requires it, and it keeps the signatures and signee states to the app. If a TODO
 says a rule can grant the action of those data types to others than the app owner, give the data types an action of
-their own.
+their own. If a TODO says the upgrade could not grant the action to the service owner, grant it in `policy.xml`: the
+app reads and writes that data as the service owner.
 
 Maskinporten needs deliberate handling. A v9 app has **one** Maskinporten identity and never configures its own
 credentials: it reads whatever the platform provisions for it. Deployed, that is the client Studio provisions. On a

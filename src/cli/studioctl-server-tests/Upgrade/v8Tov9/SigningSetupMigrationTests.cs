@@ -754,6 +754,46 @@ public sealed class SigningSetupMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task RuleThatNamesTheAppOwnerWithAFunctionTheUpgradeDoesNotKnow_GetsATodoThatNamesTheRule()
+    {
+        _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator, signeeStates: null)));
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action("signature-access")))
+            ),
+            Rule(
+                "2",
+                AnyOf(
+                    AllOf(
+                        Match(
+                            "urn:oasis:names:tc:xacml:1.0:function:string-regexp-match",
+                            "ttd",
+                            "urn:altinn:org",
+                            SubjectCategory
+                        )
+                    )
+                ),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action("signature-access")))
+            )
+        );
+        _app.Write(PolicyPath, policy);
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"minCount\": 1")));
+
+        var result = await Migrate();
+
+        Assert.Equal(policy, _app.Read(PolicyPath));
+        Assert.StartsWith(
+            "In policy.xml, rule(s) 'urn:altinn:example:ruleid:2' can grant the action 'signature-access' on "
+                + "ttd/myapp to others than the app owner 'ttd'.",
+            Assert.Single(result.Messages).Text
+        );
+    }
+
+    [Fact]
     public async Task MissingPolicy_GetsATodoThatNamesTheActions()
     {
         _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator)));
@@ -2005,10 +2045,104 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Empty(result.Warnings);
         Assert.Equal(
             "Could not write config/process/process.bpmn (The disk is full.) after it had changed "
-                + "config/applicationmetadata.json, which it could not put back. Check that each signing task names a "
-                + "signature data type in <altinn:signatureDataType> that config/applicationmetadata.json has, and "
-                + "run the upgrade again when the file can be written.",
+                + "config/applicationmetadata.json, which it could not put back. Make the changes it had planned for "
+                + "config/process/process.bpmn by hand, since a new run of the upgrade does not plan them again: add "
+                + "<altinn:runDefaultValidator>true</altinn:runDefaultValidator> to the <altinn:signatureConfig> of "
+                + "signing task(s) 'Task_2', unless a validator of the app's own requires the signatures.",
             Assert.Single(result.Todos)
+        );
+    }
+
+    [Fact]
+    public async Task AMetadataFileThatCannotBePutBack_GetsATodoThatNamesTheDataTypeTheProcessWasToName()
+    {
+        var process = Process(
+            SigningTask("Task_2", "", signeeStates: null),
+            SigningTask("Task_3", "", signeeStates: null, actions: ["reject"]),
+            StartEvent("StartEvent_1"),
+            Gateway("Gateway_1", "Flow_2", "Flow_4"),
+            EndEvent("EndEvent_1"),
+            Flow("Flow_0", "StartEvent_1", "Task_2"),
+            Flow("Flow_1", "Task_2", "Gateway_1"),
+            ConditionalFlow("Flow_2", "Gateway_1", "Task_3", "[\"equals\", [\"gatewayAction\"], \"reject\"]"),
+            Flow("Flow_3", "Task_3", "Task_2"),
+            ConditionalFlow("Flow_4", "Gateway_1", "EndEvent_1", "[\"equals\", [\"gatewayAction\"], \"sign\"]")
+        );
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\"]")));
+
+        var result = await MigrateWithFailingWrites(2, 3);
+
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Contains("\"id\": \"signatures-Task_3\"", _app.Read(MetadataPath), StringComparison.Ordinal);
+        Assert.EndsWith(
+            "by hand, since a new run of the upgrade does not plan them again: name the data type "
+                + "'signatures-Task_3' in <altinn:signatureDataType> of signing task 'Task_3'.",
+            Assert.Single(result.Todos),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task AProcessWriteThatFails_WritesNoMetadataThatTheUpgradeLeftAsItWas()
+    {
+        var process = Process(SigningTask("Task_2", SigneeProvider));
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"minCount\": 2"), Configured("signeeStates", "")));
+        var written = new List<string?>();
+
+        var result = await SigningSetupMigration.Migrate(
+            _app.Root,
+            (file, _) =>
+            {
+                written.Add(Path.GetFileName(file));
+                throw new IOException("The disk is full.");
+            }
+        );
+
+        Assert.Equal(["process.bpmn"], written);
+        Assert.StartsWith(
+            "Could not write config/process/process.bpmn (The disk is full.), so the upgrade left "
+                + "config/applicationmetadata.json and config/process/process.bpmn as they were.",
+            Assert.Single(result.Todos)
+        );
+    }
+
+    [Fact]
+    public async Task ADataTypeOfATasksOwn_GetsNoIdThatTheProcessNamesWithoutTheMetadataHavingIt()
+    {
+        string process(string ownDataType) =>
+            Process(
+                SigningTask("Task_2", "", signeeStates: "signatures-Task_3"),
+                SigningTask("Task_3", "", signeeStates: null, actions: ["reject"], signatureDataType: ownDataType),
+                StartEvent("StartEvent_1"),
+                Gateway("Gateway_1", "Flow_2", "Flow_4"),
+                EndEvent("EndEvent_1"),
+                Flow("Flow_0", "StartEvent_1", "Task_2"),
+                Flow("Flow_1", "Task_2", "Gateway_1"),
+                ConditionalFlow("Flow_2", "Gateway_1", "Task_3", "[\"equals\", [\"gatewayAction\"], \"reject\"]"),
+                Flow("Flow_3", "Task_3", "Task_2"),
+                ConditionalFlow("Flow_4", "Gateway_1", "EndEvent_1", "[\"equals\", [\"gatewayAction\"], \"sign\"]")
+            );
+        _app.Write(ProcessPath, process("signatures"));
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\"]")));
+
+        var result = await Migrate();
+
+        Assert.Equal(process("signatures-Task_3-2"), _app.Read(ProcessPath));
+        Assert.DoesNotContain("\"signatures-Task_3\"", _app.Read(MetadataPath), StringComparison.Ordinal);
+        Assert.Contains(
+            result.Todos,
+            todo =>
+                todo.StartsWith(
+                    "Signing task 'Task_2' names the data type 'signatures-Task_3' in "
+                        + "<altinn:signeeStatesDataTypeId>, and config/applicationmetadata.json has no data type with "
+                        + "that id",
+                    StringComparison.Ordinal
+                )
         );
     }
 

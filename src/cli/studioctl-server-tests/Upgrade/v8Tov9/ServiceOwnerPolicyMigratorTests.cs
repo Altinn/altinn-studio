@@ -209,6 +209,34 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         Assert.DoesNotContain("gives the app owner brg", PolicyAfter(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("""{"Id":"ttd/myapp","Org":"ttd"}""")]
+    [InlineData("""{"ID":"ttd/myapp"}""")]
+    [InlineData("""{"id":"brg/their-app","org":"brg","Org":"ttd","ID":"ttd/myapp"}""")]
+    public async Task MetadataIsReadAsTheAppReadsIt_WithNamesInAnyCaseAndTheLastOfADuplicate(string metadata)
+    {
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("brg"))),
+                AnyOf(AllOf(ResourceOrg("brg"), ResourceApp("their-app"))),
+                AnyOf(AllOf(Action("read")))
+            ),
+            Rule(
+                "2",
+                AnyOf(AllOf(SubjectRole("dagl"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
+                AnyOf(AllOf(Action("read")), AllOf(Action("write")))
+            )
+        );
+
+        var warnings = await Migrate(policy, metadata);
+
+        Assert.Contains("on ttd/myapp", Assert.Single(warnings), StringComparison.Ordinal);
+        Assert.Contains("gives the app owner ttd", PolicyAfter(), StringComparison.Ordinal);
+        Assert.DoesNotContain("gives the app owner brg", PolicyAfter(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task PlaceholderPolicy_InsertedRuleUsesPlaceholders()
     {
