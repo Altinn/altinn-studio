@@ -19,15 +19,6 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 
 internal sealed class WorkflowEngineService : IWorkflowEngineService
 {
-    // The engine sends a snapshot at least once per sweep, 5 seconds by default, so the later limit leaves room for
-    // two missed sweeps
-    private static readonly TimeSpan _firstCollectionEventTimeout = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan _nextCollectionEventTimeout = TimeSpan.FromSeconds(15);
-
-    // The cap bounds how late a refused wait sees a slot that has freed up
-    private static readonly TimeSpan _firstStreamRetryDelay = TimeSpan.FromMilliseconds(100);
-    private static readonly TimeSpan _maxStreamRetryDelay = TimeSpan.FromSeconds(2);
-
     // Mutable so tests can shrink the windows; production always runs the defaults.
     internal int WorkflowWaitTimeoutMs = 100_000;
 
@@ -454,12 +445,12 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
 
     /// <summary>
     /// Waits until the anchored chain settles, then refetches the instance and classifies the outcome. The wait
-    /// follows the collection's event stream, and opens it again whenever it is refused, breaks, ends or falls silent
-    /// before the wait is decided. Two early exits shortcut the full wait: a <em>parked</em> chain — every active
+    /// decides on each snapshot of the collection's event stream, which <see cref="CollectionEventFollower"/> opens
+    /// again as often as it takes. Two early exits shortcut the full wait: a <em>parked</em> chain — every active
     /// workflow in it is <c>Waiting</c> because a service task deferred, or <c>Held</c> because a mailbox receive
     /// workflow is waiting for its message — is released as a committed, parked success on the first snapshot that
-    /// shows it, and a chain that is neither settled nor parked when <see cref="WorkflowWaitTimeoutMs"/> runs out,
-    /// across all attempts, is reported as a <see cref="WorkflowFailureKind.Timeout"/>.
+    /// shows it, and a chain that is neither settled nor parked when <see cref="WorkflowWaitTimeoutMs"/> runs out is
+    /// reported as a <see cref="WorkflowFailureKind.Timeout"/>.
     /// </summary>
     private async Task<ProcessNextWorkflowResult> WaitForWorkflowCollectionAndRefetchInstance(
         Instance instance,
@@ -468,192 +459,52 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         CancellationToken cancellationToken
     )
     {
-        long startedAt = _timeProvider.GetTimestamp();
-        TimeSpan budget = TimeSpan.FromMilliseconds(WorkflowWaitTimeoutMs);
-        int failedAttempts = 0;
-        int[] failuresByKind = new int[Enum.GetValues<StreamFailure>().Length];
+        var events = new CollectionEventFollower(
+            _workflowEngineClient,
+            GetNamespace(),
+            collectionKey,
+            _timeProvider,
+            _logger
+        );
+        using var deadline = new CancellationTokenSource(
+            TimeSpan.FromMilliseconds(WorkflowWaitTimeoutMs),
+            _timeProvider
+        );
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
 
-        while (budget - _timeProvider.GetElapsedTime(startedAt) > TimeSpan.Zero)
+        await foreach (WorkflowCollectionDetailResponse collection in events.Follow(waiting.Token))
         {
-            (ProcessNextWorkflowResult? result, bool snapshotDelivered) = await FollowCollectionEvents(
-                instance,
-                collectionKey,
-                sinceWorkflowId,
-                startedAt,
-                budget,
-                failuresByKind,
-                cancellationToken
-            );
-            if (result is not null)
+            // Deciding runs on the caller's token: a snapshot that arrived within the budget is decided in full
+            if (
+                await TryCompleteWait(instance, collectionKey, sinceWorkflowId, collection, cancellationToken) is
+                { } result
+            )
             {
-                LogFailedStreamAttempts(collectionKey, failuresByKind, decided: true);
+                LogFailedStreamAttempts(collectionKey, events, decided: true);
                 return result;
-            }
-
-            failedAttempts = snapshotDelivered ? 1 : failedAttempts + 1;
-            TimeSpan delay = StreamRetryDelay(failedAttempts);
-            TimeSpan remaining = budget - _timeProvider.GetElapsedTime(startedAt);
-            if (remaining > TimeSpan.Zero)
-            {
-                await Task.Delay(delay < remaining ? delay : remaining, _timeProvider, cancellationToken);
             }
         }
 
-        LogFailedStreamAttempts(collectionKey, failuresByKind, decided: false);
+        cancellationToken.ThrowIfCancellationRequested();
+        LogFailedStreamAttempts(collectionKey, events, decided: false);
         return await CreateTimeoutResult(instance, collectionKey, sinceWorkflowId, cancellationToken);
     }
 
-    private static TimeSpan StreamRetryDelay(int failedAttempts)
+    private void LogFailedStreamAttempts(string collectionKey, CollectionEventFollower events, bool decided)
     {
-        TimeSpan ceiling = _firstStreamRetryDelay * Math.Pow(2, Math.Min(failedAttempts - 1, 10));
-        if (ceiling > _maxStreamRetryDelay)
-        {
-            ceiling = _maxStreamRetryDelay;
-        }
-
-        return ceiling * (1 - (Random.Shared.NextDouble() / 2));
-    }
-
-    /// <summary>
-    /// One attempt at following the collection's event stream, deciding each snapshot until one decides the wait.
-    /// Returns no result when the stream cannot be opened, breaks, ends or falls silent, or the budget runs out, and
-    /// says whether it delivered a snapshot first. Deciding a snapshot is not the stream's part: a failure there ends
-    /// the wait.
-    /// </summary>
-    private async Task<(ProcessNextWorkflowResult? Result, bool SnapshotDelivered)> FollowCollectionEvents(
-        Instance instance,
-        string collectionKey,
-        Guid sinceWorkflowId,
-        long startedAt,
-        TimeSpan budget,
-        int[] failuresByKind,
-        CancellationToken cancellationToken
-    )
-    {
-        TimeSpan silenceLimit = _firstCollectionEventTimeout;
-        bool snapshotDelivered = false;
-
-        // Disarmed until each wait for an event: the constructor is the only way to give it the time provider that
-        // CancelAfter then runs on.
-        using var silence = new CancellationTokenSource(Timeout.InfiniteTimeSpan, _timeProvider);
-        using var streamCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, silence.Token);
-        IAsyncEnumerator<WorkflowCollectionDetailResponse>? events = null;
-        try
-        {
-            while (await NextCollectionEvent() is { } collection)
-            {
-                snapshotDelivered = true;
-                if (
-                    await TryCompleteWait(instance, collectionKey, sinceWorkflowId, collection, cancellationToken) is
-                    { } result
-                )
-                {
-                    return (result, snapshotDelivered);
-                }
-
-                silenceLimit = _nextCollectionEventTimeout;
-            }
-
-            return (null, snapshotDelivered);
-        }
-        finally
-        {
-            if (events is not null)
-            {
-                await events.DisposeAsync();
-            }
-        }
-
-        // The next snapshot, or null when the stream cannot give one within the limit and the budget.
-        async Task<WorkflowCollectionDetailResponse?> NextCollectionEvent()
-        {
-            TimeSpan remaining = budget - _timeProvider.GetElapsedTime(startedAt);
-            if (remaining <= TimeSpan.Zero)
-            {
-                return null;
-            }
-
-            silence.CancelAfter(remaining < silenceLimit ? remaining : silenceLimit);
-            try
-            {
-                events ??= _workflowEngineClient
-                    .StreamCollectionEvents(GetNamespace(), collectionKey, streamCts.Token)
-                    .GetAsyncEnumerator(streamCts.Token);
-                if (await events.MoveNextAsync())
-                {
-                    return events.Current;
-                }
-
-                RecordStreamFailure(StreamFailure.Ended);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                if (_timeProvider.GetElapsedTime(startedAt) < budget)
-                {
-                    RecordStreamFailure(StreamFailure.Silent);
-                }
-            }
-            catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
-            {
-                RecordStreamFailure(StreamFailure.NotServed, exception);
-            }
-            catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.TooManyRequests)
-            {
-                RecordStreamFailure(StreamFailure.Refused, exception);
-            }
-            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-            {
-                RecordStreamFailure(StreamFailure.Failed, exception);
-            }
-            finally
-            {
-                silence.CancelAfter(Timeout.InfiniteTimeSpan);
-            }
-
-            return null;
-        }
-
-        void RecordStreamFailure(StreamFailure failure, Exception? exception = null)
-        {
-            failuresByKind[(int)failure]++;
-            _logger.LogDebug(
-                exception,
-                "An attempt to follow the event stream of workflow collection {CollectionKey} failed: {StreamFailure}. "
-                    + "The wait opens it again.",
-                collectionKey,
-                failure
-            );
-        }
-    }
-
-    private enum StreamFailure
-    {
-        NotServed,
-        Refused,
-        Failed,
-        Ended,
-        Silent,
-    }
-
-    private void LogFailedStreamAttempts(string collectionKey, int[] failuresByKind, bool decided)
-    {
-        if (failuresByKind.Sum() == 0)
+        if (events.FailedAttempts == 0)
         {
             return;
         }
 
         _logger.Log(
             decided ? LogLevel.Information : LogLevel.Warning,
-            "The wait on workflow collection {CollectionKey} ended (decided: {Decided}) after failed attempts to "
-                + "follow its event stream: {NotServed} answered 404, {Refused} were refused with 429, {Failed} could "
-                + "not be opened or broke, {Ended} ended before the wait was decided, {Silent} stayed silent for too long.",
+            "The wait on workflow collection {CollectionKey} ended (decided: {Decided}) after {FailedAttempts} failed "
+                + "attempts to follow its event stream. The last: {LastFailure}",
             collectionKey,
             decided,
-            failuresByKind[(int)StreamFailure.NotServed],
-            failuresByKind[(int)StreamFailure.Refused],
-            failuresByKind[(int)StreamFailure.Failed],
-            failuresByKind[(int)StreamFailure.Ended],
-            failuresByKind[(int)StreamFailure.Silent]
+            events.FailedAttempts,
+            events.LastFailure
         );
     }
 

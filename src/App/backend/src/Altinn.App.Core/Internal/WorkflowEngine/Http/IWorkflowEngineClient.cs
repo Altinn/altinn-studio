@@ -34,10 +34,9 @@ internal interface IWorkflowEngineClient
     );
 
     /// <summary>
-    /// Streams a workflow collection's snapshots from the engine's event stream, as the engine sends them, until the
-    /// engine ends it after the first snapshot in which the collection has a head and every head is terminal
-    /// (<c>Waiting</c> and <c>Held</c> are not). An unsuccessful status throws <see cref="HttpRequestException"/>
-    /// carrying it, before any snapshot.
+    /// One attempt at a workflow collection's event stream: its snapshots as the engine sends them, until the engine
+    /// ends the stream once the collection has settled (<c>until=Settled</c>). An unsuccessful status throws
+    /// <see cref="HttpRequestException"/> carrying it, before any snapshot.
     /// </summary>
     IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamCollectionEvents(
         string ns,
