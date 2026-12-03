@@ -30,11 +30,12 @@ import (
 const (
 	controlBaseURL = "http://studioctl-server"
 
-	healthPath   = "/api/v1/healthz"
-	statusPath   = "/api/v1/studioctl/status"
-	registerPath = "/api/v1/studioctl/apps"
-	upgradePath  = "/api/v1/studioctl/apps/upgrades"
-	shutdownPath = "/api/v1/studioctl/shutdown"
+	healthPath            = "/api/v1/healthz"
+	statusPath            = "/api/v1/studioctl/status"
+	registerPath          = "/api/v1/studioctl/apps"
+	upgradePath           = "/api/v1/studioctl/apps/upgrades"
+	dataModelGeneratePath = "/api/v1/studioctl/apps/datamodels/generate"
+	shutdownPath          = "/api/v1/studioctl/shutdown"
 
 	studioctlServerUnixSocketEnv    = "STUDIOCTL_SERVER_UNIX_SOCKET_PATH"
 	studioctlServerHostBridgeURLEnv = "HostBridge__Url"
@@ -49,11 +50,13 @@ const (
 	// the request runs for minutes, not seconds. Output is buffered server-side and only returned
 	// when the whole upgrade finishes.
 	studioctlServerUpgradeTimeout = 10 * time.Minute
-	studioctlServerShutdownWait   = 3 * time.Second
-	studioctlServerPollInterval   = 100 * time.Millisecond
-	hostBridgeEndpointPath        = "/internal/host-bridge"
-	studioctlServerLogTailLines   = 40
-	studioctlServerLogSuffix      = ".log"
+	// Each data model is compiled with Roslyn on the server.
+	studioctlServerDataModelGenerateTimeout = 2 * time.Minute
+	studioctlServerShutdownWait             = 3 * time.Second
+	studioctlServerPollInterval             = 100 * time.Millisecond
+	hostBridgeEndpointPath                  = "/internal/host-bridge"
+	studioctlServerLogTailLines             = 40
+	studioctlServerLogSuffix                = ".log"
 )
 
 type startConfig struct {
@@ -123,6 +126,7 @@ var (
 	errUnexpectedStatusStatus          = errors.New("unexpected studioctl-server status response")
 	errUnexpectedUpgradeStatus         = errors.New("unexpected studioctl-server upgrade response")
 	errUnexpectedShutdownStatus        = errors.New("unexpected studioctl-server shutdown response")
+	errUnexpectedDataModelStatus       = errors.New("unexpected studioctl-server data model response")
 	errStudioctlServerStartTimedOut    = errors.New("studioctl-server start timed out")
 	errInvalidPIDFile                  = errors.New("pid file does not contain a positive pid")
 	errStudioctlServerSocketDir        = errors.New("studioctl-server socket path is a directory")
@@ -204,6 +208,87 @@ const (
 // Mirrors V8Tov9Upgrade.IsError.
 func (r AppUpgradeResult) Failed() bool {
 	return r.ExitCode != AppUpgradeExitSuccess && r.ExitCode != AppUpgradeExitManualRequired
+}
+
+// DataModelGenerate asks studioctl-server to generate the C# class and XSD of an app's data models from their
+// JSON schemas: the named models, or every schema in App/models when All is set.
+type DataModelGenerate struct {
+	ProjectFolder string   `json:"projectFolder"`
+	Models        []string `json:"models,omitempty"`
+	All           bool     `json:"all"`
+	DryRun        bool     `json:"dryRun"`
+}
+
+// DataModelFileStatus says what generation did, or would do, to a file.
+type DataModelFileStatus string
+
+// The file statuses studioctl-server reports.
+const (
+	DataModelFileCreated   DataModelFileStatus = "created"
+	DataModelFileUpdated   DataModelFileStatus = "updated"
+	DataModelFileUnchanged DataModelFileStatus = "unchanged"
+	DataModelFileDeleted   DataModelFileStatus = "deleted"
+)
+
+// DataModelDataTypeStatus says what generation did, or would do, to the model's data type in the application
+// metadata.
+type DataModelDataTypeStatus string
+
+// The data type statuses studioctl-server reports.
+const (
+	DataModelDataTypeAdded     DataModelDataTypeStatus = "added"
+	DataModelDataTypeUpdated   DataModelDataTypeStatus = "updated"
+	DataModelDataTypeUnchanged DataModelDataTypeStatus = "unchanged"
+)
+
+// DataModelFile is one file generation touched or checked, relative to the app root.
+type DataModelFile struct {
+	Path   string              `json:"path"`
+	Status DataModelFileStatus `json:"status"`
+}
+
+// DataModelDataType is the model's data type in the application metadata.
+type DataModelDataType struct {
+	ID       string                  `json:"id"`
+	ClassRef string                  `json:"classRef"`
+	Status   DataModelDataTypeStatus `json:"status"`
+}
+
+// DataModelError says why a model could not be generated.
+type DataModelError struct {
+	Code    string   `json:"code"`
+	Message string   `json:"message"`
+	Details []string `json:"details,omitempty"`
+}
+
+// DataModelResult is the outcome for one model. A model with an Error has no DataType, and nothing was
+// written for it.
+type DataModelResult struct {
+	DataType *DataModelDataType `json:"dataType,omitempty"`
+	Error    *DataModelError    `json:"error,omitempty"`
+	Name     string             `json:"name"`
+	Files    []DataModelFile    `json:"files"`
+}
+
+// DataModelGenerateResult describes a studioctl-server data model generation result.
+type DataModelGenerateResult struct {
+	Models []DataModelResult `json:"models"`
+	DryRun bool              `json:"dryRun"`
+}
+
+// FailedModels returns the names of the models that could not be generated.
+func (r DataModelGenerateResult) FailedModels() []string {
+	var failed []string
+	for _, model := range r.Models {
+		if model.Error != nil {
+			failed = append(failed, model.Name)
+		}
+	}
+	return failed
+}
+
+type errorResponse struct {
+	Message string `json:"message"`
 }
 
 // NewClient constructs a studioctl-server control-plane client.
@@ -454,45 +539,86 @@ func (c *Client) UnregisterApp(ctx context.Context, appID string) error {
 
 // UpgradeApp runs an app upgrade through studioctl-server.
 func (c *Client) UpgradeApp(ctx context.Context, upgrade AppUpgrade) (AppUpgradeResult, error) {
-	body, err := json.Marshal(upgrade)
-	if err != nil {
-		return AppUpgradeResult{}, fmt.Errorf("encode app upgrade: %w", err)
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, studioctlServerUpgradeTimeout)
-	defer cancel()
-
-	req, err := c.newRequest(
+	var result AppUpgradeResult
+	err := c.postJSON(
 		ctx,
-		http.MethodPost,
 		upgradePath,
-		bytes.NewReader(body),
+		studioctlServerUpgradeTimeout,
+		upgrade,
+		&result,
+		errUnexpectedUpgradeStatus,
+		"app upgrade",
 	)
 	if err != nil {
-		return AppUpgradeResult{}, fmt.Errorf("build app upgrade request: %w", err)
+		return AppUpgradeResult{}, err
+	}
+	return result, nil
+}
+
+// GenerateDataModels generates app data models through studioctl-server.
+func (c *Client) GenerateDataModels(
+	ctx context.Context,
+	request DataModelGenerate,
+) (DataModelGenerateResult, error) {
+	var result DataModelGenerateResult
+	err := c.postJSON(
+		ctx,
+		dataModelGeneratePath,
+		studioctlServerDataModelGenerateTimeout,
+		request,
+		&result,
+		errUnexpectedDataModelStatus,
+		"data model generate",
+	)
+	if err != nil {
+		return DataModelGenerateResult{}, err
+	}
+	return result, nil
+}
+
+// postJSON posts request as JSON and decodes a 200 response into result. Any other status becomes
+// unexpectedStatus, with the message from the response body when it has one.
+func (c *Client) postJSON(
+	ctx context.Context,
+	path string,
+	timeout time.Duration,
+	request any,
+	result any,
+	unexpectedStatus error,
+	operation string,
+) error {
+	body, err := json.Marshal(request)
+	if err != nil {
+		return fmt.Errorf("encode %s: %w", operation, err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	req, err := c.newRequest(ctx, http.MethodPost, path, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("build %s request: %w", operation, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return AppUpgradeResult{}, classifyClientError(err)
+		return classifyClientError(err)
 	}
 	defer closeResponseBody(resp)
 
 	if resp.StatusCode != http.StatusOK {
-		var result AppUpgradeResult
-		if err := json.NewDecoder(resp.Body).Decode(&result); err == nil && result.Message != "" {
-			return AppUpgradeResult{}, fmt.Errorf("%w: %s: %s", errUnexpectedUpgradeStatus, resp.Status, result.Message)
+		var failure errorResponse
+		if err := json.NewDecoder(resp.Body).Decode(&failure); err == nil && failure.Message != "" {
+			return fmt.Errorf("%w: %s: %s", unexpectedStatus, resp.Status, failure.Message)
 		}
-		return AppUpgradeResult{}, fmt.Errorf("%w: %s", errUnexpectedUpgradeStatus, resp.Status)
+		return fmt.Errorf("%w: %s", unexpectedStatus, resp.Status)
 	}
 
-	var result AppUpgradeResult
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return AppUpgradeResult{}, fmt.Errorf("decode app upgrade response: %w", err)
+	if err := json.NewDecoder(resp.Body).Decode(result); err != nil {
+		return fmt.Errorf("decode %s response: %w", operation, err)
 	}
-
-	return result, nil
+	return nil
 }
 
 func (c *Client) newRequest(

@@ -120,6 +120,22 @@ internal sealed class ProjectChecks
     }
 
     /// <summary>
+    /// The major version of the app library as Designer reads it: the first <c>Altinn.App.Api</c> or
+    /// <c>Altinn.App.Api.Experimental</c> package reference in the project file whose version parses.
+    /// </summary>
+    /// <returns>The major version, or null when no package reference has a version that parses.</returns>
+    public int? AppLibMajorVersion() =>
+        _doc.Descendants("PackageReference")
+            .Where(reference =>
+                reference.Attribute("Include")?.Value is "Altinn.App.Api" or "Altinn.App.Api.Experimental"
+            )
+            .Select(reference => reference.Attribute("Version")?.Value)
+            .Select(version =>
+                version is not null && VersionRange.TryParse(version, out var range) ? range.MinVersion?.Major : null
+            )
+            .FirstOrDefault(major => major is not null);
+
+    /// <summary>
     /// Checks if the project uses ProjectReference for Altinn.App.Core or Altinn.App.Api
     /// instead of PackageReference (typical for local development setups).
     /// </summary>

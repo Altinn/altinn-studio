@@ -2,6 +2,7 @@ package studioctlserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -115,6 +116,132 @@ func TestUpgradeAppIncludesResponseMessageOnFailure(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "unsupported upgrade kind") {
 		t.Fatalf("UpgradeApp() error = %v, want response message", err)
+	}
+}
+
+func TestGenerateDataModelsPostsRequestAndDecodesResult(t *testing.T) {
+	t.Parallel()
+
+	var gotBody map[string]any
+	client := &Client{
+		cfg: testConfig(t),
+		http: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodPost || req.URL.Path != dataModelGeneratePath {
+					t.Fatalf("request = %s %s, want POST %s", req.Method, req.URL.Path, dataModelGeneratePath)
+				}
+				if got := req.Header.Get("Content-Type"); got != "application/json" {
+					t.Fatalf("Content-Type = %q, want application/json", got)
+				}
+				deadline, ok := req.Context().Deadline()
+				if !ok {
+					t.Fatal("request has no deadline")
+				}
+				if remaining := time.Until(deadline); remaining < time.Minute ||
+					remaining > studioctlServerDataModelGenerateTimeout {
+					t.Fatalf("deadline in %s, want near %s", remaining, studioctlServerDataModelGenerateTimeout)
+				}
+				if err := json.NewDecoder(req.Body).Decode(&gotBody); err != nil {
+					t.Fatalf("decode request body: %v", err)
+				}
+				body := `{"dryRun":true,"models":[{"name":"model",` +
+					`"files":[{"path":"App/models/model.cs","status":"updated"}],` +
+					`"dataType":{"id":"model","classRef":"Altinn.App.Models.model.model","status":"added"}},` +
+					`{"name":"broken","files":[],"error":{"code":"DM_01","message":"failed","details":["x"]}}]}`
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Status:     "200 OK",
+					Body:       io.NopCloser(strings.NewReader(body)),
+					Header:     make(http.Header),
+					Request:    req,
+				}, nil
+			}),
+		},
+	}
+
+	result, err := client.GenerateDataModels(t.Context(), DataModelGenerate{
+		ProjectFolder: "/tmp/app",
+		Models:        []string{"model", "broken"},
+		All:           false,
+		DryRun:        true,
+	})
+	if err != nil {
+		t.Fatalf("GenerateDataModels() error = %v", err)
+	}
+
+	assertDataModelRequestBody(t, gotBody)
+	assertDataModelResult(t, result)
+}
+
+func assertDataModelRequestBody(t *testing.T, body map[string]any) {
+	t.Helper()
+
+	if body["projectFolder"] != "/tmp/app" || body["all"] != false || body["dryRun"] != true {
+		t.Fatalf("request body = %v, want project folder, all false and dry run", body)
+	}
+	if models, ok := body["models"].([]any); !ok || len(models) != 2 || models[0] != "model" {
+		t.Fatalf("request models = %v, want [model broken]", body["models"])
+	}
+}
+
+func assertDataModelResult(t *testing.T, result DataModelGenerateResult) {
+	t.Helper()
+
+	if !result.DryRun || len(result.Models) != 2 {
+		t.Fatalf("result = %+v, want two models in a dry run", result)
+	}
+	if dataType := result.Models[0].DataType; dataType == nil || dataType.Status != DataModelDataTypeAdded {
+		t.Fatalf("data type = %+v, want added", dataType)
+	}
+	if result.Models[0].Files[0].Status != DataModelFileUpdated {
+		t.Fatalf("file status = %q, want updated", result.Models[0].Files[0].Status)
+	}
+	if failed := result.FailedModels(); len(failed) != 1 || failed[0] != "broken" {
+		t.Fatalf("FailedModels() = %q, want [broken]", failed)
+	}
+}
+
+func TestGenerateDataModelsOmitsModelsForAll(t *testing.T) {
+	t.Parallel()
+
+	body, err := json.Marshal(DataModelGenerate{ProjectFolder: "/tmp/app", Models: nil, All: true, DryRun: false})
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v", err)
+	}
+	if got := string(body); got != `{"projectFolder":"/tmp/app","all":true,"dryRun":false}` {
+		t.Fatalf("body = %s, want no models", got)
+	}
+}
+
+func TestGenerateDataModelsIncludesResponseMessageOnFailure(t *testing.T) {
+	t.Parallel()
+
+	client := &Client{
+		cfg: testConfig(t),
+		http: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusBadRequest,
+					Status:     "400 Bad Request",
+					Body:       io.NopCloser(strings.NewReader(`{"message":"project folder not found"}`)),
+					Header:     make(http.Header),
+					Request:    req,
+				}, nil
+			}),
+		},
+	}
+
+	_, err := client.GenerateDataModels(t.Context(), DataModelGenerate{
+		ProjectFolder: "/tmp/missing",
+		Models:        nil,
+		All:           true,
+		DryRun:        false,
+	})
+	if !errors.Is(err, errUnexpectedDataModelStatus) {
+		t.Fatalf("GenerateDataModels() error = %v, want %v", err, errUnexpectedDataModelStatus)
+	}
+	if !strings.Contains(err.Error(), "project folder not found") {
+		t.Fatalf("GenerateDataModels() error = %v, want response message", err)
 	}
 }
 
