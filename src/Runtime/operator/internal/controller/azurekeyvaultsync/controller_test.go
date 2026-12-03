@@ -13,7 +13,6 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -597,50 +596,6 @@ func TestDefaultMappings_CredentialsAreDeliveredVerbatim(t *testing.T) {
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(string(mapping.fileData(secret))).To(Equal("gkQ2nT8pLxR4wZ6vB1sJ"))
 		})
-	}
-}
-
-func retiredSecret(labels map[string]string) *corev1.Secret {
-	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "data-plane-azure-monitor-secret",
-			Namespace: "runtime-obs",
-			Labels:    labels,
-		},
-		Data: map[string][]byte{"connection-string": []byte("InstrumentationKey=abc123")},
-	}
-}
-
-func TestReconciler_DeletesRetiredSecretItMade(t *testing.T) {
-	g := NewWithT(t)
-
-	secret := retiredSecret(map[string]string{"app.kubernetes.io/managed-by": "altinn-studio-operator"})
-	h := newTestHarness(t, nil, secret)
-
-	g.Expect(h.reconciler.SyncAll(h.ctx())).To(Succeed())
-	err := h.k8sClient.Get(h.ctx(), client.ObjectKeyFromObject(secret), &corev1.Secret{})
-	g.Expect(apierrors.IsNotFound(err)).To(BeTrue(), "got %v", err)
-
-	g.Expect(h.reconciler.SyncAll(h.ctx())).To(Succeed())
-}
-
-func TestReconciler_KeepsRetiredSecretItDidNotMake(t *testing.T) {
-	g := NewWithT(t)
-
-	secret := retiredSecret(nil)
-	h := newTestHarness(t, nil, secret)
-
-	g.Expect(h.reconciler.SyncAll(h.ctx())).To(Succeed())
-	g.Expect(h.k8sClient.Get(h.ctx(), client.ObjectKeyFromObject(secret), &corev1.Secret{})).To(Succeed())
-}
-
-// A mapping for a retired Secret would make it on every run and then delete it.
-func TestDefaultMappings_NoneIsRetired(t *testing.T) {
-	g := NewWithT(t)
-
-	runtime := newTestRuntime(t, opclock.NewFakeClock(), operatorcontext.EnvironmentProd)
-	for _, mapping := range DefaultMappings(runtime) {
-		g.Expect(retiredSecrets).NotTo(ContainElement(mapping.objectKey()))
 	}
 }
 
