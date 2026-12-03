@@ -1,8 +1,10 @@
-# Altinn Storage
+# Storage
 
-## Build status
+Storage stores the instances of apps, with their data elements and instance events, and each app's metadata and texts.
+Apps and other Altinn services read and write them through its API.
 
-[![Storage build status](https://dev.azure.com/brreg/altinn-studio/_apis/build/status/altinn-platform/storage-master?label=platform/storage)](https://dev.azure.com/brreg/altinn-studio/_build/latest?definitionId=30)
+Storage runs in the [platform cluster](../../../docs/infrastructure/environments.md#platform-cluster).
+[altinn-storage](../../../docs/repositories.md#platform) still builds and deploys it.
 
 ## Getting Started
 
@@ -38,15 +40,6 @@ A more detailed description of the database setup is available in [our developer
 ### Setting up PostgreSQL with docker compose
 
 Comment out the marked lines in Dockerfile and docker-compose.yml and run the services in docker-compose.
-
-### Cloning the application
-
-Clone [Altinn Storage repo](https://github.com/Altinn/altinn-storage) and navigate to the folder.
-
-```bash
-git clone https://github.com/Altinn/altinn-storage
-cd altinn-storage
-```
 
 ### Run tests
 
@@ -108,11 +101,3 @@ The Storage components can be run locally when developing/debugging. Follow the 
 
 The storage solution is now available locally at http://localhost:5010/.
 To access swagger use http://localhost:5010/swagger.
-
-## Git blame
-
-This repo has had a few commits that changes lots of files in insignificant ways (csharpier and file-scoped namespaces), that changed a lot of lines so if you keep seeing the same huge commit in git blame, we recommend the following command in the root of the repo.
-
-```bash
-git config blame.ignoreRevsFile .git-blame-ignore-revs
-```

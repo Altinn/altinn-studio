@@ -71,7 +71,6 @@ The solution file is `Altinn.Platform.Storage.slnx` (XML-based `.slnx` format â€
 - Keep controllers thin: validation and normalization that isn't HTTP-specific belongs on the models (see `InstanceQueryParameters`) or in services.
 - Guard/short-circuit helpers in controllers follow a "return `null` to continue, non-null `ActionResult` to return immediately" convention.
 - Preserve literal error-message strings and status codes (including the `499` used for cancelled requests) that tests assert on verbatim when refactoring.
-- Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` â€” bulk CSharpier/namespace commits are listed there.
 
 ## Testing Guidelines
 
