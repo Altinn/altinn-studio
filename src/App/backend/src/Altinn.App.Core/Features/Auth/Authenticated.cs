@@ -845,7 +845,8 @@ public abstract class Authenticated
         ApplicationMetadata appMetadata
     )
     {
-        // The callback principal has no user/party/profile dimension, so the lookup delegates are never invoked.
+        // Nothing looks up a user, party or profile through the callback principal itself. The profile of the user it
+        // acts for is looked up through OnBehalfOf.
         var context = new ParseContext(
             tokenStr,
             true,
