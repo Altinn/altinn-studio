@@ -13,7 +13,7 @@ namespace Altinn.Studio.DataModeling.Generation;
 /// A data modeling error as it is reported to the user.
 /// </summary>
 /// <param name="Code">One of the <see cref="DataModelingErrorCodes"/>.</param>
-/// <param name="Message">The message of the exception.</param>
+/// <param name="Message">The message of the exception, without the details.</param>
 /// <param name="Details">The messages that say what is wrong in the schema, if the exception has them.</param>
 public sealed record DataModelingError(string Code, string Message, IReadOnlyList<string>? Details)
 {
@@ -27,7 +27,7 @@ public sealed record DataModelingError(string Code, string Message, IReadOnlyLis
         {
             CsharpCompilationException e => new(
                 DataModelingErrorCodes.CsharpGenerationError,
-                e.Message,
+                e.Summary,
                 e.CustomErrorMessages
             ),
             CsharpGenerationException e => new(DataModelingErrorCodes.CsharpGenerationError, e.Message, null),
