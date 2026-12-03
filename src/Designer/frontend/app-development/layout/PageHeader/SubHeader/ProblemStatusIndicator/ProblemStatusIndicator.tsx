@@ -29,34 +29,34 @@ export const ProblemStatusIndicator = ({
 }: ProblemStatusIndicatorProps): ReactElement | null => {
   const { t } = useTranslation();
 
-  // Without a result, the spinner and the failure button replace each other. With one, the indicator stays mounted
-  // while it revalidates and only shows that it is loading, so an open dialog stays open.
-  if (!validationResult) {
-    if (isValidating) {
-      return <StudioButton variant='tertiary' loading data-testid='loading-spinner' />;
-    }
-    if (!validationFailed) return null;
+  // A failure replaces an earlier result, which may no longer be true after the change that made validation fail.
+  // Replacing it is safe: the query does not fetch again when a reader mounts after a failure.
+  if (validationFailed) {
     return (
       <StudioButton
         variant='tertiary'
         data-color='danger'
         icon={<SectionHeaderWarningIcon data-testid='validation-failed-icon' />}
         title={t('app_validation.failed')}
+        loading={isValidating}
         onClick={onRevalidate}
-      />
+      >
+        {t('app_validation.failed_retry')}
+      </StudioButton>
     );
   }
-
-  const revalidationFailedTitle = validationFailed
-    ? t('app_validation.revalidation_failed')
-    : undefined;
-
+  // With a result, the indicator stays mounted while it revalidates and only shows that it is loading, so an open
+  // dialog stays open.
+  if (!validationResult) {
+    return isValidating ? (
+      <StudioButton variant='tertiary' loading data-testid='loading-spinner' />
+    ) : null;
+  }
   if (validationResult.isValid) {
     return (
       <StudioButton
         variant='tertiary'
         icon={<CheckmarkCircleFillIcon data-testid='checkmark-icon' />}
-        title={revalidationFailedTitle}
         loading={isValidating}
         onClick={onRevalidate}
       />
@@ -72,7 +72,6 @@ export const ProblemStatusIndicator = ({
         icon={icon}
         data-color={color}
         className={classes.validationButton}
-        title={revalidationFailedTitle}
         loading={isValidating}
       >
         {errorKeys.length}
@@ -80,7 +79,6 @@ export const ProblemStatusIndicator = ({
       <AppValidationDialog
         validationResult={validationResult}
         validationUpdatedAt={validationUpdatedAt}
-        validationFailed={validationFailed}
       />
     </StudioDialog.TriggerContext>
   );

@@ -143,8 +143,8 @@ function AppValidationAlert({ org, app }: AppValidationAlertProps): ReactElement
     refetch: refetchValidation,
   } = useAppValidationQuery(org, app, { retryOnMount: true });
 
-  if (!validationResult) {
-    if (!validationFailed) return null;
+  // A failure replaces an earlier result, which may no longer be true after the change that made validation fail.
+  if (validationFailed) {
     return (
       <StudioAlert data-color='warning'>
         <StudioParagraph>{t('app_create_release.validation_failed')}</StudioParagraph>
@@ -158,7 +158,7 @@ function AppValidationAlert({ org, app }: AppValidationAlertProps): ReactElement
       </StudioAlert>
     );
   }
-  if (validationResult.isValid) return null;
+  if (!validationResult || validationResult.isValid) return null;
 
   const hasCriticalErrors = appHasCriticalValidationErrors(
     Object.keys(validationResult.errors ?? {}),
@@ -177,7 +177,6 @@ function AppValidationAlert({ org, app }: AppValidationAlertProps): ReactElement
         <AppValidationDialog
           validationResult={validationResult}
           validationUpdatedAt={validationUpdatedAt}
-          validationFailed={validationFailed}
         />
       </StudioDialog.TriggerContext>
     </StudioAlert>

@@ -298,6 +298,25 @@ describe('CreateRelease', () => {
     await waitFor(() => expect(getAppValidation).toHaveBeenCalledTimes(2));
   });
 
+  it('tells that validation failed instead of showing an earlier result', async () => {
+    const queryClient = createQueryClientMock();
+    queryClient.setQueryData([QueryKey.AppValidation, org, app], {
+      isValid: false,
+      errors: { identifier: ['REQUIRED'] },
+    });
+    const getAppValidation = vi.fn().mockRejectedValue(createApiErrorMock(500));
+    renderCreateRelease({ getAppValidation }, queryClient);
+
+    await queryClient.invalidateQueries({ queryKey: [QueryKey.AppValidation, org, app] });
+
+    expect(
+      await screen.findByText(textMock('app_create_release.validation_failed')),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(textMock('app_create_release.validation_errors')),
+    ).not.toBeInTheDocument();
+  });
+
   it('validates again when opened after a validation failed', async () => {
     const queryClient = createQueryClientMock();
     await queryClient

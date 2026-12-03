@@ -30,7 +30,6 @@ type ErrorLinkClickHandler = (path: string) => (event: React.MouseEvent<HTMLAnch
 export type AppValidationDialogProps = {
   validationResult: AppValidationResult;
   validationUpdatedAt: number;
-  validationFailed?: boolean;
 };
 
 // The dialog gets the result from the component that reads the validation query. Reading the query here too would
@@ -38,7 +37,6 @@ export type AppValidationDialogProps = {
 export const AppValidationDialog = ({
   validationResult,
   validationUpdatedAt,
-  validationFailed = false,
 }: AppValidationDialogProps) => {
   const { org, app } = useStudioEnvironmentParams();
   const { t } = useTranslation();
@@ -65,9 +63,6 @@ export const AppValidationDialog = ({
         <StudioParagraph>
           {t('general.updatedAt')} {formatDateAndTime(validationUpdatedAt)}
         </StudioParagraph>
-        {validationFailed && (
-          <StudioAlert data-color='warning'>{t('app_validation.revalidation_failed')}</StudioAlert>
-        )}
         <div className={classes.countTags}>
           <ValidationCountTag severity='danger' count={errorItems.length} />
           <ValidationCountTag severity='warning' count={warningItems.length} />

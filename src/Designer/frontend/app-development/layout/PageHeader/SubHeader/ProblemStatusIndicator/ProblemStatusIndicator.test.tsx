@@ -14,7 +14,9 @@ describe('ProblemStatusIndicator', () => {
   it('should show a retry button when validation failed before it had a result', async () => {
     const onRevalidate = vi.fn();
     renderProblemStatusIndicator({ onRevalidate, validationFailed: true });
-    const retryButton = screen.getByRole('button', { name: textMock('app_validation.failed') });
+    const retryButton = screen.getByRole('button', {
+      name: textMock('app_validation.failed_retry'),
+    });
     expect(screen.queryByText(textMock('app_validation.heading'))).not.toBeInTheDocument();
 
     await userEvent.setup().click(retryButton);
@@ -27,27 +29,20 @@ describe('ProblemStatusIndicator', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('should keep the result and tell that revalidation failed', () => {
+  it('should show the retry button instead of an earlier result when revalidation failed', async () => {
+    const onRevalidate = vi.fn();
     renderProblemStatusIndicator({
       validationResult: { errors: { 'title.nb': ['error1'] }, isValid: false },
       validationFailed: true,
+      onRevalidate,
     });
-    expect(screen.getByRole('button', { name: '1' })).toHaveAttribute(
-      'title',
-      textMock('app_validation.revalidation_failed'),
-    );
-    expect(screen.getByText(textMock('app_validation.revalidation_failed'))).toBeInTheDocument();
-  });
+    expect(screen.queryByRole('button', { name: '1' })).not.toBeInTheDocument();
 
-  it('should keep the checkmark and tell that revalidation failed', () => {
-    renderProblemStatusIndicator({
-      validationResult: { errors: undefined, isValid: true },
-      validationFailed: true,
-    });
-    expect(screen.getByTestId('checkmark-icon')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: textMock('app_validation.revalidation_failed') }),
-    ).toBeInTheDocument();
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: textMock('app_validation.failed_retry') }));
+
+    expect(onRevalidate).toHaveBeenCalledTimes(1);
   });
 
   it('should show checkmark icon when there are no validation errors', () => {

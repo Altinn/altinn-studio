@@ -64,7 +64,7 @@ describe('SubHeader', () => {
 
     expect(getAppValidation).toHaveBeenCalledTimes(1);
     expect(
-      screen.getByRole('button', { name: textMock('app_validation.failed') }),
+      screen.getByRole('button', { name: textMock('app_validation.failed_retry') }),
     ).toBeInTheDocument();
   });
 

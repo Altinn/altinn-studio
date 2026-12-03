@@ -19,13 +19,10 @@ function getArea(area: AppValidationArea): HTMLElement {
   return screen.getByTestId(appValidationAreaId(area));
 }
 
-function renderAppValidationDialog(
-  validationData: {
-    isValid?: boolean;
-    errors?: Record<string, string[]>;
-  },
-  validationFailed = false,
-) {
+function renderAppValidationDialog(validationData: {
+  isValid?: boolean;
+  errors?: Record<string, string[]>;
+}) {
   const queryClient = createQueryClientMock();
   const router = createMemoryRouter(
     [
@@ -40,7 +37,6 @@ function renderAppValidationDialog(
             <AppValidationDialog
               validationResult={{ isValid: false, errors: {}, ...validationData }}
               validationUpdatedAt={0}
-              validationFailed={validationFailed}
             />
           </ServicesContextProvider>
         ),
@@ -53,11 +49,6 @@ function renderAppValidationDialog(
 }
 
 describe('AppValidationDialog', () => {
-  it('tells that the last validation failed', () => {
-    renderAppValidationDialog({}, true);
-    expect(screen.getByText(textMock('app_validation.revalidation_failed'))).toBeInTheDocument();
-  });
-
   it('renders dialog with heading and updated-at paragraph', () => {
     renderAppValidationDialog({});
     expect(screen.getByText(/app_validation\.heading/)).toBeInTheDocument();
