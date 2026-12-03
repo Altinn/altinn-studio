@@ -90,5 +90,8 @@
   "created": "2024-05-15T12:17:03.656228Z",
   "createdBy": "altinn",
   "lastChanged": "2024-05-15T12:17:03.65623Z",
-  "lastChangedBy": "altinn"
+  "lastChangedBy": "altinn",
+  "copyInstanceSettings": {
+    "enabled": true
+  }
 }
