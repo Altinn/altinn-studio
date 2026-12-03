@@ -70,10 +70,10 @@ The platform team runs DIS Edge, the public ingress for services in DIS Core.
 
 The platform cluster runs shared Altinn services.
 
-- Services include [altinn-storage](https://github.com/Altinn/altinn-storage),
-  [altinn-receipt](https://github.com/Altinn/altinn-receipt), and
+- Services include [Storage](../../src/platform/storage/README.md),
+  [altinn-receipt](https://github.com/Altinn/altinn-receipt) and
   [altinn-file-scan](https://github.com/Altinn/altinn-file-scan).
-  Each service has its own repository.
+  Receipt and File Scan each have their own repository.
 - Apps connect to these services through the endpoints configured in
   [`infra/runtime/apps-config`](../../infra/runtime/apps-config).
 
