@@ -279,7 +279,7 @@ internal class DataElementAccessChecker : IDataElementAccessChecker
 
     private async Task<bool> HasRequiredActionAuthorization(Instance instance, string requiredAction)
     {
-        if (string.IsNullOrWhiteSpace(requiredAction) || IsCalledByApp(instance))
+        if (string.IsNullOrWhiteSpace(requiredAction) || IsAppsOwnWork())
         {
             return true;
         }
@@ -293,15 +293,9 @@ internal class DataElementAccessChecker : IDataElementAccessChecker
     }
 
     /// <summary>
-    /// Whether the caller is the service owner of the instance, or the app itself in a workflow engine callback,
-    /// which reaches Storage with the service owner's token. Storage lets the org that owns the app past a data type's
-    /// required action, because the org writes the app's policy, so the app does the same.
+    /// Whether this is the app's own code in a workflow engine callback. It reaches Storage with the service owner's
+    /// token, which Storage lets past a data type's required action, because the org writes the app's policy. A
+    /// request to the app's API, also from the service owner, still needs the action in the policy.
     /// </summary>
-    private bool IsCalledByApp(Instance instance) =>
-        _authenticationContext.Current switch
-        {
-            Authenticated.App => true,
-            Authenticated.ServiceOwner serviceOwner => serviceOwner.Name == instance.Org,
-            _ => false,
-        };
+    private bool IsAppsOwnWork() => _authenticationContext.Current is Authenticated.App;
 }

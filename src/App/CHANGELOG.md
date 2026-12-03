@@ -30,7 +30,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: A workflow that an earlier v9 preview queued fails at its next step after the upgrade, also when resumed. To finish it, resume it on the previous version. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 - Breaking: An app on this version runs locally only against an updated localtest. Run `studioctl env down` and `studioctl env up` to update it. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 - Breaking: A Maskinporten token for an organization, without the service owner scope or a system user, cannot create instances or move the process, as it could in v8. Use a system user. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
-- The service owner can read and write data of every type through the app, also a type with `actionRequiredToRead` or `actionRequiredToWrite` that the policy does not give the org. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
 
 ### Fixed
 

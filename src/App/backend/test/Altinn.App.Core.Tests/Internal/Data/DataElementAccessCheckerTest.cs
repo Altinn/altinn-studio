@@ -98,12 +98,8 @@ public class DataElementAccessCheckerTest
         Assert.Contains("Access denied", result1.Detail);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RequiredActions_TheAppOrTheInstancesServiceOwner_AreAllowedWithoutAskingAuthorization(
-        bool inCallback
-    )
+    [Fact]
+    public async Task RequiredActions_InACallback_AreAllowedWithoutAskingAuthorization()
     {
         // Arrange
         var fixture = Fixture.Create();
@@ -112,10 +108,9 @@ public class DataElementAccessCheckerTest
         var dataType = fixture.Data.DataTypeA;
         dataType.ActionRequiredToRead = "read-sensitive";
         dataType.ActionRequiredToWrite = "write-sensitive";
-        Authenticated caller = inCallback
-            ? TestAuthentication.GetAppAuthentication()
-            : TestAuthentication.GetServiceOwnerAuthentication(org: TestAuthentication.DefaultOrg);
-        fixture.Mocks.AuthenticationContextMock.Setup(x => x.Current).Returns(caller);
+        fixture
+            .Mocks.AuthenticationContextMock.Setup(x => x.Current)
+            .Returns(TestAuthentication.GetAppAuthentication());
 
         // Act
         var canRead = await fixture.DataElementAccessChecker.CanRead(instance, dataType);
@@ -137,8 +132,10 @@ public class DataElementAccessCheckerTest
         );
     }
 
-    [Fact]
-    public async Task RequiredActions_AnotherServiceOwner_IsAskedForAuthorization()
+    [Theory]
+    [InlineData(TestAuthentication.DefaultOrg)]
+    [InlineData("other-org")]
+    public async Task RequiredActions_AServiceOwnerThroughTheApi_IsAskedForAuthorization(string org)
     {
         // Arrange
         var fixture = Fixture.Create();
@@ -149,7 +146,7 @@ public class DataElementAccessCheckerTest
         dataType.ActionRequiredToWrite = "write-sensitive";
         fixture
             .Mocks.AuthenticationContextMock.Setup(x => x.Current)
-            .Returns(TestAuthentication.GetServiceOwnerAuthentication(org: "other-org"));
+            .Returns(TestAuthentication.GetServiceOwnerAuthentication(org: org));
 
         // Act
         var canRead = await fixture.DataElementAccessChecker.CanRead(instance, dataType);
