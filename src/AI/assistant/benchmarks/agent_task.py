@@ -7,7 +7,6 @@ import mimetypes
 import os
 import sys
 import tempfile
-import threading
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,9 +24,6 @@ from .rubric import RUBRIC_VERSION, Rubric
 POLL_INTERVAL_SECONDS = 10
 WORKFLOW_TIMEOUT_SECONDS = 30 * 60
 HEALTH_TIMEOUT_SECONDS = 10
-
-# The e2e evals run side by side and share the preview check's login file, which a check that logs in rewrites.
-PREVIEW_CHECK_LOCK = threading.Lock()
 
 RENDER_FIX_FLAG = "BENCH_RENDER_FIX"
 RENDER_FIX_ROUNDS_ENV = "BENCH_RENDER_FIX_ROUNDS"
@@ -224,11 +220,20 @@ class AgentTask:
     agent_base: str
     assets_dir: Path
     run_name: str
+    eval_name: str
     app: BenchApp
     role_models: dict[str, str] = field(default_factory=dict)
     description: str | None = None
 
     def __call__(self, *, item: Any, **_: Any) -> dict[str, Any]:
+        try:
+            return self._build(item)
+        except Exception as error:
+            # The SDK logs a failed item by its index, which does not say which eval it belongs to.
+            self._say(f"failed: {error}")
+            raise
+
+    def _build(self, item: Any) -> dict[str, Any]:
         goal = (item_field(item, "input") or {}).get("goal")
         rubric = item_field(item, "expected_output") or {}
         item_id = item_field(item, "id") or "<local>"
@@ -280,8 +285,8 @@ class AgentTask:
         }
 
     def _say(self, line: str) -> None:
-        """The e2e evals run side by side, so each line says which template it is about."""
-        print(f"[{self.app.template}] {line}", flush=True)
+        """Print `line` after the eval name, because the e2e evals run side by side and their lines interleave."""
+        print(f"{self.eval_name}: {line}", flush=True)
 
     def experiment_context(self, item: Any) -> dict:
         """The agent stamps this on its own trace, so the agent's workflow trace
@@ -300,8 +305,7 @@ class AgentTask:
         scores = app_checks.evaluate(app, rubric)
         if not preview_check.is_enabled():
             return scores
-        with PREVIEW_CHECK_LOCK:
-            results = preview_check.collect(self.app.repo, session_branch(session_id), app.page_order)
+        results = preview_check.collect(self.app.repo, session_branch(session_id), app.page_order)
         if results is None:
             return scores
         scores.extend(preview_check.build_scores(results))
@@ -335,8 +339,7 @@ class AgentTask:
             clone = clone_result_branch(self.app, session_id, round_dir)
             if clone is None:
                 break
-            with PREVIEW_CHECK_LOCK:
-                results = preview_check.collect(self.app.repo, branch, load_app(clone).page_order)
+            results = preview_check.collect(self.app.repo, branch, load_app(clone).page_order)
             if results is None:
                 break
             failures = [result for result in results if not result.rendered]

@@ -25,7 +25,7 @@ ASSETS_DIR = Path(__file__).parent / "assets"
 DEFAULT_AGENT_BASE_URL = "http://localhost:8071"
 E2E_KIND = "e2e"
 
-# Slow: opt in.
+# Slow: opt in, and run side by side.
 SLOW_KINDS = (E2E_KIND,)
 
 E2E_MAX_CONCURRENCY = 1
@@ -85,6 +85,7 @@ def task_for(
             agent_base=agent_base,
             assets_dir=Path(getattr(args, "assets_dir", None) or ASSETS_DIR).expanduser(),
             run_name=run_name,
+            eval_name=dataset.name,
             app=new_bench_app(registry.by_name(dataset.name).app_template or ""),
             role_models=role_models,
             description=f"End to end build for {dataset.name}",
@@ -378,9 +379,10 @@ def run(
     if agent_models is None:
         agent_models = agent_models_for(chosen)
 
-    # Each e2e eval builds its own app and waits minutes on the agent, so they run side by side.
-    results = {entry.name: run_eval(entry) for entry in chosen if entry.kind not in SLOW_KINDS}
-    results.update(_side_by_side([entry for entry in chosen if entry.kind in SLOW_KINDS], run_eval))
+    # A slow eval builds its own app and spends its minutes waiting on the agent.
+    slow = [entry for entry in chosen if entry.kind in SLOW_KINDS]
+    results = {entry.name: run_eval(entry) for entry in chosen if entry not in slow}
+    results.update(_run_side_by_side(slow, run_eval))
     for entry in chosen:
         result, versions, version_stamp = results[entry.name]
         outcomes[entry.name] = _collect(result, entry.name, version_stamp)
@@ -407,10 +409,10 @@ def run(
     )
 
 
-def _side_by_side(entries: list[registry.Eval], run_eval) -> dict[str, Any]:
+def _run_side_by_side(entries: list[registry.Eval], run_eval) -> dict[str, Any]:
     """Run each eval on a thread of its own, and raise the first failure as soon as it happens.
 
-    The threads are daemons, so Ctrl-C or a failed eval ends the check instead of waiting for the other builds.
+    The threads are daemons, so Ctrl-C, or an eval that raises, ends the check instead of waiting for the other builds.
     """
     finished: queue.Queue[tuple[str, Any, BaseException | None]] = queue.Queue()
 

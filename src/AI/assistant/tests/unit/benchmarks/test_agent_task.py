@@ -43,6 +43,7 @@ def task(monkeypatch, tmp_path):
         agent_base="http://agent",
         assets_dir=tmp_path,
         run_name="run-a",
+        eval_name="Benchmarks/app-v9",
         app=BenchApp("ttd", "bench", "v9"),
     )
 
@@ -123,7 +124,9 @@ class TestTheAgentTraceJoinsTheRun:
         assert task.experiment_context(_item()) == task.experiment_context(_item())
 
     def test_a_different_run_gets_a_different_id(self, task):
-        other = AgentTask(agent_base="http://agent", assets_dir=Path("."), run_name="run-b", app=task.app)
+        other = AgentTask(
+            agent_base="http://agent", assets_dir=Path("."), run_name="run-b", eval_name=task.eval_name, app=task.app
+        )
 
         assert task.experiment_context(_item())["experimentId"] != other.experiment_context(_item())["experimentId"]
 

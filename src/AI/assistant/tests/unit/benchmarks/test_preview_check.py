@@ -128,6 +128,37 @@ class TestItRunsInsideTheExperimentRunner:
 
         assert preview_check.collect("ttd/bench", "assistant_abcd1234", ["Side1"]) is None
 
+    def test_two_builds_never_check_at_the_same_time(self, monkeypatch):
+        """Both e2e evals share the login file that a check rewrites when it has to log in."""
+        import threading
+
+        from benchmarks import preview_check
+
+        running, overlapped = threading.Semaphore(1), []
+        both_called = threading.Barrier(2, timeout=5)
+
+        def fake_render_results(repo, branch, pages):
+            if not running.acquire(blocking=False):
+                overlapped.append(repo)
+                return []
+            threading.Event().wait(0.2)  # Long enough for an unguarded second check to start.
+            running.release()
+            return []
+
+        monkeypatch.setattr(preview_check, "_render_results", fake_render_results)
+
+        def build(repo):
+            both_called.wait()
+            preview_check.collect(repo, "assistant_abcd1234", ["Side1"])
+
+        threads = [threading.Thread(target=build, args=(repo,)) for repo in ("ttd/bench-v8", "ttd/bench-v9")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert overlapped == []
+
 
 class TestAPreviewThatNeverAnsweredIsNotAFailure:
     """A 30s timeout with no marker at all cost a run 0.250 on two behaviors while

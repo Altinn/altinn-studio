@@ -12,8 +12,9 @@ from benchmarks import check, registry
 from benchmarks.bench_app import BenchApp
 
 
-def _run_eval_stub(calls: list[str]):
+def _run_eval_stub(calls: list[str], before=lambda entry: None):
     def run_eval(entry):
+        before(entry)
         calls.append(entry.name)
         return SimpleNamespace(item_results=[]), {}, None
 
@@ -105,40 +106,53 @@ class TestTaskForAlsoRefusesWithoutAgentModels:
 
 
 class TestTheE2eEvalsRunSideBySide:
-    E2E = ("Benchmarks/app-v8", "Benchmarks/app-v9")
+    V8, V9 = "Benchmarks/app-v8", "Benchmarks/app-v9"
+    # Long enough that only a build that never comes times out.
+    WAIT_SECONDS = 5
 
-    def test_both_builds_run_at_the_same_time(self, monkeypatch):
+    @pytest.fixture(autouse=True)
+    def agent_models(self, monkeypatch):
         monkeypatch.setattr(check, "agent_role_models", lambda _base: {"actor": "gpt-9-agent"})
+
+    def test_both_builds_run_at_the_same_time_on_daemon_threads(self):
         # In series, the first build waits here for one that never starts.
-        both_started = threading.Barrier(len(self.E2E), timeout=5)
+        both_started = threading.Barrier(2, timeout=self.WAIT_SECONDS)
+        daemons: list[bool] = []
         calls: list[str] = []
 
-        def run_eval(entry):
+        def wait_for_the_other_build(entry):
             if entry.kind == check.E2E_KIND:
+                daemons.append(threading.current_thread().daemon)
                 both_started.wait()
-            calls.append(entry.name)
-            return SimpleNamespace(item_results=[]), {}, None
 
-        run = check.run(label="test", include_slow=True, only=("Gates/scope", *self.E2E), run_eval=run_eval)
+        check.run(
+            label="test",
+            include_slow=True,
+            only=("Gates/scope", self.V8, self.V9),
+            run_eval=_run_eval_stub(calls, before=wait_for_the_other_build),
+        )
 
-        assert calls[0] == "Gates/scope", "the other evals run first, one after the other"
-        assert sorted(calls[1:]) == sorted(self.E2E)
-        assert not [b.behavior for b in run.behaviors if b.skipped and "Benchmarks/app-" in b.skipped]
+        assert calls[0] == "Gates/scope", "the other evals run before the builds start"
+        assert sorted(calls[1:]) == [self.V8, self.V9]
+        assert daemons == [True, True], "Ctrl-C would wait for a build on a thread that is not a daemon"
 
-    def test_a_failed_build_ends_the_run_without_waiting_for_the_other(self, monkeypatch):
-        monkeypatch.setattr(check, "agent_role_models", lambda _base: {"actor": "gpt-9-agent"})
-        released, v8_done = threading.Event(), threading.Event()
+    def test_a_failed_build_ends_the_run_without_waiting_for_the_other(self):
+        released = threading.Event()
+        calls: list[str] = []
 
-        def run_eval(entry):
-            if entry.name == "Benchmarks/app-v9":
+        def fail_v9_and_hold_v8(entry):
+            if entry.name == self.V9:
                 raise SystemExit("Missing required environment variable: AGENT_DESIGNER_API_KEY")
-            released.wait(timeout=5)
-            v8_done.set()
-            return SimpleNamespace(item_results=[]), {}, None
+            released.wait(timeout=self.WAIT_SECONDS)
 
         try:
             with pytest.raises(SystemExit, match="AGENT_DESIGNER_API_KEY"):
-                check.run(label="test", include_slow=True, only=self.E2E, run_eval=run_eval)
-            assert not v8_done.is_set(), "the v8 build should still be running"
+                check.run(
+                    label="test",
+                    include_slow=True,
+                    only=(self.V8, self.V9),
+                    run_eval=_run_eval_stub(calls, before=fail_v9_and_hold_v8),
+                )
+            assert calls == [], "the v8 build should still be running"
         finally:
             released.set()
