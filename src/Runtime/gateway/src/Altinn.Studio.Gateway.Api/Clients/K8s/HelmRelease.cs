@@ -26,6 +26,13 @@ internal sealed class HelmRelease
         return null;
     }
 
+    public string? GetUid() =>
+        _root.TryGetProperty("metadata", out var metadata)
+        && metadata.TryGetProperty("uid", out var uid)
+        && uid.ValueKind == JsonValueKind.String
+            ? uid.GetString()
+            : null;
+
     /// <summary>
     /// Whether the HelmRelease is being deleted: Kubernetes has set its deletion timestamp, and Flux's finalizer keeps
     /// it until helm-controller has uninstalled the release.

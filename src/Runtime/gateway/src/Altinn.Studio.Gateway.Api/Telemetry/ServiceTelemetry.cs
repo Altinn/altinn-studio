@@ -70,9 +70,13 @@ internal static class ServiceTelemetry
     internal static class DeployEventSkipReasons
     {
         /// <summary>
-        /// An uninstall while the HelmRelease isn't being deleted, so not an undeploy. helm-controller uninstalls a
-        /// failed install before it tries again, and the current release before a reinstall under a new release name
-        /// or namespace.
+        /// helm-controller's uninstall of a failed install before it tries again, as the event's message says.
+        /// </summary>
+        public const string Remediation = "remediation";
+
+        /// <summary>
+        /// Another uninstall while the HelmRelease the event is about exists and isn't being deleted, so not an
+        /// undeploy, such as before a reinstall under a new release name or namespace.
         /// </summary>
         public const string ReleaseNotDeleted = "release_not_deleted";
     }

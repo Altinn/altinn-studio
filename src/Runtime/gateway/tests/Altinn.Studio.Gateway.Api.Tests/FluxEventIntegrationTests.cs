@@ -72,7 +72,7 @@ public sealed class FluxEventIntegrationTests : IAsyncLifetime
         );
 
         await WaitForGatewayLogAsync(
-            $"Not passing on UninstallSucceeded for ttd/{appName}, whose HelmRelease is not being deleted",
+            $"Not passing on UninstallSucceeded for ttd/{appName}, which ends no undeploy: remediation",
             ct
         );
     }
@@ -86,6 +86,13 @@ public sealed class FluxEventIntegrationTests : IAsyncLifetime
             ct
         );
         await WaitForHelmReleaseReasonAsync(helmReleaseName, "InstallSucceeded", ct);
+        // The install's event is passed on first, so that the log of passing on that follows the uninstall's event is
+        // the uninstall's.
+        await WaitForGatewayLogsAsync(
+            logs => PassedOn(logs, $"Received Flux event: InstallSucceeded for HelmRelease/{helmReleaseName}", appName),
+            $"the install of HelmRelease/{helmReleaseName} passed on",
+            ct
+        );
 
         await _client.CustomObjects.DeleteNamespacedCustomObjectAsync(
             group: FluxApi.HelmReleaseGroup,
@@ -96,24 +103,32 @@ public sealed class FluxEventIntegrationTests : IAsyncLifetime
             cancellationToken: ct
         );
 
-        // The gateway logs whether it got the event to Designer, which the test cluster may not have.
-        var received = $"Received Flux event: UninstallSucceeded for HelmRelease/{helmReleaseName}";
-        string[] passedOn =
-        [
-            $"Successfully sent deploy event to Designer for ttd/{appName}",
-            $"Failed to send deploy event for ttd/{appName}",
-        ];
         var logs = await WaitForGatewayLogsAsync(
             logs =>
-            {
-                int uninstall = logs.IndexOf(received, StringComparison.Ordinal);
-                return uninstall >= 0
-                    && passedOn.Any(line => logs.IndexOf(line, uninstall, StringComparison.Ordinal) >= 0);
-            },
+                PassedOn(logs, $"Received Flux event: UninstallSucceeded for HelmRelease/{helmReleaseName}", appName),
             $"the uninstall of HelmRelease/{helmReleaseName} passed on",
             ct
         );
         Assert.DoesNotContain($"Not passing on UninstallSucceeded for ttd/{appName}", logs, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Whether the gateway logged that it passed an event on to Designer after it logged receiving it. Designer may not
+    /// run in the test cluster, so passing it on can fail.
+    /// </summary>
+    private static bool PassedOn(string logs, string received, string appName)
+    {
+        int receivedAt = logs.IndexOf(received, StringComparison.Ordinal);
+        return receivedAt >= 0
+            && (
+                logs.IndexOf(
+                    $"Successfully sent deploy event to Designer for ttd/{appName}",
+                    receivedAt,
+                    StringComparison.Ordinal
+                ) >= 0
+                || logs.IndexOf($"Failed to send deploy event for ttd/{appName}", receivedAt, StringComparison.Ordinal)
+                    >= 0
+            );
     }
 
     /// <summary>
@@ -127,7 +142,9 @@ public sealed class FluxEventIntegrationTests : IAsyncLifetime
     {
         var org = "ttd";
         var appName = "app-" + Guid.NewGuid().ToString("N")[..5];
-        var helmReleaseName = $"ttd-hr-{appName}-staging";
+        // Named as the deploy pipeline names them, so that the gateway finds the same app from the name alone when the
+        // HelmRelease is already gone.
+        var helmReleaseName = $"{org}-{appName}-staging";
         _helmReleasesToCleanup.Add(helmReleaseName);
         install.Timeout ??= "10s";
 

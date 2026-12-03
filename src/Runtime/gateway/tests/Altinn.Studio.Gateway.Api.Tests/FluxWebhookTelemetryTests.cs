@@ -159,10 +159,10 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
         using var webhookSpan = StartWebhookSpan();
 
         var result = await Handle(
-            FluxEventFor(ServiceOwnerApp, reason),
+            FluxEventFor(ServiceOwnerApp, reason, uid: "uid-1"),
             HttpStatusCode.OK,
             HttpStatusCode.NotFound,
-            kubernetesBody: HelmReleaseJson(buildId: "12345")
+            kubernetesBody: HelmReleaseJson(buildId: "12345", uid: "uid-1")
         );
 
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok>(result);
@@ -180,6 +180,50 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
         Assert.Equal(ActivityStatusCode.Unset, webhookSpan.Status);
         Assert.Equal("release_not_deleted", webhookSpan.GetTagItem(ServiceTelemetry.Attributes.DeployEventSkipped));
         Assert.Equal("12345", webhookSpan.GetTagItem(AltinnAttributes.AppDeployBuildId));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "UninstallSucceeded", "succeeded")]
+    [InlineData(HttpStatusCode.OK, "UninstallFailed", "failed: timed out")]
+    [InlineData(HttpStatusCode.NotFound, "UninstallSucceeded", "succeeded")]
+    public async Task RemediationUninstallThatArrivesWhenTheHelmReleaseIsBeingDeletedOrGone_IsNotPassedOn(
+        HttpStatusCode kubernetesStatus,
+        string reason,
+        string outcome
+    )
+    {
+        using var webhookSpan = StartWebhookSpan();
+
+        await Handle(
+            FluxEventFor(
+                ServiceOwnerApp,
+                reason,
+                message: $"Helm uninstall remediation for release default/my-app with chart deployment@3.12.0 {outcome}"
+            ),
+            kubernetesStatus,
+            HttpStatusCode.OK,
+            kubernetesBody: HelmReleaseJson(buildId: "12345", deletionTimestamp: "2026-12-03T08:00:00Z")
+        );
+
+        Assert.Equal(0, _designerRequests);
+        var measurement = Assert.Single(_metrics.Measurements);
+        Assert.Equal("remediation", measurement.Tags[ServiceTelemetry.Attributes.DeployEventSkipped]);
+        Assert.Equal("remediation", webhookSpan.GetTagItem(ServiceTelemetry.Attributes.DeployEventSkipped));
+    }
+
+    [Fact]
+    public async Task UninstallOfAHelmReleaseThatAnotherOfTheSameNameReplaced_IsPassedOn()
+    {
+        await Handle(
+            FluxEventFor(ServiceOwnerApp, "UninstallSucceeded", uid: "uid-of-the-deleted-one"),
+            HttpStatusCode.OK,
+            HttpStatusCode.OK,
+            kubernetesBody: HelmReleaseJson(buildId: "12345", uid: "uid-of-the-new-one")
+        );
+
+        Assert.Equal(1, _designerRequests);
+        var measurement = Assert.Single(_metrics.Measurements);
+        Assert.DoesNotContain(ServiceTelemetry.Attributes.DeployEventSkipped, measurement.Tags.Keys);
     }
 
     [Fact]
@@ -279,10 +323,16 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
         }
     }
 
-    private static string HelmReleaseJson(string buildId, string traceParent = "", string? deletionTimestamp = null) =>
+    private static string HelmReleaseJson(
+        string buildId,
+        string traceParent = "",
+        string? deletionTimestamp = null,
+        string uid = "uid-1"
+    ) =>
         $$"""
             {
               "metadata": {
+                "uid": "{{uid}}",
                 {{(deletionTimestamp is null ? "" : $"\"deletionTimestamp\": \"{deletionTimestamp}\",")}}
                 "labels": {
                   "{{StudioLabels.BuildId}}": "{{buildId}}",
@@ -295,7 +345,12 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
             }
             """;
 
-    private static FluxEvent FluxEventFor(string helmReleaseName, string reason = "UpgradeSucceeded") =>
+    private static FluxEvent FluxEventFor(
+        string helmReleaseName,
+        string reason = "UpgradeSucceeded",
+        string message = "message",
+        string? uid = null
+    ) =>
         new()
         {
             InvolvedObject = new ObjectReference
@@ -303,10 +358,11 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
                 Kind = "HelmRelease",
                 Name = helmReleaseName,
                 Namespace = "default",
+                Uid = uid,
             },
             Severity = EventSeverity.Info,
             Timestamp = DateTimeOffset.UnixEpoch,
-            Message = "message",
+            Message = message,
             Reason = reason,
             ReportingController = "helm-controller",
         };
