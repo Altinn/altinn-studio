@@ -1,5 +1,5 @@
 .dialog[open] {
-  --dsc-dialog-max-width: max(40rem, 66.6vw);
+  --dsc-dialog-max-width: max(40rem, 60vw);
 }
 
 .form {
