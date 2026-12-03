@@ -10,6 +10,8 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
+import httpx
+
 from shared.config.base_config import get_config
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
@@ -122,7 +124,8 @@ _REASONING_MAX_TOKENS = 32768
 _ANTHROPIC_MAX_TOKENS = int(os.getenv("ANTHROPIC_MAX_TOKENS", "64000"))
 
 # Twice the longest actor reply in ten local bench builds on gpt-6.1-terra (60 s), where the SDKs wait 10 minutes.
-MODEL_CALL_TIMEOUT_SECONDS = 120.0
+# Connecting keeps the SDKs' 5 s.
+MODEL_CALL_TIMEOUT = httpx.Timeout(120.0, connect=5.0)
 
 
 TextDeltaCallback = Callable[[str, str], None]
@@ -201,7 +204,7 @@ class AnthropicAdapter(LLMAdapter):
             self._client = AsyncAnthropic(
                 api_key=config.AZURE_ANTHROPIC_API_KEY,
                 base_url=config.AZURE_ANTHROPIC_ENDPOINT,
-                timeout=MODEL_CALL_TIMEOUT_SECONDS,
+                timeout=MODEL_CALL_TIMEOUT,
             )
         else:
             raise ValueError(
@@ -497,7 +500,7 @@ class OpenAIAdapter(LLMAdapter):
             self._client = AsyncOpenAI(
                 base_url=config.OPENAI_BASE_URL,
                 api_key=api_key,
-                timeout=MODEL_CALL_TIMEOUT_SECONDS,
+                timeout=MODEL_CALL_TIMEOUT,
             )
         elif config.AZURE_API_KEY:
             from openai import AsyncAzureOpenAI
@@ -506,12 +509,12 @@ class OpenAIAdapter(LLMAdapter):
                 azure_endpoint=config.AZURE_OPENAI_ENDPOINT,
                 api_key=config.AZURE_API_KEY,
                 api_version=config.AZURE_API_VERSION,
-                timeout=MODEL_CALL_TIMEOUT_SECONDS,
+                timeout=MODEL_CALL_TIMEOUT,
             )
         elif config.OPENAI_API_KEY:
             from openai import AsyncOpenAI
 
-            self._client = AsyncOpenAI(api_key=config.OPENAI_API_KEY, timeout=MODEL_CALL_TIMEOUT_SECONDS)
+            self._client = AsyncOpenAI(api_key=config.OPENAI_API_KEY, timeout=MODEL_CALL_TIMEOUT)
         else:
             raise ValueError("OpenAIAdapter requires AZURE_API_KEY (Azure) or OPENAI_API_KEY.")
         self.model = model
