@@ -22,9 +22,13 @@
   </ItemGroup>
 
   <ItemGroup>
+      <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
       <PackageReference Include="Basic.Reference.Assemblies" />
       <PackageReference Include="JsonSchema.Net" />
-      <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" />
+      <PackageReference Include="Newtonsoft.Json" />
       <PackageReference Include="Microsoft.CodeAnalysis.Common" />
       <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>

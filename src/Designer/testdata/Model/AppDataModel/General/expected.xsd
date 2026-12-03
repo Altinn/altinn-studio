@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xsd:schema xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xs="http://www.w3.org/2001/XMLSchema" attributeFormDefault="unqualified" elementFormDefault="qualified" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="Root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="e1" type="xs:string" />
+        <xs:element minOccurs="0" maxOccurs="100" name="e2" type="xs:string" />
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xsd:schema>

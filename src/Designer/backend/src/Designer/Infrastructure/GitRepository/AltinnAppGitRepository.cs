@@ -1290,13 +1290,4 @@ public class AltinnAppGitRepository : AltinnGitRepository
             ? Path.Combine(LayoutsFolderName, RuleConfigurationFilename)
             : Path.Combine(LayoutsFolderName, layoutSetName, RuleConfigurationFilename);
     }
-
-    /// <summary>
-    /// String writer that ensures UTF8 is used.
-    /// </summary>
-    internal class Utf8StringWriter : StringWriter
-    {
-        /// <inheritdoc/>
-        public override Encoding Encoding => Encoding.UTF8;
-    }
 }
