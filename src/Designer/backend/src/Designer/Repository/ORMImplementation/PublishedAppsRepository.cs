@@ -1,0 +1,140 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Altinn.Studio.Designer.Repository.Models.PublishedApps;
+using Altinn.Studio.Designer.Repository.ORMImplementation.Data;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace Altinn.Studio.Designer.Repository.ORMImplementation;
+
+public class PublishedAppsRepository : IPublishedAppsRepository
+{
+    // The first count of a service owner in an environment has nothing to compare with, so it adds and
+    // removes nothing. Otherwise the whole starting stock would look like apps published that day.
+    private const string UpsertSql = """
+        WITH previous AS (
+            SELECT apps
+            FROM designer.published_apps_counts
+            WHERE org = @org
+                AND environment = @environment
+                AND counted_on < @counted_on
+            ORDER BY counted_on DESC
+            LIMIT 1
+        ),
+        changes AS (
+            SELECT
+                (SELECT count(*) FROM unnest(@apps) AS app
+                    WHERE app <> ALL (previous.apps)) AS added_count,
+                (SELECT count(*) FROM unnest(previous.apps) AS app
+                    WHERE app <> ALL (@apps)) AS removed_count
+            FROM previous
+        )
+        INSERT INTO designer.published_apps_counts (
+            org,
+            environment,
+            counted_on,
+            counted_at,
+            app_count,
+            added_count,
+            removed_count,
+            apps
+        )
+        VALUES (
+            @org,
+            @environment,
+            @counted_on,
+            @counted_at,
+            cardinality(@apps),
+            COALESCE((SELECT added_count FROM changes), 0),
+            COALESCE((SELECT removed_count FROM changes), 0),
+            @apps
+        )
+        ON CONFLICT (environment, counted_on, org) DO UPDATE SET
+            counted_at = EXCLUDED.counted_at,
+            app_count = EXCLUDED.app_count,
+            added_count = EXCLUDED.added_count,
+            removed_count = EXCLUDED.removed_count,
+            apps = EXCLUDED.apps
+        """;
+
+    private readonly DesignerdbContext _dbContext;
+
+    public PublishedAppsRepository(DesignerdbContext dbContext)
+    {
+        _dbContext = dbContext;
+    }
+
+    public async Task UpsertAsync(PublishedAppsSnapshot snapshot, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var apps = snapshot.Apps.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+
+        await _dbContext.Database.ExecuteSqlRawAsync(
+            UpsertSql,
+            [
+                new NpgsqlParameter("org", NpgsqlDbType.Varchar) { Value = snapshot.Org },
+                new NpgsqlParameter("environment", NpgsqlDbType.Varchar) { Value = snapshot.Environment },
+                new NpgsqlParameter("counted_on", NpgsqlDbType.Date) { Value = snapshot.CountedOn },
+                new NpgsqlParameter("counted_at", NpgsqlDbType.TimestampTz)
+                {
+                    Value = snapshot.CountedAt.ToUniversalTime(),
+                },
+                new NpgsqlParameter("apps", NpgsqlDbType.Array | NpgsqlDbType.Varchar) { Value = apps },
+            ],
+            cancellationToken
+        );
+    }
+
+    public async Task<IReadOnlyList<PublishedAppsDailyCount>> GetDailyCountsAsync(
+        string environment,
+        DateOnly from,
+        CancellationToken cancellationToken = default
+    )
+    {
+        return await _dbContext
+            .PublishedAppsCounts.AsNoTracking()
+            .Where(c => c.Environment == environment && c.CountedOn >= from)
+            .OrderBy(c => c.CountedOn)
+            .ThenBy(c => c.Org)
+            .Select(c => new PublishedAppsDailyCount
+            {
+                Org = c.Org,
+                CountedOn = c.CountedOn,
+                CountedAt = c.CountedAt,
+                AppCount = c.AppCount,
+                AddedCount = c.AddedCount,
+                RemovedCount = c.RemovedCount,
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<int?> GetLatestAppCountAsync(
+        string org,
+        string environment,
+        CancellationToken cancellationToken = default
+    )
+    {
+        return await _dbContext
+            .PublishedAppsCounts.AsNoTracking()
+            .Where(c => c.Org == org && c.Environment == environment)
+            .OrderByDescending(c => c.CountedOn)
+            .Select(c => (int?)c.AppCount)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<DateOnly?> GetLatestCountedOnAsync(
+        string environment,
+        CancellationToken cancellationToken = default
+    )
+    {
+        return await _dbContext
+            .PublishedAppsCounts.AsNoTracking()
+            .Where(c => c.Environment == environment)
+            .MaxAsync(c => (DateOnly?)c.CountedOn, cancellationToken);
+    }
+}
