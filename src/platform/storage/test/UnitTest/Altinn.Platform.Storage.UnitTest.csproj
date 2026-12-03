@@ -181,7 +181,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="TestSetup\setup-test-time-override.sql" />
-    <EmbeddedResource Include="..\..\infra\postgres_init.sql" LogicalName="postgres_init.sql" />
+    <EmbeddedResource Include="..\..\infra\local\postgres_init.sql" LogicalName="postgres_init.sql" />
   </ItemGroup>
 
 </Project>

@@ -33,7 +33,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - ./infra/postgres_init.sql:/docker-entrypoint-initdb.d/postgres_init.sql
+      - ./infra/local/postgres_init.sql:/docker-entrypoint-initdb.d/postgres_init.sql
 
   altinn_platform_storage_pgadmin:
     image: dpage/pgadmin4
@@ -49,7 +49,7 @@ services:
       PGADMIN_CONFIG_SERVER_MODE: "False"
       PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
     volumes:
-      - ./infra/servers.json:/pgadmin4/servers.json
+      - ./infra/local/servers.json:/pgadmin4/servers.json
 
   altinn_platform_storage_azurite:
     image: mcr.microsoft.com/azure-storage/azurite:3.38.0
