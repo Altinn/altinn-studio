@@ -430,6 +430,15 @@ public static class Metrics
     );
 
     /// <summary>
+    /// Notifications this process's <c>LISTEN</c> connection received, tagged by channel.
+    /// </summary>
+    public static readonly Counter<long> DatabaseNotificationsReceived = Meter.CreateCounter<long>(
+        "altinn.workflow_engine.notification.received",
+        unit: "{notification}",
+        description: "Number of PostgreSQL notifications the LISTEN connection received, tagged by channel"
+    );
+
+    /// <summary>
     /// Counter of redundant status updates eliminated by deduplication in the update buffer.
     /// </summary>
     public static readonly Counter<long> UpdateBufferDeduplicatedItems = Meter.CreateCounter<long>(

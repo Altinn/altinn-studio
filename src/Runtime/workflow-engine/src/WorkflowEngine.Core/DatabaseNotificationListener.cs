@@ -3,6 +3,8 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using WorkflowEngine.Data;
 using WorkflowEngine.Data.Repository;
+using WorkflowEngine.Telemetry;
+using WorkflowEngine.Telemetry.Extensions;
 
 namespace WorkflowEngine.Core;
 
@@ -65,6 +67,7 @@ internal sealed class DatabaseNotificationListener(
 
     private void OnNotification(object sender, NpgsqlNotificationEventArgs e)
     {
+        Metrics.DatabaseNotificationsReceived.Add(1, (TelemetryAttributes.NotificationChannel, e.Channel));
         switch (e.Channel)
         {
             case EngineRepository.StatusChangedChannel:

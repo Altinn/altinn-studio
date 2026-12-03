@@ -1,7 +1,7 @@
 namespace WorkflowEngine.Core;
 
 /// <summary>
-/// Wakes the dashboard's live streams when any engine instance reports a workflow status change on the
+/// Wakes the dashboard's live streams when any engine replica reports a workflow status change on the
 /// <c>status_changed</c> channel. <see cref="DatabaseNotificationListener"/> raises it.
 /// </summary>
 internal sealed class StatusChangeSignal

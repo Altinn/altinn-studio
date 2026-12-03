@@ -176,26 +176,23 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task ChangedAndSweptCollections_TakeTurnsInBatchesOfOne()
+    public async Task SweptCollections_TakeAQuarterOfABatchThatChangedOnesFill()
     {
-        // Arrange: the first reads of the three collections are taken, and the last of them is in flight
-        using var hub = CreateHub(maxBatchSize: 1, maxStreams: 4);
-        var collections = Enumerable.Range(0, 3).Select(i => new CollectionId("ns", $"key-{i}")).ToList();
+        // Arrange: the first read takes twelve of the 24 collections and leaves the rest dirty
+        using var hub = CreateHub(maxBatchSize: 12, maxStreams: 24);
+        var collections = Enumerable.Range(0, 24).Select(i => new CollectionId("ns", $"key-{i}")).ToList();
         var subscriptions = collections.Select(c => hub.TrySubscribe(c)!).ToList();
-        var (started, gates) = GateReads(3);
+        var (started, gates) = GateReads(1);
         await hub.StartAsync(TestContext.Current.CancellationToken);
-        gates[0].SetResult();
-        gates[1].SetResult();
-        await WaitFor(started[2]);
+        await WaitFor(started[0]);
 
-        // Act: a sweep marks all three, and a notification names the second
+        // Act: while that read is in flight a sweep marks the twelve it took
         hub.MarkAllDirty();
-        hub.MarkDirty(collections[1]);
-        gates[2].SetResult();
-        await WaitForReads(6);
+        gates[0].SetResult();
+        await WaitForReads(2);
 
-        // Assert: the changed one is not left until the sweep's two are read
-        Assert.Equal([collections[0], collections[1], collections[2]], _reads.Skip(3).Select(Assert.Single));
+        // Assert
+        Assert.Equal([.. collections[12..21], .. collections[0..3]], _reads.ElementAt(1));
         subscriptions.ForEach(s => s.Dispose());
     }
 
@@ -377,21 +374,20 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
         await WaitFor(started[0]);
 
         // Act: the late subscriber joins while the first read is in flight
-        using var late = _hub.TrySubscribe(_collection)!;
+        var late = _hub.TrySubscribe(_collection)!;
         gates[0].SetResult();
         var earlyFirst = await Next(early);
         await WaitFor(started[1]);
-        using var noSnapshotYet = CancellationTokenSource.CreateLinkedTokenSource(
-            TestContext.Current.CancellationToken
-        );
-        noSnapshotYet.CancelAfter(TimeSpan.FromMilliseconds(200));
-        var lateFromTheFirstRead = await Record.ExceptionAsync(async () => await late.Next(noSnapshotYet.Token));
+        var lateFirst = Next(late);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        var lateHadNoSnapshotFromTheFirstRead = !lateFirst.IsCompleted;
         gates[1].SetResult();
 
         // Assert
         Assert.Equal(1, earlyFirst?.UpdatedAt?.Second);
-        Assert.IsType<OperationCanceledException>(lateFromTheFirstRead, exactMatch: false);
-        Assert.Equal(2, (await Next(late))?.UpdatedAt?.Second);
+        Assert.True(lateHadNoSnapshotFromTheFirstRead);
+        Assert.Equal(2, (await lateFirst)?.UpdatedAt?.Second);
+        late.Dispose();
     }
 
     [Fact]
@@ -506,7 +502,7 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
         TimeSpan? timeout = null
     ) =>
         await subscription
-            .Next(TestContext.Current.CancellationToken)
+            .Next()
             .AsTask()
             .WaitAsync(timeout ?? TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 

@@ -95,7 +95,7 @@ internal sealed class EngineApiDocsOperationTransformer : IOpenApiOperationTrans
         ["until"] =
             "'Settled' ends the stream after the first snapshot in which the collection has a head and every head is "
             + "terminal (Waiting and Held are not). Case-insensitive; an unrecognized value returns 400. Without it, "
-            + "only the client, the collection's deletion or the instance's shutdown ends the stream.",
+            + "only the client, the collection's deletion or the replica's shutdown ends the stream.",
     };
 
     public Task TransformAsync(

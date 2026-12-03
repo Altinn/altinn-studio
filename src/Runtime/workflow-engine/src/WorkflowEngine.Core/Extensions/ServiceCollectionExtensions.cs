@@ -457,8 +457,8 @@ public static class OptionsBuilderExtensions
             );
 
             builder.Validate(
-                config => config.CollectionEvents.MaxBatchSize > 0,
-                $"{ns}.{nameof(EngineSettings.CollectionEvents)}.{nameof(CollectionEventSettings.MaxBatchSize)} must be greater than zero."
+                config => config.CollectionEvents.MaxBatchSize >= 2,
+                $"{ns}.{nameof(EngineSettings.CollectionEvents)}.{nameof(CollectionEventSettings.MaxBatchSize)} must be at least 2, so that a batch has room for a changed and a swept collection."
             );
 
             builder.Validate(

@@ -12,25 +12,25 @@ using WireMock.Server;
 using WorkflowEngine.Commands.Webhook;
 using WorkflowEngine.Data.Services;
 using WorkflowEngine.Models;
+using WorkflowEngine.Telemetry;
 using WorkflowEngine.TestApp;
 using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Integration.Tests;
 
 /// <summary>
-/// Two engine instances against one database, as two replicas run. The subscribing instance sweeps only once an
-/// hour, so within a test it learns of a change only through PostgreSQL's notification from the instance that
-/// wrote it.
+/// Two engine replicas against one database. The subscribing replica sweeps only once an hour, so within a test it
+/// learns of a change only through PostgreSQL's notification from the replica that wrote it.
 /// </summary>
-public sealed class CollectionEventsAcrossInstancesTests(CollectionEventsAcrossInstancesTests.Replicas replicas)
-    : IClassFixture<CollectionEventsAcrossInstancesTests.Replicas>
+public sealed class CollectionEventsAcrossReplicasTests(CollectionEventsAcrossReplicasTests.Replicas replicas)
+    : IClassFixture<CollectionEventsAcrossReplicasTests.Replicas>
 {
     private const string Namespace = "ttd-replicas";
 
     // The database serves every test of the class, so each test has a collection of its own
     private readonly string _collectionKey = $"replicated-{Guid.NewGuid():N}";
 
-    /// <summary>One database, and the writing and the subscribing instance on it, shared by the class's tests.</summary>
+    /// <summary>One database, and the writing and the subscribing replica on it, shared by the class's tests.</summary>
     public sealed class Replicas : IAsyncLifetime
     {
         private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
@@ -72,7 +72,7 @@ public sealed class CollectionEventsAcrossInstancesTests(CollectionEventsAcrossI
     }
 
     [Fact]
-    public async Task ChangeWrittenThroughAnotherInstance_ReachesTheSubscriberThroughPostgres()
+    public async Task ChangeWrittenThroughAnotherReplica_ReachesTheSubscriberThroughPostgres()
     {
         // Arrange
         using var writer = replicas.Writer.CreateClient();
@@ -155,6 +155,44 @@ public sealed class CollectionEventsAcrossInstancesTests(CollectionEventsAcrossI
         await stream.NextDataWhere(c => c.Heads[0].Status == PersistentItemStatus.Completed);
     }
 
+    [Fact]
+    public async Task NotificationsTheListenersReceive_AreCountedByChannel()
+    {
+        // Arrange
+        using var writer = replicas.Writer.CreateClient();
+        var workflowId = await EnqueueFailingWorkflow(writer);
+        await WaitForStatus(writer, workflowId, PersistentItemStatus.Failed);
+        await WaitForListeners(count: 2);
+        using var telemetry = new TelemetryCollector();
+
+        // Act: an abandon notifies both channels
+        using var abandon = await writer.PostAsync(
+            $"/api/v1/{Namespace}/workflows/{workflowId}/abandon",
+            null,
+            TestContext.Current.CancellationToken
+        );
+        abandon.EnsureSuccessStatusCode();
+
+        // Assert
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        string[] channels = [];
+        while (channels.Length < 2)
+        {
+            await Task.Delay(50, deadline.Token);
+            channels =
+            [
+                .. telemetry
+                    .GetMeasurements(Metrics.DatabaseNotificationsReceived.Name)
+                    .SelectMany(m => m.Tags)
+                    .Where(tag => tag.Key == TelemetryAttributes.NotificationChannel)
+                    .Select(tag => (string)tag.Value!)
+                    .Distinct()
+                    .Order(StringComparer.Ordinal),
+            ];
+        }
+        Assert.Equal(["collection_changed", "status_changed"], channels);
+    }
+
     private Task<Guid> EnqueueFailingWorkflow(HttpClient client) =>
         Enqueue(client, new WorkflowRequest { OperationId = "fails", Steps = [Webhook("/fails")] });
 
@@ -218,7 +256,7 @@ public sealed class CollectionEventsAcrossInstancesTests(CollectionEventsAcrossI
 
     /// <summary>
     /// Waits until <paramref name="count"/> sessions listen on <c>collection_changed</c>, so a notification sent
-    /// next reaches every instance rather than being covered by a listener's reconnect.
+    /// next reaches every replica rather than being covered by a listener's reconnect.
     /// </summary>
     private async Task WaitForListeners(int count)
     {

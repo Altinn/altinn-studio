@@ -1,5 +1,4 @@
 using System.Threading.Channels;
-using Altinn.Studio.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -36,6 +35,8 @@ internal sealed class CollectionEventHub(
     // The default sweep interval. While reads fail the streams are silent, and a client gives up a silent stream, so
     // a longer delay would keep clients reconnecting after the database is back.
     private static readonly TimeSpan _maxRetryDelay = TimeSpan.FromSeconds(5);
+
+    private const int SweepShareDivisor = 4;
 
     private readonly CollectionEventSettings _settings = settings.Value.CollectionEvents;
     private readonly AsyncSignal _wake = new();
@@ -194,11 +195,8 @@ internal sealed class CollectionEventHub(
         {
             var size = Math.Min(_changed.Count + _swept.Count, _settings.MaxBatchSize);
 
-            // Up to a quarter of the batch is the sweep's. Changes alone could otherwise fill every batch, and the
-            // idle streams would go silent. A batch of one has no room for both, so they take turns.
-            var sweepShare = Math.Min(_swept.Count, Math.Max(1, _settings.MaxBatchSize / 4));
-            if (_settings.MaxBatchSize == 1 && _batchesTaken % 2 == 0)
-                sweepShare = 0;
+            // Changes alone could otherwise fill every batch, and the idle streams would go silent
+            var sweepShare = Math.Min(_swept.Count, Math.Max(1, _settings.MaxBatchSize / SweepShareDivisor));
             var batch = new List<CollectionId>(size);
             _changed.TakeInto(batch, size - sweepShare);
             _swept.TakeInto(batch, size - batch.Count);
@@ -322,7 +320,6 @@ internal sealed class CollectionEventSubscription : IDisposable
         Channel.CreateBounded<WorkflowCollectionDetailResponse>(
             new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true }
         );
-    private CancellationTokenSource? _ending;
     private int _disposed;
 
     internal CollectionEventSubscription(CollectionEventHub hub, CollectionId collection, long joinedAfterBatch)
@@ -341,27 +338,15 @@ internal sealed class CollectionEventSubscription : IDisposable
     /// Waits for the next snapshot. <see langword="null"/> once the collection no longer exists or the subscription
     /// is disposed.
     /// </summary>
-    public async ValueTask<WorkflowCollectionDetailResponse?> Next(CancellationToken cancellationToken)
+    public async ValueTask<WorkflowCollectionDetailResponse?> Next()
     {
-        while (await _snapshots.Reader.WaitToReadAsync(cancellationToken))
+        while (await _snapshots.Reader.WaitToReadAsync())
         {
             if (_snapshots.Reader.TryRead(out var snapshot))
                 return snapshot;
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// Disposes the subscription when any of the tokens fires, so that <see cref="Next"/> returns
-    /// <see langword="null"/> where a canceled wait would throw. Call it once; disposing the subscription releases
-    /// the tokens.
-    /// </summary>
-    public void EndWhen(params ReadOnlySpan<CancellationToken> tokens)
-    {
-        Assert.That(_ending is null, "EndWhen is called once per subscription");
-        _ending = CancellationTokenSource.CreateLinkedTokenSource(tokens);
-        _ending.Token.UnsafeRegister(static s => (s as CollectionEventSubscription)?.Dispose(), this);
     }
 
     /// <summary>A <see langword="null"/> snapshot means the collection is gone, which ends the subscription.</summary>
@@ -380,7 +365,6 @@ internal sealed class CollectionEventSubscription : IDisposable
 
         _snapshots.Writer.TryComplete();
         _hub.Unsubscribe(this);
-        _ending?.Dispose();
     }
 }
 

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
 using WorkflowEngine.Core;
@@ -129,7 +130,7 @@ public partial class EngineTests
     }
 
     [Fact]
-    public async Task CollectionEvents_WhenTheInstanceServesItsMaximumOfStreams_Returns429()
+    public async Task CollectionEvents_WhenTheReplicaServesItsMaximumOfStreams_Returns429()
     {
         // Arrange
         var hub = fixture.Services.GetRequiredService<CollectionEventHub>();
@@ -154,7 +155,7 @@ public partial class EngineTests
     [Fact]
     public async Task CollectionEvents_ClientHangingUp_EndsItsSubscription()
     {
-        // Arrange: the instance serves its maximum of streams, one of them the client's
+        // Arrange: the replica serves its maximum of streams, one of them the client's
         var enqueued = await EnqueueIntoEventsCollection(
             _testHelpers.CreateWorkflow("wf", [_testHelpers.CreateWebhookStep("/hook")])
         );
@@ -185,6 +186,43 @@ public partial class EngineTests
         {
             taken.ForEach(subscription => subscription.Dispose());
         }
+    }
+
+    [Theory]
+    [InlineData(EventsCollectionKey)]
+    [InlineData("no-such-collection")]
+    public async Task CollectionEvents_StreamThatEnds_FreesItsSlot(string key)
+    {
+        // Arrange: the events collection is settled, so its stream ends after one event, and the other key answers 404
+        var enqueued = await EnqueueIntoEventsCollection(
+            _testHelpers.CreateWorkflow("wf", [_testHelpers.CreateWebhookStep("/hook")])
+        );
+        await _client.WaitForWorkflowStatus(
+            Assert.Single(enqueued.Workflows).DatabaseId,
+            PersistentItemStatus.Completed
+        );
+        var hub = fixture.Services.GetRequiredService<CollectionEventHub>();
+        var maxStreams = fixture
+            .Services.GetRequiredService<IOptions<EngineSettings>>()
+            .Value.CollectionEvents.MaxStreams;
+
+        // Act
+        using (var response = await _client.StreamCollectionEvents(key, until: "Settled"))
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        // Assert: the response frees the slot when it completes, a moment after the client has read its end
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (CountFreeSlots(hub) < maxStreams)
+            await Task.Delay(20, deadline.Token);
+    }
+
+    private static int CountFreeSlots(CollectionEventHub hub)
+    {
+        List<CollectionEventSubscription> taken = [];
+        while (hub.TrySubscribe(new CollectionId(EngineApiClient.DefaultNamespace, "slot-count")) is { } subscription)
+            taken.Add(subscription);
+        taken.ForEach(subscription => subscription.Dispose());
+        return taken.Count;
     }
 
     private Task<WorkflowEnqueueResponse.Accepted> EnqueueIntoEventsCollection(WorkflowRequest workflow) =>

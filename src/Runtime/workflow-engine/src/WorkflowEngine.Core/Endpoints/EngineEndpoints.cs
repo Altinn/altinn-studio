@@ -305,10 +305,9 @@ internal static class EngineEndpoints
                 A snapshot can repeat the previous one, and the stream carries no event ids: a client that
                 reconnects, to this replica or another, starts from a fresh snapshot.
 
-                With until=Settled (case-insensitive) the engine ends the stream after the first snapshot in which the
-                collection has a head and every head is terminal; Waiting and Held are not. A collection that is
-                settled already gives one event. Without until, the stream ends only when the client closes it, the
-                collection is deleted or the engine shuts down.
+                With until=Settled the engine ends the stream after the first settled snapshot, as the until parameter
+                says. A collection that is settled already gives one event. Without until, the stream ends only when
+                the client closes it, the collection is deleted or the engine shuts down.
 
                 400 Bad Request for any other until value, and 404 Not Found when the namespace has no collection
                 with that key, both before any event. 429 Too Many Requests when the replica already serves its
@@ -1080,20 +1079,22 @@ internal static class EngineRequestHandlers
         var subscription = collectionEvents.TrySubscribe(new CollectionId(ns, DecodeSlashes(key)));
         if (subscription is null)
             return TypedResults.Problem(
-                detail: "This engine instance serves its maximum number of collection event streams. Retry later.",
+                detail: "This engine replica serves its maximum number of collection event streams. Retry later.",
                 statusCode: StatusCodes.Status429TooManyRequests
             );
         httpContext.Response.RegisterForDispose(subscription);
 
         // ServerSentEventsResult does not pass the request's abort on to the enumerator, which would see a closed
-        // client only at its next write, by an exception. Ending the subscription ends the stream at once and quietly,
-        // and on shutdown too rather than holding it up.
-        subscription.EndWhen(httpContext.RequestAborted, lifetime.ApplicationStopping);
+        // client only at its next write, by an exception. Disposing the subscription ends the stream at once and
+        // quietly, and on shutdown too rather than holding it up. The host's token outlives the request, so the
+        // response releases the registrations as well.
+        httpContext.Response.RegisterForDispose(httpContext.RequestAborted.Register(subscription.Dispose));
+        httpContext.Response.RegisterForDispose(lifetime.ApplicationStopping.Register(subscription.Dispose));
 
-        var first = await subscription.Next(CancellationToken.None);
+        var first = await subscription.Next();
         if (first is null && lifetime.ApplicationStopping.IsCancellationRequested)
             return TypedResults.Problem(
-                detail: "The engine instance is shutting down.",
+                detail: "The engine replica is shutting down.",
                 statusCode: StatusCodes.Status503ServiceUnavailable
             );
 
@@ -1109,15 +1110,12 @@ internal static class EngineRequestHandlers
         CollectionEventsUntil? until
     )
     {
-        using (subscription)
+        for (var snapshot = first; snapshot is not null; snapshot = await subscription.Next())
         {
-            for (var snapshot = first; snapshot is not null; snapshot = await subscription.Next(CancellationToken.None))
-            {
-                yield return snapshot;
+            yield return snapshot;
 
-                if (until == CollectionEventsUntil.Settled && IsSettled(snapshot))
-                    yield break;
-            }
+            if (until == CollectionEventsUntil.Settled && IsSettled(snapshot))
+                yield break;
         }
     }
 

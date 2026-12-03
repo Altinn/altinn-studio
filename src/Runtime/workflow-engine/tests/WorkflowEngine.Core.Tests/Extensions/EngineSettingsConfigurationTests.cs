@@ -165,6 +165,16 @@ public class EngineSettingsConfigurationTests
     }
 
     [Fact]
+    public void CollectionEventSettings_BatchOfOne_IsRejected()
+    {
+        var ex = Assert.Throws<OptionsValidationException>(() =>
+            Resolve("""{ "EngineSettings": { "collectionEvents": { "maxBatchSize": 1 } } }""")
+        );
+
+        Assert.Contains("CollectionEvents.MaxBatchSize", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void PartialConfig_ProvidedValuesHonored_RestDefaulted()
     {
         var settings = Resolve(

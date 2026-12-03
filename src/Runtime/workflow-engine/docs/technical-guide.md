@@ -199,8 +199,8 @@ three [mailbox write buffers](#the-three-write-paths-are-batched). Each holds on
 their flush concurrencies bound them instead of `MaxDbOperations`, and the `slot.db.*` gauges do not count them. The
 write-back buffer flushes one batch at a time. The Npgsql pool is sized to `MaxDbOperations`, so the flushes draw from
 the same pool as the slot holders. Everything else takes a slot, mailbox work included: the deadline sweep's scan and
-closes, and every mailbox read. [Collection events](#collection-events) read in one loop per instance, one batch at a
-time, so every event stream on an instance together holds at most one slot. The instance's `LISTEN` connection is one
+closes, and every mailbox read. [Collection events](#collection-events) read in one loop per replica, one batch at a
+time, so every event stream on a replica together holds at most one slot. The replica's `LISTEN` connection is one
 more pooled connection without a slot.
 
 ## Heartbeat & stale recovery
@@ -633,14 +633,14 @@ its heads. An event shows the frontier the collection has now. It does not say t
 sends the snapshot again. A caller that needs more, such as the failure of a workflow behind the heads, lists the
 collection's workflows when an event arrives. Polling get collection costs a database slot per call, so its cost grows
 with waiters times time. The streams read a collection when it changes and once per sweep, in batches: all event
-streams on an instance share one read loop, and so at most one database slot.
+streams on a replica share one read loop, and so at most one database slot.
 
 A write sends a `collection_changed` notification naming the collection when it changes something a waiter acts on:
 the status write-back when it takes a workflow out of `Processing`, so when the workflow settles, parks, is requeued
 or is canceled, and resume, fail, abandon and the mailbox releases. That holds for every workflow in the collection,
 head or not, primary or auxiliary. The same statement sends the dashboard's `status_changed`, inside the write's
 transaction. The payload is the JSON array `[namespace, key]`. PostgreSQL delivers it on commit to the `LISTEN`
-connection of every instance. An instance where no stream follows the collection drops it after one lookup. Otherwise
+connection of every replica. A replica where no stream follows the collection drops it after one lookup. Otherwise
 it marks the collection dirty, and the read loop reads the dirty collections in batches of up to
 `CollectionEvents.MaxBatchSize` and sends each stream its snapshot.
 
@@ -658,24 +658,29 @@ sweep:
 - **The engine's own housekeeping:** a fetch claiming a workflow, the stale reclaim with its poisoned failures,
   dependency recovery and retention.
 
-Three rules make the stream correct across instances:
+Three rules make the stream correct across replicas:
 
 1. **An event is a snapshot, never a delta.** There are no event ids and no `Last-Event-ID`. A client that reconnects,
-   to the same instance or another, starts from a fresh snapshot, so nothing an instance holds in memory has to
+   to the same replica or another, starts from a fresh snapshot, so nothing a replica holds in memory has to
    outlive it.
-2. **PostgreSQL is the only fan-out between instances.** A write on one instance reaches a stream on another through
+2. **PostgreSQL is the only fan-out between replicas.** A write on one replica reaches a stream on another through
    its notification, never through process memory.
 3. **A notification is a hint.** Losing one costs latency, not correctness. Notifications sent while the `LISTEN`
-   connection is down are gone, so on every connect and reconnect the instance marks every subscribed collection
+   connection is down are gone, so on every connect and reconnect the replica marks every subscribed collection
    dirty, and the sweep covers the rest.
 
-The sweep marks every subscribed collection dirty every `CollectionEvents.SweepInterval`, 5 seconds by default. It
-covers lost notifications, the writes that send none, and instances of an older version that send none during a
-rolling deploy. Every read is delivered, also when nothing changed, so the sweep is also the stream's keepalive: a
-stream that stays silent for several intervals is broken, and the engine sends no heartbeat besides. The loop reads
-the collections that a notification or a new subscription marked ahead of the ones only the sweep marked, so that a
-change does not queue behind a large sweep. Up to a quarter of each batch stays the sweep's all the same, and every
-other batch when a batch holds one collection, so that the sweep goes on when changes alone would fill every batch.
+The `altinn.workflow_engine.notification.received` counter counts the notifications each replica's `LISTEN`
+connection receives, by channel. When it stays flat while `altinn.workflow_engine.workflow.execution.success` rises,
+the listener hears nothing, as behind a connection pooler in transaction mode, and the streams learn of changes only
+from the sweep.
+
+The sweep marks every subscribed collection dirty every `CollectionEvents.SweepInterval`. It covers lost notifications,
+the writes that send none, and replicas of an older version that send none during a rolling deploy. Every read is
+delivered, also when nothing changed, so the sweep is also the stream's keepalive: a stream that stays silent for
+several intervals is broken, and the engine sends no heartbeat besides. The loop reads the collections that a
+notification or a new subscription marked ahead of the ones only the sweep marked, so that a change does not queue
+behind a large sweep. A quarter of each batch, and at least one collection, stays the sweep's all the same, so that
+the sweep goes on when changes alone would fill every batch.
 
 A subscription marks its collection dirty, and its first snapshot comes from a read the loop takes after that, never
 from one already in flight. So the first event never predates the subscription. It normally follows at once, but it
@@ -695,12 +700,12 @@ The stream ends:
   terminal. `Waiting` and `Held` heads are not, since a deferred step or a receive workflow still owns the process. A
   collection that is settled when the client subscribes gives one event. A response the engine ends leaves the
   client's connection open for its next request, where a client that hangs up closes it.
-- When the collection is deleted, and when the instance stops, so that the stream does not hold up a shutdown. A
-  client sees a stream that ends before a settled snapshot as the instance going away, and opens it again.
+- When the collection is deleted, and when the replica stops, so that the stream does not hold up a shutdown. A
+  client sees a stream that ends before a settled snapshot as the replica going away, and opens it again.
 
 The engine answers `400 Bad Request` for any other `until` value and `404 Not Found` when the namespace has no
-collection with that key, both before any event. An instance serves at most `CollectionEvents.MaxStreams` streams, and
-refuses another with `429`. The limit counts the streams of all namespaces together, as the instance's workers and
+collection with that key, both before any event. A replica serves at most `CollectionEvents.MaxStreams` streams, and
+refuses another with `429`. The limit counts the streams of all namespaces together, as the replica's workers and
 database slots serve all of them: the namespaces on an engine are the apps of one service owner
 ([where it runs](../../workflow-engine-app/README.md#where-it-runs)). A refusal costs no database work, so a client
 waits a moment and opens the stream again. The app backend never polls instead.
@@ -1065,9 +1070,10 @@ Some settings constrain each other:
 - **Mailbox flush concurrency.** The close buffer flushes one batch at a time, because a close locks mailbox rows and
   their receivers' workflow rows. The delivery buffer's concurrency is low on purpose, since a storm aimed at one
   mailbox queues on that mailbox's row lock anyway.
-- **The collection events sweep.** The app backend gives up on an event stream that stays silent for 15 seconds and
-  opens it again, which leaves room for two missed sweeps at the default `CollectionEvents.SweepInterval`. Raising the
-  interval towards that makes quiet streams reconnect for nothing.
+- **The collection events sweep.** The app backend opens an event stream again when it stays silent for longer than
+  its [silence limit](../../../App/backend/src/Altinn.App.Core/Internal/WorkflowEngine/Http/CollectionEventFollower.cs),
+  which leaves room for missed sweeps at the default `CollectionEvents.SweepInterval`. Raising the interval towards
+  that limit makes quiet streams reconnect for nothing.
 - **Throttling** ships off. The App host turns it on (see
   [its README](../../workflow-engine-app/README.md#namespace-circuit-breaker)).
 
