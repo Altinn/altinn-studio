@@ -2,6 +2,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
+using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Internal.Validation;
@@ -81,6 +82,7 @@ internal sealed class ValidationService : IValidationService
             {
                 var accessor = v.ShouldRunAfterRemovingHiddenData ? cleanAccessor : dataAccessor;
                 var issues = await v.Validate(accessor, taskId, language);
+                EnsureIssuesReferenceDataElements(issues, accessor.Instance, v);
                 validatorActivity?.SetTag(Telemetry.InternalLabels.ValidatorIssueCount, issues.Count);
                 await _translationService.TranslateValidationIssues(issues, language);
                 return KeyValuePair.Create(
@@ -160,6 +162,7 @@ internal sealed class ValidationService : IValidationService
                 if (hasRelevantChanges)
                 {
                     var issues = await validator.Validate(localAccessor, taskId, language);
+                    EnsureIssuesReferenceDataElements(issues, localAccessor.Instance, validator);
                     validatorActivity?.SetTag(Telemetry.InternalLabels.ValidatorIssueCount, issues.Count);
                     await _translationService.TranslateValidationIssues(issues, language);
                     var issuesWithSource = issues
@@ -197,6 +200,39 @@ internal sealed class ValidationService : IValidationService
         var errorCount = lists.Sum(k => k?.Issues.Count ?? 0);
         activity?.SetTag(Telemetry.InternalLabels.ValidationTotalIssueCount, errorCount);
         return lists.OfType<ValidationSourcePair>().ToList();
+    }
+
+    /// <summary>
+    /// Throws when an issue has a field without the data element the field is in, or a data element the instance does
+    /// not have. The frontend can only show an issue on its field when it knows the data element.
+    /// </summary>
+    private static void EnsureIssuesReferenceDataElements(
+        List<ValidationIssue> issues,
+        Instance instance,
+        IValidator validator
+    )
+    {
+        foreach (var issue in issues)
+        {
+            if (issue.DataElementId is null)
+            {
+                if (issue.Field is not null)
+                {
+                    throw new InvalidOperationException(
+                        $"Validator {validator.ValidationSource} returned an issue with Field '{issue.Field}' and "
+                            + $"code '{issue.Code}' but no DataElementId. Set DataElementId to the id of the data "
+                            + "element the field is in."
+                    );
+                }
+            }
+            else if (instance.Data?.Exists(dataElement => dataElement.Id == issue.DataElementId) is not true)
+            {
+                throw new InvalidOperationException(
+                    $"Validator {validator.ValidationSource} returned an issue with code '{issue.Code}' for data "
+                        + $"element {issue.DataElementId}, which instance {instance.Id} does not have."
+                );
+            }
+        }
     }
 
     private static async Task<DataElementChanges> CleanFormDataChanges(
