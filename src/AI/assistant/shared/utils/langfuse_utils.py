@@ -49,11 +49,7 @@ def propagate_span_attributes(attributes: dict[str, str]):
 
 
 def mask_personal_data(*, data: Any, **kwargs: Any) -> Any:
-    """Mask the identifiers in `data` with the tokens that the model calls of the session use.
-
-    The SDK calls it on the input, output and metadata of each observation before it sends them, in the code that
-    starts or updates the observation, so the session's store applies.
-    """
+    """Mask the identifiers in `data` with the tokens that the model calls of the session use."""
     return map_strings(data, current_tokens().mask)
 
 
