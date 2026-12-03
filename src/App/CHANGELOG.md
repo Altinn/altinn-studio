@@ -67,6 +67,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: `IEmailNotificationClient`, `ISmsNotificationClient` and their models, such as `EmailNotification` and `SmsNotification`, are removed. Use `INotificationOrderClient` instead. `studioctl app upgrade v9` rewrites most uses ([Altinn/altinn-studio#22415](https://github.com/Altinn/altinn-studio/pull/22415)). ([notifications documentation](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/), [Altinn/altinn-notifications#1483](https://github.com/Altinn/altinn-notifications/issues/1483))
 - Breaking: `RowRemovalOption` is removed, since hidden rows are always deleted. Remove it from calls to `LayoutEvaluator.RemoveHiddenData`, `GetCleanAccessor`, `IFormDataWrapper.RemoveField` and `LayoutEvaluatorState.RemoveDataField`. `studioctl app upgrade v9` does this. ([#22458](https://github.com/Altinn/altinn-studio/pull/22458))
 
+### Security
+
+- The form bootstrap and copying an archived instance include data of a type with `actionRequiredToRead` only for a caller who holds that action, also the service owner. A PDF shows such data only when the policy gives the action to the org. ([#22285](https://github.com/Altinn/altinn-studio/pull/22285))
+
 ## [9.0.0-preview.17] - 2026-12-03
 
 ### Added

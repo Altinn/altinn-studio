@@ -9,6 +9,7 @@ using Altinn.App.Core.Features.Bootstrap.Models;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
+using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Prefill;
 using Altinn.App.Core.Internal.Storage;
@@ -81,6 +82,64 @@ public class FormBootstrapControllerTests
             "'dataElementId' is a required argument when multiple data elements of type 'model' exist on the instance.",
             problemDetails.Detail
         );
+    }
+
+    [Fact]
+    public async Task GetInstanceFormBootstrap_CallerMayNotReadTheDefaultDataType_ReturnsTheReaderProblem()
+    {
+        var instance = new Instance
+        {
+            Id = "500600/6d5f7e95-5eb0-4d54-b8a0-1aa6f8511111",
+            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } },
+            Data = [new DataElement { Id = "only", DataType = "model" }],
+        };
+        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>();
+        instanceClient
+            .Setup(x =>
+                x.GetInstanceWithStorageMetadata(
+                    "app",
+                    "org",
+                    500600,
+                    It.IsAny<Guid>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
+        var appResources = new Mock<IAppResources>();
+        appResources
+            .Setup(x => x.GetUiConfiguration())
+            .Returns(
+                new UiConfiguration
+                {
+                    Folders = new Dictionary<string, LayoutSettings>
+                    {
+                        ["Task_1"] = new() { DefaultDataType = "model" },
+                    },
+                }
+            );
+        var readerProblem = new ProblemDetails
+        {
+            Title = "Unauthorized",
+            Detail = "Access denied for data element of type model",
+            Status = StatusCodes.Status403Forbidden,
+        };
+        var dataElementAccessChecker = new Mock<IDataElementAccessChecker>();
+        dataElementAccessChecker
+            .Setup(x => x.GetReaderProblem(It.IsAny<Instance>(), It.Is<DataType>(dataType => dataType.Id == "model")))
+            .ReturnsAsync(readerProblem);
+
+        var controller = CreateController(
+            instanceClient.Object,
+            appResources.Object,
+            dataElementAccessChecker: dataElementAccessChecker.Object
+        );
+
+        var result = await controller.GetInstanceFormBootstrap("org", "app", 500600, Guid.NewGuid(), "Task_1");
+
+        var forbidden = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
+        Assert.Same(readerProblem, forbidden.Value);
     }
 
     [Fact]
@@ -329,7 +388,8 @@ public class FormBootstrapControllerTests
         IAuthenticationContext? authenticationContext = null,
         IPDP? pdp = null,
         ClaimsPrincipal? user = null,
-        ApplicationMetadata? appMetadata = null
+        ApplicationMetadata? appMetadata = null,
+        IDataElementAccessChecker? dataElementAccessChecker = null
     )
     {
         var appMetadataMock = new Mock<IAppMetadata>();
@@ -360,6 +420,12 @@ public class FormBootstrapControllerTests
         implementationServices.AddSingleton(Mock.Of<IValidationService>());
         implementationServices.AddSingleton(Mock.Of<IFormDataReader>());
         implementationServices.AddSingleton(Mock.Of<IAppOptionsFileHandler>());
+        implementationServices.AddSingleton(
+            dataElementAccessChecker
+                ?? Mock.Of<IDataElementAccessChecker>(checker =>
+                    checker.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>()) == Task.FromResult(true)
+                )
+        );
         var implementationServiceProvider = implementationServices.BuildServiceProvider();
         var appImplementationFactory = implementationServiceProvider.GetRequiredService<AppImplementationFactory>();
 
@@ -375,6 +441,7 @@ public class FormBootstrapControllerTests
         );
 
         var controllerServices = new ServiceCollection();
+        controllerServices.AddSingleton(implementationServiceProvider.GetRequiredService<IDataElementAccessChecker>());
         controllerServices.AddSingleton(formBootstrapService);
         controllerServices.AddSingleton(appImplementationFactory);
         controllerServices.AddSingleton(instanceClient);
