@@ -238,7 +238,7 @@ class AgentTask:
         parsed = Rubric.model_validate(rubric)
 
         session_id = str(uuid.uuid4())
-        self._say(f"item {item_id}: session {session_id}")
+        self._print_with_template(f"item {item_id}: session {session_id}")
         start_agent(
             self.agent_base,
             self.app,
@@ -249,7 +249,7 @@ class AgentTask:
         )
         status = await_workflow(self.agent_base, session_id)
         completed = status.get("status") == "done" and bool(status.get("success", False))
-        self._say(f"  workflow finished: {status.get('status')} success={status.get('success')}")
+        self._print_with_template(f"  workflow finished: {status.get('status')} success={status.get('success')}")
 
         scores = [
             Score(
@@ -266,7 +266,7 @@ class AgentTask:
                 scores.extend(self._score_app(clone, parsed, session_id, Path(tmp)))
 
         for score in scores:
-            self._say(f"  {score.name} = {score.value}  ({score.comment[:80]})")
+            self._print_with_template(f"  {score.name} = {score.value}  ({score.comment[:80]})")
         return {
             SCORES_KEY: scores,
             "session_id": session_id,
@@ -275,7 +275,7 @@ class AgentTask:
             "completed": completed,
         }
 
-    def _say(self, line: str) -> None:
+    def _print_with_template(self, line: str) -> None:
         print(f"[{self.app.template}] {line}", flush=True)
 
     def experiment_context(self, item: Any) -> dict:
@@ -319,10 +319,10 @@ class AgentTask:
         rounds = 0
         for round_number in range(1, max_rounds + 1):
             rounds = round_number
-            self._say(f"  render fix round {round_number}: {len(failures)} failing page(s)")
+            self._print_with_template(f"  render fix round {round_number}: {len(failures)} failing page(s)")
             start_agent(self.agent_base, self.app, session_id, _render_fix_goal(failures), [], branch=branch)
             status = await_workflow(self.agent_base, session_id)
-            self._say(f"  fix workflow finished: {status.get('status')}")
+            self._print_with_template(f"  fix workflow finished: {status.get('status')}")
 
             round_dir = workdir / f"fix-round-{round_number}"
             round_dir.mkdir(exist_ok=True)
