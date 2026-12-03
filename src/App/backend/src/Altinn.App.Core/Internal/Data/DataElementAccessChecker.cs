@@ -5,6 +5,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -293,9 +294,16 @@ internal class DataElementAccessChecker : IDataElementAccessChecker
     }
 
     /// <summary>
-    /// Whether this is the app's own code in a workflow engine callback. It reaches Storage with the service owner's
-    /// token, which Storage lets past a data type's required action, because the org writes the app's policy. A
-    /// request to the app's API, also from the service owner, still needs the action in the policy.
+    /// Whether this is the app's own code in a workflow engine callback: the request's principal comes from the
+    /// callback scheme, which is also what makes the authentication context <see cref="Authenticated.App"/>. The
+    /// callback reaches Storage with the service owner's token, which Storage lets past a data type's required
+    /// action, because the org writes the app's policy. A request to the app's API, also from the service owner,
+    /// still needs the action in the policy.
     /// </summary>
-    private bool IsAppsOwnWork() => _authenticationContext.Current is Authenticated.App;
+    private bool IsAppsOwnWork() =>
+        string.Equals(
+            _httpContextAccessor.HttpContext?.User.Identity?.AuthenticationType,
+            WorkflowCallbackAuthentication.Scheme,
+            StringComparison.Ordinal
+        );
 }

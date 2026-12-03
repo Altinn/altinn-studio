@@ -5,6 +5,7 @@ using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
@@ -108,6 +109,14 @@ public class DataElementAccessCheckerTest
         var dataType = fixture.Data.DataTypeA;
         dataType.ActionRequiredToRead = "read-sensitive";
         dataType.ActionRequiredToWrite = "write-sensitive";
+        fixture
+            .Mocks.HttpContextAccessorMock.Setup(x => x.HttpContext)
+            .Returns(
+                new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(WorkflowCallbackAuthentication.Scheme)),
+                }
+            );
         fixture
             .Mocks.AuthenticationContextMock.Setup(x => x.Current)
             .Returns(TestAuthentication.GetAppAuthentication());
