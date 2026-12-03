@@ -103,10 +103,12 @@ developer whether anyone signs in the task. If not, a task type other than `sign
 given such a task a signature data type of its own; keep it. Any other signing task TODO means the upgrade left
 something as it was, and says why and what to change. Ask the developer whether a validator of the app's own requires
 the signatures before you make the reported change. Keep what the upgrade set on the data types of the signing task
-and in `policy.xml`: the v9 build requires it, and it keeps the signatures and signee states to the app. If a TODO
-says a rule can grant the action of those data types to others than the app owner, give the data types an action of
-their own. If a TODO says the upgrade could not grant the action to the service owner, grant it in `policy.xml`: the
-app reads and writes that data as the service owner.
+and in `policy.xml`: the v9 build requires it. These settings keep the signatures and signee states to the app only
+together with a policy that grants their action to the service owner and to no one else. If a TODO says a rule can
+grant the action of those data types to others than the app owner, give the data types an action of their own, and
+grant that action in `policy.xml` to the service owner only: the app reads and writes that data as the service owner,
+and the upgrade has not checked an action you choose. If a TODO says the upgrade could not grant the action to the
+service owner, grant it in `policy.xml`.
 
 Maskinporten needs deliberate handling. A v9 app has **one** Maskinporten identity and never configures its own
 credentials: it reads whatever the platform provisions for it. Deployed, that is the client Studio provisions. On a
