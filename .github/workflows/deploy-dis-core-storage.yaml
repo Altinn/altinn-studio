@@ -16,6 +16,12 @@ permissions:
   id-token: write
   contents: read
 
+# One run at a time, in the order they started, so that a run for an older commit cannot move an
+# environment's tag back after a newer one has set it.
+concurrency:
+  group: deploy-dis-core-storage
+  cancel-in-progress: false
+
 jobs:
   construct-environments:
     uses: ./.github/workflows/template-dis-construct-environments.yaml

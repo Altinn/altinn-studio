@@ -61,12 +61,10 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
+      # The pod does not start before the Secrets storage-settings and storage-access-token
+      # exist, which is when someone has written the secrets they come from to Storage's Key
+      # Vault (secrets.yaml).
       volumes:
-        # The pod is not created before both Secrets exist, which is when someone has written
-        # the secrets they come from to Storage's Key Vault (secrets.yaml).
-        - name: settings
-          secret:
-            secretName: storage-settings
         - name: access-token
           secret:
             secretName: storage-access-token
@@ -84,6 +82,11 @@ spec:
             - name: http
               containerPort: 5010
               protocol: TCP
+          # A setting in env below wins over the same one in the Secret. A pod reads the Secret
+          # when it starts, so a change to it takes a restart of the Deployment.
+          envFrom:
+            - secretRef:
+                name: storage-settings
           env:
           - name: ASPNETCORE_URLS
             value: http://+:5010
@@ -112,10 +115,6 @@ spec:
           - name: GeneralSettings__OpenIdWellKnownEndpoint
             value: set-per-environment
           volumeMounts:
-            # Storage reads altinn-dbsettings-secret.json from this folder.
-            - name: settings
-              mountPath: /altinn-appsettings
-              readOnly: true
             # Altinn.Common.AccessTokenClient reads accesstokencredentials.pfx from this folder.
             - name: access-token
               mountPath: /accesstoken

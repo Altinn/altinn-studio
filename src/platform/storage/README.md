@@ -19,12 +19,14 @@ send all calls to Storage in the platform cluster until their route for `altinn-
 The callers they let through also have to be in the [Linkerd policy](infra/core/base/linkerd-policies.yaml) here.
 
 The pod starts when Storage's [Key Vault](infra/core/base/vault.yaml) in DIS Core has the two
-[secrets](infra/core/base/secrets.yaml) it mounts. The members of the Entra group in the environment's overlay write
+[secrets](infra/core/base/secrets.yaml) it uses. The members of the Entra group in the environment's overlay write
 them:
 
-- `storage-settings` is a JSON document with the shape of `appsettings.json`. It holds the settings that are secret
-  or that tie Storage to an environment's data, such as the connection strings, the storage accounts and the platform
-  Key Vault in `kvSetting`. The other settings are in the [Deployment](infra/core/base/storage.yaml).
+- `storage-settings` is a JSON object with a property for each environment variable, such as
+  `"PostgreSqlSettings__ConnectionString"`. It holds the settings that are secret or that tie Storage to an
+  environment's data, such as the connection strings, the storage accounts and the platform Key Vault in
+  `kvSetting__SecretUri`. The other settings are in the [Deployment](infra/core/base/storage.yaml), and win over the
+  same setting in the secret. Restart the Deployment after a change to the secret.
 - `storage-access-token-credentials` is the PFX file Storage signs platform access tokens with, Base64-encoded.
 
 Storage signs in to Azure as its [ApplicationIdentity](infra/core/base/identity.yaml), which DIS creates on the first
