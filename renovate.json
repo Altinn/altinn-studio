@@ -61,6 +61,15 @@
       "matchStrings": [
         "// renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+\\w+\\s*=\\s*\"(?<currentValue>[^\"]+)\""
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Container images that Storage's tests start through Testcontainers",
+      "managerFilePatterns": ["/^src/platform/storage/test/UnitTest/Fixture/TestContainers\\.cs$/"],
+      "matchStrings": [
+        "\"(?<depName>[^\"\\s:@]+):(?<currentValue>[^\"\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "separateMultipleMajor": true,
@@ -411,7 +420,14 @@
       "groupSlug": "golangci-lint"
     },
     {
-      "description": "altinn-storage still builds, tests and updates Storage. An update made here would run none of Storage's tests and would conflict with the next sync from altinn-storage. Remove this rule when Storage's workflows move here, and bring the rules in src/platform/storage/renovate.json along, such as the hold on PDFsharp",
+      "description": "PDFsharp 6.5.0 switched from MIT to AGPL-3.0/commercial and throws at runtime without a licence call. Hold at 6.2.x until a licensing decision is made",
+      "matchDatasources": ["nuget"],
+      "matchFileNames": ["src/platform/storage/**"],
+      "matchPackageNames": ["PDFsharp"],
+      "allowedVersions": "<6.5.0"
+    },
+    {
+      "description": "altinn-storage still builds, tests and updates Storage. An update made here would run none of Storage's tests and would conflict with the next sync from altinn-storage. Remove this rule when Storage's workflows move here",
       "matchFileNames": ["src/platform/storage/**"],
       "enabled": false
     }
