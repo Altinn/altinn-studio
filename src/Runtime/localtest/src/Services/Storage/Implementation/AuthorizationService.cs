@@ -421,4 +421,8 @@ public class AuthorizationService(
 
         return references;
     }
+
+    /// <inheritdoc />
+    public bool IsCalledByApp(Instance instance) =>
+        _claimsPrincipalProvider.GetUser().GetOrg() is { } org && org == instance.Org;
 }

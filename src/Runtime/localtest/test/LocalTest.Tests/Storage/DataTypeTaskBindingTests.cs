@@ -1152,9 +1152,9 @@ public sealed class DataTypeTaskBindingTests
     }
 
     // Denies the write action and fails on any other authorization call.
-    private static IAuthorization Authorization()
+    private static IAuthorization Authorization(ClaimsPrincipal user)
     {
-        var authorization = new Mock<IAuthorization>(MockBehavior.Strict);
+        var authorization = new Mock<IAuthorization>(MockBehavior.Strict).SetupIsCalledByApp(user);
         authorization
             .Setup(service =>
                 service.AuthorizeInstanceAction(
@@ -1187,7 +1187,7 @@ public sealed class DataTypeTaskBindingTests
             Mock.Of<IInstanceEventService>(),
             Options.Create(new GeneralSettings { Hostname = "localhost" }),
             Mock.Of<IOnDemandClient>(),
-            Authorization()
+            Authorization(User(org))
         )
         {
             ControllerContext = new ControllerContext
@@ -1238,7 +1238,7 @@ public sealed class DataTypeTaskBindingTests
             httpContext.Request.Body = body;
         }
 
-        IAuthorization authorization = Authorization();
+        IAuthorization authorization = Authorization(httpContext.User);
 
         return new InstanceMutationsController(
             storage.DataRepository,
@@ -1259,7 +1259,6 @@ public sealed class DataTypeTaskBindingTests
             Mock.Of<IAuthorizationService>(),
             new ProcessAuthorizer(
                 authorization,
-                Mock.Of<IClaimsPrincipalProvider>(provider => provider.GetUser() == httpContext.User),
                 settings
             )
         )
