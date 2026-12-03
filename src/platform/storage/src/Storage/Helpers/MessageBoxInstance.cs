@@ -104,7 +104,7 @@ public class MessageBoxInstance
 
     /// <summary>
     /// Presentation text is a dynamically created text that have been retrieved from data elements
-    /// and stored on the instance. The text can be used to make it easy to separate instaces from
+    /// and stored on the instance. The text can be used to make it easy to separate instances from
     /// the same app when displayed by the portal message box.
     /// </summary>
     public string PresentationText { get; set; }

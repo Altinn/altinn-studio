@@ -8,7 +8,7 @@ using Altinn.Platform.Storage.Repository;
 namespace Altinn.Platform.Storage.Services;
 
 /// <summary>
-/// Organisation service
+/// Organization service
 /// </summary>
 public class OrganisationService : IOrganisationService
 {
@@ -17,7 +17,7 @@ public class OrganisationService : IOrganisationService
     /// <summary>
     /// Initializes a new instance of the <see cref="OrganisationService"/> class.
     /// </summary>
-    /// <param name="organisationRepository">The organisation repository.</param>
+    /// <param name="organisationRepository">The organization repository.</param>
     public OrganisationService(IOrganisationRepository organisationRepository)
     {
         _organisationRepository = organisationRepository;
@@ -31,9 +31,9 @@ public class OrganisationService : IOrganisationService
     {
         ArgumentNullException.ThrowIfNull(serviceOwnerCode);
 
-        IReadOnlyDictionary<string, Org> organisations =
+        IReadOnlyDictionary<string, Org> organizations =
             await _organisationRepository.GetOrganisations(cancellationToken);
 
-        return organisations.TryGetValue(serviceOwnerCode, out Org? org) ? org.Orgnr : null;
+        return organizations.TryGetValue(serviceOwnerCode, out Org? org) ? org.Orgnr : null;
     }
 }

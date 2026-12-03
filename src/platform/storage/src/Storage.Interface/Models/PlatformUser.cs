@@ -7,19 +7,19 @@ namespace Altinn.Platform.Storage.Interface.Models;
 
 /// <summary>
 /// Information about the platform user, that is the identity of the client doing the action and his/hers authentication level.
-/// It can be a person (UserId) or an organisation (OrgId). And the user can have logged in via an end user system or not.
+/// It can be a person (UserId) or an organization (OrgId). And the user can have logged in via an end user system or not.
 /// </summary>
 [JsonObject(ItemNullValueHandling = NullValueHandling.Ignore)]
 public class PlatformUser
 {
     /// <summary>
-    /// Gets or sets the unique user id as given by Altinn, or null if the user is an organisation user.
+    /// Gets or sets the unique user id as given by Altinn, or null if the user is an organization user.
     /// </summary>
     [JsonProperty(PropertyName = "userId")]
     public int? UserId { get; set; }
 
     /// <summary>
-    /// Gets or sets the altinn org identifier of the organisation that were identified by maskinporten.
+    /// Gets or sets the altinn org identifier of the organization that were identified by maskinporten.
     /// </summary>
     [JsonProperty(PropertyName = "orgId")]
     public string OrgId { get; set; }

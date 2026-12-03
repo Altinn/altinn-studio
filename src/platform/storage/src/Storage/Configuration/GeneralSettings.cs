@@ -77,7 +77,7 @@ public class GeneralSettings
     public string PdfGeneratorEndpoint { get; set; }
 
     /// <summary>
-    /// Gets or sets whether to use Ttd as service owner for environements without "normal" service owners
+    /// Gets or sets whether to use Ttd as service owner for environments without "normal" service owners
     /// </summary>
     public bool A2UseTtdAsServiceOwner { get; set; }
 
@@ -108,12 +108,12 @@ public class GeneralSettings
     public bool DisableA2Endpoints { get; set; } = false;
 
     /// <summary>
-    /// Gets or sets the url to organisations on CDN
+    /// Gets or sets the url to organizations on CDN
     /// </summary>
     public string OrganisationsUrl { get; set; }
 
     /// <summary>
-    /// Gets or sets the cache lifetime for the Altinn CDN organisation list.
+    /// Gets or sets the cache lifetime for the Altinn CDN organization list.
     /// </summary>
     public int OrganisationsCacheLifeTimeInSeconds { get; set; } = 600;
 

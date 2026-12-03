@@ -74,12 +74,12 @@ public class DataService : IDataService
                 StorageAccountNumber = storageAccountNumber,
             };
 
-            string serialisedRequest = JsonSerializer.Serialize(
+            string serializedRequest = JsonSerializer.Serialize(
                 fileScanRequest,
                 _jsonSerializerOptions
             );
 
-            await _fileScanQueueClient.EnqueueFileScan(serialisedRequest, ct);
+            await _fileScanQueueClient.EnqueueFileScan(serializedRequest, ct);
         }
     }
 

@@ -37,9 +37,9 @@ public class DataType
     public List<string> AllowedContentTypes { get; set; }
 
     /// <summary>
-    /// Gets or sets a list of allowed contributers.
+    /// Gets or sets a list of allowed contributors.
     /// Value should be preceded by an approved key.
-    /// If null or empty no contributer restrictions are set.
+    /// If null or empty no contributor restrictions are set.
     /// </summary>
     [Obsolete(
         "Use AllowedContributors instead. This property will be removed in a future version."
@@ -159,13 +159,13 @@ public class DataType
     public bool EnableFileScan { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating wheter a file scan status of pending should trigger a validation error or not. Default is <c>false</c>.
+    /// Gets or sets a value indicating whether a file scan status of pending should trigger a validation error or not. Default is <c>false</c>.
     /// </summary>
     [JsonProperty(PropertyName = "validationErrorOnPendingFileScan")]
     public bool ValidationErrorOnPendingFileScan { get; set; }
 
     /// <summary>
-    /// Gets or sets a list of enabled file analysers this data type should be analysed against to extract metadata about the file.
+    /// Gets or sets a list of enabled file analyzers this data type should be analyzed against to extract metadata about the file.
     /// This metadata can in turn either be used to validate against or simply to extract metadata to add to the datamodel.
     /// The id's provided should match the id's registered with IFileAnalyser implementations registered in the application.
     /// </summary>

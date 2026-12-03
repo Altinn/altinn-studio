@@ -109,7 +109,7 @@ public interface IInstanceRepository
     );
 
     /// <summary>
-    /// Delets an instance.
+    /// Deletes an instance.
     /// </summary>
     /// <param name="instanceGuid">The instance identifier to delete</param>
     /// <param name="cancellationToken">CancellationToken</param>

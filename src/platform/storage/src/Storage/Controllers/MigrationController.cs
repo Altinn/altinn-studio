@@ -214,7 +214,7 @@ public class MigrationController : ControllerBase
     /// <param name="dataType">Element data type</param>
     /// <param name="formid">A2 form id</param>
     /// <param name="lformid">A2 logical form id</param>
-    /// <param name="presenationText">A2 presentation text</param>
+    /// <param name="presentationText">A2 presentation text</param>
     /// <param name="visiblePages">Semicolon separated list of visible pages</param>
     /// <param name="cancellationToken">CancellationToken</param>
     /// <returns>The stored data element.</returns>
@@ -234,7 +234,7 @@ public class MigrationController : ControllerBase
         [FromQuery(Name = "datatype")] string dataType,
         [FromQuery(Name = "formid")] string formid,
         [FromQuery(Name = "lformid")] string lformid,
-        [FromQuery(Name = "prestext")] string presenationText,
+        [FromQuery(Name = "prestext")] string presentationText,
         [FromQuery(Name = "vispages")] string visiblePages,
         CancellationToken cancellationToken
     )
@@ -324,13 +324,13 @@ public class MigrationController : ControllerBase
                         },
             };
 
-            if (presenationText != null)
+            if (presentationText != null)
             {
                 dataElement.Metadata.Add(
                     new()
                     {
                         Key = isA2 ? "A2PresVal" : "A1PresVal",
-                        Value = HttpUtility.UrlDecode(presenationText),
+                        Value = HttpUtility.UrlDecode(presentationText),
                     }
                 );
             }
@@ -698,7 +698,7 @@ public class MigrationController : ControllerBase
     }
 
     /// <summary>
-    /// Delete migrated instance and releated data
+    /// Delete migrated instance and related data
     /// </summary>
     /// <param name="instanceGuid">Migrated instance to delete</param>
     /// <param name="cancellationToken">CancellationToken</param>

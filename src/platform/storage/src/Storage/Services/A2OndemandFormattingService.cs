@@ -805,10 +805,10 @@ public class A2OndemandFormattingService : IA2OndemandFormattingService
     /// <returns>Image format</returns>
     private static string GetImageFormatFromImageFileName(string imageFileName)
     {
-        string extention = imageFileName.Split('.').Last().ToLower();
-        return extention switch
+        string fileExtension = imageFileName.Split('.').Last().ToLower();
+        return fileExtension switch
         {
-            "bmp" or "gif" or "jpg" or "jpeg" or "png" or "tif" => extention,
+            "bmp" or "gif" or "jpg" or "jpeg" or "png" or "tif" => fileExtension,
             _ => "wmf",
         };
     }

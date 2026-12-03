@@ -23,7 +23,7 @@ public class InstanceOwner
     public string PersonNumber { get; set; }
 
     /// <summary>
-    /// Gets or sets the organisation number of the party. Null if the party is not an organisation.
+    /// Gets or sets the organization number of the party. Null if the party is not an organization.
     /// </summary>
     [JsonProperty(PropertyName = "organisationNumber")]
     public string OrganisationNumber { get; set; }

@@ -27,15 +27,15 @@ The solution file is `Altinn.Platform.Storage.slnx` (XML-based `.slnx` format �
 ### Core Projects
 
 - **`src/Storage/`** - Main ASP.NET Core Web API application (`Altinn.Platform.Storage.csproj`) containing:
-    - `Controllers/` - API endpoints (instances, data elements, messagebox, cleanup, etc.)
-    - `Services/` - Business logic and domain services
-    - `Repository/` - Persistence layer: `I*Repository` interfaces with `Pg*` PostgreSQL implementations
-    - `Models/` - Data models, query parameter models, and DTOs
-    - `Migration/` - Yuniql SQL migrations and the stored-function/procedure source files
-    - `Authorization/` - Authorization helpers built on Altinn.Common.PEP
-    - `Clients/` - HTTP clients for other platform components
-    - `Telemetry/` - OpenTelemetry enrichers and metrics
-    - `Helpers/`, `Configuration/`, `Health/` - Cross-cutting concerns
+  - `Controllers/` - API endpoints (instances, data elements, messagebox, cleanup, etc.)
+  - `Services/` - Business logic and domain services
+  - `Repository/` - Persistence layer: `I*Repository` interfaces with `Pg*` PostgreSQL implementations
+  - `Models/` - Data models, query parameter models, and DTOs
+  - `Migration/` - Yuniql SQL migrations and the stored-function/procedure source files
+  - `Authorization/` - Authorization helpers built on Altinn.Common.PEP
+  - `Clients/` - HTTP clients for other platform components
+  - `Telemetry/` - OpenTelemetry enrichers and metrics
+  - `Helpers/`, `Configuration/`, `Health/` - Cross-cutting concerns
 
 - **`src/Storage.Interface/`** - Shared DTOs/models (`Instance`, `DataElement`, etc.). Note: the API consumes these via the published **`Altinn.Platform.Storage.Interface` NuGet package** (pinned in the csproj), **not** a project reference — changes to `src/Storage.Interface` do not flow into the API until published. Confirm which one you need before editing.
 
@@ -67,7 +67,7 @@ The solution file is `Altinn.Platform.Storage.slnx` (XML-based `.slnx` format �
 - On CI (`CI=true`) **warnings are treated as errors**. StyleCop (`SA*`) rule severities are configured individually in `.editorconfig` (some `error`, most `warning`, some `none`), so a rule at `warning` severity still fails CI even though it builds locally as a warning — keep code warning-clean.
 - Follow the existing style: file-scoped namespaces and expression-bodied properties/accessors/lambdas (but not methods/constructors). Nullable reference types are enabled in the projects, but many files begin with `#nullable disable`. New files must not add `#nullable disable`. A file that gets significant changes should remove it and annotate the file in full; for a small change, match the file you are in rather than introducing nullable annotations piecemeal.
 - **Changing database logic:** the data layer calls versioned functions/procedures by name (e.g. `storage.readinstancefromquery_v7`). Edit the source `.sql` files in `Migration/FunctionsAndProcedures/` (bump the version suffix, e.g. `_v7` → `_v8`, when changing a signature or behavior that must not break running instances) and update the calling `Pg*Repository`. **Never edit the generated `Migration/vX.YZ/02-functions-and-procedures.sql`** — DbTools regenerates it on build. Schema/structural changes go in a new `Migration/vX.YZ/` folder and are applied by Yuniql on startup.
-- **Comments describe the code, not the change.** A comment must make sense to someone reading the file a year from now with no knowledge of the task that produced it. Never write comments that narrate a fix or a diff — no "fixes the deadlock we saw in …", "previously this used …", "added to handle the bug where …", "changed because the test failed". That reasoning belongs in the commit message or PR description, not the source. Prefer a short comment on *why* the code is the way it is (a non-obvious invariant, a constraint from another component, a deliberate deviation) over a long one restating what the code already says. Default to no comment when the code is self-explanatory; use XML doc comments (`///`) on public members as the codebase already does.
+- **Comments describe the code, not the change.** A comment must make sense to someone reading the file a year from now with no knowledge of the task that produced it. Never write comments that narrate a fix or a diff — no "fixes the deadlock we saw in …", "previously this used …", "added to handle the bug where …", "changed because the test failed". That reasoning belongs in the commit message or PR description, not the source. Prefer a short comment on _why_ the code is the way it is (a non-obvious invariant, a constraint from another component, a deliberate deviation) over a long one restating what the code already says. Default to no comment when the code is self-explanatory; use XML doc comments (`///`) on public members as the codebase already does.
 - Keep controllers thin: validation and normalization that isn't HTTP-specific belongs on the models (see `InstanceQueryParameters`) or in services.
 - Guard/short-circuit helpers in controllers follow a "return `null` to continue, non-null `ActionResult` to return immediately" convention.
 - Preserve literal error-message strings and status codes (including the `499` used for cancelled requests) that tests assert on verbatim when refactoring.

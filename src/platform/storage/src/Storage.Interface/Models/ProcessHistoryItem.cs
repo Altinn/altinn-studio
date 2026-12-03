@@ -24,7 +24,7 @@ public class ProcessHistoryItem
     public string ElementId { get; set; }
 
     /// <summary>
-    /// The occured
+    /// The occurred
     /// </summary>
     public DateTime? Occured { get; set; }
 
@@ -39,7 +39,7 @@ public class ProcessHistoryItem
     public DateTime? Ended { get; set; }
 
     /// <summary>
-    /// An identifier of the entity that performed the action. Organisation number, person identification number or user name.
+    /// An identifier of the entity that performed the action. Organization number, person identification number or user name.
     /// </summary>
     public string PerformedBy { get; set; }
 }

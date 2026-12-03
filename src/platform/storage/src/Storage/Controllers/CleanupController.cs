@@ -344,7 +344,7 @@ public class CleanupController(
             {
                 _logger.LogError(
                     e,
-                    "CleanupController // CleanupDataelements // Error occured when deleting dataElement Id: {Id} Blobstoragepath: {Blobstoragepath}",
+                    "CleanupController // CleanupDataelements // Error occurred when deleting dataElement Id: {Id} Blobstoragepath: {Blobstoragepath}",
                     dataElement.Id,
                     dataElement.BlobStoragePath
                 );
@@ -352,7 +352,7 @@ public class CleanupController(
                 return StatusCode(
                     StatusCodes.Status500InternalServerError,
                     string.Format(
-                        "CleanupController // CleanupDataelements // Error occured when deleting dataElement Id: {0} Blobstoragepath: {1}",
+                        "CleanupController // CleanupDataelements // Error occurred when deleting dataElement Id: {0} Blobstoragepath: {1}",
                         dataElement.Id,
                         dataElement.BlobStoragePath
                     )
@@ -375,12 +375,12 @@ public class CleanupController(
         {
             _logger.LogError(
                 e,
-                "CleanupController // CleanupDataelements // Error occured when deleting orphan blob versions"
+                "CleanupController // CleanupDataelements // Error occurred when deleting orphan blob versions"
             );
             stopwatch.Stop();
             return StatusCode(
                 StatusCodes.Status500InternalServerError,
-                "CleanupController // CleanupDataelements // Error occured when deleting orphan blob versions"
+                "CleanupController // CleanupDataelements // Error occurred when deleting orphan blob versions"
             );
         }
 
@@ -579,7 +579,7 @@ public class CleanupController(
             {
                 _logger.LogError(
                     e,
-                    "CleanupController // CleanupInstancesInternal // Error occured when deleting instance: {AppId}/{InstanceId}",
+                    "CleanupController // CleanupInstancesInternal // Error occurred when deleting instance: {AppId}/{InstanceId}",
                     instance.AppId,
                     $"{instance.InstanceOwner.PartyId}/{instance.Id}"
                 );

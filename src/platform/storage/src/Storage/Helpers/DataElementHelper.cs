@@ -39,7 +39,7 @@ public static class DataElementHelper
     }
 
     /// <summary>
-    /// Throws an exception if the blob storage path isn't in the excpected format.
+    /// Throws an exception if the blob storage path isn't in the expected format.
     /// </summary>
     public static void EnsureExpectedBlobStoragePath(
         DataElementInternal dataElement,

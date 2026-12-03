@@ -77,8 +77,8 @@ public class InstanceMutationsController(
     /// is checked before process-state, presentation-text, data-value, substatus, per-data-type write,
     /// complete-confirmation, and delete-instance authorization. A complete confirmation
     /// additionally requires the <c>complete</c> action and is recorded for the calling
-    /// organisation only; an organisation that already has a confirmation keeps the one it has, and
-    /// the remaining operations commit either way. Only the instance's own organisation can set the
+    /// organization only; an organization that already has a confirmation keeps the one it has, and
+    /// the remaining operations commit either way. Only the instance's own organization can set the
     /// substatus. An admitted replay is a no-op and uses the snapshot
     /// returned by replay admission. For non-replays, operation-specific authorization is evaluated
     /// against the controller's instance snapshot; data-element update and delete references missing

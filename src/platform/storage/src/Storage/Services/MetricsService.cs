@@ -28,7 +28,7 @@ public class MetricsService : IMetricsService
     /// </summary>
     /// <param name="metricsRepository">Metrics repository</param>
     /// <param name="logger">Logger</param>
-    /// <param name="organisationService">Organisation service used to translate service owner codes to org numbers</param>
+    /// <param name="organisationService">Organization service used to translate service owner codes to org numbers</param>
     public MetricsService(
         IMetricsRepository metricsRepository,
         ILogger<MetricsService> logger,
@@ -61,7 +61,7 @@ public class MetricsService : IMetricsService
                 date
             );
             throw new InvalidOperationException(
-                $"Failed to enrich daily instance metrics for {date:yyyy-MM-dd} with organisation numbers.",
+                $"Failed to enrich daily instance metrics for {date:yyyy-MM-dd} with organization numbers.",
                 e
             );
         }

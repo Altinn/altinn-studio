@@ -70,26 +70,30 @@ dotnet test Altinn.Platform.Storage.slnx
 - Start Altinn Storage docker container run the command
 
 Using podman:
-  ```cmd
-  podman compose up -d --build
-  ```
+
+```cmd
+podman compose up -d --build
+```
 
 Using docker:
-  ```cmd
-  docker compose up -d --build
-  ```
+
+```cmd
+docker compose up -d --build
+```
 
 - To stop the container running Altinn Storage run the command
 
 Using podman:
-  ```cmd
-  podman compose stop
-  ```
+
+```cmd
+podman compose stop
+```
 
 Using docker:
-  ```cmd
-  docker compose stop
-  ```
+
+```cmd
+docker compose stop
+```
 
 ### Running the application with .NET
 
@@ -106,6 +110,7 @@ The storage solution is now available locally at http://localhost:5010/.
 To access swagger use http://localhost:5010/swagger.
 
 ## Git blame
+
 This repo has had a few commits that changes lots of files in insignificant ways (csharpier and file-scoped namespaces), that changed a lot of lines so if you keep seeing the same huge commit in git blame, we recommend the following command in the root of the repo.
 
 ```bash

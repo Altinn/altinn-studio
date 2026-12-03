@@ -41,10 +41,10 @@ public class ContentOnDemandController : Controller
 
     // The watermark numbers are in XUnit points (1/72 inch)
     private const int _watermarkWidth = 15;
-    private const int _watermarkHeigth = 155;
+    private const int _watermarkHeight = 155;
     private const int _watermarkMarginW = 18;
     private const int _watermarkMarginH = 5;
-    private const int _watermarkPosition = _watermarkHeigth + _watermarkMarginH;
+    private const int _watermarkPosition = _watermarkHeight + _watermarkMarginH;
 
     private readonly IInstanceRepository _instanceRepository;
     private readonly IBlobRepository _blobRepository;
@@ -586,7 +586,7 @@ public class ContentOnDemandController : Controller
         string watermark
     )
     {
-        XRect rect = new(x, y, _watermarkHeigth, _watermarkWidth);
+        XRect rect = new(x, y, _watermarkHeight, _watermarkWidth);
         XBrush brush = XBrushes.Red;
         XStringFormat format = new()
         {

@@ -228,7 +228,7 @@ public class StudioInstancesController : ControllerBase
         {
             instance.LastChangedBy = await _organisationService.GetOrgNumber(instance.Org, ct)
                 ?? throw new InvalidOperationException(
-                    $"Could not resolve organisation number for service owner '{instance.Org}'."
+                    $"Could not resolve organization number for service owner '{instance.Org}'."
                 );
 
             InstanceInternal deletedInstance = await _instanceRepository.Update(

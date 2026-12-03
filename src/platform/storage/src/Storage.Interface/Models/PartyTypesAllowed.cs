@@ -19,7 +19,7 @@ public class PartyTypesAllowed
     public bool BankruptcyEstate { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether an organisation is allowed to be the owner of an instance.
+    /// Gets or sets a value indicating whether an organization is allowed to be the owner of an instance.
     /// </summary>
     [JsonProperty(PropertyName = "organisation")]
     public bool Organisation { get; set; }

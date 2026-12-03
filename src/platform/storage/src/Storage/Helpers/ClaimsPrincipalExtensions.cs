@@ -91,7 +91,7 @@ public static class ClaimsPrincipalExtensions
 
     /// <summary>
     /// Return the SystemUserClaim value of the authorization_details claim if the principal is a system user.
-    /// Otherwise null. A system user is recognised the way Altinn.Common.PEP recognises it: the claim is a JSON
+    /// Otherwise null. A system user is recognized the way Altinn.Common.PEP recognizes it: the claim is a JSON
     /// object with type urn:altinn:systemuser and at least one system user id. Any other value is ignored.
     /// </summary>
     /// <param name="user">The ClaimsPrincipal to check for the claim value.</param>

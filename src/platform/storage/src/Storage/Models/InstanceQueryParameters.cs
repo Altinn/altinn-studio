@@ -479,7 +479,7 @@ public class InstanceQueryParameters
     }
 
     /// <summary>
-    /// Parses and validates the <see cref="InstanceOwnerIdentifier"/> into a person or organisation number.
+    /// Parses and validates the <see cref="InstanceOwnerIdentifier"/> into a person or organization number.
     /// </summary>
     /// <returns>
     /// A result indicating whether the identifier is valid. When valid, exactly one of
@@ -564,7 +564,7 @@ public class InstanceQueryParameters
 /// </summary>
 /// <param name="IsValid">Whether the identifier was valid.</param>
 /// <param name="Person">The person number, when the identifier refers to a person; otherwise null.</param>
-/// <param name="OrgNo">The organisation number, when the identifier refers to an organisation; otherwise null.</param>
+/// <param name="OrgNo">The organization number, when the identifier refers to an organization; otherwise null.</param>
 /// <param name="ErrorMessage">A description of the validation failure, when <paramref name="IsValid"/> is false; otherwise null.</param>
 public readonly record struct InstanceOwnerIdentifierParseResult(
     bool IsValid,

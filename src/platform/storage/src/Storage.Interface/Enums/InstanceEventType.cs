@@ -23,7 +23,7 @@ public enum InstanceEventType
     Saved,
 
     /// <summary>
-    /// Instance submited event.
+    /// Instance submitted event.
     /// </summary>
     Submited,
 

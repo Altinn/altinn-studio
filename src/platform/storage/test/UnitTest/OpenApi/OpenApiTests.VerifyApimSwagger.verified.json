@@ -120,12 +120,12 @@
         "tags": [
           "Applications"
         ],
-        "summary": "Get the metadata for a spesific application based on the given application identifiers.",
+        "summary": "Get the metadata for a specific application based on the given application identifiers.",
         "parameters": [
           {
             "name": "org",
             "in": "path",
-            "description": "Unique identifier of the organisation responsible for the app.",
+            "description": "Unique identifier of the organization responsible for the app.",
             "required": true,
             "schema": {
               "type": "string"
@@ -134,7 +134,7 @@
           {
             "name": "app",
             "in": "path",
-            "description": "Application identifier which is unique within an organisation.",
+            "description": "Application identifier which is unique within an organization.",
             "required": true,
             "schema": {
               "type": "string"
@@ -251,7 +251,7 @@
           {
             "name": "org",
             "in": "path",
-            "description": "Unique identifier of the organisation responsible for the app.",
+            "description": "Unique identifier of the organization responsible for the app.",
             "required": true,
             "schema": {
               "type": "string"
@@ -260,7 +260,7 @@
           {
             "name": "app",
             "in": "path",
-            "description": "Application identifier which is unique within an organisation.",
+            "description": "Application identifier which is unique within an organization.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1757,7 +1757,7 @@
           "InstanceMutations"
         ],
         "summary": "Commits a batch of mutations for a single instance.\nFor multipart requests, the first part must be the `mutation` JSON field;\neach subsequent part must match exactly one `contentPartName` in the request.\nUnknown, duplicate, or missing file parts are rejected with 400 Bad Request.",
-        "description": "After the request is validated, the instance is loaded and the caller is authorized to\n`write` to it. Then idempotent replay\nis checked before process-state, presentation-text, data-value, substatus, per-data-type write,\ncomplete-confirmation, and delete-instance authorization. A complete confirmation\nadditionally requires the `complete` action and is recorded for the calling\norganisation only; an organisation that already has a confirmation keeps the one it has, and\nthe remaining operations commit either way. Only the instance's own organisation can set the\nsubstatus. An admitted replay is a no-op and uses the snapshot\nreturned by replay admission. For non-replays, operation-specific authorization is evaluated\nagainst the controller's instance snapshot; data-element update and delete references missing\nfrom that snapshot are rejected by later plan validation. Process-state authorization admits a\nmutation on an instance without a current task only from the app that owns the instance. A\ndelete-instance mutation returns 403 while the application's\n`PreventInstanceDeletionForDays` period, counted from when the instance was archived, has\nnot passed. A missing instance returns 404 before any authorization.\n`processState.state` cannot be combined with data-element creates, updates, or deletes\n(400). A data-element create, update, or delete of a data type with `taskIds` returns 409\nunless the instance's current task is in `taskIds`; once the process has ended, elements\nof a data type with `autoDeleteOnProcessEnd` may still be deleted.",
+        "description": "After the request is validated, the instance is loaded and the caller is authorized to\n`write` to it. Then idempotent replay\nis checked before process-state, presentation-text, data-value, substatus, per-data-type write,\ncomplete-confirmation, and delete-instance authorization. A complete confirmation\nadditionally requires the `complete` action and is recorded for the calling\norganization only; an organization that already has a confirmation keeps the one it has, and\nthe remaining operations commit either way. Only the instance's own organization can set the\nsubstatus. An admitted replay is a no-op and uses the snapshot\nreturned by replay admission. For non-replays, operation-specific authorization is evaluated\nagainst the controller's instance snapshot; data-element update and delete references missing\nfrom that snapshot are rejected by later plan validation. Process-state authorization admits a\nmutation on an instance without a current task only from the app that owns the instance. A\ndelete-instance mutation returns 403 while the application's\n`PreventInstanceDeletionForDays` period, counted from when the instance was archived, has\nnot passed. A missing instance returns 404 before any authorization.\n`processState.state` cannot be combined with data-element creates, updates, or deletes\n(400). A data-element create, update, or delete of a data type with `taskIds` returns 409\nunless the instance's current task is in `taskIds`; once the process has ended, elements\nof a data type with `autoDeleteOnProcessEnd` may still be deleted.",
         "parameters": [
           {
             "name": "instanceOwnerPartyId",
@@ -3965,7 +3965,7 @@
         "tags": [
           "Migration"
         ],
-        "summary": "Delete migrated instance and releated data",
+        "summary": "Delete migrated instance and related data",
         "parameters": [
           {
             "name": "instanceGuid",
@@ -4295,7 +4295,7 @@
           {
             "name": "instanceGuid",
             "in": "path",
-            "description": "The id of the instance whos process history to retrieve.",
+            "description": "The id of the instance whose process history to retrieve.",
             "required": true,
             "schema": {
               "type": "string",
@@ -6346,7 +6346,7 @@
           },
           "presentationText": {
             "type": "string",
-            "description": "Presentation text is a dynamically created text that have been retrieved from data elements\nand stored on the instance. The text can be used to make it easy to separate instaces from\nthe same app when displayed by the portal message box.",
+            "description": "Presentation text is a dynamically created text that have been retrieved from data elements\nand stored on the instance. The text can be used to make it easy to separate instances from\nthe same app when displayed by the portal message box.",
             "nullable": true
           },
           "dataValues": {
@@ -6511,7 +6511,7 @@
         "properties": {
           "printBackground": {
             "type": "boolean",
-            "description": "Indicate wheter the background should be included."
+            "description": "Indicate whether the background should be included."
           },
           "format": {
             "type": "string",
@@ -6993,7 +6993,7 @@
           },
           "org": {
             "type": "string",
-            "description": "Application owner identifier, usually a abbreviation of organisation name. All in lower case.",
+            "description": "Application owner identifier, usually a abbreviation of organization name. All in lower case.",
             "nullable": true
           },
           "app": {
@@ -7084,7 +7084,7 @@
           },
           "org": {
             "type": "string",
-            "description": "Application owner identifier, usually a abbreviation of organisation name. All in lower case.",
+            "description": "Application owner identifier, usually a abbreviation of organization name. All in lower case.",
             "nullable": true
           },
           "app": {

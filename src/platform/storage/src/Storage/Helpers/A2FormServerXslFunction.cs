@@ -958,7 +958,7 @@ public class A2FormServerXslFunction
         }
         catch
         {
-            // ignore error, unformated string is returned
+            // ignore error, unformatted string is returned
         }
 
         return str;

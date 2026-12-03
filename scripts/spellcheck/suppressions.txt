@@ -34,29 +34,51 @@
 # in the contract-adjacent trees. The bare word stays enforced everywhere:
 # prose, comments, docs and any standalone `organisation` variable.
 @identifier-part
-@paths src/App/backend/** src/App/frontend/** src/Designer/backend/** src/Designer/frontend/** src/Runtime/localtest/**
+@paths src/App/backend/** src/App/frontend/** src/Designer/backend/** src/Designer/frontend/** src/Runtime/localtest/** src/platform/storage/**
 Organisation
 organisation
 
 # plural identifier forms derived from the same DTO family (OrganisationNumbers, …)
 @identifier-part
-@paths src/App/backend/** src/Designer/backend/** src/Runtime/localtest/**
+@paths src/App/backend/** src/Designer/backend/** src/Runtime/localtest/** src/platform/storage/**
 Organisations
 
 # Altinn.Platform.Storage.Interface ProcessElementInfo.Occured wire property
 @identifiers Occured
-@paths src/Runtime/localtest/** src/App/backend/**
+@paths src/Runtime/localtest/** src/App/backend/** src/platform/storage/**
 Occured
 
 # Storage InstanceEventType.Submited enum member (instance event wire value)
 @identifiers Submited
-@paths src/App/backend/** src/Runtime/localtest/**
+@paths src/App/backend/** src/Runtime/localtest/** src/platform/storage/**
 Submited
 
 # doc comments quoting the submited instance-event wire value in query examples
 @identifiers submited
-@paths src/Runtime/localtest/**
+@paths src/Runtime/localtest/** src/platform/storage/src/Storage/Controllers/InstanceEventsController.cs
 submited
+
+# ChangableElement, the base class of the models in Altinn.Platform.Storage.Interface
+@identifiers ChangableElement
+@paths src/platform/storage/**
+Changable
+
+# PartyTypesAllowed.Organisation with its `organisation` JSON key, and the PartyType member
+# that Storage parses from the type in an instance owner identifier
+@identifiers Organisation organisation
+@paths src/platform/storage/src/Storage.Interface/Models/PartyTypesAllowed.cs src/platform/storage/src/Storage/Models/PartyType.cs src/platform/storage/src/Storage/Models/InstanceQueryParameters.cs
+Organisation
+organisation
+
+# Storage's convertionStatus table, which a migration that has run in every environment creates
+@identifiers convertionStatus
+@paths src/platform/storage/src/Storage/Migration/**
+convertion
+
+# IFileAnalyser, the interface in the App backend that the doc comment on enabledFileAnalysers names
+@identifiers IFileAnalyser
+@paths src/platform/storage/src/Storage.Interface/Models/DataType.cs
+Analyser
 
 # Storage application metadata wire field
 @identifiers AllowedContributers allowedContributers

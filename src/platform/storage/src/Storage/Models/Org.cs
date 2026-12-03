@@ -4,12 +4,12 @@ using System.Text.Json.Serialization;
 namespace Altinn.Platform.Storage.Models;
 
 /// <summary>
-/// Describes an organisation
+/// Describes an organization
 /// </summary>
 public class Org
 {
     /// <summary>
-    /// Name of organisation. With language support
+    /// Name of organization. With language support
     /// </summary>
     [JsonPropertyName("name")]
     public Dictionary<string, string>? Name { get; set; }
@@ -21,7 +21,7 @@ public class Org
     public string? Logo { get; set; }
 
     /// <summary>
-    /// The organisation number
+    /// The organization number
     /// </summary>
     [JsonPropertyName("orgnr")]
     public string? Orgnr { get; set; }
@@ -33,7 +33,7 @@ public class Org
     public string? Homepage { get; set; }
 
     /// <summary>
-    /// The environments available for the organzation
+    /// The environments available for the organization
     /// </summary>
     [JsonPropertyName("environments")]
     public List<string> Environments { get; set; } = [];

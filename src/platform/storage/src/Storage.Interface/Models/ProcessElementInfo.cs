@@ -36,7 +36,7 @@ public class ProcessElementInfo
     public string Name { get; set; }
 
     /// <summary>
-    /// Gets or sets an altinn specific task type which specifies the wanted behaviour of the task.
+    /// Gets or sets an altinn specific task type which specifies the wanted behavior of the task.
     /// </summary>
     [JsonProperty(PropertyName = "altinnTaskType")]
     public string AltinnTaskType { get; set; }

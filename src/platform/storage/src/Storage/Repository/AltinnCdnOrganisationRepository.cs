@@ -14,7 +14,7 @@ using Microsoft.Extensions.Options;
 namespace Altinn.Platform.Storage.Repository;
 
 /// <summary>
-/// Repository for the Altinn CDN organisation list
+/// Repository for the Altinn CDN organization list
 /// </summary>
 public class AltinnCdnOrganisationRepository : IOrganisationRepository
 {
@@ -55,19 +55,19 @@ public class AltinnCdnOrganisationRepository : IOrganisationRepository
     )
     {
         if (
-            _memoryCache.TryGetValue(_cacheKey, out IReadOnlyDictionary<string, Org>? organisations)
-            && organisations is not null
+            _memoryCache.TryGetValue(_cacheKey, out IReadOnlyDictionary<string, Org>? organizations)
+            && organizations is not null
         )
         {
-            return organisations;
+            return organizations;
         }
 
         await _cacheFillLock.WaitAsync(cancellationToken);
         try
         {
-            if (_memoryCache.TryGetValue(_cacheKey, out organisations) && organisations is not null)
+            if (_memoryCache.TryGetValue(_cacheKey, out organizations) && organizations is not null)
             {
-                return organisations;
+                return organizations;
             }
 
             using HttpRequestMessage requestMessage = new(

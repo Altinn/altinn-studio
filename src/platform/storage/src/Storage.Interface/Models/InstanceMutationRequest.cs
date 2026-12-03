@@ -56,14 +56,14 @@ public class InstanceMutationRequest
 
     /// <summary>
     /// Whether to record a complete confirmation for the calling stakeholder. The stakeholder is the
-    /// caller's organisation and Storage times the confirmation, so a confirmation cannot be recorded
+    /// caller's organization and Storage times the confirmation, so a confirmation cannot be recorded
     /// on another stakeholder's behalf. A stakeholder that has already confirmed is left as it is.
     /// </summary>
     [JsonProperty(PropertyName = "addCompleteConfirmation")]
     public bool AddCompleteConfirmation { get; set; }
 
     /// <summary>
-    /// The instance's new substatus. Only the instance's own organisation can set it, and it
+    /// The instance's new substatus. Only the instance's own organization can set it, and it
     /// needs a label. Null leaves the substatus unchanged; a substatus cannot be removed.
     /// </summary>
     [JsonProperty(PropertyName = "substatus")]
@@ -79,7 +79,7 @@ public class InstanceMutationRequest
     /// <summary>
     /// Optional value of 1 to 4096 characters that Storage keeps, without reading it, with the mutation's
     /// idempotency record and returns on replay. It needs an idempotency key, only the instance's own
-    /// organisation can set it, and it may be the only operation in a mutation.
+    /// organization can set it, and it may be the only operation in a mutation.
     /// </summary>
     [JsonProperty(PropertyName = "callerResult")]
     public string CallerResult { get; set; }

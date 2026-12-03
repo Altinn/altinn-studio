@@ -32,7 +32,7 @@ public class Instance : ChangableElement
     public string AppId { get; set; }
 
     /// <summary>
-    /// Gets or sets application owner identifier, usually a abbreviation of organisation name. All in lower case.
+    /// Gets or sets application owner identifier, usually a abbreviation of organization name. All in lower case.
     /// </summary>
     [JsonProperty(PropertyName = "org")]
     public string Org { get; set; }

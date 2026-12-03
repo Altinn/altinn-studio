@@ -106,7 +106,7 @@ public class PdfGeneratorClient : IPdfGeneratorClient
     public class PdfGeneratorRequestOptions
     {
         /// <summary>
-        /// Indicate wheter the background should be included.
+        /// Indicate whether the background should be included.
         /// </summary>
         public bool PrintBackground { get; set; } = true;
 

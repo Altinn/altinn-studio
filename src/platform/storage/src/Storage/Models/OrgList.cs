@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace Altinn.Platform.Storage.Models;
 
 /// <summary>
-/// Defines a list of organisations
+/// Defines a list of organizations
 /// </summary>
 public class OrgList
 {
