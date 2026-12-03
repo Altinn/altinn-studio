@@ -1572,6 +1572,13 @@ public class InstancesController : ControllerBase
             {
                 DataType dt = dts.First(dt => dt.Id.Equals(de.DataType, StringComparison.Ordinal));
 
+                // The source is read with the caller's token, which Storage lets past the required action when it is
+                // the service owner's, so data the caller may not read stays where it is
+                if (await _dataElementAccessChecker.CanRead(sourceInstance, dt) is false)
+                {
+                    continue;
+                }
+
                 object data = await _dataClient.GetFormData(
                     sourceInstance,
                     de,
@@ -1648,8 +1655,13 @@ public class InstancesController : ControllerBase
                 continue;
             }
 
-            if (binaryDataTypes.Any(dt => dt.Id.Equals(de.DataType, StringComparison.Ordinal)))
+            if (binaryDataTypes.Find(dt => dt.Id.Equals(de.DataType, StringComparison.Ordinal)) is { } binaryDataType)
             {
+                if (await _dataElementAccessChecker.CanRead(sourceInstance, binaryDataType) is false)
+                {
+                    continue;
+                }
+
                 using var binaryDataStream = await _dataClient.GetBinaryData(
                     instanceOwnerPartyId,
                     sourceInstanceGuid,
