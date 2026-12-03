@@ -24,7 +24,7 @@ public sealed class Utf8TextFileTests : IDisposable
             withBom ? [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("æfter")] : Encoding.UTF8.GetBytes("æfter"),
             bytes
         );
-        Assert.Equal([file], Directory.GetFiles(FolderOf(file)));
+        Assert.Equal(["file.txt"], Directory.GetFiles(FolderOf(file)).Select(Path.GetFileName));
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public sealed class Utf8TextFileTests : IDisposable
             File.SetUnixFileMode(folder, mode);
         }
 
-        Assert.Equal([file], Directory.GetFiles(folder));
+        Assert.Equal(["file.txt"], Directory.GetFiles(folder).Select(Path.GetFileName));
     }
 
     [Fact]
