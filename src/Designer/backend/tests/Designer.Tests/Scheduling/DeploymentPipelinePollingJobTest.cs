@@ -93,13 +93,13 @@ public class DeploymentPipelinePollingJobTest : IDisposable
         Assert.NotNull(capturedAppMetadata);
         Assert.False(capturedAppMetadata.CopyInstanceSettings.Enabled);
         Assert.Equal(
-            nameof(AppStatus.Deprecated),
+            nameof(AppStatus.Withdrawn),
             JsonNode.Parse(capturedAppMetadataJson)?["status"]?.GetValue<string>()
         );
     }
 
     [Fact]
-    public async Task Execute_UndeploySucceeded_SetsDeprecatedStatusInResourceRegistry()
+    public async Task Execute_UndeploySucceeded_SetsWithdrawnStatusInResourceRegistry()
     {
         // Arrange
         var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
@@ -111,7 +111,7 @@ public class DeploymentPipelinePollingJobTest : IDisposable
 
         // Assert
         fixture.MockApplicationInformationService.Verify(
-            x => x.UpdateResourceRegistryStatusAsync("testorg", "testapp", "tt02", AppStatus.Deprecated),
+            x => x.UpdateResourceRegistryStatusAsync("testorg", "testapp", "tt02", AppStatus.Withdrawn),
             Times.Once
         );
     }
@@ -178,7 +178,7 @@ public class DeploymentPipelinePollingJobTest : IDisposable
     }
 
     [Fact]
-    public async Task Execute_UndeploySucceeded_AppDeployedAgainAfterUndeploy_SkipsDeprecation()
+    public async Task Execute_UndeploySucceeded_AppDeployedAgainAfterUndeploy_SkipsWithdrawal()
     {
         // Arrange
         var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
@@ -224,7 +224,7 @@ public class DeploymentPipelinePollingJobTest : IDisposable
     }
 
     [Fact]
-    public async Task Execute_UndeploySucceeded_LatestDeployBeforeUndeploy_SetsDeprecatedStatus()
+    public async Task Execute_UndeploySucceeded_LatestDeployBeforeUndeploy_SetsWithdrawnStatus()
     {
         // Arrange
         var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
@@ -240,13 +240,13 @@ public class DeploymentPipelinePollingJobTest : IDisposable
 
         // Assert
         fixture.MockApplicationInformationService.Verify(
-            x => x.UpdateResourceRegistryStatusAsync("testorg", "testapp", "tt02", AppStatus.Deprecated),
+            x => x.UpdateResourceRegistryStatusAsync("testorg", "testapp", "tt02", AppStatus.Withdrawn),
             Times.Once
         );
     }
 
     [Fact]
-    public async Task Execute_UndeploySucceeded_StorageUpdateFails_StillSetsDeprecatedStatusInResourceRegistry()
+    public async Task Execute_UndeploySucceeded_StorageUpdateFails_StillSetsWithdrawnStatusInResourceRegistry()
     {
         // Arrange
         var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
@@ -268,7 +268,7 @@ public class DeploymentPipelinePollingJobTest : IDisposable
 
         // Assert
         fixture.MockApplicationInformationService.Verify(
-            x => x.UpdateResourceRegistryStatusAsync("testorg", "testapp", "tt02", AppStatus.Deprecated),
+            x => x.UpdateResourceRegistryStatusAsync("testorg", "testapp", "tt02", AppStatus.Withdrawn),
             Times.Once
         );
     }

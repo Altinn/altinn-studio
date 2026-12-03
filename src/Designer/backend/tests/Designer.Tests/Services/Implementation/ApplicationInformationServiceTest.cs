@@ -81,7 +81,7 @@ public class ApplicationInformationServiceTest
             Org,
             App,
             envName,
-            AppStatus.Deprecated
+            AppStatus.Withdrawn
         );
 
         // Assert
@@ -90,7 +90,7 @@ public class ApplicationInformationServiceTest
             r =>
                 r.PublishServiceResource(
                     It.Is<ServiceResource>(resource =>
-                        resource.Identifier == ResourceId && resource.Status == nameof(AppStatus.Deprecated)
+                        resource.Identifier == ResourceId && resource.Status == nameof(AppStatus.Withdrawn)
                     ),
                     expectedResourceRegistryEnvName,
                     null
@@ -156,7 +156,7 @@ public class ApplicationInformationServiceTest
             Org,
             App,
             "tt02",
-            AppStatus.Deprecated
+            AppStatus.Withdrawn
         );
 
         // Assert
