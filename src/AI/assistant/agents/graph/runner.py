@@ -15,7 +15,6 @@ from shared.utils.langfuse_utils import (
     is_langfuse_enabled,
     propagate_span_attributes,
 )
-from shared.utils.logging_utils import get_logger
 from shared.utils.pii_masking import session_masker
 
 from .nodes.agentic_loop_node import handle as agentic_loop_node
@@ -30,9 +29,6 @@ class WorkflowCancelled(Exception):
 def _raise_if_cancelled(state: AgentState, event_sink: EventSink) -> None:
     if event_sink.is_cancelled(state.session_id):
         raise WorkflowCancelled(f"Session {state.session_id} was cancelled")
-
-
-log = get_logger(__name__)
 
 
 async def _run_steps(state: AgentState, event_sink: EventSink) -> AgentState:
@@ -250,9 +246,7 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
             return None
         final_state = await _run_steps(state, event_sink)
 
-    # Check if cancelled during execution
-    if event_sink.is_cancelled(state.session_id):
-        raise WorkflowCancelled(f"Session {state.session_id} was cancelled")
+    _raise_if_cancelled(state, event_sink)
 
     # Send completion event
     success = bool(final_state.tests_passed)

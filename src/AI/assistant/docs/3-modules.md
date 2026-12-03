@@ -2,7 +2,7 @@
 
 _What main modules does the service have, and how do they operate together?_
 
-The service is one Python process. It uses `asyncio`, so many runs can share the process. Plain function calls run the steps in order. The agentic loop itself is plain Python code in `src/AI/assistant/agents/core/loop.py`.
+The service is one Python process. It uses `asyncio`, so many runs can share the process. Plain function calls run the steps in order. The agentic loop is plain Python code in `src/AI/assistant/agents/core/loop.py`.
 
 | Folder                                | Job                                                                                                                                             |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
