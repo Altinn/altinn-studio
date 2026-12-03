@@ -409,6 +409,11 @@
       "matchPackageNames": ["github.com/golangci/golangci-lint/v2"],
       "groupName": "golangci-lint",
       "groupSlug": "golangci-lint"
+    },
+    {
+      "description": "altinn-storage still builds, tests and updates Storage. An update made here would run none of Storage's tests and would conflict with the next sync from altinn-storage. Remove this rule when Storage's workflows move here, and bring the rules in src/platform/storage/renovate.json along, such as the hold on PDFsharp",
+      "matchFileNames": ["src/platform/storage/**"],
+      "enabled": false
     }
   ],
   "schedule": ["* 7-15 * * 1-5"],

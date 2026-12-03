@@ -5,7 +5,7 @@ The legacy PDF generator turns HTML into a PDF. It is version 1 of
 Chrome. Apps used it until [pdf3](../../Runtime/pdf3/README.md) replaced it.
 
 Storage is the only caller left. Its
-[on-demand endpoint](https://github.com/Altinn/altinn-storage/blob/main/src/Storage/Controllers/ContentOnDemandController.cs)
+[on-demand endpoint](../storage/src/Storage/Controllers/ContentOnDemandController.cs)
 uses it to make PDFs of forms archived from Altinn 2. pdf3 cannot take over, because it renders a page from a URL and
 Storage sends the HTML itself.
 
