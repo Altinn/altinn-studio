@@ -68,6 +68,14 @@ describe('SubHeader', () => {
     ).toBeInTheDocument();
   });
 
+  it('should not validate a data model repository', () => {
+    const getAppValidation = vi.fn();
+    renderSubHeader({ queries: { getAppValidation }, path: `/${org}/${org}-datamodels` });
+
+    expect(getAppValidation).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+  });
+
   it('should keep the validation dialog mounted while revalidating', async () => {
     const validationResult: AppValidationResult = {
       isValid: false,
@@ -166,6 +174,7 @@ type Props<T> = {
   pageHeaderContextProps?: Partial<PageHeaderContextProps>;
   queries?: Partial<ServicesContextProps>;
   queryClient?: QueryClient;
+  path?: string;
 };
 
 const renderSubHeader = ({
@@ -173,10 +182,13 @@ const renderSubHeader = ({
   pageHeaderContextProps,
   queries,
   queryClient,
+  path,
 }: Partial<Props<SubHeaderProps>> = {}) => {
   return renderWithProviders(
     queries,
     queryClient,
+    {},
+    path,
   )(
     <FeatureFlagsContextProvider value={{ flags: [] }}>
       <PageHeaderContext.Provider value={{ ...pageHeaderContextMock, ...pageHeaderContextProps }}>

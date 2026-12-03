@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import classes from './CreateRelease.module.css';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, ReactElement } from 'react';
 import { versionNameValid } from './utils';
 import { useBranchStatusQuery, useAppReleasesQuery, useOrgListQuery } from '../../../hooks/queries';
 import { useCreateReleaseMutation } from '../../../hooks/mutations';
@@ -39,7 +39,6 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
   const repoOwnerIsServiceOwner = isServiceOwnerOrg(orgs, org);
   const { data: selectedMaskinportenScopes } = useGetSelectedScopesQuery(repoOwnerIsServiceOwner);
   const { refetch: getBranchStatus } = useBranchStatusQuery(org, app, branchName);
-  const { data: appValidationResult } = useAppValidationQuery(org, app);
   const { t } = useTranslation();
 
   const handleTagNameChange = (e: ChangeEvent<HTMLInputElement>) =>
@@ -66,9 +65,6 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
     }
   };
 
-  const appHasCriticalErrors = appHasCriticalValidationErrors(
-    Object.keys(appValidationResult?.errors ?? {}),
-  );
   const validVersionName = tagName && versionNameValid(releases, tagName);
   const canBuild = validVersionName;
   const shouldShowMaskinportenScopesNotice =
@@ -80,34 +76,7 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
 
   return (
     <div className={classes.createReleaseForm}>
-      {appValidationResult?.isValid === false && appHasCriticalErrors && (
-        <StudioAlert data-color='danger'>
-          <StudioHeading data-size='xs'>{t('app_create_release.validation_errors')}</StudioHeading>
-          <StudioDialog.TriggerContext>
-            <Trans i18nKey='app_create_release.validation_error_message'>
-              <StudioDialog.Trigger
-                className={classes.validationDialogTrigger}
-                variant='tertiary'
-              ></StudioDialog.Trigger>
-            </Trans>
-            <AppValidationDialog />
-          </StudioDialog.TriggerContext>
-        </StudioAlert>
-      )}
-      {appValidationResult?.isValid === false && !appHasCriticalErrors && (
-        <StudioAlert data-color='warning'>
-          <StudioHeading data-size='xs'>{t('app_create_release.validation_warning')}</StudioHeading>
-          <StudioDialog.TriggerContext>
-            <Trans i18nKey='app_create_release.validation_warning_message'>
-              <StudioDialog.Trigger
-                className={classes.validationDialogTrigger}
-                variant='tertiary'
-              ></StudioDialog.Trigger>
-            </Trans>
-            <AppValidationDialog />
-          </StudioDialog.TriggerContext>
-        </StudioAlert>
-      )}
+      <AppValidationAlert org={org} app={app} />
       {shouldShowMaskinportenScopesNotice && (
         <StudioAlert data-color='info'>
           <StudioParagraph>{t('app_create_release.maskinporten_scopes_auto_add')}</StudioParagraph>
@@ -156,3 +125,73 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
     </div>
   );
 }
+
+type AppValidationAlertProps = {
+  org: string;
+  app: string;
+};
+
+function AppValidationAlert({ org, app }: AppValidationAlertProps): ReactElement | null {
+  const { t } = useTranslation();
+  // The user opens this page on purpose before publishing, and no validation request mounts it, so it may retry a
+  // validation that failed.
+  const {
+    data: validationResult,
+    dataUpdatedAt: validationUpdatedAt,
+    isError: validationFailed,
+    isFetching: isValidating,
+    refetch: refetchValidation,
+  } = useAppValidationQuery(org, app, { retryOnMount: true });
+
+  if (!validationResult) {
+    if (!validationFailed) return null;
+    return (
+      <StudioAlert data-color='warning'>
+        <StudioParagraph>{t('app_create_release.validation_failed')}</StudioParagraph>
+        <StudioButton
+          variant='secondary'
+          loading={isValidating}
+          onClick={() => refetchValidation()}
+        >
+          {t('app_create_release.validation_failed_retry')}
+        </StudioButton>
+      </StudioAlert>
+    );
+  }
+  if (validationResult.isValid) return null;
+
+  const hasCriticalErrors = appHasCriticalValidationErrors(
+    Object.keys(validationResult.errors ?? {}),
+  );
+  const { color, headingKey, messageKey } = hasCriticalErrors ? criticalAlert : warningAlert;
+  return (
+    <StudioAlert data-color={color}>
+      <StudioHeading data-size='xs'>{t(headingKey)}</StudioHeading>
+      <StudioDialog.TriggerContext>
+        <Trans i18nKey={messageKey}>
+          <StudioDialog.Trigger
+            className={classes.validationDialogTrigger}
+            variant='tertiary'
+          ></StudioDialog.Trigger>
+        </Trans>
+        <AppValidationDialog
+          validationResult={validationResult}
+          validationUpdatedAt={validationUpdatedAt}
+          validationFailed={validationFailed}
+        />
+      </StudioDialog.TriggerContext>
+    </StudioAlert>
+  );
+}
+
+const criticalAlert = {
+  color: 'danger',
+  headingKey: 'app_create_release.validation_errors',
+  messageKey: 'app_create_release.validation_error_message',
+} as const;
+
+const warningAlert = {
+  color: 'warning',
+  headingKey: 'app_create_release.validation_warning',
+  messageKey: 'app_create_release.validation_warning_message',
+} as const;

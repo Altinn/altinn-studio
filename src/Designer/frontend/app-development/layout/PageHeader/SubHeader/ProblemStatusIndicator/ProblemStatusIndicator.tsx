@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { StudioButton, StudioDialog } from '@designer/components';
 import {
   CheckmarkCircleFillIcon,
@@ -13,87 +14,84 @@ import classes from '../SubHeader.module.css';
 
 export type ProblemStatusIndicatorProps = {
   validationResult: AppValidationResult | undefined;
-  refetchValidation: () => void;
-  validationPending: boolean;
+  validationUpdatedAt: number;
+  isValidating: boolean;
+  validationFailed: boolean;
+  onRevalidate: () => void;
 };
 
 export const ProblemStatusIndicator = ({
   validationResult,
-  refetchValidation,
-  validationPending,
-}: ProblemStatusIndicatorProps) => {
+  validationUpdatedAt,
+  isValidating,
+  validationFailed,
+  onRevalidate,
+}: ProblemStatusIndicatorProps): ReactElement | null => {
   const { t } = useTranslation();
-  const revalidate = () => {
-    refetchValidation();
-  };
 
-  // The dialog reads the validation query too, and react-query fetches a query without data, or with stale data, when
-  // a component reading it mounts. So the dialog must not be unmounted on each request or rendered without a result:
-  // either makes a failing validation repeat endlessly.
-  if (validationPending && !validationResult) {
-    return <StudioButton variant='tertiary' loading data-testid='loading-spinner'></StudioButton>;
-  }
+  // Without a result, the spinner and the failure button replace each other. With one, the indicator stays mounted
+  // while it revalidates and only shows that it is loading, so an open dialog stays open.
   if (!validationResult) {
+    if (isValidating) {
+      return <StudioButton variant='tertiary' loading data-testid='loading-spinner' />;
+    }
+    if (!validationFailed) return null;
     return (
       <StudioButton
         variant='tertiary'
         data-color='danger'
         icon={<SectionHeaderWarningIcon data-testid='validation-failed-icon' />}
         title={t('app_validation.failed')}
-        onClick={revalidate}
-      ></StudioButton>
+        onClick={onRevalidate}
+      />
     );
   }
-  if (validationResult?.isValid) {
+
+  const revalidationFailedTitle = validationFailed
+    ? t('app_validation.revalidation_failed')
+    : undefined;
+
+  if (validationResult.isValid) {
     return (
       <StudioButton
         variant='tertiary'
         icon={<CheckmarkCircleFillIcon data-testid='checkmark-icon' />}
-        loading={validationPending}
-        onClick={revalidate}
-      ></StudioButton>
+        title={revalidationFailedTitle}
+        loading={isValidating}
+        onClick={onRevalidate}
+      />
     );
   }
 
-  const getValidationStatus = (): ValidationSeverity => {
-    const errorKeys = Object.keys(validationResult.errors || {});
-    const hasCriticalErrors = appHasCriticalValidationErrors(errorKeys);
-    return hasCriticalErrors ? ValidationSeverity.ERROR : ValidationSeverity.WARNING;
-  };
-
-  const getStatusIcon = (status: ValidationSeverity) => {
-    switch (status) {
-      case ValidationSeverity.INFO:
-        return null;
-      case ValidationSeverity.WARNING:
-        return <ExclamationmarkTriangleIcon data-testid='warning-icon' />;
-      case ValidationSeverity.ERROR:
-        return <SectionHeaderWarningIcon data-testid='error-icon' />;
-    }
-  };
-
-  const members = Object.entries(validationResult.errors || {});
-  enum ValidationSeverity {
-    INFO = 'INFO',
-    WARNING = 'WARNING',
-    ERROR = 'ERROR',
-  }
-  const validationSeverity = getValidationStatus();
-  const icon = getStatusIcon(validationSeverity);
-
-  const dataColor = validationSeverity === ValidationSeverity.WARNING ? 'warning' : 'danger';
+  const errorKeys = Object.keys(validationResult.errors ?? {});
+  const { icon, color } = severityDisplay[getSeverity(errorKeys)];
   return (
     <StudioDialog.TriggerContext>
       <StudioDialog.Trigger
         variant='tertiary'
         icon={icon}
-        data-color={dataColor}
+        data-color={color}
         className={classes.validationButton}
-        loading={validationPending}
+        title={revalidationFailedTitle}
+        loading={isValidating}
       >
-        {members.length}
+        {errorKeys.length}
       </StudioDialog.Trigger>
-      <AppValidationDialog />
+      <AppValidationDialog
+        validationResult={validationResult}
+        validationUpdatedAt={validationUpdatedAt}
+        validationFailed={validationFailed}
+      />
     </StudioDialog.TriggerContext>
   );
+};
+
+type Severity = 'error' | 'warning';
+
+const getSeverity = (errorKeys: string[]): Severity =>
+  appHasCriticalValidationErrors(errorKeys) ? 'error' : 'warning';
+
+const severityDisplay: Record<Severity, { icon: ReactElement; color: 'danger' | 'warning' }> = {
+  error: { icon: <SectionHeaderWarningIcon data-testid='error-icon' />, color: 'danger' },
+  warning: { icon: <ExclamationmarkTriangleIcon data-testid='warning-icon' />, color: 'warning' },
 };

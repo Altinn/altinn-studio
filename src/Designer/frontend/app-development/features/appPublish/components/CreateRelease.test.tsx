@@ -14,6 +14,9 @@ import { BuildResult } from 'app-shared/types/Build';
 import { TestAppRouter } from '@designer/testing/testRoutingUtils';
 import { FeatureFlagsContextProvider } from '@designer/feature-flags';
 import type { OrgList } from 'app-shared/types/OrgList';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryKey } from 'app-shared/types/QueryKey';
+import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
 
 const orgListWithTestOrg: OrgList = {
   orgs: {
@@ -29,7 +32,10 @@ const orgListWithTestOrg: OrgList = {
 
 const branchName = 'feature/new-page';
 
-const renderCreateRelease = (queries?: Partial<ServicesContextProps>) => {
+const renderCreateRelease = (
+  queries?: Partial<ServicesContextProps>,
+  queryClient: QueryClient = createQueryClientMock(),
+) => {
   const allQueries: ServicesContextProps = {
     ...queriesMock,
     ...queries,
@@ -38,7 +44,7 @@ const renderCreateRelease = (queries?: Partial<ServicesContextProps>) => {
   render(
     <FeatureFlagsContextProvider value={{ flags: [] }}>
       <TestAppRouter>
-        <ServicesContextProvider {...allQueries} client={createQueryClientMock()}>
+        <ServicesContextProvider {...allQueries} client={queryClient}>
           <CreateRelease branchName={branchName} />
         </ServicesContextProvider>
       </TestAppRouter>
@@ -276,6 +282,34 @@ describe('CreateRelease', () => {
         screen.getByText(textMock('app_create_release.validation_error_message')),
       ).toBeInTheDocument();
     });
+  });
+
+  it('tells that validation failed and lets the user try again', async () => {
+    const user = userEvent.setup();
+    const getAppValidation = vi.fn().mockRejectedValue(createApiErrorMock(500));
+    renderCreateRelease({ getAppValidation });
+
+    const retryButton = await screen.findByRole('button', {
+      name: textMock('app_create_release.validation_failed_retry'),
+    });
+    expect(screen.getByText(textMock('app_create_release.validation_failed'))).toBeInTheDocument();
+    await user.click(retryButton);
+
+    await waitFor(() => expect(getAppValidation).toHaveBeenCalledTimes(2));
+  });
+
+  it('validates again when opened after a validation failed', async () => {
+    const queryClient = createQueryClientMock();
+    await queryClient
+      .fetchQuery({
+        queryKey: [QueryKey.AppValidation, org, app],
+        queryFn: () => Promise.reject(createApiErrorMock(500)),
+      })
+      .catch(() => {});
+    const getAppValidation = vi.fn().mockResolvedValue({ isValid: true, errors: {} });
+    renderCreateRelease({ getAppValidation }, queryClient);
+
+    await waitFor(() => expect(getAppValidation).toHaveBeenCalledTimes(1));
   });
 
   it('shows warning validation message when app has non-critical validation errors', async () => {

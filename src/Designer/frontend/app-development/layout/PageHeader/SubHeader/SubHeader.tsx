@@ -24,11 +24,15 @@ export const SubHeader = ({ hasRepoError }: SubHeaderProps): ReactElement => {
   const { org, app } = useStudioEnvironmentParams();
   const repositoryType = getRepositoryType(org, app);
   const { doReloadPreview } = usePreviewContext();
+  // App validation checks the app's metadata and process, which other repository types do not have.
+  const isApp = repositoryType === RepositoryType.App;
   const {
     data: validationResult,
+    dataUpdatedAt: validationUpdatedAt,
     refetch: refetchValidation,
-    isFetching: validationPending,
-  } = useAppValidationQuery(org, app);
+    isFetching: isValidating,
+    isError: validationFailed,
+  } = useAppValidationQuery(org, app, { enabled: isApp });
   const generateDataModelsBeforeShare = useGenerateDataModelsBeforeShare(org, app);
 
   return (
@@ -36,11 +40,15 @@ export const SubHeader = ({ hasRepoError }: SubHeaderProps): ReactElement => {
       hasCloneModal
       leftComponent={<LeftContent repositoryType={repositoryType} />}
       rightContent={
-        <ProblemStatusIndicator
-          validationResult={validationResult}
-          refetchValidation={refetchValidation}
-          validationPending={validationPending}
-        />
+        isApp && (
+          <ProblemStatusIndicator
+            validationResult={validationResult}
+            validationUpdatedAt={validationUpdatedAt}
+            isValidating={isValidating}
+            validationFailed={validationFailed}
+            onRevalidate={() => refetchValidation()}
+          />
+        )
       }
       hasRepoError={hasRepoError}
       onPullSuccess={doReloadPreview}

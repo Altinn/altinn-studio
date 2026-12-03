@@ -8,7 +8,6 @@ import { textMock } from '@designer/testing/mocks/i18nMock';
 import { ServicesContextProvider } from 'app-shared/contexts/ServicesContext';
 import { queriesMock } from 'app-shared/mocks/queriesMock';
 import { createQueryClientMock, queryClientConfigMock } from 'app-shared/mocks/queryClientMock';
-import { QueryKey } from 'app-shared/types/QueryKey';
 import { appValidationAreaId } from '@designer/testing/testids';
 import type { AppValidationArea } from 'app-shared/utils/appValidationUtils';
 
@@ -20,12 +19,14 @@ function getArea(area: AppValidationArea): HTMLElement {
   return screen.getByTestId(appValidationAreaId(area));
 }
 
-function renderAppValidationDialog(validationData: {
-  isValid?: boolean;
-  errors?: Record<string, string[]>;
-}) {
+function renderAppValidationDialog(
+  validationData: {
+    isValid?: boolean;
+    errors?: Record<string, string[]>;
+  },
+  validationFailed = false,
+) {
   const queryClient = createQueryClientMock();
-  queryClient.setQueryData([QueryKey.AppValidation, org, app], validationData);
   const router = createMemoryRouter(
     [
       {
@@ -36,7 +37,11 @@ function renderAppValidationDialog(validationData: {
             client={queryClient}
             clientConfig={queryClientConfigMock}
           >
-            <AppValidationDialog />
+            <AppValidationDialog
+              validationResult={{ isValid: false, errors: {}, ...validationData }}
+              validationUpdatedAt={0}
+              validationFailed={validationFailed}
+            />
           </ServicesContextProvider>
         ),
       },
@@ -48,6 +53,11 @@ function renderAppValidationDialog(validationData: {
 }
 
 describe('AppValidationDialog', () => {
+  it('tells that the last validation failed', () => {
+    renderAppValidationDialog({}, true);
+    expect(screen.getByText(textMock('app_validation.revalidation_failed'))).toBeInTheDocument();
+  });
+
   it('renders dialog with heading and updated-at paragraph', () => {
     renderAppValidationDialog({});
     expect(screen.getByText(/app_validation\.heading/)).toBeInTheDocument();
