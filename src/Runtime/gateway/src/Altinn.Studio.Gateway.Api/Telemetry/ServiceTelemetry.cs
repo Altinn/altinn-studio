@@ -38,6 +38,11 @@ internal static class ServiceTelemetry
         public const string DeployEventSkipped = "altinn.gateway.deploy_event.skipped";
 
         /// <summary>
+        /// Whether Flux will try a failed install again, set only when it will. Such a failure doesn't end the deploy.
+        /// </summary>
+        public const string DeployEventWillRetry = "altinn.gateway.deploy_event.will_retry";
+
+        /// <summary>
         /// Whether a reconcile request is for an undeploy.
         /// </summary>
         public const string ReconcileUndeploy = "altinn.gateway.reconcile.undeploy";

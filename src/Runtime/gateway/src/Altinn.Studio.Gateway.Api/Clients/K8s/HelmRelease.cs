@@ -42,6 +42,20 @@ internal sealed class HelmRelease
         && metadata.TryGetProperty("deletionTimestamp", out var deletionTimestamp)
         && deletionTimestamp.ValueKind == JsonValueKind.String;
 
+    /// <summary>
+    /// The HelmRelease's <c>spec.install.remediation.retries</c>, or null when it sets none. A negative number retries a
+    /// failed install without a limit.
+    /// </summary>
+    public int? GetInstallRemediationRetries() =>
+        _root.TryGetProperty("spec", out var spec)
+        && spec.TryGetProperty("install", out var install)
+        && install.TryGetProperty("remediation", out var remediation)
+        && remediation.TryGetProperty("retries", out var retries)
+        && retries.ValueKind == JsonValueKind.Number
+        && retries.TryGetInt32(out int value)
+            ? value
+            : null;
+
     public string? GetImageTag()
     {
         if (

@@ -16,7 +16,8 @@ internal static class FluxWebhookEndpoints
         string? BuildId,
         string? TraceParent,
         string? TraceState,
-        bool HelmReleaseKept
+        bool HelmReleaseKept,
+        bool RetriesInstallWithoutLimit
     );
 
     public static RouteGroupBuilder MapFluxWebhookEndpoint(this RouteGroupBuilder internalApiV1)
@@ -74,6 +75,7 @@ internal static class FluxWebhookEndpoints
         string? originEnvironment = null;
         string? errorType = null;
         string? skipped = null;
+        bool willRetry = false;
         try
         {
             var helmReleaseName = fluxEvent.InvolvedObject.Name;
@@ -122,10 +124,19 @@ internal static class FluxWebhookEndpoints
                 return Results.Ok();
             }
 
+            // An app's first install retries without a limit, uninstalling each failed attempt before the next, so a
+            // failed install of a HelmRelease that is kept hasn't ended the deploy.
+            willRetry = fluxReason == "InstallFailed" && info.HelmReleaseKept && info.RetriesInstallWithoutLimit;
+            if (willRetry)
+            {
+                webhookSpan?.SetTag(ServiceTelemetry.Attributes.DeployEventWillRetry, true);
+            }
+
             errorType = await SendDeployEvent(
                 fluxEvent,
                 info,
                 fluxReason,
+                willRetry,
                 httpClientFactory,
                 hostEnvironment,
                 logger,
@@ -143,7 +154,7 @@ internal static class FluxWebhookEndpoints
         }
         finally
         {
-            metrics.RecordDeployEvent(fluxReason, originEnvironment, errorType, skipped);
+            metrics.RecordDeployEvent(fluxReason, originEnvironment, errorType, skipped, willRetry);
         }
     }
 
@@ -156,6 +167,7 @@ internal static class FluxWebhookEndpoints
         FluxEvent fluxEvent,
         HelmReleaseInfo info,
         string fluxReason,
+        bool willRetry,
         IHttpClientFactory httpClientFactory,
         IHostEnvironment hostEnvironment,
         ILogger logger,
@@ -169,6 +181,7 @@ internal static class FluxWebhookEndpoints
             Timestamp = fluxEvent.Timestamp,
             EventType = fluxEvent.Reason,
             Environment = hostEnvironment.EnvironmentName,
+            WillRetry = willRetry,
         };
 
         using Activity? activity = TryStartTraceActivity(info.TraceParent, info.TraceState, logger);
@@ -267,7 +280,8 @@ internal static class FluxWebhookEndpoints
                 ResolveTraceContextValue(annotations, StudioLabels.TraceState),
                 // A HelmRelease created under the same name after the event's one was deleted is not the event's.
                 HelmReleaseKept: !helmRelease.IsBeingDeleted()
-                    && (string.IsNullOrEmpty(eventUid) || eventUid == helmRelease.GetUid())
+                    && (string.IsNullOrEmpty(eventUid) || eventUid == helmRelease.GetUid()),
+                RetriesInstallWithoutLimit: helmRelease.GetInstallRemediationRetries() < 0
             );
         }
 
@@ -297,7 +311,8 @@ internal static class FluxWebhookEndpoints
             null,
             ResolveTraceContextValue(annotations: null, StudioLabels.TraceParent),
             ResolveTraceContextValue(annotations: null, StudioLabels.TraceState),
-            HelmReleaseKept: false
+            HelmReleaseKept: false,
+            RetriesInstallWithoutLimit: false
         );
     }
 

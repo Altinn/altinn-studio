@@ -26,6 +26,7 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
     private readonly ActivityListener _activityListener;
     private readonly List<Activity> _spans = [];
     private int _designerRequests;
+    private string? _designerRequestBody;
 
     public FluxWebhookTelemetryTests()
     {
@@ -265,6 +266,58 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
     }
 
     [Fact]
+    public async Task InstallFailedThatFluxRetriesWithoutLimit_TellsDesignerItWillRetry()
+    {
+        using var webhookSpan = StartWebhookSpan();
+
+        await Handle(
+            FluxEventFor(ServiceOwnerApp, "InstallFailed", uid: "uid-1"),
+            HttpStatusCode.OK,
+            HttpStatusCode.OK,
+            kubernetesBody: HelmReleaseJson(buildId: "12345", uid: "uid-1", installRetries: -1)
+        );
+
+        Assert.Equal(1, _designerRequests);
+        Assert.True(WillRetryInDesignerRequest());
+        var measurement = Assert.Single(_metrics.Measurements);
+        Assert.True(measurement.Tags[ServiceTelemetry.Attributes.DeployEventWillRetry] is true);
+        Assert.DoesNotContain(ServiceTelemetry.Attributes.ErrorType, measurement.Tags.Keys);
+        Assert.True(webhookSpan.GetTagItem(ServiceTelemetry.Attributes.DeployEventWillRetry) is true);
+    }
+
+    // Flux stops after a limited number of retries, the HelmRelease is going away, or another one has its name.
+    [Theory]
+    [InlineData("InstallFailed", 1, null, "uid-1")]
+    [InlineData("InstallFailed", null, null, "uid-1")]
+    [InlineData("InstallFailed", -1, "2026-12-03T08:00:00Z", "uid-1")]
+    [InlineData("InstallFailed", -1, null, "uid-of-the-new-one")]
+    [InlineData("UpgradeFailed", -1, null, "uid-1")]
+    public async Task FailureThatEndsTheDeploy_TellsDesignerItWontRetry(
+        string reason,
+        int? installRetries,
+        string? deletionTimestamp,
+        string helmReleaseUid
+    )
+    {
+        await Handle(
+            FluxEventFor(ServiceOwnerApp, reason, uid: "uid-1"),
+            HttpStatusCode.OK,
+            HttpStatusCode.OK,
+            kubernetesBody: HelmReleaseJson(
+                buildId: "12345",
+                deletionTimestamp: deletionTimestamp,
+                uid: helmReleaseUid,
+                installRetries: installRetries
+            )
+        );
+
+        Assert.Equal(1, _designerRequests);
+        Assert.False(WillRetryInDesignerRequest());
+        var measurement = Assert.Single(_metrics.Measurements);
+        Assert.DoesNotContain(ServiceTelemetry.Attributes.DeployEventWillRetry, measurement.Tags.Keys);
+    }
+
+    [Fact]
     public async Task EventThatIsNoInstallUpgradeOrUninstall_IsNotCounted()
     {
         await Handle(
@@ -303,7 +356,15 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
         finally
         {
             _designerRequests = designerHandler.Requests;
+            _designerRequestBody = designerHandler.LastRequestBody;
         }
+    }
+
+    private bool WillRetryInDesignerRequest()
+    {
+        Assert.NotNull(_designerRequestBody);
+        using var body = System.Text.Json.JsonDocument.Parse(_designerRequestBody);
+        return body.RootElement.GetProperty("WillRetry").GetBoolean();
     }
 
     // The webhook's server span, which the handler finds as the current activity.
@@ -327,10 +388,16 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
         string buildId,
         string traceParent = "",
         string? deletionTimestamp = null,
-        string uid = "uid-1"
+        string uid = "uid-1",
+        int? installRetries = null
     ) =>
         $$"""
             {
+              {{(
+                installRetries is null
+                    ? ""
+                    : $"\"spec\": {{ \"install\": {{ \"remediation\": {{ \"retries\": {installRetries} }} }} }},"
+            )}}
               "metadata": {
                 "uid": "{{uid}}",
                 {{(deletionTimestamp is null ? "" : $"\"deletionTimestamp\": \"{deletionTimestamp}\",")}}
@@ -374,19 +441,23 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
     {
         public int Requests { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        public string? LastRequestBody { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken
         )
         {
             Requests++;
-            return Task.FromResult(
-                new HttpResponseMessage(statusCode)
-                {
-                    RequestMessage = request,
-                    Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
-                }
-            );
+            if (request.Content is not null)
+            {
+                LastRequestBody = await request.Content.ReadAsStringAsync(cancellationToken);
+            }
+            return new HttpResponseMessage(statusCode)
+            {
+                RequestMessage = request,
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
+            };
         }
     }
 
