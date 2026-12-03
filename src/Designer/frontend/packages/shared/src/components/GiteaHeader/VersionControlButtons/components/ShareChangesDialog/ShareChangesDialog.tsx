@@ -44,6 +44,7 @@ export function ShareChangesDialog({ open, onClose }: ShareChangesDialogProps): 
       closeButton={t('general.close')}
       aria-labelledby={headingId}
       data-color-scheme='light'
+      className={classes.dialog}
     >
       <StudioDialog.Block>
         <StudioHeading level={2} id={headingId}>

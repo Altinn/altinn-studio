@@ -1,3 +1,7 @@
+.dialog[open] {
+  --dsc-dialog-max-width: max(40rem, 66.6vw);
+}
+
 .form {
   display: flex;
   flex-direction: column;
