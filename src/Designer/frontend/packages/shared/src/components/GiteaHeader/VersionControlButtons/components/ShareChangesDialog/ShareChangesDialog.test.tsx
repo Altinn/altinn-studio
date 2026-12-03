@@ -38,7 +38,7 @@ describe('ShareChangesDialog', () => {
       screen.getByRole('dialog', { name: textMock('sync_header.describe_and_validate') }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(textMock('sync_header.describe_and_validate_sub_message')),
+      await screen.findByText(textMock('sync_header.describe_and_validate_sub_message')),
     ).toBeInTheDocument();
     await user.click(
       await screen.findByRole('button', { name: textMock('sync_header.review_file_changes') }),
@@ -82,14 +82,23 @@ describe('ShareChangesDialog', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows the loading indicator until the preparation has the status, also before the header has it', () => {
+    const getRepoStatus = vi.fn(() => new Promise<RepoStatus>(() => {}));
+    renderShareChangesDialog({}, { getRepoStatus }, { repoStatus: undefined });
+
+    expect(
+      screen.getByRole('heading', { name: textMock('sync_header.controlling_service_status') }),
+    ).toBeInTheDocument();
+  });
+
   it('shares the changes with the description and closes', async () => {
     const user = userEvent.setup();
     const commitAndPushChanges = vi.fn().mockResolvedValue(undefined);
     const onClose = vi.fn();
     renderShareChangesDialog({ onClose }, {}, { commitAndPushChanges });
 
-    await user.type(getDescriptionField(), 'Felt for e-postadresse');
-    await user.click(getShareButton());
+    await user.type(await findDescriptionField(), 'Felt for e-postadresse');
+    await user.click(await findShareButton());
 
     expect(commitAndPushChanges).toHaveBeenCalledWith('Felt for e-postadresse');
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -117,11 +126,11 @@ describe('ShareChangesDialog', () => {
   });
 });
 
-const getDescriptionField = () =>
-  screen.getByLabelText(textMock('sync_header.describe_changes_made'));
+const findDescriptionField = () =>
+  screen.findByLabelText(textMock('sync_header.describe_changes_made'));
 
-const getShareButton = () =>
-  screen.getByRole('button', { name: textMock('sync_header.describe_and_validate_btnText') });
+const findShareButton = () =>
+  screen.findByRole('button', { name: textMock('sync_header.describe_and_validate_btnText') });
 
 const renderShareChangesDialog = (
   props: Partial<ShareChangesDialogProps> = {},

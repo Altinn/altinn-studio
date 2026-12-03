@@ -8,6 +8,7 @@ import {
   StudioTextarea,
 } from '@designer/components';
 import { useRepoStatusQuery } from 'app-shared/hooks/queries';
+import type { RepoStatus } from 'app-shared/types/RepoStatus';
 import { useGiteaHeaderContext } from '../../../context/GiteaHeaderContext';
 import { useVersionControlButtonsContext } from '../../context';
 import { hasChangesToShare } from '../../utils/repoStatus';
@@ -21,9 +22,6 @@ export type ShareChangesDialogProps = {
   onClose: () => void;
 };
 
-/**
- * Shares the changes that are not shared yet, with a description.
- */
 export function ShareChangesDialog({ open, onClose }: ShareChangesDialogProps): ReactElement {
   const { t } = useTranslation();
   const { hasMergeConflict } = useVersionControlButtonsContext();
@@ -55,14 +53,14 @@ type ShareChangesFormProps = Pick<ShareChangesDialogProps, 'onClose'>;
 
 function ShareChangesForm({ onClose }: ShareChangesFormProps): ReactElement {
   const { t } = useTranslation();
-  const { isLoading, setIsLoading, repoStatus, commitAndPushChanges, onBeforeShare } =
+  const { isLoading, setIsLoading, commitAndPushChanges, onBeforeShare } =
     useVersionControlButtonsContext();
   const { owner, repoName } = useGiteaHeaderContext();
   const { refetch: refetchRepoStatus } = useRepoStatusQuery(owner, repoName);
-  const [hasChangesToPush, setHasChangesToPush] = useState(true);
+  const [preparedStatus, setPreparedStatus] = useState<RepoStatus>();
   const [commitMessage, setCommitMessage] = useState('');
 
-  // Each time the dialog opens, since the preparation can change the files to share.
+  // The preparation runs each time the dialog opens, since it can change the files to share.
   useEffect(() => {
     const prepare = async () => {
       setIsLoading(true);
@@ -74,7 +72,7 @@ function ShareChangesForm({ onClose }: ShareChangesFormProps): ReactElement {
       }
       const { data } = await refetchRepoStatus();
       if (!data) return;
-      setHasChangesToPush(hasChangesToShare(data));
+      setPreparedStatus(data);
       setIsLoading(false);
     };
     void prepare();
@@ -86,18 +84,18 @@ function ShareChangesForm({ onClose }: ShareChangesFormProps): ReactElement {
     onClose();
   };
 
-  if (isLoading) {
+  if (isLoading || !preparedStatus) {
     return <SyncLoadingIndicator heading={t('sync_header.controlling_service_status')} />;
   }
 
-  if (!hasChangesToPush) {
+  if (!hasChangesToShare(preparedStatus)) {
     return <GiteaFetchCompleted heading={t('sync_header.nothing_to_push')} />;
   }
 
   return (
     <div className={classes.form}>
       <StudioParagraph>{t('sync_header.describe_and_validate_sub_message')}</StudioParagraph>
-      <FileChangesInfoModal fileChanges={repoStatus.contentStatus} />
+      <FileChangesInfoModal fileChanges={preparedStatus.contentStatus} />
       <StudioTextarea
         label={t('sync_header.describe_changes_made')}
         value={commitMessage}
