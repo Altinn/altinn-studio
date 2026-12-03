@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Altinn.App.Api.Infrastructure.Authentication;
-using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
@@ -72,25 +71,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         var appId = new AppIdentifier(org, app);
         var instanceId = new InstanceIdentifier(instanceOwnerPartyId, instanceGuid);
 
-        // The engine echoes the actor from its stored context; the token binds the one it was minted for.
-        if (
-            payload.Actor is not { } actor
-            || User.FindFirst(JwtClaimTypes.WorkflowCallback.ActorHash)?.Value
-                != WorkflowCallbackTokenGenerator.ActorHash(actor)
-        )
-        {
-            _logger.LogError(
-                "Callback actor does not match the actor the callback token was minted for. CommandKey: {CommandKey}, Instance: {InstanceId}.",
-                commandKey,
-                instanceId
-            );
-            activity?.SetStatus(ActivityStatusCode.Error, "Actor mismatch");
-            return NonRetryableProblem(
-                "Actor Mismatch",
-                "The callback actor does not match the callback token.",
-                StatusCodes.Status422UnprocessableEntity
-            );
-        }
+        Actor actor = WorkflowCallbackActorClaim.Read(User);
 
         if (payload.State is null)
         {
@@ -109,7 +90,14 @@ public class WorkflowEngineCallbackController : ControllerBase
 
         if (commandKey == ProcessingStatusAcquirer.Key)
         {
-            return await AcquireProcessingStatus(instanceId, payload, payload.State, activity, cancellationToken);
+            return await AcquireProcessingStatus(
+                instanceId,
+                payload,
+                actor,
+                payload.State,
+                activity,
+                cancellationToken
+            );
         }
 
         IWorkflowEngineCommand? command = _serviceProvider
@@ -138,7 +126,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             (instanceDataUnitOfWork, stateCarry) = await _workflowCallbackStateService.RestoreState(
                 instanceId,
                 payload.State,
-                payload.Actor.Language
+                actor.Language
             );
         }
         catch (WorkflowCallbackStateException e)
@@ -169,6 +157,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                     InstanceDataMutator = instanceDataUnitOfWork,
                     CancellationToken = cancellationToken,
                     Payload = payload,
+                    Actor = actor,
                     StateCarry = stateCarry,
                 }
             );
@@ -293,6 +282,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                         appId,
                         instanceId,
                         payload,
+                        actor,
                         instanceDataUnitOfWork,
                         updatedState,
                         success.ProcessNextContinuation?.Action,
@@ -314,7 +304,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                         .GetRequiredService<IProcessEngine>()
                         .EnqueueProcessNext(
                             instanceDataUnitOfWork,
-                            payload.Actor,
+                            actor,
                             payload.WorkflowId,
                             collectionKey,
                             updatedState,
@@ -450,6 +440,7 @@ public class WorkflowEngineCallbackController : ControllerBase
     private async Task<IActionResult> AcquireProcessingStatus(
         InstanceIdentifier instanceId,
         AppCallbackPayload payload,
+        Actor actor,
         string state,
         Activity? activity,
         CancellationToken cancellationToken
@@ -467,7 +458,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         {
             acquisition = await _serviceProvider
                 .GetRequiredService<ProcessingStatusAcquirer>()
-                .Acquire(instanceId, payload, state, collectionKey, cancellationToken);
+                .Acquire(instanceId, payload, actor, state, collectionKey, cancellationToken);
         }
         catch (WorkflowCallbackStateException e)
         {
@@ -555,6 +546,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         AppIdentifier appId,
         InstanceIdentifier instanceId,
         AppCallbackPayload payload,
+        Actor actor,
         InstanceDataUnitOfWork unitOfWork,
         string state,
         string? autoAdvanceAction,
@@ -569,6 +561,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                 AppId = appId,
                 InstanceId = instanceId,
                 Payload = payload,
+                Actor = actor,
                 DataAccessor = unitOfWork,
                 State = state,
                 AutoAdvanceAction = autoAdvanceAction,

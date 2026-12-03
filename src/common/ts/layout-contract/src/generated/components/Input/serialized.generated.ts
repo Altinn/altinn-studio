@@ -1,4 +1,4 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -8,8 +8,8 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { IDataModelBindingsSimple } from '@app/layout-contract/generated/serialized-common.generated';
+} from '../../common.generated';
+import { IDataModelBindingsSimple } from '../../serialized-common.generated';
 
 export type CompInputSerialized = {
   type: 'Input';
@@ -87,4 +87,4 @@ export type CompInputSerialized = {
   FormComponentProps &
   LabeledComponentProps;
 
-// Source hash: 05ff37783a02d9f812b923db11a8ed4e5e21a53adaa187b12d5a2c513ec1874c
+// Source hash: 44377a8123826d061ff1d5f177b0de21525dea7d6532c12934bb65606d7782f3

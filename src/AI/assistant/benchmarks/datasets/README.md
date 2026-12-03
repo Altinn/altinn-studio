@@ -36,8 +36,8 @@ questions in one call.
 
 ## Items from production traces
 
-`python -m benchmarks.harvest` makes `loop_traces.jsonl` from the traces in `harvest_spec.json`, and
-`harvest --planner` makes `planner_intake.jsonl`. Nobody writes these files by hand. `loop_traces.prompts.json` keeps
+`python -m benchmarks.harvest` makes `loop_traces.jsonl` from the traces in `harvest_spec.json`. Nobody writes this
+file by hand. `loop_traces.prompts.json` keeps
 the system prompt of each session, so a replay sends the same text. Take items from traces when you can. Three
 defects in this harness came from hand-written items that assumed something wrong about production.
 

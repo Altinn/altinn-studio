@@ -24,7 +24,6 @@ async def handle(state: AgentState) -> AgentState:
 
     if not state.attachments:
         log.info("⏭️ No attachments — skipping spec extraction")
-        state.next_action = "scan"
         return state
 
     # Spec extraction is a single 20-90s blocking LLM call against the
@@ -79,8 +78,6 @@ async def handle(state: AgentState) -> AgentState:
         else:
             log.warning("⚠️ Spec extraction returned None — continuing without spec")
 
-        state.next_action = "scan"
-
     except Exception as exc:
         log.error(f"Spec extraction failed: {exc}", exc_info=True)
         sink.send(
@@ -91,6 +88,5 @@ async def handle(state: AgentState) -> AgentState:
             )
         )
         # Non-fatal: continue without spec
-        state.next_action = "scan"
 
     return state

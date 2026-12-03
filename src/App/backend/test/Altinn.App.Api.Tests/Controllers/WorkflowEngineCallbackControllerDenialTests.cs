@@ -78,7 +78,6 @@ public class WorkflowEngineCallbackControllerDenialTests : ApiTestBase
         var payload = new AppCallbackPayload
         {
             CommandKey = ForbiddenCommand.Key,
-            Actor = new Actor { Language = "nb" },
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
             WorkflowId = Guid.NewGuid(),
             StepId = Guid.NewGuid(),

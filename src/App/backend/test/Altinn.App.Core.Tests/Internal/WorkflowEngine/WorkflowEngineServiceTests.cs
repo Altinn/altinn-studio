@@ -501,7 +501,7 @@ public class WorkflowEngineServiceTests
     }
 
     [Fact]
-    public async Task EnqueueAndWaitForInitialProcessState_SameVersionReusesKeyWhileTransitionAndActorRemainInBody()
+    public async Task EnqueueAndWaitForInitialProcessState_SameVersionReusesKeyWhileTransitionAndActorRemainInRequest()
     {
         var instance = CreateInstance(Guid.NewGuid());
         var versions = new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4);
@@ -565,10 +565,7 @@ public class WorkflowEngineServiceTests
         Assert.Equal(keys[0], keys[1]);
         Assert.Equal($"process-next-operation-{new InstanceIdentifier(instance).InstanceGuid:N}-9", keys[0]);
         Assert.NotEqual(JsonSerializer.Serialize(requests[0]), JsonSerializer.Serialize(requests[1]));
-        Assert.NotEqual(
-            requests[0].Context!.Value.GetProperty("actor").GetProperty("userId").GetInt32(),
-            requests[1].Context!.Value.GetProperty("actor").GetProperty("userId").GetInt32()
-        );
+        Assert.NotEqual(TokenActor(requests[0]).UserId, TokenActor(requests[1]).UserId);
     }
 
     [Theory]
@@ -2410,7 +2407,9 @@ public class WorkflowEngineServiceTests
             .Setup(generator =>
                 generator.GenerateToken(It.IsAny<Guid>(), It.IsAny<Actor>(), It.IsAny<IEnumerable<WorkflowRequest>>())
             )
-            .Returns("callback-token");
+            .Returns(
+                (Guid _, Actor actor, IEnumerable<WorkflowRequest> _) => WorkflowCallbackActorClaim.Serialize(actor)
+            );
         AppImplementationFactory appImplementationFactory =
             serviceProvider.GetRequiredService<AppImplementationFactory>();
         return new ProcessNextRequestFactory(
@@ -2423,6 +2422,10 @@ public class WorkflowEngineServiceTests
             Mock.Of<IAppMetadata>(metadata => metadata.ApplicationMetadata == new ApplicationMetadata(Namespace))
         );
     }
+
+    /// <summary>The actor in the request's callback token, which these tests mint as the actor's JSON.</summary>
+    private static Actor TokenActor(WorkflowEnqueueRequest request) =>
+        WorkflowCallbackActorClaim.Deserialize(request.Context!.Value.GetProperty("callbackToken").GetString())!;
 
     private static Instance CreateInstance(Guid instanceGuid) =>
         new()
