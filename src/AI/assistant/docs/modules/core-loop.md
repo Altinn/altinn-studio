@@ -1,6 +1,6 @@
 # Core loop and model adapters
 
-Code: `src/AI/assistant/agents/core/loop.py`, `src/AI/assistant/agents/core/compaction.py`, `src/AI/assistant/agents/core/messages.py`, `src/AI/assistant/agents/core/llm_adapter.py`, `src/AI/assistant/agents/services/llm/llm_client.py`, `src/AI/assistant/shared/utils/pii_tokens.py`, `src/AI/assistant/shared/config/base_config.py`
+Code: `src/AI/assistant/agents/core/loop.py`, `src/AI/assistant/agents/core/compaction.py`, `src/AI/assistant/agents/core/messages.py`, `src/AI/assistant/agents/core/llm_adapter.py`, `src/AI/assistant/agents/services/llm/llm_client.py`, `src/AI/assistant/shared/utils/pii_masking.py`, `src/AI/assistant/shared/config/base_config.py`
 
 ## The loop
 
@@ -76,4 +76,4 @@ _Provider selection. The loop uses `build_adapter`. The other steps use `LLMClie
 
 The default model of each role is in `src/AI/assistant/shared/config/base_config.py`. Environment variables can change each one. `GET /health` shows the model of each role. The messages inside the loop use the Anthropic shape (text, tool_use and tool_result blocks). The OpenAI adapter translates them. Only the Anthropic adapter streams. With a Claude actor, the user sees text and tool placeholders before the turn ends. The OpenAI adapter does not stream, so the text of each turn comes when the turn ends.
 
-The model does not need personal identifiers for its task, so it does not get them. The code that calls a model replaces each identifier with a token, for example «MASKED_EMAIL_1», and replaces each token in the response with its value. Thus the tools and the user get the real values. The content of a PDF or an image goes to the model without change. `pii_tokens.py` keeps one store for each session, so a value has the same token in all model calls of the session.
+The model does not need personal identifiers for its task, so it does not get them. The code that calls a model replaces each identifier with a placeholder, for example «MASKED_EMAIL_1», and replaces each placeholder in the response with its value. Thus the tools and the user get the real values. The content of a PDF or an image goes to the model without change. `pii_masking.py` keeps the placeholders of each session, so a value has the same placeholder in all model calls of the session.

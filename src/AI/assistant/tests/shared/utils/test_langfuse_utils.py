@@ -18,7 +18,7 @@ from shared.utils.langfuse_utils import (
     get_trace_developer,
     propagate_span_attributes,
 )
-from shared.utils.pii_tokens import session_tokens
+from shared.utils.pii_masking import session_masker
 
 
 def _client_with_root(*rows):
@@ -83,9 +83,9 @@ class TestMaskPersonalData:
         mask = langfuse.call_args.kwargs["mask"]
         assert mask(data={"user_goal": "Ring 68051234"}) == {"user_goal": "Ring «MASKED_PHONE_1»"}
 
-    def test_a_trace_has_the_tokens_that_the_model_calls_of_the_session_have(self):
-        with session_tokens(uuid.uuid4().hex) as tokens:
-            tokens.mask("kari.nordmann@example.com")
+    def test_a_trace_has_the_placeholders_that_the_model_calls_of_the_session_have(self):
+        with session_masker(uuid.uuid4().hex) as masker:
+            masker.mask("kari.nordmann@example.com")
 
             masked = langfuse_utils.mask_personal_data(data={"output": "68051234, kari.nordmann@example.com"})
 

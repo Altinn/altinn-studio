@@ -1,6 +1,6 @@
 import pytest
 
-from shared.utils.pii import PiiCategory, find_pii
+from shared.utils.pii_detection import PiiCategory, find_pii
 
 # The repository is public, so the test data belongs to no one. The person numbers have birth dates in 1855, the
 # Norwegian phone numbers are in the range that Nkom keeps for film and TV (68 05 xx xx), the foreign ones in the ranges

@@ -14,7 +14,7 @@ from shared.config.base_config import get_config
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
-from shared.utils.pii_tokens import PiiTokens, current_tokens, map_strings
+from shared.utils.pii_masking import PiiMasker, current_masker, map_strings
 
 from .messages import (
     AssistantMessage,
@@ -46,15 +46,15 @@ def _map_block_strings(block: ContentBlock, swap: Callable[[str], str]) -> Conte
     return replace(block, content=swap(block.content))
 
 
-def _unmasked_text_deltas(callback: TextDeltaCallback | None, tokens: PiiTokens) -> TextDeltaCallback | None:
-    """Stream the text with the values in place of the tokens. A token that is not complete waits for its end."""
+def _unmasked_text_deltas(callback: TextDeltaCallback | None, masker: PiiMasker) -> TextDeltaCallback | None:
+    """Stream the text unmasked. A placeholder that is not complete waits for its end."""
     if callback is None:
         return None
     shown = ""
 
     def forward(_delta: str, accumulated: str) -> None:
         nonlocal shown
-        visible = tokens.unmask_streamed(accumulated)
+        visible = masker.unmask_streamed(accumulated)
         if visible != shown:
             delta, shown = visible[len(shown) :], visible
             callback(delta, visible)
@@ -159,15 +159,15 @@ class LLMAdapter(ABC):
         on_tool_use_start: ToolUseStartCallback | None = None,
     ) -> AssistantMessage:
         """Send one turn and return the model's response."""
-        tokens = current_tokens()
+        masker = current_masker()
         response = await self._send(
-            [_map_message_strings(message, tokens.mask) for message in messages],
-            tokens.mask(system_prompt),
+            [_map_message_strings(message, masker.mask) for message in messages],
+            masker.mask(system_prompt),
             tool_schemas,
-            on_text_delta=_unmasked_text_deltas(on_text_delta, tokens),
+            on_text_delta=_unmasked_text_deltas(on_text_delta, masker),
             on_tool_use_start=on_tool_use_start,
         )
-        return _map_message_strings(response, tokens.unmask)
+        return _map_message_strings(response, masker.unmask)
 
     @abstractmethod
     async def _send(

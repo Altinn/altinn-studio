@@ -14,7 +14,7 @@ from shared.models import AgentAttachment
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
-from shared.utils.pii_tokens import current_tokens, map_strings
+from shared.utils.pii_masking import current_masker, map_strings
 from shared.utils.recent_turns import prepend_recent_turns
 from shared.utils.spotlight import (
     ATTACHMENT_TAG,
@@ -255,9 +255,9 @@ class LLMClient:
         langfuse_prompt=None,
     ) -> str:
         """Synchronous call to LLM  Args: system_message: System prompt user_message: User message (current question) attachments: Optional attachments for vision models  Returns: Response text"""
-        tokens = current_tokens()
-        system_message = tokens.mask(system_message)
-        user_message = tokens.mask(user_message)
+        masker = current_masker()
+        system_message = masker.mask(system_message)
+        user_message = masker.mask(user_message)
         with trace_generation(
             f"llm_call_{self.role}",
             model=self.model,
@@ -282,7 +282,7 @@ class LLMClient:
                 if self.use_anthropic:
                     user_content = map_strings(
                         _build_anthropic_user_content(user_message, attachments),
-                        tokens.mask,
+                        masker.mask,
                         skip_keys=ATTACHMENT_PAYLOAD_FIELDS,
                     )
 
@@ -345,7 +345,7 @@ class LLMClient:
                     messages = [
                         SystemMessage(content=system_message),
                         HumanMessage(
-                            content=map_strings(human_message.content, tokens.mask, skip_keys=ATTACHMENT_PAYLOAD_FIELDS)
+                            content=map_strings(human_message.content, masker.mask, skip_keys=ATTACHMENT_PAYLOAD_FIELDS)
                         ),
                     ]
 
@@ -384,7 +384,7 @@ class LLMClient:
                 except Exception as span_e:
                     log.debug("Failed to update Langfuse span with response: %s", span_e)
 
-                return tokens.unmask(response_text)
+                return masker.unmask(response_text)
 
             except Exception as e:
                 try:

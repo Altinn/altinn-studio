@@ -18,7 +18,7 @@ from shared.utils.langfuse_utils import (
     propagate_span_attributes,
 )
 from shared.utils.logging_utils import get_logger
-from shared.utils.pii_tokens import session_tokens
+from shared.utils.pii_masking import session_masker
 
 from .nodes.agentic_loop_node import handle as agentic_loop_node
 from .nodes.intake_node import handle as intake_node
@@ -383,7 +383,7 @@ def run_in_background(state: AgentState, event_sink: EventSink | None = None):
 
     async def _run():
         try:
-            with session_tokens(state.session_id):
+            with session_masker(state.session_id):
                 await run_once(state, event_sink)
         except WorkflowCancelled:
             log.info(f"🛑 Workflow cancelled for session {state.session_id}")

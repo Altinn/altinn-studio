@@ -1,4 +1,4 @@
-"""Each model call sees tokens in place of personal identifiers, and its caller gets the real values back."""
+"""Each model call sees placeholders in place of personal identifiers, and its caller gets the real values back."""
 
 from __future__ import annotations
 
@@ -16,12 +16,11 @@ from agents.core.messages import AssistantMessage, Message, TextBlock, ToolResul
 from agents.graph import runner
 from agents.graph.state import AgentState
 from agents.services.decisions.gates import judge_request
-from shared.utils.pii_tokens import current_tokens, session_tokens
+from shared.utils.pii_masking import current_masker, session_masker
 
 from .attachment_helpers import make_attachment, stub_llm_client
 
-# The repository is public, so the test data belongs to no one. tests/shared/utils/test_pii.py says where each value
-# comes from.
+# The repository is public, so the values are made up. test_pii_detection.py says where each comes from.
 EMAIL = "kari.nordmann@example.com"
 PHONE = "68051234"
 NATIONAL_ID = "14035550047"
@@ -62,7 +61,7 @@ class TestAnthropicAdapter:
         response = await claude.chat(CONVERSATION, SYSTEM_PROMPT, [], on_text_delta=on_text_delta)
         return response, sent
 
-    async def test_the_model_sees_tokens(self, claude):
+    async def test_the_model_sees_placeholders(self, claude):
         _, sent = await self._chat(claude)
 
         assert sent["system"][0]["text"] == "- Goal: Legg til «MASKED_EMAIL_1» som kontaktadresse"
@@ -93,7 +92,7 @@ class TestAnthropicAdapter:
 
 
 class TestOpenAIAdapter:
-    async def test_the_model_sees_tokens_and_the_caller_gets_the_values(self, gpt):
+    async def test_the_model_sees_placeholders_and_the_caller_gets_the_values(self, gpt):
         call = SimpleNamespace(id="t2", function=SimpleNamespace(name="write_file", arguments=json.dumps(WRITE_INPUT)))
         completion = SimpleNamespace(
             choices=[
@@ -164,11 +163,11 @@ async def test_every_model_call_of_a_run_uses_the_store_of_the_session():
     used = []
 
     async def run_once(state, event_sink):
-        used.append(current_tokens())
+        used.append(current_masker())
 
     session_id = uuid.uuid4().hex
     with patch.object(runner, "run_once", run_once):
         await runner.run_in_background(cast(AgentState, SimpleNamespace(session_id=session_id)), MagicMock())
 
-    with session_tokens(session_id) as tokens:
-        assert used == [tokens]
+    with session_masker(session_id) as masker:
+        assert used == [masker]
