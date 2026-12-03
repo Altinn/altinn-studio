@@ -33,13 +33,16 @@ clusters. [Environments](infrastructure/environments.md) describes how we use th
 The platform services that apps call each have their own repository:
 [altinn-storage](https://github.com/Altinn/altinn-storage),
 [altinn-file-scan](https://github.com/Altinn/altinn-file-scan),
-[altinn-receipt](https://github.com/Altinn/altinn-receipt),
 [altinn-auth](https://github.com/Altinn/altinn-auth) for authentication, authorization and access management,
 [altinn-register](https://github.com/Altinn/altinn-register),
 [altinn-profile](https://github.com/Altinn/altinn-profile),
 [altinn-notifications](https://github.com/Altinn/altinn-notifications),
 [altinn-correspondence](https://github.com/Altinn/altinn-correspondence)
 and [altinn-events](https://github.com/Altinn/altinn-events).
+
+[altinn-receipt](https://github.com/Altinn/altinn-receipt) is the old home of
+[Receipt](../src/platform/receipt/README.md). Its workflows still build and deploy Receipt, so a change here reaches
+no environment until the workflows move to this repository.
 
 [altinn-decision-log](https://github.com/Altinn/altinn-decision-log) records architecture and design decisions
 across Altinn's teams and products. Decisions for this repository are in [docs/adr/](adr/).

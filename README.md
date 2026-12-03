@@ -23,8 +23,9 @@ Altinn Studio spans Core, Runtime and Platform:
 - **Runtime** is a service owner's own runtime, where its [apps](src/App) run. It is mostly data plane, such as the
   apps and the [workflow engine](src/Runtime/workflow-engine-app), with the control plane services that belong to one
   service owner, such as the [gateway](src/Runtime/gateway) and the [operator](src/Runtime/operator).
-- **Platform** is the shared data plane that apps call, such as Storage, Authorization, Receipt and
-  [pdf3](src/Runtime/pdf3). Most of it lives in [other repositories](docs/repositories.md#platform).
+- **Platform** is the shared data plane that apps call, such as Storage, Authorization,
+  [Receipt](src/platform/receipt) and [pdf3](src/Runtime/pdf3). Most of it lives in
+  [other repositories](docs/repositories.md#platform).
 
 The [architecture diagram](docs/diagrams/architecture.svg) goes a level deeper. It shows what runs in Core, Runtime
 and Platform, and how a deployment and a user's request travel between them.
