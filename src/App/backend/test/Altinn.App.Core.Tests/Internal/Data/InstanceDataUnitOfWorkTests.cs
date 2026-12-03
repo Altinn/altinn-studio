@@ -10,6 +10,7 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.Validation;
@@ -1313,6 +1314,57 @@ public sealed class InstanceDataUnitOfWorkTests
         );
         Assert.Equal("2026-1", setup.DataMutator.Instance.DataValues["caseNumber"]);
         Assert.False(setup.DataMutator.HasInstanceFieldChanges());
+    }
+
+    [Theory]
+    [InlineData("user", "1337")]
+    [InlineData("systemUser", "310000000")]
+    [InlineData("serviceOwner", null)]
+    [InlineData(null, null)]
+    public async Task SaveWorkflowOwnedAggregate_SendsTheUserOrSystemUserItActsForAsPerformedBy(
+        string? actingFor,
+        string? expectedPerformedBy
+    )
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            "initial"u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1)
+        );
+        setup.DataMutator.UpdateInstanceDataValue("caseNumber", "2026-1");
+        Actor? actor = actingFor switch
+        {
+            "user" => new Actor { UserId = 1337, AuthenticationLevel = 2 },
+            "systemUser" => new Actor
+            {
+                SystemUserId = Guid.NewGuid(),
+                SystemUserOwnerOrgNo = "310000000",
+                AuthenticationLevel = 3,
+            },
+            "serviceOwner" => new Actor { OrgId = "ttd", AuthenticationLevel = 3 },
+            _ => null,
+        };
+
+        await setup.DataMutator.SaveWorkflowOwnedAggregate(
+            setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
+            "workflow-performed-by-key",
+            CancellationToken.None,
+            actor
+        );
+
+        RequestResponse mutationRequest = Assert.Single(
+            setup.Services.Storage.RequestsResponses,
+            request =>
+                request.RequestMethod == HttpMethod.Post
+                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        );
+        StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
+        Assert.Equal(expectedPerformedBy, mutation.PerformedBy);
+        Assert.Equal(
+            expectedPerformedBy is not null,
+            mutationRequest.RequestBody!.Contains("\"performedBy\"", StringComparison.Ordinal)
+        );
     }
 
     [Fact]
