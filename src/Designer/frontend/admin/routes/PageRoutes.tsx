@@ -18,11 +18,19 @@ import {
 } from './PageRouterErrorBoundary';
 import { routerRoutes } from './routes';
 import { IndexRedirect } from 'admin/components/IndexRedirect/IndexRedirect';
+import { PublishedApps } from 'admin/features/platform/pages/publishedApps/PublishedApps';
 
 const router = createBrowserRouter(
   createRoutesFromElements(
     <Route path='/' element={<PageLayout />} errorElement={<AppRouteErrorBoundary />}>
       <Route index element={<IndexRedirect />} />
+      <Route element={<AppsLayout />} errorElement={<RouteErrorBoundary />}>
+        <Route
+          path={RoutePaths.Platform}
+          element={<PublishedApps />}
+          errorElement={<RouteErrorBoundary />}
+        />
+      </Route>
       <Route
         path={RoutePaths.Owner}
         element={<OrgPageLayout />}
