@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import os
 import sys
-import threading
 from pathlib import Path
 
 from agents.services.preview.render_check import (
@@ -39,9 +38,6 @@ DEFAULT_STUDIO_BASE_URL = "http://studio.localhost"
 DEFAULT_STUDIO_USERNAME = "localgiteaadmin"
 STORAGE_STATE_PATH = Path(__file__).parent / ".playwright-auth.json"
 
-# The e2e builds run side by side, and a check that logs in rewrites STORAGE_STATE_PATH.
-_ONE_CHECK_AT_A_TIME = threading.Lock()
-
 
 def is_enabled() -> bool:
     return os.environ.get(ENABLE_FLAG, "0") == "1"
@@ -68,7 +64,7 @@ def _in_worker_thread(repo: str, session_branch: str, page_order: list[str]) -> 
     """Playwright's sync API will not start on a thread with a running event loop."""
     from concurrent.futures import ThreadPoolExecutor
 
-    with _ONE_CHECK_AT_A_TIME, ThreadPoolExecutor(max_workers=1) as pool:
+    with ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(_render_results, repo, session_branch, page_order).result()
 
 

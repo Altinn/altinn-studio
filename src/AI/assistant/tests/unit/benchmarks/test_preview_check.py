@@ -128,13 +128,6 @@ class TestItRunsInsideTheExperimentRunner:
 
         assert preview_check.collect("ttd/bench", "assistant_abcd1234", ["Side1"]) is None
 
-    def test_the_check_holds_the_lock_that_keeps_two_builds_apart(self, monkeypatch):
-        from benchmarks import preview_check
-
-        monkeypatch.setattr(preview_check, "_render_results", lambda *_: [preview_check._ONE_CHECK_AT_A_TIME.locked()])
-
-        assert preview_check.collect("ttd/bench", "assistant_abcd1234", ["Side1"]) == [True]
-
 
 class TestAPreviewThatNeverAnsweredIsNotAFailure:
     """A 30s timeout with no marker at all cost a run 0.250 on two behaviors while
