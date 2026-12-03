@@ -4,6 +4,7 @@ using System.Text.Json;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.App.Core.Models.Validation;
 using Altinn.App.Integration.Tests.WorkflowEngine;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
@@ -169,11 +170,13 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         var fixture = fixtureScope.Fixture;
         await ResetProvider(fixture);
         using var session = await EnterPayment(fixture, quantity: 1);
+
+        // Before the user has started a payment...
+        AssertRefusedAsUnpaid(await session.Next("confirm"), "Uninitialized");
         (await session.PostAction<UserActionResponse>("pay")).Ok();
 
-        var early = await session.Next("confirm");
-
-        Assert.Equal(HttpStatusCode.Conflict, early.Status);
+        // ...and while it waits at the provider, confirm is refused in the request, so nothing holds the instance.
+        AssertRefusedAsUnpaid(await session.Next("confirm"), "Created");
         Instance stillPaying = await session.Reload();
         Assert.Equal("Task_Payment", stillPaying.Process.CurrentTask.ElementId);
         Assert.Equal(ProcessStatus.Idle, stillPaying.Process.Status);
@@ -182,6 +185,18 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         await CompleteAtProvider(fixture, "integration-payment-1");
         Assert.Equal(PaymentStatus.Paid, (await session.Get<PaymentInformation>("payment")).Ok().Status);
         Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
+    }
+
+    private static void AssertRefusedAsUnpaid(ApiResult<AppProcessState> refused, string storedStatus)
+    {
+        JsonElement problem = refused.Problem(HttpStatusCode.Conflict);
+        Assert.Equal("Validation failed for task", problem.GetProperty("title").GetString());
+        ValidationIssueWithSource issue = Assert.Single(
+            problem.GetProperty("validationIssues").Deserialize<List<ValidationIssueWithSource>>(_webOptions)!,
+            issue => issue.Severity == ValidationIssueSeverity.Error
+        );
+        Assert.Equal(ValidationIssueCodes.InstanceCodes.PaymentNotCompleted, issue.Code);
+        Assert.Equal(storedStatus, issue.CustomTextParameters?["status"]);
     }
 
     private static async Task<InstanceSession> EnterPayment(AppFixture fixture, int quantity)
