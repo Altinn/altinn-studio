@@ -493,7 +493,7 @@ internal sealed class FormBootstrapService
 
     /// <summary>
     /// Puts each issue on the data element its <see cref="ValidationIssue.DataElementId"/> names, and the rest on the
-    /// task. An issue with a field but no data element is a task issue, as on every other endpoint.
+    /// task. The validation service rejects an issue with a field but no data element.
     /// </summary>
     private static PartitionedInitialValidations PartitionInitialValidationIssues(
         List<ValidationIssueWithSource> issues
