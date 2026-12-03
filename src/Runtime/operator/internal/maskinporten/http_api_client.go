@@ -548,14 +548,13 @@ func (c *HttpApiClient) accessTokenFetcher(ctx context.Context) (*TokenResponse,
 		return nil, fmt.Errorf("build token endpoint URL: %w", err)
 	}
 
-	queryParams := url.Values{
+	// The assertion goes in the form body, so it stays out of anything that records URLs, such as traces.
+	form := url.Values{
 		"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"},
 		"assertion":  {*grant},
 	}
 
-	endpointUrl += "?" + queryParams.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointUrl, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointUrl, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, fmt.Errorf("create token request: %w", err)
 	}

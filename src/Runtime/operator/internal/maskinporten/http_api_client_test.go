@@ -237,6 +237,47 @@ func TestFetchAccessToken(t *testing.T) {
 	g.Expect(token.AccessToken).To(Equal(accessToken))
 }
 
+func TestFetchAccessTokenSendsTheAssertionInTheBody(t *testing.T) {
+	g := NewWithT(t)
+	ctx := context.Background()
+
+	var cfg *config.Config
+	var query, contentType, grantType, assertion string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			_, err := w.Write([]byte(okWellKnownHandler(g, cfg).responseBody))
+			g.Expect(err).NotTo(HaveOccurred())
+		case "/token":
+			query = r.URL.RawQuery
+			contentType = r.Header.Get("Content-Type")
+			grantType = r.PostFormValue("grant_type")
+			assertion = r.PostFormValue("assertion")
+			_, err := w.Write([]byte(`{"access_token":"token","token_type":"Bearer","expires_in":3600}`))
+			g.Expect(err).NotTo(HaveOccurred())
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	unused, configMonitor, opCtx := getMaskinportenApiFixture(g, func(*config.Config) []testApi { return nil })
+	unused.Close()
+	configValue := *configMonitor.Get()
+	configValue.MaskinportenApi.AuthorityUrl = server.URL
+	cfg = &configValue
+
+	apiClient, err := NewHttpApiClient(config.NewConfigMonitorForTesting(cfg), opCtx, opclock.NewFakeClock())
+	g.Expect(err).NotTo(HaveOccurred())
+	_, err = apiClient.accessTokenFetcher(ctx)
+
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(query).To(BeEmpty())
+	g.Expect(contentType).To(Equal("application/x-www-form-urlencoded"))
+	g.Expect(grantType).To(Equal("urn:ietf:params:oauth:grant-type:jwt-bearer"))
+	_, err = crypto.ParseJWT(assertion)
+	g.Expect(err).NotTo(HaveOccurred())
+}
+
 func TestFetchAccessTokenReal(t *testing.T) {
 	t.Skip("Only used for adhoc integration testing")
 
