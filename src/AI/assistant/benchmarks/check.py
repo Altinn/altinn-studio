@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import queue
+import threading
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -376,8 +378,11 @@ def run(
     if agent_models is None:
         agent_models = agent_models_for(chosen)
 
+    # Each e2e eval builds its own app and waits minutes on the agent, so they run side by side.
+    results = {entry.name: run_eval(entry) for entry in chosen if entry.kind not in SLOW_KINDS}
+    results.update(_side_by_side([entry for entry in chosen if entry.kind in SLOW_KINDS], run_eval))
     for entry in chosen:
-        result, versions, version_stamp = run_eval(entry)
+        result, versions, version_stamp = results[entry.name]
         outcomes[entry.name] = _collect(result, entry.name, version_stamp)
         prompt_versions.update(versions)
         dataset_version = dataset_version or version_stamp
@@ -400,6 +405,30 @@ def run(
         under_test=under_test,
         duration_seconds=round(time.monotonic() - started, 1),
     )
+
+
+def _side_by_side(entries: list[registry.Eval], run_eval) -> dict[str, Any]:
+    """Run each eval on a thread of its own, and raise the first failure as soon as it happens.
+
+    The threads are daemons, so Ctrl-C or a failed eval ends the check instead of waiting for the other builds.
+    """
+    finished: queue.Queue[tuple[str, Any, BaseException | None]] = queue.Queue()
+
+    def work(entry: registry.Eval) -> None:
+        try:
+            finished.put((entry.name, run_eval(entry), None))
+        except BaseException as error:  # A SystemExit on a thread ends only the thread, so pass it on.
+            finished.put((entry.name, None, error))
+
+    for entry in entries:
+        threading.Thread(target=work, args=(entry,), name=entry.name, daemon=True).start()
+    results = {}
+    for _ in entries:
+        name, result, error = finished.get()
+        if error is not None:
+            raise error
+        results[name] = result
+    return results
 
 
 def _judge_model() -> str | None:
@@ -467,7 +496,7 @@ def langfuse_runner(args, *, check_id: str = "", label: str = "", agent_models=N
         client.flush()
         scored = sum(1 for item in getattr(result, "item_results", []) or [] if getattr(item, "evaluations", None))
         print(
-            f"    done in {time.monotonic() - started:.0f}s, {scored}/{len(items)} scored",
+            f"    {entry.name}: done in {time.monotonic() - started:.0f}s, {scored}/{len(items)} scored",
             flush=True,
         )
         versions = getattr(task, "prompt_versions", {}) or {}

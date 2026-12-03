@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -101,3 +102,43 @@ class TestTaskForAlsoRefusesWithoutAgentModels:
 
         with pytest.raises(SystemExit):
             check.task_for(args, registry.by_name("Benchmarks/app-v9"))
+
+
+class TestTheE2eEvalsRunSideBySide:
+    E2E = ("Benchmarks/app-v8", "Benchmarks/app-v9")
+
+    def test_both_builds_run_at_the_same_time(self, monkeypatch):
+        monkeypatch.setattr(check, "agent_role_models", lambda _base: {"actor": "gpt-9-agent"})
+        # In series, the first build waits here for one that never starts.
+        both_started = threading.Barrier(len(self.E2E), timeout=5)
+        calls: list[str] = []
+
+        def run_eval(entry):
+            if entry.kind == check.E2E_KIND:
+                both_started.wait()
+            calls.append(entry.name)
+            return SimpleNamespace(item_results=[]), {}, None
+
+        run = check.run(label="test", include_slow=True, only=("Gates/scope", *self.E2E), run_eval=run_eval)
+
+        assert calls[0] == "Gates/scope", "the other evals run first, one after the other"
+        assert sorted(calls[1:]) == sorted(self.E2E)
+        assert not [b.behavior for b in run.behaviors if b.skipped and "Benchmarks/app-" in b.skipped]
+
+    def test_a_failed_build_ends_the_run_without_waiting_for_the_other(self, monkeypatch):
+        monkeypatch.setattr(check, "agent_role_models", lambda _base: {"actor": "gpt-9-agent"})
+        released, v8_done = threading.Event(), threading.Event()
+
+        def run_eval(entry):
+            if entry.name == "Benchmarks/app-v9":
+                raise SystemExit("Missing required environment variable: AGENT_DESIGNER_API_KEY")
+            released.wait(timeout=5)
+            v8_done.set()
+            return SimpleNamespace(item_results=[]), {}, None
+
+        try:
+            with pytest.raises(SystemExit, match="AGENT_DESIGNER_API_KEY"):
+                check.run(label="test", include_slow=True, only=self.E2E, run_eval=run_eval)
+            assert not v8_done.is_set(), "the v8 build should still be running"
+        finally:
+            released.set()

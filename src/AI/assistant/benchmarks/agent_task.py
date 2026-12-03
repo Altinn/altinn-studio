@@ -7,6 +7,7 @@ import mimetypes
 import os
 import sys
 import tempfile
+import threading
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +25,9 @@ from .rubric import RUBRIC_VERSION, Rubric
 POLL_INTERVAL_SECONDS = 10
 WORKFLOW_TIMEOUT_SECONDS = 30 * 60
 HEALTH_TIMEOUT_SECONDS = 10
+
+# The e2e evals run side by side and share the preview check's login file, which a check that logs in rewrites.
+PREVIEW_CHECK_LOCK = threading.Lock()
 
 RENDER_FIX_FLAG = "BENCH_RENDER_FIX"
 RENDER_FIX_ROUNDS_ENV = "BENCH_RENDER_FIX_ROUNDS"
@@ -238,7 +242,7 @@ class AgentTask:
         parsed = Rubric.model_validate(rubric)
 
         session_id = str(uuid.uuid4())
-        print(f"item {item_id}: session {session_id}")
+        self._say(f"item {item_id}: session {session_id}")
         start_agent(
             self.agent_base,
             self.app,
@@ -249,7 +253,7 @@ class AgentTask:
         )
         status = await_workflow(self.agent_base, session_id)
         completed = status.get("status") == "done" and bool(status.get("success", False))
-        print(f"  workflow finished: {status.get('status')} success={status.get('success')}")
+        self._say(f"  workflow finished: {status.get('status')} success={status.get('success')}")
 
         scores = [
             Score(
@@ -266,7 +270,7 @@ class AgentTask:
                 scores.extend(self._score_app(clone, parsed, session_id, Path(tmp)))
 
         for score in scores:
-            print(f"  {score.name} = {score.value}  ({score.comment[:80]})")
+            self._say(f"  {score.name} = {score.value}  ({score.comment[:80]})")
         return {
             SCORES_KEY: scores,
             "session_id": session_id,
@@ -274,6 +278,10 @@ class AgentTask:
             "workflow_status": status.get("status"),
             "completed": completed,
         }
+
+    def _say(self, line: str) -> None:
+        """The e2e evals run side by side, so each line says which template it is about."""
+        print(f"[{self.app.template}] {line}", flush=True)
 
     def experiment_context(self, item: Any) -> dict:
         """The agent stamps this on its own trace, so the agent's workflow trace
@@ -292,7 +300,8 @@ class AgentTask:
         scores = app_checks.evaluate(app, rubric)
         if not preview_check.is_enabled():
             return scores
-        results = preview_check.collect(self.app.repo, session_branch(session_id), app.page_order)
+        with PREVIEW_CHECK_LOCK:
+            results = preview_check.collect(self.app.repo, session_branch(session_id), app.page_order)
         if results is None:
             return scores
         scores.extend(preview_check.build_scores(results))
@@ -316,17 +325,18 @@ class AgentTask:
         rounds = 0
         for round_number in range(1, max_rounds + 1):
             rounds = round_number
-            print(f"  render fix round {round_number}: {len(failures)} failing page(s)")
+            self._say(f"  render fix round {round_number}: {len(failures)} failing page(s)")
             start_agent(self.agent_base, self.app, session_id, _render_fix_goal(failures), [], branch=branch)
             status = await_workflow(self.agent_base, session_id)
-            print(f"  fix workflow finished: {status.get('status')}")
+            self._say(f"  fix workflow finished: {status.get('status')}")
 
             round_dir = workdir / f"fix-round-{round_number}"
             round_dir.mkdir(exist_ok=True)
             clone = clone_result_branch(self.app, session_id, round_dir)
             if clone is None:
                 break
-            results = preview_check.collect(self.app.repo, branch, load_app(clone).page_order)
+            with PREVIEW_CHECK_LOCK:
+                results = preview_check.collect(self.app.repo, branch, load_app(clone).page_order)
             if results is None:
                 break
             failures = [result for result in results if not result.rendered]
