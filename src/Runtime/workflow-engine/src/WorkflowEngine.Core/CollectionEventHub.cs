@@ -131,18 +131,19 @@ internal sealed class CollectionEventHub(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var nextSweep = timeProvider.GetUtcNow() + _settings.SweepInterval;
+        var sweptAt = timeProvider.GetTimestamp();
         var retryDelay = _initialRetryDelay;
 
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                var now = timeProvider.GetUtcNow();
-                if (now >= nextSweep)
+                // Elapsed time, not the wall clock: one that is set back would hold the sweep off for as long
+                var now = timeProvider.GetTimestamp();
+                if (timeProvider.GetElapsedTime(sweptAt, now) >= _settings.SweepInterval)
                 {
                     MarkAllDirty();
-                    nextSweep = now + _settings.SweepInterval;
+                    sweptAt = now;
                 }
 
                 // Reset before taking the batch, so a mark made after the take wakes the wait below at once
@@ -150,7 +151,10 @@ internal sealed class CollectionEventHub(
                 var (batch, batchNumber) = TakeDirty();
                 if (batch.Count == 0)
                 {
-                    await WaitForWork(nextSweep - now, stoppingToken);
+                    await WaitForWork(
+                        _settings.SweepInterval - timeProvider.GetElapsedTime(sweptAt, now),
+                        stoppingToken
+                    );
                     continue;
                 }
 
@@ -370,6 +374,6 @@ internal sealed class CollectionEventSubscription : IDisposable
 
 internal static partial class CollectionEventHubLogs
 {
-    [LoggerMessage(LogLevel.Warning, "Reading {Count} subscribed collections failed; they stay dirty and are retried")]
+    [LoggerMessage(LogLevel.Error, "Reading {Count} subscribed collections failed; they stay dirty and are retried")]
     internal static partial void ReadFailed(this ILogger<CollectionEventHub> logger, int count, Exception ex);
 }

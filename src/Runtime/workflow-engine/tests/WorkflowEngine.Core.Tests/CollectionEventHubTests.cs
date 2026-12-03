@@ -324,6 +324,24 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Sweep_KeepsItsInterval_WhenTheWallClockIsSetBack()
+    {
+        // Arrange
+        await StartHub();
+        var subscription = _hub.TrySubscribe(_collection)!;
+        await Next(subscription);
+        var swept = Next(subscription);
+
+        // Act
+        _time.WallClockSetBack = TimeSpan.FromDays(1);
+        await AdvanceUntilCompleted(swept, step: _sweepInterval);
+
+        // Assert
+        Assert.Equal(2, (await swept)?.UpdatedAt?.Second);
+        subscription.Dispose();
+    }
+
+    [Fact]
     public async Task MissingCollection_EndsTheSubscription()
     {
         // Arrange
@@ -521,6 +539,13 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
     private sealed class RecordingTimeProvider(DateTimeOffset now) : FakeTimeProvider(now)
     {
         public ConcurrentQueue<TimeSpan> Delays { get; } = new();
+
+        /// <summary>How far the wall clock has been set back. Timers and timestamps do not follow it.</summary>
+        public TimeSpan WallClockSetBack { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() - WallClockSetBack;
+
+        public override long GetTimestamp() => base.GetUtcNow().Ticks;
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {

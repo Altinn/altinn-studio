@@ -150,7 +150,7 @@ public sealed class EngineGracefulShutdownTests : IAsyncLifetime
                 TestContext.Current.CancellationToken
             )
         );
-        await stream.Next();
+        Assert.NotNull(await stream.Next());
 
         await factory.Services.GetRequiredService<IHost>().StopAsync(TestContext.Current.CancellationToken);
 
