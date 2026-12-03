@@ -8,7 +8,6 @@ import { textMock } from '@designer/testing/mocks/i18nMock';
 import { ServicesContextProvider } from 'app-shared/contexts/ServicesContext';
 import { queriesMock } from 'app-shared/mocks/queriesMock';
 import { createQueryClientMock, queryClientConfigMock } from 'app-shared/mocks/queryClientMock';
-import { QueryKey } from 'app-shared/types/QueryKey';
 import { appValidationAreaId } from '@designer/testing/testids';
 import type { AppValidationArea } from 'app-shared/utils/appValidationUtils';
 
@@ -25,7 +24,6 @@ function renderAppValidationDialog(validationData: {
   errors?: Record<string, string[]>;
 }) {
   const queryClient = createQueryClientMock();
-  queryClient.setQueryData([QueryKey.AppValidation, org, app], validationData);
   const router = createMemoryRouter(
     [
       {
@@ -36,7 +34,10 @@ function renderAppValidationDialog(validationData: {
             client={queryClient}
             clientConfig={queryClientConfigMock}
           >
-            <AppValidationDialog />
+            <AppValidationDialog
+              validationResult={{ isValid: false, errors: {}, ...validationData }}
+              validationUpdatedAt={0}
+            />
           </ServicesContextProvider>
         ),
       },

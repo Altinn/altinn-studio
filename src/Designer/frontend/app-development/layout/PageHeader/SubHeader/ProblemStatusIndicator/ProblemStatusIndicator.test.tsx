@@ -7,19 +7,42 @@ import userEvent from '@testing-library/user-event';
 
 describe('ProblemStatusIndicator', () => {
   it('should show loading spinner when validation is pending', () => {
-    renderProblemStatusIndicator({ validationPending: true });
+    renderProblemStatusIndicator({ isValidating: true });
     expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
   });
 
   it('should show a retry button when validation failed before it had a result', async () => {
-    const refetchValidation = vi.fn();
-    renderProblemStatusIndicator({ refetchValidation });
-    const retryButton = screen.getByRole('button', { name: textMock('app_validation.failed') });
+    const onRevalidate = vi.fn();
+    renderProblemStatusIndicator({ onRevalidate, validationFailed: true });
+    const retryButton = screen.getByRole('button', {
+      name: textMock('app_validation.failed_retry'),
+    });
     expect(screen.queryByText(textMock('app_validation.heading'))).not.toBeInTheDocument();
 
     await userEvent.setup().click(retryButton);
 
-    expect(refetchValidation).toHaveBeenCalledTimes(1);
+    expect(onRevalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it('should show nothing when validation has neither a result nor a request or a failure', () => {
+    renderProblemStatusIndicator();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('should show the retry button instead of an earlier result when revalidation failed', async () => {
+    const onRevalidate = vi.fn();
+    renderProblemStatusIndicator({
+      validationResult: { errors: { 'title.nb': ['error1'] }, isValid: false },
+      validationFailed: true,
+      onRevalidate,
+    });
+    expect(screen.queryByRole('button', { name: '1' })).not.toBeInTheDocument();
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: textMock('app_validation.failed_retry') }));
+
+    expect(onRevalidate).toHaveBeenCalledTimes(1);
   });
 
   it('should show checkmark icon when there are no validation errors', () => {
@@ -63,7 +86,7 @@ describe('ProblemStatusIndicator', () => {
       errors: { 'title.nb': ['error1'] },
       isValid: false,
     };
-    renderProblemStatusIndicator({ validationResult, validationPending: true });
+    renderProblemStatusIndicator({ validationResult, isValidating: true });
     expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '1' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByText(textMock('app_validation.heading'))).toBeInTheDocument();
@@ -72,7 +95,7 @@ describe('ProblemStatusIndicator', () => {
   it('should show loading on the checkmark button while revalidating', () => {
     renderProblemStatusIndicator({
       validationResult: { errors: undefined, isValid: true },
-      validationPending: true,
+      isValidating: true,
     });
     expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
     expect(screen.getByRole('button')).toHaveAttribute('aria-busy', 'true');
@@ -82,8 +105,10 @@ describe('ProblemStatusIndicator', () => {
 const renderProblemStatusIndicator = (props: Partial<ProblemStatusIndicatorProps> = {}) => {
   const defaultProps: ProblemStatusIndicatorProps = {
     validationResult: undefined,
-    refetchValidation: vi.fn(),
-    validationPending: false,
+    validationUpdatedAt: 0,
+    onRevalidate: vi.fn(),
+    isValidating: false,
+    validationFailed: false,
   };
 
   return renderWithProviders()(<ProblemStatusIndicator {...defaultProps} {...props} />);

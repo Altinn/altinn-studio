@@ -13,7 +13,7 @@ import {
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { useAppValidationQuery } from 'app-development/hooks/queries/useAppValidationQuery';
+import type { AppValidationResult } from 'app-development/hooks/queries/useAppValidationQuery';
 import { appValidationAreaId } from '@designer/testing/testids';
 import { formatDateAndTime } from '../../utils/formatDateAndTime';
 import classes from './AppValidationDialog.module.css';
@@ -27,16 +27,22 @@ import {
 
 type ErrorLinkClickHandler = (path: string) => (event: React.MouseEvent<HTMLAnchorElement>) => void;
 
-export const AppValidationDialog = () => {
+export type AppValidationDialogProps = {
+  validationResult: AppValidationResult;
+  validationUpdatedAt: number;
+};
+
+// The dialog gets the result from the component that reads the validation query. Reading the query here too would
+// start a fetch each time the dialog mounts.
+export const AppValidationDialog = ({
+  validationResult,
+  validationUpdatedAt,
+}: AppValidationDialogProps) => {
   const { org, app } = useStudioEnvironmentParams();
-  const { data: validationResult, dataUpdatedAt: validationUpdatedAt } = useAppValidationQuery(
-    org,
-    app,
-  );
   const { t } = useTranslation();
   const navigate = useNavigate();
 
-  const errorKeys = Object.keys(validationResult?.errors ?? {});
+  const errorKeys = Object.keys(validationResult.errors ?? {});
   const { errorItems, warningItems, areaGroups } = getAppValidationSummary(errorKeys, org, app, t);
 
   const handleErrorLinkClick: ErrorLinkClickHandler = (path) => (event) => {
