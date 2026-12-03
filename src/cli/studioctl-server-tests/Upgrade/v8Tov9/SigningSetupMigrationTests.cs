@@ -1283,12 +1283,42 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(
             "Nothing in the configuration of signing task 'Task_2' requires a signature: the data type 'signatures' "
                 + "has no minCount above 0. The upgrade does not change that, since a minCount on the data type "
-                + "'signatures' would apply in task(s) 'Task_3' as well. Set minCount on the data type 'signatures' to "
-                + "the number of signatures the task needs, unless a validator of the app's own requires the "
-                + "signatures.",
+                + "'signatures' would apply in task(s) 'Task_3' as well. If the same minCount is right in task(s) "
+                + "'Task_3' too, set minCount on the data type 'signatures' to the number of signatures the task "
+                + "needs. If not, first give the task a signature data type of its own, which lists the task in its "
+                + "taskIds, and set the minCount on that one instead. Neither is needed when a validator of the "
+                + "app's own requires the signatures.",
             result.Todos[0]
         );
         Assert.Equal(other == "signees" ? 2 : 1, result.Todos.Count);
+    }
+
+    [Fact]
+    public async Task ATaskWithASigneeProviderThatIsLeftForASharedMinCount_IsToldOfTheValidatorToo()
+    {
+        var process = Process(SigningTask("Task_2", SigneeProvider), Task("Task_3", "data"));
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        var metadata = Metadata(
+            Configured("signatures", "\"taskIds\": [\"Task_2\", \"Task_3\"]"),
+            Configured("signeeStates", "")
+        );
+        _app.Write(MetadataPath, metadata);
+
+        var result = await Migrate();
+
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(metadata, _app.Read(MetadataPath));
+        Assert.EndsWith(
+            "would apply in task(s) 'Task_3' as well. If the same minCount is right in task(s) 'Task_3' too, set "
+                + "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig> to true, which requires every "
+                + "signee to sign, and set minCount on the data type 'signatures' to at least 1. If not, first give "
+                + "the task a signature data type of its own, which lists the task in its taskIds, and set the "
+                + "minCount on that one instead. Neither is needed when a validator of the app's own requires the "
+                + "signatures.",
+            Assert.Single(result.Todos),
+            StringComparison.Ordinal
+        );
     }
 
     [Theory]
@@ -1422,8 +1452,11 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
         Assert.Contains(
             "since the data type 'signatures' has no taskIds, and signing task(s) 'Task_3' use it as well: taskIds "
-                + "would have to list them too, and the minCount would then apply in them. Add the task to the data "
-                + "type's taskIds, unless",
+                + "would have to list them too, and the minCount would then apply in them. If the same minCount is "
+                + "right in task(s) 'Task_3' too, list them and the task in the taskIds of the data type "
+                + "'signatures'. If not, give the task a signature data type of its own, which lists the task in its "
+                + "taskIds and has the minCount. Neither is needed when a validator of the app's own requires the "
+                + "signatures.",
             todo.Text,
             StringComparison.Ordinal
         );

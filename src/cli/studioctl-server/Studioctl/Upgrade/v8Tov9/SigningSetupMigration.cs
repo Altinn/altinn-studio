@@ -66,6 +66,9 @@ internal static class SigningSetupMigration
 
     private const string NotForSigning = "If no one signs in the task, a task type other than signing fits it.";
 
+    private const string NeitherWithOwnValidator =
+        "Neither is needed when a validator of the app's own requires the signatures.";
+
     private const string WhyAppOwned =
         "v9 requires the data types a signing task keeps its signatures and signee states in to be app-owned, "
         + "which leaves writing them to the app.";
@@ -538,6 +541,12 @@ internal static class SigningSetupMigration
                 task.LeftBecause =
                     $"the data type '{dataType.Id}' has no taskIds, and signing task(s) {string.Join(", ", others)} "
                     + "use it as well: taskIds would have to list them too, and the minCount would then apply in them";
+                task.FixInstead = _ =>
+                    $"If the same minCount is right in task(s) {string.Join(", ", others)} too, list them and the "
+                    + $"task in the taskIds of the data type '{dataType.Id}'"
+                    + (task.NeedsMinCount ? ", and set its minCount. " : ". ")
+                    + "If not, give the task a signature data type of its own, which lists the task in its taskIds "
+                    + $"and has the minCount. {NeitherWithOwnValidator}";
             }
         }
 
@@ -572,11 +581,15 @@ internal static class SigningSetupMigration
             if (others.Count == 0)
                 continue;
 
+            var otherTasks = string.Join(", ", others.Select(other => $"'{other}'"));
             foreach (var task in sameDataType)
             {
                 task.LeftBecause =
-                    $"a minCount on the data type '{dataType.Id}' would apply in task(s) "
-                    + $"{string.Join(", ", others.Select(other => $"'{other}'"))} as well";
+                    $"a minCount on the data type '{dataType.Id}' would apply in task(s) {otherTasks} as well";
+                task.FixInstead = fix =>
+                    $"If the same minCount is right in task(s) {otherTasks} too, {char.ToLowerInvariant(fix[0])}"
+                    + $"{fix[1..]}. If not, first give the task a signature data type of its own, which lists the "
+                    + $"task in its taskIds, and set the minCount on that one instead. {NeitherWithOwnValidator}";
             }
         }
 
