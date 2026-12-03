@@ -183,7 +183,7 @@ A callback token, signed with the newest `WorkflowEngineCallback` app code from 
 the enqueue. The engine stores the token without reading it and replays it on every callback, so the actor reaches the
 callback as the app minted it. A callback runs as `Authenticated.App`, whose `OnBehalfOf` is the client the actor
 names, and the profile lookups for a user go through the service owner. An organization authenticated without being a
-service owner cannot start a transition: the app refuses it when it builds the actor.
+service owner cannot start a transition: the app refuses it with a 403 when it builds the actor.
 
 The state has its own signature, so a leaked token cannot be combined with forged state. The token for auxiliary
 workflows lists the commands in a step payload that the engine stores unsigned, so an engine that changed the payload

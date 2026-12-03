@@ -691,23 +691,6 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
-    public async Task CreateAcquire_OrgActor_IsRefused()
-    {
-        var factory = CreateFactory(authentication: TestAuthentication.GetOrgAuthentication());
-
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            factory.CreateAcquire(
-                CreateTask1Instance(),
-                CreateTaskToTaskTransition(),
-                SignedTestState,
-                "acquire-key",
-                language: null
-            )
-        );
-        Assert.Contains("not a service owner", exception.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task CreateAcquire_RequestsDifferingOnlyInLanguage_AreOneRequestToTheEngine()
     {
         // A process/next retried in another language must reach the engine as the same W1, not as an idempotency

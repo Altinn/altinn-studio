@@ -1,9 +1,11 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
@@ -643,8 +645,9 @@ internal sealed class ProcessNextRequestFactory
         string resolvedLanguage = await currentAuth.GetLanguage(language);
         return currentAuth switch
         {
-            Authenticated.Org => throw new InvalidOperationException(
-                "An organization that is not a service owner cannot start a process transition. Use a system user."
+            Authenticated.Org => throw new ServiceException(
+                HttpStatusCode.Forbidden,
+                "An organization that is not a service owner cannot create instances or move the process. Use a system user."
             ),
             Authenticated.ServiceOwner serviceOwner => new Actor
             {
