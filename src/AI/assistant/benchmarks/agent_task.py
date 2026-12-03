@@ -238,7 +238,7 @@ class AgentTask:
         parsed = Rubric.model_validate(rubric)
 
         session_id = str(uuid.uuid4())
-        self._print_with_template(f"item {item_id}: session {session_id}")
+        print(f"item {item_id}: session {session_id}")
         start_agent(
             self.agent_base,
             self.app,
@@ -249,7 +249,7 @@ class AgentTask:
         )
         status = await_workflow(self.agent_base, session_id)
         completed = status.get("status") == "done" and bool(status.get("success", False))
-        self._print_with_template(f"  workflow finished: {status.get('status')} success={status.get('success')}")
+        print(f"  workflow finished: {status.get('status')} success={status.get('success')}")
 
         scores = [
             Score(
@@ -266,7 +266,7 @@ class AgentTask:
                 scores.extend(self._score_app(clone, parsed, session_id, Path(tmp)))
 
         for score in scores:
-            self._print_with_template(f"  {score.name} = {score.value}  ({score.comment[:80]})")
+            print(f"  {score.name} = {score.value}  ({score.comment[:80]})")
         return {
             SCORES_KEY: scores,
             "session_id": session_id,
@@ -274,9 +274,6 @@ class AgentTask:
             "workflow_status": status.get("status"),
             "completed": completed,
         }
-
-    def _print_with_template(self, line: str) -> None:
-        print(f"[{self.app.template}] {line}", flush=True)
 
     def experiment_context(self, item: Any) -> dict:
         """The agent stamps this on its own trace, so the agent's workflow trace
@@ -319,10 +316,10 @@ class AgentTask:
         rounds = 0
         for round_number in range(1, max_rounds + 1):
             rounds = round_number
-            self._print_with_template(f"  render fix round {round_number}: {len(failures)} failing page(s)")
+            print(f"  render fix round {round_number}: {len(failures)} failing page(s)")
             start_agent(self.agent_base, self.app, session_id, _render_fix_goal(failures), [], branch=branch)
             status = await_workflow(self.agent_base, session_id)
-            self._print_with_template(f"  fix workflow finished: {status.get('status')}")
+            print(f"  fix workflow finished: {status.get('status')}")
 
             round_dir = workdir / f"fix-round-{round_number}"
             round_dir.mkdir(exist_ok=True)

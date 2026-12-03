@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import threading
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -24,7 +23,7 @@ ASSETS_DIR = Path(__file__).parent / "assets"
 DEFAULT_AGENT_BASE_URL = "http://localhost:8071"
 E2E_KIND = "e2e"
 
-# Slow: opt in, and run side by side.
+# Slow: opt in.
 SLOW_KINDS = (E2E_KIND,)
 
 E2E_MAX_CONCURRENCY = 1
@@ -377,11 +376,8 @@ def run(
     if agent_models is None:
         agent_models = agent_models_for(chosen)
 
-    slow = [entry for entry in chosen if entry.kind in SLOW_KINDS]
-    results = {entry.name: run_eval(entry) for entry in chosen if entry not in slow}
-    results.update(_run_side_by_side(slow, run_eval))
     for entry in chosen:
-        result, versions, version_stamp = results[entry.name]
+        result, versions, version_stamp = run_eval(entry)
         outcomes[entry.name] = _collect(result, entry.name, version_stamp)
         prompt_versions.update(versions)
         dataset_version = dataset_version or version_stamp
@@ -404,27 +400,6 @@ def run(
         under_test=under_test,
         duration_seconds=round(time.monotonic() - started, 1),
     )
-
-
-def _run_side_by_side(entries: list[registry.Eval], run_eval) -> dict[str, Any]:
-    """Run each eval on a daemon thread, so that Ctrl-C ends the check instead of waiting for the builds."""
-    results: dict[str, Any] = {}
-
-    def work(entry: registry.Eval) -> None:
-        try:
-            results[entry.name] = run_eval(entry)
-        except BaseException as error:  # A thread would swallow a SystemExit, so pass it on.
-            results[entry.name] = error
-
-    threads = [threading.Thread(target=work, args=(entry,), daemon=True) for entry in entries]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    for result in results.values():
-        if isinstance(result, BaseException):
-            raise result
-    return results
 
 
 def _judge_model() -> str | None:
@@ -492,7 +467,7 @@ def langfuse_runner(args, *, check_id: str = "", label: str = "", agent_models=N
         client.flush()
         scored = sum(1 for item in getattr(result, "item_results", []) or [] if getattr(item, "evaluations", None))
         print(
-            f"    {entry.name}: done in {time.monotonic() - started:.0f}s, {scored}/{len(items)} scored",
+            f"    done in {time.monotonic() - started:.0f}s, {scored}/{len(items)} scored",
             flush=True,
         )
         versions = getattr(task, "prompt_versions", {}) or {}

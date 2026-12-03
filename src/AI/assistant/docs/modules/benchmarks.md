@@ -43,7 +43,7 @@ _How `AgentTask` scores one built app. The committed repository is the ground tr
 
 Code: `src/AI/assistant/benchmarks/runner.py`, `src/AI/assistant/benchmarks/check.py`, `src/AI/assistant/benchmarks/report.py`
 
-`check` runs each selected eval as one Langfuse experiment. The e2e evals run at the same time, each on its own app, and each runs one item at a time. The other evals run one after the other, up to 5 items at a time. After the scores, a judge model (`LLM_MODEL_EVAL_JUDGE`) reads the evidence and writes a short review. `--no-review` skips this step.
+`check` runs each selected eval as one Langfuse experiment. The e2e eval runs one item at a time. The other evals run up to 5 items at a time. After the scores, a judge model (`LLM_MODEL_EVAL_JUDGE`) reads the evidence and writes a short review. `--no-review` skips this step.
 
 ```mermaid
 flowchart TD

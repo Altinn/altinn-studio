@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import threading
 from types import SimpleNamespace
 
 import pytest
@@ -12,9 +11,8 @@ from benchmarks import check, registry
 from benchmarks.bench_app import BenchApp
 
 
-def _run_eval_stub(calls: list[str], before=lambda entry: None):
+def _run_eval_stub(calls: list[str]):
     def run_eval(entry):
-        before(entry)
         calls.append(entry.name)
         return SimpleNamespace(item_results=[]), {}, None
 
@@ -103,30 +101,3 @@ class TestTaskForAlsoRefusesWithoutAgentModels:
 
         with pytest.raises(SystemExit):
             check.task_for(args, registry.by_name("Benchmarks/app-v9"))
-
-
-class TestTheE2eEvalsRunSideBySide:
-    E2E = ("Benchmarks/app-v8", "Benchmarks/app-v9")
-
-    def test_both_builds_run_at_the_same_time_on_daemon_threads(self, monkeypatch):
-        monkeypatch.setattr(check, "agent_role_models", lambda _base: {"actor": "gpt-9-agent"})
-        both_started = threading.Barrier(2, timeout=5)
-
-        def wait_for_the_other(_entry):
-            assert threading.current_thread().daemon, "Ctrl-C would wait for a build on a thread that is no daemon"
-            both_started.wait()
-
-        calls: list[str] = []
-        check.run(label="test", include_slow=True, only=self.E2E, run_eval=_run_eval_stub(calls, wait_for_the_other))
-
-        assert sorted(calls) == list(self.E2E)
-
-    def test_a_build_that_exits_ends_the_run(self, monkeypatch):
-        monkeypatch.setattr(check, "agent_role_models", lambda _base: {"actor": "gpt-9-agent"})
-
-        def exit_v9(entry):
-            if entry.name == "Benchmarks/app-v9":
-                raise SystemExit("Missing required environment variable: AGENT_DESIGNER_API_KEY")
-
-        with pytest.raises(SystemExit, match="AGENT_DESIGNER_API_KEY"):
-            check.run(label="test", include_slow=True, only=self.E2E, run_eval=_run_eval_stub([], exit_v9))
