@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"go.opentelemetry.io/contrib/bridges/otelzap"
+	"go.opentelemetry.io/otel"
 	otellog "go.opentelemetry.io/otel/log"
-	"go.opentelemetry.io/otel/log/global"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -18,7 +18,7 @@ import (
 //
 //nolint:ireturn // zap.WrapCore takes a function returning the interface.
 func WithOTelLogs(core zapcore.Core) zapcore.Core {
-	return withOTelLogs(core, global.GetLoggerProvider())
+	return withOTelLogs(core, otel.GetLoggerProvider())
 }
 
 //nolint:ireturn // See WithOTelLogs.

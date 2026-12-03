@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -121,7 +122,9 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         {
             bundle = await createEnvelope();
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        // A caller the factory refuses gets that answer, not a failed submission.
+        catch (Exception exception)
+            when (exception is not ServiceException && !cancellationToken.IsCancellationRequested)
         {
             throw WorkflowSubmissionFailedException.NotAccepted(
                 "Runtime failed to build the process-next workflow request before submitting it.",

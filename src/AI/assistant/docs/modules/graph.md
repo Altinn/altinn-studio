@@ -1,4 +1,4 @@
-# Graph: request gate, intake, spec and the loop node
+# Graph: request gate, spec and the loop node
 
 Code: `src/AI/assistant/agents/graph/`, `src/AI/assistant/agents/workflows/`, `src/AI/assistant/agents/services/decisions/`
 
@@ -21,23 +21,17 @@ _The request gate. The thresholds for safe and relevant are in `gates.py`. A sug
 
 ```mermaid
 flowchart LR
-  S(("start")) -->|workflow mode| I["intake"]
-  S -->|chat mode, files| P["spec"]
-  S -->|chat mode, no files| L["agentic_loop"]
-  I -->|files| P
-  I -->|no files| L
+  S(("start")) -->|files| P["spec"]
+  S -->|no files| L["agentic_loop"]
   P --> L
   L --> E(("end"))
-  I -->|error| E
 ```
 
 _The LangGraph graph. Each node first checks if the user cancelled the session._
 
-## Intake and spec
+## Spec
 
-**Intake** runs only in workflow mode. One call to the planner model writes a short plan from the goal and the last 6 messages. Intake sends only the names of the attachments, not the content. The plan goes to the user as a `plan_proposed` event. No later step reads the plan.
-
-**Spec** runs when the request has attachments. One call to the planner model reads the PDF, image or text file and returns a `FormSpec`. Text files go to the model as text, because Azure OpenAI takes only PDFs as files. This call can take 20 to 90 seconds. If spec fails, the run continues. The loop then gets an instruction to ask the user for the field list.
+**Spec** runs when the request has attachments, in chat mode and in workflow mode. One call to the planner model reads the PDF, image or text file and returns a `FormSpec`. Text files go to the model as text, because Azure OpenAI takes only PDFs as files. This call can take 20 to 90 seconds. If spec fails, the run continues. The loop then gets an instruction to ask the user for the field list.
 
 ```mermaid
 flowchart TD

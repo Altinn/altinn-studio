@@ -151,8 +151,8 @@ class AgentState(BaseModel):
     conversation_history: list[ConversationMessage] = Field(default_factory=list)  # Previous Q&A pairs
     form_spec: FormSpec | None = None  # Structured spec extracted from attachments by spec agent
     assistant_response: dict[str, Any] | None = None  # Response from assistant node (chat mode)
-    step_plan: list[str] = []  # Legacy field, kept for compatibility
     changed_files: list[str] = []
     verify_notes: list[str] = []
     tests_passed: bool | None = None
-    next_action: Literal["plan", "scan", "spec", "act", "verify", "review", "stop"] = "plan"
+    # Nothing routes on it. The runner records the final value in the trace output.
+    next_action: Literal["continue", "stop"] = "continue"

@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export type CompPrintButtonSerialized = {
   type: 'PrintButton';
@@ -7,4 +7,4 @@ export type CompPrintButtonSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 295560ae1e95ecaf6a6fdddade989132f729cc72768368741702458222d96eb5
+// Source hash: 3ca019d8de744de60c66448cfdbb8cb06db43ab9b8ab9ff5cdfa35fa48eecb89
