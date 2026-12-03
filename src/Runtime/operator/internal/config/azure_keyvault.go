@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 	"go.opentelemetry.io/otel/trace"
@@ -14,6 +16,30 @@ import (
 	"altinn.studio/operator/internal/assert"
 	"altinn.studio/operator/internal/telemetry"
 )
+
+// keyVaultTryTimeout limits each attempt of a Key Vault request, including getting its token.
+// By default azcore sets no such limit, so a request on a dead connection waits for TCP to give up,
+// about 15 minutes on Linux, before the SDK retries it. Key Vault normally answers within a few hundred
+// milliseconds.
+const keyVaultTryTimeout = 10 * time.Second
+
+// NewKeyVaultClient creates a client for the Key Vault at vaultURL. It retries an attempt that takes longer
+// than keyVaultTryTimeout, like other failed attempts.
+func NewKeyVaultClient(vaultURL string, cred azcore.TokenCredential) (*azsecrets.Client, error) {
+	client, err := azsecrets.NewClient(vaultURL, cred, keyVaultClientOptions(keyVaultTryTimeout))
+	if err != nil {
+		return nil, fmt.Errorf("azsecrets: %w", err)
+	}
+	return client, nil
+}
+
+func keyVaultClientOptions(tryTimeout time.Duration) *azsecrets.ClientOptions {
+	return &azsecrets.ClientOptions{
+		ClientOptions: azcore.ClientOptions{
+			Retry: policy.RetryOptions{TryTimeout: tryTimeout},
+		},
+	}
+}
 
 type azureKeyVaultClient struct {
 	tracer trace.Tracer
@@ -87,7 +113,7 @@ func newAzureKeyVaultClient(ctx context.Context, environment string) (*azureKeyV
 		return nil, fmt.Errorf("error getting credentials for Azure Key Vault: %w", err)
 	}
 
-	client, err := azsecrets.NewClient(KeyVaultURL(environment), cred, nil)
+	client, err := NewKeyVaultClient(KeyVaultURL(environment), cred)
 	if err != nil {
 		return nil, fmt.Errorf("error building client for Azure Key Vault: %w", err)
 	}
