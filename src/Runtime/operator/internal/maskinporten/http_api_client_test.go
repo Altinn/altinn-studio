@@ -8,11 +8,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	. "github.com/onsi/gomega"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"altinn.studio/operator/internal/caching"
 	opclock "altinn.studio/operator/internal/clock"
@@ -712,4 +715,97 @@ func TestCreateClientDoesNotRetry(t *testing.T) {
 	_, err = apiClient.CreateClient(ctx, &AddClientRequest{ClientName: &name}, publicJwks)
 	g.Expect(err).To(HaveOccurred())
 	g.Expect(attempts).To(Equal(1), "a lost response must not lead to a second create")
+}
+
+func TestHandleErrorResponse(t *testing.T) {
+	const npdBody = `{"status":400,"timestamp":"2026-12-02T00:01:01.850046396Z",` +
+		`"correlation_id":"b0a119ddd8b44d9fa371ca8e01483487","errors":[{"errorMessage":` +
+		`"Utløpstid på nøkkel må være mellom nå og 1826 dager inn i fremtiden","isFieldError":true,` +
+		`"objectName":"Client","fieldIdentifier":"jwk.exp"}],"error":", Utløpstid på nøkkel må være ` +
+		`mellom nå og 1826 dager inn i fremtiden","error_description":", Utløpstid på nøkkel må være ` +
+		`mellom nå og 1826 dager inn i fremtiden"}`
+	longDescription := strings.Repeat("x", 40000)
+	cases := []struct {
+		name          string
+		path          string
+		body          string
+		want          string
+		correlationId string
+		status        int
+	}{
+		{
+			name:   "field errors",
+			status: http.StatusBadRequest,
+			body:   npdBody,
+			want: "unexpected HTTP response from Maskinporten API: POST /api/v1/altinn/admin/clients/c1/jwks: " +
+				"HTTP 400: jwk.exp: Utløpstid på nøkkel må være mellom nå og 1826 dager inn i fremtiden",
+			correlationId: "b0a119ddd8b44d9fa371ca8e01483487",
+		},
+		{
+			name:   "token error with a trace ID",
+			path:   "/token",
+			status: http.StatusBadRequest,
+			body: `{"error":"invalid_grant","error_description":"Invalid assertion. Client authentication failed. ` +
+				`Invalid JWT claim aud. (trace_id: 5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d)"}`,
+			want: "unexpected HTTP response from Maskinporten API: POST /token: HTTP 400: " +
+				"Invalid assertion. Client authentication failed. Invalid JWT claim aud.",
+			correlationId: "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+		},
+		{
+			name:   "timestamp in another format",
+			status: http.StatusBadRequest,
+			body:   `{"timestamp":"yesterday","correlation_id":"c2","error_description":"Bad request"}`,
+			want: "unexpected HTTP response from Maskinporten API: POST /api/v1/altinn/admin/clients/c1/jwks: " +
+				"HTTP 400: Bad request",
+			correlationId: "c2",
+		},
+		{
+			name:   "field error without a message",
+			status: http.StatusBadRequest,
+			body:   `{"errors":[{"fieldIdentifier":"scopes"}],"error":"invalid_request"}`,
+			want: "unexpected HTTP response from Maskinporten API: POST /api/v1/altinn/admin/clients/c1/jwks: " +
+				"HTTP 400: invalid_request",
+		},
+		{
+			name:   "long description",
+			status: http.StatusBadRequest,
+			body:   `{"error_description":"` + longDescription + `"}`,
+			want: "unexpected HTTP response from Maskinporten API: POST /api/v1/altinn/admin/clients/c1/jwks: " +
+				"HTTP 400: " + longDescription[:maxErrorDetailRunes] + "…",
+		},
+		{
+			name:   "body that isn't the API's JSON",
+			status: http.StatusBadGateway,
+			body:   "<html><body>502 Bad Gateway</body></html>",
+			want: "unexpected HTTP response from Maskinporten API: POST /api/v1/altinn/admin/clients/c1/jwks: " +
+				"HTTP 502",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewWithT(t)
+			recorder := tracetest.NewSpanRecorder()
+			ctx, span := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)).
+				Tracer("test").Start(context.Background(), "request")
+			path := tc.path
+			if path == "" {
+				path = "/api/v1/altinn/admin/clients/c1/jwks"
+			}
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, nil)
+			resp := &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}
+
+			err := (&HttpApiClient{}).handleErrorResponse(req, resp)
+			span.End()
+
+			g.Expect(err).To(MatchError(errUnexpectedAPIStatus))
+			g.Expect(err.Error()).To(Equal(tc.want))
+			var correlationId string
+			for _, attr := range recorder.Ended()[0].Attributes() {
+				if attr.Key == "altinn.operator.maskinporten.correlation_id" {
+					correlationId = attr.Value.AsString()
+				}
+			}
+			g.Expect(correlationId).To(Equal(tc.correlationId))
+		})
+	}
 }

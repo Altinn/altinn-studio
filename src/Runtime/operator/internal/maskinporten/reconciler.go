@@ -134,7 +134,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, 
 			message = "No actions needed during deletion"
 		}
 		if err := r.updateStatus(ctx, instance, reason, message, executedCommands); err != nil {
-			logger.Error(err, "Failed to update MaskinportenClient status")
 			return &ReconcileError{Type: "update_status", Err: err}
 		}
 		return nil
@@ -149,7 +148,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, 
 	reason := "Reconciled"
 	message := fmt.Sprintf("Reconciled %d resources", len(executedCommands))
 	if err := r.updateStatus(ctx, instance, reason, message, executedCommands); err != nil {
-		logger.Error(err, "Failed to update MaskinportenClient status")
 		return &ReconcileError{Type: "update_status", Err: err}
 	}
 
