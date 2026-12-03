@@ -52,7 +52,6 @@ public class AppWireContractTests
             typeof(MailboxResponse),
             typeof(MailboxDeliveryRequest),
             typeof(MailboxDeliveryResponse),
-            typeof(Actor),
             typeof(AppCommandData),
             typeof(AppWorkflowContext),
             typeof(AppCallbackPayload),

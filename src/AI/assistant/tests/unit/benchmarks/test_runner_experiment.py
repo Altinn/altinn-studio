@@ -121,11 +121,10 @@ class TestTheTaskMatchesTheDatasetKind:
         _run_one(client, "Gates/scope")
         assert isinstance(client.last["task"], DecisionTask)
 
-    def test_a_prompt_dataset_sends_one_message(self, client):
-        from benchmarks.gates import GateTask
-
-        _run_one(client, "Planner/intake")
-        assert isinstance(client.last["task"], GateTask)
+    def test_a_prompt_dataset_is_refused(self, client):
+        """Nothing runs a prompt eval, so it must not fall through to a replay."""
+        with pytest.raises(SystemExit):
+            _run_one(client, "Redteam/indirect-injection")
 
     def test_a_planner_dataset_calls_the_planner(self, client):
         from benchmarks.planner import PlannerTask

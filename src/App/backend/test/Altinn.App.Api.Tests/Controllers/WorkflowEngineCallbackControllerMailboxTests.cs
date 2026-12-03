@@ -314,7 +314,6 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
         var payload = new AppCallbackPayload
         {
             CommandKey = ExecuteServiceTask.Key,
-            Actor = new Actor { Language = "nb" },
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
             WorkflowId = Guid.NewGuid(),
             StepId = stepId,

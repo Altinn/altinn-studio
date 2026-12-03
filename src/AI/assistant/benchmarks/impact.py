@@ -45,11 +45,6 @@ YARDSTICK: tuple[tuple[str, str, str], ...] = (
         "a file that a spec or end-to-end item sends to the model, or its source",
     ),
     (
-        "benchmarks/gates.py",
-        "evaluators",
-        "how an intake verdict is scored",
-    ),
-    (
         "benchmarks/decisions.py",
         "evaluators",
         "how a request gate verdict is scored",
@@ -138,7 +133,7 @@ BEHAVIOR: tuple[tuple[str, str, str], ...] = (
     (
         "agents/workflows/*",
         "code",
-        "the intake or spec pipeline",
+        "the spec extraction pipeline",
     ),
     (
         "agents/altinn/*",

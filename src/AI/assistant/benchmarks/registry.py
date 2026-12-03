@@ -9,7 +9,7 @@ from .app_templates import template_ids
 
 DATASETS_DIR = Path(__file__).parent / "datasets"
 
-# prompt: one message. decision: the request gate. generation: a replayed trace. planner: a file. e2e: tools run.
+# prompt: one message, which nothing runs. decision: the request gate. generation: a replayed trace. planner: a file. e2e: tools run.
 KINDS = ("prompt", "decision", "generation", "planner", "e2e")
 
 STATUSES = ("live", "retired", "orphan")
@@ -112,17 +112,6 @@ EVALS = (
             "from runs checked against the apps they produced. Includes one regression "
             "item asserting a behavior a source run got wrong, so a score of 0 there is "
             "the finding rather than a defect in the item."
-        ),
-    ),
-    Eval(
-        name="Planner/intake",
-        kind="prompt",
-        file="planner_intake.jsonl",
-        prompt="intake_planning",
-        summary=(
-            "The intake node classifies a request before anything else runs, so a wrong "
-            "task_type sends the whole workflow down the wrong path. Scored on the intent "
-            "family rather than the exact string, because task_type is open-ended."
         ),
     ),
     Eval(

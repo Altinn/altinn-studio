@@ -130,7 +130,9 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         {
             bundle = await createEnvelope();
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        // A caller the factory refuses gets that answer, not a failed submission.
+        catch (Exception exception)
+            when (exception is not ServiceException && !cancellationToken.IsCancellationRequested)
         {
             throw WorkflowSubmissionFailedException.NotAccepted(
                 "Runtime failed to build the process-next workflow request before submitting it.",

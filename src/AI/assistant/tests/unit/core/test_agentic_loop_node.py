@@ -1239,9 +1239,24 @@ class TestGraphBuilder:
 
         compiled = build_graph()
         node_names = set(getattr(compiled, "nodes", {}).keys())
-        assert {"intake", "spec", "agentic_loop"}.issubset(node_names)
-        for legacy in ("planner", "actor", "verifier", "reviewer", "scan", "planning_tool"):
+        assert {"spec", "agentic_loop"}.issubset(node_names)
+        for legacy in ("intake", "planner", "actor", "verifier", "reviewer", "scan", "planning_tool"):
             assert legacy not in node_names
+
+    @pytest.mark.parametrize("allow_app_changes", [True, False])
+    def test_a_run_without_attachments_starts_in_the_loop(self, allow_app_changes):
+        from agents.graph.runner import _route_entry
+
+        assert _route_entry(_state(allow_app_changes=allow_app_changes)) == "agentic_loop"
+
+    @pytest.mark.parametrize("allow_app_changes", [True, False])
+    def test_a_run_with_attachments_starts_with_spec(self, allow_app_changes):
+        from agents.graph.runner import _route_entry
+        from shared.models import AgentAttachment
+
+        attachment = AgentAttachment(name="form.pdf", mime_type="application/pdf", size=1, path=Path("form.pdf"))
+        state = _state(allow_app_changes=allow_app_changes, attachments=[attachment])
+        assert _route_entry(state) == "spec"
 
 
 class _CheckStub:

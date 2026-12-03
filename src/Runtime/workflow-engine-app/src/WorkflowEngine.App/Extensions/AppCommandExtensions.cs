@@ -45,7 +45,6 @@ internal static class AppCommandOptionsBuilderExtensions
             const string ns = nameof(AppCommandSettings);
             AppWorkflowContext dummyContext = new()
             {
-                Actor = new Actor { OrgId = "501337" },
                 App = "app",
                 Org = "org",
                 InstanceOwnerPartyId = 12345,

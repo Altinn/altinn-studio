@@ -245,10 +245,10 @@ public class ServiceTaskRelayTests
         {
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, _instanceGuid),
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = ExecuteServiceTask.Key,
-                Actor = new Actor { UserId = 1337 },
                 ExecutionReferenceTime = new DateTimeOffset(2026, 8, 19, 10, 0, 0, TimeSpan.Zero),
                 WorkflowId = workflowId ?? Guid.NewGuid(),
                 StepId = stepId,
@@ -354,8 +354,7 @@ public class ServiceTaskRelayTests
         AppWorkflowContext? context = request.Context?.Deserialize<AppWorkflowContext>();
         Assert.NotNull(context);
         Assert.Equal(_instanceGuid, context.InstanceGuid);
-        Assert.Equal(new Actor { UserId = 1337 }, context.Actor);
-        recorder.Tokens.AssertMintedFor(request);
+        recorder.Tokens.AssertMintedFor(request, new Actor { UserId = 1337 });
     }
 
     // ---------------------------------------------------------------------------------------------

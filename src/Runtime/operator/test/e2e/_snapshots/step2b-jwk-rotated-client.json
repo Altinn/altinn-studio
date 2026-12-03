@@ -50,6 +50,12 @@
         "traceId": "<sanitized-trace-id>"
       },
       {
+        "command": "RemoveRotateAnnotationCommand",
+        "result": "removed",
+        "timestamp": "2024-01-01T00:00:00Z",
+        "traceId": "<sanitized-trace-id>"
+      },
+      {
         "command": "UpdateClientInApiCommand",
         "details": "scopes: 0, jwks: true",
         "result": "updated",
@@ -60,12 +66,6 @@
         "command": "UpdateSecretContentCommand",
         "details": "keys: 2",
         "result": "synced",
-        "timestamp": "2024-01-01T00:00:00Z",
-        "traceId": "<sanitized-trace-id>"
-      },
-      {
-        "command": "RemoveRotateAnnotationCommand",
-        "result": "removed",
         "timestamp": "2024-01-01T00:00:00Z",
         "traceId": "<sanitized-trace-id>"
       }

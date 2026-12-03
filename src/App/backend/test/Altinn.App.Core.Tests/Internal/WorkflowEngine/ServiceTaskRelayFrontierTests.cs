@@ -328,10 +328,10 @@ public class ServiceTaskRelayFrontierTests
         {
             AppId = new AppIdentifier(Org, App),
             InstanceId = new InstanceIdentifier(1337, _instanceGuid),
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = ExecuteServiceTask.Key,
-                Actor = new Actor { UserId = 1337 },
                 ExecutionReferenceTime = new DateTimeOffset(2026, 8, 19, 10, 0, 0, TimeSpan.Zero),
                 WorkflowId = runningWorkflowId,
                 StepId = stepId,
