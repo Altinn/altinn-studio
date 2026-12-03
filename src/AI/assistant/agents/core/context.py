@@ -214,6 +214,8 @@ class SessionContext:
     allow_app_changes: bool
     form_spec_summary: str | None = None
     developer: str = ""
+    org: str = ""
+    app: str = ""
     today: date | None = None
     app_version_profile: AppVersionProfile = V8_PROFILE
 
@@ -254,9 +256,12 @@ def build_system_prompt(ctx: SessionContext, skill_listing: str | None = None) -
         else "READ (a write tool asks the user for permission on its first use)"
     )
     today_str = (ctx.today or date.today()).isoformat()
+    # Without the app's name, a model that cannot find what the user describes guesses that another app is open.
+    app_line = [f"- App: {ctx.org}/{ctx.app}"] if ctx.org and ctx.app else []
     session_lines = [
         "## Session",
         f"- Mode: {mode}",
+        *app_line,
         f"- Repo: {ctx.repo_path}",
         f"- App version: {ctx.app_version_profile.version_label}",
         f"- Goal: {ctx.user_goal}",

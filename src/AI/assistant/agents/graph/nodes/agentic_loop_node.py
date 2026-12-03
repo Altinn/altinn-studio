@@ -206,6 +206,8 @@ async def handle(state: AgentState) -> AgentState:
         allow_app_changes=state.allow_app_changes,
         form_spec_summary=state.form_spec.to_summary() if state.form_spec else None,
         developer=state.developer,
+        org=state.repo_owner,
+        app=state.app_name,
         app_version_profile=app_version_profile,
     )
     skills = discover_skills()
