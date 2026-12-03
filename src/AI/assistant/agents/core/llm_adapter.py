@@ -88,10 +88,7 @@ _REASONING_MAX_TOKENS = 32768
 # with zero files changed).  Env-overridable for models with other caps.
 _ANTHROPIC_MAX_TOKENS = int(os.getenv("ANTHROPIC_MAX_TOKENS", "64000"))
 
-# Without a timeout, a reply that stalls holds the session for the SDK default of 10 minutes. In ten local bench builds
-# on gpt-6.1-terra, no actor reply took longer than 60 s, so this allows twice that. OpenAIAdapter does not stream, so
-# here it limits the whole reply. AnthropicAdapter streams, so there it limits each wait for the next chunk, except in
-# its non-streaming fallback. Both SDKs retry a timeout twice, so a call that never answers costs three times this.
+# Twice the longest actor reply in ten local bench builds on gpt-6.1-terra (60 s), where the SDKs wait 10 minutes.
 MODEL_CALL_TIMEOUT_SECONDS = 120.0
 
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import queue
 import threading
 import time
 from collections.abc import Iterable, Mapping
@@ -85,7 +84,6 @@ def task_for(
             agent_base=agent_base,
             assets_dir=Path(getattr(args, "assets_dir", None) or ASSETS_DIR).expanduser(),
             run_name=run_name,
-            eval_name=dataset.name,
             app=new_bench_app(registry.by_name(dataset.name).app_template or ""),
             role_models=role_models,
             description=f"End to end build for {dataset.name}",
@@ -379,7 +377,6 @@ def run(
     if agent_models is None:
         agent_models = agent_models_for(chosen)
 
-    # A slow eval builds its own app and spends its minutes waiting on the agent.
     slow = [entry for entry in chosen if entry.kind in SLOW_KINDS]
     results = {entry.name: run_eval(entry) for entry in chosen if entry not in slow}
     results.update(_run_side_by_side(slow, run_eval))
@@ -410,26 +407,23 @@ def run(
 
 
 def _run_side_by_side(entries: list[registry.Eval], run_eval) -> dict[str, Any]:
-    """Run each eval on a thread of its own, and raise the first failure as soon as it happens.
-
-    The threads are daemons, so Ctrl-C, or an eval that raises, ends the check instead of waiting for the other builds.
-    """
-    finished: queue.Queue[tuple[str, Any, BaseException | None]] = queue.Queue()
+    """Run each eval on a daemon thread, so that Ctrl-C ends the check instead of waiting for the builds."""
+    results: dict[str, Any] = {}
 
     def work(entry: registry.Eval) -> None:
         try:
-            finished.put((entry.name, run_eval(entry), None))
-        except BaseException as error:  # A SystemExit on a thread ends only the thread, so pass it on.
-            finished.put((entry.name, None, error))
+            results[entry.name] = run_eval(entry)
+        except BaseException as error:  # A thread would swallow a SystemExit, so pass it on.
+            results[entry.name] = error
 
-    for entry in entries:
-        threading.Thread(target=work, args=(entry,), name=entry.name, daemon=True).start()
-    results = {}
-    for _ in entries:
-        name, result, error = finished.get()
-        if error is not None:
-            raise error
-        results[name] = result
+    threads = [threading.Thread(target=work, args=(entry,), daemon=True) for entry in entries]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    for result in results.values():
+        if isinstance(result, BaseException):
+            raise result
     return results
 
 

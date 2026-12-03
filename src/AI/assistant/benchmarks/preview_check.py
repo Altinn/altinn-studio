@@ -39,7 +39,7 @@ DEFAULT_STUDIO_BASE_URL = "http://studio.localhost"
 DEFAULT_STUDIO_USERNAME = "localgiteaadmin"
 STORAGE_STATE_PATH = Path(__file__).parent / ".playwright-auth.json"
 
-# The e2e evals run side by side, and a check that has to log in rewrites STORAGE_STATE_PATH while the other reads it.
+# The e2e builds run side by side, and a check that logs in rewrites STORAGE_STATE_PATH.
 _ONE_CHECK_AT_A_TIME = threading.Lock()
 
 

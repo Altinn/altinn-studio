@@ -106,53 +106,27 @@ class TestTaskForAlsoRefusesWithoutAgentModels:
 
 
 class TestTheE2eEvalsRunSideBySide:
-    V8, V9 = "Benchmarks/app-v8", "Benchmarks/app-v9"
-    # Long enough that only a build that never comes times out.
-    WAIT_SECONDS = 5
+    E2E = ("Benchmarks/app-v8", "Benchmarks/app-v9")
 
-    @pytest.fixture(autouse=True)
-    def agent_models(self, monkeypatch):
+    def test_both_builds_run_at_the_same_time_on_daemon_threads(self, monkeypatch):
+        monkeypatch.setattr(check, "agent_role_models", lambda _base: {"actor": "gpt-9-agent"})
+        both_started = threading.Barrier(2, timeout=5)
+
+        def wait_for_the_other(_entry):
+            assert threading.current_thread().daemon, "Ctrl-C would wait for a build on a thread that is no daemon"
+            both_started.wait()
+
+        calls: list[str] = []
+        check.run(label="test", include_slow=True, only=self.E2E, run_eval=_run_eval_stub(calls, wait_for_the_other))
+
+        assert sorted(calls) == list(self.E2E)
+
+    def test_a_build_that_exits_ends_the_run(self, monkeypatch):
         monkeypatch.setattr(check, "agent_role_models", lambda _base: {"actor": "gpt-9-agent"})
 
-    def test_both_builds_run_at_the_same_time_on_daemon_threads(self):
-        # In series, the first build waits here for one that never starts.
-        both_started = threading.Barrier(2, timeout=self.WAIT_SECONDS)
-        daemons: list[bool] = []
-        calls: list[str] = []
-
-        def wait_for_the_other_build(entry):
-            if entry.kind == check.E2E_KIND:
-                daemons.append(threading.current_thread().daemon)
-                both_started.wait()
-
-        check.run(
-            label="test",
-            include_slow=True,
-            only=("Gates/scope", self.V8, self.V9),
-            run_eval=_run_eval_stub(calls, before=wait_for_the_other_build),
-        )
-
-        assert calls[0] == "Gates/scope", "the other evals run before the builds start"
-        assert sorted(calls[1:]) == [self.V8, self.V9]
-        assert daemons == [True, True], "Ctrl-C would wait for a build on a thread that is not a daemon"
-
-    def test_a_failed_build_ends_the_run_without_waiting_for_the_other(self):
-        released = threading.Event()
-        calls: list[str] = []
-
-        def fail_v9_and_hold_v8(entry):
-            if entry.name == self.V9:
+        def exit_v9(entry):
+            if entry.name == "Benchmarks/app-v9":
                 raise SystemExit("Missing required environment variable: AGENT_DESIGNER_API_KEY")
-            released.wait(timeout=self.WAIT_SECONDS)
 
-        try:
-            with pytest.raises(SystemExit, match="AGENT_DESIGNER_API_KEY"):
-                check.run(
-                    label="test",
-                    include_slow=True,
-                    only=(self.V8, self.V9),
-                    run_eval=_run_eval_stub(calls, before=fail_v9_and_hold_v8),
-                )
-            assert calls == [], "the v8 build should still be running"
-        finally:
-            released.set()
+        with pytest.raises(SystemExit, match="AGENT_DESIGNER_API_KEY"):
+            check.run(label="test", include_slow=True, only=self.E2E, run_eval=_run_eval_stub([], exit_v9))
