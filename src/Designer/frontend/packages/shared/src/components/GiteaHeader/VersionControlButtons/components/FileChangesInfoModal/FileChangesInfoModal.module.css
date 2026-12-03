@@ -8,5 +8,5 @@
 }
 
 .openDialogButton {
-  margin-bottom: var(--ds-size-4);
+  align-self: flex-start;
 }

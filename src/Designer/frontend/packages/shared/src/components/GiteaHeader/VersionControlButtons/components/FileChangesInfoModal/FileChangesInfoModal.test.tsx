@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import type { FileChangesInfoModalProps } from './FileChangesInfoModal';
 import { FileChangesInfoModal } from './FileChangesInfoModal';
 import { queriesMock } from 'app-shared/mocks/queriesMock';
-import { renderWithProviders } from '../../../../../mocks/renderWithProviders';
+import { renderWithProviders } from '../../../mocks/renderWithProviders';
 
 const filePathMock = 'mock/file/path/to/fileName.json';
 const defaultProps: FileChangesInfoModalProps = {
