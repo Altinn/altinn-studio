@@ -123,9 +123,9 @@ _REASONING_MAX_TOKENS = 32768
 # with zero files changed).  Env-overridable for models with other caps.
 _ANTHROPIC_MAX_TOKENS = int(os.getenv("ANTHROPIC_MAX_TOKENS", "64000"))
 
-# Twice the longest actor reply in ten local bench builds on gpt-6.1-terra (60 s), where the SDKs wait 10 minutes.
-# Connecting keeps the SDKs' 5 s.
-MODEL_CALL_TIMEOUT = httpx.Timeout(120.0, connect=5.0)
+# The SDKs wait 10 minutes. gpt-6.1-terra writes about 190 tokens/s, so the actor's full output budget of 32,768 tokens
+# takes about 170 s. No reply in twelve local bench builds took over 60 s. Connecting keeps the SDKs' 5 s.
+MODEL_CALL_TIMEOUT = httpx.Timeout(180.0, connect=5.0)
 
 
 TextDeltaCallback = Callable[[str, str], None]
