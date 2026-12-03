@@ -51,7 +51,7 @@ class TestUnmask:
 
         assert masker.unmask(masker.mask(text)) == text
 
-    def test_a_placeholder_that_the_store_does_not_have_stays(self):
+    def test_a_placeholder_that_the_masker_does_not_have_stays(self):
         masker = PiiMasker()
         masker.mask(EMAIL)
 
@@ -98,7 +98,7 @@ class TestMapStrings:
 
 
 class TestSessions:
-    def test_a_session_keeps_its_store_between_runs(self):
+    def test_a_session_keeps_its_masker_between_runs(self):
         session_id = uuid.uuid4().hex
         with session_masker(session_id):
             current_masker().mask(EMAIL)
@@ -113,9 +113,9 @@ class TestSessions:
         with session_masker(uuid.uuid4().hex):
             assert current_masker().unmask("«MASKED_EMAIL_1»") == "«MASKED_EMAIL_1»"
 
-    async def test_a_thread_that_the_session_starts_uses_its_store(self):
+    async def test_a_thread_that_the_session_starts_uses_its_masker(self):
         with session_masker(uuid.uuid4().hex) as masker:
             assert await asyncio.to_thread(current_masker) is masker
 
-    def test_outside_a_session_each_call_gets_its_own_store(self):
+    def test_outside_a_session_each_call_gets_its_own_masker(self):
         assert current_masker() is not current_masker()

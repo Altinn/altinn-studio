@@ -159,7 +159,7 @@ class TestDecisionsGate:
         assert EMAIL not in request and PHONE not in request
 
 
-async def test_every_model_call_of_a_run_uses_the_store_of_the_session():
+async def test_every_model_call_of_a_run_uses_the_masker_of_the_session():
     used = []
 
     async def run_once(state, event_sink):
