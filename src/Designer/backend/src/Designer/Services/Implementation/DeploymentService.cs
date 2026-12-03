@@ -624,12 +624,18 @@ public class DeploymentService : IDeploymentService
             return;
         }
 
+        bool retrying = eventType == DeployEventType.InstallRetrying;
         string status = eventType switch
         {
             DeployEventType.InstallFailed or DeployEventType.UpgradeFailed => "Publisering feilet",
+            DeployEventType.InstallRetrying => "Appen har ikke startet ennå",
             DeployEventType.UninstallFailed => "Avpublisering feilet",
             _ => eventType.ToString(),
         };
+        string body = retrying
+            ? "Vi prøver automatisk på nytt til appen kjører. Publiser en ny versjon eller avpubliser appen for å "
+                + "stoppe forsøkene."
+            : "";
 
         Uri grafanaUrl = new(GrafanaPodLogsUrl(org, environment, app, startedDate, _timeProvider.GetUtcNow()));
         string buildLogUrl = !string.IsNullOrWhiteSpace(buildId)
@@ -653,7 +659,10 @@ public class DeploymentService : IDeploymentService
             links.Add((buildLogUrl, "Bygglogg"));
         }
 
-        var payload = new NotificationPayload(buildId, status, fields, links, Emoji: "❌");
+        // The id keys email and SMS delivery, so the notice and a later failure of the same deploy are both sent.
+        var payload = retrying
+            ? new NotificationPayload($"{buildId}-retrying", status, fields, links, body, Emoji: "⚠️")
+            : new NotificationPayload(buildId, status, fields, links, Emoji: "❌");
 
         await Task.WhenAll(
             _notificationService.NotifyInternalAsync(

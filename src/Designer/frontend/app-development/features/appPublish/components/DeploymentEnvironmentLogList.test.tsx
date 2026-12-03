@@ -12,6 +12,7 @@ import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmen
 import {
   FailedEventType,
   EventType,
+  RetryingEventType,
   SucceededEventType,
   type PipelineDeployment,
   WarningEventType,
@@ -214,6 +215,43 @@ describe('DeploymentEnvironmentLogList', () => {
           ).toBeInTheDocument();
         },
       );
+
+      it('renders that the app has not started yet while Flux retries its install', () => {
+        render({
+          pipelineDeploymentList: [
+            {
+              ...pipelineDeployment,
+              events: [{ ...deployEvent, eventType: RetryingEventType.InstallRetrying }],
+            },
+          ],
+        });
+        expect(
+          screen.getByText(textMock('app_deployment.pipeline_deployment.build_result.retrying')),
+        ).toBeInTheDocument();
+      });
+
+      it('renders an older deploy whose install was still retrying as failed', () => {
+        render({
+          pipelineDeploymentList: [
+            {
+              ...pipelineDeployment,
+              id: '2',
+              build: { ...pipelineDeployment.build, id: '2' },
+              events: [{ ...deployEvent, eventType: SucceededEventType.InstallSucceeded }],
+            },
+            {
+              ...pipelineDeployment,
+              events: [{ ...deployEvent, eventType: RetryingEventType.InstallRetrying }],
+            },
+          ],
+        });
+        expect(
+          screen.getByText(textMock('app_deployment.pipeline_deployment.build_result.failed')),
+        ).toBeInTheDocument();
+        expect(
+          screen.queryByText(textMock('app_deployment.pipeline_deployment.build_result.retrying')),
+        ).not.toBeInTheDocument();
+      });
 
       it.each(Object.values(SucceededEventType))(
         'renders when deployment succeeded with event %s',

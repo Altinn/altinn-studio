@@ -1096,6 +1096,60 @@ public class DeploymentServiceTest : IDisposable
         );
     }
 
+    [Fact]
+    public async Task SendToSlackAsync_WhenInstallRetrying_SaysTheAppHasNotStartedYetUnderAnIdOfItsOwn()
+    {
+        DeploymentService deploymentService = new(
+            GetAzureDevOpsSettings(),
+            _azureDevOpsBuildClient.Object,
+            _httpContextAccessor.Object,
+            _deploymentRepository.Object,
+            _deployEventRepository.Object,
+            _releaseRepository.Object,
+            _environementsService.Object,
+            _applicationInformationService.Object,
+            _mediatrMock.Object,
+            _generalSettings,
+            _fakeTimeProvider,
+            _gitOpsConfigurationManager.Object,
+            _apiKeyService.Object,
+            _notificationService.Object,
+            _hostEnvironment.Object,
+            _metrics.Metrics
+        );
+        var environment = AltinnEnvironment.FromName("tt02");
+        NotificationPayload sent = null;
+        _notificationService
+            .Setup(s =>
+                s.NotifyServiceOwnersAsync(
+                    "ttd",
+                    environment,
+                    NotificationKind.Deployment,
+                    It.IsAny<NotificationPayload>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<string, AltinnEnvironment, NotificationKind, NotificationPayload, CancellationToken>(
+                (_, _, _, payload, _) => sent = payload
+            );
+
+        await deploymentService.SendToSlackAsync(
+            "ttd",
+            environment,
+            "test-app",
+            DeployEventType.InstallRetrying,
+            "123",
+            startedDate: null,
+            CancellationToken.None
+        );
+
+        Assert.NotNull(sent);
+        Assert.Equal("123-retrying", sent.Id);
+        Assert.Equal("Appen har ikke startet ennå", sent.Title);
+        Assert.Equal("⚠️", sent.Emoji);
+        Assert.Contains("prøver automatisk på nytt", sent.Body);
+    }
+
     private static List<ReleaseEntity> GetReleases(string filename)
     {
         string unitTestFolder = Path.GetDirectoryName(

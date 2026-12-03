@@ -634,6 +634,8 @@
   "app_deployment.pipeline_deployment.build_result.failed.details": "Noe gikk galt under publisering. Se detaljer i <grafana>Grafana</grafana> og <buildLog>Byggloggen</buildLog>.",
   "app_deployment.pipeline_deployment.build_result.none": "Publiseringen er i gang...",
   "app_deployment.pipeline_deployment.build_result.partiallySucceeded": "Versjonen er publisert i miljøet, men har noen feil eller mangler.",
+  "app_deployment.pipeline_deployment.build_result.retrying": "Appen har ikke startet ennå. Vi prøver automatisk på nytt til den kjører.",
+  "app_deployment.pipeline_deployment.build_result.retrying.details": "Appen har ikke startet ennå. Vi prøver automatisk på nytt til den kjører. Se hva appen logger i <grafana>Grafana</grafana>.",
   "app_deployment.pipeline_deployment.build_result.succeeded": "Versjonen er publisert i miljøet.",
   "app_deployment.pipeline_undeploy.build_result.failed": "Kunne ikke avpublisere appen. Prøv på nytt nå, eller vent litt og prøv igjen.",
   "app_deployment.pipeline_undeploy.build_result.none": "Avpubliserer …",

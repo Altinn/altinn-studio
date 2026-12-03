@@ -124,6 +124,11 @@ public enum DeployEventType
     UninstallFailed,
     ResourceRegistryPublishSucceeded,
     ResourceRegistryPublishFailed,
+
+    /// <summary>
+    /// A failed install that Flux will try again. Unlike <see cref="InstallFailed"/>, it doesn't end the deploy.
+    /// </summary>
+    InstallRetrying,
 }
 
 public enum DeployEventOrigin

@@ -33,6 +33,12 @@ public class DeployEventRequest
     public required string EventType { get; set; }
 
     /// <summary>
+    /// Whether Flux will try a failed install again, so that the deploy hasn't ended. Only an <c>InstallFailed</c> sets
+    /// it. A gateway that predates it leaves it out, and the failure ends the deploy.
+    /// </summary>
+    public bool WillRetry { get; set; }
+
+    /// <summary>
     /// The target environment for the deployment (e.g., "at22", "tt02", "production").
     /// </summary>
     [Required]

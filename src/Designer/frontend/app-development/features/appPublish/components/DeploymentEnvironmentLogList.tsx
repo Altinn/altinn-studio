@@ -31,6 +31,7 @@ const getIcon = (buildResult: BuildResult) => {
       return <XMarkOctagonFillIcon className={classnames} />;
     case BuildResult.canceled:
     case BuildResult.partiallySucceeded:
+    case BuildResult.retrying:
       return <ExclamationmarkTriangleFillIcon className={classnames} />;
     case BuildResult.succeeded:
       return <CheckmarkCircleFillIcon className={classnames} />;
@@ -84,8 +85,8 @@ export const DeploymentEnvironmentLogList = ({
               </StudioTable.Row>
             </StudioTable.Head>
             <StudioTable.Body>
-              {pipelineDeploymentList.map((deploy: PipelineDeployment) => {
-                const deploymentStatus = getDeployStatus(deploy);
+              {pipelineDeploymentList.map((deploy: PipelineDeployment, index: number) => {
+                const deploymentStatus = getLogStatus(deploy, index);
                 const areLogsAvailable =
                   deploy.build?.started != null &&
                   DateUtils.isDateWithinDays(deploy.build.started, 30);
@@ -114,11 +115,12 @@ export const DeploymentEnvironmentLogList = ({
                       )}
                     >
                       {deploy.deploymentType === 'Deploy' &&
-                      deploymentStatus === BuildResult.failed &&
+                      (deploymentStatus === BuildResult.failed ||
+                        deploymentStatus === BuildResult.retrying) &&
                       areLogsAvailable ? (
                         <span>
                           <Trans
-                            i18nKey={`app_deployment.pipeline_deployment.build_result.failed.details`}
+                            i18nKey={`app_deployment.pipeline_deployment.build_result.${deploymentStatus}.details`}
                             components={{
                               grafana: (() => {
                                 const deployStart =
@@ -247,6 +249,13 @@ export const DeploymentEnvironmentLogList = ({
     </>
   );
 };
+
+// The list is newest first. An older deploy whose install was still retrying never started: a later deploy or
+// undeploy replaced it.
+function getLogStatus(deployment: PipelineDeployment, index: number): BuildResult {
+  const status = getDeployStatus(deployment);
+  return index > 0 && status === BuildResult.retrying ? BuildResult.failed : status;
+}
 
 function getStatusTextByDeploymentType(
   deployment: PipelineDeployment,

@@ -16,7 +16,8 @@ export interface PipelineDeployment {
 export type DeployEvent = {
   message: string;
   timestamp: string;
-  eventType: EventType | SucceededEventType | FailedEventType | WarningEventType;
+  eventType:
+    EventType | SucceededEventType | FailedEventType | WarningEventType | RetryingEventType;
   created: string;
   origin: 'Internal' | 'Webhook' | 'PollingJob';
 };
@@ -43,6 +44,11 @@ export enum FailedEventType {
 
 export enum WarningEventType {
   ResourceRegistryPublishFailed = 'ResourceRegistryPublishFailed',
+}
+
+// A failed install that Flux will try again, so the deploy hasn't ended.
+export enum RetryingEventType {
+  InstallRetrying = 'InstallRetrying',
 }
 
 const succeededEventTypeValues = Object.values(SucceededEventType);
@@ -81,6 +87,10 @@ export const getDeployStatus = (deployment: PipelineDeployment | undefined): Bui
       lastEventAgeMs > deploymentSchedulingGracePeriodMs
     ) {
       return BuildResult.failed;
+    }
+
+    if (lastEventType === RetryingEventType.InstallRetrying) {
+      return BuildResult.retrying;
     }
 
     if (succeededEventTypeValues.includes(lastEventType as SucceededEventType)) {

@@ -31,6 +31,12 @@ public class DeploymentWebhooksController : ControllerBase
     private readonly IHubContext<EntityUpdatedHub, IEntityUpdateClient> _entityUpdatedHubContext;
     private readonly IDeploymentService _deploymentService;
     private readonly IDeploymentRepository _deploymentRepository;
+
+    /// <summary>
+    /// How long an app's first install may keep failing before the service owner hears about it.
+    /// </summary>
+    private static readonly TimeSpan s_retryNoticeAfter = TimeSpan.FromMinutes(30);
+
     private readonly AppDeployMetrics _metrics;
 
     public DeploymentWebhooksController(
@@ -85,24 +91,53 @@ public class DeploymentWebhooksController : ControllerBase
             return Ok();
         }
 
+        // Flux tries an app's first install again until it succeeds, so a failed attempt doesn't end the deploy.
+        if (eventType == DeployEventType.InstallFailed && request.WillRetry)
+        {
+            eventType = DeployEventType.InstallRetrying;
+        }
+
         var deployEvent = CreateDeployEvent(eventType, request);
 
         await _deployEventRepository.AddAsync(org, buildId, deployEvent, cancellationToken);
         RecordFinalEvent(deployment, eventType, request);
 
-        await _deploymentService.SendToSlackAsync(
-            org,
-            AltinnEnvironment.FromName(request.Environment),
-            app,
-            eventType,
-            buildId,
-            deployment.Events.FirstOrDefault()?.Created,
-            cancellationToken
-        );
+        if (eventType != DeployEventType.InstallRetrying || IsFirstRetryPastNotice(deployment, request.Timestamp))
+        {
+            await _deploymentService.SendToSlackAsync(
+                org,
+                AltinnEnvironment.FromName(request.Environment),
+                app,
+                eventType,
+                buildId,
+                deployment.Events.FirstOrDefault()?.Created,
+                cancellationToken
+            );
+        }
 
         await PublishEntityUpdatedAsync(deployment);
 
         return Ok();
+    }
+
+    /// <summary>
+    /// Whether a failed install attempt is the first that comes <see cref="s_retryNoticeAfter"/> or more after the
+    /// deploy's first failed attempt. Flux reports every attempt. The service owner hears once that the app hasn't
+    /// started, and not about a failure that a later attempt soon fixes, such as while the cluster adds a node.
+    /// </summary>
+    private static bool IsFirstRetryPastNotice(DeploymentEntity deployment, DateTimeOffset timestamp)
+    {
+        DateTimeOffset[] earlierAttempts =
+        [
+            .. deployment.Events.Where(e => e.EventType == DeployEventType.InstallRetrying).Select(e => e.Timestamp),
+        ];
+        if (earlierAttempts.Length == 0)
+        {
+            return false;
+        }
+
+        DateTimeOffset first = earlierAttempts.Min();
+        return timestamp - first >= s_retryNoticeAfter && earlierAttempts.All(t => t - first < s_retryNoticeAfter);
     }
 
     /// <summary>
