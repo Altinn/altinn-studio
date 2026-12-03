@@ -1,3 +1,8 @@
+.dialog[open] {
+  max-width: unset;
+  width: 75vw;
+}
+
 .form {
   display: flex;
   flex-direction: column;

@@ -5,6 +5,7 @@ import {
   StudioDialog,
   StudioHeading,
   StudioParagraph,
+  StudioTabs,
   StudioTextarea,
 } from '@designer/components';
 import { useRepoStatusQuery } from 'app-shared/hooks/queries';
@@ -12,10 +13,15 @@ import type { RepoStatus } from 'app-shared/types/RepoStatus';
 import { useGiteaHeaderContext } from '../../../context/GiteaHeaderContext';
 import { useVersionControlButtonsContext } from '../../context';
 import { hasChangesToShare } from '../../utils/repoStatus';
-import { FileChangesInfoModal } from '../FileChangesInfoModal';
+import { FileChangesTable } from '../FileChangesTable';
 import { GiteaFetchCompleted } from '../GiteaFetchCompleted';
 import { SyncLoadingIndicator } from '../SyncLoadingIndicator';
 import classes from './ShareChangesDialog.module.css';
+
+enum ShareChangesTab {
+  Share = 'share',
+  FileChanges = 'fileChanges',
+}
 
 export type ShareChangesDialogProps = {
   open: boolean;
@@ -38,6 +44,7 @@ export function ShareChangesDialog({ open, onClose }: ShareChangesDialogProps): 
       closeButton={t('general.close')}
       aria-labelledby={headingId}
       data-color-scheme='light'
+      className={classes.dialog}
     >
       <StudioDialog.Block>
         <StudioHeading level={2} id={headingId}>
@@ -93,18 +100,32 @@ function ShareChangesForm({ onClose }: ShareChangesFormProps): ReactElement {
   }
 
   return (
-    <div className={classes.form}>
-      <StudioParagraph>{t('sync_header.describe_and_validate_sub_message')}</StudioParagraph>
-      <FileChangesInfoModal fileChanges={preparedStatus.contentStatus} />
-      <StudioTextarea
-        label={t('sync_header.describe_changes_made')}
-        value={commitMessage}
-        onChange={(event) => setCommitMessage(event.target.value)}
-        rows={4}
-      />
-      <StudioButton className={classes.shareButton} onClick={share}>
-        {t('sync_header.describe_and_validate_btnText')}
-      </StudioButton>
-    </div>
+    <StudioTabs defaultValue={ShareChangesTab.Share}>
+      <StudioTabs.List>
+        <StudioTabs.Tab value={ShareChangesTab.Share}>
+          {t('sync_header.share_changes_tab')}
+        </StudioTabs.Tab>
+        <StudioTabs.Tab value={ShareChangesTab.FileChanges}>
+          {t('sync_header.review_file_changes')}
+        </StudioTabs.Tab>
+      </StudioTabs.List>
+      <StudioTabs.Panel value={ShareChangesTab.Share}>
+        <div className={classes.form}>
+          <StudioParagraph>{t('sync_header.describe_and_validate_sub_message')}</StudioParagraph>
+          <StudioTextarea
+            label={t('sync_header.describe_changes_made')}
+            value={commitMessage}
+            onChange={(event) => setCommitMessage(event.target.value)}
+            rows={4}
+          />
+          <StudioButton className={classes.shareButton} onClick={share}>
+            {t('sync_header.describe_and_validate_btnText')}
+          </StudioButton>
+        </div>
+      </StudioTabs.Panel>
+      <StudioTabs.Panel value={ShareChangesTab.FileChanges}>
+        <FileChangesTable fileChanges={preparedStatus.contentStatus} />
+      </StudioTabs.Panel>
+    </StudioTabs>
   );
 }

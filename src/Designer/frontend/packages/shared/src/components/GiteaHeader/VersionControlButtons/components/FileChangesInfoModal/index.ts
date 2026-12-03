@@ -1,1 +1,0 @@
-export { FileChangesInfoModal } from './FileChangesInfoModal';
