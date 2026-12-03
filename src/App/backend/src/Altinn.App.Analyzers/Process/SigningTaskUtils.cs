@@ -25,7 +25,9 @@ namespace Altinn.App.Analyzers.Process;
 /// And only the app may read and write the signatures and signee states. A data type's
 /// <c>actionRequiredToRead</c> and <c>actionRequiredToWrite</c> restrict both, when the policy grants the action to
 /// the service owner only. The app reads and writes a data type that has one as the service owner
-/// (SigningInstanceDataAccessorExtensions).
+/// (SigningInstanceDataAccessorExtensions). This holds for the signatures of every task that has a signature
+/// configuration: the sign action stores a signature there whatever the task's type and the actions it lists
+/// (SigningUserAction). Only a signing task stores signee states.
 /// </para>
 /// </summary>
 internal static class SigningTaskUtils
@@ -37,8 +39,8 @@ internal static class SigningTaskUtils
 
     /// <summary>
     /// Appends a diagnostic for every signing task an instance can reach in which neither validator requires a
-    /// signature of the task's own, and for each data type such a task keeps its signatures and signee states in
-    /// that does not require an action to read and to write.
+    /// signature of the task's own, and for each data type a task an instance can reach keeps signatures or signee
+    /// states in that does not require an action to read and to write.
     /// </summary>
     internal static void CollectDiagnostics(
         ImmutableArray<AdditionalText> additionalFiles,
@@ -61,7 +63,7 @@ internal static class SigningTaskUtils
 
         var graph = new ProcessGraph(process);
         var reachable = graph.ReachableIds();
-        var signingTasks = new List<(string Id, XElement Config)>();
+        var tasks = new List<(string Id, XElement Config, bool IsSigningTask)>();
         foreach (var task in process.Elements())
         {
             if (
@@ -69,19 +71,20 @@ internal static class SigningTaskUtils
                 && task.Attribute("id")?.Value is { Length: > 0 } id
                 && reachable.Contains(id)
                 && task.Element(ProcessFile.ExtensionElements)?.Element(ProcessFile.TaskExtension) is { } extension
-                && extension.Element(ProcessFile.TaskType)?.Value == SigningTaskType
                 && extension.Element(ProcessFile.Altinn + "signatureConfig") is { } signatureConfig
             )
             {
-                signingTasks.Add((id, signatureConfig));
+                tasks.Add((id, signatureConfig, extension.Element(ProcessFile.TaskType)?.Value == SigningTaskType));
             }
         }
 
-        foreach (var (taskId, config) in signingTasks)
+        var signingTasks = tasks.Where(t => t.IsSigningTask).Select(t => (t.Id, t.Config)).ToList();
+        foreach (var (taskId, config, isSigningTask) in tasks)
         {
             if (
-                FindUnenforced(config, taskId, signingTasks, graph, metadata.DataTypes) is
-                (var anchor, var reason, var fix)
+                isSigningTask
+                && FindUnenforced(config, taskId, signingTasks, graph, metadata.DataTypes)
+                    is (var anchor, var reason, var fix)
             )
             {
                 diagnostics.Add(
@@ -95,10 +98,11 @@ internal static class SigningTaskUtils
                 );
             }
 
-            foreach (var (setting, what) in _keptData)
+            foreach (var (setting, what, signingTaskOnly) in _keptData)
             {
                 if (
-                    config.Element(ProcessFile.Altinn + setting) is not { } element
+                    (signingTaskOnly && !isSigningTask)
+                    || config.Element(ProcessFile.Altinn + setting) is not { } element
                     || metadata.DataTypes.Find(element.Value) is not { } dataType
                     || MissingRequiredActions(dataType) is not { } lacks
                 )
@@ -120,11 +124,14 @@ internal static class SigningTaskUtils
         }
     }
 
-    /// <summary>The settings that name a data type the task keeps signing data in, and what it keeps there.</summary>
-    private static readonly (string Setting, string What)[] _keptData =
+    /// <summary>
+    /// The settings that name a data type a task keeps signing data in, what it keeps there, and whether only a
+    /// signing task does.
+    /// </summary>
+    private static readonly (string Setting, string What, bool SigningTaskOnly)[] _keptData =
     [
-        ("signatureDataType", "its signatures"),
-        ("signeeStatesDataTypeId", "its signee states"),
+        ("signatureDataType", "its signatures", false),
+        ("signeeStatesDataTypeId", "its signee states", true),
     ];
 
     /// <summary>Which required action the data type lacks, or null when it has both.</summary>

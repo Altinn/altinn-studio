@@ -296,14 +296,14 @@ public static class Diagnostics
         // An error, although only the Development startup check (AllowedContributorsHelper) fails on it: in every
         // other environment the app runs, and nothing else keeps signatures and payment information from being
         // changed. Who else may write depends on the list (AllowedContributorsHelper.IsValidContributor): anyone
-        // when it is empty, the service owners it names otherwise.
+        // when it is empty, the service owners it names otherwise. '{3}' is what follows, which includes the startup
+        // check only in a task that has one.
         public static readonly DiagnosticDescriptor DataTypeNotAppOwned = Error(
             "ALTINNAPP1016",
             Category.Process,
             "Data type must be app-owned",
             "Task '{0}' keeps {1} in the data type '{2}', whose effective contributor list is not exactly [\"app:owned\"]. "
-                + "The app does not start in the Development environment, and parties other than the app may be "
-                + "able to change that data through the app's API. Set allowedContributors to [\"app:owned\"]. "
+                + "{3} Set allowedContributors to [\"app:owned\"]. "
                 + "Remove any non-empty legacy allowedContributers field, or set it to [\"app:owned\"] too."
         );
 

@@ -384,6 +384,32 @@ public class SigningTaskUtilsTests
         );
     }
 
+    [Theory]
+    [InlineData("data")]
+    [InlineData("myTask")]
+    public void A_Task_Of_Another_Type_Needs_The_Same_For_The_Signatures_It_Can_Store(string taskType)
+    {
+        // The sign action signs in any task that has a signature configuration, whatever the task's type and the
+        // actions it lists. Only a signing task stores signee states, and only a signing task must require signatures.
+        var task = Task(
+            "Task_Other",
+            taskType,
+            $"<altinn:signatureConfig><altinn:signatureDataType>signatures</altinn:signatureDataType>{SigneeProvider}</altinn:signatureConfig>"
+        );
+        const string SigneeStates = """{ "id": "signeeStates", "allowedContributors": ["app:owned"] }""";
+        var metadata = Metadata("""{ "id": "signatures", "allowedContributors": ["app:owned"] }""", SigneeStates);
+
+        var diagnostic = Assert.Single(Collect(Process(task), metadata));
+
+        Assert.Equal(NotRestricted, diagnostic.Id);
+        Assert.StartsWith(
+            "Task 'Task_Other' keeps its signatures in the data type 'signatures', which has neither",
+            diagnostic.GetMessage()
+        );
+        Assert.Empty(Collect(Process(connected: false, task), metadata));
+        Assert.Empty(Collect(Process(task), Metadata(SignatureDataType(""), SigneeStates)));
+    }
+
     private static List<Diagnostic> Collect(string process, string metadata)
     {
         var diagnostics = new List<Diagnostic>();

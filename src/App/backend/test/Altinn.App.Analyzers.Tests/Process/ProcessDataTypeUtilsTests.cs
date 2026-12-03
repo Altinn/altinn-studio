@@ -465,10 +465,10 @@ public class ProcessDataTypeUtilsTests
     [Theory]
     // A later occurrence of an element bound to a single value is ignored.
     [InlineData(
-        "<altinn:signatureConfig><altinn:signatureDataType>model</altinn:signatureDataType><altinn:signatureDataType>X</altinn:signatureDataType></altinn:signatureConfig>"
+        "<altinn:signatureConfig><altinn:signatureDataType>signatures</altinn:signatureDataType><altinn:signatureDataType>X</altinn:signatureDataType></altinn:signatureConfig>"
     )]
     [InlineData(
-        "<altinn:signatureConfig><altinn:signatureDataType>model</altinn:signatureDataType></altinn:signatureConfig><altinn:signatureConfig><altinn:signatureDataType>X</altinn:signatureDataType></altinn:signatureConfig>"
+        "<altinn:signatureConfig><altinn:signatureDataType>signatures</altinn:signatureDataType></altinn:signatureConfig><altinn:signatureConfig><altinn:signatureDataType>X</altinn:signatureDataType></altinn:signatureConfig>"
     )]
     [InlineData(
         "<altinn:signatureConfig /><altinn:signatureConfig><altinn:dataTypesToSign><altinn:dataType>X</altinn:dataType></altinn:dataTypesToSign></altinn:signatureConfig>"
@@ -485,8 +485,9 @@ public class ProcessDataTypeUtilsTests
     public void A_Later_Occurrence_Of_A_Single_Valued_Element_Is_Ignored(string config)
     {
         var process = Process(Task("Task_2", "subformPdf", config, element: "bpmn:serviceTask", actions: ["sign"]));
+        const string Signatures = """{ "id": "signatures", "allowedContributors": ["app:owned"] }""";
 
-        Assert.Empty(Collect(process, Metadata(Model, RefDataAsPdf)));
+        Assert.Empty(Collect(process, Metadata(Model, RefDataAsPdf, Signatures)));
     }
 
     [Theory]
@@ -710,11 +711,13 @@ public class ProcessDataTypeUtilsTests
             Task(
                 "Task_2",
                 "myTask",
-                "<altinn:signatureConfig><altinn:signingPdfDataType>model</altinn:signingPdfDataType><altinn:signatureDataType>model</altinn:signatureDataType></altinn:signatureConfig>"
+                "<altinn:signatureConfig><altinn:signingPdfDataType>model</altinn:signingPdfDataType><altinn:signatureDataType>signatures</altinn:signatureDataType></altinn:signatureConfig>"
             )
         );
+        const string Signatures =
+            """{ "id": "signatures", "allowedContributors": ["app:owned"], "taskIds": ["Task_1"] }""";
 
-        Assert.Empty(Collect(process, Metadata(Model)));
+        Assert.Empty(Collect(process, Metadata(Model, Signatures)));
     }
 
     [Theory]
@@ -847,15 +850,19 @@ public class ProcessDataTypeUtilsTests
         // Who else may write depends on the list, so the message does not claim that users can.
         Assert.All(
             diagnostics,
-            d => Assert.Contains("parties other than the app may be able to change that data", d.GetMessage())
+            d =>
+                Assert.Contains(
+                    "The app does not start in the Development environment, and parties other than the app may be "
+                        + "able to change that data",
+                    d.GetMessage()
+                )
         );
     }
 
     [Fact]
     public void Data_Types_That_Need_Not_Be_App_Owned_Are_Not_Reported()
     {
-        // The signing PDF and the payment receipt are not checked by the runtime, and neither is a signature data type
-        // that a task of another type names.
+        // The signing PDF and the payment receipt are not checked by the runtime.
         var process = Process(
             SigningTask(
                 "Task_Sign",
@@ -865,11 +872,6 @@ public class ProcessDataTypeUtilsTests
                 "Task_Pay",
                 "payment",
                 "<altinn:paymentConfig><altinn:paymentReceiptPdfDataType>free</altinn:paymentReceiptPdfDataType></altinn:paymentConfig>"
-            ),
-            Task(
-                "Task_3",
-                "myTask",
-                "<altinn:signatureConfig><altinn:signatureDataType>free</altinn:signatureDataType></altinn:signatureConfig>"
             )
         );
         var metadata = Metadata(
@@ -1010,6 +1012,39 @@ public class ProcessDataTypeUtilsTests
         var diagnostics = Collect(process, Metadata(Model, """{ "id": "free" }"""));
 
         Assert.Equal(expectedId, Assert.Single(diagnostics).Id);
+    }
+
+    [Theory]
+    [InlineData("data")]
+    [InlineData("myTask")]
+    public void A_Task_Of_Another_Type_Needs_An_App_Owned_Data_Type_For_The_Signatures_It_Can_Store(string taskType)
+    {
+        // The sign action signs in any task that has a signature configuration, whatever the task's type and the
+        // actions it lists. No startup check covers such a task, and only a signing task stores signee states.
+        var task = Task(
+            "Task_2",
+            taskType,
+            """
+            <altinn:signatureConfig>
+              <altinn:signatureDataType>free</altinn:signatureDataType>
+              <altinn:signeeStatesDataTypeId>free</altinn:signeeStatesDataTypeId>
+            </altinn:signatureConfig>
+            """
+        );
+        var metadata = Metadata(Model, """{ "id": "free" }""");
+
+        var diagnostic = Assert.Single(Collect(Process(task), metadata));
+
+        Assert.Equal(NotAppOwned, diagnostic.Id);
+        Assert.StartsWith("Task 'Task_2' keeps its signatures in the data type 'free'", diagnostic.GetMessage());
+        Assert.Contains(
+            """is not exactly ["app:owned"]. Parties other than the app may be able to change that data""",
+            diagnostic.GetMessage()
+        );
+        Assert.Empty(Collect(UnconnectedProcess(task), metadata));
+        Assert.Empty(
+            Collect(Process(task), Metadata(Model, """{ "id": "free", "allowedContributors": ["app:owned"] }"""))
+        );
     }
 
     [Fact]
