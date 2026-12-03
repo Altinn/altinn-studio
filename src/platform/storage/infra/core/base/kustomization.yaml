@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: product-studio-storage
+
+resources:
+  - identity.yaml
+  - vault.yaml
+  - secrets.yaml
+  - storage.yaml
+  - linkerd-policies.yaml
+
+# The image comes from the annotation, which deploy-dis-core-storage.yaml sets to the build it
+# publishes this artifact with.
+replacements:
+- source:
+    kind: Deployment
+    name: storage
+    fieldPath: metadata.annotations.[altinn.studio/image]
+  targets:
+  - select:
+      kind: Deployment
+      name: storage
+    fieldPaths:
+      - spec.template.spec.containers.[name=storage].image

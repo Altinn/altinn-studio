@@ -6,6 +6,34 @@ Apps and other Altinn services read and write them through its API.
 Storage runs in the [platform cluster](../../../docs/infrastructure/environments.md#platform-cluster).
 [altinn-storage](../../../docs/repositories.md#platform) still builds and deploys it.
 
+## DIS Core
+
+Storage is moving to [DIS Core](../../../docs/infrastructure/environments.md#dis-core), and
+[`infra/core`](infra/core) holds its manifests there.
+[`deploy-dis-core-storage.yaml`](../../../.github/workflows/deploy-dis-core-storage.yaml) builds the image from this
+folder, publishes the manifests as `studio-storage/syncroot` and deploys them to at22 only, where the move is tested
+first. A change to Storage on `main` reaches at22 in DIS Core that way, and no other environment.
+
+Nothing calls Storage in DIS Core yet. [DIS Core's proxies](https://github.com/Altinn/altinn-platform-dis-proxies)
+send all calls to Storage in the platform cluster until their route for `altinn-storage` gives this one a weight.
+The callers they let through also have to be in the [Linkerd policy](infra/core/base/linkerd-policies.yaml) here.
+
+The pod starts when Storage's [Key Vault](infra/core/base/vault.yaml) in DIS Core has the two
+[secrets](infra/core/base/secrets.yaml) it mounts. The members of the Entra group in the environment's overlay write
+them:
+
+- `storage-settings` is a JSON document with the shape of `appsettings.json`. It holds the settings that are secret
+  or that tie Storage to an environment's data, such as the connection strings, the storage accounts and the platform
+  Key Vault in `kvSetting`. The other settings are in the [Deployment](infra/core/base/storage.yaml).
+- `storage-access-token-credentials` is the PFX file Storage signs platform access tokens with, Base64-encoded.
+
+Storage signs in to Azure as its [ApplicationIdentity](infra/core/base/identity.yaml), which DIS creates on the first
+deployment. The platform Key Vault, the storage accounts and PostgreSQL each have to grant that identity access, and
+PostgreSQL and the storage accounts have to let DIS Core's network in.
+
+Storage in DIS Core and in the platform cluster can use the same database. The one in the platform cluster then
+migrates it, sends what is in the outbox, and runs the cleanup jobs.
+
 ## Getting Started
 
 These instructions will get you a copy of the storage component up and running on your machine for development and testing purposes.

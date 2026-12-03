@@ -1,0 +1,30 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: storage
+  namespace: product-studio-storage
+  annotations:
+    # The root Kustomization points the sourceRef of an annotated Kustomization at its own
+    # source, the artifact this file is in.
+    clusterconfig.azure.com/use-managed-source: "true"
+spec:
+  interval: 5m
+  retryInterval: 1m
+  timeout: 5m
+  prune: true
+  # Storage's pods cannot start before its Key Vault has the secrets in base/secrets.yaml, which
+  # someone writes by hand. Waiting for every resource would keep the Kustomization from being
+  # ready until then, so it is ready once the Key Vault is.
+  wait: false
+  healthChecks:
+    - apiVersion: vault.dis.altinn.cloud/v1alpha1
+      kind: Vault
+      name: storage
+      namespace: product-studio-storage
+  path: set-per-environment
+  targetNamespace: product-studio-storage
+  serviceAccountName: flux-applier
+  sourceRef:
+    kind: OCIRepository
+    name: product-studio-storage
+    namespace: product-studio-storage

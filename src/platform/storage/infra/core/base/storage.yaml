@@ -1,0 +1,149 @@
+# The Service has the name Storage has in the platform cluster. The proxies that DIS Core runs
+# while services move (Altinn/altinn-platform-dis-proxies) route to altinn-storage on port 80 in
+# this namespace once they are told to.
+apiVersion: v1
+kind: Service
+metadata:
+  name: altinn-storage
+  labels:
+    app: storage
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 5010
+    protocol: TCP
+    appProtocol: http
+    name: http
+  selector:
+    app: storage
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storage
+  annotations:
+    altinn.studio/image: platform-storage:latest
+    altinn.studio/image-tag: latest
+spec:
+  # One replica while Storage is only tested here.
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: storage
+  template:
+    metadata:
+      labels:
+        app: storage
+        # Gives the pod the token it signs in to Azure with as the storage identity.
+        azure.workload.identity/use: "true"
+      annotations:
+        linkerd.io/inject: enabled
+        azure.workload.identity/skip-containers: linkerd-proxy;linkerd-init
+        # Storage stops taking requests 5s after SIGTERM and gets 50s to finish the ones it has
+        # (UseGracefulShutdown in Program.cs). The Linkerd proxy stays up as long.
+        config.alpha.linkerd.io/proxy-wait-before-exit-seconds: "5"
+        config.linkerd.io/shutdown-grace-period: "50s"
+        # Azure's APIs and PostgreSQL, with and without PgBouncer, are not in the mesh.
+        config.linkerd.io/skip-outbound-ports: "443,5432,6432"
+    spec:
+      # The ServiceAccount of the ApplicationIdentity (identity.yaml).
+      serviceAccountName: storage
+      # Keep in line with the Linkerd annotations above and UseGracefulShutdown.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        # The pod is not created before both Secrets exist, which is when someone has written
+        # the secrets they come from to Storage's Key Vault (secrets.yaml).
+        - name: settings
+          secret:
+            secretName: storage-settings
+        - name: access-token
+          secret:
+            secretName: storage-access-token
+      containers:
+        - name: storage
+          image: ""
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: http
+              containerPort: 5010
+              protocol: TCP
+          env:
+          - name: ASPNETCORE_URLS
+            value: http://+:5010
+          - name: ASPNETCORE_ENVIRONMENT
+            value: set-per-environment
+          # For as long as Storage here and in the platform cluster use the same database, the one
+          # in the platform cluster migrates it and sends what is in its outbox to Dialogporten.
+          - name: PostgreSqlSettings__MigrateOnStartup
+            value: "false"
+          - name: WolverineSettings__EnableSending
+            value: "false"
+          # Authorization and Register run in the platform cluster. DIS Core's proxies have a
+          # Service in the default namespace for each, with the name it has there.
+          - name: PlatformSettings__ApiAuthorizationEndpoint
+            value: http://altinn-authorization.default.svc.cluster.local/authorization/api/v1/
+          - name: RegisterServiceSettings__ApiRegisterEndpoint
+            value: http://altinn-register.default.svc.cluster.local/register/api/v1/
+          # Storage calls itself for the HTML of a form archived from Altinn 2, and the legacy
+          # PDF generator (src/platform/legacy-pdf) to make a PDF of it.
+          - name: GeneralSettings__OndemandEndpoint
+            value: http://altinn-storage.product-studio-storage.svc.cluster.local/storage/api/v1/
+          - name: GeneralSettings__PdfGeneratorEndpoint
+            value: http://pdf-generator.product-studio-legacy-pdf.svc.cluster.local/pdf
+          - name: GeneralSettings__Hostname
+            value: set-per-environment
+          - name: GeneralSettings__OpenIdWellKnownEndpoint
+            value: set-per-environment
+          volumeMounts:
+            # Storage reads altinn-dbsettings-secret.json from this folder.
+            - name: settings
+              mountPath: /altinn-appsettings
+              readOnly: true
+            # Altinn.Common.AccessTokenClient reads accesstokencredentials.pfx from this folder.
+            - name: access-token
+              mountPath: /accesstoken
+              readOnly: true
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1024Mi
+          # Up to 60s (30 * 2s) to start before the liveness probe takes over. Storage does not
+          # answer before it has connected to Service Bus.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 5010
+            failureThreshold: 30
+            periodSeconds: 2
+            timeoutSeconds: 1
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5010
+            periodSeconds: 3
+            failureThreshold: 3
+            timeoutSeconds: 1
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5010
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 1
