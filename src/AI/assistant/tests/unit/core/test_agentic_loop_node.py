@@ -10,6 +10,7 @@ import os
 import subprocess
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -1233,30 +1234,72 @@ class TestPushedBranchInFinalMessage:
         assert message["pushedBranch"] == _SESSION_BRANCH
 
 
-class TestGraphBuilder:
-    def test_build_graph_has_agentic_nodes_only(self):
-        from agents.graph.runner import build_graph
+class TestSteps:
+    """After the gate, spec runs when there are attachments, and then the loop runs."""
 
-        compiled = build_graph()
-        node_names = set(getattr(compiled, "nodes", {}).keys())
-        assert {"spec", "agentic_loop"}.issubset(node_names)
-        for legacy in ("intake", "planner", "actor", "verifier", "reviewer", "scan", "planning_tool"):
-            assert legacy not in node_names
+    @staticmethod
+    def _recorded_steps(monkeypatch) -> list[str]:
+        from agents.graph import runner
+        from agents.graph.state import FormSpec
 
-    @pytest.mark.parametrize("allow_app_changes", [True, False])
-    def test_a_run_without_attachments_starts_in_the_loop(self, allow_app_changes):
-        from agents.graph.runner import _route_entry
+        steps: list[str] = []
 
-        assert _route_entry(_state(allow_app_changes=allow_app_changes)) == "agentic_loop"
+        async def spec(state: AgentState) -> AgentState:
+            steps.append("spec")
+            state.form_spec = FormSpec(title="Søknad")
+            return state
 
-    @pytest.mark.parametrize("allow_app_changes", [True, False])
-    def test_a_run_with_attachments_starts_with_spec(self, allow_app_changes):
-        from agents.graph.runner import _route_entry
+        async def loop(state: AgentState) -> AgentState:
+            steps.append(f"loop with {state.form_spec.title if state.form_spec else 'no spec'}")
+            return state
+
+        monkeypatch.setattr(runner, "spec_node", spec)
+        monkeypatch.setattr(runner, "agentic_loop_node", loop)
+        return steps
+
+    @staticmethod
+    def _with_attachment(**overrides: Any) -> AgentState:
         from shared.models import AgentAttachment
 
         attachment = AgentAttachment(name="form.pdf", mime_type="application/pdf", size=1, path=Path("form.pdf"))
-        state = _state(allow_app_changes=allow_app_changes, attachments=[attachment])
-        assert _route_entry(state) == "spec"
+        return _state(attachments=[attachment], **overrides)
+
+    @staticmethod
+    def _event_sink(*cancelled: bool) -> MagicMock:
+        event_sink = MagicMock()
+        event_sink.is_cancelled.side_effect = list(cancelled)
+        return event_sink
+
+    @pytest.mark.parametrize("allow_app_changes", [True, False])
+    async def test_a_run_without_attachments_runs_only_the_loop(self, monkeypatch, allow_app_changes):
+        from agents.graph.runner import _run_steps
+
+        steps = self._recorded_steps(monkeypatch)
+        await _run_steps(_state(allow_app_changes=allow_app_changes), self._event_sink(False))
+
+        assert steps == ["loop with no spec"]
+
+    @pytest.mark.parametrize("allow_app_changes", [True, False])
+    async def test_a_run_with_attachments_runs_spec_and_the_loop_reads_its_result(self, monkeypatch, allow_app_changes):
+        from agents.graph.runner import _run_steps
+
+        steps = self._recorded_steps(monkeypatch)
+        final = await _run_steps(
+            self._with_attachment(allow_app_changes=allow_app_changes), self._event_sink(False, False)
+        )
+
+        assert steps == ["spec", "loop with Søknad"]
+        assert final.form_spec is not None
+
+    @pytest.mark.parametrize(("cancelled", "steps_run"), [((True,), []), ((False, True), ["spec"])])
+    async def test_a_cancel_stops_the_run_before_the_next_step(self, monkeypatch, cancelled, steps_run):
+        from agents.graph.runner import WorkflowCancelled, _run_steps
+
+        steps = self._recorded_steps(monkeypatch)
+        with pytest.raises(WorkflowCancelled):
+            await _run_steps(self._with_attachment(), self._event_sink(*cancelled))
+
+        assert steps == steps_run
 
 
 class _CheckStub:
