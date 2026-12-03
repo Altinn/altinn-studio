@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -17,6 +18,7 @@ from shared.utils.langfuse_utils import (
     get_trace_developer,
     propagate_span_attributes,
 )
+from shared.utils.pii_masking import session_masker
 
 
 def _client_with_root(*rows):
@@ -79,7 +81,15 @@ class TestMaskPersonalData:
             langfuse_utils.init_langfuse()
 
         mask = langfuse.call_args.kwargs["mask"]
-        assert mask(data={"user_goal": "Ring 68051234"}) == {"user_goal": "Ring «MASKED_PHONE»"}
+        assert mask(data={"user_goal": "Ring 68051234"}) == {"user_goal": "Ring MASKED_PHONE_1"}
+
+    def test_a_trace_has_the_placeholders_that_the_model_calls_of_the_session_have(self):
+        with session_masker(uuid.uuid4().hex) as masker:
+            masker.mask("kari.nordmann@example.com")
+
+            masked = langfuse_utils.mask_personal_data(data={"output": "68051234, kari.nordmann@example.com"})
+
+        assert masked == {"output": "MASKED_PHONE_1, MASKED_EMAIL_1"}
 
 
 class TestPropagateSpanAttributes:

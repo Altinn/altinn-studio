@@ -31,7 +31,6 @@ and adminservices. It documents the DIS operators and their resources, and confi
 clusters. [Environments](infrastructure/environments.md) describes how we use them.
 
 The platform services that apps call each have their own repository:
-[altinn-storage](https://github.com/Altinn/altinn-storage),
 [altinn-file-scan](https://github.com/Altinn/altinn-file-scan),
 [altinn-receipt](https://github.com/Altinn/altinn-receipt),
 [altinn-auth](https://github.com/Altinn/altinn-auth) for authentication, authorization and access management,
@@ -40,6 +39,11 @@ The platform services that apps call each have their own repository:
 [altinn-notifications](https://github.com/Altinn/altinn-notifications),
 [altinn-correspondence](https://github.com/Altinn/altinn-correspondence)
 and [altinn-events](https://github.com/Altinn/altinn-events).
+
+[altinn-storage](https://github.com/Altinn/altinn-storage) is the old home of
+[Storage](../src/platform/storage/README.md). Its workflows still build and deploy Storage and publish the
+`Altinn.Platform.Storage.Interface` package, so a change here reaches no environment until the workflows move to this
+repository.
 
 [altinn-decision-log](https://github.com/Altinn/altinn-decision-log) records architecture and design decisions
 across Altinn's teams and products. Decisions for this repository are in [docs/adr/](adr/).

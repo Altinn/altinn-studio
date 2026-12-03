@@ -110,19 +110,15 @@ def task_for(
 
     if dataset.kind == "decision":
         from .decisions import ITEM_EVALUATORS as DECISION_EVALUATORS
+        from .decisions import SCORE_NAMES as DECISION_SCORE_NAMES
         from .decisions import DecisionTask
 
         # --model does not apply, see DECISION_MODEL.
         model = role_model("decision")
-        return DecisionTask(model=model), DECISION_EVALUATORS, ["gate_verdict"], model
+        return DecisionTask(model=model), DECISION_EVALUATORS, list(DECISION_SCORE_NAMES), model
 
     if dataset.kind == "prompt":
-        from .gates import ITEM_EVALUATORS as GATE_EVALUATORS
-        from .gates import GateTask
-
-        model = args.model or role_model("default")
-        task = GateTask(prompt_name=dataset.prompt_name, model=model)
-        return task, GATE_EVALUATORS, ["gate_verdict", "gate_required_keys"], model
+        raise SystemExit(f"{dataset.name}: nothing runs a prompt eval")
 
     task = GenerationTask(role=args.role, max_tokens=args.max_tokens, model=args.model)
     model = args.model or role_model(args.role)

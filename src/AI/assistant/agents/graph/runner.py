@@ -18,9 +18,9 @@ from shared.utils.langfuse_utils import (
     propagate_span_attributes,
 )
 from shared.utils.logging_utils import get_logger
+from shared.utils.pii_masking import session_masker
 
 from .nodes.agentic_loop_node import handle as agentic_loop_node
-from .nodes.intake_node import handle as intake_node
 from .nodes.spec_node import handle as spec_node
 from .state import AgentState
 
@@ -55,63 +55,33 @@ log = get_logger(__name__)
 
 
 def _route_entry(state: AgentState) -> str:
-    """Read-only runs skip intake: no change-plan to propose or validate.
-
-    They still get spec extraction when attachments are present — a
-    question about an uploaded PDF needs the extracted content just as
-    much as a change request does.
+    """Spec extraction runs first when attachments are present, in chat and
+    write runs alike: a question about an uploaded PDF needs the extracted
+    content just as much as a change request does.
     """
-    if state.allow_app_changes:
-        return "intake"
     if state.attachments:
         return "spec"
-    return "agentic_loop"
-
-
-def _route_after_intake(state: AgentState) -> str:
-    """intake → spec (if attachments) → agentic_loop, or stop on error."""
-    if state.next_action == "stop":
-        return "stop"
-    if state.attachments:
-        return "spec"
-    return "agentic_loop"
-
-
-def _route_after_spec(state: AgentState) -> str:
-    if state.next_action == "stop":
-        return "stop"
     return "agentic_loop"
 
 
 def build_graph():
-    """Build the workflow graph: intake → [spec] → agentic_loop → END.
+    """Build the workflow graph: [spec] → agentic_loop → END.
 
     Repo scan, planning, code generation, verification, and review all
     collapse into tools the model can invoke from inside the agentic
-    loop. The intake and spec nodes still run up front to validate the
-    request and extract any attached FormSpec.
+    loop. The spec node runs up front to extract any attached FormSpec.
     """
     g = StateGraph(AgentState)
 
-    g.add_node("intake", _with_cancellation(intake_node))
     g.add_node("spec", _with_cancellation(spec_node))
     g.add_node("agentic_loop", _with_cancellation(agentic_loop_node))
 
     g.set_conditional_entry_point(
         _route_entry,
-        {"intake": "intake", "spec": "spec", "agentic_loop": "agentic_loop"},
+        {"spec": "spec", "agentic_loop": "agentic_loop"},
     )
 
-    g.add_conditional_edges(
-        "intake",
-        _route_after_intake,
-        {"spec": "spec", "agentic_loop": "agentic_loop", "stop": END},
-    )
-    g.add_conditional_edges(
-        "spec",
-        _route_after_spec,
-        {"agentic_loop": "agentic_loop", "stop": END},
-    )
+    g.add_edge("spec", "agentic_loop")
     g.add_edge("agentic_loop", END)
 
     return g.compile()
@@ -382,7 +352,8 @@ def run_in_background(state: AgentState, event_sink: EventSink | None = None):
 
     async def _run():
         try:
-            await run_once(state, event_sink)
+            with session_masker(state.session_id):
+                await run_once(state, event_sink)
         except WorkflowCancelled:
             log.info(f"🛑 Workflow cancelled for session {state.session_id}")
         except GoalRejected as e:

@@ -7,12 +7,16 @@ import json
 import os
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
+
+import httpx
 
 from shared.config.base_config import get_config
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
+from shared.utils.pii_masking import PiiMasker, current_masker, map_strings
 
 from .messages import (
     AssistantMessage,
@@ -27,6 +31,37 @@ from .messages import (
 )
 
 log = get_logger(__name__)
+
+
+def _map_message_strings[M: UserMessage | AssistantMessage](message: M, swap: Callable[[str], str]) -> M:
+    """The message with `swap` applied to its text, its tool inputs and its tool results."""
+    if isinstance(message.content, str):
+        return replace(message, content=swap(message.content))
+    return replace(message, content=[_map_block_strings(block, swap) for block in message.content])
+
+
+def _map_block_strings(block: ContentBlock, swap: Callable[[str], str]) -> ContentBlock:
+    if isinstance(block, TextBlock):
+        return replace(block, text=swap(block.text))
+    if isinstance(block, ToolUseBlock):
+        return replace(block, input=map_strings(block.input, swap))
+    return replace(block, content=swap(block.content))
+
+
+def _unmasked_text_deltas(callback: TextDeltaCallback | None, masker: PiiMasker) -> TextDeltaCallback | None:
+    """Stream the text unmasked. A placeholder that is not complete waits for its end."""
+    if callback is None:
+        return None
+    shown = ""
+
+    def forward(_delta: str, accumulated: str) -> None:
+        nonlocal shown
+        visible = masker.unmask_streamed(accumulated)
+        if visible != shown:
+            delta, shown = visible[len(shown) :], visible
+            callback(delta, visible)
+
+    return forward
 
 
 def _trace_input_summary(
@@ -88,6 +123,10 @@ _REASONING_MAX_TOKENS = 32768
 # with zero files changed).  Env-overridable for models with other caps.
 _ANTHROPIC_MAX_TOKENS = int(os.getenv("ANTHROPIC_MAX_TOKENS", "64000"))
 
+# The SDKs wait 10 minutes. gpt-6.1-terra writes about 190 tokens/s, so the actor's full output budget of 32,768 tokens
+# takes about 170 s. No reply in twelve local bench builds took over 60 s. Connecting keeps the SDKs' 5 s.
+MODEL_CALL_TIMEOUT = httpx.Timeout(180.0, connect=5.0)
+
 
 TextDeltaCallback = Callable[[str, str], None]
 """Signature `(delta, accumulated) -> None`.
@@ -116,7 +155,6 @@ class LLMAdapter(ABC):
 
     model: str
 
-    @abstractmethod
     async def chat(
         self,
         messages: list[Message],
@@ -127,6 +165,27 @@ class LLMAdapter(ABC):
         on_tool_use_start: ToolUseStartCallback | None = None,
     ) -> AssistantMessage:
         """Send one turn and return the model's response."""
+        masker = current_masker()
+        response = await self._send(
+            [_map_message_strings(message, masker.mask) for message in messages],
+            masker.mask(system_prompt),
+            tool_schemas,
+            on_text_delta=_unmasked_text_deltas(on_text_delta, masker),
+            on_tool_use_start=on_tool_use_start,
+        )
+        return _map_message_strings(response, masker.unmask)
+
+    @abstractmethod
+    async def _send(
+        self,
+        messages: list[Message],
+        system_prompt: str,
+        tool_schemas: list[dict[str, Any]],
+        *,
+        on_text_delta: TextDeltaCallback | None = None,
+        on_tool_use_start: ToolUseStartCallback | None = None,
+    ) -> AssistantMessage:
+        """Send one turn with the identifiers masked, and return the model's response."""
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +204,7 @@ class AnthropicAdapter(LLMAdapter):
             self._client = AsyncAnthropic(
                 api_key=config.AZURE_ANTHROPIC_API_KEY,
                 base_url=config.AZURE_ANTHROPIC_ENDPOINT,
-                timeout=600.0,
+                timeout=MODEL_CALL_TIMEOUT,
             )
         else:
             raise ValueError(
@@ -215,7 +274,7 @@ class AnthropicAdapter(LLMAdapter):
             )
             return await self._client.messages.create(**kwargs)
 
-    async def chat(
+    async def _send(
         self,
         messages: list[Message],
         system_prompt: str,
@@ -441,6 +500,7 @@ class OpenAIAdapter(LLMAdapter):
             self._client = AsyncOpenAI(
                 base_url=config.OPENAI_BASE_URL,
                 api_key=api_key,
+                timeout=MODEL_CALL_TIMEOUT,
             )
         elif config.AZURE_API_KEY:
             from openai import AsyncAzureOpenAI
@@ -449,11 +509,12 @@ class OpenAIAdapter(LLMAdapter):
                 azure_endpoint=config.AZURE_OPENAI_ENDPOINT,
                 api_key=config.AZURE_API_KEY,
                 api_version=config.AZURE_API_VERSION,
+                timeout=MODEL_CALL_TIMEOUT,
             )
         elif config.OPENAI_API_KEY:
             from openai import AsyncOpenAI
 
-            self._client = AsyncOpenAI(api_key=config.OPENAI_API_KEY)
+            self._client = AsyncOpenAI(api_key=config.OPENAI_API_KEY, timeout=MODEL_CALL_TIMEOUT)
         else:
             raise ValueError("OpenAIAdapter requires AZURE_API_KEY (Azure) or OPENAI_API_KEY.")
         self.model = model
@@ -464,7 +525,7 @@ class OpenAIAdapter(LLMAdapter):
             self.max_tokens = _REASONING_MAX_TOKENS if self._is_reasoning else _DEFAULT_MAX_TOKENS
         self._reasoning_effort = config.LLM_REASONING_EFFORT
 
-    async def chat(
+    async def _send(
         self,
         messages: list[Message],
         system_prompt: str,

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -460,14 +461,17 @@ func (s *ClientState) Reconcile(
 			}
 
 			// Check if self service API public JWKS drifted from what we have in secret
-			// (e.g., manual modification via self-service portal)
+			// (e.g., manual modification via self-service portal).
+			// Expired keys don't count: the API may drop them, and rejects a key set that has one.
+			// The secret keeps the previous key until the next rotation, after it has expired.
+			now := clock.Now()
 			apiJwksDrifted := false
 			if !jwksRotated && s.Api.Jwks != nil {
 				secretPublicJwks, err := s.Secret.Content.Jwks.ToPublic()
 				if err != nil {
 					return nil, fmt.Errorf("build public JWKS from secret: %w", err)
 				}
-				apiJwksDrifted = !jwksEqual(s.Api.Jwks, secretPublicJwks)
+				apiJwksDrifted = !jwksEqual(s.Api.Jwks.Unexpired(now), secretPublicJwks.Unexpired(now))
 			}
 
 			jwksChanged := jwksRotated || apiJwksDrifted
@@ -483,6 +487,7 @@ func (s *ClientState) Reconcile(
 						apiPublicJwks, err = jwks.ToPublic()
 					} else {
 						apiPublicJwks, err = s.Secret.Content.Jwks.ToPublic()
+						apiPublicJwks = apiPublicJwks.Unexpired(now)
 					}
 					if err != nil {
 						return nil, fmt.Errorf("build public JWKS for API update: %w", err)
@@ -528,12 +533,14 @@ func (s *ClientState) Reconcile(
 	return commands, nil
 }
 
-// scopesEqual compares two scope slices, treating nil and empty as equal.
+// scopesEqual compares two scope slices as sets. The API keeps scopes in its own order, not the
+// order they were sent in.
 func scopesEqual(a, b []string) bool {
-	if len(a) == 0 && len(b) == 0 {
-		return true
-	}
-	return reflect.DeepEqual(a, b)
+	return slices.Equal(scopeSet(a), scopeSet(b))
+}
+
+func scopeSet(scopes []string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(scopes)))
 }
 
 // EnsureTrailingSlash ensures the URL ends with a trailing slash.

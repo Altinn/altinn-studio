@@ -68,30 +68,31 @@ func (j *Jwk) MarshalJSON() ([]byte, error) {
 	return result, nil
 }
 
-// jwkWithExp is used for unmarshaling JSON that may include Maskinporten's 'exp' field.
-//
-//nolint:govet // fieldalignment savings are negligible compared to keeping the JSON wrapper readable.
-type jwkWithExp struct {
-	jose.JSONWebKey
-
+// jwkExp reads Maskinporten's 'exp' field. It's decoded on its own: jose.JSONWebKey's UnmarshalJSON
+// reads the whole object, so a struct embedding it never sees its sibling fields.
+type jwkExp struct {
 	Exp *int64 `json:"exp,omitempty"`
 }
 
 func (j *Jwk) UnmarshalJSON(b []byte) error {
-	var wrapper jwkWithExp
-	if err := json.Unmarshal(b, &wrapper); err != nil {
+	var inner jose.JSONWebKey
+	if err := json.Unmarshal(b, &inner); err != nil {
 		return fmt.Errorf("unmarshal JWK: %w", err)
 	}
+	var exp jwkExp
+	if err := json.Unmarshal(b, &exp); err != nil {
+		return fmt.Errorf("unmarshal JWK exp: %w", err)
+	}
 
-	j.inner = wrapper.JSONWebKey
+	j.inner = inner
 
 	// `exp` was initially not added to JWK's, so this makes it backward compatible
 	// with any clients that were created before we started adding it
-	if wrapper.Exp == nil && len(wrapper.Certificates) > 0 {
-		expUnix := wrapper.Certificates[0].NotAfter.Unix()
+	if exp.Exp == nil && len(inner.Certificates) > 0 {
+		expUnix := inner.Certificates[0].NotAfter.Unix()
 		j.exp = &expUnix
 	} else {
-		j.exp = wrapper.Exp
+		j.exp = exp.Exp
 	}
 
 	return nil
@@ -128,6 +129,20 @@ func (j *Jwk) Public() *Jwk {
 	}
 }
 
+// Expiry returns when the key expires, from its exp field. A key without one returns false.
+func (j *Jwk) Expiry() (time.Time, bool) {
+	if j.exp == nil {
+		return time.Time{}, false
+	}
+	return time.Unix(*j.exp, 0), true
+}
+
+// ExpiredAt reports whether the key has expired at now.
+func (j *Jwk) ExpiredAt(now time.Time) bool {
+	exp, ok := j.Expiry()
+	return ok && !exp.After(now)
+}
+
 func (j *Jwk) Certificates() []*x509.Certificate {
 	if j == nil {
 		return nil
@@ -150,6 +165,20 @@ var (
 	errJwksNotInitialized = errors.New("can't create public keyset from JWKS when it is not initialized")
 	errPublicKeysExpected = errors.New("keys in client info must be based on private/public key pairs")
 )
+
+// Unexpired returns the keys that haven't expired at now.
+func (j *Jwks) Unexpired(now time.Time) *Jwks {
+	if j == nil {
+		return nil
+	}
+	result := &Jwks{Keys: make([]*Jwk, 0, len(j.Keys))}
+	for _, jwk := range j.Keys {
+		if !jwk.ExpiredAt(now) {
+			result.Keys = append(result.Keys, jwk)
+		}
+	}
+	return result
+}
 
 func (j *Jwks) ToPublic() (*Jwks, error) {
 	if j == nil {

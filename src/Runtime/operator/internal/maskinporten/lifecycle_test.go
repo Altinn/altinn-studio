@@ -1,8 +1,9 @@
-//nolint:cyclop,gocyclo,nilnil // The action, command and invariant switches read best flat; splitting them hides the model. Apply returns no response for commands without a callback.
+//nolint:cyclop,gocyclo,maintidx,nilnil // The action, command and invariant switches read best flat; splitting them hides the model. Apply returns no response for commands without a callback.
 package maskinporten
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -101,6 +102,16 @@ var lifecycleScenarios = []lifecycleScenario{
 		opReconcile, opPodsLoadSecret, opSetScopes, 1, opSetRotateAnnotation,
 		opReconcilePartial, cmdUpdateClientInApi, opReconcile,
 	}},
+	{"scopes in another order than the API keeps them", []byte{opSetScopes, 3, opReconcile, opReconcile}},
+	{"API drops the expired previous key", []byte{
+		opReconcile, opPodsLoadSecret, opAdvanceClock, advanceDays(25), opReconcile,
+		opAdvanceClock, advanceDays(6), opApiDropsExpiredKeys, opReconcile,
+	}},
+	{"keys emptied in portal after the previous key expired", []byte{
+		opReconcile, opAdvanceClock, advanceDays(25), opReconcile,
+		opAdvanceClock, advanceDays(6), opPortalReplacesJwks, 1, opReconcile,
+	}},
+	{"rotation after the active key expired", []byte{opReconcile, opAdvanceClock, advanceDays(35), opReconcile}},
 }
 
 func TestClientStateLifecycleScenarios(t *testing.T) {
@@ -169,6 +180,7 @@ const (
 	opReconcilePartial                   // the command of kind param fails after the first of its two API calls
 	opPortalCreatesDuplicate             // someone creates another client with the app's name in the portal
 	opReconcileFailingSecond             // like opReconcileFailing, for the second command of kind param
+	opApiDropsExpiredKeys                // the API drops the client's expired keys
 	opCount
 )
 
@@ -226,6 +238,7 @@ var fuzzScopeSets = [][]string{
 	{"altinn:test/scope.read"},
 	{"altinn:test/scope.read", "altinn:test/scope.write"},
 	nil,
+	{"altinn:test/scope.write", "altinn:test/scope.read"},
 }
 
 const fuzzAltAuthority = "https://alt.test.maskinporten.no"
@@ -241,6 +254,7 @@ var (
 	errFuzzCrdNotFound       = errors.New("MaskinportenClient not found")
 	errFuzzApiClientNotFound = errors.New("client not found")
 	errFuzzConflict          = errors.New("conflict: the object has been modified")
+	errFuzzExpiredKey        = errors.New("HTTP 400: a key's expiry must be between now and 1826 days ahead")
 )
 
 type fuzzApiClient struct {
@@ -450,6 +464,18 @@ func (w *fuzzWorld) step(op byte, param byte) {
 			w.logf("portal creates duplicate %s", id)
 		}
 
+	case opApiDropsExpiredKeys:
+		for _, id := range w.clientIdsByName() {
+			c := w.api[id]
+			if c.jwks == nil {
+				continue
+			}
+			if unexpired := c.jwks.Unexpired(w.clock.Now()); len(unexpired.Keys) < len(c.jwks.Keys) {
+				c.jwks = unexpired
+				w.logf("API drops expired keys of %s, keeps %v", id, fuzzKeyIds(c.jwks))
+			}
+		}
+
 	case opClearSecretSettings:
 		// Only once the operator manages the app (the CRD has its finalizer). Settings written before
 		// or after that aren't the operator's to remove.
@@ -529,9 +555,18 @@ func (w *fuzzWorld) getClient(id string) (*ClientResponse, *crypto.Jwks) {
 	name := c.name
 	jwks := &crypto.Jwks{Keys: []*crypto.Jwk{}} // the API returns an empty set, never nil
 	if c.jwks != nil {
-		jwks.Keys = slices.Clone(c.jwks.Keys)
+		// Through JSON, as HttpApiClient decodes them.
+		data, err := json.Marshal(c.jwks)
+		if err != nil {
+			w.failf("marshal API keys: %v", err)
+		}
+		if err := json.Unmarshal(data, jwks); err != nil {
+			w.failf("unmarshal API keys: %v", err)
+		}
 	}
-	return &ClientResponse{ClientId: id, ClientName: &name, Scopes: slices.Clone(c.scopes)}, jwks
+	// The API keeps scopes in its own order, not the order they were sent in.
+	scopes := slices.Sorted(slices.Values(c.scopes))
+	return &ClientResponse{ClientId: id, ClientName: &name, Scopes: scopes}, jwks
 }
 
 func (w *fuzzWorld) clientIdsByName() []string {
@@ -745,6 +780,13 @@ func (w *fuzzWorld) checkPublic(jwks *crypto.Jwks) {
 	}
 }
 
+// hasExpiredKey reports whether the API rejects jwks for a key that has expired.
+func (w *fuzzWorld) hasExpiredKey(jwks *crypto.Jwks) bool {
+	return jwks != nil && slices.ContainsFunc(jwks.Keys, func(k *crypto.Jwk) bool {
+		return k.ExpiredAt(w.clock.Now())
+	})
+}
+
 func (w *fuzzWorld) addApiClient(req *AddClientRequest, jwks *crypto.Jwks) string {
 	w.nextId++
 	id := fmt.Sprintf("client-%d", w.nextId)
@@ -770,6 +812,12 @@ func (w *fuzzWorld) apply(cmd *Command) (any, error) {
 
 	case *CreateClientInApiCommand:
 		w.checkPublic(data.Api.Jwks)
+		if w.hasExpiredKey(data.Api.Jwks) {
+			// HttpApiClient creates the client before it uploads the keys.
+			id := w.addApiClient(data.Api.Req, &crypto.Jwks{Keys: []*crypto.Jwk{}})
+			w.logf("  created %s without keys", id)
+			return nil, errFuzzExpiredKey
+		}
 		id := w.addApiClient(data.Api.Req, data.Api.Jwks)
 		return &CreateClientInApiCommandResponse{Resp: &ClientResponse{ClientId: id}}, nil
 
@@ -783,6 +831,9 @@ func (w *fuzzWorld) apply(cmd *Command) (any, error) {
 		}
 		if data.Api.Jwks != nil {
 			w.checkPublic(data.Api.Jwks)
+			if w.hasExpiredKey(data.Api.Jwks) {
+				return nil, errFuzzExpiredKey // after the scopes, which a separate call updates
+			}
 			c.jwks = data.Api.Jwks
 		}
 		return nil, nil
@@ -929,6 +980,7 @@ func fuzzKeyIds(jwks *crypto.Jwks) []string {
 }
 
 // keyAccepted reports whether Maskinporten accepts keyId for the client the secret points at.
+// It doesn't accept a key that has expired.
 func (w *fuzzWorld) keyAccepted(content *SecretStateContent, keyId string) bool {
 	if content == nil || content.ClientId == "" {
 		return false
@@ -937,7 +989,7 @@ func (w *fuzzWorld) keyAccepted(content *SecretStateContent, keyId string) bool 
 	if !ok {
 		return false
 	}
-	return slices.Contains(fuzzKeyIds(c.jwks), keyId)
+	return slices.Contains(fuzzKeyIds(c.jwks.Unexpired(w.clock.Now())), keyId)
 }
 
 type fuzzSafety struct {
@@ -1066,6 +1118,7 @@ func (w *fuzzWorld) checkConverges() {
 	}
 
 	content := w.secretContent()
+	now := w.clock.Now()
 	if w.duplicatesByOthers && len(ids) > 1 && content != nil && slices.Contains(ids, content.ClientId) {
 		ids = []string{content.ClientId} // the duplicates aren't the operator's; check the app's client
 	}
@@ -1082,8 +1135,9 @@ func (w *fuzzWorld) checkConverges() {
 		w.failf("secret authority %q, config %q", content.Authority, w.cfg.MaskinportenApi.AuthorityUrl)
 	case !scopesEqual(w.api[ids[0]].scopes, w.crd.Spec.Scopes):
 		w.failf("API scopes %v, CRD scopes %v", w.api[ids[0]].scopes, w.crd.Spec.Scopes)
-	case !slices.Equal(fuzzKeyIds(w.api[ids[0]].jwks), fuzzKeyIds(content.Jwks)):
-		w.failf("API keys %v, secret keys %v", fuzzKeyIds(w.api[ids[0]].jwks), fuzzKeyIds(content.Jwks))
+	case !slices.Equal(fuzzKeyIds(w.api[ids[0]].jwks.Unexpired(now)), fuzzKeyIds(content.Jwks.Unexpired(now))):
+		w.failf("API keys %v, secret keys %v, expired ones left out", fuzzKeyIds(w.api[ids[0]].jwks.Unexpired(now)),
+			fuzzKeyIds(content.Jwks.Unexpired(now)))
 	case content.Jwk == nil || !w.keyAccepted(content, content.Jwk.KeyID()):
 		w.failf("secret's active key is not accepted by Maskinporten")
 	case w.crd.Annotations[AnnotationRotateJwk] == "true":

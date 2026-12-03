@@ -77,9 +77,9 @@ class TestFallbackToTheLocalFile:
 
         monkeypatch.setattr(loader, "get_raw_langfuse_prompt", lambda name, **k: Broken())
 
-        content, raw = get_prompt_with_langfuse("intake_planning")
+        content, raw = get_prompt_with_langfuse("spec_extraction")
 
-        assert content == load_prompt("intake_planning")["content"]
+        assert content == load_prompt("spec_extraction")["content"]
         assert raw is None
 
     def test_a_missing_local_file_is_an_error_not_an_empty_prompt(self, monkeypatch):
