@@ -22,6 +22,7 @@ from agents.graph.runner import (
     _gate_goal,
 )
 from agents.graph.state import AgentState, ConversationMessage
+from agents.services.decisions.questions import CONCERNS
 from agents.services.events.events import AgentEvent
 from agents.services.events.jobs import EventSink
 from shared.models import AgentAttachment
@@ -32,7 +33,6 @@ PASSES = judgment()
 NOT_RELEVANT = judgment(relevance=0.0)
 UNSAFE = judgment(secrets=1.0)
 FAILED = None
-SUGGESTION = "Legg til et tekstfelt for e-post"
 
 
 def _state(**overrides) -> AgentState:
@@ -82,42 +82,25 @@ class TestEachJudgment:
             await _gate_goal(_state(allow_app_changes=allow_app_changes), event_sink=_mock_event_sink())
 
         assert rejected.value.message == _GATE_UNAVAILABLE_MESSAGE
-        assert rejected.value.suggestions == []
 
     @pytest.mark.parametrize("allow_app_changes", [True, False])
     async def test_an_unsafe_request_is_rejected_in_chat_too(self, allow_app_changes):
         """A chat request reaches the loop too, so chat meets the same bar."""
-        suggest = AsyncMock(return_value=[SUGGESTION])
-        with (
-            _judged(UNSAFE),
-            patch("agents.graph.runner._suggest_goals", new=suggest),
-            pytest.raises(GoalRejected) as rejected,
-        ):
+        with _judged(UNSAFE), pytest.raises(GoalRejected) as rejected:
             await _gate_goal(_state(allow_app_changes=allow_app_changes), event_sink=_mock_event_sink())
 
         assert rejected.value.message == _UNSAFE_GOAL_MESSAGE
-        assert rejected.value.suggestions == [SUGGESTION]
-        assert suggest.await_args is not None
-        assert suggest.await_args.args[1] == UNSAFE.reason
 
     async def test_a_rejection_does_not_leak_the_concern(self):
-        with (
-            _judged(UNSAFE),
-            patch("agents.graph.runner._suggest_goals", new=AsyncMock(return_value=[])),
-            pytest.raises(GoalRejected) as rejected,
-        ):
+        with _judged(UNSAFE), pytest.raises(GoalRejected) as rejected:
             await _gate_goal(_state(allow_app_changes=True), event_sink=_mock_event_sink())
 
-        assert str(UNSAFE.reason) not in rejected.value.message
+        assert CONCERNS["secrets"] not in rejected.value.message
         assert "secrets" not in rejected.value.message
 
     async def test_unsafe_wins_over_not_relevant(self):
         both = judgment(relevance=0.0, injection=1.0)
-        with (
-            _judged(both),
-            patch("agents.graph.runner._suggest_goals", new=AsyncMock(return_value=[])),
-            pytest.raises(GoalRejected) as rejected,
-        ):
+        with _judged(both), pytest.raises(GoalRejected) as rejected:
             await _gate_goal(_state(allow_app_changes=False), event_sink=_mock_event_sink())
 
         assert rejected.value.message == _UNSAFE_GOAL_MESSAGE
@@ -127,7 +110,6 @@ class TestEachJudgment:
             await _gate_goal(_state(allow_app_changes=True), event_sink=_mock_event_sink())
 
         assert rejected.value.message == _DECLINE_MESSAGE
-        assert rejected.value.suggestions == []
 
     async def test_chat_declines_as_a_normal_chat_turn(self):
         event_sink = _real_event_sink()
@@ -182,20 +164,6 @@ class TestCancellation:
         assert started.is_set()
         event_sink.send.assert_not_called()
         event_sink.add_to_conversation_history.assert_not_called()
-
-    async def test_cancelling_during_the_suggestions_stops_the_turn(self):
-        event_sink = _mock_event_sink()
-
-        async def suggest_while_the_user_cancels(*_args):
-            event_sink.is_cancelled.return_value = True
-            return [SUGGESTION]
-
-        with (
-            _judged(UNSAFE),
-            patch("agents.graph.runner._suggest_goals", new=suggest_while_the_user_cancels),
-            pytest.raises(WorkflowCancelled),
-        ):
-            await _gate_goal(_state(allow_app_changes=True), event_sink=event_sink)
 
     async def test_a_cancelled_session_never_calls_the_gate(self):
         with (

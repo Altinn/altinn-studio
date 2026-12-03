@@ -1,6 +1,5 @@
 """LLM client for Altinity agents"""
 
-from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -8,14 +7,12 @@ from langchain_openai import AzureChatOpenAI, ChatOpenAI
 from langchain_openai.chat_models.base import BaseChatOpenAI
 from langfuse import get_client
 
-from agents.prompts import get_prompt_with_langfuse
 from shared.config.base_config import get_config
 from shared.models import AgentAttachment
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
 from shared.utils.pii_masking import current_masker, map_strings
-from shared.utils.recent_turns import prepend_recent_turns
 from shared.utils.spotlight import (
     ATTACHMENT_TAG,
     close_delimiter,
@@ -78,8 +75,7 @@ class LLMClient:
                         config.LLM_TEMPERATURE_PLANNER,
                     )
         else:
-            # Default fallback. suggest_goals_with_llm uses it, because it calls
-            # get_llm_client() with no role.
+            # Default fallback, for get_llm_client() with no role.
             model = model or (config.AZURE_DEPLOYMENT_NAME if config.AZURE_API_KEY else config.LLM_MODEL)
             if config.LLM_TEMPERATURE is not None:
                 try:
@@ -425,37 +421,3 @@ def get_llm_client(role: str = "default") -> LLMClient:
     _clients[role] = client
     _client_keys[role] = key
     return client
-
-
-def suggest_goals_with_llm(
-    rejected_goal: str,
-    rejection_reason: str | None = None,
-    conversation: Sequence[Any] | None = None,
-) -> list[str]:
-    """Generate goal suggestions using LLM"""
-    system_prompt, lf_prompt = get_prompt_with_langfuse("goal_suggestions")
-
-    # "Similar to" is what made the suggestions restate the rejected goal.
-    user_prompt = (
-        f"This goal was rejected: {rejected_goal}\n"
-        f"Reason: {rejection_reason}\n"
-        "Suggest goals the user could ask for instead. Do not restate the rejected goal."
-        if rejection_reason
-        else f"This goal was unclear: {rejected_goal}\nSuggest clearer goals the user could ask for instead."
-    )
-    # The chips sit next to a rejection written in the user's language.
-    user_prompt += "\nWrite them in the same language as the goal above.\nOne goal per line, no numbering."
-    user_prompt = prepend_recent_turns(user_prompt, conversation)
-
-    try:
-        client = get_llm_client()
-        response = client.call_sync(system_prompt, user_prompt, langfuse_prompt=lf_prompt)
-
-        # Split response into lines and clean up
-        suggestions = [line.strip().lstrip("- ") for line in response.split("\n") if line.strip()]
-        return suggestions[:3]  # Limit to 3 suggestions
-
-    except Exception as e:
-        # The old fallbacks were English examples shown to Norwegian users.
-        log.error(f"Failed to generate suggestions: {e}")
-        return []
