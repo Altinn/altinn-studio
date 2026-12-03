@@ -25,6 +25,7 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
     private readonly ActivitySource _testSource = new("flux-webhook-telemetry-tests");
     private readonly ActivityListener _activityListener;
     private readonly List<Activity> _spans = [];
+    private int _designerRequests;
 
     public FluxWebhookTelemetryTests()
     {
@@ -150,6 +151,75 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("UninstallSucceeded")]
+    [InlineData("UninstallFailed")]
+    public async Task UninstallWhileTheHelmReleaseIsKept_IsCountedAsSkippedAndNotPassedOn(string reason)
+    {
+        using var webhookSpan = StartWebhookSpan();
+
+        var result = await Handle(
+            FluxEventFor(ServiceOwnerApp, reason),
+            HttpStatusCode.OK,
+            HttpStatusCode.NotFound,
+            kubernetesBody: HelmReleaseJson(buildId: "12345")
+        );
+
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok>(result);
+        Assert.Equal(0, _designerRequests);
+        var measurement = Assert.Single(_metrics.Measurements);
+        Assert.Equal(
+            new Dictionary<string, object?>
+            {
+                [ServiceTelemetry.Attributes.FluxReason] = reason,
+                [ServiceTelemetry.Attributes.OriginEnvironment] = "staging",
+                [ServiceTelemetry.Attributes.DeployEventSkipped] = "release_not_deleted",
+            },
+            measurement.Tags
+        );
+        Assert.Equal(ActivityStatusCode.Unset, webhookSpan.Status);
+        Assert.Equal("release_not_deleted", webhookSpan.GetTagItem(ServiceTelemetry.Attributes.DeployEventSkipped));
+        Assert.Equal("12345", webhookSpan.GetTagItem(AltinnAttributes.AppDeployBuildId));
+    }
+
+    [Fact]
+    public async Task UninstallWhileTheHelmReleaseIsBeingDeleted_IsPassedOn()
+    {
+        await Handle(
+            FluxEventFor(ServiceOwnerApp, "UninstallSucceeded"),
+            HttpStatusCode.OK,
+            HttpStatusCode.OK,
+            kubernetesBody: HelmReleaseJson(buildId: "12345", deletionTimestamp: "2026-12-03T08:00:00Z")
+        );
+
+        Assert.Equal(1, _designerRequests);
+        var measurement = Assert.Single(_metrics.Measurements);
+        Assert.DoesNotContain(ServiceTelemetry.Attributes.DeployEventSkipped, measurement.Tags.Keys);
+    }
+
+    [Fact]
+    public async Task UninstallOfADeletedHelmRelease_IsPassedOn()
+    {
+        await Handle(FluxEventFor(ServiceOwnerApp, "UninstallSucceeded"), HttpStatusCode.NotFound, HttpStatusCode.OK);
+
+        Assert.Equal(1, _designerRequests);
+        var measurement = Assert.Single(_metrics.Measurements);
+        Assert.DoesNotContain(ServiceTelemetry.Attributes.DeployEventSkipped, measurement.Tags.Keys);
+    }
+
+    [Fact]
+    public async Task InstallFailedWhileTheHelmReleaseIsKept_IsPassedOn()
+    {
+        await Handle(
+            FluxEventFor(ServiceOwnerApp, "InstallFailed"),
+            HttpStatusCode.OK,
+            HttpStatusCode.OK,
+            kubernetesBody: HelmReleaseJson(buildId: "12345")
+        );
+
+        Assert.Equal(1, _designerRequests);
+    }
+
     [Fact]
     public async Task EventThatIsNoInstallUpgradeOrUninstall_IsNotCounted()
     {
@@ -174,15 +244,22 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
             new StubHandler(kubernetesStatus, kubernetesBody)
         );
         using var designerHandler = new StubHandler(designerStatus);
-        return await FluxWebhookEndpoints.HandleFluxWebhook(
-            fluxEvent,
-            new HelmReleaseClient(kubernetes),
-            new StubHttpClientFactory(designerHandler),
-            new StubHostEnvironment(),
-            new GatewayMetrics(_metrics.MeterFactory),
-            NullLogger<Program>.Instance,
-            TestContext.Current.CancellationToken
-        );
+        try
+        {
+            return await FluxWebhookEndpoints.HandleFluxWebhook(
+                fluxEvent,
+                new HelmReleaseClient(kubernetes),
+                new StubHttpClientFactory(designerHandler),
+                new StubHostEnvironment(),
+                new GatewayMetrics(_metrics.MeterFactory),
+                NullLogger<Program>.Instance,
+                TestContext.Current.CancellationToken
+            );
+        }
+        finally
+        {
+            _designerRequests = designerHandler.Requests;
+        }
     }
 
     // The webhook's server span, which the handler finds as the current activity.
@@ -202,10 +279,11 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
         }
     }
 
-    private static string HelmReleaseJson(string buildId, string traceParent) =>
+    private static string HelmReleaseJson(string buildId, string traceParent = "", string? deletionTimestamp = null) =>
         $$"""
             {
               "metadata": {
+                {{(deletionTimestamp is null ? "" : $"\"deletionTimestamp\": \"{deletionTimestamp}\",")}}
                 "labels": {
                   "{{StudioLabels.BuildId}}": "{{buildId}}",
                   "{{StudioLabels.SourceEnvironment}}": "staging",
@@ -238,17 +316,22 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
     /// </summary>
     private sealed class StubHandler(HttpStatusCode statusCode, string body = "{}") : DelegatingHandler
     {
+        public int Requests { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken
-        ) =>
-            Task.FromResult(
+        )
+        {
+            Requests++;
+            return Task.FromResult(
                 new HttpResponseMessage(statusCode)
                 {
                     RequestMessage = request,
                     Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
                 }
             );
+        }
     }
 
     private sealed class StubHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory

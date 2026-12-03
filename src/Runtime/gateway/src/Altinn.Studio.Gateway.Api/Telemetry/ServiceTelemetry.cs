@@ -32,6 +32,12 @@ internal static class ServiceTelemetry
         public const string FluxReason = "altinn.gateway.flux.reason";
 
         /// <summary>
+        /// Why the gateway didn't pass a Flux event on to Designer, when it chose not to, from
+        /// <see cref="DeployEventSkipReasons"/>. Unlike <c>error.type</c>, nothing failed.
+        /// </summary>
+        public const string DeployEventSkipped = "altinn.gateway.deploy_event.skipped";
+
+        /// <summary>
         /// Whether a reconcile request is for an undeploy.
         /// </summary>
         public const string ReconcileUndeploy = "altinn.gateway.reconcile.undeploy";
@@ -56,6 +62,19 @@ internal static class ServiceTelemetry
         /// A Flux event whose HelmRelease names no app the gateway can report on.
         /// </summary>
         public const string HelmReleaseUnresolved = "helm_release_unresolved";
+    }
+
+    /// <summary>
+    /// Values of <see cref="Attributes.DeployEventSkipped"/>.
+    /// </summary>
+    internal static class DeployEventSkipReasons
+    {
+        /// <summary>
+        /// An uninstall while the HelmRelease isn't being deleted, so not an undeploy. helm-controller uninstalls a
+        /// failed install before it tries again, and the current release before a reinstall under a new release name
+        /// or namespace.
+        /// </summary>
+        public const string ReleaseNotDeleted = "release_not_deleted";
     }
 
     public static void SetApp(this Activity? activity, string app) =>

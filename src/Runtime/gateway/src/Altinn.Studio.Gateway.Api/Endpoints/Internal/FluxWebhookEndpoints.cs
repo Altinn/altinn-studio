@@ -15,7 +15,8 @@ internal static class FluxWebhookEndpoints
         string SourceEnvironment,
         string? BuildId,
         string? TraceParent,
-        string? TraceState
+        string? TraceState,
+        bool HelmReleaseKept
     );
 
     public static RouteGroupBuilder MapFluxWebhookEndpoint(this RouteGroupBuilder internalApiV1)
@@ -68,9 +69,11 @@ internal static class FluxWebhookEndpoints
         var fluxReason = fluxEvent.Reason;
         webhookSpan?.SetTag(ServiceTelemetry.Attributes.FluxReason, fluxReason);
 
-        // Each deploy event is counted once, with error.type when Designer didn't get it, however that failed.
+        // Each deploy event is counted once, with error.type when Designer didn't get it, however that failed, and with
+        // the reason when the gateway chose not to pass it on.
         string? originEnvironment = null;
         string? errorType = null;
+        string? skipped = null;
         try
         {
             var helmReleaseName = fluxEvent.InvolvedObject.Name;
@@ -103,6 +106,23 @@ internal static class FluxWebhookEndpoints
             // The correlation keys go on both spans, so that either trace can be found from the other's.
             SetDeployEventAttributes(webhookSpan, info, fluxReason);
 
+            // An uninstall ends an undeploy only when the HelmRelease is being deleted or is gone. While it is kept,
+            // helm-controller uninstalls its release only to install it again: after a failed install, which an app's
+            // first install retries without a limit, or before a reinstall under a new release name or namespace.
+            // Designer would take such an uninstall for the end of an undeploy.
+            if (IsUninstallEventReason(fluxReason) && info.HelmReleaseKept)
+            {
+                skipped = ServiceTelemetry.DeployEventSkipReasons.ReleaseNotDeleted;
+                webhookSpan?.SetTag(ServiceTelemetry.Attributes.DeployEventSkipped, skipped);
+                logger.LogInformation(
+                    "Not passing on {Reason} for {Org}/{App}, whose HelmRelease is not being deleted",
+                    fluxReason,
+                    info.Org,
+                    info.App
+                );
+                return Results.Ok();
+            }
+
             errorType = await SendDeployEvent(
                 fluxEvent,
                 info,
@@ -124,7 +144,7 @@ internal static class FluxWebhookEndpoints
         }
         finally
         {
-            metrics.RecordDeployEvent(fluxReason, originEnvironment, errorType);
+            metrics.RecordDeployEvent(fluxReason, originEnvironment, errorType, skipped);
         }
     }
 
@@ -221,7 +241,8 @@ internal static class FluxWebhookEndpoints
                 labels[StudioLabels.SourceEnvironment],
                 labels[StudioLabels.BuildId],
                 ResolveTraceContextValue(annotations, StudioLabels.TraceParent),
-                ResolveTraceContextValue(annotations, StudioLabels.TraceState)
+                ResolveTraceContextValue(annotations, StudioLabels.TraceState),
+                HelmReleaseKept: !helmRelease.IsBeingDeleted()
             );
         }
 
@@ -250,7 +271,8 @@ internal static class FluxWebhookEndpoints
             env,
             null,
             ResolveTraceContextValue(annotations: null, StudioLabels.TraceParent),
-            ResolveTraceContextValue(annotations: null, StudioLabels.TraceState)
+            ResolveTraceContextValue(annotations: null, StudioLabels.TraceState),
+            HelmReleaseKept: false
         );
     }
 
@@ -315,4 +337,6 @@ internal static class FluxWebhookEndpoints
                 or "UninstallSucceeded"
                 or "UninstallFailed";
     }
+
+    private static bool IsUninstallEventReason(string reason) => reason is "UninstallSucceeded" or "UninstallFailed";
 }

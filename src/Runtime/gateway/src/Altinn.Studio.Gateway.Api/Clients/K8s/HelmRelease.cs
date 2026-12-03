@@ -26,6 +26,15 @@ internal sealed class HelmRelease
         return null;
     }
 
+    /// <summary>
+    /// Whether the HelmRelease is being deleted: Kubernetes has set its deletion timestamp, and Flux's finalizer keeps
+    /// it until helm-controller has uninstalled the release.
+    /// </summary>
+    public bool IsBeingDeleted() =>
+        _root.TryGetProperty("metadata", out var metadata)
+        && metadata.TryGetProperty("deletionTimestamp", out var deletionTimestamp)
+        && deletionTimestamp.ValueKind == JsonValueKind.String;
+
     public string? GetImageTag()
     {
         if (
