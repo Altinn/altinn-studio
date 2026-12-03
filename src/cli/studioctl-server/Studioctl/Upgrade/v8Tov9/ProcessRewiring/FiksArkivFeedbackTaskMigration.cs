@@ -30,27 +30,39 @@ internal static class FiksArkivFeedbackTaskMigration
 
         var removed = new List<string>();
         var removedTasks = new List<string>();
-        foreach (var fiksTask in process.ServiceTasks().Where(t => ProcessXml.TaskType(t) == "fiksArkiv").ToList())
+        var fiksTaskIds = process
+            .ServiceTasks()
+            .Where(t => ProcessXml.TaskType(t) == "fiksArkiv")
+            .Select(ProcessXml.Id)
+            .ToList();
+        foreach (var fiksTaskId in fiksTaskIds)
         {
-            if (FindRemoval(process, fiksTask) is { } removal && !IsReferenced(process, removal.Feedback))
+            if (
+                process.ById(fiksTaskId) is not { } fiksTask
+                || FindRemoval(process, fiksTask) is not { } removal
+                || IsReferenced(process, removal.Feedback)
+            )
+                continue;
+
+            removedTasks.Add($"'{ProcessXml.Id(removal.Feedback)}'");
+            var description = Apply(process, fiksTask, removal);
+            var (next, saveProblem) = process.Commit();
+            if (next is null)
             {
-                removedTasks.Add($"'{ProcessXml.Id(removal.Feedback)}'");
-                removed.Add(Apply(process, fiksTask, removal));
+                messages.Todo(
+                    $"{saveProblem}; left it unchanged, so the feedback tasks {string.Join(", ", removedTasks)} "
+                        + "after Fiks Arkiv tasks are still in it."
+                );
+                return new MigrationResult(messages);
             }
+            process = next;
+            removed.Add(description);
         }
 
         if (removed.Count == 0)
             return new MigrationResult(messages);
 
-        if (await process.Save() is { } saveProblem)
-        {
-            messages.Todo(
-                $"{saveProblem}; left it unchanged, so the feedback tasks {string.Join(", ", removedTasks)} after "
-                    + "Fiks Arkiv tasks are still in it."
-            );
-            return new MigrationResult(messages);
-        }
-
+        await process.Save();
         foreach (var removal in removed)
             messages.Warn(removal);
         return new MigrationResult(messages);
@@ -96,11 +108,17 @@ internal static class FiksArkivFeedbackTaskMigration
         if (
             reject is null
             || !ProcessXml.IsExclusiveGateway(after)
-            || RejectSplit(process, after, leaving) is not ({ } secondReject, { } secondOther)
+            || Branches(process, after) is not ({ } secondReject, { } secondOther)
             || secondReject.Attribute("targetRef")?.Value != reject.Attribute("targetRef")?.Value
-            || process.Target(secondOther) is not { } continuation
-            || ProcessXml.IsGateway(continuation)
         )
+            return null;
+
+        // Another branch leads to the second gateway too, so it stays, and the first gateway leads to it. v9 passes
+        // the Fiks Arkiv task's action on through both, and the first one has already taken a 'reject'.
+        if (process.Incoming(after) is not [var onlyLeaving] || onlyLeaving != leaving)
+            return new Removal(into, feedback, leaving, [feedback, leaving], null);
+
+        if (process.Target(secondOther) is not { } continuation || ProcessXml.IsGateway(continuation))
             return null;
 
         return new Removal(
@@ -116,10 +134,16 @@ internal static class FiksArkivFeedbackTaskMigration
     /// The reject branch and the other branch of a gateway that <paramref name="into"/> alone leads to and that has a
     /// <c>reject</c> branch and one that is taken otherwise.
     /// </summary>
-    private static (XElement Reject, XElement Other)? RejectSplit(ProcessXml process, XElement gateway, XElement into)
+    private static (XElement Reject, XElement Other)? RejectSplit(
+        ProcessXml process,
+        XElement gateway,
+        XElement into
+    ) => process.Incoming(gateway) is [var only] && only == into ? Branches(process, gateway) : null;
+
+    /// <summary>The reject branch and the other branch of a gateway that has a <c>reject</c> branch and one that is
+    /// taken otherwise.</summary>
+    private static (XElement Reject, XElement Other)? Branches(ProcessXml process, XElement gateway)
     {
-        if (process.Incoming(gateway) is not [var only] || only != into)
-            return null;
         if (process.Outgoing(gateway) is not [var first, var second])
             return null;
 
@@ -174,7 +198,7 @@ internal static class FiksArkivFeedbackTaskMigration
         var secondGateway = removal.DroppedReject?.Attribute("sourceRef")?.Value;
 
         if (removal.DroppedReject is { } dropped)
-            ProcessXml.Unlist(process.Target(dropped), "incoming", ProcessXml.Id(dropped));
+            process.Unlist(process.Target(dropped), "incoming", ProcessXml.Id(dropped));
         process.Retarget(removal.Into, removal.Continuation);
         process.Remove(removal.Removed);
 

@@ -267,6 +267,52 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task ChangesNothingButTheRemovedGateway()
+    {
+        var kept = """
+            <?xml version='1.0' encoding='UTF-8'?>
+            <bpmn:definitions
+                xmlns:bpmn='http://www.omg.org/spec/BPMN/20100524/MODEL'
+                xmlns:altinn="http://altinn.no/process"
+                id="Definitions_1">
+              <bpmn:process id="Process_1" isExecutable="false">
+                <bpmn:task id='Task_1' name="Fyll ut&#10;skjema">
+                  <bpmn:extensionElements><altinn:taskExtension><altinn:taskType>data</altinn:taskType></altinn:taskExtension></bpmn:extensionElements>
+                  <bpmn:documentation>&quot;Skjema&quot; &amp; vedlegg</bpmn:documentation>
+                  <bpmn:outgoing>Flow_ToPdf</bpmn:outgoing>
+                </bpmn:task>
+                <bpmn:serviceTask id="Task_Pdf">
+                  <bpmn:extensionElements><altinn:taskExtension><altinn:taskType>pdf</altinn:taskType></altinn:taskExtension></bpmn:extensionElements>
+                  <bpmn:outgoing>Flow_ToGateway</bpmn:outgoing>
+                </bpmn:serviceTask>
+                <bpmn:endEvent id="End"/>
+            """;
+        var gateway = """
+                <bpmn:exclusiveGateway id="Gateway_1"/>
+                <bpmn:sequenceFlow id="Flow_Back" sourceRef="Gateway_1" targetRef="Task_1">
+                  <bpmn:conditionExpression>["equals",["gatewayAction"],"reject"]</bpmn:conditionExpression>
+                </bpmn:sequenceFlow>
+                <bpmn:sequenceFlow id="Flow_ToEnd" sourceRef="Gateway_1" targetRef="End">
+                  <bpmn:conditionExpression>["notEquals",["gatewayAction"],"reject"]</bpmn:conditionExpression>
+                </bpmn:sequenceFlow>
+            """;
+        string Rest(string target) =>
+            $"""
+                    <bpmn:sequenceFlow id='Flow_ToPdf' sourceRef='Task_1' targetRef='Task_Pdf'/>
+                    <bpmn:sequenceFlow id="Flow_ToGateway"
+                      sourceRef="Task_Pdf"	targetRef='{target}' />
+                  </bpmn:process>
+                </bpmn:definitions>
+                <!-- Laget i Altinn Studio -->
+                """;
+        WriteProcess(kept + "\n" + gateway + "\n" + Rest("Gateway_1"));
+
+        await Migrate();
+
+        AssertProcess(kept + "\n" + Rest("End"));
+    }
+
+    [Fact]
     public async Task LeavesAGatewayWithMoreBranchesAndNamesIt()
     {
         var process = Process(

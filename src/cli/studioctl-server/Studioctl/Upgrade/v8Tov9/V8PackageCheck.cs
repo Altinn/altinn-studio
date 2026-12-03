@@ -20,7 +20,8 @@ internal static class V8PackageCheck
     /// <param name="readRestoreResult">
     /// Whether obj/project.assets.json is from a restore of the upgraded project, which the build check runs.
     /// </param>
-    public static MigrationResult Check(string projectFile, bool readRestoreResult)
+    /// <returns>The to-dos, and whether the restore result was read, so the transitive packages were checked.</returns>
+    public static (MigrationResult Result, bool ReadRestore) Check(string projectFile, bool readRestoreResult)
     {
         var messages = new List<UpgradeMessage>();
         var references = PackageReferences(projectFile);
@@ -38,7 +39,8 @@ internal static class V8PackageCheck
             }
         }
 
-        if (readRestoreResult && RestoredPackages(projectFile, references) is { } restored)
+        var restored = readRestoreResult ? RestoredPackages(projectFile, references) : null;
+        if (restored is not null)
         {
             foreach (var (name, version, dependencies) in restored)
             {
@@ -57,9 +59,9 @@ internal static class V8PackageCheck
                     if (!IsAppPackage(dependency) || !IsBeforeV9(range))
                         continue;
                     reported[name] =
-                        $"{name} {version} is built for v8: it depends on {dependency} {range}. The app builds, as "
-                        + $"restore gives it the app's {dependency}, but the package can fail when it runs. Update "
-                        + "it to a version built for v9, or remove it.";
+                        $"{name} {version} is built for v8: it depends on {dependency} {range}. Restore gives it "
+                        + $"the app's {dependency}, but the package was compiled against v8, so it can fail to build or "
+                        + "to run. Update it to a version built for v9, or remove it.";
                     break;
                 }
             }
@@ -67,7 +69,7 @@ internal static class V8PackageCheck
 
         foreach (var text in reported.Values)
             messages.Todo(text);
-        return new MigrationResult(messages);
+        return (new MigrationResult(messages), restored is not null);
     }
 
     private static bool IsAppPackage(string id) => id.StartsWith(AppPackagePrefix, StringComparison.OrdinalIgnoreCase);

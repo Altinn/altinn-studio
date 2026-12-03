@@ -235,6 +235,12 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateServiceTaskElements(projectFolder));
 
+        // After the service task elements, so it sees v8's pdf and eFormidling tasks as service tasks, and before the
+        // PDF and eFormidling migrations insert their own. A gateway after an inserted task was written for the user
+        // task before it, and its 'reject' branch is a user's choice there; the build reports it instead.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await RemoveGatewayActionGateways(projectFolder));
+
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await CheckMaskinportenSettingsSection(scanner, projectFolder));
 
@@ -333,10 +339,6 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateInsertedServiceTaskPolicy(projectFolder));
 
-        // After the PDF and eFormidling migrations, which add service tasks.
-        options.CancellationToken.ThrowIfCancellationRequested();
-        returnCode = CombineExitCodes(returnCode, await RemoveGatewayActionGateways(projectFolder));
-
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await RemoveFeedbackTasksAfterFiksArkiv(projectFolder));
 
@@ -376,9 +378,10 @@ internal static class V8Tov9Upgrade
             options.CancellationToken
         );
 
-        // Last, so it builds what every step left. Skipped with the semantic analysis, which the tests turn off
-        // because their fixtures do not restore, and in tests whose fixture packages cannot build an app.
-        var buildChecked = !options.SkipSemanticAnalysis && !options.SkipBuildCheck;
+        // Last, so it builds what every step left. Skipped when the project file could not be upgraded, as the build
+        // would be of the v8 project; with the semantic analysis, which the tests turn off because their fixtures do
+        // not restore; and in tests whose fixture packages cannot build an app.
+        var buildChecked = projectResult == ExitSuccess && !options.SkipSemanticAnalysis && !options.SkipBuildCheck;
         if (buildChecked)
         {
             options.CancellationToken.ThrowIfCancellationRequested();
@@ -389,8 +392,8 @@ internal static class V8Tov9Upgrade
         }
 
         // After the build, whose restore says which packages the app gets. An upgrade that leaves the project file
-        // alone leaves its packages on v8 on purpose.
-        if (!options.SkipCsprojUpgrade)
+        // alone leaves its packages on v8 on purpose, and one that failed to upgrade it has already said so.
+        if (!options.SkipCsprojUpgrade && projectResult == ExitSuccess)
         {
             returnCode = CombineExitCodes(returnCode, CheckV8Packages(projectFile, readRestoreResult: buildChecked));
         }
@@ -406,9 +409,13 @@ internal static class V8Tov9Upgrade
         UpgradeConsole.BeginStep("Packages built for v8");
         try
         {
+            var (result, readRestore) = V8PackageCheck.Check(projectFile, readRestoreResult);
             return ReportMigrationResult(
-                V8PackageCheck.Check(projectFile, readRestoreResult),
-                cleanText: "No package is built for v8"
+                result,
+                cleanText: readRestore
+                    ? "No package is built for v8"
+                    : $"No Altinn.App package in {Path.GetFileName(projectFile)} is on a v8 version. Run dotnet build "
+                        + "and the upgrade again to check the packages that come in through other packages too."
             );
         }
         catch (Exception ex)
@@ -468,7 +475,7 @@ internal static class V8Tov9Upgrade
         }
         catch (Exception ex)
         {
-            UpgradeConsole.Warning(
+            UpgradeConsole.Todo(
                 $"Could not build the upgraded app ({FileAccessDiagnostics.Describe(ex)}). Run dotnet build to check it."
             );
             return ExitManualActionRequired;

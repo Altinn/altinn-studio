@@ -70,7 +70,7 @@ public sealed class V8PackageCheckTests : IDisposable
             ("Newtonsoft.Json", "8.0.1")
         );
 
-        var result = V8PackageCheck.Check(ProjectFile, readRestoreResult: false);
+        var (result, readRestore) = V8PackageCheck.Check(ProjectFile, readRestoreResult: false);
 
         Assert.Equal(
             [
@@ -79,6 +79,7 @@ public sealed class V8PackageCheckTests : IDisposable
             ],
             result.Todos
         );
+        Assert.False(readRestore);
     }
 
     [Fact]
@@ -93,18 +94,19 @@ public sealed class V8PackageCheckTests : IDisposable
             ("Altinn.FileAnalyzers/2.0.0", """{ "Altinn.App.Core": "[9.0.0, )" }""")
         );
 
-        var result = V8PackageCheck.Check(ProjectFile, readRestoreResult: true);
+        var (result, readRestore) = V8PackageCheck.Check(ProjectFile, readRestoreResult: true);
 
         Assert.Equal(
             [
                 "Altinn.App.Clients.Fiks 8.1.0 is a v8 package, and the app gets it through another package. Find "
                     + "the package that brings it in, and update or remove it.",
-                "Altinn.Codelists 2.0.0 is built for v8: it depends on Altinn.App.Core 8.0.0. The app builds, as "
-                    + "restore gives it the app's Altinn.App.Core, but the package can fail when it runs. Update it "
-                    + "to a version built for v9, or remove it.",
+                "Altinn.Codelists 2.0.0 is built for v8: it depends on Altinn.App.Core 8.0.0. Restore gives it "
+                    + "the app's Altinn.App.Core, but the package was compiled against v8, so it can fail to build or "
+                    + "to run. Update it to a version built for v9, or remove it.",
             ],
             result.Todos
         );
+        Assert.True(readRestore);
     }
 
     [Fact]
@@ -116,7 +118,10 @@ public sealed class V8PackageCheckTests : IDisposable
             ("Altinn.Codelists/2.0.0", """{ "Altinn.App.Core": "8.0.0" }""")
         );
 
-        Assert.Empty(V8PackageCheck.Check(ProjectFile, readRestoreResult: true).Messages);
+        var (result, readRestore) = V8PackageCheck.Check(ProjectFile, readRestoreResult: true);
+
+        Assert.Empty(result.Messages);
+        Assert.False(readRestore);
     }
 
     [Fact]
@@ -128,6 +133,9 @@ public sealed class V8PackageCheckTests : IDisposable
             ("Altinn.Codelists/2.0.0", """{ "Altinn.App.Core": "8.0.0" }""")
         );
 
-        Assert.Empty(V8PackageCheck.Check(ProjectFile, readRestoreResult: false).Messages);
+        var (result, readRestore) = V8PackageCheck.Check(ProjectFile, readRestoreResult: false);
+
+        Assert.Empty(result.Messages);
+        Assert.False(readRestore);
     }
 }

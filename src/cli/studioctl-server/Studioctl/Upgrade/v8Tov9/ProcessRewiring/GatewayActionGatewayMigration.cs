@@ -34,20 +34,26 @@ internal static class GatewayActionGatewayMigration
 
         var removed = new List<string>();
         var removedGateways = new List<string>();
-        var reported = new HashSet<XElement>();
+        var reported = new HashSet<string?>(StringComparer.Ordinal);
+        string? saveProblem = null;
         // Removing a gateway can put another one right after the service task, so look again until nothing changes.
         while (FindGateway(process, reported) is { } found)
         {
+            var gatewayId = ProcessXml.Id(found.Gateway);
             if (TryRemove(process, found, out var removal))
             {
+                removedGateways.Add($"'{gatewayId}'");
+                (var next, saveProblem) = process.Commit();
+                if (next is null)
+                    break;
+                process = next;
                 removed.Add(removal);
-                removedGateways.Add($"'{ProcessXml.Id(found.Gateway)}'");
                 continue;
             }
 
-            reported.Add(found.Gateway);
+            reported.Add(gatewayId);
             messages.Todo(
-                $"The exclusive gateway '{ProcessXml.Id(found.Gateway)}' routes on [\"gatewayAction\"] right after the "
+                $"The exclusive gateway '{gatewayId}' routes on [\"gatewayAction\"] right after the "
                     + $"{found.Type} service task '{ProcessXml.Id(found.Task)}'. In v9 that task ends with no action, "
                     + "so [\"gatewayAction\"] is always null there, and the app does not build (ALTINNAPP1030). The "
                     + "upgrade removes such a gateway only when it has a 'reject' branch and one other branch. Move "
@@ -56,10 +62,7 @@ internal static class GatewayActionGatewayMigration
             );
         }
 
-        if (removed.Count == 0)
-            return new MigrationResult(messages);
-
-        if (await process.Save() is { } saveProblem)
+        if (saveProblem is not null)
         {
             messages.Todo(
                 $"{saveProblem}; left it unchanged. Remove the gateways {string.Join(", ", removedGateways)} by "
@@ -69,6 +72,10 @@ internal static class GatewayActionGatewayMigration
             return new MigrationResult(messages);
         }
 
+        if (removed.Count == 0)
+            return new MigrationResult(messages);
+
+        await process.Save();
         foreach (var removal in removed)
             messages.Warn(removal);
         return new MigrationResult(messages);
@@ -80,7 +87,7 @@ internal static class GatewayActionGatewayMigration
 
     private static (XElement Task, string Type, XElement Flow, XElement Gateway)? FindGateway(
         ProcessXml process,
-        HashSet<XElement> reported
+        HashSet<string?> reported
     )
     {
         foreach (var task in process.ServiceTasks())
@@ -92,7 +99,7 @@ internal static class GatewayActionGatewayMigration
                 if (
                     process.Target(flow) is { } gateway
                     && ProcessXml.IsExclusiveGateway(gateway)
-                    && !reported.Contains(gateway)
+                    && !reported.Contains(ProcessXml.Id(gateway))
                     && process.RoutesOnGatewayAction(gateway)
                 )
                     return (task, type, flow, gateway);
@@ -128,7 +135,7 @@ internal static class GatewayActionGatewayMigration
         var rejectTarget = process.Target(reject);
         var rejectTargetId = reject.Attribute("targetRef")?.Value;
         process.Retarget(flow, other);
-        ProcessXml.Unlist(rejectTarget, "incoming", ProcessXml.Id(reject));
+        process.Unlist(rejectTarget, "incoming", ProcessXml.Id(reject));
         process.Remove(gateway, other, reject);
 
         removal =

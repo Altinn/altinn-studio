@@ -121,6 +121,54 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task LeadsToTheGatewayAfterItWhenAnotherBranchLeadsThereToo()
+    {
+        WriteProcess(
+            Process(
+                ServiceTask("Task_Fiks", "fiksArkiv"),
+                Gateway("Gateway_Sent"),
+                Task("Task_Wait", "feedback"),
+                Task("Task_Sftp", "sftp"),
+                Gateway("Gateway_Receipt"),
+                Task("Task_Error", "data"),
+                EndEvent("End"),
+                Flow("f1", "Task_Fiks", "Gateway_Sent"),
+                ConditionalFlow("f2", "Gateway_Sent", "Task_Wait", NotReject),
+                ConditionalFlow("f3", "Gateway_Sent", "Task_Error", Reject),
+                Flow("f4", "Task_Wait", "Gateway_Receipt"),
+                Flow("f5", "Task_Sftp", "Gateway_Receipt"),
+                ConditionalFlow("f6", "Gateway_Receipt", "End", NotReject),
+                ConditionalFlow("f7", "Gateway_Receipt", "Task_Error", Reject)
+            )
+        );
+
+        var result = await Migrate();
+
+        AssertProcess(
+            Process(
+                ServiceTask("Task_Fiks", "fiksArkiv"),
+                Gateway("Gateway_Sent"),
+                Task("Task_Sftp", "sftp"),
+                Gateway("Gateway_Receipt"),
+                Task("Task_Error", "data"),
+                EndEvent("End"),
+                Flow("f1", "Task_Fiks", "Gateway_Sent"),
+                ConditionalFlow("f2", "Gateway_Sent", "Gateway_Receipt", NotReject),
+                ConditionalFlow("f3", "Gateway_Sent", "Task_Error", Reject),
+                Flow("f5", "Task_Sftp", "Gateway_Receipt"),
+                ConditionalFlow("f6", "Gateway_Receipt", "End", NotReject),
+                ConditionalFlow("f7", "Gateway_Receipt", "Task_Error", Reject)
+            )
+        );
+        Assert.StartsWith(
+            "Removed the feedback task 'Task_Wait' after the Fiks Arkiv service task 'Task_Fiks' in "
+                + "config/process/process.bpmn; 'Gateway_Sent' now leads straight to 'Gateway_Receipt'.",
+            Assert.Single(result.Warnings),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task LeavesItWhenTheGatewayAfterItRejectsSomewhereElse()
     {
         var process = TemplateProcess(secondRejectTarget: "Task_Error_2");

@@ -2,15 +2,16 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessRewiring;
 
 /// <summary>
-/// process.bpmn, read for taking elements out of the process and connecting what was on either side. Saving keeps the
-/// file as written: a removed element takes its indentation with it, and nothing else is reformatted, so the diff
-/// shows only what the upgrade removed.
+/// process.bpmn, read for taking elements out of the process and connecting what was on either side. Each change is
+/// made to the document and, as an edit, to the text read, and saving writes the edited text: a removed element takes
+/// its indentation with it, and nothing else in the file changes, so the diff shows only what the upgrade did.
 /// </summary>
 internal sealed class ProcessXml
 {
@@ -24,6 +25,9 @@ internal sealed class ProcessXml
     private readonly bool _hadBom;
     private readonly XDocument _doc;
     private readonly XElement? _plane;
+    private readonly Dictionary<XElement, Span>? _spans;
+    private readonly List<Edit> _edits = [];
+    private bool _unsupported;
 
     private ProcessXml(string path, string text, bool hadBom, XDocument doc, XElement process)
     {
@@ -33,6 +37,8 @@ internal sealed class ProcessXml
         _doc = doc;
         Process = process;
         _plane = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "BPMNPlane");
+        _spans = FindSpans(text, doc);
+        _unsupported = _spans is null;
     }
 
     public XElement Process { get; }
@@ -63,6 +69,11 @@ internal sealed class ProcessXml
             return (null, $"Could not read {ProcessPath} ({ex.Message})");
         }
 
+        return Create(path, text, hadBom, doc);
+    }
+
+    private static (ProcessXml? Process, string? Problem) Create(string path, string text, bool hadBom, XDocument doc)
+    {
         var processes = doc.Root?.Elements(_bpmnNs + "process").ToList() ?? [];
         if (processes.Count != 1)
             return (null, $"{ProcessPath} has {processes.Count} <bpmn:process> elements, not one");
@@ -170,11 +181,11 @@ internal sealed class ProcessXml
     {
         var flowId = Id(flow) ?? "";
         var replacedId = Id(replaced) ?? "";
-        flow.SetAttributeValue("targetRef", replaced.Attribute("targetRef")?.Value);
+        SetAttribute(flow, "targetRef", replaced.Attribute("targetRef")?.Value);
         if (Target(replaced) is { } target)
         {
             foreach (var listing in target.Elements(_bpmnNs + "incoming").Where(e => e.Value.Trim() == replacedId))
-                listing.Value = flowId;
+                SetText(listing, flowId);
         }
 
         if (Edge(flowId) is not { } edge || Edge(replacedId) is not { } replacedEdge)
@@ -185,8 +196,13 @@ internal sealed class ProcessXml
             return;
 
         var indentation = (waypoints[^1].PreviousNode as XText)?.Value;
+        var indentationText =
+            _spans?.TryGetValue(waypoints[^1], out var removedSpan) == true
+                ? _text[WhitespaceBefore(removedSpan.Start)..removedSpan.Start]
+                : "";
         RemoveWithIndentation(waypoints[^1]);
         var last = waypoints[^2];
+        var inserted = new StringBuilder();
         foreach (var waypoint in continued)
         {
             var copy = new XElement(waypoint);
@@ -199,11 +215,25 @@ internal sealed class ProcessXml
                 last.AddAfterSelf(copy);
             }
             last = copy;
+
+            if (_spans?.TryGetValue(waypoint, out var span) != true)
+            {
+                _unsupported = true;
+                return;
+            }
+            inserted.Append(indentationText).Append(_text, span.Start, span.End - span.Start);
         }
+
+        if (_spans?.TryGetValue(waypoints[^2], out var after) != true)
+        {
+            _unsupported = true;
+            return;
+        }
+        _edits.Add(new Edit(after.End, after.End, inserted.ToString()));
     }
 
     /// <summary>Takes <paramref name="flowId"/> out of the <c>incoming</c> or <c>outgoing</c> list of a node.</summary>
-    public static void Unlist(XElement? node, string direction, string? flowId)
+    public void Unlist(XElement? node, string direction, string? flowId)
     {
         foreach (var listing in node?.Elements(_bpmnNs + direction).Where(e => e.Value.Trim() == flowId).ToList() ?? [])
             RemoveWithIndentation(listing);
@@ -230,66 +260,225 @@ internal sealed class ProcessXml
             ?.Elements()
             .FirstOrDefault(e => e.Name.LocalName == "BPMNEdge" && e.Attribute("bpmnElement")?.Value == flowId);
 
-    private static void RemoveWithIndentation(XElement element)
+    private void RemoveWithIndentation(XElement element)
     {
         if (element.PreviousNode is XText text && string.IsNullOrWhiteSpace(text.Value))
             text.Remove();
         element.Remove();
+
+        if (_spans?.TryGetValue(element, out var span) != true)
+        {
+            _unsupported = true;
+            return;
+        }
+        _edits.Add(new Edit(WhitespaceBefore(span.Start), span.End, ""));
+    }
+
+    private void SetAttribute(XElement element, string name, string? value)
+    {
+        element.SetAttributeValue(name, value);
+        if (value is null || _spans?.TryGetValue(element, out var span) != true)
+        {
+            _unsupported = true;
+            return;
+        }
+
+        var startTag = _text[span.Start..span.StartTagEnd];
+        var match = Regex.Match(
+            startTag,
+            $"""\s{Regex.Escape(name)}\s*=\s*(?:"(?<value>[^"]*)"|'(?<value>[^']*)')""",
+            RegexOptions.CultureInvariant,
+            TimeSpan.FromSeconds(1)
+        );
+        if (!match.Success)
+        {
+            _unsupported = true;
+            return;
+        }
+        var written = match.Groups["value"];
+        _edits.Add(new Edit(span.Start + written.Index, span.Start + written.Index + written.Length, Escape(value)));
+    }
+
+    private void SetText(XElement element, string value)
+    {
+        element.Value = value;
+        if (_spans?.TryGetValue(element, out var span) != true || span.EndTagStart == span.End)
+        {
+            _unsupported = true;
+            return;
+        }
+        _edits.Add(new Edit(span.StartTagEnd, span.EndTagStart, Escape(value)));
+    }
+
+    private static string Escape(string value) =>
+        value
+            .Replace("&", "&amp;", StringComparison.Ordinal)
+            .Replace("<", "&lt;", StringComparison.Ordinal)
+            .Replace("\"", "&quot;", StringComparison.Ordinal)
+            .Replace("'", "&apos;", StringComparison.Ordinal);
+
+    private int WhitespaceBefore(int offset)
+    {
+        while (offset > 0 && _text[offset - 1] is ' ' or '\t' or '\r' or '\n')
+            offset--;
+        return offset;
     }
 
     /// <summary>
-    /// Writes the process back with the text around the root element as it was. Returns a problem, and writes
-    /// nothing, when the written text would not read back as the same document.
+    /// Writes the edits into the text as it was read, so the rest of the file keeps its bytes, and reads the result
+    /// for the next change. Returns a problem when an edit could not be placed in the text or the result would not
+    /// read back as the edited process.
     /// </summary>
-    public async Task<string?> Save()
+    public (ProcessXml? Process, string? Problem) Commit()
     {
-        if (_doc.Root is not IXmlLineInfo rootStart || !rootStart.HasLineInfo())
-            return $"Could not find the root element of {ProcessPath}";
-
-        var newline = _text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var body = new StringBuilder();
-        // NewLineHandling.None writes the line breaks the reader turned into \n as \n on every platform. The default
-        // writes them as Environment.NewLine, which would double the \r of a CRLF file on Windows.
-        var settings = new XmlWriterSettings { OmitXmlDeclaration = true, NewLineHandling = NewLineHandling.None };
-        using (var writer = XmlWriter.Create(body, settings))
-        {
-            _doc.Root.WriteTo(writer);
-        }
-        var written = body.ToString();
-        if (newline != "\n")
-            written = written.Replace("\n", newline, StringComparison.Ordinal);
-
-        var trimmed = _text.TrimEnd();
-        var updated = _text[..RootOffset(rootStart)] + written + _text[trimmed.Length..];
+        if (_unsupported || ApplyEdits() is not { } updated)
+            return (null, $"Could not edit {ProcessPath} in place");
 
         XDocument reread;
         try
         {
-            reread = XDocument.Parse(updated, LoadOptions.PreserveWhitespace);
+            reread = XDocument.Parse(updated, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo);
         }
         catch (XmlException ex)
         {
-            return $"Could not write {ProcessPath} as it was read ({ex.Message})";
+            return (null, $"Could not edit {ProcessPath} in place ({ex.Message})");
         }
 
         if (!XNode.DeepEquals(_doc, reread))
-            return $"Could not write {ProcessPath} as it was read";
+            return (null, $"Could not edit {ProcessPath} in place");
+        return Create(_path, updated, _hadBom, reread);
+    }
 
-        await Utf8TextFile.Write(_path, updated, _hadBom);
-        return null;
+    /// <summary>Writes the process as it was read, with the changes committed before.</summary>
+    public Task Save() => Utf8TextFile.Write(_path, _text, _hadBom);
+
+    /// <summary>
+    /// The text with the edits in. An edit inside a removed element goes with it; one that overlaps another edit in
+    /// part gives null.
+    /// </summary>
+    private string? ApplyEdits()
+    {
+        var ordered = _edits
+            .OrderBy(edit => edit.Start)
+            .ThenBy(edit => edit.End == edit.Start ? 0 : 1)
+            .ThenByDescending(edit => edit.End);
+        var result = new StringBuilder(_text.Length);
+        var cursor = 0;
+        foreach (var edit in ordered)
+        {
+            if (edit.Start < cursor)
+            {
+                if (edit.End <= cursor)
+                    continue;
+                return null;
+            }
+            result.Append(_text, cursor, edit.Start - cursor).Append(edit.Text);
+            cursor = edit.End;
+        }
+        result.Append(_text, cursor, _text.Length - cursor);
+        return result.ToString();
     }
 
     /// <summary>
-    /// The offset of the root element's <c>&lt;</c>. The line position the reader gives is that of the name, one
-    /// past the <c>&lt;</c>, counted from 1.
+    /// Where each element is in the text: from its start tag's <c>&lt;</c>, to after its start tag and to after its
+    /// end tag. Null when the reader and the document do not agree on the elements.
     /// </summary>
-    private int RootOffset(IXmlLineInfo rootStart)
+    private static Dictionary<XElement, Span>? FindSpans(string text, XDocument doc)
     {
-        var offset = 0;
-        for (var line = 1; line < rootStart.LineNumber; line++)
-            offset = _text.IndexOf('\n', offset) + 1;
-        return offset + rootStart.LinePosition - 2;
+        if (doc.Root is null)
+            return null;
+
+        // The reader counts \r\n, \n and a lone \r as a line break.
+        var lineStarts = new List<int> { 0 };
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\n' || (text[i] == '\r' && (i + 1 == text.Length || text[i + 1] != '\n')))
+                lineStarts.Add(i + 1);
+        }
+
+        var elements = doc.Root.DescendantsAndSelf().ToList();
+        var next = 0;
+        var spans = new Dictionary<XElement, Span>();
+        var open = new Stack<(XElement Element, int Start, int StartTagEnd)>();
+        try
+        {
+            using var reader = XmlReader.Create(new StringReader(text));
+            var position = (IXmlLineInfo)reader;
+            // The reader gives the position of the name, one past the < of a start tag and two past the </ of an end
+            // tag, counted from 1.
+            int NameOffset() => lineStarts[position.LineNumber - 1] + position.LinePosition - 1;
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.Element)
+                {
+                    if (
+                        next == elements.Count
+                        || elements[next].Name != XName.Get(reader.LocalName, reader.NamespaceURI)
+                    )
+                        return null;
+                    var element = elements[next++];
+                    var start = NameOffset() - 1;
+                    if (
+                        start < 0
+                        || text[start] != '<'
+                        || FindStartTagEnd(text, start) is not (> 0 and var startTagEnd)
+                    )
+                        return null;
+                    if (reader.IsEmptyElement)
+                        spans[element] = new Span(start, startTagEnd, startTagEnd, startTagEnd);
+                    else
+                        open.Push((element, start, startTagEnd));
+                }
+                else if (reader.NodeType == XmlNodeType.EndElement && open.TryPop(out var opened))
+                {
+                    var endTagStart = NameOffset() - 2;
+                    if (
+                        endTagStart < 0
+                        || text[endTagStart] != '<'
+                        || text.IndexOf('>', endTagStart) is not (>= 0 and var close)
+                    )
+                        return null;
+                    spans[opened.Element] = new Span(opened.Start, opened.StartTagEnd, endTagStart, close + 1);
+                }
+            }
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+
+        return next == elements.Count && open.Count == 0 ? spans : null;
     }
+
+    /// <summary>The offset after the <c>&gt;</c> of the start tag at <paramref name="start"/>, or -1.</summary>
+    private static int FindStartTagEnd(string text, int start)
+    {
+        char? quote = null;
+        for (var i = start + 1; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (quote is { } open)
+            {
+                if (c == open)
+                    quote = null;
+            }
+            else if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+            else if (c == '>')
+            {
+                return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>Where an element is in the text read. The three ends are the same for an empty element.</summary>
+    private readonly record struct Span(int Start, int StartTagEnd, int EndTagStart, int End);
+
+    /// <summary>Replaces the text from <paramref name="Start"/> up to <paramref name="End"/>.</summary>
+    private readonly record struct Edit(int Start, int End, string Text);
 }
 
 /// <summary>What a flow out of a gateway does when <c>["gatewayAction"]</c> is null.</summary>
