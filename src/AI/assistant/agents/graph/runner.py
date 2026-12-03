@@ -92,8 +92,6 @@ _log = _logging.getLogger(__name__)
 
 WORKFLOW_TRACE_NAME = "Altinity Agent Workflow"
 
-# The gate can be wrong, as about a reply that only gave the app name the assistant asked for,
-# so the message asks for more instead of only refusing.
 _DECLINE_MESSAGE = (
     "Beklager, systemet stoppet meldingen din fordi den ikke så ut til å gjelde appen eller Altinn Studio. "
     "Kan du skrive litt mer om hva du mener?"
