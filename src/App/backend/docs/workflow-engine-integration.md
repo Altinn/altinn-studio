@@ -70,8 +70,9 @@ and returns the re-signed state.
   and retries it as transient.
 - `CommonTaskInitialization` runs the app's `IInstantiationProcessor.DataCreation`, which has no result to say whether
   a retry would help. In the workflow that creates an instance, an exception from it fails the step permanently. The
-  request then gets its answer at once, as it did in v8, instead of after a minute of retries that app code rarely gets
-  past by itself. Everything else the step runs, such as prefill, is retried for [that minute](#waiting-and-failures).
+  request then gets its answer at once, as it did in v8, instead of after retries that app code rarely gets past by
+  itself. Everything else the step runs, such as prefill, is retried as [creating an instance](#creating-an-instance)
+  says.
   `DataCreation` at any later task start is retried as any other step, also one that follows a service task in the
   same chain, since a deploy of fixed code then lets the instance go on by itself.
 - Commands and app hooks stage changes on the instance data unit of work and never write to Storage. While the
@@ -224,15 +225,10 @@ and the [ADR](../../../../docs/adr/2026-07-10-workflow-engine-noncritical-side-e
 A request that enqueues a transition polls the collection until its chain settles, and then reads the instance from
 Storage. The chain is the workflow it enqueued and every later primary workflow.
 
-- The wait answers 504 after a fixed time. The workflow goes on, so the answer to an instantiation says that it is
-  still running and tells the caller to read the instance instead of creating another. The read shows a failure only
-  after the first task has started. See [known gaps](#known-gaps).
-- The engine retries each step of the workflow that creates an instance for a minute, not for its default of a day. A
-  step that keeps failing then fails the workflow while the request still waits, and the request answers with the
-  failure. A step that declares a shorter retry budget keeps it. The steps of a service task keep their own retries,
-  since the instance exists once its first task has started. An instantiation still gets the 504 when the engine does
-  not reach the workflow in time, when single attempts take most of the wait, or when two steps each retry for most of
-  their minute, since a step's minute starts when the step before it completes.
+- The wait answers 504 after a fixed time, and the workflow goes on. [Creating an instance](#creating-an-instance)
+  has a shorter limit of its own.
+- A read of the engine or of Storage that fails during the wait costs one poll. The wait reports the failure only when
+  it is out of time.
 - When every active workflow in the chain is parked, on a deferring service task or as a receive workflow, the wait
   returns on the first poll that sees it. The transition has committed by then, and the task goes on without the
   request: process/next and process/resume answer 202 with the process state, and instantiation answers 201 as usual.
@@ -242,10 +238,51 @@ Reads report the current task's transition: idle, processing or failed, the targ
 and the workflow ID as a support reference. A deferred step also reports the task's reason for waiting. A read fails
 with a 500 when the engine does not answer within a few seconds, since an app cannot work without it.
 
+## Creating an instance
+
+The request that creates an instance answers with the instance, or aborts the creation so that the caller can create
+the instance again. v8 created the instance within the request and deleted it when that failed, and callers rely on it.
+
+- The instance is created when its first task has started and the workflow has released it. When the first task is a
+  service task, the instance is created when the workflow reaches that task's first step, and the task goes on as
+  after any other transition.
+- The engine retries each step of the creation for 45 seconds, not for its default of a day. A step that keeps failing
+  then fails the workflow while the request waits, and the answer names the step and its last error. A step that
+  declares a shorter retry budget keeps it.
+- The creation has a minute. That covers a step that hangs, an engine that is behind, and steps that fail one after
+  the other.
+- To abort, the request cancels the workflow if it is still active and gives the cancellation five seconds to land.
+  It then hard-deletes the instance, and abandons the workflow so that it no longer counts as a failure.
+- The request does not wait longer for the workflow to stop, since a queued workflow is canceled only when the engine
+  reaches it. The engine guarantees a cancellation it has accepted, and the delete states the instance and process
+  state versions the request read. Storage refuses it when the workflow has written or released the instance since.
+  After the delete Storage takes no more writes to the instance, so the workflow cannot go on writing to it.
+- The request reads the workflow again before each delete. A workflow that someone resumed after it failed is
+  canceled again, and one that completed makes the instance created after all.
+- A delete that Storage does not answer may have been applied. The request reads the instance again and reports it
+  as deleted when it is gone.
+- The request deletes an instance the workflow holds as the service owner. Storage takes a delete of a `processing`
+  instance from nobody else, and does not ask the app's policy for it. An instance the workflow never claimed is still
+  `idle`, and the request deletes it as its caller, as v8 did.
+
+| What happened                                    | Status     | `initializationState`                  | `recommendedAction`     | `instanceDeleted` |
+| ------------------------------------------------ | ---------- | -------------------------------------- | ----------------------- | ----------------- |
+| A step failed for good                           | 500        | `workflowFailed`                       | `retryInstanceCreation` | `true`            |
+| The instance was not created within the minute   | 504        | `workflowTimedOut`                     | `retryInstanceCreation` | `true`            |
+| The workflow completed before the cancel landed  | 201        |                                        |                         |                   |
+| The request could not delete the instance        | 500 or 504 | `workflowFailed` or `workflowTimedOut` | `resumeCurrentTask`     | `false`           |
+| The engine did not take the cancellation         | 504        | `workflowStillRunning`                 | `inspectInstance`       | `false`           |
+| The first task is a service task that failed     | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
+| The first task is a service task that still runs | 504        | `workflowStillRunning`                 | `inspectInstance`       | absent            |
+
+An abort does not undo what the completed steps did outside Storage, such as a call from a task-start hook. See
+[known gaps](#known-gaps) for what it does not reach.
+
 ## Recovering from failures
 
-Every failure after the acquire step stays resumable, and the app never abandons a workflow. If an operator abandoned
-the newest one, the request reports that the action never ran. The engine deletes terminal workflows after its
+Every failure after the acquire step stays resumable. The app abandons a workflow only when it has deleted the
+instance the workflow was creating. If an operator abandoned the newest one, the request reports that the action never
+ran. The engine deletes terminal workflows after its
 retention period, which bounds how long a resume is possible.
 
 - A failed primary workflow leaves the instance stuck until someone calls `process/resume`. It resumes the failed
@@ -338,9 +375,13 @@ app does not guard against it. Names would not help either, since a redeploy can
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
   after the commit of the final transition therefore shows only in the failure alert, and an operator resumes the
   workflow with the engine's [resume API](../../../Runtime/workflow-engine/docs/technical-guide.md#resume).
-- An instance whose first task has not started reports `idle` without asking the engine too. When the workflow that
-  creates an instance fails before it commits the first task, and the request has stopped waiting, the failure shows
-  only in the failure alert.
+- An instance whose first task has not started reports `idle` without asking the engine too. When the app stops
+  while a request waits for the workflow that creates an instance, nothing aborts the creation. If that workflow then
+  fails before it commits the first task, the failure shows only in the failure alert.
+- A workflow whose cancellation had not landed when the request deleted the instance cannot be abandoned yet. It
+  counts as a failed workflow until an operator abandons it.
+- An aborted creation leaves the auxiliary workflows it had already enqueued. They are enqueued after the task-start
+  steps, so this takes a failure in the last steps of the creation, and they then announce an instance that is deleted.
 - The recovery from a 409 on a retried enqueue does not cover the receive and continuation workflows of a mailbox
   exchange.
 - If a service task's type is missing from dependency injection, its mint and service task steps fail as retryable

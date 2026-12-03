@@ -39,6 +39,11 @@ internal enum WorkflowInitializationState
     /// The workflow engine accepted the workflow, and it had not finished when the request stopped waiting for it.
     /// </summary>
     WorkflowStillRunning,
+
+    /// <summary>
+    /// The workflow engine accepted the workflow, but it did not create the instance in time and Runtime canceled it.
+    /// </summary>
+    WorkflowTimedOut,
 }
 
 /// <summary>

@@ -111,10 +111,10 @@ internal sealed class ProcessNextRequestFactory
 
     /// <summary>
     /// How long the engine retries one step of the workflow that creates an instance. The request that creates the
-    /// instance waits <see cref="WorkflowEngineService.WorkflowPollingTimeoutMs"/> for that workflow, so a step that
-    /// keeps failing gives up well inside the wait and the request answers with the failure.
+    /// instance gives the workflow <see cref="WorkflowEngineService.InstanceCreationTimeoutMs"/>, so a step that
+    /// keeps failing gives up inside that time and the request answers with the step's failure.
     /// </summary>
-    internal static readonly TimeSpan InstantiationRetryBudget = TimeSpan.FromSeconds(60);
+    internal static readonly TimeSpan InstantiationRetryBudget = TimeSpan.FromSeconds(45);
 
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly IAuthenticationContext _authenticationContext;

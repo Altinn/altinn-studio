@@ -824,6 +824,16 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
             instance.Process = processState;
         }
 
+        if (mutation.DeleteInstance is not null)
+        {
+            DateTime deleted = DateTime.UtcNow;
+            instance.Status ??= new InstanceStatus();
+            instance.Status.IsHardDeleted = true;
+            instance.Status.HardDeleted = deleted;
+            instance.Status.IsSoftDeleted = true;
+            instance.Status.SoftDeleted ??= deleted;
+        }
+
         instance.LastChanged = DateTime.UtcNow;
         await InstanceClientMockSi.WriteJsonFile(instancePath, instance, cancellationToken);
 

@@ -15,7 +15,7 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
     : IClassFixture<AppFixtureClassFixture>
 {
     [Fact]
-    public async Task PostSimplified_WhenInitialWorkflowCommandFails_ReturnsResumeProblemDetails()
+    public async Task PostSimplified_WhenInitialWorkflowCommandFails_DeletesTheInstance()
     {
         await using var fixtureScope = await classFixture.Get(
             output,
@@ -39,13 +39,12 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
 
         Assert.Equal("Instance initialization failed.", root.GetProperty("title").GetString());
         Assert.Equal(StatusCodes.Status500InternalServerError, root.GetProperty("status").GetInt32());
-        Assert.Contains(
-            "Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint.",
-            root.GetProperty("detail").GetString()
-        );
+        Assert.Contains("Runtime deleted the instance", root.GetProperty("detail").GetString());
         Assert.Equal("workflowFailed", root.GetProperty("initializationState").GetString());
         Assert.True(root.GetProperty("workflowAccepted").GetBoolean());
-        Assert.Equal("resumeCurrentTask", root.GetProperty("recommendedAction").GetString());
+        Assert.True(root.GetProperty("instanceDeleted").GetBoolean());
+        Assert.Equal("retryInstanceCreation", root.GetProperty("recommendedAction").GetString());
+        Assert.False(root.TryGetProperty("resumeEndpoint", out _));
 
         JsonElement workflowFailure = root.GetProperty("workflowFailure");
         Assert.Equal("stepFailed", workflowFailure.GetProperty("kind").GetString());
@@ -60,13 +59,6 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
         Guid instanceGuid = root.GetProperty("instanceGuid").GetGuid();
         Assert.Equal($"501337/{instanceGuid}", instanceId);
 
-        JsonElement resumeEndpoint = root.GetProperty("resumeEndpoint");
-        Assert.Equal("POST", resumeEndpoint.GetProperty("method").GetString());
-        Assert.Equal(
-            $"/ttd/{fixture.EffectiveApp}/instances/{instanceOwnerPartyId}/{instanceGuid}/process/resume",
-            resumeEndpoint.GetProperty("path").GetString()
-        );
-
         using var getRequest = new HttpRequestMessage(
             HttpMethod.Get,
             $"/ttd/{fixture.EffectiveApp}/instances/{instanceOwnerPartyId}/{instanceGuid}"
@@ -76,7 +68,6 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
         using var readInstance = await new AppFixture.ApiResponse(fixture, getResponse).Read<Instance>();
 
         Assert.Equal(HttpStatusCode.OK, readInstance.Response.StatusCode);
-        Assert.NotEqual(true, readInstance.Data.Model!.Status?.IsHardDeleted);
-        Assert.Equal("Task_1", readInstance.Data.Model.Process.CurrentTask!.ElementId);
+        Assert.True(readInstance.Data.Model!.Status?.IsHardDeleted);
     }
 }

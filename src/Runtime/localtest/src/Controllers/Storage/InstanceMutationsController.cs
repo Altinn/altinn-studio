@@ -225,7 +225,8 @@ public class InstanceMutationsController(
         }
 
         ActionResult deleteInstanceAuthorizationError = await AuthorizeDeleteInstanceMutation(
-            mutationRequest
+            mutationRequest,
+            instance
         );
         if (deleteInstanceAuthorizationError is not null)
         {
@@ -1161,7 +1162,10 @@ public class InstanceMutationsController(
         bool isTerminalWorkflowDelete =
             !hasUnrelatedMutationOperations
             && IsTerminalWorkflowDeleteInstanceRequest(request, preconditions, idempotencyKey);
-        if (!isStandaloneDelete && !isTerminalWorkflowDelete)
+        bool isWorkflowHeldDelete =
+            !hasUnrelatedMutationOperations
+            && IsWorkflowHeldDeleteInstanceRequest(request, preconditions, idempotencyKey);
+        if (!isStandaloneDelete && !isTerminalWorkflowDelete && !isWorkflowHeldDelete)
         {
             return BadRequest(
                 "deleteInstance cannot be combined with other aggregate mutation operations."
@@ -1182,6 +1186,25 @@ public class InstanceMutationsController(
             && processState.CurrentTask is null
             && !string.IsNullOrWhiteSpace(processState.EndEvent)
             && processState.Status == ProcessStatus.Idle
+            && request.ExpectedProcessStatus == ProcessStatus.Processing
+            && preconditions.InstanceVersion is not null
+            && preconditions.ProcessStateVersion is not null
+            && !string.IsNullOrWhiteSpace(idempotencyKey);
+    }
+
+    private static bool IsWorkflowHeldDeleteInstanceRequest(
+        InstanceMutationRequest request,
+        VersionPreconditions preconditions,
+        string idempotencyKey
+    )
+    {
+        // The service owner may give up an instance that one of its workflows holds, such as when
+        // the workflow that creates it fails. The delete carries nothing else, and its version
+        // fences and retry identity bind it to the snapshot the caller read, so it cannot delete an
+        // instance that the workflow has since written to or released.
+        return request.DeleteDataElements?.Count is not > 0
+            && request.ProcessState?.State is null
+            && request.ProcessState?.Events?.Count is not > 0
             && request.ExpectedProcessStatus == ProcessStatus.Processing
             && preconditions.InstanceVersion is not null
             && preconditions.ProcessStateVersion is not null
@@ -1235,12 +1258,24 @@ public class InstanceMutationsController(
     }
 
     private async Task<ActionResult> AuthorizeDeleteInstanceMutation(
-        InstanceMutationRequest request
+        InstanceMutationRequest request,
+        Instance instance
     )
     {
         if (request.DeleteInstance is null)
         {
             return null;
+        }
+
+        // An instance that a workflow holds is its service owner's to give up, as it is the service
+        // owner's to write to, whether or not the app's policy lets the service owner delete.
+        // Nobody else may delete an instance from under a workflow.
+        if (
+            request.ExpectedProcessStatus == ProcessStatus.Processing
+            && request.ProcessState?.State is null
+        )
+        {
+            return User.GetOrg() == instance.Org ? null : Forbid();
         }
 
         AuthorizationResult authorizationResult = await _policyAuthorizationService.AuthorizeAsync(

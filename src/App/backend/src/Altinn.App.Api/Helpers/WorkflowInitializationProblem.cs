@@ -102,6 +102,28 @@ internal static class WorkflowInitializationProblem
                 "Runtime submitted the initial workflow, but could not determine whether the workflow engine accepted it. Inspect the instance and workflow state before retrying instance creation.",
             (WorkflowInitializationState.WorkflowStillRunning, _, _, _, _, _) =>
                 "The workflow engine accepted the initial workflow, but it had not finished when the request stopped waiting, and it may still complete. Do not create a duplicate instance; read the instance's process state to see whether initialization completes. The read reports a failed workflow only after the first task has started.",
+            (
+                WorkflowInitializationState.WorkflowFailed,
+                WorkflowRecommendedAction.RetryInstanceCreation,
+                true,
+                _,
+                _,
+                _
+            ) =>
+                "The workflow engine accepted the initial workflow, but the workflow failed before the instance was created. Runtime deleted the instance, so the client can retry instance creation once the workflow failure is resolved.",
+            (
+                WorkflowInitializationState.WorkflowTimedOut,
+                WorkflowRecommendedAction.RetryInstanceCreation,
+                true,
+                _,
+                _,
+                _
+            ) =>
+                "The workflow engine accepted the initial workflow, but the instance was not created in time. Runtime canceled the workflow and deleted the instance, so the client can retry instance creation.",
+            (WorkflowInitializationState.WorkflowTimedOut, _, _, _, _, _) =>
+                "The workflow engine accepted the initial workflow, but the instance was not created in time. Runtime canceled the workflow, but could not delete the instance. Do not create a duplicate instance; call the resume endpoint to finish creating the instance, or delete it.",
+            (WorkflowInitializationState.WorkflowFailed, _, false, true, false, _) =>
+                "The workflow engine accepted the initial workflow, but the workflow failed before the instance was created, and Runtime could not delete the instance. Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint, or delete the instance.",
             (WorkflowInitializationState.WorkflowFailed, _, _, true, true, _) =>
                 "The workflow engine accepted the initial workflow, but the workflow failed after process state may have been updated in Storage. Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint.",
             (WorkflowInitializationState.WorkflowFailed, _, _, true, _, _) =>
