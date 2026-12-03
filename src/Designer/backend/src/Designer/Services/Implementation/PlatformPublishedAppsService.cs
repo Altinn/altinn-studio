@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Altinn.Studio.Designer.Models.Platform;
+using Altinn.Studio.Designer.Repository;
+using Altinn.Studio.Designer.Repository.Models.PublishedApps;
+using Altinn.Studio.Designer.Services.Interfaces;
+
+namespace Altinn.Studio.Designer.Services.Implementation;
+
+public class PlatformPublishedAppsService : IPlatformPublishedAppsService
+{
+    /// <summary>
+    /// How long a count stands in for the days after it. A night where a service owner's environment does not
+    /// answer would otherwise show as a dip in the total. After this many days the service owner is left out.
+    /// </summary>
+    public const int CountValidDays = 7;
+
+    private readonly IPublishedAppsRepository _publishedAppsRepository;
+
+    public PlatformPublishedAppsService(IPublishedAppsRepository publishedAppsRepository)
+    {
+        _publishedAppsRepository = publishedAppsRepository;
+    }
+
+    public async Task<PlatformPublishedApps> GetPublishedAppsAsync(
+        string environment,
+        int months,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var latest = await _publishedAppsRepository.GetLatestCountedOnAsync(environment, cancellationToken);
+        if (latest is null)
+        {
+            return new PlatformPublishedApps
+            {
+                Environment = environment,
+                AppCount = 0,
+                ServiceOwners = [],
+                History = [],
+            };
+        }
+
+        var requestedStart = latest.Value.AddMonths(-months);
+        var counts = await _publishedAppsRepository.GetDailyCountsAsync(
+            environment,
+            requestedStart.AddDays(-CountValidDays),
+            cancellationToken
+        );
+
+        // Counts from just before the period still stand in on its first days.
+        var firstCountedOn = counts[0].CountedOn;
+        var periodStart = firstCountedOn > requestedStart ? firstCountedOn : requestedStart;
+        var countsByOrg = counts
+            .GroupBy(c => c.Org, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
+        var changesByDay = counts
+            .GroupBy(c => c.CountedOn)
+            .ToDictionary(
+                group => group.Key,
+                group => (Added: group.Sum(c => c.AddedCount), Removed: group.Sum(c => c.RemovedCount))
+            );
+
+        var history = new List<PublishedAppsDay>();
+        var positions = countsByOrg.Keys.ToDictionary(org => org, _ => -1, StringComparer.Ordinal);
+        var atPeriodStart = new Dictionary<string, PublishedAppsDailyCount>(StringComparer.Ordinal);
+        var atLatest = new Dictionary<string, PublishedAppsDailyCount>(StringComparer.Ordinal);
+        for (var day = periodStart; day <= latest.Value; day = day.AddDays(1))
+        {
+            var total = 0;
+            foreach (var (org, orgCounts) in countsByOrg)
+            {
+                var position = positions[org];
+                while (position + 1 < orgCounts.Count && orgCounts[position + 1].CountedOn <= day)
+                {
+                    position++;
+                }
+                positions[org] = position;
+
+                if (position < 0 || day.DayNumber - orgCounts[position].CountedOn.DayNumber > CountValidDays)
+                {
+                    continue;
+                }
+
+                var current = orgCounts[position];
+                total += current.AppCount;
+                if (day == periodStart)
+                {
+                    atPeriodStart[org] = current;
+                }
+                if (day == latest.Value)
+                {
+                    atLatest[org] = current;
+                }
+            }
+
+            var changes = changesByDay.GetValueOrDefault(day);
+            history.Add(
+                new PublishedAppsDay
+                {
+                    Date = day,
+                    AppCount = total,
+                    AddedCount = changes.Added,
+                    RemovedCount = changes.Removed,
+                }
+            );
+        }
+
+        return new PlatformPublishedApps
+        {
+            Environment = environment,
+            CountedAt = counts.Where(c => c.CountedOn == latest.Value).Max(c => c.CountedAt),
+            PeriodStart = periodStart,
+            AppCount = history[^1].AppCount,
+            ServiceOwners = atLatest
+                .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                .Select(entry => new ServiceOwnerPublishedApps
+                {
+                    Org = entry.Key,
+                    AppCount = entry.Value.AppCount,
+                    CountedOn = entry.Value.CountedOn,
+                    AppCountAtPeriodStart = atPeriodStart.TryGetValue(entry.Key, out var start) ? start.AppCount : null,
+                })
+                .ToList(),
+            History = history,
+        };
+    }
+}
