@@ -120,8 +120,8 @@ public class DeploymentService : IDeploymentService
 
         // The status is committed to applicationmetadata.json when the release is built, so the app image has it.
         // Releases built before that have no status, and fall back to the environment's default. A status that a
-        // release cannot carry, such as a hand-written Deprecated, also falls back, since only an undeploy may
-        // deprecate the app.
+        // release cannot carry, such as a hand-written Withdrawn, also falls back, since only an undeploy may
+        // withdraw the app.
         AppStatus? committedAppStatus = await _applicationInformationService.GetAppStatusAsync(
             authenticatedContext.Org,
             authenticatedContext.Repo,

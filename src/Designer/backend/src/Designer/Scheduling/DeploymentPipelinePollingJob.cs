@@ -356,7 +356,7 @@ public class DeploymentPipelinePollingJob : IJob
         finally
         {
             // Runs even if the Storage update fails, since the job is not retried once the build is completed
-            await DeprecateInResourceRegistry(editingContext, environment);
+            await WithdrawInResourceRegistry(editingContext, environment);
         }
     }
 
@@ -367,7 +367,7 @@ public class DeploymentPipelinePollingJob : IJob
             environment
         );
         appMetadataJson = Helpers.ApplicationMetadataJsonHelper.SetCopyInstanceEnabled(appMetadataJson, enabled: false);
-        appMetadataJson = Helpers.ApplicationMetadataJsonHelper.SetStatus(appMetadataJson, AppStatus.Deprecated);
+        appMetadataJson = Helpers.ApplicationMetadataJsonHelper.SetStatus(appMetadataJson, AppStatus.Withdrawn);
         await _altinnStorageAppMetadataClient.UpsertApplicationMetadata(
             editingContext.Org,
             editingContext.Repo,
@@ -376,19 +376,19 @@ public class DeploymentPipelinePollingJob : IJob
         );
     }
 
-    private async Task DeprecateInResourceRegistry(AltinnRepoEditingContext editingContext, string environment)
+    private async Task WithdrawInResourceRegistry(AltinnRepoEditingContext editingContext, string environment)
     {
         ResourceRegistryPublishResult result = await _applicationInformationService.UpdateResourceRegistryStatusAsync(
             editingContext.Org,
             editingContext.Repo,
             environment,
-            AppStatus.Deprecated
+            AppStatus.Withdrawn
         );
         if (!result.Succeeded)
         {
             _logger.LogWarning(
                 "Failed to set status {AppStatus} in Resource Registry for {Org}/{App} in {Env}: {ErrorMessage}",
-                AppStatus.Deprecated,
+                AppStatus.Withdrawn,
                 editingContext.Org,
                 editingContext.Repo,
                 environment,
