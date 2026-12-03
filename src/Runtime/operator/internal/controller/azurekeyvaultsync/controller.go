@@ -14,7 +14,6 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
-	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 	"github.com/go-logr/logr"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -140,7 +139,7 @@ func NewReconciler(
 		return nil, fmt.Errorf("failed to get Azure credentials: %w", err)
 	}
 
-	azClient, err := azsecrets.NewClient(config.KeyVaultURL(environment), cred, nil)
+	azClient, err := config.NewKeyVaultClient(config.KeyVaultURL(environment), cred)
 	if err != nil {
 		commontelemetry.SetError(span, "create_key_vault_client", err)
 		return nil, fmt.Errorf("failed to create Key Vault client: %w", err)
