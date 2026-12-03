@@ -162,6 +162,120 @@ public partial class WorkflowEngineServiceTests
         );
     }
 
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_WhenTheTimeLimitRunsOutWhileASnapshotIsDecided_DecidesIt()
+    {
+        // Arrange: listing the chain takes longer than the whole time limit
+        var wait = ArrangeWait(PersistentItemStatus.Failed);
+        wait.Service.WorkflowWaitTimeoutMs = 1_000;
+        wait.StreamsSnapshots(PersistentItemStatus.Failed);
+        wait.Client.Setup(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    wait.CollectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Returns(
+                async (
+                    string _,
+                    string? _,
+                    Dictionary<string, string>? _,
+                    IReadOnlyList<PersistentItemStatus>? _,
+                    CancellationToken ct
+                ) =>
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2), wait.Time, ct);
+                    return wait.Chain;
+                }
+            );
+
+        // Act
+        ProcessNextWorkflowResult result = await wait.Run();
+
+        // Assert
+        Assert.Equal(WorkflowFailureKind.StepFailed, result.Failure?.WorkflowFailure.Kind);
+    }
+
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_WhileASnapshotIsDecided_DoesNotCountTheTimeAsSilence()
+    {
+        // Arrange: listing the chain after the first snapshot takes longer than the silence limit
+        var wait = ArrangeWait(PersistentItemStatus.Failed);
+        int lists = 0;
+        wait.Client.Setup(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    wait.CollectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Returns(
+                async (
+                    string _,
+                    string? _,
+                    Dictionary<string, string>? _,
+                    IReadOnlyList<PersistentItemStatus>? _,
+                    CancellationToken ct
+                ) =>
+                {
+                    if (++lists > 1)
+                        return wait.Chain;
+
+                    await Task.Delay(TimeSpan.FromSeconds(20), wait.Time, ct);
+                    return [wait.Chain[0] with { OverallStatus = PersistentItemStatus.Processing }];
+                }
+            );
+        int opened = 0;
+        wait.Client.Setup(c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()))
+            .Returns(
+                (string _, string _, CancellationToken ct) =>
+                {
+                    opened++;
+                    return TwoSnapshots(ct);
+                }
+            );
+
+        // Act
+        ProcessNextWorkflowResult result = await wait.Run();
+
+        // Assert
+        Assert.Equal(WorkflowFailureKind.StepFailed, result.Failure?.WorkflowFailure.Kind);
+        Assert.Equal(1, opened);
+
+        async IAsyncEnumerable<WorkflowCollectionDetailResponse> TwoSnapshots(
+            [EnumeratorCancellation] CancellationToken cancellationToken
+        )
+        {
+            yield return wait.Snapshot(PersistentItemStatus.Failed);
+            await Task.Delay(TimeSpan.FromSeconds(1), wait.Time, cancellationToken);
+            yield return wait.Snapshot(PersistentItemStatus.Failed);
+        }
+    }
+
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_WhenCallingTheClientThrows_FailsWithoutOpeningTheStreamAgain()
+    {
+        // Arrange: the client's stream is an iterator that throws only once read, so a throw at the call is a bug
+        var wait = ArrangeWait(PersistentItemStatus.Completed);
+        wait.Client.Setup(c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()))
+            .Throws(new InvalidOperationException("Not set up"));
+
+        // Act
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => wait.Run());
+
+        // Assert
+        Assert.Equal("Not set up", exception.Message);
+        wait.Client.Verify(
+            c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()),
+            Times.Once
+        );
+    }
+
     [Theory]
     [InlineData(StreamFault.NotServed)]
     [InlineData(StreamFault.AtCapacity)]
@@ -170,7 +284,7 @@ public partial class WorkflowEngineServiceTests
     [InlineData(StreamFault.EndsUnsettled)]
     [InlineData(StreamFault.SilentFromTheStart)]
     [InlineData(StreamFault.SilentAfterTheFirstEvent)]
-    public async Task ResumeAndWaitForWorkflow_WhenAStreamAttemptFails_OpensTheStreamAgain(StreamFault fault)
+    public async Task ResumeAndWaitForWorkflow_WhenAStreamAttemptEndsUndecided_OpensTheStreamAgain(StreamFault fault)
     {
         // Arrange
         var wait = ArrangeWait(PersistentItemStatus.Failed);
@@ -198,9 +312,12 @@ public partial class WorkflowEngineServiceTests
     }
 
     [Theory]
-    [InlineData(14, 1)]
-    [InlineData(16, 2)]
-    public async Task ResumeAndWaitForWorkflow_BetweenEvents_OpensTheStreamAgainOnlyAfterFifteenSilentSeconds(
+    [InlineData(true, 14, 1)]
+    [InlineData(true, 16, 2)]
+    [InlineData(false, 14, 1)]
+    [InlineData(false, 16, 2)]
+    public async Task ResumeAndWaitForWorkflow_OpensTheStreamAgainOnlyAfterFifteenSilentSeconds(
+        bool beforeTheFirstEvent,
         int silentSeconds,
         int attempts
     )
@@ -228,7 +345,11 @@ public partial class WorkflowEngineServiceTests
             [EnumeratorCancellation] CancellationToken cancellationToken
         )
         {
-            yield return wait.Snapshot(PersistentItemStatus.Processing);
+            if (!beforeTheFirstEvent)
+            {
+                yield return wait.Snapshot(PersistentItemStatus.Processing);
+            }
+
             await Task.Delay(silence, wait.Time, cancellationToken);
             yield return wait.Snapshot(PersistentItemStatus.Completed);
         }
@@ -238,14 +359,13 @@ public partial class WorkflowEngineServiceTests
     public async Task ResumeAndWaitForWorkflow_WhileAttemptsAreRefused_BacksOffDoublingToAJitteredCap()
     {
         // Arrange: eight refusals, then a settled stream
-        var time = new TimeSkippingTimeProvider();
-        var wait = ArrangeWait(PersistentItemStatus.Completed, time);
+        var wait = ArrangeWait(PersistentItemStatus.Completed);
         var attemptedAt = new List<DateTimeOffset>();
         wait.Client.Setup(c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()))
             .Returns(
                 (string _, string _, CancellationToken ct) =>
                 {
-                    attemptedAt.Add(time.GetUtcNow());
+                    attemptedAt.Add(wait.Time.GetUtcNow());
                     return attemptedAt.Count == 9
                         ? new[] { wait.Snapshot(PersistentItemStatus.Completed) }.ToAsyncEnumerable()
                         : FaultyStream(StreamFault.AtCapacity, wait.CollectionKey, wait.WorkflowId, ct);
@@ -253,9 +373,7 @@ public partial class WorkflowEngineServiceTests
             );
 
         // Act
-        ProcessNextWorkflowResult result = await wait
-            .Service.ResumeAndWaitForWorkflow(wait.Instance, wait.WorkflowId)
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        ProcessNextWorkflowResult result = await wait.Run();
 
         // Assert
         Assert.Null(result.Failure);
@@ -274,17 +392,16 @@ public partial class WorkflowEngineServiceTests
     }
 
     [Fact]
-    public async Task ResumeAndWaitForWorkflow_AfterAnAttemptThatSentASnapshot_StartsTheBackoffOver()
+    public async Task ResumeAndWaitForWorkflow_AfterAStreamThatBreaksAfterASnapshot_StartsTheBackoffOver()
     {
         // Arrange: three refusals, a stream that sends a snapshot and breaks, then a settled stream
-        var time = new TimeSkippingTimeProvider();
-        var wait = ArrangeWait(PersistentItemStatus.Completed, time);
+        var wait = ArrangeWait(PersistentItemStatus.Completed);
         var attemptedAt = new List<DateTimeOffset>();
         wait.Client.Setup(c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()))
             .Returns(
                 (string _, string _, CancellationToken ct) =>
                 {
-                    attemptedAt.Add(time.GetUtcNow());
+                    attemptedAt.Add(wait.Time.GetUtcNow());
                     return attemptedAt.Count switch
                     {
                         4 => FaultyStream(StreamFault.BreaksMidStream, wait.CollectionKey, wait.WorkflowId, ct),
@@ -295,39 +412,60 @@ public partial class WorkflowEngineServiceTests
             );
 
         // Act
-        await wait.Service.ResumeAndWaitForWorkflow(wait.Instance, wait.WorkflowId).WaitAsync(TimeSpan.FromSeconds(10));
+        await wait.Run();
 
         // Assert: the doubling backoff would have reached 800 ms
         Assert.InRange(attemptedAt[4] - attemptedAt[3], TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100));
     }
 
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_WhileSettledHeadsHideAnActiveChain_OpensTheStreamNoFasterThanTheBackoff()
+    {
+        // Arrange: every stream ends after a settled snapshot, and every list shows the chain still running
+        var wait = ArrangeWait(PersistentItemStatus.Processing);
+        wait.Service.WorkflowWaitTimeoutMs = 20_000;
+        int opened = 0;
+        wait.Client.Setup(c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()))
+            .Returns(
+                (string _, string _, CancellationToken _) =>
+                {
+                    opened++;
+                    return new[] { wait.Snapshot(PersistentItemStatus.DependencyFailed) }.ToAsyncEnumerable();
+                }
+            );
+
+        // Act
+        ProcessNextWorkflowResult result = await wait.Run();
+
+        // Assert: delays of at least 50, 100, 200, 400 and 800 ms, then at least a second each
+        Assert.Equal(WorkflowFailureKind.Timeout, result.Failure?.WorkflowFailure.Kind);
+        Assert.InRange(opened, 2, 24);
+    }
+
     [Theory]
     [InlineData(StreamFault.AtCapacity)]
     [InlineData(StreamFault.EndsUnsettled)]
-    public async Task ResumeAndWaitForWorkflow_WhileEveryAttemptFails_EndsAtTheBudgetWithTheTimeoutResult(
+    public async Task ResumeAndWaitForWorkflow_WhileEveryAttemptEndsUndecided_EndsAtTheBudgetWithTheTimeoutResult(
         StreamFault fault
     )
     {
         // Arrange
-        var time = new TimeSkippingTimeProvider();
-        var wait = ArrangeWait(PersistentItemStatus.Processing, time);
+        var wait = ArrangeWait(PersistentItemStatus.Processing);
         wait.Service.WorkflowWaitTimeoutMs = 8_000;
         wait.Client.Setup(c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()))
             .Returns(
                 (string _, string _, CancellationToken ct) =>
                     FaultyStream(fault, wait.CollectionKey, wait.WorkflowId, ct)
             );
-        DateTimeOffset startedAt = time.GetUtcNow();
+        DateTimeOffset startedAt = wait.Time.GetUtcNow();
 
         // Act
-        ProcessNextWorkflowResult result = await wait
-            .Service.ResumeAndWaitForWorkflow(wait.Instance, wait.WorkflowId)
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        ProcessNextWorkflowResult result = await wait.Run();
 
         // Assert
         Assert.Equal(WorkflowFailureKind.Timeout, result.Failure?.WorkflowFailure.Kind);
         Assert.True(result.Failure?.ProcessStateCommitted);
-        Assert.Equal(TimeSpan.FromSeconds(8), time.GetUtcNow() - startedAt);
+        Assert.Equal(TimeSpan.FromSeconds(8), wait.Time.GetUtcNow() - startedAt);
         wait.Client.Verify(
             c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()),
             Times.AtLeast(5)
@@ -339,31 +477,29 @@ public partial class WorkflowEngineServiceTests
     [InlineData(StreamFault.SilentFromTheStart)]
     public async Task ResumeAndWaitForWorkflow_WhenTheCallerCancels_EndsAtOnce(StreamFault fault)
     {
-        // Arrange: a clock that never moves, so a refused wait stays in its delay and a silent one in its attempt
+        // Arrange: the caller cancels 20 ms in, while a refused wait is in its first delay and a silent one in its
+        // first attempt
         var wait = ArrangeWait(PersistentItemStatus.Completed);
-        var attempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         wait.Client.Setup(c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()))
             .Returns(
                 (string _, string _, CancellationToken ct) =>
-                {
-                    attempted.TrySetResult();
-                    return FaultyStream(fault, wait.CollectionKey, wait.WorkflowId, ct);
-                }
+                    FaultyStream(fault, wait.CollectionKey, wait.WorkflowId, ct)
             );
         using var cancellation = new CancellationTokenSource();
-        Task<ProcessNextWorkflowResult> waiting = wait.Service.ResumeAndWaitForWorkflow(
-            wait.Instance,
-            wait.WorkflowId,
-            cancellation.Token
+        using ITimer cancelsSoon = wait.Time.CreateTimer(
+            _ => cancellation.Cancel(),
+            null,
+            TimeSpan.FromMilliseconds(20),
+            Timeout.InfiniteTimeSpan
         );
-        await attempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await Task.Delay(50);
+        DateTimeOffset startedAt = wait.Time.GetUtcNow();
 
         // Act
-        await cancellation.CancelAsync();
+        Exception? exception = await Record.ExceptionAsync(() => wait.Run(cancellation.Token));
 
         // Assert
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.IsAssignableFrom<OperationCanceledException>(exception);
+        Assert.Equal(TimeSpan.FromMilliseconds(20), wait.Time.GetUtcNow() - startedAt);
         wait.Client.Verify(
             c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()),
             Times.Once
@@ -373,15 +509,14 @@ public partial class WorkflowEngineServiceTests
     [Theory]
     [InlineData(true, LogLevel.Information)]
     [InlineData(false, LogLevel.Warning)]
-    public async Task ResumeAndWaitForWorkflow_WithFailedAttempts_LogsOneLineWithTheirCounts(
+    public async Task ResumeAndWaitForWorkflow_WithFailedAttempts_LogsOneLineWithTheirNumberAndTheLastFailure(
         bool decided,
         LogLevel level
     )
     {
         // Arrange: refusals, then a settled stream unless every attempt is refused until the time limit
         var logger = new FakeLogger<WorkflowEngineService>();
-        var time = new TimeSkippingTimeProvider();
-        var wait = ArrangeWait(PersistentItemStatus.Completed, time, logger);
+        var wait = ArrangeWait(PersistentItemStatus.Completed, logger);
         wait.Service.WorkflowWaitTimeoutMs = 8_000;
         int refused = 0;
         wait.Client.Setup(c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()))
@@ -397,15 +532,42 @@ public partial class WorkflowEngineServiceTests
             );
 
         // Act
-        await wait.Service.ResumeAndWaitForWorkflow(wait.Instance, wait.WorkflowId).WaitAsync(TimeSpan.FromSeconds(10));
+        await wait.Run();
 
         // Assert
         FakeLogRecord record = Assert.Single(logger.Collector.GetSnapshot(), record => record.Level > LogLevel.Debug);
         Assert.Equal(level, record.Level);
         Assert.Equal(
             refused.ToString(CultureInfo.InvariantCulture),
-            record.StructuredState!.Single(pair => pair.Key == "Refused").Value
+            record.StructuredState!.Single(pair => pair.Key == "FailedAttempts").Value
         );
+        Assert.Equal("Too many requests", record.StructuredState!.Single(pair => pair.Key == "LastFailure").Value);
+    }
+
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_AfterStreamsTheEngineEnded_LogsNoFailedAttempts()
+    {
+        // Arrange: the first stream ends after a settled snapshot that the list cannot decide yet
+        var logger = new FakeLogger<WorkflowEngineService>();
+        var wait = ArrangeWait(PersistentItemStatus.Failed, logger);
+        wait.Client.SetupSequence(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    wait.CollectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([wait.Chain[0] with { OverallStatus = PersistentItemStatus.Processing }])
+            .ReturnsAsync(wait.Chain);
+        wait.StreamsSnapshots(PersistentItemStatus.Failed);
+
+        // Act
+        await wait.Run();
+
+        // Assert
+        Assert.DoesNotContain(logger.Collector.GetSnapshot(), record => record.Level > LogLevel.Debug);
     }
 
     /// <summary>
@@ -414,7 +576,6 @@ public partial class WorkflowEngineServiceTests
     /// </summary>
     private static EventStreamWait ArrangeWait(
         PersistentItemStatus chainStatus,
-        TimeProvider? timeProvider = null,
         ILogger<WorkflowEngineService>? logger = null
     )
     {
@@ -462,7 +623,7 @@ public partial class WorkflowEngineServiceTests
             )
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, new StorageVersionMetadata(2, 1)));
 
-        var time = timeProvider ?? new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var service = new WorkflowEngineService(
             processNextRequestFactory: null!,
             client.Object,
@@ -482,7 +643,7 @@ public partial class WorkflowEngineServiceTests
         Guid WorkflowId,
         string CollectionKey,
         IReadOnlyList<WorkflowStatusResponse> Chain,
-        TimeProvider Time
+        FakeTimeProvider Time
     )
     {
         /// <summary>One attempt's events, a snapshot per status, after which the stream ends.</summary>
@@ -511,20 +672,8 @@ public partial class WorkflowEngineServiceTests
                 times
             );
 
-        /// <summary>
-        /// Runs the wait, moving a fake clock on a second at a time so that silence limits and retry delays elapse.
-        /// </summary>
-        public async Task<ProcessNextWorkflowResult> Run()
-        {
-            Task<ProcessNextWorkflowResult> wait = Service.ResumeAndWaitForWorkflow(Instance, WorkflowId);
-            for (int second = 0; !wait.IsCompleted && second < 60; second++)
-            {
-                await Task.Delay(20);
-                (Time as FakeTimeProvider)?.Advance(TimeSpan.FromSeconds(1));
-            }
-
-            return await wait.WaitAsync(TimeSpan.FromSeconds(10));
-        }
+        public Task<ProcessNextWorkflowResult> Run(CancellationToken cancellationToken = default) =>
+            RunOnFakeClock(Time, () => Service.ResumeAndWaitForWorkflow(Instance, WorkflowId, cancellationToken));
     }
 
     private static async IAsyncEnumerable<WorkflowCollectionDetailResponse> FaultyStream(

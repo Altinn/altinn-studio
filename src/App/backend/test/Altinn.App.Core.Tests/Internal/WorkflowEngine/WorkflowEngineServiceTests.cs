@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -88,10 +89,9 @@ public partial class WorkflowEngineServiceTests
                     Workflows = [new WorkflowResult { DatabaseId = acquireId, Namespace = Namespace }],
                 }
             );
-        // The skipping clock spends the budget only on the wait's and the stream's own timers, not on a busy
-        // runner's scheduling. The budget is longer than the stream's five seconds between snapshots, so the
-        // second snapshot always arrives within it.
-        var time = new TimeSkippingTimeProvider();
+        // The budget is longer than the stream's five seconds between snapshots, so the second snapshot always
+        // arrives within it.
+        var time = new FakeTimeProvider();
         int snapshots = 0;
         ServeEventStream(
             client,
@@ -127,16 +127,17 @@ public partial class WorkflowEngineServiceTests
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, versions));
         var service = CreateService(client, instanceClient.Object, timeProvider: time);
         service.WorkflowWaitTimeoutMs = 8_000;
-        // Fails instead of hanging if a delay ever bypasses the clock, since the budget would never run out.
-        var result = await service
-            .EnqueueAndWaitForProcessNext(
-                instance,
-                versions,
-                "state",
-                CreateProcessStateChange(instance),
-                language: null
-            )
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        var result = await RunOnFakeClock(
+            time,
+            () =>
+                service.EnqueueAndWaitForProcessNext(
+                    instance,
+                    versions,
+                    "state",
+                    CreateProcessStateChange(instance),
+                    language: null
+                )
+        );
         Assert.Equal(continuationStatus == PersistentItemStatus.Waiting, result.Parked);
         Assert.True(snapshots >= 2);
         switch (continuationStatus)
@@ -173,7 +174,10 @@ public partial class WorkflowEngineServiceTests
                 client
                     .Setup(c => c.ResumeWorkflow(Namespace, continuationId, true, It.IsAny<CancellationToken>()))
                     .ReturnsAsync(new ResumeWorkflowResponse(continuationId, DateTimeOffset.UtcNow, []));
-                var resumed = await service.ResumeAndWaitForWorkflow(instance, continuationId);
+                var resumed = await RunOnFakeClock(
+                    time,
+                    () => service.ResumeAndWaitForWorkflow(instance, continuationId)
+                );
                 Assert.Null(resumed.Failure);
                 client.Verify(
                     c => c.ResumeWorkflow(Namespace, continuationId, true, It.IsAny<CancellationToken>()),
@@ -883,6 +887,7 @@ public partial class WorkflowEngineServiceTests
         var instance = CreateInstance(Guid.NewGuid());
         string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
 
+        var time = new FakeTimeProvider();
         var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
         client
             .Setup(c => c.ResumeWorkflow(Namespace, workflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -890,7 +895,8 @@ public partial class WorkflowEngineServiceTests
         ServeEventStream(
             client,
             collectionKey,
-            () => CreateCollection(collectionKey, workflowId, PersistentItemStatus.Waiting)
+            () => CreateCollection(collectionKey, workflowId, PersistentItemStatus.Waiting),
+            time
         );
         client
             .Setup(c =>
@@ -927,16 +933,16 @@ public partial class WorkflowEngineServiceTests
             client.Object,
             instanceClient.Object,
             new AppIdentifier(Org, App),
-            NullLogger<WorkflowEngineService>.Instance
+            NullLogger<WorkflowEngineService>.Instance,
+            time
         )
         {
             WorkflowWaitTimeoutMs = 500,
         };
 
-        ProcessNextWorkflowResult result = await service.ResumeAndWaitForWorkflow(
-            instance,
-            workflowId,
-            CancellationToken.None
+        ProcessNextWorkflowResult result = await RunOnFakeClock(
+            time,
+            () => service.ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
         );
 
         Assert.NotNull(result.Failure);
@@ -959,6 +965,7 @@ public partial class WorkflowEngineServiceTests
         var instance = CreateInstance(Guid.NewGuid());
         string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
 
+        var time = new FakeTimeProvider();
         var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
         client
             .Setup(c => c.ResumeWorkflow(Namespace, stageWorkflowId, true, It.IsAny<CancellationToken>()))
@@ -1014,15 +1021,16 @@ public partial class WorkflowEngineServiceTests
             instanceClient.Object,
             new AppIdentifier(Org, App),
             NullLogger<WorkflowEngineService>.Instance,
-            new TimeSkippingTimeProvider()
+            time
         )
         {
             WorkflowWaitTimeoutMs = 500,
         };
 
-        ProcessNextWorkflowResult result = await service
-            .ResumeAndWaitForWorkflow(instance, stageWorkflowId, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        ProcessNextWorkflowResult result = await RunOnFakeClock(
+            time,
+            () => service.ResumeAndWaitForWorkflow(instance, stageWorkflowId, CancellationToken.None)
+        );
 
         Assert.Null(result.Failure);
         Assert.True(result.Parked);
@@ -1043,6 +1051,7 @@ public partial class WorkflowEngineServiceTests
         var instance = CreateInstance(Guid.NewGuid());
         string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
 
+        var time = new FakeTimeProvider();
         var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
         client
             .Setup(c => c.ResumeWorkflow(Namespace, stageWorkflowId, true, It.IsAny<CancellationToken>()))
@@ -1098,15 +1107,16 @@ public partial class WorkflowEngineServiceTests
             instanceClient.Object,
             new AppIdentifier(Org, App),
             NullLogger<WorkflowEngineService>.Instance,
-            new TimeSkippingTimeProvider()
+            time
         )
         {
             WorkflowWaitTimeoutMs = 500,
         };
 
-        ProcessNextWorkflowResult result = await service
-            .ResumeAndWaitForWorkflow(instance, stageWorkflowId, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        ProcessNextWorkflowResult result = await RunOnFakeClock(
+            time,
+            () => service.ResumeAndWaitForWorkflow(instance, stageWorkflowId, CancellationToken.None)
+        );
 
         Assert.NotNull(result.Failure);
         Assert.True(result.Failure.ProcessStateCommitted);
@@ -1121,6 +1131,7 @@ public partial class WorkflowEngineServiceTests
         var instance = CreateInstance(Guid.NewGuid());
         string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
 
+        var time = new FakeTimeProvider();
         var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
         client
             .Setup(c => c.ResumeWorkflow(Namespace, workflowId, true, It.IsAny<CancellationToken>()))
@@ -1171,15 +1182,16 @@ public partial class WorkflowEngineServiceTests
             instanceClient.Object,
             new AppIdentifier(Org, App),
             NullLogger<WorkflowEngineService>.Instance,
-            new TimeSkippingTimeProvider()
+            time
         )
         {
             WorkflowWaitTimeoutMs = 500,
         };
 
-        ProcessNextWorkflowResult result = await service
-            .ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        ProcessNextWorkflowResult result = await RunOnFakeClock(
+            time,
+            () => service.ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
+        );
 
         Assert.NotNull(result.Failure);
         Assert.False(result.Failure.ProcessStateCommitted);
@@ -2161,8 +2173,8 @@ public partial class WorkflowEngineServiceTests
     }
 
     /// <summary>
-    /// Serves the collection's event stream as the engine does with <c>until=Settled</c>: a snapshot of
-    /// <paramref name="heads"/> at once and another every sweep, until one in which every head is terminal.
+    /// Serves the collection's event stream: a snapshot of <paramref name="heads"/> at once and another every sweep,
+    /// until the wait hangs up.
     /// </summary>
     private static void ServeEventStream(
         Mock<IWorkflowEngineClient> client,
@@ -2181,25 +2193,7 @@ public partial class WorkflowEngineServiceTests
         {
             while (true)
             {
-                WorkflowCollectionDetailResponse snapshot = heads();
-                yield return snapshot;
-                if (
-                    snapshot.Heads.Count > 0
-                    && snapshot.Heads.All(head =>
-                        head.Status
-                            is not (
-                                PersistentItemStatus.Enqueued
-                                or PersistentItemStatus.Processing
-                                or PersistentItemStatus.Requeued
-                                or PersistentItemStatus.Waiting
-                                or PersistentItemStatus.Held
-                            )
-                    )
-                )
-                {
-                    yield break;
-                }
-
+                yield return heads();
                 await Task.Delay(TimeSpan.FromSeconds(5), timeProvider ?? TimeProvider.System, cancellationToken);
             }
         }
@@ -2222,21 +2216,59 @@ public partial class WorkflowEngineServiceTests
         );
 
     /// <summary>
-    /// A fake clock that jumps to each timer's due time as the timer is created, so a delay has already
-    /// elapsed by the time it is awaited. A wait then runs its whole delay schedule synchronously, and what
-    /// happens before its deadline follows from the schedule alone, not from how quickly a busy test runner
-    /// resumes after a real delay.
+    /// Runs <paramref name="wait"/> on the calling thread alone, and moves <paramref name="clock"/> on by 10 ms
+    /// whenever the wait has nothing left to run. Its timers then fire in order, however busy the test runner is.
+    /// That holds only while the code under test resumes on the captured context: after
+    /// <c>ConfigureAwait(false)</c> or a hop to the thread pool the clock runs ahead of the wait, and the tests that
+    /// assert on delays fail.
     /// </summary>
-    private sealed class TimeSkippingTimeProvider : FakeTimeProvider
+    private static Task<TResult> RunOnFakeClock<TResult>(FakeTimeProvider clock, Func<Task<TResult>> wait)
     {
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        var thisThread = new SingleThreadContext();
+        SynchronizationContext.SetSynchronizationContext(thisThread);
+        try
         {
-            ITimer timer = base.CreateTimer(callback, state, dueTime, period);
-            if (dueTime != Timeout.InfiniteTimeSpan)
+            DateTimeOffset startedAt = clock.GetUtcNow();
+            Task<TResult> waiting = wait();
+            while (!waiting.IsCompleted)
             {
-                Advance(dueTime);
+                if (thisThread.RunNext())
+                {
+                    continue;
+                }
+
+                if (clock.GetUtcNow() - startedAt > TimeSpan.FromHours(1))
+                {
+                    throw new TimeoutException("The wait did not end within an hour on the fake clock.");
+                }
+
+                clock.Advance(TimeSpan.FromMilliseconds(10));
             }
-            return timer;
+
+            return waiting;
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
+    private sealed class SingleThreadContext : SynchronizationContext
+    {
+        private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _posted = new();
+
+        public override void Post(SendOrPostCallback d, object? state) => _posted.Enqueue((d, state));
+
+        public bool RunNext()
+        {
+            if (!_posted.TryDequeue(out var work))
+            {
+                return false;
+            }
+
+            work.Callback(work.State);
+            return true;
         }
     }
 
