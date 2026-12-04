@@ -379,7 +379,9 @@ public class ServiceTaskRelayFrontierTests
         string boundary
     )
     {
-        SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(decided);
+        SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(
+            decided.AfterCommit()
+        );
         Assert.NotNull(success.ServiceTaskContinuation);
 
         int before = collection.EnqueuedByTheRelay.Count;
@@ -415,7 +417,6 @@ public class ServiceTaskRelayFrontierTests
             ServiceTaskRelay.DecideStage(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                Guid.NewGuid(),
                 carry,
                 PrepareIndex,
                 _pipeline
@@ -433,7 +434,6 @@ public class ServiceTaskRelayFrontierTests
             ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                Guid.NewGuid(),
                 carry,
                 new CarriedMailbox { Id = _archiveMailboxId, Deadline = _deadline },
                 External(ArchiveIndex),
@@ -453,7 +453,6 @@ public class ServiceTaskRelayFrontierTests
                 ServiceTaskRelay.DecideReply(
                     ServiceTaskReplyResult.AwaitNextReply(),
                     ServiceTaskType,
-                    Guid.NewGuid(),
                     Delivered(_archiveMailboxId, seq),
                     carry,
                     External(ArchiveIndex),
@@ -473,7 +472,6 @@ public class ServiceTaskRelayFrontierTests
             ServiceTaskRelay.DecideReply(
                 ServiceTaskReplyResult.Completed(),
                 ServiceTaskType,
-                Guid.NewGuid(),
                 Delivered(_archiveMailboxId, 2),
                 carry,
                 External(ArchiveIndex),
@@ -497,7 +495,6 @@ public class ServiceTaskRelayFrontierTests
             ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                Guid.NewGuid(),
                 carry,
                 new CarriedMailbox { Id = _journalMailboxId, Deadline = _deadline },
                 External(JournalIndex),
@@ -515,7 +512,6 @@ public class ServiceTaskRelayFrontierTests
             ServiceTaskRelay.DecideReply(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                Guid.NewGuid(),
                 Closed(_journalMailboxId, 0),
                 carry,
                 External(JournalIndex),
@@ -549,7 +545,6 @@ public class ServiceTaskRelayFrontierTests
             ServiceTaskRelay.DecideSend(
                 ServiceTaskResult.EndTask("reject"),
                 ServiceTaskType,
-                Guid.NewGuid(),
                 carry,
                 new CarriedMailbox { Id = _archiveMailboxId, Deadline = _deadline },
                 External(ArchiveIndex),
@@ -590,7 +585,6 @@ public class ServiceTaskRelayFrontierTests
                 ServiceTaskRelay.DecideStage(
                     ServiceTaskResult.Completed(),
                     ServiceTaskType,
-                    Guid.NewGuid(),
                     new WorkflowCallbackStateCarry(),
                     stage,
                     pipeline

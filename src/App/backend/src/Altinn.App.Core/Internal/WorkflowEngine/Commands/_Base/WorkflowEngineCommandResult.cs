@@ -14,11 +14,22 @@ internal sealed class SuccessfulWorkflowEngineCommandResult : WorkflowEngineComm
 
     /// <summary>
     /// What the service task relay must do once this callback's data changes are saved and re-captured: enqueue a
-    /// receiver or the next item's workflow, or close the mailbox and start what comes after it. <c>null</c> on
-    /// every callback that is not a service task step's. It rides the result rather than being acted on inside the
-    /// command because the successor must start on the state this step <em>published</em>.
+    /// receiver or the next item's workflow, or close the mailbox and start what comes after it. Set only by
+    /// <see cref="DecidedWorkflowEngineCommandResult.Derive"/>, after the save. It rides the result rather than being
+    /// acted on inside the command because the successor must start on the state this step <em>published</em>.
     /// </summary>
     public ServiceTaskContinuation? ServiceTaskContinuation { get; init; }
+}
+
+/// <summary>
+/// A service task step's <see cref="ServiceTaskVerdict"/>. The callback saves it with the step and goes on with
+/// <see cref="Derive"/> of the verdict Storage committed.
+/// </summary>
+internal sealed class DecidedWorkflowEngineCommandResult : WorkflowEngineCommandResult
+{
+    public required ServiceTaskVerdict Verdict { get; init; }
+
+    public required Func<ServiceTaskVerdict, WorkflowEngineCommandResult> Derive { get; init; }
 }
 
 /// <summary>

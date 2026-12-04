@@ -89,7 +89,6 @@ internal sealed class ExecuteServiceTask(
                 ServiceTaskItem.Stage stage => ServiceTaskRelay.DecideStage(
                     await stage.Work(serviceTaskContext),
                     serviceTaskType,
-                    context.Payload.StepId,
                     context.StateCarry,
                     itemIndex,
                     pipeline
@@ -153,7 +152,6 @@ internal sealed class ExecuteServiceTask(
         return ServiceTaskRelay.DecideSend(
             await stage.Send(serviceTaskContext, address),
             serviceTaskType,
-            context.Payload.StepId,
             context.StateCarry,
             carried,
             stage,
@@ -228,7 +226,6 @@ internal sealed class ExecuteServiceTask(
         return ServiceTaskRelay.DecideReply(
             result,
             serviceTaskType,
-            context.Payload.StepId,
             receipt,
             context.StateCarry,
             stage,

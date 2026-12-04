@@ -18,7 +18,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 /// Starts what follows each service task pipeline step. Correct under at-least-once retries by three invariants: a
 /// mailbox closes before anything downstream starts; a service task keeps at most one mailbox open, and only the step
 /// that is done with it closes it; and each step performs <strong>at most one</strong> idempotency-keyed enqueue —
-/// which one is decided by the step's result, and results are deterministic per the handler contract — so the bare
+/// which one is decided by the result the step committed with its save — so the bare
 /// <see cref="AppCallbackPayload.StepId"/> is the whole key. Every enqueue lands as a collection head from inside the
 /// still-unsettled step that asked for it, keeping the frontier non-empty until the task ends.
 /// </summary>
@@ -54,17 +54,27 @@ internal sealed class ServiceTaskRelay
     internal static WorkflowEngineCommandResult DecideStage(
         ServiceTaskResult result,
         string serviceTaskType,
-        Guid stepId,
         WorkflowCallbackStateCarry carry,
         int stageIndex,
         ServiceTaskPipeline pipeline
     ) =>
-        result switch
-        {
-            CompletedServiceTaskResult => CarryOn(serviceTaskType, stepId, carry, stageIndex, pipeline, closing: null),
-            EndedServiceTaskResult ended => EndTask(ended.Action, serviceTaskType, stepId, carry),
-            _ => DeferOrFail(result, serviceTaskType),
-        };
+        Decide(
+            result,
+            serviceTaskType,
+            verdict =>
+                verdict switch
+                {
+                    ServiceTaskVerdict.Completed => CarryOn(
+                        serviceTaskType,
+                        carry,
+                        stageIndex,
+                        pipeline,
+                        closing: null
+                    ),
+                    ServiceTaskVerdict.EndTask end => EndTask(end.Action, carry),
+                    _ => VerdictDoesNotFit(serviceTaskType, verdict, $"the stage at index {stageIndex}"),
+                }
+        );
 
     /// <summary>
     /// Maps an external stage's send result. Completing the send starts the stage's first receive workflow, parked
@@ -73,38 +83,31 @@ internal sealed class ServiceTaskRelay
     internal static WorkflowEngineCommandResult DecideSend(
         ServiceTaskResult result,
         string serviceTaskType,
-        Guid stepId,
         WorkflowCallbackStateCarry carry,
         CarriedMailbox mailbox,
         ServiceTaskItem.ExternalStage stage,
         int stageIndex
-    )
-    {
-        switch (result)
-        {
-            case CompletedServiceTaskResult:
-                if (StepIdMissing(stepId, serviceTaskType, "enqueue the stage's first receiver") is { } noKey)
+    ) =>
+        Decide(
+            result,
+            serviceTaskType,
+            verdict =>
+                verdict switch
                 {
-                    return noKey;
+                    ServiceTaskVerdict.Completed => new SuccessfulWorkflowEngineCommandResult
+                    {
+                        ServiceTaskContinuation = new ServiceTaskContinuation.ContinueAfterStage(
+                            new ServiceTaskHandover(
+                                stageIndex,
+                                WorkflowStepSet.PlanReceive(serviceTaskType, stage, stageIndex),
+                                new MailboxTarget(mailbox.Id, stageIndex)
+                            )
+                        ),
+                    },
+                    ServiceTaskVerdict.EndTask end => EndTask(end.Action, carry),
+                    _ => VerdictDoesNotFit(serviceTaskType, verdict, $"the send of the stage at index {stageIndex}"),
                 }
-
-                var handover = new ServiceTaskHandover(
-                    stageIndex,
-                    WorkflowStepSet.PlanReceive(serviceTaskType, stage, stageIndex),
-                    new MailboxTarget(mailbox.Id, stageIndex)
-                );
-                return new SuccessfulWorkflowEngineCommandResult
-                {
-                    ServiceTaskContinuation = new ServiceTaskContinuation.ContinueAfterStage(handover),
-                };
-
-            case EndedServiceTaskResult ended:
-                return EndTask(ended.Action, serviceTaskType, stepId, carry);
-
-            default:
-                return DeferOrFail(result, serviceTaskType);
-        }
-    }
+        );
 
     /// <summary>
     /// Maps an external stage's reply handler's or timeout handler's result: <paramref name="receipt"/> is the
@@ -115,43 +118,67 @@ internal sealed class ServiceTaskRelay
     internal static WorkflowEngineCommandResult DecideReply(
         ServiceTaskReplyResult result,
         string serviceTaskType,
-        Guid stepId,
         AppCallbackMailbox receipt,
         WorkflowCallbackStateCarry carry,
         ServiceTaskItem.ExternalStage stage,
         int stageIndex,
         ServiceTaskPipeline pipeline
+    ) =>
+        Decide(
+            result,
+            serviceTaskType,
+            verdict =>
+                verdict switch
+                {
+                    ServiceTaskVerdict.AwaitNextReply => new SuccessfulWorkflowEngineCommandResult
+                    {
+                        ServiceTaskContinuation = new ServiceTaskContinuation.AwaitNextMessage(
+                            receipt.Id,
+                            serviceTaskType,
+                            stageIndex,
+                            receipt.Seq,
+                            stage.StepOptions,
+                            stage.ReplyDisplayName
+                        ),
+                    },
+                    ServiceTaskVerdict.Completed => CarryOn(
+                        serviceTaskType,
+                        carry,
+                        stageIndex,
+                        pipeline,
+                        closing: receipt.Id
+                    ),
+                    ServiceTaskVerdict.EndTask end => EndTask(end.Action, carry),
+                    _ => VerdictDoesNotFit(
+                        serviceTaskType,
+                        verdict,
+                        $"the reply handler of the stage at index {stageIndex}"
+                    ),
+                }
+        );
+
+    /// <summary>
+    /// Turns a result that completes the step into its verdict, which the callback commits with the step's save
+    /// before it goes on with <paramref name="derive"/> of the committed one. Any other result is answered as
+    /// <see cref="DeferOrFail"/> answers it.
+    /// </summary>
+    private static WorkflowEngineCommandResult Decide(
+        ServiceTaskReplyResult result,
+        string serviceTaskType,
+        Func<ServiceTaskVerdict, WorkflowEngineCommandResult> derive
     )
     {
-        switch (result)
+        ServiceTaskVerdict? verdict = result switch
         {
-            case ServiceTaskAwaitNextReplyResult:
-                if (StepIdMissing(stepId, serviceTaskType, "enqueue the stage's next receiver") is { } noKey)
-                {
-                    return noKey;
-                }
+            ServiceTaskAwaitNextReplyResult => new ServiceTaskVerdict.AwaitNextReply(),
+            CompletedServiceTaskResult => new ServiceTaskVerdict.Completed(),
+            EndedServiceTaskResult ended => new ServiceTaskVerdict.EndTask(ended.Action),
+            _ => null,
+        };
 
-                return new SuccessfulWorkflowEngineCommandResult
-                {
-                    ServiceTaskContinuation = new ServiceTaskContinuation.AwaitNextMessage(
-                        receipt.Id,
-                        serviceTaskType,
-                        stageIndex,
-                        receipt.Seq,
-                        stage.StepOptions,
-                        stage.ReplyDisplayName
-                    ),
-                };
-
-            case CompletedServiceTaskResult:
-                return CarryOn(serviceTaskType, stepId, carry, stageIndex, pipeline, closing: receipt.Id);
-
-            case EndedServiceTaskResult ended:
-                return EndTask(ended.Action, serviceTaskType, stepId, carry);
-
-            default:
-                return DeferOrFail(result, serviceTaskType);
-        }
+        return verdict is null
+            ? DeferOrFail(result, serviceTaskType)
+            : new DecidedWorkflowEngineCommandResult { Verdict = verdict, Derive = derive };
     }
 
     /// <summary>
@@ -161,7 +188,6 @@ internal sealed class ServiceTaskRelay
     /// </summary>
     private static WorkflowEngineCommandResult CarryOn(
         string serviceTaskType,
-        Guid stepId,
         WorkflowCallbackStateCarry carry,
         int itemIndex,
         ServiceTaskPipeline pipeline,
@@ -170,12 +196,7 @@ internal sealed class ServiceTaskRelay
     {
         if (pipeline.IsLast(itemIndex))
         {
-            return EndTask(action: null, serviceTaskType, stepId, carry);
-        }
-
-        if (StepIdMissing(stepId, serviceTaskType, "start the pipeline's next item") is { } noKey)
-        {
-            return noKey;
+            return EndTask(action: null, carry);
         }
 
         var handover = new ServiceTaskHandover(
@@ -204,23 +225,13 @@ internal sealed class ServiceTaskRelay
     /// <paramref name="carry"/>, the relay closes it before it enqueues the next transition; with none, the callback
     /// enqueues it directly, as for any step that ends a task.
     /// </summary>
-    private static WorkflowEngineCommandResult EndTask(
-        string? action,
-        string serviceTaskType,
-        Guid stepId,
-        WorkflowCallbackStateCarry carry
-    )
+    private static WorkflowEngineCommandResult EndTask(string? action, WorkflowCallbackStateCarry carry)
     {
         // The carry holds the task's one open mailbox, whichever step ends the task: the send's and the reply
         // step's state carry the mailbox they publish or are parked on.
         if (carry.OpenMailbox is not { } open)
         {
             return new SuccessfulWorkflowEngineCommandResult { ProcessNextContinuation = new(action) };
-        }
-
-        if (StepIdMissing(stepId, serviceTaskType, "start the workflow that follows the task") is { } noKey)
-        {
-            return noKey;
         }
 
         // Dropped from the carry before the state is captured, so the next transition's blob carries no mailbox
@@ -271,25 +282,20 @@ internal sealed class ServiceTaskRelay
         };
 
     /// <summary>
-    /// <c>MailboxStepIdMissing</c>, for the keyed results only: the bare step id is the whole idempotency
-    /// key, engine idempotency is scoped to <c>(namespace, key)</c>, and an empty id is a constant — so
-    /// every service task in the application would collapse onto one enqueued workflow. Results that make no
-    /// keyed call are not refused.
+    /// A committed verdict this step's item cannot return: the pipeline was reshaped while the workflow was in flight.
     /// </summary>
-    private static FailedWorkflowEngineCommandResult? StepIdMissing(Guid stepId, string serviceTaskType, string wouldDo)
-    {
-        if (stepId != Guid.Empty)
-        {
-            return null;
-        }
-
-        return FailedWorkflowEngineCommandResult.Permanent(
-            $"Service task '{serviceTaskType}' must {wouldDo}, but the workflow engine supplied no step id to key "
-                + "that on. An enqueue keyed on an empty id would be shared by every service task step in this "
-                + "application. Upgrade the workflow engine to a version that sends stepId.",
-            "MailboxStepIdMissing"
+    internal static FailedWorkflowEngineCommandResult VerdictDoesNotFit(
+        string serviceTaskType,
+        ServiceTaskVerdict verdict,
+        string item
+    ) =>
+        FailedWorkflowEngineCommandResult.Permanent(
+            $"A run of this step of service task '{serviceTaskType}' committed a result of kind "
+                + $"'{ServiceTaskVerdictFormat.KindOf(verdict)}', which {item} cannot return. The pipeline was "
+                + "reshaped since that run. Resume the workflow on the code that enqueued it, or abandon it "
+                + "deliberately.",
+            "ServiceTaskResultMismatch"
         );
-    }
 
     public async Task Continue(
         ServiceTaskContinuation continuation,
