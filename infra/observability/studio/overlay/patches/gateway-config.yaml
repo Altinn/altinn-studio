@@ -51,9 +51,43 @@ spec:
           sizer: bytes
           queue_size: 268435456
 
+    processors:
+      # Only the load balancer's spans reach spanmetrics/loadbalancer_requests.
+      filter/loadbalancer_spans:
+        error_mode: ignore
+        traces:
+          span:
+            - resource.attributes["service.name"] != "studio-loadbalancer"
+      # spanmetrics names its counter after its namespace, with .calls added.
+      transform/loadbalancer_requests:
+        error_mode: ignore
+        metric_statements:
+          - context: metric
+            statements:
+              - set(metric.name, "altinn.loadbalancer.requests") where metric.name == "altinn.loadbalancer.calls"
+              - set(metric.description, "Traced requests to the load balancer over TLS, by TLS version and key exchange group.") where metric.name == "altinn.loadbalancer.requests"
+
     connectors:
       forward/traces: {}
       forward/logs: {}
+      # nginx's OpenTelemetry module exports only traces, so the load balancer's request counter is derived from its
+      # spans, before tail sampling drops most of them. It leaves out what nginx doesn't trace: SignalR's /hubs/, the
+      # observability endpoint and the plain HTTP redirect. It counts by the TLS version and key exchange group the load
+      # balancer sets on its spans (src/load-balancer/k8s/ssl/ssl.conf), to show how much traffic uses TLS 1.2 or a
+      # key exchange without ML-KEM. The router spreads the spans over both gateways, and each counts its share. The
+      # counter is cumulative, as Victoria expects, and spanmetrics adds collector.instance.id to keep the two
+      # gateways' series apart. A query sums over it.
+      spanmetrics/loadbalancer_requests:
+        namespace: altinn.loadbalancer
+        histogram:
+          disable: true
+        exclude_dimensions: [span.name, span.kind, status.code]
+        dimensions:
+          - name: tls.protocol.version
+          - name: tls.curve
+        metrics_flush_interval: 30s
+        # A load balancer pod's series stop 15 minutes after its last span, rather than staying with the gateway.
+        metrics_expiration: 15m
 
     service:
       # The list replaces base's, so it repeats health_check, which the probes need.
@@ -93,4 +127,12 @@ spec:
         logs/victoria:
           receivers: [forward/logs]
           processors: [batch]
+          exporters: [otlp_http/victoria]
+        traces/loadbalancer_requests:
+          receivers: [forward/traces]
+          processors: [filter/loadbalancer_spans]
+          exporters: [spanmetrics/loadbalancer_requests]
+        metrics/loadbalancer_requests:
+          receivers: [spanmetrics/loadbalancer_requests]
+          processors: [transform/loadbalancer_requests, batch/metrics]
           exporters: [otlp_http/victoria]
