@@ -379,6 +379,16 @@ func runAppFrontendAssetBaseUrl(topology envtopology.Local, flags runFlags) stri
 	return topology.PublicBaseURL(envtopology.ComponentFrontendDevServer)
 }
 
+// collectorEndpoint is the environment's OpenTelemetry collector while it runs, and empty otherwise: an app without
+// one exports nothing.
+func collectorEndpoint(ctx context.Context, out *ui.Output, topology envtopology.Local) string {
+	endpoint, err := envlocaltest.CollectorEndpoint(ctx, topology)
+	if err != nil {
+		out.Verbosef("no OpenTelemetry collector: %v", err)
+	}
+	return endpoint
+}
+
 func (c *RunCommand) runDotnet(
 	ctx context.Context,
 	target appsvc.RunTarget,
@@ -394,7 +404,7 @@ func (c *RunCommand) runDotnet(
 		os.Environ(),
 		topology,
 		appsvc.DotnetRunOptions{
-			OTLPCollector:           runningOTLPCollector(ctx, c.out, topology),
+			OTLPEndpoint:            collectorEndpoint(ctx, c.out, topology),
 			RandomHostPort:          flags.randomHostPort,
 			AppFrontendAssetBaseUrl: runAppFrontendAssetBaseUrl(topology, flags),
 		},
@@ -1343,7 +1353,7 @@ func (c *RunCommand) runDocker(
 ) error {
 	result := target.Detection
 	spec, specErr := c.service.BuildDockerRunSpec(result, args, topology, appsvc.DockerRunOptions{
-		OTLPCollector:           runningOTLPCollector(ctx, c.out, topology),
+		OTLPEndpoint:            collectorEndpoint(ctx, c.out, topology),
 		ImageTag:                flags.imageTag,
 		RandomHostPort:          flags.randomHostPort,
 		AppFrontendAssetBaseUrl: runAppFrontendAssetBaseUrl(topology, flags),
