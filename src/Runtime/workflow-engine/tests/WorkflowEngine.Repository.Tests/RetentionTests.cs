@@ -7,6 +7,7 @@ using WorkflowEngine.Data.Services;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
 using WorkflowEngine.Resilience;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests;
 
@@ -173,6 +174,7 @@ public sealed class RetentionTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Contains(activeId, remaining);
     }
 
+    [BreaksEngineInvariants("Inserts a Held workflow without a mailbox.")]
     [Fact]
     public async Task Retention_PreservesWorkflows_ReferencedByAHeldReceiver()
     {
@@ -642,12 +644,15 @@ public sealed class RetentionTests(PostgresFixture fixture) : IAsyncLifetime
     {
         await using var cmd = dataSource.CreateCommand(
             """
-            INSERT INTO engine.workflows (id, operation_id, idempotency_key, namespace, status, created_at, updated_at, reclaim_count, collection_key)
-            VALUES (@id, 'test-op', @id::text, 'test-ns', @status, @createdAt, @updatedAt, 0, @collectionKey)
+            INSERT INTO engine.workflows (id, operation_id, idempotency_key, namespace, status, created_at, updated_at, reclaim_count, collection_key, lease_token, heartbeat_at)
+            VALUES (@id, 'test-op', @id::text, 'test-ns', @status, @createdAt, @updatedAt, 0, @collectionKey,
+                    CASE WHEN @status = @processing THEN gen_random_uuid() END,
+                    CASE WHEN @status = @processing THEN @updatedAt END)
             """
         );
         cmd.Parameters.AddWithValue("id", id);
         cmd.Parameters.AddWithValue("status", (int)status);
+        cmd.Parameters.AddWithValue("processing", (int)PersistentItemStatus.Processing);
         cmd.Parameters.AddWithValue("createdAt", updatedAt.AddHours(-1));
         cmd.Parameters.AddWithValue("updatedAt", updatedAt);
         cmd.Parameters.AddWithValue("collectionKey", collectionKey is null ? DBNull.Value : collectionKey);

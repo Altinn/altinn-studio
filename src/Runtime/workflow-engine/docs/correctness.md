@@ -1,0 +1,130 @@
+# Correctness
+
+This page states what the engine promises, what each promise rests on, and how we check it. The
+[technical guide](technical-guide.md) explains how the engine keeps each promise. Read this page before you change
+how the engine claims, writes back or releases work, and when you need to know what an app can rely on.
+
+Every promise holds only while its [assumptions](#assumptions) hold. The ones about time are the easiest to break
+without noticing, because nothing fails when they do: two workers simply run the same step.
+
+## Safety
+
+These promises hold in every committed state of the database, at any moment. Each table names what checks a
+promise: an invariant from `EngineInvariants`, which the tests check after every database test (see
+[Invariant check](test.md#invariant-check)), or the tests that cover it.
+
+### Leases
+
+A worker claims a workflow by setting it `Processing` and stamping a new lease token on the row. Every write the
+worker makes after that, including heartbeats, matches the token on the row, so a write from a worker that has lost
+the workflow changes nothing.
+
+| Promise                                                                    | Checked by                                                           |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| A workflow holds a lease and a heartbeat exactly while it is `Processing`. | `workflow.lease-iff-processing`, `workflow.heartbeat-iff-processing` |
+| Once the lease on a row changes, no write from the earlier holder lands.   | `LeaseTokenTests`, `EngineLeaseTokenTests`                           |
+| A worker stops a command at the first heartbeat that finds its lease gone. | `EngineLeaseTokenTests`, `InFlightTrackerTests`                      |
+
+The second promise does not depend on clocks. It holds even when a worker is paused for an hour.
+
+What a lease does **not** promise is that only one worker runs a step. A worker starts a step's command without
+waiting for the write that marks the step started, and learns that it lost its lease from the next write that matches
+nothing: a heartbeat or a write-back. It then cancels the command and discards its result, without writing. So a
+worker that lost its lease stops its command at its next heartbeat, at most one `HeartbeatInterval` later. A command that ignores cancellation runs to its end, but its result is still discarded. Whether two
+workers ever hold the same workflow at once depends on [time](#clocks-and-pauses).
+
+### Steps
+
+| Promise                                                                                                   | Checked by                                  |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| A workflow runs its steps in order: a completed step has only completed steps before it.                  | `step.completed-in-order`                   |
+| A completed workflow completed every step.                                                                | `workflow.completed-has-completed-steps`    |
+| A step runs its command **at least once**. A retry, a reclaim, a resume and a deferral each run it again. | Not checked: it is what the app must handle |
+
+### Dependencies
+
+| Promise                                                                                | Checked by                                                     |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| A workflow starts only after every dependency is terminal.                             | Tests of single cases, such as `CancellationDeferralRaceTests` |
+| A workflow completes only if each dependency completed or was abandoned before it ran. | `workflow.completed-after-dependencies`                        |
+
+A dependency that a caller resumes after its dependent ran changes status after the fact, so the check leaves out
+dependencies that have been resumed.
+
+### Mailboxes
+
+The [mailbox section](technical-guide.md#mailboxes) of the guide gives the reasons. The promises are:
+
+| Promise                                                                                        | Checked by                                                                                 |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Both logs are gapless, and their counters count them.                                          | `mailbox.deliveries-gapless`, `mailbox.receivers-gapless`                                  |
+| The deadline is fixed at mint and never moves.                                                 | `mailbox.deadline-fixed-at-mint`                                                           |
+| Every receive workflow holds a position in its mailbox, for as long as the mailbox exists.     | `mailbox.receiver-registered`                                                              |
+| A parked receiver has no message at its position, and its mailbox is open.                     | `mailbox.held-receiver-parked`, `mailbox.wake-not-lost`, `mailbox.closure-releases-parked` |
+| A released receiver has either its message or a closed mailbox, and that answer never changes. | `mailbox.released-meaning-frozen`                                                          |
+
+## Liveness
+
+These promises say that something eventually happens. Nothing proves them, and the tests cover only the cases they
+name.
+
+- A workflow whose worker dies is claimed again after `StaleWorkflowThreshold`, plus up to one `MaintenanceInterval`.
+  After `MaxReclaimCount` reclaims the engine fails it instead.
+- A parked receiver is released by its message, or at the latest one `MailboxSweepInterval` after its deadline.
+- A canceled workflow that is running has its command's cancellation token signaled within one
+  `CancellationWatcherInterval`. It stops as fast as the command honors the token. A canceled workflow that is not
+  running is marked `Canceled` on the next fetch, once its dependencies are terminal.
+- A workflow in `Waiting` or `Requeued` runs again once its backoff has passed, unless the namespace's circuit breaker
+  holds it.
+
+A dependent waits for as long as its dependency runs. The engine sets no limit of its own on that wait.
+
+## Assumptions
+
+### Clocks and pauses
+
+The worker stamps `heartbeat_at` with its own clock. The maintenance sweep on any pod reclaims a workflow when its
+own clock says the heartbeat is older than `StaleWorkflowThreshold`. Only one worker runs a workflow at a time as
+long as, for every worker:
+
+> the heartbeat interval + the longest pause + the clock skew between pods < `StaleWorkflowThreshold`
+
+A pause is anything that stops heartbeats from landing while the worker keeps running: a long garbage collection, a
+starved CPU, a lost database connection, or heartbeat writes that fail. The engine only checks that the threshold is
+greater than the interval, so the margin between them is the whole budget for pauses and skew.
+
+When the inequality breaks, the sweep reclaims a live worker's workflow and another worker claims it. Both run the
+same step's command, possibly at the same time, until the first worker's next heartbeat finds the lease gone and
+cancels its command. The lease keeps the database consistent, and only one result is
+kept. The command's side effect happens twice, so apps must be safe against that anyway (see [Apps](#apps)). A worker
+that is paused over and over can also be failed as poisoned after `MaxReclaimCount` reclaims, although it never
+crashed.
+
+Clocks also decide when a backoff, a deferral, a mailbox deadline or a throttle ends, since the pod that sets a time
+and the pod that compares it can differ. Skew there moves when something happens by as much as the skew. It
+never breaks a safety promise.
+
+### PostgreSQL
+
+- One primary serves every read and write. The engine never reads from a replica.
+- A statement sees one snapshot under `READ COMMITTED`, and a row lock serializes writers to that row. The mailbox
+  promises depend on this, because each decision is one statement or happens under the mailbox's row lock.
+- `NOTIFY` only speeds things up. Every promise holds if a notification is lost.
+- Only the engine writes to the `engine` schema, apart from migrations. A row an operator edits by hand can break any
+  promise on this page.
+
+### Apps
+
+- A command is safe to run more than once for the same step. The callback carries the step's id, which stays the same
+  across every attempt and makes a ready idempotency key. A delivery's `idempotencyKey` does the same for a mailbox
+  message.
+- An app's callback token outlives the longest a workflow can take, including waits, retries and a resume.
+  `CallbackTokenLifetimeInvariantTests` pins that bound, and the settings that feed it say so.
+
+## What we do not check
+
+- Races are covered by tests written for each race we know of, such as `CancellationDeferralRaceTests`. Nothing
+  explores interleavings we have not thought of.
+- Liveness is not checked beyond the tests that name it.
+- Tests that start their own database instead of using a shared fixture do not run the invariant check.
+- `IEngineRepository.UpdateWorkflow` writes a status without matching the lease. Only tests call it.

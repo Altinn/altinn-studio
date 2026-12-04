@@ -864,7 +864,7 @@ public sealed class NamespaceThrottleSweepTests(PostgresFixture fixture) : IAsyn
 
     private static async Task SetWorkflowProcessing(EngineDbContext context, Guid workflowId) =>
         await context.Database.ExecuteSqlAsync(
-            $"UPDATE engine.workflows SET status = {(int)PersistentItemStatus.Processing} WHERE id = {workflowId}",
+            $"UPDATE engine.workflows SET status = {(int)PersistentItemStatus.Processing}, lease_token = gen_random_uuid(), heartbeat_at = now() WHERE id = {workflowId}",
             TestContext.Current.CancellationToken
         );
 

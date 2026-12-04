@@ -1,8 +1,10 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Testcontainers.PostgreSql;
 using WireMock;
 using WireMock.RequestBuilders;
@@ -99,7 +101,70 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime
         await AssertZombieWritebackRejected(workflowId, swappedInToken);
     }
 
+    [Fact]
+    public async Task Worker_LosesLeaseDuringASlowCommand_StopsAtTheNextHeartbeat()
+    {
+        using var telemetry = new TelemetryCollector();
+        var swappedInToken = Guid.NewGuid();
+
+        // The call outlasts the test: only the heartbeat noticing the lost lease can end the attempt in time.
+        _wireMock.Reset();
+        _wireMock
+            .Given(Request.Create().WithPath("/slow").UsingAnyMethod())
+            .RespondWith(Response.Create().WithStatusCode(200).WithDelay(TimeSpan.FromMinutes(2)));
+
+        await using var factory = CreateFactory(builder =>
+        {
+            builder.UseSetting("EngineSettings:HeartbeatInterval", "00:00:00.2000000");
+            builder.UseSetting("EngineSettings:StaleWorkflowThreshold", "00:01:00");
+            builder.UseSetting("EngineSettings:DefaultStepCommandTimeout", "00:05:00");
+        });
+        Assert.Equal(
+            TimeSpan.FromMilliseconds(200),
+            factory.Services.GetRequiredService<IOptions<EngineSettings>>().Value.HeartbeatInterval
+        );
+
+        var workflowId = await EnqueueWorkflow(factory, CreateWebhookStep("/slow"));
+        await WaitForStepStarted(workflowId);
+
+        // Another worker takes the workflow while this one waits on the call.
+        await using (var context = CreateDbContext())
+        {
+            await context.Database.ExecuteSqlAsync(
+                $"UPDATE engine.workflows SET lease_token = {swappedInToken} WHERE id = {workflowId}",
+                TestContext.Current.CancellationToken
+            );
+        }
+
+        await telemetry.WaitForCounterTotal(
+            "altinn.workflow_engine.workflow.execution.lease_lost",
+            minValue: 1,
+            timeout: TimeSpan.FromSeconds(10)
+        );
+        await AssertZombieWritebackRejected(workflowId, swappedInToken);
+    }
+
     // -- Helpers --
+
+    /// <summary>
+    /// Waits until the step's start is written, so the worker is inside the command and its own writes are done.
+    /// </summary>
+    private async Task WaitForStepStarted(Guid workflowId)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(15));
+        while (true)
+        {
+            await using var context = CreateDbContext();
+            var started = await context.Steps.AnyAsync(
+                s => s.JobId == workflowId && s.Status == PersistentItemStatus.Processing,
+                cts.Token
+            );
+            if (started)
+                return;
+            await Task.Delay(50, cts.Token);
+        }
+    }
 
     private async Task AssertZombieWritebackRejected(Guid workflowId, Guid expectedToken)
     {
@@ -116,10 +181,14 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime
         Assert.All(wf.Steps, s => Assert.NotEqual(PersistentItemStatus.Completed, s.Status));
     }
 
-    private EngineWebApplicationFactory<Program> CreateFactory() =>
+    private EngineWebApplicationFactory<Program> CreateFactory(Action<IWebHostBuilder>? configure = null) =>
         new(
             _postgres.GetConnectionString(),
-            builder => builder.UseSetting("EngineSettings:Concurrency:MaxWorkers", "1")
+            builder =>
+            {
+                builder.UseSetting("EngineSettings:Concurrency:MaxWorkers", "1");
+                configure?.Invoke(builder);
+            }
         );
 
     private static async Task<Guid> EnqueueWorkflow(

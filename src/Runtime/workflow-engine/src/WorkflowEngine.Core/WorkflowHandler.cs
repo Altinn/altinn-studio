@@ -135,6 +135,11 @@ internal sealed class WorkflowHandler(
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            // The heartbeat canceled this attempt because another worker may hold the workflow. A write-back would be
+            // refused, so stop as a refused write-back stops.
+            if (workflow.LeaseLost)
+                throw new LeaseLostException(workflow.DatabaseId);
+
             workflow.EngineActivity?.Errored(
                 errorType: workflow.CancellationRequestedAt is not null ? "canceled" : "shutdown",
                 errorMessage: "Canceled during processing"
@@ -313,6 +318,8 @@ internal sealed class WorkflowHandler(
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            if (workflow.LeaseLost)
+                MarkLeaseLost(step.EngineActivity);
             throw;
         }
         catch (LeaseLostException)

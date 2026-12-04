@@ -7,9 +7,11 @@ using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Data.Services;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests;
 
+[BreaksEngineInvariants("Seeds a synthetic population for the planner, with deadlines independent of the mint.")]
 [Collection(PostgresCollection.Name)]
 public sealed class QueryPlanTests(PostgresFixture fixture) : IAsyncLifetime
 {
