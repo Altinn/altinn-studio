@@ -1,0 +1,23 @@
+# An app with values.tt02.yaml and values.production.yaml. A field an environment sets replaces the same field for
+# every environment as a whole, and the CPU use can be above 100 when the app requests little CPU.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    autoscaling:
+      min: 2
+      max: 10
+  environments:
+    tt02:
+      scaling:
+        autoscaling:
+          min: 1
+          max: 2
+          cpuUtilization: 375
+      resources:
+        requests:
+          cpu: 40m
+          memory: 192Mi
+    production:
+      scaling:
+        replicas: 3

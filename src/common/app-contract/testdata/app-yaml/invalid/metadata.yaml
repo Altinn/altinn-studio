@@ -1,0 +1,5 @@
+# the deploy sets the app's identity.
+apiVersion: altinn.studio/v1
+kind: App
+metadata:
+  name: other-app

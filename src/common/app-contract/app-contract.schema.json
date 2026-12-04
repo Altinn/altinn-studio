@@ -1,0 +1,424 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://altinn.studio/schemas/app-contract.schema.json",
+  "title": "The contract between an app and the runtime it runs in",
+  "description": "The machine-readable form of ADR 2026-11-02, configuration and secrets for apps. Each user reads app-contract.json when it is built or run, and keeps no copy of its own.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "imageLabels",
+    "runtimeVersions",
+    "startupValues",
+    "runtimeDirectory",
+    "configurationOrder"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "imageLabels": {
+      "description": "The labels the build writes on an app's image, which the deploy and the runtime read and never infer again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtimeVersion", "altinnAppVersion"],
+      "properties": {
+        "runtimeVersion": {
+          "$ref": "#/$defs/imageLabel"
+        },
+        "altinnAppVersion": {
+          "$ref": "#/$defs/imageLabel"
+        }
+      }
+    },
+    "runtimeVersions": {
+      "description": "Every runtime version the runtime serves, in ascending order. A version stays for as long as a deployed release declares it.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/runtimeVersion"
+      }
+    },
+    "startupValues": {
+      "description": "The environment variables the runtime sets for an app, by name. They apply when the app starts.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      },
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/startupValue"
+      }
+    },
+    "runtimeDirectory": {
+      "description": "The subdirectories of the runtime directory, one per kind of value that arrives as a file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtimeConfiguration", "appSecrets", "provisionedSecrets"],
+      "properties": {
+        "runtimeConfiguration": {
+          "$ref": "#/$defs/configurationSubdirectory"
+        },
+        "appSecrets": {
+          "$ref": "#/$defs/configurationSubdirectory"
+        },
+        "provisionedSecrets": {
+          "$ref": "#/$defs/provisionedSecretsSubdirectory"
+        }
+      }
+    },
+    "configurationOrder": {
+      "description": "The sources of the app's configuration, from lowest to highest. The app libraries compile the order in.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "description"],
+        "properties": {
+          "source": {
+            "enum": [
+              "libraryDefaults",
+              "appSettings",
+              "developmentSettings",
+              "environmentVariables",
+              "commandLine",
+              "appSecrets",
+              "runtimeConfiguration"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "imageLabel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description"],
+      "properties": {
+        "name": {
+          "description": "The label's key: lower-case letters, digits, dots and hyphens, as OCI annotation keys are.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "semanticVersion": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "runtimeVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "altinnAppVersions", "pod", "setup"],
+      "properties": {
+        "version": {
+          "description": "The runtime version. It starts at 9, and a new one comes only with a change that breaks apps on the earlier one.",
+          "type": "integer",
+          "minimum": 9
+        },
+        "altinnAppVersions": {
+          "description": "The Altinn.App versions that implement this runtime version, by semantic version precedence. Ranges of different runtime versions may overlap, and an app whose version is in more than one sets spec.runtimeVersion.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "before"],
+          "properties": {
+            "from": {
+              "description": "The first version that implements it.",
+              "$ref": "#/$defs/semanticVersion"
+            },
+            "before": {
+              "description": "The first version after the range.",
+              "$ref": "#/$defs/semanticVersion"
+            }
+          }
+        },
+        "pod": {
+          "description": "The defaults of the pod around the app that the app itself has to agree with.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["port", "basePath", "probes"],
+          "properties": {
+            "port": {
+              "description": "The port the app listens on for HTTP.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "basePath": {
+              "description": "The path the app is served under. {org} is the service owner code and {app} the app's name.",
+              "type": "string",
+              "pattern": "^/.*/$"
+            },
+            "probes": {
+              "description": "The path each probe calls on the app's port.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["startup", "readiness", "liveness"],
+              "properties": {
+                "startup": {
+                  "$ref": "#/$defs/path"
+                },
+                "readiness": {
+                  "$ref": "#/$defs/path"
+                },
+                "liveness": {
+                  "$ref": "#/$defs/path"
+                }
+              }
+            }
+          }
+        },
+        "setup": {
+          "description": "What the runtime gives a deploy of this runtime version. The tests of the deploy and of the runtime operator check against it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "startupValues",
+            "runtimeDirectory",
+            "dataProtectionKeys",
+            "deploymentFile",
+            "withheld"
+          ],
+          "properties": {
+            "startupValues": {
+              "description": "Every environment variable the app gets, by its name in startupValues. The app gets no other.",
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]*$"
+              }
+            },
+            "runtimeDirectory": {
+              "description": "The subdirectories of runtimeDirectory the app gets, in one volume at ALTINN_RUNTIME_DIRECTORY.",
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": ["runtimeConfiguration", "appSecrets", "provisionedSecrets"]
+              }
+            },
+            "dataProtectionKeys": {
+              "description": "Whether the app gets the directory of data protection keys that its earlier releases used, at ALTINN_KEYS_DIRECTORY.",
+              "type": "boolean"
+            },
+            "deploymentFile": {
+              "description": "The file in the app's repository that the deploy reads, which app.schema.json validates.",
+              "const": "deployment/app.yaml"
+            },
+            "withheld": {
+              "description": "What v8 apps get and this runtime version does not.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "description"],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9]*$"
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^/[^?#]*$"
+    },
+    "startupValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "perApp", "deployed", "localRun"],
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "perApp": {
+          "description": "Whether the deploy sets the value for each app. Otherwise the runtime cluster holds it once per runtime version, and a change reaches apps when their pods restart.",
+          "type": "boolean"
+        },
+        "deployed": {
+          "description": "The value a deployed app gets.",
+          "$ref": "#/$defs/startupValueSource"
+        },
+        "localRun": {
+          "description": "The value studioctl sets for a local run.",
+          "$ref": "#/$defs/startupValueSource"
+        }
+      }
+    },
+    "startupValueSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "description": "The value, which is the same everywhere.",
+          "type": "string"
+        },
+        "byEnvironment": {
+          "description": "The value in the environments named, by the name the deploy uses, such as production or tt02.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "app.schema.json#/$defs/environmentName"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "otherwise": {
+          "description": "The value in every other environment.",
+          "type": "string"
+        },
+        "format": {
+          "description": "How the value is made from the app's identity: {org} is the service owner code and {app} the app's name.",
+          "type": "string"
+        },
+        "attributes": {
+          "description": "The OpenTelemetry resource attributes the value holds, by key, with what each is.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "optional": {
+          "description": "Whether the value may be missing. A required value that is missing stops the app at startup.",
+          "type": "boolean"
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["value"]
+        },
+        {
+          "required": ["byEnvironment", "otherwise"]
+        },
+        {
+          "required": ["format"]
+        },
+        {
+          "required": ["attributes"]
+        },
+        {
+          "required": ["description"],
+          "not": {
+            "anyOf": [
+              {
+                "required": ["value"]
+              },
+              {
+                "required": ["byEnvironment"]
+              },
+              {
+                "required": ["format"]
+              },
+              {
+                "required": ["attributes"]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "configurationSubdirectory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "loading", "files"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/fileName"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "loading": {
+          "description": "The app libraries load every JSON file in the subdirectory, in ordinal order of the names, so a new file needs no library release.",
+          "const": "everyJsonFileInNameOrder"
+        },
+        "files": {
+          "description": "The files the runtime writes, in the order they load.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/file",
+            "unevaluatedProperties": false
+          }
+        }
+      }
+    },
+    "provisionedSecretsSubdirectory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "loading", "files"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/fileName"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "loading": {
+          "description": "The app libraries read each file by its name, and never into the app's configuration.",
+          "const": "byFileName"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/file",
+            "required": ["section"],
+            "properties": {
+              "section": {
+                "description": "The one top-level section the file holds.",
+                "type": "string",
+                "pattern": "^[A-Z][A-Za-z0-9]*$"
+              }
+            },
+            "unevaluatedProperties": false
+          }
+        }
+      }
+    },
+    "file": {
+      "type": "object",
+      "required": ["name", "description", "optional"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/fileName"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "optional": {
+          "description": "Whether a deployed app can be without the file. A file that is not optional is always there, if only as {}.",
+          "type": "boolean"
+        }
+      }
+    },
+    "fileName": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$"
+    }
+  }
+}
