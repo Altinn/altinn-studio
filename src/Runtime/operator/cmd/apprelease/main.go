@@ -1,10 +1,10 @@
 // Command apprelease renders the deploy of an app with a runtime version, for the deploy pipeline
 // (src/App/azure-pipelines/deploy-app.yaml).
 //
-//	apprelease setup --contract <dir> --image-labels <file>
+//	apprelease setup --image-labels <file>
 //	  prints {"runtimeVersion": 9, "altinnAppVersion": "..."} from the image's labels, as docker image inspect
 //	  prints them. runtimeVersion 0 means the image has none and gets the legacy setup.
-//	apprelease render --contract <dir> --app-file <deployment/app.yaml> --out <dir> --org ... (see -h)
+//	apprelease render --app-file <deployment/app.yaml> --out <dir> --org ... (see -h)
 //	  validates deployment/app.yaml and writes helmrelease.yaml into --out. With SUBSCRIPTION_KEY set, it also writes
 //	  subscription-key.yaml, the Secret the egress proxy reads.
 package main
@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 
 	"sigs.k8s.io/yaml"
+
+	appcontract "altinn.studio/app-contract"
 
 	"altinn.studio/operator/internal/apprelease"
 )
@@ -48,12 +50,11 @@ func run(args []string) error {
 
 func setup(args []string) error {
 	flags := flag.NewFlagSet("setup", flag.ContinueOnError)
-	contractDir := flags.String("contract", "", "the contract's directory, src/common/app-contract")
 	labelsFile := flags.String("image-labels", "", "a JSON file with the image's labels")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("setup: %w", err)
 	}
-	contract, err := apprelease.LoadContract(*contractDir)
+	contract, err := appcontract.Load()
 	if err != nil {
 		return fmt.Errorf("setup: %w", err)
 	}
@@ -66,7 +67,7 @@ func setup(args []string) error {
 	if err = json.Unmarshal(data, &labels); err != nil {
 		return fmt.Errorf("parse the image labels: %w", err)
 	}
-	versions, err := contract.FromImageLabels(labels)
+	versions, err := apprelease.FromImageLabels(contract, labels)
 	if err != nil {
 		return fmt.Errorf("setup: %w", err)
 	}
@@ -82,7 +83,6 @@ func setup(args []string) error {
 
 func render(args []string) error {
 	flags := flag.NewFlagSet("render", flag.ContinueOnError)
-	contractDir := flags.String("contract", "", "the contract's directory, src/common/app-contract")
 	appFile := flags.String("app-file", "", "the app's deployment/app.yaml, which may not exist")
 	out := flags.String("out", "", "the directory to write the manifests into")
 	var spec apprelease.AppSpec
@@ -102,10 +102,6 @@ func render(args []string) error {
 		return fmt.Errorf("render: %w", err)
 	}
 
-	contract, err := apprelease.LoadContract(*contractDir)
-	if err != nil {
-		return fmt.Errorf("render: %w", err)
-	}
 	data, err := os.ReadFile(*appFile)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -113,9 +109,11 @@ func render(args []string) error {
 	case err != nil:
 		return fmt.Errorf("read %s: %w", *appFile, err)
 	default:
-		if spec.File, err = contract.ParseAppFile(data); err != nil {
-			return fmt.Errorf("render: %w", err)
+		app, parseErr := appcontract.ParseApp(data)
+		if parseErr != nil {
+			return fmt.Errorf("render: %w", parseErr)
 		}
+		spec.File = &app
 	}
 
 	helmRelease, err := apprelease.Render(spec)

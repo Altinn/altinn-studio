@@ -15,8 +15,10 @@ type Fixture struct {
 	Org          string   `json:"org"`
 	App          string   `json:"app"`
 	Environments []string `json:"environments"`
-	// SetupValues stand for what a setup adds to the deploy's values, such as version 9's.
+	// SetupValues stand for what a setup adds to the deploy's values.
 	SetupValues map[string]any `json:"setupValues"`
+	// RuntimeVersion is the image's runtime version. The renderer writes the HelmRelease of a release with one.
+	RuntimeVersion int `json:"runtimeVersion"`
 }
 
 // Fixtures reads every fixture in dir, in name order.
@@ -71,4 +73,20 @@ func merge(target, source map[string]any) map[string]any {
 		}
 	}
 	return target
+}
+
+// HelmRelease is the HelmRelease a deploy of the fixture to the environment writes, with its setup values.
+func (f Fixture) HelmRelease(pipeline *Pipeline, environment string) (map[string]any, error) {
+	var helmRelease map[string]any
+	var err error
+	if f.RuntimeVersion > 0 {
+		helmRelease, err = BuildRuntimeHelmRelease(f.In(environment), f.RuntimeVersion)
+	} else {
+		helmRelease, err = pipeline.BuildHelmRelease(f.In(environment))
+	}
+	if err != nil {
+		return nil, err
+	}
+	f.WithSetupValues(helmRelease)
+	return helmRelease, nil
 }
