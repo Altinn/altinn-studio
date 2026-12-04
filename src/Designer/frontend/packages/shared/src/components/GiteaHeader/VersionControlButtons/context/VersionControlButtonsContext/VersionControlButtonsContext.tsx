@@ -23,7 +23,8 @@ export type VersionControlButtonsContextProps = {
   hasMergeConflict: boolean;
   setHasMergeConflict: React.Dispatch<React.SetStateAction<boolean>>;
   repoStatus: RepoStatus;
-  commitAndPushChanges: (message: string) => Promise<void>;
+  /** Resolves to whether the changes were shared. */
+  commitAndPushChanges: (message: string) => Promise<boolean>;
   fetchChanges: () => Promise<boolean>;
   onPullSuccess: () => void;
   /**
@@ -113,7 +114,7 @@ export const VersionControlButtonsContextProvider = ({
     if (outcome === 'upToDate') showToast('sync_header.sharing_changes_rejected');
   };
 
-  const commitAndPushChanges = async (commitMessage: string) => {
+  const commitAndPushChanges = async (commitMessage: string): Promise<boolean> => {
     setIsLoading(true);
 
     try {
@@ -122,12 +123,13 @@ export const VersionControlButtonsContextProvider = ({
       console.error(error);
       await explainFailedShare(error);
       setIsLoading(false);
-      return;
+      return false;
     }
 
     // Sharing combined the user's changes with everything on Gitea, so there is nothing to pull.
     toast.success(t('sync_header.sharing_changes_completed'));
     void refreshEditors();
+    return true;
   };
 
   return (
