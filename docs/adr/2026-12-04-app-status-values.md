@@ -9,6 +9,9 @@
 - Designer commits the status to `applicationmetadata.json` in the app repository when it builds the app, like the
   other properties it publishes to Resource Registry. Each release carries its status, and a deploy sends that
   status to Storage and Resource Registry (S2).
+- Designer also copies the status onto the release in its database when it builds, so that the list of releases can
+  show it without reading `applicationmetadata.json` in each release. Deploys still read the status from the release
+  itself.
 - When it builds an app, Designer accepts `UnderDevelopment` and `Completed` (B1).
 - A release without a status gets `Completed` in production and `UnderDevelopment` in the other environments (N1).
 - When an undeploy succeeds, Designer sets `Withdrawn` (U1).
