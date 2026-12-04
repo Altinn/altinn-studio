@@ -13,7 +13,8 @@ namespace Altinn.Platform.Storage.Extensions;
 internal static class DataTypeExtensions
 {
     /// <summary>
-    /// Authorizes the user to read data of this type in the given storage instance.
+    /// Authorizes the user to read data of this type in the given storage instance. The app that owns the instance
+    /// may always read it (<see cref="IAuthorization.IsCalledByApp"/>).
     /// </summary>
     /// <returns>Null when the user may, otherwise the problem to answer with (403 or 503).</returns>
     public static async Task<ProblemDetails?> AuthorizeRead(
@@ -23,7 +24,10 @@ internal static class DataTypeExtensions
         string? task = null
     )
     {
-        if (string.IsNullOrWhiteSpace(dataType.ActionRequiredToRead))
+        if (
+            string.IsNullOrWhiteSpace(dataType.ActionRequiredToRead)
+            || authorizationService.IsCalledByApp(instance)
+        )
         {
             return null;
         }
@@ -36,7 +40,8 @@ internal static class DataTypeExtensions
     }
 
     /// <summary>
-    /// Authorizes the user to write data of this type in the given storage instance.
+    /// Authorizes the user to write data of this type in the given storage instance. The app that owns the instance
+    /// may always write it (<see cref="IAuthorization.IsCalledByApp"/>).
     /// </summary>
     /// <returns>Null when the user may, otherwise the problem to answer with (403 or 503).</returns>
     public static async Task<ProblemDetails?> AuthorizeWrite(
@@ -46,7 +51,10 @@ internal static class DataTypeExtensions
         string? task = null
     )
     {
-        if (string.IsNullOrWhiteSpace(dataType.ActionRequiredToWrite))
+        if (
+            string.IsNullOrWhiteSpace(dataType.ActionRequiredToWrite)
+            || authorizationService.IsCalledByApp(instance)
+        )
         {
             return null;
         }

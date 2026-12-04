@@ -994,4 +994,8 @@ public class AuthorizationService(
             .Split((char[])null, StringSplitOptions.RemoveEmptyEntries)
             .Contains(scope, StringComparer.Ordinal);
     }
+
+    /// <inheritdoc />
+    public bool IsCalledByApp(InstanceInternal instance) =>
+        _claimsPrincipalProvider.GetUser().GetOrg() is { } org && org == instance.Org;
 }

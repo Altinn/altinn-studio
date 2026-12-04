@@ -652,13 +652,10 @@ public class DataControllerUnitTests
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public async Task GetBlobVersion_WhenDataTypeRequiresReadAction_AuthorizesRecordedOrFallbackDataType(
-        bool recordedOnVersion,
-        bool authorized
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetBlobVersion_WhenDataTypeRequiresReadAction_ServesTheAppWithoutAskingThePdp(
+        bool recordedOnVersion
     )
     {
         // Arrange
@@ -672,7 +669,7 @@ public class DataControllerUnitTests
         string blobVersionId = BlobVersionId.Encode(blobVersion.Id);
         BlobVersionReadFixture fixture = CreateBlobVersionReadFixture(instanceGuid, blobVersion);
         fixture.Application.DataTypes.Single().ActionRequiredToRead = "sign";
-        fixture.Pdp.SetupPermitAction("sign", authorized);
+        fixture.Pdp.SetupPermitAction("sign", false);
         fixture
             .DataRepository.Setup(d =>
                 d.Read(instanceGuid, dataGuid, It.IsAny<CancellationToken>())
@@ -708,24 +705,13 @@ public class DataControllerUnitTests
         );
 
         // Assert
-        fixture.Pdp.VerifyAsked(
-            question => question.Action == "sign" && question.InstanceGuid == instanceGuid,
-            Times.Once()
-        );
+        fixture.Pdp.VerifyAsked(question => question.Action == "sign", Times.Never());
         fixture.DataRepository.Verify(
             d => d.Read(instanceGuid, dataGuid, It.IsAny<CancellationToken>()),
             recordedOnVersion ? Times.Never() : Times.Once()
         );
-        if (authorized)
-        {
-            FileStreamResult file = Assert.IsType<FileStreamResult>(result);
-            Assert.Same(content, file.FileStream);
-        }
-        else
-        {
-            await ProblemAsserts.AssertProblemAsync(result, StatusCodes.Status403Forbidden);
-            VerifyNoContentReadSideEffects(fixture.DataRepository, fixture.BlobRepository);
-        }
+        FileStreamResult file = Assert.IsType<FileStreamResult>(result);
+        Assert.Same(content, file.FileStream);
     }
 
     [Fact]
