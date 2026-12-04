@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import httpx
 
@@ -19,6 +19,7 @@ from agents.services.decisions.gates import judge_request
 from shared.utils.pii_masking import current_masker, session_masker
 
 from .attachment_helpers import make_attachment
+from .model_replies import answer_anthropic, answer_openai, anthropic_message, openai_completion
 
 # The repository is public, so the values are made up. test_pii_detection.py says where each comes from.
 EMAIL = "kari.nordmann@example.com"
@@ -94,18 +95,11 @@ class TestAnthropicAdapter:
 class TestOpenAIAdapter:
     async def test_the_model_sees_placeholders_and_the_caller_gets_the_values(self, gpt):
         call = SimpleNamespace(id="t2", function=SimpleNamespace(name="write_file", arguments=json.dumps(WRITE_INPUT)))
-        completion = SimpleNamespace(
-            choices=[
-                SimpleNamespace(message=SimpleNamespace(content=REPLY, tool_calls=[call]), finish_reason="tool_calls")
-            ],
-            usage=None,
-        )
-        gpt._client = MagicMock()
-        gpt._client.chat.completions.create = AsyncMock(return_value=completion)
+        create = answer_openai(gpt, openai_completion(REPLY, tool_calls=[call], finish_reason="tool_calls"))
 
         response = await gpt.chat(CONVERSATION, SYSTEM_PROMPT, [])
 
-        sent = gpt._client.chat.completions.create.call_args.kwargs["messages"]
+        sent = create.call_args.kwargs["messages"]
         assert "MASKED_EMAIL_1" in sent[0]["content"]
         assert EMAIL not in _sent_text(sent) and PHONE not in _sent_text(sent)
         assert response.content[0] == TextBlock(text=f"Skriver {EMAIL} og {PHONE}.")
@@ -117,17 +111,7 @@ class TestComplete:
     async def test_text_is_masked_and_a_pdf_goes_as_it_is(self, claude, tmp_path: Path):
         pdf = make_attachment(tmp_path, f"{NATIONAL_ID}.pdf", "application/pdf", f"%PDF fnr {NATIONAL_ID}".encode())
         notes = make_attachment(tmp_path, "notater.md", "text/markdown", f"Telefon: {PHONE}".encode())
-        sent: dict = {}
-
-        async def stream(*, kwargs, on_text_delta, on_tool_use_start):
-            sent.update(kwargs)
-            return SimpleNamespace(
-                content=[SimpleNamespace(type="text", text='{"title": "Kontakt MASKED_EMAIL_1"}')],
-                stop_reason="end_turn",
-                usage=None,
-            )
-
-        claude._stream_or_fallback = stream
+        stream = answer_anthropic(claude, anthropic_message('{"title": "Kontakt MASKED_EMAIL_1"}'))
 
         response = await claude.complete(
             "Hent ut feltene",
@@ -136,7 +120,7 @@ class TestComplete:
             generation=Generation(name="spec", role="planner"),
         )
 
-        blocks = sent["messages"][0]["content"]
+        blocks = stream.call_args.kwargs["kwargs"]["messages"][0]["content"]
         document = next(block for block in blocks if block["type"] == "document")
         assert document["source"]["data"] == pdf.data_base64
         assert document["title"] == "MASKED_NATIONAL_ID_1.pdf"

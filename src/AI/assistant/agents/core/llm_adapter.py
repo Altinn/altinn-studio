@@ -176,7 +176,7 @@ class Generation:
     prompt: Any = None
 
 
-# benchmarks/harvest.py reads the loop's calls back by this name.
+# Langfuse keeps the loop's calls under this name, and benchmarks/harvest.py reads them back by it.
 LOOP_GENERATION = Generation(name="agentic_loop_llm_call", role="actor")
 
 

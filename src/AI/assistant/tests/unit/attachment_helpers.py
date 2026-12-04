@@ -6,7 +6,7 @@ from base64 import b64encode
 from pathlib import Path
 
 from agents.core.llm_adapter import _message_to_anthropic, _message_to_openai, attachment_blocks
-from agents.core.messages import TextBlock, UserMessage
+from agents.core.messages import ContentBlock, TextBlock, UserMessage
 from shared.models.attachments import AgentAttachment
 
 
@@ -20,6 +20,11 @@ def make_attachment(tmp_path: Path, name: str, mime: str, payload: bytes) -> Age
         path=file_path,
         data_base64=b64encode(payload).decode("ascii"),
     )
+
+
+def attachment_block(attachment: AgentAttachment) -> ContentBlock:
+    """What one attachment becomes, between the delimiters."""
+    return attachment_blocks([attachment])[1]
 
 
 def _message(prompt: str, attachments: list[AgentAttachment]) -> UserMessage:
@@ -37,4 +42,11 @@ def openai_content(prompt: str, attachments: list[AgentAttachment]) -> list[dict
     """The content parts of the user message the OpenAI adapter sends. Fail when the content is plain text."""
     [message] = _message_to_openai(_message(prompt, attachments))
     assert isinstance(message["content"], list)
+    return message["content"]
+
+
+def openai_text(prompt: str, attachments: list[AgentAttachment]) -> str:
+    """The user message the OpenAI adapter sends when every block is text. Fail when the content has parts."""
+    [message] = _message_to_openai(_message(prompt, attachments))
+    assert isinstance(message["content"], str)
     return message["content"]

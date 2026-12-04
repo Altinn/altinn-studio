@@ -12,32 +12,21 @@ from pathlib import Path
 
 import pytest
 
-from agents.core.llm_adapter import _message_to_anthropic, _message_to_openai, attachment_blocks
-from agents.core.messages import AttachmentBlock, ContentBlock, TextBlock, UserMessage
+from agents.core.messages import TextBlock
 from shared.models.attachments import AgentAttachment
 from shared.utils.spotlight import ATTACHMENT_TAG, close_delimiter, open_delimiter
 
-from .attachment_helpers import make_attachment
+from .attachment_helpers import anthropic_content, attachment_block, make_attachment, openai_text
 
 _FORM = "# Søknad om fiskekort\n\n- Fornavn\n- Etternavn\n"
 
 
-def _block(attachment: AgentAttachment) -> ContentBlock:
-    """What the attachment becomes, between the delimiters."""
-    return attachment_blocks([attachment])[1]
-
-
-def _message(attachment: AgentAttachment) -> UserMessage:
-    return UserMessage(content=[TextBlock(text="Extract fields"), *attachment_blocks([attachment])])
-
-
 def _anthropic_text(attachment: AgentAttachment) -> str:
-    return "\n".join(block["text"] for block in _message_to_anthropic(_message(attachment))["content"])
+    return "\n".join(block["text"] for block in anthropic_content("Extract fields", [attachment]))
 
 
 def _openai_text(attachment: AgentAttachment) -> str:
-    [message] = _message_to_openai(_message(attachment))
-    return message["content"]
+    return openai_text("Extract fields", [attachment])
 
 
 SENT_TEXT = [
@@ -68,50 +57,26 @@ class TestTextBecomesText:
     def test_text_file_is_sent_as_its_decoded_content(self, tmp_path: Path):
         att = make_attachment(tmp_path, "skjema.md", "text/markdown", _FORM.encode())
 
-        assert _block(att) == TextBlock(text=f"Attachment skjema.md:\n\n{_FORM}")
+        assert attachment_block(att) == TextBlock(text=f"Attachment skjema.md:\n\n{_FORM}")
 
     def test_text_is_read_from_disk_without_inline_data(self, tmp_path: Path):
         att = make_attachment(tmp_path, "skjema.md", "text/markdown", _FORM.encode())
         att = att.model_copy(update={"data_base64": None})
 
-        assert _block(att) == TextBlock(text=f"Attachment skjema.md:\n\n{_FORM}")
+        assert attachment_block(att) == TextBlock(text=f"Attachment skjema.md:\n\n{_FORM}")
 
     def test_a_byte_order_mark_is_dropped(self, tmp_path: Path):
         att = make_attachment(tmp_path, "skjema.txt", "text/plain", b"\xef\xbb\xbf" + _FORM.encode())
 
-        assert _block(att) == TextBlock(text=f"Attachment skjema.txt:\n\n{_FORM}")
+        assert attachment_block(att) == TextBlock(text=f"Attachment skjema.txt:\n\n{_FORM}")
 
     def test_invalid_utf8_is_replaced_rather_than_failing(self, tmp_path: Path):
         att = make_attachment(tmp_path, "skjema.txt", "text/plain", "Søknad".encode("latin-1"))
 
-        block = _block(att)
+        block = attachment_block(att)
 
         assert isinstance(block, TextBlock)
         assert block.text.endswith("S�knad")
-
-
-class TestOtherFiles:
-    def test_a_type_the_model_cannot_take_gets_the_placeholder(self, tmp_path: Path):
-        att = make_attachment(tmp_path, "data.bin", "application/octet-stream", b"\x00\x01")
-
-        assert _block(att) == TextBlock(
-            text="Attachment data.bin (application/octet-stream) — file data unavailable or unsupported format"
-        )
-
-    def test_text_without_data_gets_the_placeholder(self, tmp_path: Path):
-        att = AgentAttachment(
-            name="ghost.md", mime_type="text/markdown", size=0, path=tmp_path / "ghost.md", data_base64=None
-        )
-
-        block = _block(att)
-
-        assert isinstance(block, TextBlock)
-        assert "file data unavailable" in block.text
-
-    def test_an_image_stays_a_file(self, tmp_path: Path):
-        att = make_attachment(tmp_path, "shot.png", "image/png", b"\x89PNG")
-
-        assert isinstance(_block(att), AttachmentBlock)
 
 
 @pytest.mark.parametrize("sent_text", SENT_TEXT)

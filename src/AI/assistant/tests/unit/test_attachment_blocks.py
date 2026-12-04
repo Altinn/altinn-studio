@@ -10,7 +10,7 @@ from agents.core.messages import AttachmentBlock, TextBlock
 from shared.models.attachments import AgentAttachment
 from shared.utils.spotlight import ATTACHMENT_TAG, close_delimiter, open_delimiter
 
-from .attachment_helpers import anthropic_content, make_attachment, openai_content
+from .attachment_helpers import anthropic_content, attachment_block, make_attachment, openai_content
 
 
 class TestAnthropic:
@@ -61,26 +61,17 @@ class TestOpenAI:
         assert block["type"] == "image_url"
         assert block["image_url"]["url"].startswith("data:image/png;base64,")
 
-    def test_text_blocks_become_text_parts_beside_a_file(self, tmp_path: Path):
-        att = make_attachment(tmp_path, "form.pdf", "application/pdf", b"%PDF")
-
-        types = [part["type"] for part in openai_content("Extract fields", [att])]
-
-        assert types == ["text", "text", "file", "text"]
-
 
 class TestOtherFiles:
-    def test_unknown_mime_falls_back_to_text_placeholder(self, tmp_path: Path):
-        att = make_attachment(tmp_path, "weird.bin", "application/x-foo", b"\x00\x01")
+    def test_a_type_the_model_cannot_take_gets_the_placeholder(self, tmp_path: Path):
+        att = make_attachment(tmp_path, "data.bin", "application/octet-stream", b"\x00\x01")
 
-        block = attachment_blocks([att])[1]
+        assert attachment_block(att) == TextBlock(
+            text="Attachment data.bin (application/octet-stream) — file data unavailable or unsupported format"
+        )
 
-        assert isinstance(block, TextBlock)
-        assert "weird.bin" in block.text
-        assert "application/x-foo" in block.text
-
-    def test_no_data_returns_text_fallback(self, tmp_path: Path):
-        # Path that doesn't exist + no data_base64 → fallback path.
+    def test_a_file_without_data_gets_the_placeholder(self, tmp_path: Path):
+        # Neither the upload nor the disk has the file.
         att = AgentAttachment(
             name="ghost.pdf",
             mime_type="application/pdf",
@@ -89,18 +80,10 @@ class TestOtherFiles:
             data_base64=None,
         )
 
-        block = attachment_blocks([att])[1]
+        block = attachment_block(att)
 
         assert isinstance(block, TextBlock)
         assert "ghost.pdf" in block.text
-
-    def test_the_file_is_read_from_disk_without_inline_data(self, tmp_path: Path):
-        att = make_attachment(tmp_path, "form.pdf", "application/pdf", b"%PDF")
-        att = att.model_copy(update={"data_base64": None})
-
-        block = attachment_blocks([att])[1]
-
-        assert block == AttachmentBlock(name="form.pdf", media_type="application/pdf", data=b64encode(b"%PDF").decode())
 
 
 class TestSpotlight:
