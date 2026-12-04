@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	containermock "altinn.studio/devenv/pkg/container/mock"
 	"altinn.studio/devenv/pkg/container/types"
 	"altinn.studio/studioctl/internal/appsecrets"
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
@@ -425,23 +427,30 @@ func TestBuildDockerRunSpec_MountsTheSecretsDirectoryWhereADeployedAppFindsIt(t 
 func TestPrepareDockerRun_RunsAsTheDeveloperAndAdaptsToTheRuntime(t *testing.T) {
 	t.Parallel()
 
-	appPath := t.TempDir()
-	writeAppMetadata(t, appPath, `{"id":"ttd/test-app"}`)
-	home := t.TempDir()
-	service := appsvc.NewService(&config.Config{Home: home, Version: config.NewVersion("test-version")})
-	spec, err := service.BuildDockerRunSpec(repocontext.Detection{
-		AppRoot:   appPath,
-		InAppRepo: true,
-	}, nil, defaultTopology(), appsvc.DockerRunOptions{})
-	if err != nil {
-		t.Fatalf("BuildDockerRunSpec() error = %v", err)
+	// Each runtime gets a fresh spec, as each run does, so one case's relabelling can't satisfy another's.
+	newSpec := func(t *testing.T) (*appsvc.Service, appsvc.DockerRunSpec) {
+		t.Helper()
+		appPath := t.TempDir()
+		writeAppMetadata(t, appPath, `{"id":"ttd/test-app"}`)
+		service := appsvc.NewService(&config.Config{Home: t.TempDir(), Version: config.NewVersion("test-version")})
+		spec, err := service.BuildDockerRunSpec(repocontext.Detection{
+			AppRoot:   appPath,
+			InAppRepo: true,
+		}, nil, defaultTopology(), appsvc.DockerRunOptions{})
+		if err != nil {
+			t.Fatalf("BuildDockerRunSpec() error = %v", err)
+		}
+		return service, spec
 	}
 
 	// Rootless podman with SELinux: keep the developer's uid inside, relabel the bind mounts.
-	if err := service.PrepareDockerRun(
-		&spec,
-		types.ContainerToolchain{Platform: types.PlatformPodman, SELinux: true},
-	); err != nil {
+	service, spec := newSpec(t)
+	podman := containermock.New()
+	podman.ToolchainFunc = func() types.ContainerToolchain {
+		return types.ContainerToolchain{Platform: types.PlatformPodman}
+	}
+	podman.DetailsFunc = func(context.Context) types.RuntimeDetails { return types.RuntimeDetails{SELinux: true} }
+	if err := service.PrepareDockerRun(t.Context(), &spec, podman); err != nil {
 		t.Fatalf("PrepareDockerRun() error = %v", err)
 	}
 	for _, dir := range []string{spec.SecretsDir, spec.KeysDir} {
@@ -450,17 +459,35 @@ func TestPrepareDockerRun_RunsAsTheDeveloperAndAdaptsToTheRuntime(t *testing.T) 
 		}
 	}
 	assertRunsAsTheDeveloper(t, spec, "keep-id")
-	for _, mount := range spec.Config.Volumes {
-		if mount.SELinuxRelabel != types.SELinuxRelabelShared {
-			t.Fatalf("mount %s relabel = %q, want shared under SELinux", mount.ContainerPath, mount.SELinuxRelabel)
-		}
-	}
+	assertMountsRelabelled(t, spec, types.SELinuxRelabelShared)
 
-	// Docker: same user, no userns mode, no relabelling.
-	if err := service.PrepareDockerRun(&spec, types.ContainerToolchain{Platform: types.PlatformDocker}); err != nil {
+	// Docker: same user, no userns mode, no relabelling, and no need to ask the runtime about SELinux.
+	service, spec = newSpec(t)
+	docker := containermock.New()
+	docker.ToolchainFunc = func() types.ContainerToolchain {
+		return types.ContainerToolchain{Platform: types.PlatformDocker}
+	}
+	docker.DetailsFunc = func(context.Context) types.RuntimeDetails {
+		t.Error("Details() called for Docker")
+		return types.RuntimeDetails{}
+	}
+	if err := service.PrepareDockerRun(t.Context(), &spec, docker); err != nil {
 		t.Fatalf("PrepareDockerRun() error = %v", err)
 	}
 	assertRunsAsTheDeveloper(t, spec, "")
+	assertMountsRelabelled(t, spec, types.SELinuxRelabelNone)
+}
+
+func assertMountsRelabelled(t *testing.T, spec appsvc.DockerRunSpec, want types.SELinuxRelabel) {
+	t.Helper()
+	if len(spec.Config.Volumes) == 0 {
+		t.Fatal("spec has no mounts")
+	}
+	for _, mount := range spec.Config.Volumes {
+		if mount.SELinuxRelabel != want {
+			t.Fatalf("mount %s relabel = %q, want %q", mount.ContainerPath, mount.SELinuxRelabel, want)
+		}
+	}
 }
 
 // assertRunsAsTheDeveloper checks the container user the way localtest sets it: the host uid:gid, or the

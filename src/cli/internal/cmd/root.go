@@ -11,8 +11,10 @@ import (
 	"strings"
 	"syscall"
 
+	containerruntime "altinn.studio/devenv/pkg/container"
 	"altinn.studio/devenv/pkg/container/dockerapi"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/ui"
 	"altinn.studio/studioctl/internal/updatecheck"
@@ -44,32 +46,36 @@ type Command interface {
 
 // CLI coordinates command registration and execution.
 type CLI struct {
-	cfg      *config.Config
-	out      *ui.Output
-	commands map[string]Command
+	cfg        *config.Config
+	out        *ui.Output
+	containers *containerclient.Shared
+	commands   map[string]Command
 }
 
 // NewCLI builds a CLI with default command registrations.
 func NewCLI(cfg *config.Config) *CLI {
 	out := ui.DefaultOutput(cfg.Verbose)
+	// The commands share one container runtime client, so checks that each need one connect once.
+	containers := containerclient.NewShared(containerruntime.Detect)
 	cli := &CLI{
-		cfg:      cfg,
-		out:      out,
-		commands: make(map[string]Command),
+		cfg:        cfg,
+		out:        out,
+		containers: containers,
+		commands:   make(map[string]Command),
 	}
 
-	cli.Register(NewRunCommand(cfg, out))
-	cli.Register(NewStopCommand(cfg, out))
-	cli.Register(NewEnvCommand(cfg, out))
+	cli.Register(NewRunCommand(cfg, out, containers.Client))
+	cli.Register(NewStopCommand(cfg, out, containers.Client))
+	cli.Register(NewEnvCommand(cfg, out, containers.Client))
 	cli.Register(NewAuthCommand(cfg, out))
-	cli.Register(NewDoctorCommand(cfg, out))
+	cli.Register(NewDoctorCommand(cfg, out, containers.Client))
 	cli.Register(NewSelfCommand(cfg, out))
-	cli.Register(NewAppCommand(cfg, out))
+	cli.Register(NewAppCommand(cfg, out, containers.Client))
 	cli.Register(NewAppsCommand(cfg, out))
 	cli.Register(NewAgentCommand(cfg, out))
 	cli.Register(NewServerCommand(cfg, out))
 	cli.Register(NewShellCommand(cfg, out))
-	cli.Register(NewAppContainersCommand(cfg, out))
+	cli.Register(NewAppContainersCommand(cfg, out, containers.Client))
 
 	return cli
 }
@@ -109,6 +115,9 @@ func (c *CLI) Run(ctx context.Context, args []string) int {
 	runErr := cmd.Run(ctx, args[1:])
 	if runErr != nil {
 		c.out.Error(runErr.Error())
+	}
+	if err := c.containers.Close(); err != nil {
+		c.out.Verbosef("%v", err)
 	}
 
 	c.notifyUpdateAvailable(ctx, cmd, args[1:])
