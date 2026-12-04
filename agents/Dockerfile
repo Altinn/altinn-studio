@@ -199,17 +199,19 @@ RUN set -eu; \
     find /usr/local/share/dotnet-tools/.store -name '*.nupkg' -delete; \
     rm -rf "${scratch}" /tmp/dotnet-tools.json
 
-ARG STUDIOCTL_VERSION=v0.1.0-preview.29
-ARG STUDIOCTL_INSTALL_SCRIPT_SHA256=9a723f023a4e9625c0a5d8be262f54b25c52f563b2e8ca06fe9c5c1e1e575959
+ARG STUDIOCTL_VERSION=v0.1.0-preview.35
+ARG STUDIOCTL_INSTALL_SCRIPT_SHA256=21e60b1e519e89284e6dc2bdb6dea06c4e53305fc0ca551ce0ec6108cef4b159
 
 # The released installer verifies the studioctl binary and its matching resource archive against
 # the release checksum file. Run it as the Agent user so self-updates and runtime state remain
 # writable after the home directory is mounted and synchronized by the Agent platform. Fresh
-# installations baseline legacy migrations without requiring a container runtime in minimal.
+# installations baseline legacy migrations without requiring a container runtime in minimal. The
+# deployed apps' volumes mount below .reference, and the mount would create it as root.
 RUN install -d -m 0755 -o agent -g agent \
         /home/agent/.config \
         /home/agent/.config/altinn-studio \
         /home/agent/.local/bin \
+        /home/agent/code/.reference \
         /home/agent/code/apps
 RUN curl -fsSL \
         "https://github.com/Altinn/altinn-studio/releases/download/studioctl/${STUDIOCTL_VERSION}/install.sh" \
@@ -297,8 +299,9 @@ RUN agent-feature install containers
 # but its release builds link a libxml2 ABI Ubuntu 26.04 no longer ships, so this is Ubuntu's build.
 # libcap-ng-dev links the Microsandbox runtime, as in the self-dev example. python3-venv and pip let
 # Python projects create their own virtual environments; the system interpreter stays externally
-# managed. postgresql-client inspects the Postgres instances the compose stacks start, and the
-# network tools debug LocalTest, studioctl and container ports.
+# managed, with python3-yaml for altinn-dashboards-grafana's scripts. postgresql-client inspects the
+# Postgres instances the compose stacks start, and the network tools debug LocalTest, studioctl and
+# container ports. poppler-utils reads the text of the PDFs that pdf3 and the apps make.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
         bind9-dnsutils \
@@ -311,9 +314,11 @@ RUN apt-get update \
         linux-perf \
         lsof \
         netcat-openbsd \
+        poppler-utils \
         postgresql-client \
         python3-pip \
         python3-venv \
+        python3-yaml \
         rsync \
         rustup \
         socat \
@@ -390,6 +395,41 @@ RUN case "${TARGETARCH}" in \
     && echo "${KUBECTL_SHA256}  /tmp/kubectl" | sha256sum -c - \
     && install -m 0755 /tmp/kubectl /usr/local/bin/kubectl \
     && rm -rf /tmp/flux.tar.gz /tmp/helm.tar.gz /tmp/kind /tmp/kubectl /tmp/linux-*
+
+# altinn-dashboards-grafana's CI builds its kustomizations with kustomize, validates them with
+# kubeconform and lints dashboards with dashboard-linter, at the versions its validate-alerting.yml
+# pins. The app chart's tests run the same kubeconform.
+ARG DASHBOARD_LINTER_VERSION=0.1.1
+ARG KUBECONFORM_VERSION=0.6.7
+ARG KUSTOMIZE_VERSION=5.4.3
+
+RUN case "${TARGETARCH}" in \
+        amd64) PORTABLE_ARCH=amd64 ;; \
+        arm64) PORTABLE_ARCH=arm64 ;; \
+        *) echo "unsupported target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && install_release() { \
+        name="$1"; base_url="$2"; checksums="$3"; archive="$4"; \
+        sha256="$(curl -fsSL "${base_url}/${checksums}" \
+            | awk -v filename="${archive}" '$2 == filename { print $1 }')" \
+        && test -n "${sha256}" \
+        && curl -fsSL "${base_url}/${archive}" -o "/tmp/${name}.tar.gz" \
+        && echo "${sha256}  /tmp/${name}.tar.gz" | sha256sum -c - \
+        && tar -xzf "/tmp/${name}.tar.gz" -C /usr/local/bin "${name}" \
+        && rm -f "/tmp/${name}.tar.gz"; \
+    } \
+    && install_release kustomize \
+        "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}" \
+        checksums.txt "kustomize_v${KUSTOMIZE_VERSION}_linux_${PORTABLE_ARCH}.tar.gz" \
+    && install_release kubeconform \
+        "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}" \
+        CHECKSUMS "kubeconform-linux-${PORTABLE_ARCH}.tar.gz" \
+    && install_release dashboard-linter \
+        "https://github.com/grafana/dashboard-linter/releases/download/v${DASHBOARD_LINTER_VERSION}" \
+        checksums.txt "dashboard-linter_${DASHBOARD_LINTER_VERSION}_linux_${PORTABLE_ARCH}.tar.gz" \
+    && test "$(kustomize version)" = "v${KUSTOMIZE_VERSION}" \
+    && test "$(kubeconform -v)" = "v${KUBECONFORM_VERSION}" \
+    && dashboard-linter --help >/dev/null
 
 # yq edits the manifests the deploy workflows patch, cargo-deny runs the root deny.toml that CI
 # checks with cargo-deny-action, and k6 runs App frontend's `yarn k6:browser:*` scripts at the
