@@ -10,7 +10,9 @@
     "runtimeVersions",
     "startupValues",
     "runtimeDirectory",
-    "configurationOrder"
+    "configurationOrder",
+    "features",
+    "runtimeConfiguration"
   ],
   "properties": {
     "$schema": {
@@ -91,6 +93,42 @@
             "minLength": 1
           }
         }
+      }
+    },
+    "features": {
+      "description": "Features whose keys an app needs only when it uses them.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][A-Za-z0-9]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["description", "turnedOnBy", "unavailableIn"],
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "turnedOnBy": {
+            "description": "What in the app's files turns it on.",
+            "type": "string",
+            "minLength": 1
+          },
+          "unavailableIn": {
+            "$ref": "#/$defs/unavailableIn"
+          }
+        }
+      }
+    },
+    "runtimeConfiguration": {
+      "description": "Every runtime configuration key, as Section:Key.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Z][A-Za-z0-9]*(:[A-Z][A-Za-z0-9]*)+$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/runtimeConfigurationKey"
       }
     }
   },
@@ -411,6 +449,89 @@
     "fileName": {
       "type": "string",
       "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$"
+    },
+    "where": {
+      "description": "An environment, or localRun.",
+      "anyOf": [
+        {
+          "$ref": "app.schema.json#/$defs/environmentName"
+        },
+        {
+          "const": "localRun"
+        }
+      ]
+    },
+    "unavailableIn": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["where", "reason"],
+        "properties": {
+          "where": {
+            "$ref": "#/$defs/where"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "runtimeConfigurationKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "description",
+        "required",
+        "readBy",
+        "appliesWhileRunning",
+        "deployed",
+        "localRun"
+      ],
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required": {
+          "description": "always, for a feature, or optional, where a missing value turns something off.",
+          "oneOf": [
+            {
+              "enum": ["always", "optional"]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["feature"],
+              "properties": {
+                "feature": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        "readBy": {
+          "description": "Whether any kind of app may read it, or only the Altinn.App libraries.",
+          "enum": ["everyApp", "altinnAppLibraries"]
+        },
+        "appliesWhileRunning": {
+          "description": "Otherwise the runtime operator restarts the app to apply a change.",
+          "type": "boolean"
+        },
+        "deployed": {
+          "description": "common is 10-common.json, environment 20-environment.json, null local runs only.",
+          "enum": ["common", "environment", null]
+        },
+        "localRun": {
+          "description": "Whether studioctl supplies it.",
+          "type": "boolean"
+        },
+        "unavailableIn": {
+          "$ref": "#/$defs/unavailableIn"
+        }
+      }
     }
   }
 }

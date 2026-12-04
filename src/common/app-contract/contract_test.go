@@ -106,6 +106,45 @@ func TestConfigurationOrderEndsWithAppSecretsThenRuntimeConfiguration(t *testing
 	}
 }
 
+func TestKeysNameOnlyFeaturesTheContractDefines(t *testing.T) {
+	contract := load(t)
+	for name, key := range contract.RuntimeConfiguration {
+		if _, ok := contract.Features[key.Required.Feature]; key.Required.Level == "feature" && !ok {
+			t.Errorf("%s needs feature %s, which features does not define", name, key.Required.Feature)
+		}
+	}
+}
+
+func TestRequiredKeysReachEveryRun(t *testing.T) {
+	for name, key := range load(t).RuntimeConfiguration {
+		if key.Required.Level == "always" && (key.Deployed == nil || !key.LocalRun || len(key.UnavailableIn) > 0) {
+			t.Errorf("%s is required, but some deployed app or local run does not get it", name)
+		}
+	}
+}
+
+func TestFeatureKeysLeaveOutLocalRunsOnlyWhereTheFeatureIsUnavailable(t *testing.T) {
+	contract := load(t)
+	for name, key := range contract.RuntimeConfiguration {
+		if key.Required.Level != "feature" || key.LocalRun {
+			continue
+		}
+		unavailable := contract.Features[key.Required.Feature].UnavailableIn
+		if !slices.ContainsFunc(unavailable, func(u Unavailable) bool { return u.Where == "localRun" }) {
+			t.Errorf("%s leaves out local runs, where %s is available", name, key.Required.Feature)
+		}
+	}
+}
+
+func TestNoKeyIsAStartupValue(t *testing.T) {
+	contract := load(t)
+	for name := range contract.RuntimeConfiguration {
+		if _, ok := contract.StartupValues[strings.ReplaceAll(name, ":", "__")]; ok {
+			t.Errorf("%s is also a startup value", name)
+		}
+	}
+}
+
 func load(t *testing.T) Contract {
 	t.Helper()
 	contract, err := Load()
