@@ -15,4 +15,8 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="../../app-contract/app-contract.json" LogicalName="app-contract.json" />
+  </ItemGroup>
 </Project>

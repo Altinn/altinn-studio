@@ -1,0 +1,261 @@
+{
+  "$schema": "./app-contract.schema.json",
+  "imageLabels": {
+    "runtimeVersion": {
+      "name": "studio.altinn.app-runtime.version",
+      "description": "The app's runtime version. Without it, the deploy gives the legacy setup."
+    },
+    "altinnAppVersion": {
+      "name": "studio.altinn.altinn-app.version",
+      "description": "The exact Altinn.App version the app references, if any. The deploy does not use it."
+    }
+  },
+  "runtimeVersions": [
+    {
+      "version": 9,
+      "altinnAppVersions": {
+        "from": "9.0.0-0",
+        "before": "10.0.0-0"
+      },
+      "pod": {
+        "port": 5005,
+        "basePath": "/{org}/{app}/",
+        "probes": {
+          "startup": "/health",
+          "readiness": "/health",
+          "liveness": "/health"
+        }
+      },
+      "setup": {
+        "startupValues": [
+          "ASPNETCORE_ENVIRONMENT",
+          "ALTINN_RUNTIME_DIRECTORY",
+          "ALTINN_KEYS_DIRECTORY",
+          "OTEL_EXPORTER_OTLP_ENDPOINT",
+          "OTEL_EXPORTER_OTLP_PROTOCOL",
+          "OTEL_METRIC_EXPORT_INTERVAL",
+          "OTEL_SERVICE_NAME",
+          "POD_UID",
+          "OTEL_RESOURCE_ATTRIBUTES"
+        ],
+        "runtimeDirectory": ["runtimeConfiguration", "appSecrets", "provisionedSecrets"],
+        "dataProtectionKeys": true,
+        "deploymentFile": "deployment/app.yaml",
+        "withheld": [
+          {
+            "name": "v8EnvironmentVariables",
+            "description": "Environment variables other than the startup values."
+          },
+          {
+            "name": "apimSubscriptionKey",
+            "description": "The APIM subscription key. The egress proxy adds it."
+          },
+          {
+            "name": "platformAccessTokenCertificate",
+            "description": "The certificate for platform access tokens. The egress proxy adds the token."
+          },
+          {
+            "name": "applicationInsightsSettings",
+            "description": "Application Insights settings. The collectors export the app's telemetry."
+          },
+          {
+            "name": "keyVaultCredentials",
+            "description": "Key Vault credentials. The runtime operator writes the app's secrets."
+          }
+        ]
+      }
+    }
+  ],
+  "startupValues": {
+    "ASPNETCORE_ENVIRONMENT": {
+      "description": "The ASP.NET Core environment.",
+      "perApp": false,
+      "deployed": {
+        "byEnvironment": {
+          "production": "Production"
+        },
+        "otherwise": "Staging"
+      },
+      "localRun": {
+        "value": "Development"
+      }
+    },
+    "ALTINN_RUNTIME_DIRECTORY": {
+      "description": "The runtime directory.",
+      "perApp": false,
+      "deployed": {
+        "value": "/mnt/altinn-runtime"
+      },
+      "localRun": {
+        "description": "A directory studioctl writes before each run."
+      }
+    },
+    "ALTINN_KEYS_DIRECTORY": {
+      "description": "The data protection keys, shared with the app's v8 releases so users keep their sessions.",
+      "perApp": false,
+      "deployed": {
+        "value": "/mnt/keys"
+      },
+      "localRun": {
+        "description": "A directory under the studioctl home."
+      }
+    },
+    "OTEL_EXPORTER_OTLP_ENDPOINT": {
+      "description": "Where the app exports telemetry. Without it, the app exports nothing.",
+      "perApp": false,
+      "deployed": {
+        "value": "http://otel-router.runtime-obs.svc.cluster.local:4317"
+      },
+      "localRun": {
+        "description": "The local collector, when one runs.",
+        "optional": true
+      }
+    },
+    "OTEL_EXPORTER_OTLP_PROTOCOL": {
+      "description": "The OTLP protocol.",
+      "perApp": false,
+      "deployed": {
+        "value": "grpc"
+      },
+      "localRun": {
+        "value": "grpc"
+      }
+    },
+    "OTEL_METRIC_EXPORT_INTERVAL": {
+      "description": "The metric export interval in milliseconds.",
+      "perApp": false,
+      "deployed": {
+        "value": "15000"
+      },
+      "localRun": {
+        "value": "15000"
+      }
+    },
+    "OTEL_SERVICE_NAME": {
+      "description": "The app's name.",
+      "perApp": true,
+      "deployed": {
+        "format": "{app}"
+      },
+      "localRun": {
+        "format": "{app}"
+      }
+    },
+    "POD_UID": {
+      "description": "The pod's UID, only for k8s.pod.uid in OTEL_RESOURCE_ATTRIBUTES. App code does not read it.",
+      "perApp": true,
+      "deployed": {
+        "description": "The pod's UID."
+      },
+      "localRun": {
+        "description": "Not set.",
+        "optional": true
+      }
+    },
+    "OTEL_RESOURCE_ATTRIBUTES": {
+      "description": "The app's identity in its telemetry.",
+      "perApp": true,
+      "deployed": {
+        "attributes": {
+          "k8s.pod.uid": "The pod's UID.",
+          "altinn.service_owner": "The service owner code.",
+          "altinn.app": "The app's name.",
+          "service.version": "The app version.",
+          "altinn.app_runtime.version": "The runtime version."
+        }
+      },
+      "localRun": {
+        "attributes": {
+          "altinn.service_owner": "The service owner code.",
+          "altinn.app": "The app's name.",
+          "altinn.app_runtime.version": "The runtime version."
+        }
+      }
+    }
+  },
+  "runtimeDirectory": {
+    "runtimeConfiguration": {
+      "name": "runtime-config",
+      "description": "Runtime configuration, the highest source of the app's configuration.",
+      "loading": "everyJsonFileInNameOrder",
+      "files": [
+        {
+          "name": "10-common.json",
+          "description": "The same in every environment, from infra/runtime/apps-config.",
+          "optional": false
+        },
+        {
+          "name": "20-environment.json",
+          "description": "For the environment, from infra/runtime/apps-config.",
+          "optional": false
+        },
+        {
+          "name": "30-service-owner.json",
+          "description": "For the service owner, from the runtime cluster.",
+          "optional": true
+        }
+      ]
+    },
+    "appSecrets": {
+      "name": "app-secrets",
+      "description": "App secrets, below runtime configuration.",
+      "loading": "everyJsonFileInNameOrder",
+      "files": [
+        {
+          "name": "secrets.json",
+          "description": "The secrets the app may read from the service owner's vault. The runtime operator writes it, studioctl for a local run.",
+          "optional": false
+        }
+      ]
+    },
+    "provisionedSecrets": {
+      "name": "provisioned-secrets",
+      "description": "Secrets we provision for the app, never part of its configuration.",
+      "loading": "byFileName",
+      "files": [
+        {
+          "name": "maskinporten-settings.json",
+          "description": "The app's Maskinporten client, when its image has Maskinporten scopes.",
+          "section": "MaskinportenSettings",
+          "optional": true
+        },
+        {
+          "name": "app-codes.json",
+          "description": "The codes Altinn Platform sends back to the app in callbacks.",
+          "section": "AppCodes",
+          "optional": false
+        }
+      ]
+    }
+  },
+  "configurationOrder": [
+    {
+      "source": "libraryDefaults",
+      "description": "Defaults in the app libraries, for app configuration only."
+    },
+    {
+      "source": "appSettings",
+      "description": "appsettings.json, then appsettings.<environment>.json."
+    },
+    {
+      "source": "developmentSettings",
+      "description": "In Development only: user secrets, then appsettings.Local.json."
+    },
+    {
+      "source": "environmentVariables",
+      "description": "Environment variables."
+    },
+    {
+      "source": "commandLine",
+      "description": "The command line."
+    },
+    {
+      "source": "appSecrets",
+      "description": "app-secrets, in name order."
+    },
+    {
+      "source": "runtimeConfiguration",
+      "description": "runtime-config, in name order. Nothing comes after it."
+    }
+  ]
+}

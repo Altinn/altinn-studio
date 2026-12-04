@@ -1,0 +1,5 @@
+# /spec/replicaCount is not a field
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  replicaCount: 2

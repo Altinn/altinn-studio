@@ -199,6 +199,15 @@ steps:
         echo "##vso[task.setvariable variable=APP_MASKINPORTEN_SCOPES_JSON;]${SCOPES_JSON}"
 
         echo "Extracted Maskinporten scopes: ${SCOPES_JSON}"
+
+        # The runtime version decides the setup the app gets. The contract at this pipeline's commit names the label.
+        # An image without it gets the setup v8 apps have.
+        echo "${LABELS_JSON}" > image-labels.json
+        CONTRACT_URL="https://raw.githubusercontent.com/Altinn/altinn-studio/${BUILD_SOURCEVERSION}/src/common/app-contract/app-contract.json"
+        RUNTIME_VERSION_LABEL=$(curl -fsSL "${CONTRACT_URL}" | jq -er '.imageLabels.runtimeVersion.name')
+        RUNTIME_VERSION=$(echo "${LABELS_JSON}" | jq -r --arg label "${RUNTIME_VERSION_LABEL}" '(. // {})[$label] // ""')
+        echo "Runtime version: ${RUNTIME_VERSION:-none}"
+        echo "##vso[task.setvariable variable=RUNTIME_VERSION;]${RUNTIME_VERSION}"
       failOnStderr: false
 
   - task: CmdLine@2
@@ -214,7 +223,7 @@ steps:
 
   - task: Bash@3
     displayName: 'Process custom IngressRoute for staf org'
-    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['APP_OWNER'], 'staf'))
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['APP_OWNER'], 'staf'), eq(variables['RUNTIME_VERSION'], ''))
     inputs:
       targetType: inline
       script: |
@@ -492,7 +501,7 @@ steps:
 
   - task: Bash@3
     displayName: 'Generate helmrelease template file without values'
-    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['RUNTIME_VERSION'], ''))
     inputs:
       workingDirectory: '$(FLUX_ARTIFACT_DIR)'
       targetType: inline
@@ -541,7 +550,7 @@ steps:
 
   - task: Bash@3
     displayName: Generate overrides file.
-    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['RUNTIME_VERSION'], ''))
     inputs:
       workingDirectory: '$(FLUX_ARTIFACT_DIR)'
       targetType: inline
@@ -607,7 +616,7 @@ steps:
 
   - task: Bash@3
     displayName: 'Generate final helmrelease with merged values from values and overrides file'
-    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['RUNTIME_VERSION'], ''))
     inputs:
       workingDirectory: '$(FLUX_ARTIFACT_DIR)'
       targetType: inline
@@ -674,6 +683,48 @@ steps:
 
         # --- Cleanup non used files---
         rm -f "${OVERRIDES_FILE}" "${NORMALIZED_VALUES}" "${NORMALIZED_ENVIRONMENT_VALUES}" "${MERGED_VALUES}"
+
+  - task: Bash@3
+    displayName: 'Render the HelmRelease of a release with a runtime version'
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), ne(variables['RUNTIME_VERSION'], ''))
+    env:
+      SUBSCRIPTION_KEY: $(SUBSCRIPTION_KEY)
+    inputs:
+      targetType: inline
+      script: |
+        set -euo pipefail
+
+        # The renderer at this pipeline's commit, with the contract it embeds.
+        SOURCE="$(Agent.TempDirectory)/altinn-studio"
+        git clone --quiet --depth 1 --filter=blob:none --no-checkout https://github.com/Altinn/altinn-studio "${SOURCE}"
+        git -C "${SOURCE}" sparse-checkout set src/common/app-contract src/common/go src/Runtime/operator
+        git -C "${SOURCE}" fetch --quiet --depth 1 origin "${BUILD_SOURCEVERSION}"
+        git -C "${SOURCE}" checkout --quiet FETCH_HEAD
+        (cd "${SOURCE}/src/Runtime/operator" && go build -o "$(Agent.TempDirectory)/apprelease" ./cmd/apprelease)
+        APPRELEASE="$(Agent.TempDirectory)/apprelease"
+
+        VERSIONS=$("${APPRELEASE}" setup --image-labels image-labels.json)
+        echo "Image: ${VERSIONS}"
+
+        "${APPRELEASE}" render \
+          --app-file "${APP_COMMIT_ID}/deployment/app.yaml" \
+          --out "${FLUX_ARTIFACT_DIR}" \
+          --org "${APP_OWNER}" \
+          --app "${APP_REPO}" \
+          --environment "${APP_ENVIRONMENT}" \
+          --studio-environment "${STUDIO_ENVIRONMENT}" \
+          --image-repository "${APP_OWNER}altinnregistry01.azurecr.io/${RELEASE_NAME}" \
+          --image-tag "${TAGNAME}" \
+          --deployment-id "${DEPLOYMENT_ID}" \
+          --build-id "${BUILD_BUILDID}" \
+          --traceparent "${TRACEPARENT:-}" \
+          --tracestate "${TRACESTATE:-}" \
+          --runtime-version "$(echo "${VERSIONS}" | jq -r '.runtimeVersion')" \
+          --altinn-app-version "$(echo "${VERSIONS}" | jq -r '.altinnAppVersion')"
+
+        echo "Rendered HelmRelease:"
+        yq eval 'del(.spec.values.image)' "${FLUX_ARTIFACT_DIR}/${HELMRELEASE_FILE}"
+      failOnStderr: false
 
   - task: Bash@3
     displayName: 'Generate MaskinportenClient CR'
