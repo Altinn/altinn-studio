@@ -7,29 +7,40 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal static class V9PackageVersionResolver
 {
+    /// <param name="includeFiksClient">
+    /// Whether the version must also exist for Altinn.App.Clients.Fiks, which the app references and which moves to
+    /// the same version.
+    /// </param>
     public static async Task<string> ResolveLatestTargetVersion(
         string projectFolder,
         int targetMajorVersion,
         string minimumVersion,
+        bool includeFiksClient,
         CancellationToken cancellationToken
     )
     {
         var apiVersions = await SearchPackageVersions("Altinn.App.Api", projectFolder, cancellationToken);
         var coreVersions = await SearchPackageVersions("Altinn.App.Core", projectFolder, cancellationToken);
-        return ResolveLatestTargetVersion(apiVersions, coreVersions, targetMajorVersion, minimumVersion);
+        var fiksVersions = includeFiksClient
+            ? await SearchPackageVersions("Altinn.App.Clients.Fiks", projectFolder, cancellationToken)
+            : null;
+        return ResolveLatestTargetVersion(apiVersions, coreVersions, targetMajorVersion, minimumVersion, fiksVersions);
     }
 
     internal static string ResolveLatestTargetVersion(
         IReadOnlyCollection<string> apiVersions,
         IReadOnlyCollection<string> coreVersions,
         int targetMajorVersion,
-        string minimumVersion
+        string minimumVersion,
+        IReadOnlyCollection<string>? fiksVersions = null
     )
     {
         var coreVersionSet = coreVersions.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var fiksVersionSet = fiksVersions?.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var minimum = NuGetVersion.Parse(minimumVersion);
         var latest = apiVersions
             .Where(coreVersionSet.Contains)
+            .Where(value => fiksVersionSet?.Contains(value) ?? true)
             .Select(value => NuGetVersion.TryParse(value, out var version) ? version : null)
             .OfType<NuGetVersion>()
             .Where(v => v.Major == targetMajorVersion && v >= minimum)
@@ -39,8 +50,11 @@ internal static class V9PackageVersionResolver
 
         if (latest is null)
         {
+            var packages = fiksVersionSet is null
+                ? "Altinn.App.Api/Altinn.App.Core"
+                : "Altinn.App.Api/Altinn.App.Core/Altinn.App.Clients.Fiks";
             throw new InvalidOperationException(
-                $"Could not find a common Altinn.App.Api/Altinn.App.Core version with major version {targetMajorVersion} "
+                $"Could not find a common {packages} version with major version {targetMajorVersion} "
                     + $"at least {minimumVersion} in the configured NuGet package sources."
             );
         }

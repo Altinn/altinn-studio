@@ -268,4 +268,39 @@ public sealed class ProjectChecksTests : IDisposable
         Assert.True(checks.HasConditionalAltinnProjectReferences());
         Assert.False(checks.HasMixedAltinnReferences());
     }
+
+    [Fact]
+    public void SupportedSourceVersion_AcceptsPullRequestBuildsOfTheAppPackages()
+    {
+        var path = CreateTempFile(
+            """
+            <Project><ItemGroup>
+              <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.6845.pdf-preview-v8.e2930d84" />
+              <PackageReference Include="Altinn.App.Core.Experimental" Version="8.12.15-pr.6845.pdf-preview-v8.e2930d84" />
+            </ItemGroup></Project>
+            """
+        );
+        var checks = new ProjectChecks(path);
+
+        Assert.True(checks.SupportedSourceVersion());
+        Assert.False(checks.IsTargetVersion());
+    }
+
+    [Theory]
+    [InlineData("Altinn.App.Clients.Fiks", true)]
+    [InlineData("Altinn.App.Clients.Fiks.Experimental", true)]
+    [InlineData("Other.Package", false)]
+    public void ReferencesFiksClient_FindsTheReleasedPackageAndItsPullRequestBuilds(string package, bool expected)
+    {
+        var path = CreateTempFile(
+            $"""
+            <Project><ItemGroup>
+              <PackageReference Include="Altinn.App.Api" Version="8.12.18" />
+              <PackageReference Include="{package}" Version="8.12.18" />
+            </ItemGroup></Project>
+            """
+        );
+
+        Assert.Equal(expected, new ProjectChecks(path).ReferencesFiksClient());
+    }
 }
