@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   StudioButton,
@@ -53,17 +53,18 @@ type ShareChangesFormProps = Pick<ShareChangesDialogProps, 'onClose'>;
 
 function ShareChangesForm({ onClose }: ShareChangesFormProps): ReactElement {
   const { t } = useTranslation();
-  const { isLoading, setIsLoading, commitAndPushChanges, onBeforeShare } =
-    useVersionControlButtonsContext();
+  const { commitAndPushChanges, onBeforeShare } = useVersionControlButtonsContext();
   const { owner, repoName } = useGiteaHeaderContext();
-  const { refetch: refetchRepoStatus } = useRepoStatusQuery(owner, repoName);
-  const [preparedStatus, setPreparedStatus] = useState<RepoStatus>();
+  const { data: repoStatus, refetch: refetchRepoStatus } = useRepoStatusQuery(owner, repoName);
+  const preparation = useRef<Promise<RepoStatus | undefined>>(undefined);
+  const [isPrepared, setIsPrepared] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
   const [commitMessage, setCommitMessage] = useState('');
 
-  // The preparation runs each time the dialog opens, since it can change the files to share.
+  // The preparation runs each time the dialog opens, since it can change the files to share. Meanwhile, the dialog lists
+  // the changes in the status the header has, so the user can describe them.
   useEffect(() => {
-    const prepare = async () => {
-      setIsLoading(true);
+    const prepare = async (): Promise<RepoStatus | undefined> => {
       try {
         await onBeforeShare?.();
       } catch (error) {
@@ -71,31 +72,38 @@ function ShareChangesForm({ onClose }: ShareChangesFormProps): ReactElement {
         console.error(error);
       }
       const { data } = await refetchRepoStatus();
-      if (!data) return;
-      setPreparedStatus(data);
-      setIsLoading(false);
+      setIsPrepared(true);
+      return data;
     };
-    void prepare();
+    preparation.current = prepare();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const share = async () => {
+    setIsSharing(true);
+    const preparedStatus = await preparation.current;
+    if (preparedStatus && !hasChangesToShare(preparedStatus)) {
+      setIsSharing(false);
+      return;
+    }
     await commitAndPushChanges(commitMessage);
     onClose();
   };
 
-  if (isLoading || !preparedStatus) {
+  // The status the header has may not include the latest changes yet, so only the prepared status can say that there is
+  // nothing to share.
+  if (isSharing || !repoStatus || (!isPrepared && !hasChangesToShare(repoStatus))) {
     return <SyncLoadingIndicator heading={t('sync_header.controlling_service_status')} />;
   }
 
-  if (!hasChangesToShare(preparedStatus)) {
+  if (!hasChangesToShare(repoStatus)) {
     return <GiteaFetchCompleted heading={t('sync_header.nothing_to_push')} />;
   }
 
   return (
     <div className={classes.form}>
       <StudioParagraph>{t('sync_header.describe_and_validate_sub_message')}</StudioParagraph>
-      <FileChangesInfoModal fileChanges={preparedStatus.contentStatus} />
+      <FileChangesInfoModal fileChanges={repoStatus.contentStatus} />
       <StudioTextarea
         label={t('sync_header.describe_changes_made')}
         value={commitMessage}

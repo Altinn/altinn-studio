@@ -24,6 +24,8 @@ const changedLayout: RepoStatus = {
   repositoryStatus: 'Ok',
 };
 
+const nothingChanged: RepoStatus = { ...changedLayout, contentStatus: [] };
+
 const defaultProps: ShareChangesDialogProps = {
   open: true,
   onClose: vi.fn(),
@@ -49,7 +51,7 @@ describe('ShareChangesDialog', () => {
     ).toBeInTheDocument();
   });
 
-  it('lets the page prepare the files before it lists the changes to share', async () => {
+  it('fetches the status after the page has prepared the files', async () => {
     const calls: string[] = [];
     const onBeforeShare = vi.fn(async () => {
       calls.push('onBeforeShare');
@@ -63,26 +65,41 @@ describe('ShareChangesDialog', () => {
     await waitFor(() => expect(calls).toEqual(['onBeforeShare', 'getRepoStatus']));
   });
 
-  it('lists the changes to share also when the preparation fails', async () => {
+  it('shares the changes also when the preparation fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const getRepoStatus = vi.fn().mockResolvedValue(changedLayout);
+    const user = userEvent.setup();
+    const commitAndPushChanges = vi.fn().mockResolvedValue(undefined);
     const onBeforeShare = vi.fn(() => Promise.reject(new Error('failed')));
-    renderShareChangesDialog({}, { getRepoStatus }, { onBeforeShare });
+    renderShareChangesDialog({}, {}, { commitAndPushChanges, onBeforeShare });
 
-    await waitFor(() => expect(getRepoStatus).toHaveBeenCalled());
-    expect(onBeforeShare).toHaveBeenCalledTimes(1);
+    await user.click(await findShareButton());
+
+    await waitFor(() => expect(commitAndPushChanges).toHaveBeenCalledTimes(1));
   });
 
-  it('tells the user when there is nothing to share', async () => {
-    const getRepoStatus = vi.fn().mockResolvedValue({ ...changedLayout, contentStatus: [] });
-    renderShareChangesDialog({}, { getRepoStatus });
+  it('lists the changes the header has while the page prepares the files', () => {
+    const onBeforeShare = vi.fn(() => new Promise<void>(() => {}));
+    renderShareChangesDialog({}, {}, { onBeforeShare });
 
     expect(
-      await screen.findByRole('heading', { name: textMock('sync_header.nothing_to_push') }),
+      screen.getByText(textMock('sync_header.describe_and_validate_sub_message')),
     ).toBeInTheDocument();
+    expect(screen.getByLabelText(textMock('sync_header.describe_changes_made'))).toBeEnabled();
   });
 
-  it('shows the loading indicator until the preparation has the status, also before the header has it', () => {
+  it('waits for the preparation before it tells the user that there is nothing to share', () => {
+    const getRepoStatus = vi.fn(() => new Promise<RepoStatus>(() => {}));
+    renderShareChangesDialog({}, { getRepoStatus }, { repoStatus: nothingChanged });
+
+    expect(
+      screen.getByRole('heading', { name: textMock('sync_header.controlling_service_status') }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: textMock('sync_header.nothing_to_push') }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows the loading indicator until the preparation has the status, when the header does not have it', () => {
     const getRepoStatus = vi.fn(() => new Promise<RepoStatus>(() => {}));
     renderShareChangesDialog({}, { getRepoStatus }, { repoStatus: undefined });
 
@@ -102,6 +119,40 @@ describe('ShareChangesDialog', () => {
 
     expect(commitAndPushChanges).toHaveBeenCalledWith('Felt for e-postadresse');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares the changes once the preparation is done, when the user shares before', async () => {
+    const user = userEvent.setup();
+    const commitAndPushChanges = vi.fn().mockResolvedValue(undefined);
+    const preparation = Promise.withResolvers<void>();
+    const onBeforeShare = vi.fn(() => preparation.promise);
+    renderShareChangesDialog({}, {}, { commitAndPushChanges, onBeforeShare });
+
+    await user.click(await findShareButton());
+
+    expect(
+      screen.getByRole('heading', { name: textMock('sync_header.controlling_service_status') }),
+    ).toBeInTheDocument();
+    expect(commitAndPushChanges).not.toHaveBeenCalled();
+    preparation.resolve();
+    await waitFor(() => expect(commitAndPushChanges).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not share when the preparation finds nothing to share', async () => {
+    const user = userEvent.setup();
+    const commitAndPushChanges = vi.fn().mockResolvedValue(undefined);
+    const preparation = Promise.withResolvers<void>();
+    const onBeforeShare = vi.fn(() => preparation.promise);
+    const getRepoStatus = vi.fn().mockResolvedValue(nothingChanged);
+    renderShareChangesDialog({}, { getRepoStatus }, { commitAndPushChanges, onBeforeShare });
+
+    await user.click(await findShareButton());
+    preparation.resolve();
+
+    expect(
+      await screen.findByRole('heading', { name: textMock('sync_header.nothing_to_push') }),
+    ).toBeInTheDocument();
+    expect(commitAndPushChanges).not.toHaveBeenCalled();
   });
 
   it('closes when merge conflict mode becomes active', async () => {
@@ -137,20 +188,21 @@ const renderShareChangesDialog = (
   queries: Partial<ServicesContextProps> = {},
   contextProps: Partial<VersionControlButtonsContextProps> = {},
 ) => {
-  // The header and the assistant keep the repo status in the cache.
+  const contextValue = {
+    ...mockVersionControlButtonsContextValue,
+    repoStatus: changedLayout,
+    ...contextProps,
+  };
+  // The header keeps its repo status in the cache.
   const queryClient = createQueryClientMock();
-  queryClient.setQueryData([QueryKey.RepoStatus, org, app], changedLayout);
+  if (contextValue.repoStatus) {
+    queryClient.setQueryData([QueryKey.RepoStatus, org, app], contextValue.repoStatus);
+  }
   return renderWithProviders(
     { getRepoStatus: vi.fn().mockResolvedValue(changedLayout), ...queries },
     queryClient,
   )(
-    <VersionControlButtonsContext.Provider
-      value={{
-        ...mockVersionControlButtonsContextValue,
-        repoStatus: changedLayout,
-        ...contextProps,
-      }}
-    >
+    <VersionControlButtonsContext.Provider value={contextValue}>
       <ShareChangesDialog {...defaultProps} {...props} />
     </VersionControlButtonsContext.Provider>,
   );
