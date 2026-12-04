@@ -37,7 +37,7 @@ ALTINNAPP1012 | Process | Error | Exclusive gateway lists a flow with an empty c
 ALTINNAPP1013 | Process | Error | Process references an unknown data type
 ALTINNAPP1014 | Process | Error | PDF service task has no data type to store its PDFs in
 ALTINNAPP1015 | Process | Error | Data type cannot hold what the task stores in it
-ALTINNAPP1016 | Process | Warning | Data type must be app-owned
+ALTINNAPP1016 | Process | Error | Data type must be app-owned
 ALTINNAPP1017 | Process | Warning | Data type belongs to a task that does not exist
 ALTINNAPP1018 | Process | Warning | Process references a data type that the app skips
 ALTINNAPP1019 | Process | Warning | Exclusive gateway references an unknown data type
@@ -48,3 +48,5 @@ ALTINNAPP1023 | Process | Error | Exclusive gateway's default flow has a conditi
 ALTINNAPP1024 | Process | Error | Subform PDF service task names a UI folder it cannot render
 ALTINNAPP1026 | Process | Error | PDF service task's pdfLayoutName names a layout that does not exist
 ALTINNAPP1030 | Process | Error | Exclusive gateway routes on gatewayAction right after a service task that returns no action
+ALTINNAPP1031 | Process | Warning | Signing task can be completed without a signature
+ALTINNAPP1032 | Process | Error | Signing data type must require an action to read and write

@@ -557,6 +557,44 @@ internal static class ProcessFlowUtils
         }
     }
 
+    /// <summary>
+    /// Whether the condition is <c>["equals", ["gatewayAction"], action]</c>, with the arguments in either order, so
+    /// that it holds for that action alone. A condition of any other shape is not counted, whatever it holds for.
+    /// </summary>
+    internal static bool HoldsOnlyForAction(string condition, string action)
+    {
+        try
+        {
+            var value = JsonValue.Parse(condition);
+            if (value.Type != JsonType.Array)
+            {
+                return false;
+            }
+
+            var items = value.GetArrayValues().ToList();
+            return items.Count == 3
+                && IsFunction(items[0], "equals")
+                && (
+                    (IsGatewayAction(items[1]) && IsString(items[2], action))
+                    || (IsGatewayAction(items[2]) && IsString(items[1], action))
+                );
+        }
+        catch (NanoJsonException)
+        {
+            return false;
+        }
+
+        static bool IsGatewayAction(JsonValue item) =>
+            item.Type == JsonType.Array
+            && item.GetArrayValues().ToList() is { Count: 1 } call
+            && IsFunction(call[0], "gatewayAction");
+
+        static bool IsFunction(JsonValue item, string name) =>
+            item.Type == JsonType.String && item.GetString().Trim() == name;
+
+        static bool IsString(JsonValue item, string text) => item.Type == JsonType.String && item.GetString() == text;
+    }
+
     private static string FlowName(XElement flow) =>
         Id(flow) is { } id ? $"sequence flow '{id}'" : "a sequence flow without an id";
 
