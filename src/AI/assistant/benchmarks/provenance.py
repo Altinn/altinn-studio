@@ -176,6 +176,8 @@ def _hash_actor_prompt() -> str:
             SessionContext(
                 session_id="digest-session",
                 repo_path="digest-repo",
+                org="digest-org",
+                app="digest-app",
                 user_goal="digest-goal",
                 allow_app_changes=allow_app_changes,
                 form_spec_summary="digest-form-spec",

@@ -158,7 +158,9 @@ async def test_every_model_call_of_a_run_uses_the_masker_of_the_session():
 
     session_id = uuid.uuid4().hex
     with patch.object(runner, "run_once", run_once):
-        await runner.run_in_background(cast(AgentState, SimpleNamespace(session_id=session_id)), MagicMock())
+        await runner.run_in_background(
+            cast(AgentState, SimpleNamespace(session_id=session_id, repo_path="")), MagicMock()
+        )
 
     with session_masker(session_id) as masker:
         assert used == [masker]

@@ -5,10 +5,9 @@ export interface AssistantMessageData {
   message?: string;
   content?: string;
   timestamp?: string | number;
+  /** The files that Designer wrote into the working copy. */
   filesChanged?: string[];
   sources?: Source[];
-  /** The session branch that the assistant pushed a commit to. Designer checks out only this branch. */
-  pushedBranch?: string;
   traceId?: string;
   attachmentInstructionFlagged?: boolean;
   eventId?: string;
@@ -20,7 +19,7 @@ export interface AssistantMessageData {
  * sync with `_PHASE_*` constants in
  * `src/AI/assistant/agents/graph/nodes/agentic_loop_node.py`.
  */
-export type WorkflowPhase = 'thinking' | 'reading' | 'writing' | 'verifying' | 'committing';
+export type WorkflowPhase = 'thinking' | 'reading' | 'writing' | 'verifying' | 'saving';
 
 export interface WorkflowStatusData {
   message?: string;

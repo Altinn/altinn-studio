@@ -16,7 +16,7 @@ Code: `src/AI/assistant/benchmarks/manifest.py`, `src/AI/assistant/benchmarks/re
 
 Code: `src/AI/assistant/benchmarks/decisions.py`, `src/AI/assistant/benchmarks/planner.py`, `src/AI/assistant/benchmarks/generation.py`, `src/AI/assistant/benchmarks/agent_task.py`
 
-The kinds differ in how much of the agent they run. A decision eval sends a request to the request gate of production `RUNS` times, because the decision model does not always give the same probability. A planner eval sends a document from `benchmarks/assets` to spec extraction, one call to the planner model, and scores the form spec it returns. A generation eval replays one decision point: the conversation, the recorded system prompt and the tool list go to the model, but the tools do not run. Only the e2e eval runs tools, pushes a branch and renders pages.
+The kinds differ in how much of the agent they run. A decision eval sends a request to the request gate of production `RUNS` times, because the decision model does not always give the same probability. A planner eval sends a document from `benchmarks/assets` to spec extraction, one call to the planner model, and scores the form spec it returns. A generation eval replays one decision point: the conversation, the recorded system prompt and the tool list go to the model, but the tools do not run. Only the e2e eval runs tools and renders pages.
 
 ```mermaid
 flowchart LR
@@ -27,17 +27,17 @@ flowchart LR
 
 _From the fastest kind to the most complete kind. An e2e item takes minutes. A decision item takes seconds._
 
-There is one e2e eval for each app template in `src/App/template`. Each run makes a new app from the template, as Designer does (`bench_app.py`), and the assistant builds on it. `app_checks.py` then gives the committed app one score for each skill, from a rubric that finds fields by title, so two correct runs can use different IDs. The checks read the files and do not run the app. The browser render check and the render-fix loop are off by default (`BENCH_PREVIEW_CHECK`, `BENCH_RENDER_FIX`).
+There is one e2e eval for each app template in `src/App/template`. Each run makes a new app from the template, as Designer does (`bench_app.py`), and the assistant builds on it. `app_checks.py` then gives the app with the saved changes one score for each skill, from a rubric that finds fields by title, so two correct runs can use different IDs. The checks read the files and do not run the app. The browser render check and the render-fix loop are off by default (`BENCH_PREVIEW_CHECK`, `BENCH_RENDER_FIX`).
 
 ```mermaid
 flowchart TD
-  T["Copy the template, do Designer's steps, push"] --> A["The assistant builds and pushes a session branch"]
-  A --> B["Clone the branch and load the app"]
+  T["Copy the template, do Designer's steps, push"] --> A["The assistant builds on the files and answers with a change set"]
+  A --> B["Apply the change set to a clone and load the app"]
   B --> C["Structural scores and one score for each skill"]
   C --> D["Optional: render each page in Chromium"]
 ```
 
-_How `AgentTask` scores one built app. The committed repository is the ground truth, not the trace._
+_How `AgentTask` scores one built app. The files are the ground truth, not the trace._
 
 ## The check command
 

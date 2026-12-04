@@ -1,120 +1,137 @@
-"""Git commit for the session branch."""
+"""The working copy of one turn: the app files from Designer, in a git repository with no remote.
 
+The first commit holds the files as Designer sent them. It is the baseline of
+the turn. `save` commits on top of it, and the change set is the difference
+between the baseline and the last save.
+"""
+
+import base64
+import hashlib
+import shutil
 import subprocess
-from datetime import datetime
+import tempfile
+from collections.abc import Iterable
+from pathlib import Path, PurePosixPath
+from typing import TypedDict
 
-SHORT_HASH_LENGTH = 10
+WORKING_COPIES = Path(tempfile.gettempdir()) / "altinity_repos"
+
+# Git must keep the bytes as they are. Then a file in the change set, and a
+# file that `discard_file_changes` restores, keep the encoding and line endings
+# of the developer. The attributes of the app cannot change this rule.
+_KEEP_BYTES = "* -text -filter -ident -working-tree-encoding\n"
+
+# The commits stay in the working copy, so the author does not matter.
+_IDENTITY = ["-c", "user.name=Altinity Agent", "-c", "user.email=agent@altinn.studio", "-c", "commit.gpgsign=false"]
 
 
-def head_commit(repo_path: str) -> str | None:
-    """The full hash of HEAD, or None when the repository has no commits."""
-    result = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
-        cwd=repo_path,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip() if result.returncode == 0 else None
+def unpack(files: Iterable[tuple[str, bytes]], session_id: str) -> tuple[Path, str]:
+    """Write the files into a new repository, and commit them as the baseline.
+
+    Return the folder and the baseline commit. Raise `ValueError` for an
+    invalid path, see `path_parts`.
+    """
+    WORKING_COPIES.mkdir(exist_ok=True)
+    repo = Path(tempfile.mkdtemp(prefix=f"{session_id}_", dir=WORKING_COPIES))
+    try:
+        _git(str(repo), "init", "--quiet")
+        (repo / ".git" / "info").mkdir(exist_ok=True)
+        (repo / ".git" / "info" / "attributes").write_text(_KEEP_BYTES)
+        for path, data in files:
+            target = repo.joinpath(*path_parts(path))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        # Also the files that match .gitignore: Designer sends only files that
+        # the app has, and some apps commit a file that .gitignore matches.
+        _git(str(repo), "add", "--all", "--force")
+        _git(str(repo), *_IDENTITY, "commit", "--quiet", "--no-verify", "--allow-empty", "-m", "Baseline")
+    except BaseException:
+        remove(repo)
+        raise
+    return repo, _git(str(repo), "rev-parse", "HEAD").stdout.strip()
 
 
-def exists_in_head(repo_path: str, file_path: str) -> bool:
-    """Whether the last commit has the file."""
-    result = subprocess.run(["git", "cat-file", "-e", f"HEAD:{file_path}"], cwd=repo_path, capture_output=True)
+def remove(repo: str | Path) -> None:
+    """Delete a working copy that `unpack` made, and leave any other folder."""
+    if Path(repo).parent == WORKING_COPIES:
+        shutil.rmtree(repo, ignore_errors=True)
+
+
+def path_parts(path: str) -> tuple[str, ...]:
+    """The parts of an app file path. Raise `ValueError` for a path that is absolute, goes up, or is in `.git`."""
+    parts = PurePosixPath(path).parts
+    if not parts or parts[0] == "/" or ".." in parts or ".git" in parts or "\\" in path:
+        raise ValueError(f"Invalid app file path: {path!r}")
+    return parts
+
+
+def exists_at(repo_path: str, commit: str, file_path: str) -> bool:
+    """Whether the commit has the file."""
+    result = subprocess.run(["git", "cat-file", "-e", f"{commit}:{file_path}"], cwd=repo_path, capture_output=True)
     return result.returncode == 0
 
 
-def commit(message: str, repo_path: str | None = None, branch_name: str | None = None) -> str | None:
-    """Create branch if missing and commit, return hash, or None when nothing changed"""
-    try:
-        # Use provided branch name or create feature branch with timestamp
-        if branch_name:
-            target_branch = branch_name
-        else:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M")
-            target_branch = f"altinity_feature_{timestamp}"
+def save(repo_path: str, message: str) -> bool:
+    """Commit all changes that .gitignore does not match. Return False when nothing changed."""
+    _git(repo_path, "add", "--all")
+    if _git(repo_path, "diff", "--cached", "--quiet", check=False).returncode == 0:
+        return False
+    _git(repo_path, *_IDENTITY, "commit", "--quiet", "--no-verify", "-m", message)
+    return True
 
-        # Work in the target repository directory
-        cwd = repo_path if repo_path else None
 
-        # Check if we're on the branch already
-        try:
-            current_branch = subprocess.check_output(
-                ["git", "rev-parse", "--abbrev-ref", "HEAD"], text=True, cwd=cwd
-            ).strip()
+class FileChange(TypedDict):
+    """A file of the change set, with the keys that Designer reads."""
 
-            if current_branch != target_branch:
-                # Create and switch to feature branch if it doesn't exist
-                try:
-                    subprocess.run(["git", "checkout", target_branch], check=True, cwd=cwd)
-                except subprocess.CalledProcessError:
-                    # Branch doesn't exist, create it
-                    subprocess.run(["git", "checkout", "-b", target_branch], check=True, cwd=cwd)
-        except subprocess.CalledProcessError:
-            # Create branch
-            subprocess.run(["git", "checkout", "-b", target_branch], check=True, cwd=cwd)
+    path: str
+    # The SHA-256 of the baseline version, or None for a new file.
+    baseSha256: str | None
+    # The saved content as base64, or None for a deleted file.
+    dataBase64: str | None
 
-        # Stage all changes
-        subprocess.run(["git", "add", "."], check=True, cwd=cwd)
 
-        # Check if there are changes to commit
-        status_result = subprocess.run(["git", "status", "--porcelain"], cwd=cwd, capture_output=True, text=True)
-        if not status_result.stdout.strip():
-            print("No changes to commit")
-            return None  # Return None instead of failing
+def change_set(repo_path: str, baseline: str) -> list[FileChange]:
+    """The files that the saves changed, for Designer.
 
-        # Commit
-        subprocess.run(["git", "commit", "-m", message], capture_output=True, text=True, check=True, cwd=cwd)
+    Raise `subprocess.CalledProcessError` if git cannot read the repository.
+    """
+    return [
+        FileChange(
+            path=path,
+            baseSha256=_sha256(_blob(repo_path, baseline, path)),
+            dataBase64=_base64(_blob(repo_path, "HEAD", path)),
+        )
+        for path in sorted(_paths(repo_path, "diff", "--name-only", "--no-renames", "-z", baseline, "HEAD"))
+    ]
 
-        # Get commit hash
-        commit_hash = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=cwd).strip()
 
-        return commit_hash[:SHORT_HASH_LENGTH]
+def _blob(repo_path: str, commit: str, path: str) -> bytes | None:
+    result = subprocess.run(["git", "cat-file", "blob", f"{commit}:{path}"], cwd=repo_path, capture_output=True)
+    return result.stdout if result.returncode == 0 else None
 
-    except subprocess.CalledProcessError as e:
-        raise Exception(f"Git commit failed: {e}") from e
+
+def _sha256(data: bytes | None) -> str | None:
+    return None if data is None else hashlib.sha256(data).hexdigest()
+
+
+def _base64(data: bytes | None) -> str | None:
+    return None if data is None else base64.b64encode(data).decode()
 
 
 def uncommitted_files(repo_path: str) -> list[str]:
-    """Return the paths that are different from the last commit, and the untracked paths.
+    """Return the paths that are different from the last save, and the untracked paths.
 
-    The untracked paths include the files that git ignores. A commit leaves out
-    such a file, and `discard_unsaved` deletes it, so it is never saved.
-    Raise `subprocess.CalledProcessError` if `repo_path` is not a git repository.
+    The untracked paths include the files that git ignores. A save leaves out
+    such a file, so it never reaches the app. Raise
+    `subprocess.CalledProcessError` if `repo_path` is not a git repository.
     """
     tracked = _paths(repo_path, "diff", "--name-only", "-z", "HEAD")
     untracked = _paths(repo_path, "ls-files", "--others", "-z")
     return sorted(tracked | untracked)
 
 
-def unpushed_files(repo_path: str) -> list[str]:
-    """Return the paths in the local commits that no remote branch has.
-
-    A `git push` that succeeds moves the remote-tracking branch. Thus git has a
-    record of the commits on the remote. Raise `subprocess.CalledProcessError`
-    if `repo_path` is not a git repository.
-    """
-    return sorted(_paths(repo_path, "log", "--format=", "--name-only", "-z", "HEAD", "--not", "--remotes"))
-
-
-def discard_unsaved(repo_path: str) -> None:
-    """Make the clone equal to the commits that a remote branch has.
-
-    Remove the local commits that no remote branch has, the changes that are
-    not committed, and the untracked files, also the ignored files. Only the
-    tools of the model write files in the clone, so an ignored file is an edit
-    that the app does not have. Raise `subprocess.CalledProcessError` if
-    `repo_path` is not a git repository.
-    """
-    unpushed = _git(repo_path, "rev-list", "HEAD", "--not", "--remotes").stdout.split()
-    # The commits of a session are in a line, thus the parent of the oldest
-    # unpushed commit is on the remote.
-    saved = f"{unpushed[-1]}^" if unpushed else "HEAD"
-    _git(repo_path, "reset", "--hard", "--quiet", saved)
-    _git(repo_path, "clean", "-fdx", "--quiet")
-
-
-def _git(repo_path: str, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=repo_path, capture_output=True, text=True, check=True)
+def _git(repo_path: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], cwd=repo_path, capture_output=True, text=True, check=check)
 
 
 def _paths(repo_path: str, *args: str) -> set[str]:

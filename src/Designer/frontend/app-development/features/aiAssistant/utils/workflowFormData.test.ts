@@ -5,12 +5,11 @@ describe('createWorkflowFormData', () => {
   it('puts the message fields in the form', () => {
     const formData = createWorkflowFormData({
       goal: 'Lag et skjema',
-      branch: 'master',
       allowAppChanges: true,
     });
 
     expect(formData.get('goal')).toBe('Lag et skjema');
-    expect(formData.get('branch')).toBe('master');
+    expect(formData.has('branch')).toBe(false);
     expect(formData.get('allowAppChanges')).toBe('true');
     expect(formData.getAll('attachments')).toEqual([]);
   });
@@ -18,7 +17,6 @@ describe('createWorkflowFormData', () => {
   it('sends each attachment as a file with its name, type and bytes', async () => {
     const formData = createWorkflowFormData({
       goal: 'Lag et skjema fra vedleggene',
-      branch: 'master',
       allowAppChanges: false,
       attachments: [
         {

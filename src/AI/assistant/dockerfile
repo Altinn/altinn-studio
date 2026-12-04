@@ -8,9 +8,6 @@ WORKDIR /app
 
 RUN apt-get update && apt-get install -y ca-certificates git && rm -rf /var/lib/apt/lists/*
 
-RUN git config --system user.name "Altinity Agent" && \
-    git config --system user.email "agent@altinn.studio"
-
 # uv installs the Python version in .python-version, the same build that CI uses.
 ENV UV_PYTHON_INSTALL_DIR=/opt/python \
     UV_COMPILE_BYTECODE=1 \
@@ -19,8 +16,7 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python \
 
 COPY src/AI/assistant/pyproject.toml src/AI/assistant/uv.lock src/AI/assistant/.python-version ./
 
-RUN uv sync --locked --no-dev --no-install-project --extra preview && \
-    playwright install --with-deps chromium
+RUN uv sync --locked --no-dev --no-install-project
 
 COPY src/AI/assistant/agents/ ./agents/
 COPY src/AI/assistant/api/ ./api/

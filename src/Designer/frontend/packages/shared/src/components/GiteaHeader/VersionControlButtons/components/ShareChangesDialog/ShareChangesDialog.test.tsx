@@ -91,17 +91,46 @@ describe('ShareChangesDialog', () => {
     ).toBeInTheDocument();
   });
 
-  it('shares the changes with the description and closes', async () => {
+  it('shares the changes with the description', async () => {
     const user = userEvent.setup();
-    const commitAndPushChanges = vi.fn().mockResolvedValue(undefined);
+    const commitAndPushChanges = vi.fn().mockResolvedValue(true);
+    const onShared = vi.fn();
     const onClose = vi.fn();
-    renderShareChangesDialog({ onClose }, {}, { commitAndPushChanges });
+    renderShareChangesDialog({ onShared, onClose }, {}, { commitAndPushChanges });
 
     await user.type(await findDescriptionField(), 'Felt for e-postadresse');
     await user.click(await findShareButton());
 
     expect(commitAndPushChanges).toHaveBeenCalledWith('Felt for e-postadresse');
+    expect(onShared).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('closes when the share fails', async () => {
+    const user = userEvent.setup();
+    const commitAndPushChanges = vi.fn().mockResolvedValue(false);
+    const onShared = vi.fn();
+    const onClose = vi.fn();
+    renderShareChangesDialog({ onShared, onClose }, {}, { commitAndPushChanges });
+
+    await user.click(await findShareButton());
+
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onShared).not.toHaveBeenCalled();
+  });
+
+  it('shows the heading, the description and the buttons it gets', async () => {
+    renderShareChangesDialog({
+      heading: 'Vil du dele først?',
+      description: 'Assistenten bygger videre på endringene dine.',
+      children: <button>Fortsett</button>,
+    });
+
+    expect(screen.getByRole('dialog', { name: 'Vil du dele først?' })).toBeInTheDocument();
+    expect(
+      await screen.findByText('Assistenten bygger videre på endringene dine.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fortsett' })).toBeInTheDocument();
   });
 
   it('closes when merge conflict mode becomes active', async () => {

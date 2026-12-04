@@ -6,8 +6,8 @@ Code: `src/AI/assistant/api/main.py`, `src/AI/assistant/api/routes/agent.py`, `s
 
 ```mermaid
 flowchart TD
-  A["Check rate limits and headers"] --> B["Clone the repo for the session"]
-  B --> C["Save attachments to disk"]
+  A["Check rate limits and headers"] --> B["Save attachments to disk"]
+  B --> C["Write the app files into a working copy"]
   C --> D["Make AgentState with the stored history"]
   D --> E["Start run_in_background, return accepted"]
 ```

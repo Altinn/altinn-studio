@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -12,6 +13,9 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Hubs.Assistant;
+using Altinn.Studio.Designer.Hubs.EntityUpdate;
+using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.Models.Assistant;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
@@ -44,6 +48,13 @@ public class AssistantWebSocketService : IAssistantWebSocketService, IDisposable
     private const string SecureWebSocketScheme = "wss";
     private const string InsecureWebSocketScheme = "ws";
     private const string SecureHttpScheme = "https";
+    private const string AssistantMessageType = "assistant_message";
+
+    // The assistant sends the change set and the branch it worked on. Designer replaces them with the paths of the
+    // files that changed, which the browser and the database get.
+    private const string ChangesField = "changes";
+    private const string BranchField = "branch";
+    private const string FilesChangedField = "filesChanged";
 
     // The command continues without the acknowledgement after this time.
     private static readonly TimeSpan s_registrationTimeout = TimeSpan.FromSeconds(5);
@@ -58,6 +69,7 @@ public class AssistantWebSocketService : IAssistantWebSocketService, IDisposable
     private readonly ILogger<AssistantWebSocketService> _logger;
     private readonly AssistantSettings _settings;
     private readonly IHubContext<AssistantProxyHub, IAssistantClient> _hubContext;
+    private readonly IHubContext<EntityUpdatedHub, IEntityUpdateClient> _entityUpdatedHubContext;
     private readonly IServiceScopeFactory _scopeFactory;
 
     private readonly ConcurrentDictionary<string, DeveloperConnection> _connections = new();
@@ -67,12 +79,14 @@ public class AssistantWebSocketService : IAssistantWebSocketService, IDisposable
         ILogger<AssistantWebSocketService> logger,
         IOptions<AssistantSettings> settings,
         IHubContext<AssistantProxyHub, IAssistantClient> hubContext,
+        IHubContext<EntityUpdatedHub, IEntityUpdateClient> entityUpdatedHubContext,
         IServiceScopeFactory scopeFactory
     )
     {
         _logger = logger;
         _settings = settings.Value;
         _hubContext = hubContext;
+        _entityUpdatedHubContext = entityUpdatedHubContext;
         _scopeFactory = scopeFactory;
     }
 
@@ -299,6 +313,7 @@ public class AssistantWebSocketService : IAssistantWebSocketService, IDisposable
                         continue;
                     }
 
+                    await TryApplyChangeSet(developer, messageNode);
                     await TryPersistAssistantMessageAsync(developer, messageNode);
 
                     var message = JsonSerializer.SerializeToElement(messageNode);
@@ -341,6 +356,119 @@ public class AssistantWebSocketService : IAssistantWebSocketService, IDisposable
     }
 
     /// <summary>
+    /// Writes the change set of an assistant answer into the developer's working copy of the thread's app. Then it
+    /// replaces the change set in the event with the files that changed, so the browser and the database get only
+    /// the paths. If Designer writes nothing, the answer ends with a sentence that says why. Any replica can do
+    /// this, and a second apply of the same answer finds the files already changed.
+    /// </summary>
+    internal async Task TryApplyChangeSet(string developer, JsonNode message)
+    {
+        if (
+            message["type"]?.GetValue<string>() != AssistantMessageType
+            || message["data"] is not JsonObject data
+            || data[ChangesField] is not JsonNode changesNode
+        )
+        {
+            return;
+        }
+
+        data.Remove(ChangesField);
+        string? branch = ReadOptional(data, BranchField, AsString);
+        data.Remove(BranchField);
+        data[FilesChangedField] = new JsonArray();
+        string? notice;
+        try
+        {
+            List<AssistantFileChange> changes = changesNode.Deserialize<List<AssistantFileChange>>() ?? [];
+            notice = await ApplyChangeSet(developer, message, branch, changes);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to apply the changes of an assistant message for {Developer}", developer);
+            notice = "Jeg fikk ikke lagt inn endringene i appen. Prøv igjen om litt.";
+        }
+
+        if (notice is not null)
+        {
+            data["content"] = $"{ReadOptional(data, "content", AsString)}\n\n{notice}".TrimStart();
+        }
+    }
+
+    /// <summary>
+    /// Applies the changes to the app of the message's thread. If Designer writes them, the message lists the files.
+    /// </summary>
+    /// <returns>The sentence that says why Designer wrote nothing, or null.</returns>
+    private async Task<string?> ApplyChangeSet(
+        string developer,
+        JsonNode message,
+        string? branch,
+        List<AssistantFileChange> changes
+    )
+    {
+        if (changes.Count == 0 || !Guid.TryParse(message["session_id"]?.GetValue<string>(), out Guid threadId))
+        {
+            return null;
+        }
+
+        using var scope = _scopeFactory.CreateScope();
+        var chatService = scope.ServiceProvider.GetRequiredService<IChatService>();
+        ChatThreadEntity? thread = await chatService.GetDeveloperThread(threadId, developer);
+        if (thread is null)
+        {
+            return null;
+        }
+
+        var workingCopy = scope.ServiceProvider.GetRequiredService<IAssistantWorkingCopy>();
+        AssistantChangeSetOutcome outcome = await workingCopy.Apply(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(thread.Org, thread.App, developer),
+            branch,
+            changes
+        );
+        if (outcome is AssistantChangeSetOutcome.Applied)
+        {
+            message["data"]![FilesChangedField] = new JsonArray([
+                .. changes.Select(change => JsonValue.Create(change.Path)),
+            ]);
+            await NotifyAppTabs(developer, thread);
+        }
+
+        return outcome switch
+        {
+            AssistantChangeSetOutcome.BranchChanged =>
+                "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet.",
+            AssistantChangeSetOutcome.Conflict conflict =>
+                $"Jeg la ikke inn endringene i appen, fordi du endret {NorwegianList(conflict.Files)} "
+                    + "mens jeg jobbet. Be meg om endringene igjen hvis du fortsatt vil ha dem.",
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Tells each tab of the developer that has the app open to read the app again, so the editors and the count
+    /// of changes to share show the assistant's changes.
+    /// </summary>
+    private async Task NotifyAppTabs(string developer, ChatThreadEntity thread)
+    {
+        try
+        {
+            await _entityUpdatedHubContext
+                .Clients.Group(developer)
+                .EntityUpdated(new EntityUpdated(EntityConstants.AppFiles, thread.Org, thread.App));
+        }
+        catch (Exception ex)
+        {
+            // The changes are in the working copy, so the answer must not say otherwise.
+            _logger.LogError(ex, "Failed to tell the tabs of {Developer} that the app changed", developer);
+        }
+    }
+
+    private static string NorwegianList(IReadOnlyList<string> paths)
+    {
+        string[] items = [.. paths.Select(path => $"`{path}`")];
+        return items.Length < 2 ? string.Concat(items) : $"{string.Join(", ", items[..^1])} og {items[^1]}";
+    }
+
+    /// <summary>
     /// Saves an assistant answer in the developer's thread and adds the id of the saved message to the
     /// event. The save needs only the thread id and the developer, so any replica can save the answer.
     /// If the save fails, this method logs the error, and the listener forwards the event without the id.
@@ -349,7 +477,7 @@ public class AssistantWebSocketService : IAssistantWebSocketService, IDisposable
     {
         try
         {
-            if (message["type"]?.GetValue<string>() != "assistant_message")
+            if (message["type"]?.GetValue<string>() != AssistantMessageType)
             {
                 return;
             }
@@ -375,7 +503,11 @@ public class AssistantWebSocketService : IAssistantWebSocketService, IDisposable
                 return;
             }
 
-            List<string>? filesChanged = ReadOptional(data, "filesChanged", node => node.Deserialize<List<string>>());
+            List<string>? filesChanged = ReadOptional(
+                data,
+                FilesChangedField,
+                node => node.Deserialize<List<string>>()
+            );
             List<ChatSourceEntity>? sources = ReadOptional(
                 data,
                 "sources",

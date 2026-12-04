@@ -23,11 +23,6 @@ dependencies = [
     { name = "websockets" },
 ]
 
-[package.optional-dependencies]
-preview = [
-    { name = "playwright" },
-]
-
 [package.dev-dependencies]
 dev = [
     { name = "playwright" },
@@ -47,7 +42,6 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.18" },
     { name = "langfuse", specifier = ">=5.2.0,<6" },
     { name = "openai", specifier = ">=2.30.0" },
-    { name = "playwright", marker = "extra == 'preview'", specifier = ">=1.49.0" },
     { name = "pydantic", specifier = ">=2.12.5" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "pyyaml", specifier = ">=6.0" },
@@ -56,7 +50,6 @@ requires-dist = [
     { name = "uvicorn", specifier = ">=0.42.0" },
     { name = "websockets", specifier = ">=16.0" },
 ]
-provides-extras = ["preview"]
 
 [package.metadata.requires-dev]
 dev = [

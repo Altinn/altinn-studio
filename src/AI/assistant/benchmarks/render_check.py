@@ -8,7 +8,6 @@ and it keeps the working copy owned by the user the preview renders for.
 from __future__ import annotations
 
 import contextlib
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,11 +25,6 @@ XSRF_HEADER_NAME = "X-XSRF-TOKEN"
 
 ERROR_SELECTOR = '[data-testid="AltinnError"], [data-fatal-error]'
 RENDERED_OR_ERROR_SELECTOR = f"#finishedLoading, #readyForPrint, {ERROR_SELECTOR}"
-APP_DIR_NAME = "App"
-UI_DIR_NAME = "ui"
-LAYOUT_SETTINGS_FILE_NAME = "Settings.json"
-PAGES_KEY = "pages"
-PAGE_ORDER_KEY = "order"
 PREVIEW_IFRAME_SELECTOR = "#app-frontend-react-iframe"
 
 THROWN_ERROR_PATTERN = re.compile(
@@ -69,15 +63,8 @@ def render_check(
     branch: str,
     page_order: list[str],
     storage_state_path: Path,
-    host_resolver_rules: str | None = None,
 ) -> list[PageRenderResult]:
-    """Render-check every ordered page of `branch`.
-
-    `host_resolver_rules` is Chromium's `--host-resolver-rules`. Chromium pins
-    `*.localhost` to 127.0.0.1 (RFC 6761) and ignores DNS, so in a container it
-    is the only way to reach compose addresses; route rewrites miss the login
-    redirects. Synchronous Playwright; call via `asyncio.to_thread`.
-    """
+    """Render-check every ordered page of `branch`. Synchronous Playwright."""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as error:
@@ -86,10 +73,9 @@ def render_check(
         ) from error
 
     studio_base = studio_base.rstrip("/")
-    launch_args = [f"--host-resolver-rules={host_resolver_rules}"] if host_resolver_rules else []
     with sync_playwright() as playwright:
         try:
-            browser = playwright.chromium.launch(args=launch_args)
+            browser = playwright.chromium.launch()
         except Exception as error:
             raise PreviewCheckUnavailable(f"could not launch Chromium: {error}") from error
         try:
@@ -100,31 +86,6 @@ def render_check(
             return _check_pages(page, first_page_url, page_order)
         finally:
             browser.close()
-
-
-def read_page_order(repo_root: Path) -> list[str]:
-    """`pages.order` of the app's primary layout set.
-
-    With several ordered layout sets the longest wins, as the benchmark does.
-    """
-    best: list[str] = []
-    ui_dir = repo_root / APP_DIR_NAME / UI_DIR_NAME
-    if not ui_dir.is_dir():
-        return best
-    for settings_path in sorted(ui_dir.rglob(LAYOUT_SETTINGS_FILE_NAME)):
-        try:
-            settings = json.loads(settings_path.read_text(encoding="utf-8"))
-        except OSError, json.JSONDecodeError:
-            continue
-        if not isinstance(settings, dict):
-            continue
-        pages = settings.get(PAGES_KEY)
-        if not isinstance(pages, dict):
-            continue
-        order = pages.get(PAGE_ORDER_KEY)
-        if isinstance(order, list) and len(order) > len(best):
-            best = [p for p in order if isinstance(p, str)]
-    return best
 
 
 def swap_layout_in_preview_url(url: str, layout: str) -> str | None:
