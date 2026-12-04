@@ -13,8 +13,6 @@ export enum BuildResult {
   none = 'none',
   partiallySucceeded = 'partiallySucceeded',
   succeeded = 'succeeded',
-  // Only a deploy has it, never a build: Flux tries the app's first install again until it succeeds.
-  retrying = 'retrying',
 }
 
 export interface Build {

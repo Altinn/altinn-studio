@@ -93,12 +93,6 @@ internal static partial class ServiceTelemetry
             public const string Result = Prefix + "result";
 
             /// <summary>
-            /// Why the notice that an app's first install still fails was not sent: ended, when an attempt succeeded
-            /// or Flux stopped trying, or replaced, when a newer deploy or an undeploy took its place.
-            /// </summary>
-            public const string RetryNoticeSkipped = Prefix + "retry_notice.skipped";
-
-            /// <summary>
             /// What made Designer queue the pipeline: manual, for a deploy or undeploy someone asked for, or
             /// inactivity, for the nightly undeploy of an inactive app.
             /// </summary>

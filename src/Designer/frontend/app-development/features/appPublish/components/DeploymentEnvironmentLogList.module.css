@@ -37,8 +37,7 @@
 .none {
   background-color: var(--ds-color-info-surface-tinted);
 }
-.partiallySucceeded,
-.retrying {
+.partiallySucceeded {
   background-color: var(--ds-color-warning-surface-tinted);
 }
 .succeeded {
@@ -62,8 +61,7 @@
 .noneIcon {
   color: var(--ds-color-info-border-default);
 }
-.partiallySucceededIcon,
-.retryingIcon {
+.partiallySucceededIcon {
   color: var(--ds-color-warning-border-default);
 }
 .succeededIcon {

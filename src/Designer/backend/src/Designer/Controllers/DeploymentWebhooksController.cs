@@ -9,13 +9,11 @@ using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Repository;
 using Altinn.Studio.Designer.Repository.Models;
-using Altinn.Studio.Designer.Scheduling;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Telemetry;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
-using Quartz;
 
 namespace Altinn.Studio.Designer.Controllers;
 
@@ -33,15 +31,20 @@ public class DeploymentWebhooksController : ControllerBase
     private readonly IHubContext<EntityUpdatedHub, IEntityUpdateClient> _entityUpdatedHubContext;
     private readonly IDeploymentService _deploymentService;
     private readonly IDeploymentRepository _deploymentRepository;
-    private readonly ISchedulerFactory _schedulerFactory;
     private readonly AppDeployMetrics _metrics;
+
+    /// <summary>
+    /// How long after the pipeline a failed install that Flux will retry doesn't end the deploy, such as while the
+    /// cluster adds a node. It is shorter than the 15 minutes after which Studio takes a deploy with no result from
+    /// Flux for succeeded, so that the next failed attempt ends the deploy before then.
+    /// </summary>
+    private static readonly TimeSpan s_installRetryGracePeriod = TimeSpan.FromMinutes(10);
 
     public DeploymentWebhooksController(
         IDeployEventRepository deployEventRepository,
         IHubContext<EntityUpdatedHub, IEntityUpdateClient> entityUpdatedHubContext,
         IDeploymentService deploymentService,
         IDeploymentRepository deploymentRepository,
-        ISchedulerFactory schedulerFactory,
         AppDeployMetrics metrics
     )
     {
@@ -49,7 +52,6 @@ public class DeploymentWebhooksController : ControllerBase
         _entityUpdatedHubContext = entityUpdatedHubContext;
         _deploymentService = deploymentService;
         _deploymentRepository = deploymentRepository;
-        _schedulerFactory = schedulerFactory;
         _metrics = metrics;
     }
 
@@ -85,43 +87,39 @@ public class DeploymentWebhooksController : ControllerBase
         var buildId = resolveResult.BuildId!;
         RootSpan.Of(HttpContext).SetAppDeployBuild(buildId);
 
-        if (deployment.HasFinalEvent)
+        // Flux keeps trying a failed first install, so an attempt can succeed after an earlier one ended the deploy.
+        bool isInstallSucceededAfterFailure =
+            eventType == DeployEventType.InstallSucceeded
+            && deployment.Events.Any(e => e.EventType == DeployEventType.InstallFailed)
+            && deployment.Events.All(e => e.EventType != DeployEventType.InstallSucceeded);
+        if (deployment.HasFinalEvent && !isInstallSucceededAfterFailure)
         {
             return Ok();
         }
 
-        // Flux tries an app's first install again until it succeeds, so a failed attempt doesn't end the deploy.
-        if (eventType == DeployEventType.InstallFailed && request.WillRetry)
+        if (eventType == DeployEventType.InstallFailed && request.WillRetry && IsInGracePeriod(deployment, request))
         {
-            eventType = DeployEventType.InstallRetrying;
-        }
-
-        // Scheduled before the attempt is stored, so that a failure in between leaves the next attempt to schedule it.
-        if (
-            eventType == DeployEventType.InstallRetrying
-            && !deployment.Events.Any(e => e.EventType == DeployEventType.InstallRetrying)
-        )
-        {
-            await ScheduleRetryNoticeAsync(org, app, buildId, request, cancellationToken);
+            return Ok();
         }
 
         var deployEvent = CreateDeployEvent(eventType, request);
 
         await _deployEventRepository.AddAsync(org, buildId, deployEvent, cancellationToken);
-        RecordFinalEvent(deployment, eventType, request);
-
-        if (eventType != DeployEventType.InstallRetrying)
+        // The failure was recorded as the deploy's result, so a later success is not counted again.
+        if (!isInstallSucceededAfterFailure)
         {
-            await _deploymentService.SendToSlackAsync(
-                org,
-                AltinnEnvironment.FromName(request.Environment),
-                app,
-                eventType,
-                buildId,
-                deployment.Events.FirstOrDefault()?.Created,
-                cancellationToken
-            );
+            RecordFinalEvent(deployment, eventType, request);
         }
+
+        await _deploymentService.SendToSlackAsync(
+            org,
+            AltinnEnvironment.FromName(request.Environment),
+            app,
+            eventType,
+            buildId,
+            deployment.Events.FirstOrDefault()?.Created,
+            cancellationToken
+        );
 
         await PublishEntityUpdatedAsync(deployment);
 
@@ -129,40 +127,14 @@ public class DeploymentWebhooksController : ControllerBase
     }
 
     /// <summary>
-    /// Schedules the notice that the app hasn't started, for <see cref="InstallRetryNoticeJobConstants.NoticeAfter"/>
-    /// after the deploy's first failed attempt. The job sends it only if no attempt has succeeded by then.
+    /// Whether a failed install comes so soon after the pipeline that the next attempt may still succeed.
     /// </summary>
-    private async Task ScheduleRetryNoticeAsync(
-        string org,
-        string app,
-        string buildId,
-        DeployEventRequest request,
-        CancellationToken cancellationToken
-    )
+    private static bool IsInGracePeriod(DeploymentEntity deployment, DeployEventRequest request)
     {
-        IScheduler scheduler = await _schedulerFactory.GetScheduler(cancellationToken);
-        IJobDetail job = JobBuilder
-            .Create<InstallRetryNoticeJob>()
-            .WithIdentity(InstallRetryNoticeJobConstants.JobKey(org, app, buildId))
-            .UsingJobData(InstallRetryNoticeJobConstants.Arguments.Org, org)
-            .UsingJobData(InstallRetryNoticeJobConstants.Arguments.App, app)
-            .UsingJobData(InstallRetryNoticeJobConstants.Arguments.BuildId, buildId)
-            .UsingJobData(InstallRetryNoticeJobConstants.Arguments.Environment, request.Environment)
-            .Build();
-        ITrigger trigger = TriggerBuilder
-            .Create()
-            .WithIdentity(InstallRetryNoticeJobConstants.TriggerKey(org, app, buildId))
-            .StartAt(request.Timestamp + InstallRetryNoticeJobConstants.NoticeAfter)
-            .Build();
-
-        try
-        {
-            await scheduler.ScheduleJob(job, trigger, cancellationToken);
-        }
-        catch (ObjectAlreadyExistsException)
-        {
-            // Another copy of the first attempt scheduled it.
-        }
+        DateTimeOffset start =
+            deployment.Events.FirstOrDefault(e => e.EventType == DeployEventType.PipelineSucceeded)?.Timestamp
+            ?? new DateTimeOffset(DateTime.SpecifyKind(deployment.Created, DateTimeKind.Utc));
+        return request.Timestamp - start < s_installRetryGracePeriod;
     }
 
     /// <summary>

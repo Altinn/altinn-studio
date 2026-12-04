@@ -16,8 +16,7 @@ export interface PipelineDeployment {
 export type DeployEvent = {
   message: string;
   timestamp: string;
-  eventType:
-    EventType | SucceededEventType | FailedEventType | WarningEventType | RetryingEventType;
+  eventType: EventType | SucceededEventType | FailedEventType | WarningEventType;
   created: string;
   origin: 'Internal' | 'Webhook' | 'PollingJob';
 };
@@ -44,11 +43,6 @@ export enum FailedEventType {
 
 export enum WarningEventType {
   ResourceRegistryPublishFailed = 'ResourceRegistryPublishFailed',
-}
-
-// A failed install that Flux will try again, so the deploy hasn't ended.
-export enum RetryingEventType {
-  InstallRetrying = 'InstallRetrying',
 }
 
 const succeededEventTypeValues = Object.values(SucceededEventType);
@@ -89,24 +83,13 @@ export const getDeployStatus = (deployment: PipelineDeployment | undefined): Bui
       return BuildResult.failed;
     }
 
-    // Designer stores events as they arrive, so Flux's result can come before the pipeline's. The result decides.
-    const resultEventType = deployment.events.findLast(
-      (event) =>
-        succeededEventTypeValues.includes(event.eventType as SucceededEventType) ||
-        failedEventTypeValues.includes(event.eventType as FailedEventType),
-    )?.eventType;
-
-    if (succeededEventTypeValues.includes(resultEventType as SucceededEventType)) {
+    if (succeededEventTypeValues.includes(lastEventType as SucceededEventType)) {
       if (warnings.length > 0) {
         return BuildResult.partiallySucceeded;
       }
       return BuildResult.succeeded;
-    } else if (failedEventTypeValues.includes(resultEventType as FailedEventType)) {
+    } else if (failedEventTypeValues.includes(lastEventType as FailedEventType)) {
       return BuildResult.failed;
-    } else if (
-      deployment.events.some((event) => event.eventType === RetryingEventType.InstallRetrying)
-    ) {
-      return BuildResult.retrying;
     } else {
       const isDeprecatedPipeline = deployment?.events.some(
         (deployEvent) => deployEvent.eventType === EventType.DeprecatedPipelineScheduled,

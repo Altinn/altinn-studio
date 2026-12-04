@@ -12,7 +12,6 @@ import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmen
 import {
   FailedEventType,
   EventType,
-  RetryingEventType,
   SucceededEventType,
   type PipelineDeployment,
   WarningEventType,
@@ -215,43 +214,6 @@ describe('DeploymentEnvironmentLogList', () => {
           ).toBeInTheDocument();
         },
       );
-
-      it('renders that the app has not started yet while Flux retries its install', () => {
-        render({
-          pipelineDeploymentList: [
-            {
-              ...pipelineDeployment,
-              events: [{ ...deployEvent, eventType: RetryingEventType.InstallRetrying }],
-            },
-          ],
-        });
-        expect(
-          screen.getByText(textMock('app_deployment.pipeline_deployment.build_result.retrying')),
-        ).toBeInTheDocument();
-      });
-
-      it('renders an older deploy whose install was still retrying as failed', () => {
-        render({
-          pipelineDeploymentList: [
-            {
-              ...pipelineDeployment,
-              id: '2',
-              build: { ...pipelineDeployment.build, id: '2' },
-              events: [{ ...deployEvent, eventType: SucceededEventType.InstallSucceeded }],
-            },
-            {
-              ...pipelineDeployment,
-              events: [{ ...deployEvent, eventType: RetryingEventType.InstallRetrying }],
-            },
-          ],
-        });
-        expect(
-          screen.getByText(textMock('app_deployment.pipeline_deployment.build_result.failed')),
-        ).toBeInTheDocument();
-        expect(
-          screen.queryByText(textMock('app_deployment.pipeline_deployment.build_result.retrying')),
-        ).not.toBeInTheDocument();
-      });
 
       it.each(Object.values(SucceededEventType))(
         'renders when deployment succeeded with event %s',
@@ -612,32 +574,6 @@ describe('DeploymentEnvironmentLogList', () => {
       app,
       isProduction: defaultProps.isProduction,
       deployStartTime: new Date(buildStart).getTime(),
-      deployFinishTime: undefined,
-    });
-  });
-
-  it('leaves the grafana log link open-ended while the install is retrying', () => {
-    const deployStart = new Date().toISOString();
-
-    render({
-      pipelineDeploymentList: [
-        {
-          ...pipelineDeployment,
-          build: { ...pipelineDeployment.build, started: deployStart, finished: deployStart },
-          events: [
-            { ...deployEvent, eventType: EventType.PipelineScheduled, created: deployStart },
-            { ...deployEvent, eventType: RetryingEventType.InstallRetrying, created: deployStart },
-          ],
-        },
-      ],
-    });
-
-    expect(grafanaPodLogsUrlMock).toHaveBeenCalledWith({
-      org,
-      env: defaultProps.envName,
-      app,
-      isProduction: defaultProps.isProduction,
-      deployStartTime: new Date(deployStart).getTime(),
       deployFinishTime: undefined,
     });
   });

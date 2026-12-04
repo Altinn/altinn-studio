@@ -31,7 +31,6 @@ const getIcon = (buildResult: BuildResult) => {
       return <XMarkOctagonFillIcon className={classnames} />;
     case BuildResult.canceled:
     case BuildResult.partiallySucceeded:
-    case BuildResult.retrying:
       return <ExclamationmarkTriangleFillIcon className={classnames} />;
     case BuildResult.succeeded:
       return <CheckmarkCircleFillIcon className={classnames} />;
@@ -85,8 +84,8 @@ export const DeploymentEnvironmentLogList = ({
               </StudioTable.Row>
             </StudioTable.Head>
             <StudioTable.Body>
-              {pipelineDeploymentList.map((deploy: PipelineDeployment, index: number) => {
-                const deploymentStatus = getLogStatus(deploy, index);
+              {pipelineDeploymentList.map((deploy: PipelineDeployment) => {
+                const deploymentStatus = getDeployStatus(deploy);
                 const areLogsAvailable =
                   deploy.build?.started != null &&
                   DateUtils.isDateWithinDays(deploy.build.started, 30);
@@ -115,12 +114,11 @@ export const DeploymentEnvironmentLogList = ({
                       )}
                     >
                       {deploy.deploymentType === 'Deploy' &&
-                      (deploymentStatus === BuildResult.failed ||
-                        deploymentStatus === BuildResult.retrying) &&
+                      deploymentStatus === BuildResult.failed &&
                       areLogsAvailable ? (
                         <span>
                           <Trans
-                            i18nKey={`app_deployment.pipeline_deployment.build_result.${deploymentStatus}.details`}
+                            i18nKey={`app_deployment.pipeline_deployment.build_result.failed.details`}
                             components={{
                               grafana: (() => {
                                 const deployStart =
@@ -129,11 +127,9 @@ export const DeploymentEnvironmentLogList = ({
 
                                 const deployFinish =
                                   deploy.events.at(-1)?.created ?? deploy.build?.finished;
-                                // Flux is still trying, so later attempts log after the last event.
-                                const deployFinishTime =
-                                  deployFinish && deploymentStatus !== BuildResult.retrying
-                                    ? new Date(deployFinish).getTime()
-                                    : undefined;
+                                const deployFinishTime = deployFinish
+                                  ? new Date(deployFinish).getTime()
+                                  : undefined;
 
                                 return (
                                   <StudioLink
@@ -251,13 +247,6 @@ export const DeploymentEnvironmentLogList = ({
     </>
   );
 };
-
-// The list is newest first. An older deploy whose install was still retrying never started: a later deploy or
-// undeploy replaced it.
-function getLogStatus(deployment: PipelineDeployment, index: number): BuildResult {
-  const status = getDeployStatus(deployment);
-  return index > 0 && status === BuildResult.retrying ? BuildResult.failed : status;
-}
 
 function getStatusTextByDeploymentType(
   deployment: PipelineDeployment,

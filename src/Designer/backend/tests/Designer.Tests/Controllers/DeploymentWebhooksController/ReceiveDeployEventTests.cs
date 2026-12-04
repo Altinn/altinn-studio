@@ -11,7 +11,6 @@ using Altinn.Studio.Designer.Infrastructure.Maskinporten;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Repository.Models;
-using Altinn.Studio.Designer.Scheduling;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Telemetry;
 using Designer.Tests.Controllers.ApiTests;
@@ -29,7 +28,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
-using Quartz;
 using Xunit;
 
 namespace Designer.Tests.Controllers.DeploymentWebhooksController;
@@ -66,8 +64,7 @@ public class ReceiveDeployEventTests
         bool shouldAuthenticate,
         string scope = null,
         AppDeployMetrics metrics = null,
-        INotificationService notifications = null,
-        IScheduler scheduler = null
+        INotificationService notifications = null
     )
     {
         string configPath = GetConfigPath();
@@ -99,15 +96,6 @@ public class ReceiveDeployEventTests
                     if (notifications is not null)
                     {
                         services.Replace(ServiceDescriptor.Singleton(notifications));
-                    }
-
-                    if (scheduler is not null)
-                    {
-                        var schedulerFactory = new Mock<ISchedulerFactory>();
-                        schedulerFactory
-                            .Setup(f => f.GetScheduler(It.IsAny<CancellationToken>()))
-                            .ReturnsAsync(scheduler);
-                        services.Replace(ServiceDescriptor.Singleton(schedulerFactory.Object));
                     }
 
                     // Remove the IssuerSchemeCacheInitializer to avoid HTTP calls during test startup
@@ -459,160 +447,6 @@ public class ReceiveDeployEventTests
     }
 
     [Fact]
-    public async Task ReceiveDeployEvent_WithInstallFailedThatFluxRetries_KeepsTheDeployOpenUntilAnAttemptSucceeds()
-    {
-        // Arrange
-        string org = "ttd";
-        string app = TestDataHelper.GenerateTestRepoName();
-        var deploymentEntity = EntityGenerationUtils.Deployment.GenerateDeploymentEntity(
-            org,
-            app,
-            envName: "at22",
-            deploymentType: DeploymentType.Deploy
-        );
-        await DesignerDbFixture.PrepareEntityInDatabase(deploymentEntity);
-        var notifications = new Mock<INotificationService>();
-        using var metrics = new AppDeployMetricsRecorder();
-        using var client = CreateClientWithMaskinportenAuth(
-            shouldAuthenticate: true,
-            scope: RequiredScope,
-            metrics: metrics.Metrics,
-            notifications: notifications.Object
-        );
-        DateTimeOffset firstAttempt = new DateTimeOffset(deploymentEntity.Created).AddMinutes(10);
-
-        // Act
-        using var retrying = await client.PostAsync(
-            WebhookUrl(org, app),
-            JsonContent.Create(FluxEvent(deploymentEntity, "InstallFailed", firstAttempt, willRetry: true))
-        );
-        using var succeeded = await client.PostAsync(
-            WebhookUrl(org, app),
-            JsonContent.Create(FluxEvent(deploymentEntity, "InstallSucceeded", firstAttempt.AddMinutes(6)))
-        );
-
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, retrying.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, succeeded.StatusCode);
-        Assert.Equal(["InstallRetrying", "InstallSucceeded"], await StoredEventTypes(deploymentEntity));
-        RecordedAppDeployMeasurement deploy = Assert.Single(metrics.Measurements(AppDeployMetrics.DurationMetricName));
-        Assert.Equal("install_succeeded", deploy.Tags["altinn.designer.app_deploy.result"]);
-        notifications.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task ReceiveDeployEvent_WithInstallFailedThatFluxRetries_SchedulesOneNoticeForHalfAnHourAfterTheFirstAttempt()
-    {
-        // Arrange
-        string org = "ttd";
-        string app = TestDataHelper.GenerateTestRepoName();
-        var deploymentEntity = EntityGenerationUtils.Deployment.GenerateDeploymentEntity(
-            org,
-            app,
-            envName: "at22",
-            deploymentType: DeploymentType.Deploy
-        );
-        await DesignerDbFixture.PrepareEntityInDatabase(deploymentEntity);
-        var notifications = new Mock<INotificationService>();
-        var scheduler = new Mock<IScheduler>();
-        using var client = CreateClientWithMaskinportenAuth(
-            shouldAuthenticate: true,
-            scope: RequiredScope,
-            notifications: notifications.Object,
-            scheduler: scheduler.Object
-        );
-        DateTimeOffset firstAttempt = new DateTimeOffset(deploymentEntity.Created).AddMinutes(10);
-
-        // Act
-        foreach (int minutes in new[] { 0, 10, 29, 31, 50 })
-        {
-            using var response = await client.PostAsync(
-                WebhookUrl(org, app),
-                JsonContent.Create(
-                    FluxEvent(deploymentEntity, "InstallFailed", firstAttempt.AddMinutes(minutes), willRetry: true)
-                )
-            );
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        }
-
-        // Assert
-        Assert.Equal(Enumerable.Repeat("InstallRetrying", 5), await StoredEventTypes(deploymentEntity));
-        string buildId = deploymentEntity.Build.Id;
-        scheduler.Verify(
-            s =>
-                s.ScheduleJob(
-                    It.Is<IJobDetail>(j =>
-                        j.Key.Equals(InstallRetryNoticeJobConstants.JobKey(org, app, buildId))
-                        && j.JobType == typeof(InstallRetryNoticeJob)
-                        && (string)j.JobDataMap[InstallRetryNoticeJobConstants.Arguments.BuildId] == buildId
-                        && (string)j.JobDataMap[InstallRetryNoticeJobConstants.Arguments.Environment] == "at22"
-                    ),
-                    It.Is<ITrigger>(t => t.StartTimeUtc == firstAttempt.AddMinutes(30)),
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Once
-        );
-        scheduler.VerifyNoOtherCalls();
-        notifications.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task ReceiveDeployEvent_WithInstallFailedThatFluxWontRetry_EndsTheDeploy()
-    {
-        // Arrange
-        string org = "ttd";
-        string app = TestDataHelper.GenerateTestRepoName();
-        var deploymentEntity = EntityGenerationUtils.Deployment.GenerateDeploymentEntity(
-            org,
-            app,
-            envName: "at22",
-            deploymentType: DeploymentType.Deploy
-        );
-        await DesignerDbFixture.PrepareEntityInDatabase(deploymentEntity);
-        using var client = CreateClientWithMaskinportenAuth(shouldAuthenticate: true, scope: RequiredScope);
-        DateTimeOffset failed = new DateTimeOffset(deploymentEntity.Created).AddMinutes(10);
-
-        // Act
-        using var failure = await client.PostAsync(
-            WebhookUrl(org, app),
-            JsonContent.Create(FluxEvent(deploymentEntity, "InstallFailed", failed))
-        );
-        using var later = await client.PostAsync(
-            WebhookUrl(org, app),
-            JsonContent.Create(FluxEvent(deploymentEntity, "InstallSucceeded", failed.AddMinutes(6)))
-        );
-
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, failure.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, later.StatusCode);
-        Assert.Equal(["InstallFailed"], await StoredEventTypes(deploymentEntity));
-    }
-
-    private static DeployEventRequest FluxEvent(
-        DeploymentEntity deployment,
-        string eventType,
-        DateTimeOffset timestamp,
-        bool willRetry = false
-    ) =>
-        new()
-        {
-            BuildId = deployment.Build.Id,
-            EventType = eventType,
-            Message = eventType,
-            Timestamp = timestamp,
-            Environment = deployment.EnvName,
-            WillRetry = willRetry,
-        };
-
-    private async Task<List<string>> StoredEventTypes(DeploymentEntity deployment) =>
-        await DesignerDbFixture
-            .DbContext.DeployEvents.AsNoTracking()
-            .Where(e => e.Deployment.Buildid == deployment.Build.Id)
-            .OrderBy(e => e.Timestamp)
-            .Select(e => e.EventType)
-            .ToListAsync();
-
-    [Fact]
     public async Task ReceiveDeployEvent_WithInvalidEventType_ShouldReturnBadRequest()
     {
         // Arrange
@@ -714,6 +548,156 @@ public class ReceiveDeployEventTests
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains("No pending decommission deployment found", content);
     }
+
+    [Fact]
+    public async Task ReceiveDeployEvent_WithInstallFailedThatFluxRetriesSoonAfterThePipeline_WaitsForTheNextAttempt()
+    {
+        // Arrange
+        var (org, app, deploymentEntity) = await PrepareDeployment();
+        var notifications = new Mock<INotificationService>();
+        using var metrics = new AppDeployMetricsRecorder();
+        using var client = CreateClientWithMaskinportenAuth(
+            shouldAuthenticate: true,
+            scope: RequiredScope,
+            metrics: metrics.Metrics,
+            notifications: notifications.Object
+        );
+        DateTimeOffset created = new(deploymentEntity.Created, TimeSpan.Zero);
+
+        // Act
+        await PostFluxEvents(
+            client,
+            org,
+            app,
+            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(5), willRetry: true),
+            FluxEvent(deploymentEntity, "InstallSucceeded", created.AddMinutes(9))
+        );
+
+        // Assert
+        Assert.Equal(["InstallSucceeded"], await StoredEventTypes(deploymentEntity));
+        RecordedAppDeployMeasurement deploy = Assert.Single(metrics.Measurements(AppDeployMetrics.DurationMetricName));
+        Assert.Equal("install_succeeded", deploy.Tags["altinn.designer.app_deploy.result"]);
+        notifications.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ReceiveDeployEvent_WithInstallFailedThatFluxRetriesAfterTheGracePeriod_EndsTheDeploy()
+    {
+        // Arrange
+        var (org, app, deploymentEntity) = await PrepareDeployment();
+        var notifications = new Mock<INotificationService>();
+        using var client = CreateClientWithMaskinportenAuth(
+            shouldAuthenticate: true,
+            scope: RequiredScope,
+            notifications: notifications.Object
+        );
+        DateTimeOffset created = new(deploymentEntity.Created, TimeSpan.Zero);
+
+        // Act
+        await PostFluxEvents(
+            client,
+            org,
+            app,
+            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(5), willRetry: true),
+            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(11), willRetry: true),
+            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(17), willRetry: true)
+        );
+
+        // Assert
+        Assert.Equal(["InstallFailed"], await StoredEventTypes(deploymentEntity));
+        notifications.Verify(
+            n =>
+                n.NotifyServiceOwnersAsync(
+                    org,
+                    It.IsAny<AltinnEnvironment>(),
+                    NotificationKind.Deployment,
+                    It.IsAny<NotificationPayload>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task ReceiveDeployEvent_WithInstallSucceededAfterTheInstallFailed_EndsTheDeployAsSucceeded()
+    {
+        // Arrange
+        var (org, app, deploymentEntity) = await PrepareDeployment();
+        using var metrics = new AppDeployMetricsRecorder();
+        using var client = CreateClientWithMaskinportenAuth(
+            shouldAuthenticate: true,
+            scope: RequiredScope,
+            metrics: metrics.Metrics
+        );
+        DateTimeOffset created = new(deploymentEntity.Created, TimeSpan.Zero);
+
+        // Act
+        await PostFluxEvents(
+            client,
+            org,
+            app,
+            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(12), willRetry: true),
+            FluxEvent(deploymentEntity, "InstallSucceeded", created.AddMinutes(30)),
+            FluxEvent(deploymentEntity, "InstallSucceeded", created.AddMinutes(31))
+        );
+
+        // Assert
+        Assert.Equal(["InstallFailed", "InstallSucceeded"], await StoredEventTypes(deploymentEntity));
+        RecordedAppDeployMeasurement deploy = Assert.Single(metrics.Measurements(AppDeployMetrics.DurationMetricName));
+        Assert.Equal("install_failed", deploy.Tags["altinn.designer.app_deploy.result"]);
+    }
+
+    private async Task<(string Org, string App, DeploymentEntity Deployment)> PrepareDeployment()
+    {
+        string org = "ttd";
+        string app = TestDataHelper.GenerateTestRepoName();
+        var deploymentEntity = EntityGenerationUtils.Deployment.GenerateDeploymentEntity(
+            org,
+            app,
+            envName: "at22",
+            deploymentType: DeploymentType.Deploy
+        );
+        await DesignerDbFixture.PrepareEntityInDatabase(deploymentEntity);
+        return (org, app, deploymentEntity);
+    }
+
+    private static async Task PostFluxEvents(
+        HttpClient client,
+        string org,
+        string app,
+        params DeployEventRequest[] events
+    )
+    {
+        foreach (DeployEventRequest fluxEvent in events)
+        {
+            using var response = await client.PostAsync(WebhookUrl(org, app), JsonContent.Create(fluxEvent));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+    }
+
+    private static DeployEventRequest FluxEvent(
+        DeploymentEntity deployment,
+        string eventType,
+        DateTimeOffset timestamp,
+        bool willRetry = false
+    ) =>
+        new()
+        {
+            BuildId = deployment.Build.Id,
+            EventType = eventType,
+            Message = eventType,
+            Timestamp = timestamp,
+            Environment = deployment.EnvName,
+            WillRetry = willRetry,
+        };
+
+    private async Task<List<string>> StoredEventTypes(DeploymentEntity deployment) =>
+        await DesignerDbFixture
+            .DbContext.DeployEvents.AsNoTracking()
+            .Where(e => e.Deployment.Buildid == deployment.Build.Id)
+            .OrderBy(e => e.Timestamp)
+            .Select(e => e.EventType)
+            .ToListAsync();
 
     [Theory]
     [InlineData("InstallSucceeded")]
