@@ -1,6 +1,8 @@
 #nullable enable
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Services.Implementation.Validation;
@@ -79,5 +81,15 @@ public class AltinnAppServiceResourceServiceTests
         Assert.NotNull(result.Description);
         Assert.Empty(result.Description["en"]);
         Assert.Equal("app-with-resource-metadata description", result.WithDefaultTranslations()?.Description?["en"]);
+    }
+
+    [Fact]
+    public void ToServiceKeywords_SkipsNullKeywords()
+    {
+        List<Keyword> keywords = [new() { Word = "skatt", Language = "nb" }, null!];
+
+        var result = keywords.ToServiceKeywords();
+
+        Assert.Equal([("skatt", "nb")], result.Select(k => (k.Word, k.Language)));
     }
 }

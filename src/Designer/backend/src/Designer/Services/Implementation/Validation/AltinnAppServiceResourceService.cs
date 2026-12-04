@@ -255,7 +255,12 @@ public static class ApplicationMetadataMapper
 
     public static List<ServiceKeyword> ToServiceKeywords(this List<AppKeyword> keywords)
     {
-        return [.. keywords.Select(keyword => new ServiceKeyword { Word = keyword.Word, Language = keyword.Language })];
+        return
+        [
+            .. keywords
+                .Where(keyword => keyword is not null)
+                .Select(keyword => new ServiceKeyword { Word = keyword.Word, Language = keyword.Language }),
+        ];
     }
 
     public static List<ContactPoint> ToServiceContactPoints(this List<AppMetadataContactPoint> contactPoints)
