@@ -51,12 +51,22 @@ spec:
           sizer: bytes
           queue_size: 268435456
 
+    connectors:
+      forward/traces: {}
+      forward/logs: {}
+
     service:
       # The list replaces base's, so it repeats health_check, which the probes need.
       extensions: [health_check, bearertokenauth/victoria, file_storage/victoria]
       pipelines:
-        traces:
+        # The receiver feeds traces/in, metrics and logs/in, so memory_limiter refuses data
+        # there, before it is copied into several pipelines, as in the runtime gateway.
+        traces/in:
           receivers: [otlp]
+          processors: [memory_limiter]
+          exporters: [forward/traces]
+        traces:
+          receivers: [forward/traces]
           processors: [transform/azuremonitor, transform/azuremonitor_expected_404, tail_sampling, batch]
           exporters: [azure_monitor]
         # Victoria receives the canonical spans, without the Application Insights
@@ -64,19 +74,23 @@ spec:
         # pipelines keep the same traces only while no sampling policy reads an attribute
         # those transforms change.
         traces/victoria:
-          receivers: [otlp]
+          receivers: [forward/traces]
           processors: [tail_sampling, batch]
           exporters: [otlp_http/victoria]
         # Metrics go to Victoria only, not to Application Insights.
         metrics:
           receivers: [otlp]
-          processors: [filter/metrics_allowlist, batch]
+          processors: [memory_limiter, filter/metrics_allowlist, batch]
           exporters: [otlp_http/victoria]
-        logs:
+        logs/in:
           receivers: [otlp]
+          processors: [memory_limiter]
+          exporters: [forward/logs]
+        logs:
+          receivers: [forward/logs]
           processors: [batch]
           exporters: [azure_monitor]
         logs/victoria:
-          receivers: [otlp]
+          receivers: [forward/logs]
           processors: [batch]
           exporters: [otlp_http/victoria]

@@ -59,11 +59,13 @@ spec:
         protocols:
           grpc:
             endpoint: 0.0.0.0:4317
-            # A message above it is refused, and the router drops it without retrying. The
-            # routers cap a batch at 1 MiB before the load_balancing exporter splits it by trace
-            # ID, which can make the request larger; this leaves room for that. gRPC's default is
-            # 4 MiB.
-            max_recv_msg_size_mib: 16
+            # A message above it is refused, and the router drops it without retrying. gRPC's
+            # 4 MiB default fits the router's batches of 2,048 records only while they average
+            # under 2 KB. The router's queue refuses a request above 8 MiB, and this leaves room
+            # above that for the load_balancing exporter's split by trace ID, which copies the
+            # resource for each trace. It doesn't bound memory: the routers' queues bound what is
+            # in flight.
+            max_recv_msg_size_mib: 32
           http:
             endpoint: 0.0.0.0:4318
     processors:
@@ -199,8 +201,8 @@ spec:
                     sampling_percentage: 10
       batch:
         send_batch_size: 1024
-        # Without it, a request larger than send_batch_size goes on whole, so a request the
-        # receiver accepts at up to 16 MiB would reach the exporters at that size.
+        # Without it, a request larger than send_batch_size goes on whole, so one the receiver
+        # accepts at up to 32 MiB would reach the exporters at that size.
         send_batch_max_size: 1024
         timeout: 5s
     service:

@@ -21,17 +21,6 @@ spec:
           enabled: true
           sizer: bytes
           queue_size: 8388608 # 8 MiB serialized, several times that in memory; the router has 256Mi
-          # Batches here, not in a batch processor, because only here can a batch be capped in
-          # bytes. The gateway's gRPC receiver refuses a message above its limit
-          # (max_recv_msg_size_mib in base/gateway.yaml), and the exporter drops a refused
-          # request without retrying it. The cap is well below that limit, as the exporter
-          # measures a batch before it splits it by trace ID, and the split copies the resource
-          # and scope for each trace ID: a request to one gateway can be larger than the batch.
-          batch:
-            sizer: bytes
-            flush_timeout: 200ms # as the batch processor's default
-            min_size: 524288 # 512 KiB; below it, a batch waits for flush_timeout
-            max_size: 1048576 # 1 MiB
         protocol:
           otlp:
             tls:
@@ -45,7 +34,10 @@ spec:
             hostname: otel-gateway-collector-headless.observability.svc.cluster.local
             port: '4317'
       load_balancing/logs:
-        routing_key: traceID
+        # The gateways don't sample logs, so they don't need a trace's records together. By
+        # trace ID, the exporter copies the resource for each trace ID, and for each record
+        # without one, which can make a request many times larger than the batch.
+        routing_key: resource
         # Same settings as load_balancing/traces.
         timeout: 10s
         retry_on_failure:
@@ -59,11 +51,6 @@ spec:
           enabled: true
           sizer: bytes
           queue_size: 8388608
-          batch: # as load_balancing/traces'
-            sizer: bytes
-            flush_timeout: 200ms
-            min_size: 524288
-            max_size: 1048576
         protocol:
           otlp:
             tls:
@@ -92,11 +79,6 @@ spec:
           enabled: true
           sizer: bytes
           queue_size: 8388608
-          batch: # as load_balancing/traces'
-            sizer: bytes
-            flush_timeout: 200ms
-            min_size: 524288
-            max_size: 1048576
         protocol:
           otlp:
             tls:
@@ -114,13 +96,13 @@ spec:
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [resource_detection/aks, k8s_attributes, resource/environment, transform/drop]
+          processors: [resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
           exporters: [load_balancing/traces]
         metrics:
           receivers: [otlp]
-          processors: [filter/exporter_calls, resource_detection/aks, k8s_attributes, resource/environment, transform/drop]
+          processors: [filter/exporter_calls, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
           exporters: [load_balancing/metrics]
         logs:
           receivers: [otlp]
-          processors: [filter/logs, resource_detection/aks, k8s_attributes, resource/environment, transform/drop]
+          processors: [filter/logs, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
           exporters: [load_balancing/logs]

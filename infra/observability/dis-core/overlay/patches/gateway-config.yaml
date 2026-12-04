@@ -52,13 +52,13 @@ spec:
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [tail_sampling, batch]
+          processors: [memory_limiter, tail_sampling, batch]
           exporters: [otlp_http/victoria]
         metrics:
           receivers: [otlp]
-          processors: [filter/metrics_allowlist, batch]
+          processors: [memory_limiter, filter/metrics_allowlist, batch]
           exporters: [otlp_http/victoria]
         logs:
           receivers: [otlp]
-          processors: [batch]
+          processors: [memory_limiter, batch]
           exporters: [otlp_http/victoria]
