@@ -522,14 +522,11 @@ steps:
           upgrade:
             remediation:
               retries: 1
-          chart:
-            spec:
-              version: 3.13.0
-              chart: deployment
-              sourceRef:
-                kind: HelmRepository
-                name: altinn-charts
-                namespace: default
+          # The app chart (charts/app) at the cluster's release ring. The ring's chart reaches the app without a deploy.
+          chartRef:
+            kind: OCIRepository
+            name: app-chart
+            namespace: default
           values: {}
         EOF
 
@@ -586,6 +583,8 @@ steps:
           altinn.studio/deployment-id: "${DEPLOYMENT_ID}"
           altinn.studio/build-id: "${BUILD_BUILDID}"
           altinn.studio/source-environment: "${STUDIO_ENVIRONMENT}"
+        # Releases without a runtime version get the setup v8 apps have always had, whatever the app's values say.
+        runtimeVersion: 0
         EOF
 
         # Add service and ingressRoute

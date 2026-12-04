@@ -26,16 +26,10 @@
         "retries": 1
       }
     },
-    "chart": {
-      "spec": {
-        "version": "3.13.0",
-        "chart": "deployment",
-        "sourceRef": {
-          "kind": "HelmRepository",
-          "name": "altinn-charts",
-          "namespace": "default"
-        }
-      }
+    "chartRef": {
+      "kind": "OCIRepository",
+      "name": "app-chart",
+      "namespace": "default"
     },
     "values": {
       "volumeMounts": [
@@ -110,6 +104,7 @@
         "altinn.studio/build-id": "1",
         "altinn.studio/source-environment": "prod"
       },
+      "runtimeVersion": 0,
       "service": {
         "name": "ttd-template-app"
       },
