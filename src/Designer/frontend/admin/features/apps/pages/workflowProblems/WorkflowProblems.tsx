@@ -15,12 +15,17 @@ import { useWorkflowProblemsQuery } from 'admin/features/apps/hooks/queries/useW
 import type {
   CollectionFailureFilter,
   CollectionLatestFailure,
+  CollectionWorkflowCounts,
 } from 'admin/features/apps/types/workflows/WorkflowCollection';
 import type { TaskNameOf } from 'admin/features/apps/hooks/useTaskNames';
 import { useTaskNames } from 'admin/features/apps/hooks/useTaskNames';
 import { WorkflowEngineError } from 'admin/features/apps/components/WorkflowEngineError/WorkflowEngineError';
 import { formatDateAndTime } from 'admin/features/apps/utils/formatDateAndTime';
-import { activeWorkflowCount, extractInstanceGuid } from 'admin/features/apps/utils/workflowHealth';
+import {
+  collectionProblemStates,
+  extractInstanceGuid,
+} from 'admin/features/apps/utils/workflowHealth';
+import { WorkflowHealthTag } from 'admin/features/apps/components/WorkflowHealthTag/WorkflowHealthTag';
 import {
   failureGroupStepName,
   failureGroupTask,
@@ -139,7 +144,7 @@ type WorkflowProblemsTableProps = {
   isFetchMoreError: boolean;
 };
 
-const COLUMN_COUNT = 6;
+const COLUMN_COUNT = 4;
 
 const WorkflowProblemsTable = ({
   collections,
@@ -166,15 +171,12 @@ const WorkflowProblemsTable = ({
           <StudioTable.Row>
             <StudioTable.Cell>{t('admin.instances.id')}</StudioTable.Cell>
             <StudioTable.Cell>{t('admin.workflows.problems.latest_failure')}</StudioTable.Cell>
-            <StudioTable.Cell>{t('admin.workflows.problems.failed_primary')}</StudioTable.Cell>
-            <StudioTable.Cell>{t('admin.workflows.problems.failed_auxiliary')}</StudioTable.Cell>
-            <StudioTable.Cell>{t('admin.workflows.health.active')}</StudioTable.Cell>
+            <StudioTable.Cell>{t('admin.workflows.problems.status')}</StudioTable.Cell>
             <StudioTable.Cell>{t('admin.instances.last_changed')}</StudioTable.Cell>
           </StudioTable.Row>
         </StudioTable.Head>
         <StudioTable.Body>
           {collections.map((collection) => {
-            const counts = collection.workflowCounts;
             return (
               <StudioTable.Row key={collection.key}>
                 <StudioTable.Cell>
@@ -183,9 +185,9 @@ const WorkflowProblemsTable = ({
                 <StudioTable.Cell>
                   <LatestFailure failure={collection.latestFailure} taskNameOf={taskNameOf} />
                 </StudioTable.Cell>
-                <StudioTable.Cell>{counts?.primary.failed ?? '-'}</StudioTable.Cell>
-                <StudioTable.Cell>{counts?.auxiliary.failed ?? '-'}</StudioTable.Cell>
-                <StudioTable.Cell>{counts ? activeWorkflowCount(counts) : '-'}</StudioTable.Cell>
+                <StudioTable.Cell>
+                  <ProblemStatus counts={collection.workflowCounts} />
+                </StudioTable.Cell>
                 <StudioTable.Cell>
                   {formatDateAndTime(collection.updatedAt ?? collection.createdAt)}
                 </StudioTable.Cell>
@@ -212,6 +214,33 @@ const WorkflowProblemsTable = ({
         )}
       </StudioTable>
     </>
+  );
+};
+
+/**
+ * What the instance is in: a stuck process, lost auxiliary work, and work still in flight, with the
+ * tags the instance list uses. How many workflows a tag stands for is said only when it is more
+ * than one, which it rarely is.
+ */
+const ProblemStatus = ({ counts }: { counts?: CollectionWorkflowCounts }): ReactElement => {
+  const { t } = useTranslation();
+
+  if (counts === undefined) {
+    return <span>-</span>;
+  }
+  return (
+    <ul className={classes.problemStates}>
+      {collectionProblemStates(counts).map(({ health, count }) => (
+        <li key={health} className={classes.problemState}>
+          <WorkflowHealthTag health={health} />
+          {count > 1 && (
+            <span className={classes.subtle}>
+              {t('admin.workflows.problems.status.workflows', { count })}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 };
 

@@ -57,8 +57,15 @@ describe('WorkflowProblems', () => {
 
     const link = await screen.findByRole('link', { name: firstPageKey });
     expect(link).toHaveAttribute('href', expect.stringContaining(`instances/${firstPageKey}`));
-    expect(screen.getByRole('cell', { name: '2' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '3' })).toBeInTheDocument();
+    const row = screen.getByRole('row', { name: new RegExp(firstPageKey) });
+    const states = within(row).getAllByRole('listitem');
+    expect(states.map((state) => state.textContent)).toEqual([
+      textMock('admin.workflows.health.failed') +
+        textMock('admin.workflows.problems.status.workflows', { count: 2 }),
+      textMock('admin.workflows.health.auxiliary_workflow_failed') +
+        textMock('admin.workflows.problems.status.workflows', { count: 3 }),
+      textMock('admin.workflows.health.active'),
+    ]);
     expect(
       screen.getByText(textMock('admin.workflows.problems.total', { total: 2 })),
     ).toBeInTheDocument();

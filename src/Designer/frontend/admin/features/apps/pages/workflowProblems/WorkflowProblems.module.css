@@ -16,6 +16,22 @@
   gap: var(--ds-size-1);
 }
 
+.problemStates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.problemState {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-size-2);
+  white-space: nowrap;
+}
+
 .subtle {
   color: var(--ds-color-neutral-text-subtle);
 }
