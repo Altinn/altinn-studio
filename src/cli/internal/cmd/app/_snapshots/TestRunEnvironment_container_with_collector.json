@@ -7,6 +7,7 @@
   "GeneralSettings__HostName": "local.altinn.cloud",
   "Kestrel__EndPoints__Http__Url": "http://*:5005",
   "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel.local.altinn.cloud:4317",
+  "OTEL_METRIC_EXPORT_INTERVAL": "15000",
   "PlatformFrontendSettings__ArbeidsflateInboxUrl": "http://local.altinn.cloud:8000/",
   "PlatformFrontendSettings__LogoutUrl": "http://local.altinn.cloud:8000/",
   "PlatformSettings__ApiAccessManagementEndpoint": "http://local.altinn.cloud:8000/accessmanagement/api/v1/",

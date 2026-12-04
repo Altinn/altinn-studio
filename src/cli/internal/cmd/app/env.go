@@ -19,6 +19,10 @@ type appEnv struct {
 // The variables that make an app export its telemetry over OTLP.
 const (
 	envOTLPEndpoint = "OTEL_EXPORTER_OTLP_ENDPOINT"
+	// envMetricExportInterval makes the app export metrics every 15 s, as deployed apps and our own services do,
+	// which Grafana's queries assume. The SDK's default is 60 s.
+	envMetricExportInterval = "OTEL_METRIC_EXPORT_INTERVAL"
+	metricExportInterval    = "15000"
 	// envUseOpenTelemetry turns OpenTelemetry on in v8 apps, which use Application Insights otherwise. v9 apps
 	// always use OpenTelemetry and ignore it.
 	envUseOpenTelemetry = "AppSettings__UseOpenTelemetry"
@@ -115,12 +119,13 @@ func (e appEnv) addRunDefaults(
 
 // addOTLPDefaults points the app at the environment's collector while one runs, and leaves the telemetry variables
 // unset otherwise, so an app exports exactly when it has somewhere to export to. An endpoint from the shell wins,
-// and an app with an endpoint, the collector's or the shell's, uses OpenTelemetry unless the shell says otherwise.
+// and an app with an endpoint, the collector's or the shell's, gets the other settings unless the shell sets them.
 func (e appEnv) addOTLPDefaults(otlpEndpoint string) {
 	if otlpEndpoint != "" {
 		e.setDefault(envOTLPEndpoint, otlpEndpoint)
 	}
 	if _, exports := e.values[envOTLPEndpoint]; exports {
+		e.setDefault(envMetricExportInterval, metricExportInterval)
 		e.setDefault(envUseOpenTelemetry, "true")
 	}
 }
