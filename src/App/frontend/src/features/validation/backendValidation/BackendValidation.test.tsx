@@ -261,9 +261,10 @@ describe('BackendValidation', () => {
       return { user, ...rendered };
     }
 
-    it('marks each error from a validator that does not run on save, when other errors are shown too', async () => {
+    it('marks each error from a validator that does not run on save', async () => {
       await renderAndSubmit([...slowIssues, fastTaskIssue]);
 
+      // The fast error needs fixing, so the usual heading stays
       expect(screen.getByText(defaultHeading)).toBeInTheDocument();
       expect(markedInErrorReport()).toHaveLength(3);
       // Also on the field error and the component error, which both show on the phone number field
