@@ -311,35 +311,19 @@ def resolve_system_prompt(item_input: dict[str, Any]) -> str:
     return actor_system_prompt(goal, allow_app_changes=item_input.get("allow_app_changes", True))
 
 
-def adapter_for(model: str, max_tokens: int | None = None) -> Any:
-    """An adapter for one named model, bypassing role selection."""
-    from agents.core.llm_adapter import _ANTHROPIC_MAX_TOKENS, AnthropicAdapter, OpenAIAdapter
-    from shared.utils.models import is_claude_model
-
-    if is_claude_model(model):
-        return AnthropicAdapter(
-            model=model,
-            max_tokens=max_tokens if max_tokens is not None else _ANTHROPIC_MAX_TOKENS,
-        )
-    return OpenAIAdapter(model=model, max_tokens=max_tokens)
-
-
 @dataclass
 class GenerationTask:
     """One decision point, one model turn, no tool execution."""
 
     role: str = "actor"
     max_tokens: int | None = None
-    model: str | None = None
 
     async def __call__(self, *, item: Any, **_: Any) -> dict[str, Any]:
         from .agent_task import item_field
 
         item_input = item_field(item, "input") or {}
         role = item_input.get("role") or self.role
-        adapter = (
-            adapter_for(self.model, self.max_tokens) if self.model else build_adapter(role, max_tokens=self.max_tokens)
-        )
+        adapter = build_adapter(role, max_tokens=self.max_tokens)
         reply = await adapter.chat(
             messages=conversation_from_item(item_input),
             system_prompt=resolve_system_prompt(item_input),

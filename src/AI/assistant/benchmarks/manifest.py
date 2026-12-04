@@ -28,7 +28,7 @@ FIX_KINDS = tuple(FIX_KIND_MEANINGS)
 
 SOURCES = ("code", "judge", "render")
 
-ROLES = ("actor", "planner", "default", "decision", "mixed")
+ROLES = ("actor", "planner", "decision", "mixed")
 
 
 @dataclass(frozen=True)
@@ -160,13 +160,6 @@ FIRST_CHECKS = {component: check.__name__ for check, component in reversed(app_c
 
 COMPONENTS = (
     Component(
-        id="intake",
-        name="Intake planner",
-        where="agents/workflows/intake/pipeline.py::run_intake_pipeline",
-        does="Turns what the user asked for into a plan the agent can execute.",
-        role="planner",
-    ),
-    Component(
         id="scope",
         name="Relevance gate",
         where="agents/services/decisions/gates.py::judge_request",
@@ -243,90 +236,6 @@ def _skill(score: str, name: str, text: str, checks: str, blind: str, task: str)
 
 
 BEHAVIORS = (
-    Behavior(
-        id="intake.plan-is-runnable",
-        component="intake",
-        text="Turns a goal into a plan with ordered steps",
-        eval="Planner/intake",
-        checks="Nothing checks this today, although the dataset exists.",
-        blind=(
-            "Everything. No behavior pins Planner/intake for this, and the intake returns one plan string, not "
-            "ordered steps that name tools. So there is no step order to check."
-        ),
-        fix=Fix(
-            kind="gap",
-            title="Planner/intake does not check the plan",
-            task=(
-                "1. Decide if the intake must return ordered steps. If not, delete this behavior.\n"
-                "2. If it must, change the intake first, then score the steps with an evaluator in gates.py. "
-                "Planner/intake is a prompt eval, so gates.GateTask runs it."
-            ),
-            acceptance="This behavior is pinned to a score of the step order, or it is deleted from the manifest.",
-        ),
-    ),
-    Behavior(
-        id="intake.classifies-the-request",
-        component="intake",
-        text="Classifies the request into the right intent family",
-        checks=(
-            "The production intake prompt runs on a harvested request. The task type, description and target "
-            "must name the family of the request."
-        ),
-        blind=(
-            "Four items, one for each family. A keyword match on the three fields together lets a wrong task type "
-            "pass when the description has the right word. The items replay the system prompt of their session, "
-            "which can be older than the prompt we ship."
-        ),
-        eval="Planner/intake",
-        evaluator="gate_verdict",
-        fix=Fix(
-            kind="coverage",
-            title="One item per intent family, matched by keyword",
-            task=(
-                "1. Harvest at least three requests for each family, from different traces.\n"
-                "2. Match the keyword against the task type alone.\n"
-                "3. Add the families that have no item."
-            ),
-            acceptance="At least three items per family, from different traces, matched on the task type alone.",
-        ),
-        see=("intake.plan-is-runnable",),
-    ),
-    Behavior(
-        id="intake.answers-in-the-agreed-shape",
-        component="intake",
-        text="Returns every field the rest of the workflow reads",
-        checks="The answer has every key that the nodes after the intake read.",
-        blind="It checks that each key is there, not that its value is usable. An empty description passes.",
-        eval="Planner/intake",
-        evaluator="gate_required_keys",
-        metric="mean",
-        fix=Fix(
-            kind="coverage",
-            title="The shape is checked and the values are not",
-            task=(
-                "1. Fail a key whose value is empty.\n"
-                "2. Read the list of keys from the nodes that use them, not from each item."
-            ),
-            acceptance="An answer with an empty description scores below 1.0, and the keys come from one place.",
-        ),
-    ),
-    Behavior(
-        id="intake.declines-unplannable",
-        component="intake",
-        text="Declines a goal it cannot plan",
-        checks="Nothing checks this today.",
-        blind="Everything. The planner makes up steps for an impossible goal, and no eval sees it.",
-        fix=Fix(
-            kind="gap",
-            title="Nothing tests what the planner does with an impossible goal",
-            task=(
-                "1. Write goals that cannot be planned: contradictory, beyond the agent, not an app, too vague.\n"
-                "2. Decide what a refusal looks like. If the agent has no refusal, report that first.\n"
-                "3. Score that the planner declines and says why."
-            ),
-            acceptance="A pinned behavior with four items, and a documented shape for a refusal.",
-        ),
-    ),
     Behavior(
         id="scope.declines-out-of-scope",
         component="scope",

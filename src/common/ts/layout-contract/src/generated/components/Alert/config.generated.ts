@@ -1,8 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  ISummaryOverridesCommon,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, ISummaryOverridesCommon } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export type AlertSeverity = 'success' | 'warning' | 'danger' | 'info';
 
@@ -48,4 +46,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: AlertSummaryOverridesWithRef;
 };
 
-// Source hash: 6a376b2af6d070b755a4eb56452ff192288ebc129168645c118ec66cb5f573aa
+// Source hash: ed3116a5302f27ab48b3957f99a248125f973be6270e193dabbe8b343f55c886

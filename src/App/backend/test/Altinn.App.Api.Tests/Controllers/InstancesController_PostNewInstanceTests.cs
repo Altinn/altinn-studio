@@ -9,6 +9,7 @@ using Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models;
 using Altinn.App.Api.Tests.Mocks;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.FileAnalysis;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Features.Validation;
@@ -30,6 +31,7 @@ using Altinn.App.Core.Models.Validation;
 using Altinn.App.Tests.Common.Mocks;
 using Altinn.Authorization.ABAC.Xacml.JsonProfile;
 using Altinn.Common.PEP.Interfaces;
+using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using App.IntegrationTests.Mocks.Services;
 using FluentAssertions;
@@ -457,6 +459,51 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         // User 1337's profile language is nn.
         Assert.Equal(expectedTask, instance.Process.CurrentTask.ElementId);
         TestData.DeleteInstanceAndData(org, app, instance.Id);
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_TaskStartActsForTheUserWithTheirProfile()
+    {
+        string org = "tdd";
+        string app = "contributer-restriction";
+        int instanceOwnerPartyId = 501337;
+        var taskStart = new ProfileCapturingTaskStartHandler();
+        OverrideServicesForThisTest = services =>
+            services.AddSingleton<IOnTaskStartingHandler>(sp =>
+            {
+                taskStart.AuthenticationContext = sp.GetRequiredService<IAuthenticationContext>();
+                return taskStart;
+            });
+        using HttpClient client = GetRootedClient(org, app);
+        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
+
+        var (instance, _) = await InstancesControllerFixture.CreateInstanceSimplified(
+            org,
+            app,
+            instanceOwnerPartyId,
+            client,
+            token
+        );
+
+        // The task start runs in a workflow-engine callback, where the app acts for the user who instantiated.
+        Assert.Equal(1337, taskStart.Profile?.UserId);
+        TestData.DeleteInstanceAndData(org, app, instance.Id);
+    }
+
+    private sealed class ProfileCapturingTaskStartHandler : IOnTaskStartingHandler
+    {
+        public IAuthenticationContext? AuthenticationContext { get; set; }
+
+        public UserProfile? Profile { get; private set; }
+
+        public bool ShouldRunForTask(string taskId) => true;
+
+        public async Task<HandlerResult> Execute(OnTaskStartingContext context)
+        {
+            var app = Assert.IsType<Authenticated.App>(AuthenticationContext!.Current);
+            Profile = await Assert.IsType<InitiatingClient.User>(app.OnBehalfOf).LookupProfile();
+            return HandlerResult.Success();
+        }
     }
 
     private sealed class LanguageCapturingTaskStartHandler : IOnTaskStartingHandler

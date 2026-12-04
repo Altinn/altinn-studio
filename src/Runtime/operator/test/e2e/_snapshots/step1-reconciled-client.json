@@ -49,19 +49,19 @@
     "conditions": [
       {
         "lastTransitionTime": "2024-01-01T00:00:00Z",
-        "message": "Client created with ID <sanitized-client-id>",
-        "observedGeneration": 1,
-        "reason": "Created",
-        "status": "True",
-        "type": "ClientRegistered"
-      },
-      {
-        "lastTransitionTime": "2024-01-01T00:00:00Z",
         "message": "Secret updated with 1 keys",
         "observedGeneration": 1,
         "reason": "Updated",
         "status": "True",
         "type": "SecretSynced"
+      },
+      {
+        "lastTransitionTime": "2024-01-01T00:00:00Z",
+        "message": "Client created with ID <sanitized-client-id>",
+        "observedGeneration": 1,
+        "reason": "Created",
+        "status": "True",
+        "type": "ClientRegistered"
       },
       {
         "lastTransitionTime": "2024-01-01T00:00:00Z",

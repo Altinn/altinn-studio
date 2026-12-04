@@ -1,5 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, IButtonProps } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, IButtonProps } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompButtonExternal extends ComponentBase, IButtonProps {
   type: 'Button';
@@ -35,4 +36,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 676fa3f30616b5096b438c64ffb17d8ab3567ccf2058aa18eaf22984d1a45903
+// Source hash: 653439adef7a3e86a5eabda94df93435b1baa89f98cd418c118609c74d243562

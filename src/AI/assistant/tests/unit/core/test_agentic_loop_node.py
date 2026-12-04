@@ -1,4 +1,4 @@
-"""Tests for the agentic_loop_node and its graph wiring.
+"""Tests for the agentic_loop_node.
 
 `run_loop` and `build_adapter` are monkeypatched so the node runs end-to-end
 without a real LLM.
@@ -626,7 +626,8 @@ def repo(tmp_path) -> Path:
 
 
 def _head(repo: Path) -> str:
-    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()[:8]
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    return head[: git_ops.SHORT_HASH_LENGTH]
 
 
 def _files_on_remote_branch(repo: Path) -> dict[str, str]:
@@ -1230,17 +1231,6 @@ class TestPushedBranchInFinalMessage:
         )
 
         assert message["pushedBranch"] == _SESSION_BRANCH
-
-
-class TestGraphBuilder:
-    def test_build_graph_has_agentic_nodes_only(self):
-        from agents.graph.runner import build_graph
-
-        compiled = build_graph()
-        node_names = set(getattr(compiled, "nodes", {}).keys())
-        assert {"intake", "spec", "agentic_loop"}.issubset(node_names)
-        for legacy in ("planner", "actor", "verifier", "reviewer", "scan", "planning_tool"):
-            assert legacy not in node_names
 
 
 class _CheckStub:

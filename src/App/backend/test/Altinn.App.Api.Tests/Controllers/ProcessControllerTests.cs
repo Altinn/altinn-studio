@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -1082,6 +1083,22 @@ public class ProcessControllerTests : ApiTestBase
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
         instance.Process.CurrentTask.Should().BeNull();
         instance.Process.EndEvent.Should().Be("EndEvent_1");
+    }
+
+    [Fact]
+    public async Task NextElement_ForAnOrganizationThatIsNotAServiceOwner_ReturnsForbidden()
+    {
+        using var client = GetRootedClient(Org, App);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            AuthorizationSchemes.Bearer,
+            TestAuthentication.GetOrgToken()
+        );
+
+        using var response = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Contains("Use a system user", problem.RootElement.GetProperty("detail").GetString());
     }
 
     [Fact]

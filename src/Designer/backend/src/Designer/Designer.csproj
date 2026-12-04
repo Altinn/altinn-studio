@@ -177,10 +177,6 @@
 
 
   <ItemGroup>
-    <EmbeddedResource Include="Services\Implementation\ProcessModeling\Templates\**\*.*" />
-  </ItemGroup>
-
-  <ItemGroup>
     <EmbeddedResource Include="Migrations/SqlScripts/**/*.sql" />
   </ItemGroup>
 
