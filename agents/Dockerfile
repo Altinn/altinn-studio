@@ -300,7 +300,7 @@ RUN agent-feature install containers
 # Python projects create their own virtual environments; the system interpreter stays externally
 # managed, with python3-yaml for altinn-dashboards-grafana's scripts. postgresql-client inspects the
 # Postgres instances the compose stacks start, and the network tools debug LocalTest, studioctl and
-# container ports.
+# container ports. poppler-utils reads the text of the PDFs that pdf3 and the apps make.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
         bind9-dnsutils \
@@ -313,6 +313,7 @@ RUN apt-get update \
         linux-perf \
         lsof \
         netcat-openbsd \
+        poppler-utils \
         postgresql-client \
         python3-pip \
         python3-venv \
