@@ -1,0 +1,7 @@
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  environments:
+    TT02:
+      scaling:
+        replicas: 2

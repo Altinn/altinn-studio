@@ -1,0 +1,6 @@
+# the probes are ours.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  readiness:
+    enabled: true
