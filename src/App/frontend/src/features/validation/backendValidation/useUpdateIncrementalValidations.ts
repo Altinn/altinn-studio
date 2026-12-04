@@ -11,12 +11,7 @@ import {
   mapValidatorGroupsToDataModelValidations,
 } from 'src/features/validation/backendValidation/backendValidationUtils';
 import type { FormStoreState } from 'src/features/form/FormContext';
-import type {
-  BackendFieldValidatorGroups,
-  BackendValidationIssue,
-  BackendValidationIssueGroups,
-  BaseValidation,
-} from 'src/features/validation';
+import type { BackendValidationIssue, BackendValidationIssueGroups, BaseValidation } from 'src/features/validation';
 
 /**
  * Hook for updating incremental validations from various sources (usually the validations updated from last saved data)
@@ -27,12 +22,11 @@ export function useUpdateIncrementalValidations() {
 
   return useCallback(
     (lastSaveValidations: BackendValidationIssueGroups) => {
-      const { validation } = formStore.getState();
       updateIncrementalValidations(
         lastSaveValidations,
-        validation.backendIssues,
+        formStore.getState().validation.backendIssues,
         updateBackendValidations,
-        validation.state.task,
+        formStore.getState().validation.state.task,
       );
     },
     [formStore, updateBackendValidations],
@@ -54,7 +48,6 @@ export function updateIncrementalValidations(
   ];
 
   const previousValidatorGroups = mapBackendValidationsToValidatorGroups(previousBackendIssues);
-  const newValidatorGroups: BackendFieldValidatorGroups = structuredClone(previousValidatorGroups);
 
   // Task validations are replaced per validator, like the field validations
   const newTaskValidations = [
@@ -63,6 +56,7 @@ export function updateIncrementalValidations(
   ];
   const taskValidations = deepEqual(previousTaskValidations, newTaskValidations) ? undefined : newTaskValidations;
 
+  const newValidatorGroups = structuredClone(previousValidatorGroups);
   for (const [group, validationIssues] of Object.entries(lastSaveValidations)) {
     newValidatorGroups[group] = mapBackendIssuesToFieldValidations(validationIssues);
   }
