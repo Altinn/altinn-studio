@@ -5,8 +5,6 @@ using Xunit;
 
 namespace Altinn.Studio.AppContract.Tests;
 
-// The fixtures are in src/common/app-contract/testdata/app-yaml, where every reader of deployment/app.yaml can test
-// against them.
 public sealed class DeploymentFileTests
 {
     public static TheoryData<string> ValidFiles() => Fixtures("valid");
@@ -105,7 +103,7 @@ public sealed class DeploymentFileTests
     [Fact]
     public void Read_TakesTheYaml12CoreSchemaRatherThanYaml11()
     {
-        // YAML 1.1 reads yes as true. The file is YAML 1.2, as yq reads it.
+        // YAML 1.1 reads yes as true.
         string yaml = "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  secrets:\n    all: yes\n";
 
         Assert.IsType<DeploymentFileResult.Invalid>(DeploymentFile.Read(yaml));

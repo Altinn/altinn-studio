@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://altinn.studio/schemas/app.schema.json",
   "title": "deployment/app.yaml",
-  "description": "What an app tells the runtime it needs. It holds only what the service owner controls, so it rejects unknown fields and the fields Team Altinn Studio owns, such as the image, probes, volumes and service accounts.",
+  "description": "What an app tells the runtime it needs. It rejects unknown fields, including those the runtime owns.",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind"],
   "properties": {
     "apiVersion": {
-      "description": "With kind, the version of this file's schema. It is independent of the runtime version and of the app libraries' version.",
+      "description": "With kind, the version of this schema.",
       "const": "altinn.studio/v1"
     },
     "kind": {
@@ -24,7 +24,7 @@
       ],
       "properties": {
         "runtimeVersion": {
-          "description": "The app's runtime version. A form app leaves it out and gets the runtime version its Altinn.App libraries implement. An app whose libraries implement none, or more than one, sets it.",
+          "description": "Only for an app whose libraries do not decide it.",
           "type": "integer",
           "minimum": 9
         },
@@ -32,7 +32,7 @@
         "resources": true,
         "secrets": true,
         "environments": {
-          "description": "The fields for one environment. A field set here replaces the same field for every environment as a whole.",
+          "description": "Fields for one environment. Each replaces the same field as a whole.",
           "type": "object",
           "propertyNames": {
             "$ref": "#/$defs/environmentName"
@@ -57,7 +57,7 @@
   },
   "$defs": {
     "environmentName": {
-      "description": "An environment, by the name the deploy uses: production, or a test environment such as tt02 or at22.",
+      "description": "production, or a test environment such as tt02.",
       "type": "string",
       "pattern": "^(production|[a-z]+[0-9]+)$"
     },
@@ -76,7 +76,7 @@
       }
     },
     "scaling": {
-      "description": "Either a fixed number of replicas, or autoscaling. Without it, the app autoscales with the runtime's defaults.",
+      "description": "A fixed number of replicas, or autoscaling. Without it, the runtime's default.",
       "type": "object",
       "oneOf": [
         {
@@ -84,7 +84,6 @@
           "required": ["replicas"],
           "properties": {
             "replicas": {
-              "description": "A fixed number of replicas.",
               "type": "integer",
               "minimum": 1,
               "maximum": 50
@@ -101,19 +100,18 @@
               "required": ["min", "max"],
               "properties": {
                 "min": {
-                  "description": "The fewest replicas.",
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 50
                 },
                 "max": {
-                  "description": "The most replicas, at least min.",
+                  "description": "At least min.",
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 50
                 },
                 "cpuUtilization": {
-                  "description": "The CPU use the app aims for, in percent of its requested CPU. It can be more than 100 when the app requests little CPU. Without it, the runtime's default.",
+                  "description": "Percent of requested CPU.",
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 1000
@@ -125,7 +123,7 @@
       ]
     },
     "resources": {
-      "description": "The CPU and memory the app requests, and at most uses. A value left out gets the runtime's default.",
+      "description": "A value left out gets the runtime's default.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
@@ -144,26 +142,26 @@
       "minProperties": 1,
       "properties": {
         "cpu": {
-          "description": "CPU in cores, such as 0.5 or 1, or in thousandths of a core, such as 500m.",
+          "description": "Cores, such as 0.5, or thousandths, such as 500m.",
           "type": ["string", "number"],
           "pattern": "^([1-9][0-9]*m|[0-9]+(\\.[0-9]{1,3})?)$",
           "exclusiveMinimum": 0
         },
         "memory": {
-          "description": "Memory in binary units, such as 512Mi or 1Gi.",
+          "description": "Such as 512Mi or 1Gi.",
           "type": "string",
           "pattern": "^[1-9][0-9]*(Mi|Gi)$"
         }
       }
     },
     "secrets": {
-      "description": "Which secrets in the service owner's vault the app reads, besides those whose name starts with <app>--, which it always reads.",
+      "description": "Secrets the app reads besides those named <app>--*.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
       "properties": {
         "names": {
-          "description": "Shared secrets the app reads, by their name in the vault. Section--Key becomes Section:Key.",
+          "description": "Shared secrets, by vault name.",
           "type": "array",
           "uniqueItems": true,
           "items": {
@@ -172,7 +170,7 @@
           }
         },
         "all": {
-          "description": "Whether the app reads every secret in the vault under its own name, as the Key Vault configuration provider of v8 apps does.",
+          "description": "Every secret in the vault, as v8 apps read them.",
           "type": "boolean"
         }
       }

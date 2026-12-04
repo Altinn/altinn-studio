@@ -4,21 +4,16 @@ using System.Globalization;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// A version of the runtime contract, the contract between an app and the runtime it runs in, such as 9. The runtime
-/// gives each deploy the setup of its runtime version.
+/// A version of the contract between an app and the runtime, such as 9. The runtime gives each deploy the setup of its
+/// runtime version.
 /// </summary>
-/// <remarks>
-/// It is independent of the major version of the Altinn.App libraries, and of the schema version of
-/// <c>deployment/app.yaml</c>. It starts at 9, the major version of the libraries that first implement it, and the
-/// contract file lists the versions that exist. A release without one gets the setup v8 apps have.
-/// It is a struct, so <c>default</c> is an instance that no parsing produced. Reading its number throws.
-/// </remarks>
+/// <remarks>Reading the number of <c>default</c> throws, since no parsing produced it.</remarks>
 public readonly record struct RuntimeVersion : IComparable<RuntimeVersion>
 {
     /// <summary>The first runtime version.</summary>
     public const int First = 9;
 
-    // No more digits than a version would need for a very long time, so that a label is never a number out of range.
+    // Keeps a label from parsing to a number out of range.
     private const int MaxDigits = 4;
 
     private readonly int _number;

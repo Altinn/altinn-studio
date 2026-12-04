@@ -25,7 +25,6 @@
     <ProjectReference Include="../Altinn.Studio.AppContract/Altinn.Studio.AppContract.csproj" />
   </ItemGroup>
 
-  <!-- The tests read the contract's files where they are, as every other user of the contract does. -->
   <ItemGroup>
     <None Include="../../app-contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../app-contract/testdata/**/*.yaml" Link="contract/testdata/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

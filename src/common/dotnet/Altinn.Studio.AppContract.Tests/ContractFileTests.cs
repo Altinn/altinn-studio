@@ -147,7 +147,7 @@ public sealed class ContractFileTests
             .SelectMany(d => d.Errors!.Select(e => $"{d.InstanceLocation}: {e.Value}"));
 }
 
-/// <summary>The contract's files in <c>src/common/app-contract</c>, which the build copies next to the tests.</summary>
+/// <summary>The contract's files, which the build copies next to the tests.</summary>
 internal static class ContractFiles
 {
     public static string Directory { get; } = Path.Join(AppContext.BaseDirectory, "contract");
