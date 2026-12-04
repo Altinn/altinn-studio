@@ -13,7 +13,8 @@ spec:
   podSelector:
     matchLabels:
       app: platform-proxy
-  port: http
+  # By number, so that renaming the container's port cannot leave the proxy's port without this Server.
+  port: 5040
   # Apps send HTTP/1.1. A hint also makes Linkerd handle a connection whose detection times out as HTTP, rather
   # than pass it on unread.
   proxyProtocol: HTTP/1

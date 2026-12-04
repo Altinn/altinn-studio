@@ -125,15 +125,18 @@ func (u *Upstream) check(ctx context.Context) {
 	u.reached, u.failures = true, 0
 }
 
-// Platform checks that the platform answers through the proxy's transport. The runtime gateway calls it for
-// the runtime cluster's health. The answer is reused for platformCheckCacheTime.
+// Platform checks that the platform answers the proxy. The runtime gateway calls it for the runtime cluster's
+// health. The answer is reused for platformCheckCacheTime. A caller that gives up doesn't cut the call short, so
+// it cannot make the answer fail for the callers after it.
 func (u *Upstream) Platform(ctx context.Context) error {
 	u.platformMu.Lock()
 	defer u.platformMu.Unlock()
 	if !u.platformAt.IsZero() && time.Since(u.platformAt) < platformCheckCacheTime {
 		return u.platformErr
 	}
-	u.platformErr = u.callPlatform(ctx)
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkTimeout)
+	defer cancel()
+	u.platformErr = u.callPlatform(callCtx)
 	u.platformAt = time.Now()
 	return u.platformErr
 }

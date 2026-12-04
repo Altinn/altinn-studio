@@ -45,8 +45,10 @@ const (
 	// errorSubscriptionKeyMissing means the proxy has no subscription key for the app, and the app sent none.
 	errorSubscriptionKeyMissing = "subscription_key_missing"
 	errorHopByHopHeader         = "hop_by_hop_header"
-	errorClientDropped          = "client_dropped"
-	errorUpstreamTimeout        = "upstream_timeout"
+	// errorUpgrade means the request asked to switch protocols.
+	errorUpgrade         = "upgrade"
+	errorClientDropped   = "client_dropped"
+	errorUpstreamTimeout = "upstream_timeout"
 	// errorUpstreamUnreachable means the proxy could not connect to the platform.
 	errorUpstreamUnreachable = "upstream_unreachable"
 	// errorUpstreamCertificate means the platform's certificate did not verify.
@@ -236,6 +238,13 @@ func (p *Proxy) prepare(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	}
 	req.tokenHeader = target.tokenHeader
 
+	// No platform API switches protocols, and after a switch the proxy would no longer see what the app sends.
+	if r.Header.Get("Upgrade") != "" || namesHopByHop(r.Header, "Upgrade") {
+		req.errorType = errorUpgrade
+		writeProblem(ctx, p.logger, w, http.StatusBadRequest, "The platform proxy does not switch protocols")
+		return false
+	}
+
 	// ReverseProxy would remove a header that Connection names, so the platform would not get it.
 	if namesHopByHop(r.Header, accesstoken.Header, IntegrationPointTokenHeader, SubscriptionKeyHeader) {
 		req.errorType = errorHopByHopHeader
@@ -244,9 +253,13 @@ func (p *Proxy) prepare(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return false
 	}
 
-	// Linkerd sets the header from the connection's mTLS identity and removes any value the app sent. Only
-	// one value is ever set.
-	req.caller = p.callers.Identify(r.Header.Get(identity.ClientIDHeader))
+	// Linkerd sets the header from the connection's mTLS identity and removes any value the app sent, so a
+	// request has exactly one. Any other number means Linkerd did not handle the request.
+	if clientIDs := r.Header.Values(identity.ClientIDHeader); len(clientIDs) == 1 {
+		req.caller = p.callers.Identify(clientIDs[0])
+	} else {
+		req.caller = identity.Caller{Outcome: identity.NoIdentity}
+	}
 	if req.caller.Outcome != identity.Identified {
 		req.errorType = errorCallerNotIdentified
 		p.warnOnce(ctx, req.caller, "Refused a request from a caller that is not one app")

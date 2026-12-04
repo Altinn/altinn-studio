@@ -1,6 +1,7 @@
 package health
 
 import (
+	"context"
 	"crypto/x509"
 	"log/slog"
 	"net/http"
@@ -77,4 +78,23 @@ func newTestUpstream(t *testing.T, platform *httptest.Server) *Upstream {
 	u.dialer.Config.ServerName = "example.com"
 	u.client = platform.Client()
 	return u
+}
+
+// A caller that gives up does not make the cached answer fail.
+func TestPlatformIgnoresACallerThatGivesUp(t *testing.T) {
+	platform := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(platform.Close)
+	u := newTestUpstream(t, platform)
+	u.check(t.Context())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := u.Platform(ctx); err != nil {
+		t.Errorf("Platform with a cancelled caller: %v", err)
+	}
+	if err := u.Platform(t.Context()); err != nil {
+		t.Errorf("Platform after a cancelled caller: %v", err)
+	}
 }

@@ -87,15 +87,21 @@ func apiSegment(path string) (string, bool) {
 	return segment, true
 }
 
-// isPlain reports whether path, decoded, has no segment that a server could resolve to another API's path,
-// such as /storage/../profile/: no . or .. segment, and no backslash, which some servers take for a slash. The
-// proxy checks the decoded path, so %2e%2e and %2f count too.
+// isPlain reports whether path, decoded, has nothing a server could resolve to another API's path, such as
+// /storage/../profile/: no segment of dots only, no backslash, which some servers take for a slash, no %, which
+// would be left from a path encoded twice, no ; for path parameters, and no control characters. The proxy checks
+// the decoded path, so %2e%2e and %2f count too.
 func isPlain(path string) bool {
-	if !strings.HasPrefix(path, "/") || strings.ContainsRune(path, '\\') {
+	if !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "\\%;") {
 		return false
 	}
+	for _, c := range path {
+		if c < 0x20 || c == 0x7f {
+			return false
+		}
+	}
 	for segment := range strings.SplitSeq(path, "/") {
-		if segment == "." || segment == ".." {
+		if segment != "" && strings.Trim(segment, ".") == "" {
 			return false
 		}
 	}

@@ -6,10 +6,11 @@
 // platform proxy's Linkerd policy refuses every connection that is not HTTP (see the README).
 //
 // The service account alone does not name the app: a service owner can set serviceAccountName in an app's
-// values. The app is the Helm release of the one app Deployment that runs as the account. Helm sets the
-// release annotation on every resource it manages, and an app cannot change it. When no Deployment or more
-// than one runs as the account, the caller is not identified, so an app that runs as another app's account
-// makes neither of them identified rather than getting the other app's key.
+// values, or add other workloads to the chart. The app is the Helm release of the one app Deployment that runs as
+// the account, and every pod that runs as the account must belong to it, through its ReplicaSet. Helm sets the
+// release annotation on every resource it manages, and an app cannot change it. Otherwise the caller is not
+// identified, so a workload that runs as another app's account makes that app unidentified too, rather than
+// getting its key.
 package identity
 
 import (
@@ -39,8 +40,11 @@ const (
 	releaseAnnotation = "meta.helm.sh/release-name"
 	// defaultServiceAccount is the account a pod runs as when its spec names none.
 	defaultServiceAccount = "default"
-	// serviceAccountIndex indexes Deployments by the service account their pods run as.
+	// serviceAccountIndex indexes Deployments and Pods by the service account their pods run as.
 	serviceAccountIndex = "serviceAccount"
+	// kindReplicaSet and kindDeployment are the controllers a Deployment's pods have.
+	kindReplicaSet = "ReplicaSet"
+	kindDeployment = "Deployment"
 	// resyncPeriod is 0: the informer's watch keeps the cache current, and lookups need no periodic events.
 	resyncPeriod = 0
 )
@@ -57,7 +61,8 @@ const (
 	OtherNamespace Outcome = "other_namespace"
 	// UnknownServiceAccount means no app Deployment runs as the caller's service account.
 	UnknownServiceAccount Outcome = "unknown_service_account"
-	// SharedServiceAccount means more than one Deployment runs as the caller's service account.
+	// SharedServiceAccount means more than one Deployment runs as the caller's service account, or a pod that
+	// runs as it belongs to no app Deployment.
 	SharedServiceAccount Outcome = "shared_service_account"
 	// NotAnApp means the one Deployment that runs as the account is not an app of the service owner.
 	NotAnApp Outcome = "not_an_app"
@@ -91,47 +96,69 @@ func ParseClientID(clientID string) (serviceAccount, namespace string, err error
 	return rest[:dot], rest[dot+1:], nil
 }
 
-// Apps identifies callers from the app Deployments in the apps' namespace.
+// Apps identifies callers from the app Deployments, ReplicaSets and Pods in the apps' namespace.
 type Apps struct {
-	informer     cache.SharedIndexInformer
+	deployments  cache.SharedIndexInformer
+	replicaSets  cache.SharedIndexInformer
+	pods         cache.SharedIndexInformer
 	serviceOwner string
 }
 
-// NewApps returns an Apps that watches Deployments through client. Its apps are serviceOwner's, whose releases
-// are named <serviceOwner>-<app>. Call Run to start watching.
+// NewApps returns an Apps that watches the apps' namespace through client. Its apps are serviceOwner's, whose
+// releases are named <serviceOwner>-<app>. Call Run to start watching.
 func NewApps(client kubernetes.Interface, serviceOwner string) (*Apps, error) {
 	factory := informers.NewSharedInformerFactoryWithOptions(
 		client,
 		resyncPeriod,
 		informers.WithNamespace(AppsNamespace),
 	)
-	informer := factory.Apps().V1().Deployments().Informer()
+	a := &Apps{
+		deployments:  factory.Apps().V1().Deployments().Informer(),
+		replicaSets:  factory.Apps().V1().ReplicaSets().Informer(),
+		pods:         factory.Core().V1().Pods().Informer(),
+		serviceOwner: serviceOwner,
+	}
 	// Keep only what identifying callers needs. A cluster can run a thousand apps.
-	if err := informer.SetTransform(slimDeployment); err != nil {
-		return nil, fmt.Errorf("set the Deployment transform: %w", err)
+	transforms := []struct {
+		informer  cache.SharedIndexInformer
+		transform cache.TransformFunc
+		index     cache.IndexFunc
+	}{
+		{a.deployments, slimDeployment, indexDeploymentByServiceAccount},
+		{a.replicaSets, slimReplicaSet, nil},
+		{a.pods, slimPod, indexPodByServiceAccount},
 	}
-	err := informer.AddIndexers(cache.Indexers{serviceAccountIndex: indexByServiceAccount})
-	if err != nil {
-		return nil, fmt.Errorf("index Deployments by service account: %w", err)
+	for _, t := range transforms {
+		if err := t.informer.SetTransform(t.transform); err != nil {
+			return nil, fmt.Errorf("set a transform: %w", err)
+		}
+		if t.index == nil {
+			continue
+		}
+		if err := t.informer.AddIndexers(cache.Indexers{serviceAccountIndex: t.index}); err != nil {
+			return nil, fmt.Errorf("index by service account: %w", err)
+		}
 	}
-	return &Apps{informer: informer, serviceOwner: serviceOwner}, nil
+	return a, nil
 }
 
-// Run watches Deployments until ctx is done.
+// Run watches the apps' namespace until ctx is done.
 func (a *Apps) Run(ctx context.Context) {
-	a.informer.Run(ctx.Done())
+	go a.replicaSets.Run(ctx.Done())
+	go a.pods.Run(ctx.Done())
+	a.deployments.Run(ctx.Done())
 }
 
-// Synced reports whether the proxy has listed the Deployments once, so that it can identify callers.
+// Synced reports whether the proxy has listed the apps' namespace once, so that it can identify callers.
 func (a *Apps) Synced() bool {
-	return a.informer.HasSynced()
+	return a.deployments.HasSynced() && a.replicaSets.HasSynced() && a.pods.HasSynced()
 }
 
-// WaitForSync waits until the proxy has listed the Deployments, or ctx is done or timeout passes.
+// WaitForSync waits until the proxy has listed the apps' namespace, or ctx is done or timeout passes.
 func (a *Apps) WaitForSync(ctx context.Context, timeout time.Duration) bool {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return cache.WaitForCacheSync(ctx.Done(), a.informer.HasSynced)
+	return cache.WaitForCacheSync(ctx.Done(), a.deployments.HasSynced, a.replicaSets.HasSynced, a.pods.HasSynced)
 }
 
 // Identify returns the caller whose Linkerd identity is clientID, the value of l5d-client-id.
@@ -145,7 +172,7 @@ func (a *Apps) Identify(clientID string) Caller {
 	}
 	caller := Caller{ServiceAccount: serviceAccount}
 
-	deployments, err := a.informer.GetIndexer().ByIndex(serviceAccountIndex, serviceAccount)
+	deployments, err := a.deployments.GetIndexer().ByIndex(serviceAccountIndex, serviceAccount)
 	if err != nil || len(deployments) == 0 {
 		caller.Outcome = UnknownServiceAccount
 		return caller
@@ -153,12 +180,14 @@ func (a *Apps) Identify(clientID string) Caller {
 	// The owners of the Deployments: a Helm release, or the Deployment itself when no release manages it. An
 	// app's Deployments during a rename have one owner.
 	owners := map[string]bool{}
+	deploymentNames := map[string]bool{}
 	release := ""
 	for _, object := range deployments {
 		deployment, ok := object.(*appsv1.Deployment)
 		if !ok {
 			continue
 		}
+		deploymentNames[deployment.Name] = true
 		release = deployment.Annotations[releaseAnnotation]
 		if release == "" {
 			owners["deployment/"+deployment.Name] = true
@@ -166,7 +195,7 @@ func (a *Apps) Identify(clientID string) Caller {
 			owners[release] = true
 		}
 	}
-	if len(owners) > 1 {
+	if len(owners) > 1 || !a.podsBelongTo(serviceAccount, deploymentNames) {
 		caller.Outcome = SharedServiceAccount
 		return caller
 	}
@@ -179,7 +208,41 @@ func (a *Apps) Identify(clientID string) Caller {
 	return caller
 }
 
-// serviceAccountOf returns the service account a Deployment's pods run as.
+// podsBelongTo reports whether every pod that runs as serviceAccount belongs, through its ReplicaSet, to one of
+// the Deployments named in deployments, and at least one pod does. A pod of another workload, such as a Job or a
+// StatefulSet that names the account, or a ReplicaSet the proxy has not seen yet, makes it false.
+func (a *Apps) podsBelongTo(serviceAccount string, deployments map[string]bool) bool {
+	pods, err := a.pods.GetIndexer().ByIndex(serviceAccountIndex, serviceAccount)
+	if err != nil || len(pods) == 0 {
+		return false
+	}
+	replicaSets := a.replicaSets.GetStore()
+	for _, object := range pods {
+		pod, ok := object.(*corev1.Pod)
+		if !ok {
+			return false
+		}
+		owner := metav1.GetControllerOf(pod)
+		if owner == nil || owner.Kind != kindReplicaSet {
+			return false
+		}
+		rsObject, exists, err := replicaSets.GetByKey(AppsNamespace + "/" + owner.Name)
+		if err != nil || !exists {
+			return false
+		}
+		replicaSet, ok := rsObject.(*appsv1.ReplicaSet)
+		if !ok || replicaSet.UID != owner.UID {
+			return false
+		}
+		rsOwner := metav1.GetControllerOf(replicaSet)
+		if rsOwner == nil || rsOwner.Kind != kindDeployment || !deployments[rsOwner.Name] {
+			return false
+		}
+	}
+	return true
+}
+
+// serviceAccountOf returns the service account a pod spec runs as.
 func serviceAccountOf(spec *corev1.PodSpec) string {
 	switch {
 	case spec.ServiceAccountName != "":
@@ -191,12 +254,36 @@ func serviceAccountOf(spec *corev1.PodSpec) string {
 	}
 }
 
-func indexByServiceAccount(object any) ([]string, error) {
+func indexDeploymentByServiceAccount(object any) ([]string, error) {
 	deployment, ok := object.(*appsv1.Deployment)
 	if !ok {
 		return nil, nil
 	}
 	return []string{serviceAccountOf(&deployment.Spec.Template.Spec)}, nil
+}
+
+func indexPodByServiceAccount(object any) ([]string, error) {
+	pod, ok := object.(*corev1.Pod)
+	if !ok {
+		return nil, nil
+	}
+	return []string{serviceAccountOf(&pod.Spec)}, nil
+}
+
+// slimMeta keeps the parts of an object's metadata the informers and Identify need.
+func slimMeta(meta *metav1.ObjectMeta) metav1.ObjectMeta {
+	slim := metav1.ObjectMeta{
+		Name:            meta.Name,
+		Namespace:       meta.Namespace,
+		UID:             meta.UID,
+		ResourceVersion: meta.ResourceVersion,
+	}
+	for _, owner := range meta.OwnerReferences {
+		if owner.Controller != nil && *owner.Controller {
+			slim.OwnerReferences = []metav1.OwnerReference{owner}
+		}
+	}
+	return slim
 }
 
 // slimDeployment keeps a Deployment's name, release and service account. Anything else, such as a
@@ -206,17 +293,31 @@ func slimDeployment(object any) (any, error) {
 	if !ok {
 		return object, nil
 	}
-	slim := &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            deployment.Name,
-			Namespace:       deployment.Namespace,
-			UID:             deployment.UID,
-			ResourceVersion: deployment.ResourceVersion,
-		},
-	}
+	slim := &appsv1.Deployment{ObjectMeta: slimMeta(&deployment.ObjectMeta)}
 	if release, ok := deployment.Annotations[releaseAnnotation]; ok {
 		slim.Annotations = map[string]string{releaseAnnotation: release}
 	}
 	slim.Spec.Template.Spec.ServiceAccountName = serviceAccountOf(&deployment.Spec.Template.Spec)
+	return slim, nil
+}
+
+// slimReplicaSet keeps a ReplicaSet's name and controller.
+func slimReplicaSet(object any) (any, error) {
+	replicaSet, ok := object.(*appsv1.ReplicaSet)
+	if !ok {
+		return object, nil
+	}
+	return &appsv1.ReplicaSet{ObjectMeta: slimMeta(&replicaSet.ObjectMeta)}, nil
+}
+
+// slimPod keeps a pod's name, controller and service account. Its spec, which can hold secrets in environment
+// variables, is not kept.
+func slimPod(object any) (any, error) {
+	pod, ok := object.(*corev1.Pod)
+	if !ok {
+		return object, nil
+	}
+	slim := &corev1.Pod{ObjectMeta: slimMeta(&pod.ObjectMeta)}
+	slim.Spec.ServiceAccountName = serviceAccountOf(&pod.Spec)
 	return slim, nil
 }

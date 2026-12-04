@@ -26,9 +26,12 @@ Linkerd's proxy in front of the platform proxy sets `l5d-client-id` to the calle
 - The app is the Helm release of the one Deployment in `default` that runs as the caller's service account. Helm sets
   the release annotation, and an app's values cannot. The proxy does not rely on how service accounts are named, so an
   app on a service account of its own, such as one for workload identity, is identified too.
-- When no Deployment, or more than one, runs as the account, or the Deployment is not one of the service owner's apps,
-  the caller is not identified. An app that names another app's account in `serviceAccountName` makes neither app
-  identified, rather than getting the other's key.
+- Every pod that runs as the account must belong to that Deployment, through its ReplicaSet.
+- Otherwise the caller is not identified: when no Deployment or more than one runs as the account, when another pod
+  runs as it, such as a Job's, or when the Deployment is not one of the service owner's apps. An app that names another
+  app's account, in `serviceAccountName` or in any other workload, makes neither app identified rather than getting the
+  other's key.
+- More than one `l5d-client-id` value means Linkerd did not handle the request, and the caller is not identified.
 
 The proxy forwards only requests from an identified app. Every other request gets `403` and reaches nobody.
 
@@ -78,8 +81,8 @@ A token the app sent is kept.
 | `accessmanagement/api/v1/app/`, `notifications` | No               | `PlatformAccessToken`         |
 | `eformidling`                                   | Yes              | `AltinnIntegrationPointToken` |
 
-A path with a `.` or `..` segment or a backslash gets `404`, so that a request cannot reach another API with this one's
-credentials.
+A path with a segment of dots only, a backslash, `%` or `;` after decoding, or a control character gets `404`, so that a
+request cannot reach another API with this one's credentials. A request to switch protocols gets `400`.
 
 ## Running it
 

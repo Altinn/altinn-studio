@@ -214,6 +214,10 @@ func TestRefusesPathsOutsideThePlatformsAPIs(t *testing.T) {
 		"/storage%2F..%2Fprofile/api/v1/users/1",
 		"/storage/api\\..\\..\\profile",
 		"/dialogporten/api/v1/dialogs",
+		"/storage/%252e%252e/profile/api/v1/users/1",
+		"/storage/api/v1/x;jsessionid=1/../../profile",
+		"/storage/.../profile",
+		"/storage/api/v1/%00",
 	}
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
@@ -288,4 +292,43 @@ func assertSpanAttribute(t *testing.T, key, want string) {
 		}
 	}
 	t.Errorf("the span has no %s", key)
+}
+
+func TestRefusesMoreThanOneClientID(t *testing.T) {
+	up := newUpstream(t)
+	issuer := &fakeIssuer{token: signedToken}
+	p := newProxy(t, up.URL, issuer)
+
+	r := newRequest(t, http.MethodGet, "/storage/api/v1/applications", nil)
+	r.Header.Add(identity.ClientIDHeader, appA)
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, r)
+
+	assertProblem(t, w, http.StatusForbidden)
+	if up.request != nil || issuer.calls != 0 {
+		t.Error("a request with two identities was forwarded")
+	}
+}
+
+func TestRefusesUpgrades(t *testing.T) {
+	for name, headers := range map[string]map[string]string{
+		"Upgrade":            {"Upgrade": "websocket", "Connection": "Upgrade"},
+		"Connection upgrade": {"Connection": "keep-alive, upgrade"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			up := newUpstream(t)
+			p := newProxy(t, up.URL, &fakeIssuer{token: signedToken})
+			r := newRequest(t, http.MethodGet, "/storage/api/v1/applications", nil)
+			for header, value := range headers {
+				r.Header.Set(header, value)
+			}
+			w := httptest.NewRecorder()
+			p.ServeHTTP(w, r)
+
+			assertProblem(t, w, http.StatusBadRequest)
+			if up.request != nil {
+				t.Error("the request was forwarded")
+			}
+		})
+	}
 }
