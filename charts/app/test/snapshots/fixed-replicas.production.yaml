@@ -1,4 +1,15 @@
 ---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-fixed-replicas-deployment
+  labels:
+    app: ttd-fixed-replicas-deployment
+    chart: deployment-3.14.0
+    release: ttd-fixed-replicas
+    heritage: Helm
+---
 # Source: deployment/templates/secret.yaml
 apiVersion: v1
 kind: Secret
@@ -155,6 +166,8 @@ spec:
             failureThreshold: 3
             periodSeconds: 10
             timeoutSeconds: 30
+      serviceAccountName: ttd-fixed-replicas-deployment
+      automountServiceAccountToken: false
       volumes:
         - name: datakeys
           persistentVolumeClaim:

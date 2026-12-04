@@ -17,6 +17,17 @@ spec:
     matchLabels:
       app: ttd-autoscaling-deployment
 ---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-autoscaling-deployment
+  labels:
+    app: ttd-autoscaling-deployment
+    chart: deployment-3.14.0
+    release: ttd-autoscaling
+    heritage: Helm
+---
 # Source: deployment/templates/secret.yaml
 apiVersion: v1
 kind: Secret
@@ -166,6 +177,8 @@ spec:
             failureThreshold: 3
             periodSeconds: 15
             timeoutSeconds: 5
+      serviceAccountName: ttd-autoscaling-deployment
+      automountServiceAccountToken: false
       volumes:
         - name: datakeys
           persistentVolumeClaim:
