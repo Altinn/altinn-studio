@@ -32,18 +32,24 @@ var ErrNoCredentials = errors.New("no credentials to sign platform access tokens
 
 // Issuer issues tokens for one service owner and reuses each until it is due for renewal.
 type Issuer struct {
-	renewAt     time.Time
 	now         func() time.Time
 	credentials *Credentials
-	issuer      string
-	token       string
-	mu          sync.Mutex
+	// tokens holds the token for each app, by the app's name. The proxy only forwards requests from apps it
+	// has identified, and a runtime cluster runs a bounded number of apps, so it never grows without limit.
+	tokens map[string]issuedToken
+	issuer string
+	mu     sync.Mutex
+}
+
+type issuedToken struct {
+	renewAt time.Time
+	value   string
 }
 
 // NewIssuer returns an issuer of tokens for the service owner serviceOwner, such as ttd. It has no
 // credentials until SetCredentials is called.
 func NewIssuer(serviceOwner string) *Issuer {
-	return &Issuer{issuer: serviceOwner, now: time.Now}
+	return &Issuer{issuer: serviceOwner, now: time.Now, tokens: map[string]issuedToken{}}
 }
 
 // SetCredentials makes the issuer sign with credentials from now on, and reports whether it does. The
@@ -60,7 +66,7 @@ func (i *Issuer) SetCredentials(credentials *Credentials) bool {
 		return false
 	}
 	i.credentials = credentials
-	i.token = ""
+	clear(i.tokens)
 	return true
 }
 
@@ -81,23 +87,23 @@ func (i *Issuer) Ready() bool {
 	return i.credentials != nil
 }
 
-// Token returns a valid token.
-func (i *Issuer) Token() (string, error) {
+// Token returns a valid token for app, the app's name without the service owner, such as my-app. The token
+// names the app in urn:altinn:app, as the app libraries' own tokens do. An empty app leaves the claim out.
+func (i *Issuer) Token(app string) (string, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.credentials == nil {
 		return "", ErrNoCredentials
 	}
 	now := i.now()
-	if i.token != "" && now.Before(i.renewAt) {
-		return i.token, nil
+	if token, ok := i.tokens[app]; ok && now.Before(token.renewAt) {
+		return token.value, nil
 	}
-	token, err := i.sign(now)
+	token, err := i.sign(now, app)
 	if err != nil {
 		return "", err
 	}
-	i.token = token
-	i.renewAt = now.Add(renewAfter)
+	i.tokens[app] = issuedToken{value: token, renewAt: now.Add(renewAfter)}
 	return token, nil
 }
 
@@ -108,9 +114,9 @@ type header struct {
 	Thumbprint string `json:"x5t"`
 }
 
-// claims are those Altinn.Common.AccessTokenClient sets for a token without an app. The app claim,
-// urn:altinn:app, is left out while the issuer cannot tell which app a request comes from.
+// claims are those Altinn.Common.AccessTokenClient sets.
 type claims struct {
+	App       string `json:"urn:altinn:app,omitempty"`
 	Issuer    string `json:"iss"`
 	Audience  string `json:"aud"`
 	NotBefore int64  `json:"nbf"`
@@ -118,7 +124,7 @@ type claims struct {
 	IssuedAt  int64  `json:"iat"`
 }
 
-func (i *Issuer) sign(now time.Time) (string, error) {
+func (i *Issuer) sign(now time.Time, app string) (string, error) {
 	encodedHeader, err := encodeSegment(header{
 		Algorithm:  "RS256",
 		KeyID:      i.credentials.keyID,
@@ -129,6 +135,7 @@ func (i *Issuer) sign(now time.Time) (string, error) {
 		return "", err
 	}
 	encodedClaims, err := encodeSegment(claims{
+		App:       app,
 		Issuer:    i.issuer,
 		Audience:  audience,
 		NotBefore: now.Add(notBeforeAdjustment).Unix(),

@@ -28,7 +28,7 @@ spec:
   timeout: 5m
   url: oci://altinncr.azurecr.io/studio-apps/runtime-platform-proxy-repo
 ---
-# No targetNamespace: the proxy's Role is in default, where the Secret it reads is.
+# No targetNamespace: the proxy's Role is in default, where the accesstoken Secret and the apps' Deployments are.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:

@@ -1,7 +1,6 @@
 // The platform proxy runs in each runtime cluster and forwards apps' requests to the Altinn Platform's APIs.
-// It adds a platform access token, signed with the cluster's certificate, to each request that has none, so
-// the platform can tell that a request comes from a runtime cluster without trusting where it comes from on
-// the network.
+// It tells which app sent a request from the app's identity in the service mesh, and adds the app's APIM
+// subscription key and a platform access token that names the app, signed with the cluster's certificate.
 package main
 
 import (
@@ -22,17 +21,25 @@ import (
 	"k8s.io/client-go/rest"
 
 	"altinn.studio/platform-proxy/internal/accesstoken"
+	"altinn.studio/platform-proxy/internal/health"
+	"altinn.studio/platform-proxy/internal/identity"
 	"altinn.studio/platform-proxy/internal/log"
 	"altinn.studio/platform-proxy/internal/proxy"
 	"altinn.studio/platform-proxy/internal/signingsecret"
+	"altinn.studio/platform-proxy/internal/subscriptionkey"
 	"altinn.studio/platform-proxy/internal/telemetry"
 	"altinn.studio/platform-proxy/internal/telemetry/attr"
 )
 
 const (
+	// listenAddress serves apps' requests. Only the apps' namespace may reach it.
 	listenAddress = ":5040"
+	// healthAddress serves the probes and the runtime gateway's check, and forwards nothing.
+	healthAddress = ":5041"
 	livePath      = "/health/live"
 	readyPath     = "/health/ready"
+	// platformPath answers whether the platform answers through the proxy, for the runtime gateway.
+	platformPath = "/health/platform"
 	// readinessDrainDelay is how long the proxy keeps serving after it is told to stop and reports itself not
 	// ready, while Kubernetes and Linkerd stop sending it requests.
 	readinessDrainDelay = 5 * time.Second
@@ -78,32 +85,78 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("create the Kubernetes client: %w", err)
 	}
 
-	issuer := accesstoken.NewIssuer(cfg.serviceOwner)
-	if metricsErr := signingsecret.RegisterMetrics(telemetry.Meter(), issuer); metricsErr != nil {
-		return fmt.Errorf("start: %w", metricsErr)
-	}
-	watcherCtx, stopWatcher := context.WithCancel(context.Background())
-	defer stopWatcher()
-	go signingsecret.NewWatcher(log.NewComponent("signingsecret"), clientset.CoreV1(), issuer).Run(watcherCtx)
-
-	platformProxy, err := proxy.New(log.NewComponent("proxy"), cfg.upstream, issuer)
+	backgroundCtx, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
+	components, err := start(backgroundCtx, cfg, clientset)
 	if err != nil {
 		return fmt.Errorf("start: %w", err)
 	}
+	return serve(logger, cfg, components)
+}
 
+// components are the parts of the proxy that run in the background, and the proxy itself.
+type components struct {
+	issuer   *accesstoken.Issuer
+	apps     *identity.Apps
+	keys     *subscriptionkey.Keys
+	upstream *health.Upstream
+	proxy    *proxy.Proxy
+}
+
+// start creates the proxy and starts what it needs in the background, until ctx is done.
+func start(ctx context.Context, cfg *config, clientset kubernetes.Interface) (*components, error) {
+	issuer := accesstoken.NewIssuer(cfg.serviceOwner)
+	if err := signingsecret.RegisterMetrics(telemetry.Meter(), issuer); err != nil {
+		return nil, fmt.Errorf("register the signing certificate's metrics: %w", err)
+	}
+	apps, err := identity.NewApps(clientset, cfg.serviceOwner)
+	if err != nil {
+		return nil, fmt.Errorf("watch the apps: %w", err)
+	}
+	keys, err := subscriptionkey.New(clientset, cfg.namespace)
+	if err != nil {
+		return nil, fmt.Errorf("watch the subscription keys: %w", err)
+	}
+	upstream := health.NewUpstream(log.NewComponent("health"), cfg.upstream)
+	platformProxy, err := proxy.New(log.NewComponent("proxy"), cfg.upstream, issuer, apps, keys)
+	if err != nil {
+		return nil, fmt.Errorf("create the proxy: %w", err)
+	}
+
+	go signingsecret.NewWatcher(log.NewComponent("signingsecret"), clientset.CoreV1(), issuer).Run(ctx)
+	go apps.Run(ctx)
+	go keys.Run(ctx)
+	go upstream.Run(ctx)
+	return &components{issuer: issuer, apps: apps, keys: keys, upstream: upstream, proxy: platformProxy}, nil
+}
+
+// serve answers apps' requests and the probes until the process is told to stop.
+func serve(logger *slog.Logger, cfg *config, c *components) error {
 	var shuttingDown atomic.Bool
+	// Ready once the proxy can sign tokens, identify apps and reach the platform, and no longer once it is
+	// stopping.
+	ready := func() bool {
+		return c.issuer.Ready() && c.apps.Synced() && c.keys.Synced() && c.upstream.Reachable() &&
+			!shuttingDown.Load()
+	}
 	server := &http.Server{
-		Addr: listenAddress,
-		Handler: handler(
-			logger,
-			platformProxy,
-			func() bool { return issuer.Ready() && !shuttingDown.Load() },
-		),
+		Addr:              listenAddress,
+		Handler:           c.proxy,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelInfo),
 	}
+	healthServer := &http.Server{
+		Addr:              healthAddress,
+		Handler:           healthHandler(logger, ready, c.upstream.Platform),
+		ReadHeaderTimeout: 5 * time.Second,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelInfo),
+	}
 	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", listenAddress)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	healthListener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", healthAddress)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
@@ -112,8 +165,9 @@ func run(logger *slog.Logger) error {
 		attr.UpstreamAddress, cfg.upstream.String(),
 		attr.ServiceOwner, cfg.serviceOwner,
 	)
-	serveErr := make(chan error, 1)
+	serveErr := make(chan error, 2)
 	go func() { serveErr <- server.Serve(listener) }()
+	go func() { serveErr <- healthServer.Serve(healthListener) }()
 
 	signals, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stopSignals()
@@ -130,21 +184,27 @@ func run(logger *slog.Logger) error {
 	if err := server.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		logger.Warn("Requests were still in flight when the platform proxy stopped", attr.Error, err)
 	}
+	if err := healthServer.Close(); err != nil {
+		logger.Info("Failed to close the health server", attr.Error, err)
+	}
 	return nil
 }
 
-// handler answers the probes, and passes every other request to the proxy. It does not use a ServeMux, which
-// would redirect paths it considers unclean instead of forwarding them as the app sent them.
-func handler(logger *slog.Logger, platformProxy http.Handler, ready func() bool) http.Handler {
+// healthHandler answers the probes and the runtime gateway's check. It forwards nothing, so the gateway, which
+// may reach this port, cannot get requests signed as the service owner.
+func healthHandler(logger *slog.Logger, ready func() bool, platform func(context.Context) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case livePath:
 			writeProbe(logger, w, r, true)
 		case readyPath:
-			// Not ready until the proxy can sign tokens, and no longer once it is stopping.
 			writeProbe(logger, w, r, ready())
+		case platformPath:
+			// Whether apps can reach the platform through the proxy: this pod is ready, and the platform
+			// answers it.
+			writeProbe(logger, w, r, ready() && platform(r.Context()) == nil)
 		default:
-			platformProxy.ServeHTTP(w, r)
+			http.NotFound(w, r)
 		}
 	})
 }

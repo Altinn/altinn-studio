@@ -10,6 +10,7 @@ resources:
   - availability.yaml
   - service.yaml
   - networkpolicy.yaml
+  - linkerd.yaml
 replacements:
   - source:
       kind: Deployment

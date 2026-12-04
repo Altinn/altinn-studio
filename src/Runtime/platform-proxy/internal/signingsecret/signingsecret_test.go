@@ -29,7 +29,7 @@ func TestLoad(t *testing.T) {
 	if !issuer.Ready() {
 		t.Fatal("the issuer has no credentials after Load")
 	}
-	if _, err := issuer.Token(); err != nil {
+	if _, err := issuer.Token(""); err != nil {
 		t.Errorf("Token(): %v", err)
 	}
 }

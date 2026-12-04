@@ -8,10 +8,17 @@ metadata:
 spec:
   type: ClusterIP
   ports:
+    # Apps' requests to the platform, from the apps' namespace only.
     - port: 80
-      targetPort: 5040
+      targetPort: http
       protocol: TCP
       appProtocol: http
       name: http
+    # The runtime gateway's check, /health/platform.
+    - port: 5041
+      targetPort: health
+      protocol: TCP
+      appProtocol: http
+      name: health
   selector:
     app: platform-proxy

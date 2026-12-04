@@ -81,12 +81,22 @@ spec:
             - name: http
               containerPort: 5040
               protocol: TCP
+            # The probes and the runtime gateway's check. Forwards nothing.
+            - name: health
+              containerPort: 5041
+              protocol: TCP
           env:
             - name: POD_UID
               valueFrom:
                 fieldRef:
                   apiVersion: v1
                   fieldPath: metadata.uid
+            # Where the apps' subscription keys are.
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.namespace
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: "k8s.pod.uid=$(POD_UID)"
             - name: OTEL_SERVICE_NAME
@@ -101,24 +111,27 @@ spec:
                 configMapKeyRef:
                   name: runtime-environment
                   key: serviceowner
-          # Ready once the proxy can sign tokens, so a cluster without the accesstoken Secret gets no traffic
-          # through it. Liveness only reflects the process.
+          # Ready once the proxy can sign tokens, has listed the apps and their keys, and reaches the platform, so
+          # a cluster without the accesstoken Secret gets no traffic through it. Liveness only reflects the process.
           readinessProbe:
             httpGet:
               path: /health/ready
-              port: 5040
+              port: health
             periodSeconds: 3
             failureThreshold: 3
             timeoutSeconds: 2
           livenessProbe:
             httpGet:
               path: /health/live
-              port: 5040
+              port: health
             initialDelaySeconds: 10
             periodSeconds: 10
             failureThreshold: 3
             timeoutSeconds: 2
+          # The proxy keeps every app Deployment's name and service account, and every app's key, in memory.
           resources:
             requests:
               cpu: 20m
-              memory: 32Mi
+              memory: 64Mi
+            limits:
+              memory: 256Mi

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -43,6 +45,7 @@ func TestParseUpstream(t *testing.T) {
 
 func TestReadConfigServiceOwner(t *testing.T) {
 	t.Setenv(upstreamURLEnv, "https://platform.altinn.no")
+	t.Setenv(namespaceEnv, "runtime-platform-proxy")
 	for value, ok := range map[string]bool{"ttd": true, "digdir": true, "skd-2": true, "": false, "TTD": false, "-ttd": false} {
 		t.Setenv(serviceOwnerEnv, value)
 		cfg, err := readConfig()
@@ -55,42 +58,60 @@ func TestReadConfigServiceOwner(t *testing.T) {
 	}
 }
 
-func TestHandler(t *testing.T) {
+func TestReadConfigNamespace(t *testing.T) {
+	t.Setenv(upstreamURLEnv, "https://platform.altinn.no")
+	t.Setenv(serviceOwnerEnv, "ttd")
+	t.Setenv(namespaceEnv, "")
+	if _, err := readConfig(); err == nil {
+		t.Error("readConfig accepted no namespace")
+	}
+	t.Setenv(namespaceEnv, "runtime-platform-proxy")
+	if cfg, err := readConfig(); err != nil || cfg.namespace != "runtime-platform-proxy" {
+		t.Errorf("readConfig: %v", err)
+	}
+}
+
+var errPlatformDown = errors.New("down")
+
+func TestHealthHandler(t *testing.T) {
 	ready := false
-	proxied := ""
-	h := handler(
+	var platformErr error
+	platformCalls := 0
+	h := healthHandler(
 		slog.New(slog.DiscardHandler),
-		http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { proxied = r.URL.Path }),
 		func() bool { return ready },
+		func(context.Context) error {
+			platformCalls++
+			return platformErr
+		},
 	)
 
 	tests := []struct {
-		path       string
-		ready      bool
-		wantStatus int
+		platformErr error
+		path        string
+		wantStatus  int
+		ready       bool
 	}{
-		{livePath, false, http.StatusOK},
-		{readyPath, false, http.StatusServiceUnavailable},
-		{readyPath, true, http.StatusOK},
+		{nil, livePath, http.StatusOK, false},
+		{nil, readyPath, http.StatusServiceUnavailable, false},
+		{nil, readyPath, http.StatusOK, true},
+		{nil, platformPath, http.StatusServiceUnavailable, false},
+		{errPlatformDown, platformPath, http.StatusServiceUnavailable, true},
+		{nil, platformPath, http.StatusOK, true},
+		// The health port forwards nothing.
+		{nil, "/storage/api/v1/instances", http.StatusNotFound, true},
 	}
 	for _, tt := range tests {
-		ready = tt.ready
+		ready, platformErr = tt.ready, tt.platformErr
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, nil))
 		if w.Code != tt.wantStatus {
-			t.Errorf("GET %s with ready=%v: status %d, want %d", tt.path, tt.ready, w.Code, tt.wantStatus)
+			t.Errorf("GET %s with ready=%v, platform %v: status %d, want %d",
+				tt.path, tt.ready, tt.platformErr, w.Code, tt.wantStatus)
 		}
 	}
-	if proxied != "" {
-		t.Errorf("a probe reached the proxy: %q", proxied)
-	}
-
-	// A path a ServeMux would clean and redirect is forwarded as it is.
-	h.ServeHTTP(
-		httptest.NewRecorder(),
-		httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/storage//api/v1/x", nil),
-	)
-	if proxied != "/storage//api/v1/x" {
-		t.Errorf("proxied path = %q, want it unchanged", proxied)
+	// An unready pod does not call the platform for the gateway.
+	if platformCalls != 2 {
+		t.Errorf("the platform was called %d times, want 2", platformCalls)
 	}
 }

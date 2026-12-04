@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"altinn.studio/platform-proxy/internal/accesstoken"
+	"altinn.studio/platform-proxy/internal/identity"
 )
 
 // spans records the spans the proxy ends. A recording provider also gives the proxy a trace context to pass on.
@@ -36,12 +37,57 @@ func TestMain(m *testing.M) {
 type fakeIssuer struct {
 	err   error
 	token string
+	apps  []string
 	calls int
 }
 
-func (f *fakeIssuer) Token() (string, error) {
+func (f *fakeIssuer) Token(app string) (string, error) {
 	f.calls++
+	f.apps = append(f.apps, app)
 	return f.token, f.err
+}
+
+// appA is the identity of the app the tests' requests come from, unless a test says otherwise.
+const appA = "ttd-app-a-deployment.default.serviceaccount.identity.linkerd.cluster.local"
+
+// fakeCallers identifies callers by their client ID.
+type fakeCallers map[string]identity.Caller
+
+func (f fakeCallers) Identify(clientID string) identity.Caller {
+	if caller, ok := f[clientID]; ok {
+		return caller
+	}
+	return identity.Caller{Outcome: identity.NoIdentity}
+}
+
+type fakeKeys map[string]string
+
+func (f fakeKeys) Key(release string) (string, bool) {
+	key, ok := f[release]
+	return key, ok
+}
+
+var (
+	defaultCallers = fakeCallers{appA: {
+		Outcome:        identity.Identified,
+		ServiceAccount: "ttd-app-a-deployment",
+		Release:        "ttd-app-a",
+		App:            "app-a",
+	}}
+	defaultKeys = fakeKeys{"ttd-app-a": keyA}
+)
+
+const (
+	signedToken = "signed-token"
+	keyA        = "key-a"
+)
+
+// newRequest returns a request from app A.
+func newRequest(t *testing.T, method, target string, body io.Reader) *http.Request {
+	t.Helper()
+	r := httptest.NewRequestWithContext(t.Context(), method, target, body)
+	r.Header.Set(identity.ClientIDHeader, appA)
+	return r
 }
 
 // upstream records the last request it got and answers with 201 and a body.
@@ -74,11 +120,22 @@ func newUpstream(t *testing.T) *upstream {
 
 func newProxy(t *testing.T, upstreamURL string, issuer TokenIssuer) *Proxy {
 	t.Helper()
+	return newProxyWith(t, upstreamURL, issuer, defaultCallers, defaultKeys)
+}
+
+func newProxyWith(
+	t *testing.T,
+	upstreamURL string,
+	issuer TokenIssuer,
+	callers Identifier,
+	keys SubscriptionKeys,
+) *Proxy {
+	t.Helper()
 	target, err := url.Parse(upstreamURL)
 	if err != nil {
 		t.Fatalf("parse upstream URL: %v", err)
 	}
-	p, err := New(slog.New(slog.DiscardHandler), target, issuer)
+	p, err := New(slog.New(slog.DiscardHandler), target, issuer, callers, keys)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -87,11 +144,11 @@ func newProxy(t *testing.T, upstreamURL string, issuer TokenIssuer) *Proxy {
 
 func TestForwardsRequestWithToken(t *testing.T) {
 	up := newUpstream(t)
-	issuer := &fakeIssuer{token: "signed-token"}
+	issuer := &fakeIssuer{token: signedToken}
 	p := newProxy(t, up.URL, issuer)
 
-	r := httptest.NewRequestWithContext(
-		t.Context(),
+	r := newRequest(
+		t,
 		http.MethodPost,
 		"http://platform-proxy.runtime-platform-proxy/storage/api/v1/instances?appId=ttd/app",
 		strings.NewReader(`{"a":1}`),
@@ -118,7 +175,7 @@ func TestForwardsRequestWithToken(t *testing.T) {
 	if up.body != `{"a":1}` {
 		t.Errorf("upstream got body %q", up.body)
 	}
-	if values := got.Header.Values(accesstoken.Header); len(values) != 1 || values[0] != "signed-token" {
+	if values := got.Header.Values(accesstoken.Header); len(values) != 1 || values[0] != signedToken {
 		t.Errorf("upstream got %s %q, want the issued token", accesstoken.Header, values)
 	}
 	if got.Header.Get("Authorization") != "Bearer user-token" {
@@ -134,10 +191,10 @@ func TestForwardsRequestWithToken(t *testing.T) {
 
 func TestKeepsTheAppsToken(t *testing.T) {
 	up := newUpstream(t)
-	issuer := &fakeIssuer{token: "signed-token"}
+	issuer := &fakeIssuer{token: signedToken}
 	p := newProxy(t, up.URL, issuer)
 
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/profile/api/v1/users/1", nil)
+	r := newRequest(t, http.MethodGet, "/profile/api/v1/users/1", nil)
 	r.Header.Set(accesstoken.Header, "apps-token")
 	p.ServeHTTP(httptest.NewRecorder(), r)
 
@@ -154,7 +211,7 @@ func TestDoesNotForwardWithoutToken(t *testing.T) {
 	p := newProxy(t, up.URL, &fakeIssuer{err: accesstoken.ErrNoCredentials})
 
 	w := httptest.NewRecorder()
-	p.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/storage/api/v1/instances/1/2", nil))
+	p.ServeHTTP(w, newRequest(t, http.MethodDelete, "/storage/api/v1/instances/1/2", nil))
 
 	if w.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want %d", w.Code, http.StatusServiceUnavailable)
@@ -174,10 +231,10 @@ func TestUnreachableUpstream(t *testing.T) {
 	if err := listener.Close(); err != nil {
 		t.Fatalf("close listener: %v", err)
 	}
-	p := newProxy(t, "http://"+address, &fakeIssuer{token: "signed-token"})
+	p := newProxy(t, "http://"+address, &fakeIssuer{token: signedToken})
 
 	w := httptest.NewRecorder()
-	p.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/storage/api/v1/applications", nil))
+	p.ServeHTTP(w, newRequest(t, http.MethodGet, "/storage/api/v1/applications", nil))
 
 	if w.Code != http.StatusBadGateway {
 		t.Errorf("status = %d, want %d", w.Code, http.StatusBadGateway)
@@ -190,7 +247,13 @@ func TestRoute(t *testing.T) {
 		"/storage/api/v1/instances/50001/9f0c": "/storage/*",
 		"/register/api/v1/parties/lookup":      "/register/*",
 		"/eformidling/api/messages":            "/eformidling/*",
-		"/storage":                             "/storage/*",
+		"/storage":                             "/*",
+		"/storage/":                            "/*",
+		"/storage//api/v1/x":                   "/storage/*",
+		"/storage/../profile/api/v1/users":     "/*",
+		"/storage/./api":                       "/*",
+		"/storage/api\\..\\profile":            "/*",
+		"/Storage/api/v1/x":                    "/*",
 		"/":                                    "/*",
 		"":                                     "/*",
 		"/12345678901/storage":                 "/*",
@@ -243,8 +306,8 @@ func TestTokenHeaderValues(t *testing.T) {
 		want      []string
 		wantIssue bool
 	}{
-		"none":                {sent: nil, want: []string{"signed-token"}, wantIssue: true},
-		"empty":               {sent: []string{""}, want: []string{"signed-token"}, wantIssue: true},
+		"none":                {sent: nil, want: []string{signedToken}, wantIssue: true},
+		"empty":               {sent: []string{""}, want: []string{signedToken}, wantIssue: true},
 		"the app's":           {sent: []string{"apps-token"}, want: []string{"apps-token"}},
 		"empty and the app's": {sent: []string{"", "apps-token"}, want: []string{"", "apps-token"}},
 		"two of the app's":    {sent: []string{"a", "b"}, want: []string{"a", "b"}},
@@ -252,9 +315,9 @@ func TestTokenHeaderValues(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			up := newUpstream(t)
-			issuer := &fakeIssuer{token: "signed-token"}
+			issuer := &fakeIssuer{token: signedToken}
 			p := newProxy(t, up.URL, issuer)
-			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/storage/api/v1/applications", nil)
+			r := newRequest(t, http.MethodGet, "/storage/api/v1/applications", nil)
 			for _, value := range tt.sent {
 				r.Header.Add(accesstoken.Header, value)
 			}
@@ -277,8 +340,8 @@ func TestTokenHeaderValues(t *testing.T) {
 
 func TestRejectsTokenAsHopByHopHeader(t *testing.T) {
 	up := newUpstream(t)
-	p := newProxy(t, up.URL, &fakeIssuer{token: "signed-token"})
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/storage/api/v1/instances", nil)
+	p := newProxy(t, up.URL, &fakeIssuer{token: signedToken})
+	r := newRequest(t, http.MethodPost, "/storage/api/v1/instances", nil)
 	r.Header.Set("Connection", "keep-alive, platformaccesstoken")
 	r.Header.Set(accesstoken.Header, "apps-token")
 	w := httptest.NewRecorder()
@@ -316,12 +379,18 @@ func TestErrorsKeepResponseContentOutOfTelemetry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse address: %v", err)
 	}
-	p, err := New(slog.New(slog.NewTextHandler(&logs, nil)), target, &fakeIssuer{token: "signed-token"})
+	p, err := New(
+		slog.New(slog.NewTextHandler(&logs, nil)),
+		target,
+		&fakeIssuer{token: signedToken},
+		defaultCallers,
+		defaultKeys,
+	)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	w := httptest.NewRecorder()
-	p.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/register/api/v1/x", nil))
+	p.ServeHTTP(w, newRequest(t, http.MethodGet, "/register/api/v1/x", nil))
 
 	if w.Code != http.StatusBadGateway {
 		t.Errorf("status = %d, want %d", w.Code, http.StatusBadGateway)

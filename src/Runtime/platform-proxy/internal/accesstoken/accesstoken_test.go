@@ -71,7 +71,7 @@ func TestTokenWithoutCredentials(t *testing.T) {
 	if issuer.Ready() {
 		t.Error("Ready() = true without credentials")
 	}
-	if _, err := issuer.Token(); !errors.Is(err, ErrNoCredentials) {
+	if _, err := issuer.Token(""); !errors.Is(err, ErrNoCredentials) {
 		t.Errorf("Token() error = %v, want ErrNoCredentials", err)
 	}
 }
@@ -84,7 +84,7 @@ func TestToken(t *testing.T) {
 	issuer.now = func() time.Time { return now }
 	issuer.SetCredentials(credentials)
 
-	token, err := issuer.Token()
+	token, err := issuer.Token("")
 	if err != nil {
 		t.Fatalf("Token(): %v", err)
 	}
@@ -109,6 +109,43 @@ func TestToken(t *testing.T) {
 	}
 	if gotClaims != wantClaims {
 		t.Errorf("claims = %+v, want %+v", gotClaims, wantClaims)
+	}
+}
+
+func TestTokenNamesTheApp(t *testing.T) {
+	key, certificate := newCertificate(t)
+	now := time.Unix(1_800_000_000, 0)
+	issuer := NewIssuer("ttd")
+	issuer.now = func() time.Time { return now }
+	issuer.SetCredentials(mustCredentials(t, key, certificate))
+
+	token, err := issuer.Token("my-app")
+	if err != nil {
+		t.Fatalf("Token(): %v", err)
+	}
+	_, gotClaims := verify(t, token, &key.PublicKey)
+	wantClaims := claims{
+		App:       "my-app",
+		Issuer:    "ttd",
+		Audience:  "platform.altinn.no",
+		NotBefore: now.Unix() - 5,
+		Expires:   now.Unix() + 300,
+		IssuedAt:  now.Unix(),
+	}
+	if gotClaims != wantClaims {
+		t.Errorf("claims = %+v, want %+v", gotClaims, wantClaims)
+	}
+
+	// Each app has a token of its own.
+	other, err := issuer.Token("other-app")
+	if err != nil {
+		t.Fatalf("Token(): %v", err)
+	}
+	if _, otherClaims := verify(t, other, &key.PublicKey); otherClaims.App != "other-app" {
+		t.Errorf("the other app's token names %q", otherClaims.App)
+	}
+	if again, err := issuer.Token("my-app"); err != nil || again != token {
+		t.Error("the app's token was not reused")
 	}
 }
 
@@ -231,7 +268,7 @@ func mustCredentials(t *testing.T, key *rsa.PrivateKey, certificate *x509.Certif
 
 func mustToken(t *testing.T, issuer *Issuer) string {
 	t.Helper()
-	token, err := issuer.Token()
+	token, err := issuer.Token("")
 	if err != nil {
 		t.Fatalf("Token(): %v", err)
 	}
