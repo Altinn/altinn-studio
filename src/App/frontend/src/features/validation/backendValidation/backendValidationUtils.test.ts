@@ -2,6 +2,7 @@ import { BackendValidationSeverity } from 'src/features/validation';
 import {
   getIndexedComponentId,
   getValidationIssueMessage,
+  hasSavedValueChanged,
   mapBackendIssuesToComponentValidations,
   mapBackendIssuesToFieldValidations,
   mapBackendIssuesToTaskValidations,
@@ -244,6 +245,30 @@ describe('moveIssueWithItsRows', () => {
     expect(moveIssueWithItsRows(inList, { list: ['x', 'y'] }, { list: ['y'] })).toBe(inList);
     const inGroup = issue({ field: 'group[1].name' });
     expect(moveIssueWithItsRows(inGroup, undefined, before)).toBe(inGroup);
+  });
+});
+
+describe('hasSavedValueChanged', () => {
+  const row = (id: string, v: string) => ({ altinnRowId: id, v });
+  const before = { sum: 10, name: 'a', rows: [row('1', 'x'), row('2', 'y')] };
+  const changed = (field: string, after: object | undefined, movedField = field) =>
+    hasSavedValueChanged(issue({ field }), issue({ field: movedField }), before, after);
+
+  it('is false when the value at the field is the same', () => {
+    expect(changed('sum', { ...before, name: 'b' })).toBe(false);
+  });
+
+  it('is true when the value at the field changed', () => {
+    expect(changed('sum', { ...before, sum: 12 })).toBe(true);
+  });
+
+  it('compares the value in the same row after the row moved', () => {
+    expect(changed('rows[1].v', { ...before, rows: [row('2', 'y')] }, 'rows[0].v')).toBe(false);
+    expect(changed('rows[1].v', { ...before, rows: [row('2', 'z')] }, 'rows[0].v')).toBe(true);
+  });
+
+  it('is false for data that the form has not loaded', () => {
+    expect(hasSavedValueChanged(issue({ field: 'sum' }), issue({ field: 'sum' }), undefined, undefined)).toBe(false);
   });
 });
 
