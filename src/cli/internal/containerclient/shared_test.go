@@ -38,15 +38,15 @@ func TestShared_ConnectsOnceAndOwnsClose(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Client() error = %v", err)
 		}
-		if err := got.Close(); err != nil {
-			t.Fatalf("borrowed Close() error = %v", err)
+		if got != client {
+			t.Fatalf("Client() = %v, want the connected client", got)
 		}
 	}
 	if connects != 1 {
 		t.Fatalf("connects = %d, want 1", connects)
 	}
 	if client.closes != 0 {
-		t.Fatalf("closes after callers closed = %d, want 0", client.closes)
+		t.Fatalf("closes before Close = %d, want 0", client.closes)
 	}
 
 	if err := shared.Close(); err != nil {

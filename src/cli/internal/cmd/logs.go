@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	containerruntime "altinn.studio/devenv/pkg/container"
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
 	appsupport "altinn.studio/studioctl/internal/cmd/apps"
 	"altinn.studio/studioctl/internal/config"
@@ -350,19 +349,10 @@ func (c *appLogsCommand) streamContainerLogs(
 	app studioctlserver.DiscoveredApp,
 	flags appLogsFlags,
 ) error {
-	clientFactory := c.containerClient
-	if clientFactory == nil {
-		clientFactory = containerruntime.Detect
-	}
-	client, err := clientFactory(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if closeErr := client.Close(); closeErr != nil {
-			c.out.Verbosef("failed to close container client: %v", closeErr)
-		}
-	}()
 
 	nameOrID := app.ContainerID
 	if nameOrID == "" {

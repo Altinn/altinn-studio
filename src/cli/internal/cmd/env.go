@@ -257,11 +257,6 @@ func (c *EnvCommand) withContainerClient(
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			c.out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
 
 	return run(client)
 }

@@ -37,22 +37,19 @@ func CollectorEndpoint(
 	}
 }
 
-// DetectCollectorEndpoint is CollectorEndpoint on the client detect returns, within a second.
+// DetectCollectorEndpoint is CollectorEndpoint on the client connect returns, connecting included, within a
+// second. The client belongs to connect's owner, which closes it.
 func DetectCollectorEndpoint(
 	ctx context.Context,
-	detect func(context.Context) (container.ContainerClient, error),
+	connect func(context.Context) (container.ContainerClient, error),
 	topology envtopology.Local,
 ) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, collectorCheckTimeout)
 	defer cancel()
 
-	client, err := detect(ctx)
+	client, err := connect(ctx)
 	if err != nil {
 		return "", fmt.Errorf("connect to container runtime: %w", err)
 	}
-	endpoint, err := CollectorEndpoint(ctx, client, topology)
-	if closeErr := client.Close(); closeErr != nil {
-		err = errors.Join(err, fmt.Errorf("close container client: %w", closeErr))
-	}
-	return endpoint, err
+	return CollectorEndpoint(ctx, client, topology)
 }

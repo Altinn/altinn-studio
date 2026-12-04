@@ -13,7 +13,8 @@ import (
 	"altinn.studio/devenv/pkg/container"
 )
 
-// Connect returns a client for the container runtime. The caller closes it.
+// Connect returns the client for the container runtime. The client belongs to whoever provides Connect, which closes
+// it: callers use it and never close it.
 type Connect func(context.Context) (container.ContainerClient, error)
 
 // Shared connects to the container runtime on first use and hands every later caller the same client.
@@ -30,8 +31,7 @@ func NewShared(connect Connect) *Shared {
 
 // Client returns the process's client, connecting on first use. It does not remember a failed connect, so a later
 // caller with a longer deadline tries again. Calls are serialized: a caller waits for a connect already under way,
-// past its own deadline if need be. Closing the returned client does nothing; the owner of the Shared closes it with
-// Close.
+// past its own deadline if need be. Callers don't close the client; the owner of the Shared closes it with Close.
 func (s *Shared) Client(ctx context.Context) (container.ContainerClient, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -42,7 +42,7 @@ func (s *Shared) Client(ctx context.Context) (container.ContainerClient, error) 
 		}
 		s.client = client
 	}
-	return borrowed{ContainerClient: s.client}, nil
+	return s.client, nil
 }
 
 // Close closes the client, if Client connected one.
@@ -59,10 +59,3 @@ func (s *Shared) Close() error {
 	}
 	return nil
 }
-
-// borrowed is the shared client as a caller sees it: the caller's Close leaves it open for the next caller.
-type borrowed struct {
-	container.ContainerClient
-}
-
-func (borrowed) Close() error { return nil }

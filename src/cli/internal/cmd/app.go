@@ -210,11 +210,6 @@ func (c *AppCommand) runBuild(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			c.out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
 
 	c.out.Verbosef("Building app image %s", spec.ImageTag)
 	if err := client.Build(ctx, spec.ContextPath, spec.Dockerfile, spec.ImageTag, spec.Build); err != nil {
@@ -358,11 +353,6 @@ func probeLocaltestRuntime(
 	if err != nil {
 		return "", nil
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
 
 	err = envlocaltest.CheckForLegacyLocaltest(ctx, client)
 	if errors.Is(err, envlocaltest.ErrLegacyLocaltestRunning) {
@@ -810,11 +800,6 @@ func (c *AppContainersCommand) Run(ctx context.Context, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			c.out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
 
 	candidates, err := appcontainers.Discover(ctx, client)
 	if err != nil {
