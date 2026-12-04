@@ -299,8 +299,8 @@ void Configure(IConfiguration configuration)
 
     if (!app.Environment.IsDevelopment())
     {
+        // No UseHsts: the load balancer terminates TLS and sets the HSTS policy (src/load-balancer/k8s/ssl/ssl.conf).
         app.UseForwardedHeaders();
-        app.UseHsts();
         app.UseHttpsRedirection();
     }
 
