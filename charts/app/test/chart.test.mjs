@@ -45,3 +45,21 @@ for (const name of readdirSync(fixtures).sort()) {
     });
   }
 }
+
+// The HelmRelease itself, with its name, labels, chart and remediation, which the gateway, Designer and undeploy rely
+// on. Only the template's, since its values are in the snapshots above.
+test('HelmRelease of a deploy', () => {
+  const dir = join(fixtures, 'template');
+  const { org, app } = readCase(dir);
+  const helmRelease = JSON.stringify(
+    buildHelmRelease({ appDir: dir, org, app, environment: 'tt02' }),
+    null,
+    2,
+  );
+  const snapshot = join(snapshots, 'template.tt02.helmrelease.json');
+  if (update) {
+    writeFileSync(snapshot, `${helmRelease}\n`);
+  } else {
+    assert.equal(`${helmRelease}\n`, readText(snapshot));
+  }
+});
