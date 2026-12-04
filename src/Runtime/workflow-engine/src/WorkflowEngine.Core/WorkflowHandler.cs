@@ -110,7 +110,13 @@ internal sealed class WorkflowHandler(
 
         // Abandoned is deliberately not in the Failed set: a dependency whose failure has been
         // explicitly written off no longer condemns its dependents.
-        if (workflow.Dependencies?.Any(x => PersistentItemStatusMap.Failed.Contains(x.Status)) is true)
+        // The claim takes a workflow only when every dependency is finished, so an unfinished one was resumed after
+        // the claim. It condemns like a failed one, and the dependency-recovery sweep re-enqueues the workflow once
+        // its dependencies have completed.
+        if (
+            workflow.Dependencies?.Any(x => PersistentItemStatusMap.Failed.Contains(x.Status) || !x.Status.IsDone())
+            is true
+        )
         {
             workflow.Status = PersistentItemStatus.DependencyFailed;
 
