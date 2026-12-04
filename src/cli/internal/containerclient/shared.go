@@ -29,8 +29,9 @@ func NewShared(connect Connect) *Shared {
 }
 
 // Client returns the process's client, connecting on first use. It does not remember a failed connect, so a later
-// caller with a longer deadline tries again. Closing the returned client does nothing; the owner of the Shared closes
-// it with Close.
+// caller with a longer deadline tries again. Calls are serialized: a caller waits for a connect already under way,
+// past its own deadline if need be. Closing the returned client does nothing; the owner of the Shared closes it with
+// Close.
 func (s *Shared) Client(ctx context.Context) (container.ContainerClient, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
