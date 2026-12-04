@@ -1,0 +1,2 @@
+apiVersion: resources.altinn.studio/v1alpha1
+kind: App

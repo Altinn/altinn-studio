@@ -1,0 +1,3 @@
+# The template's file: the app gets every default.
+apiVersion: altinn.studio/v1
+kind: App

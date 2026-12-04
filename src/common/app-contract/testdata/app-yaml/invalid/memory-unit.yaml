@@ -1,0 +1,7 @@
+# memory in binary units.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  resources:
+    requests:
+      memory: 512MB

@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Reads an app the way the build sees it, and gives the labels that record its runtime version on its image. The
+    build pipeline runs it from the same commit as itself, so the pipeline, the contract and the app model agree.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>app-contract</AssemblyName>
+    <RootNamespace>Altinn.Studio.AppContract</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisMode>All</AnalysisMode>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <Features>strict</Features>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Altinn.Studio.AppContract.Tests" />
+  </ItemGroup>
+
+  <!-- The contract is read when the tool is built, and the tool keeps no copy of it in the repository. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../app-contract/app-contract.json" LogicalName="app-contract.json" />
+    <EmbeddedResource Include="../../app-contract/app.schema.json" LogicalName="app.schema.json" />
+  </ItemGroup>
+
+  <!-- No central package management reaches this directory, so the versions are pinned here, as Designer pins them. -->
+  <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" Version="7.4.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
+  </ItemGroup>
+</Project>
