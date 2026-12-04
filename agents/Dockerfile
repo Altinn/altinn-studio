@@ -282,7 +282,7 @@ ENV CHROME_PATH=/usr/local/libexec/agent-browser/chrome
 # The repository's rust-toolchain.toml selects the toolchain inside a checkout, and Renovate moves
 # this ARG together with it. The agent user owns RUSTUP_HOME, so a checkout pinned ahead of this
 # image installs its toolchain on first use instead of failing.
-ARG RUST_VERSION=1.97.1
+ARG RUST_VERSION=1.99.1
 
 # Cargo's home is the agent user's, as in the self-dev example: /usr/local/cargo is root-owned, and
 # ~/.cargo lives in the Agent's home volume, so the registry cache and anything `cargo install`
