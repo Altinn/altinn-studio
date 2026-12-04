@@ -35,6 +35,7 @@
           "OTEL_EXPORTER_OTLP_PROTOCOL",
           "OTEL_METRIC_EXPORT_INTERVAL",
           "OTEL_SERVICE_NAME",
+          "POD_UID",
           "OTEL_RESOURCE_ATTRIBUTES"
         ],
         "runtimeDirectory": ["runtimeConfiguration", "appSecrets", "provisionedSecrets"],
@@ -138,6 +139,17 @@
       },
       "localRun": {
         "format": "{app}"
+      }
+    },
+    "POD_UID": {
+      "description": "The pod's UID, which OTEL_RESOURCE_ATTRIBUTES gives as k8s.pod.uid. It is there only for that, and app code does not read it.",
+      "perApp": true,
+      "deployed": {
+        "description": "The pod's UID."
+      },
+      "localRun": {
+        "description": "Not set, since a local run has no pod.",
+        "optional": true
       }
     },
     "OTEL_RESOURCE_ATTRIBUTES": {
