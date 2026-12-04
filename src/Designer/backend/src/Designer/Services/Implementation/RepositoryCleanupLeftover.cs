@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Models;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
 
@@ -28,77 +30,89 @@ internal enum RepositoryCleanupLeftoverKind
 
 internal static partial class RepositoryCleanupLeftoverName
 {
-    private const string ScheduledForDelete = "SCHEDULED_FOR_DELETE";
-
-    // RepositoryService writes DateTime.Now.Ticks, as the removed backup code did, and
-    // GitRepoGitOpsConfigurationManager the UTC time as yyyyMMddHHmmss.
     private const string UtcTimestampFormat = "yyyyMMddHHmmss";
 
+    // Ticks have 18 digits for every date from the year 318 to 3168.
+    private const int TicksLength = 18;
+
+    // DateTime.Now.Ticks is local time in an unknown zone. UTC is at most 12 hours later than local time, in the
+    // westernmost zone, so reading the ticks as that never makes a folder look older than it is.
+    private static readonly TimeSpan s_latestUtcOffsetFromLocalTime = TimeSpan.FromHours(12);
+
     [GeneratedRegex(
-        "_(?<kind>SCHEDULED_FOR_DELETE|REPLACED_BY_NEW_CLONE)_(?<time>[0-9]+)$",
+        "^(?<repo>.+)_(?<kind>SCHEDULED_FOR_DELETE|REPLACED_BY_NEW_CLONE)_(?<time>[0-9]{14}|[0-9]{18})$",
         RegexOptions.CultureInvariant
     )]
-    private static partial Regex LeftoverSuffix();
+    private static partial Regex LeftoverName();
 
     /// <summary>
-    /// Whether the folder name has the suffix of a leftover, whether or not its time can be read.
-    /// </summary>
-    public static bool HasLeftoverSuffix(string directoryName) => LeftoverSuffix().IsMatch(directoryName);
-
-    /// <summary>
-    /// Reads the kind and the time of the rename from a leftover's folder name. Ticks of local time are read as UTC:
-    /// the cleanup waits hours longer than any time zone offset before deleting.
+    /// Reads a leftover's folder name as Designer wrote it: a valid repository name, the suffix, and the time of the
+    /// rename. <c>RepositoryService</c> and the removed backup code wrote <c>DateTime.Now.Ticks</c>, and
+    /// <c>GitRepoGitOpsConfigurationManager</c> the UTC time as <c>yyyyMMddHHmmss</c>.
     /// </summary>
     public static bool TryParse(
         string directoryName,
         out RepositoryCleanupLeftoverKind kind,
+        out string originalRepository,
         out DateTimeOffset renamedAt
     )
     {
         kind = default;
+        originalRepository = string.Empty;
         renamedAt = default;
-        Match match = LeftoverSuffix().Match(directoryName);
-        if (!match.Success)
+        Match match = LeftoverName().Match(directoryName);
+        if (!match.Success || !Guard.IsValidAppRepoName(match.Groups["repo"].Value))
         {
             return false;
         }
 
-        if (!TryParseTime(match.Groups["time"].Value, out renamedAt))
-        {
-            return false;
-        }
-
+        string time = match.Groups["time"].Value;
         kind =
-            match.Groups["kind"].Value == ScheduledForDelete
+            match.Groups["kind"].Value == "SCHEDULED_FOR_DELETE"
                 ? RepositoryCleanupLeftoverKind.ScheduledForDelete
                 : RepositoryCleanupLeftoverKind.ReplacedByNewClone;
+        bool parsed = time.Length switch
+        {
+            TicksLength => TryParseLocalTicks(time, out renamedAt),
+            _ => kind == RepositoryCleanupLeftoverKind.ScheduledForDelete && TryParseUtcTimestamp(time, out renamedAt),
+        };
+        if (!parsed)
+        {
+            return false;
+        }
+
+        originalRepository = match.Groups["repo"].Value;
         return true;
     }
 
-    private static bool TryParseTime(string time, out DateTimeOffset renamedAt)
+    /// <summary>
+    /// Whether a folder is a leftover of a valid clone: its name as <see cref="TryParse"/> reads it, under
+    /// developer and organization folders with valid names.
+    /// </summary>
+    public static bool TryParseInFolders(
+        string developer,
+        string organization,
+        string directoryName,
+        out RepositoryCleanupLeftoverKind kind,
+        out DateTimeOffset renamedAt
+    ) =>
+        TryParse(directoryName, out kind, out string originalRepository, out renamedAt)
+        && AltinnRepoEditingContext.TryFromOrgRepoDeveloper(organization, originalRepository, developer, out _);
+
+    private static bool TryParseLocalTicks(string time, out DateTimeOffset renamedAt)
     {
-        // Ticks of any date after year 1 have more digits than the UTC format.
-        if (time.Length == UtcTimestampFormat.Length)
-        {
-            return DateTimeOffset.TryParseExact(
-                time,
-                UtcTimestampFormat,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                out renamedAt
-            );
-        }
-
-        if (
-            long.TryParse(time, NumberStyles.None, CultureInfo.InvariantCulture, out long ticks)
-            && ticks <= DateTime.MaxValue.Ticks
-        )
-        {
-            renamedAt = new DateTimeOffset(ticks, TimeSpan.Zero);
-            return true;
-        }
-
-        renamedAt = default;
-        return false;
+        // 18 digits are always fewer ticks than DateTime.MaxValue's 19, with room for the offset.
+        long ticks = long.Parse(time, NumberStyles.None, CultureInfo.InvariantCulture);
+        renamedAt = new DateTimeOffset(ticks, TimeSpan.Zero) + s_latestUtcOffsetFromLocalTime;
+        return true;
     }
+
+    private static bool TryParseUtcTimestamp(string time, out DateTimeOffset renamedAt) =>
+        DateTimeOffset.TryParseExact(
+            time,
+            UtcTimestampFormat,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out renamedAt
+        );
 }

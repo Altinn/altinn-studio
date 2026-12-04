@@ -123,7 +123,26 @@ public class RepositoryDirectoryCleaner : IRepositoryDirectoryCleaner
             throw new ArgumentException("The cleanup path must be inside the repository root.", nameof(path));
         }
 
+        ThrowIfUnderLink(fullPath);
         return fullPath;
+    }
+
+    // The path is inside the root only as written. A link between the root and the path would make it lead
+    // somewhere else, so such a path is refused like a folder that can't be deleted.
+    private void ThrowIfUnderLink(string fullPath)
+    {
+        string root = Path.TrimEndingDirectorySeparator(_repositoryRoot);
+        for (
+            DirectoryInfo? ancestor = Directory.GetParent(fullPath);
+            ancestor is not null && !string.Equals(Path.TrimEndingDirectorySeparator(ancestor.FullName), root);
+            ancestor = ancestor.Parent
+        )
+        {
+            if (IsSymbolicLink(ancestor))
+            {
+                throw new IOException($"The cleanup path {fullPath} is under the link {ancestor.FullName}.");
+            }
+        }
     }
 
     private static void ClearReadOnlyAttribute(FileSystemInfo entry)

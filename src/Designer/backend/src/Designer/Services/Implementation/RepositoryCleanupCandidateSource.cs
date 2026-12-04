@@ -34,42 +34,39 @@ internal sealed class RepositoryCleanupCandidateSource
         string? firstInvalidPath = null;
         try
         {
-            foreach (string developerPath in GetDirectories(_repositoryRoot))
+            foreach (RepositoryFolder folder in EnumerateRepositoryFolders(cancellationToken))
             {
-                foreach (string organizationPath in GetDirectories(developerPath))
+                // FindLeftovers finds these. Their names are not valid repository names.
+                if (folder.IsLeftover(out _, out _))
                 {
-                    foreach (string repositoryPath in GetDirectories(organizationPath))
-                    {
-                        // FindLeftovers finds these. Their names are not valid repository names.
-                        if (RepositoryCleanupLeftoverName.HasLeftoverSuffix(Path.GetFileName(repositoryPath)))
-                        {
-                            continue;
-                        }
+                    continue;
+                }
 
-                        if (
-                            !AltinnRepoEditingContext.TryFromOrgRepoDeveloper(
-                                Path.GetFileName(organizationPath),
-                                Path.GetFileName(repositoryPath),
-                                Path.GetFileName(developerPath),
-                                out AltinnRepoEditingContext? editingContext
-                            )
-                        )
-                        {
-                            invalidCount++;
-                            firstInvalidPath ??= repositoryPath;
-                            continue;
-                        }
+                if (
+                    !AltinnRepoEditingContext.TryFromOrgRepoDeveloper(
+                        folder.Organization,
+                        folder.Repository,
+                        folder.Developer,
+                        out AltinnRepoEditingContext? editingContext
+                    )
+                )
+                {
+                    invalidCount++;
+                    firstInvalidPath ??= folder.RepositoryPath;
+                    continue;
+                }
 
-                        if (IsGitRepository(repositoryPath) && IsInactive(repositoryPath, cutoff, cancellationToken))
-                        {
-                            yield return new RepositoryCleanupCandidate(
-                                editingContext,
-                                developerPath,
-                                organizationPath,
-                                repositoryPath
-                            );
-                        }
-                    }
+                if (
+                    IsGitRepository(folder.RepositoryPath)
+                    && IsInactive(folder.RepositoryPath, cutoff, cancellationToken)
+                )
+                {
+                    yield return new RepositoryCleanupCandidate(
+                        editingContext,
+                        folder.DeveloperPath,
+                        folder.OrganizationPath,
+                        folder.RepositoryPath
+                    );
                 }
             }
         }
@@ -95,43 +92,84 @@ internal sealed class RepositoryCleanupCandidateSource
     /// </summary>
     public IEnumerable<RepositoryCleanupLeftover> FindLeftovers(
         DateTimeOffset scheduledForDeleteCutoff,
-        DateTimeOffset replacedByNewCloneCutoff
+        DateTimeOffset replacedByNewCloneCutoff,
+        CancellationToken cancellationToken
     )
+    {
+        foreach (RepositoryFolder folder in EnumerateRepositoryFolders(cancellationToken))
+        {
+            if (!folder.IsLeftover(out RepositoryCleanupLeftoverKind kind, out DateTimeOffset renamedAt))
+            {
+                continue;
+            }
+
+            DateTimeOffset cutoff =
+                kind == RepositoryCleanupLeftoverKind.ScheduledForDelete
+                    ? scheduledForDeleteCutoff
+                    : replacedByNewCloneCutoff;
+            if (renamedAt < cutoff)
+            {
+                yield return new RepositoryCleanupLeftover(
+                    kind,
+                    renamedAt,
+                    folder.DeveloperPath,
+                    folder.OrganizationPath,
+                    folder.RepositoryPath
+                );
+            }
+        }
+    }
+
+    /// <summary>
+    /// Walks <c>root/developer/organization/repository</c>. It skips folders in the root whose names start with a
+    /// dot, such as the template cache, as no developer name does, and developer and organization folders that are
+    /// links, so that a path under the root never leads outside it.
+    /// </summary>
+    private IEnumerable<RepositoryFolder> EnumerateRepositoryFolders(CancellationToken cancellationToken)
     {
         foreach (string developerPath in GetDirectories(_repositoryRoot))
         {
+            if (Path.GetFileName(developerPath).StartsWith('.') || IsLink(developerPath))
+            {
+                continue;
+            }
+
             foreach (string organizationPath in GetDirectories(developerPath))
             {
+                if (IsLink(organizationPath))
+                {
+                    continue;
+                }
+
                 foreach (string repositoryPath in GetDirectories(organizationPath))
                 {
-                    if (
-                        !RepositoryCleanupLeftoverName.TryParse(
-                            Path.GetFileName(repositoryPath),
-                            out RepositoryCleanupLeftoverKind kind,
-                            out DateTimeOffset renamedAt
-                        )
-                    )
-                    {
-                        continue;
-                    }
-
-                    DateTimeOffset cutoff =
-                        kind == RepositoryCleanupLeftoverKind.ScheduledForDelete
-                            ? scheduledForDeleteCutoff
-                            : replacedByNewCloneCutoff;
-                    if (renamedAt < cutoff)
-                    {
-                        yield return new RepositoryCleanupLeftover(
-                            kind,
-                            renamedAt,
-                            developerPath,
-                            organizationPath,
-                            repositoryPath
-                        );
-                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    yield return new RepositoryFolder(developerPath, organizationPath, repositoryPath);
                 }
             }
         }
+    }
+
+    private static bool IsLink(string path)
+    {
+        var directory = new DirectoryInfo(path);
+        return directory.LinkTarget is not null || directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
+    }
+
+    private sealed record RepositoryFolder(string DeveloperPath, string OrganizationPath, string RepositoryPath)
+    {
+        public string Developer => Path.GetFileName(DeveloperPath);
+        public string Organization => Path.GetFileName(OrganizationPath);
+        public string Repository => Path.GetFileName(RepositoryPath);
+
+        public bool IsLeftover(out RepositoryCleanupLeftoverKind kind, out DateTimeOffset renamedAt) =>
+            RepositoryCleanupLeftoverName.TryParseInFolders(
+                Developer,
+                Organization,
+                Repository,
+                out kind,
+                out renamedAt
+            );
     }
 
     private bool IsInactive(string repositoryPath, DateTimeOffset cutoff, CancellationToken cancellationToken) =>

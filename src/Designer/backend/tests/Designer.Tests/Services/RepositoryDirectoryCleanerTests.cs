@@ -111,6 +111,31 @@ public sealed class RepositoryDirectoryCleanerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(directoryPath, "created-concurrently.txt")));
     }
 
+    [SkipOnOsPlatformsFact("WINDOWS")]
+    public void PublicDeletionMethods_RefusePathsUnderLinks()
+    {
+        string externalDirectory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string externalRepository = Directory.CreateDirectory(Path.Combine(externalDirectory, "app")).FullName;
+            string externalFile = Path.Combine(externalRepository, "keep.txt");
+            File.WriteAllText(externalFile, "must remain");
+            Directory.CreateDirectory(Path.Combine(externalDirectory, "empty"));
+            string developerPath = Directory.CreateDirectory(Path.Combine(_rootDirectory, "test-user")).FullName;
+            string organizationLink = Path.Combine(developerPath, "ttd");
+            Directory.CreateSymbolicLink(organizationLink, externalDirectory);
+
+            Assert.Throws<IOException>(() => _cleaner.Delete(Path.Combine(organizationLink, "app")));
+            Assert.False(_cleaner.TryDeleteIfEmpty(Path.Combine(organizationLink, "empty")));
+            Assert.True(File.Exists(externalFile));
+            Assert.True(Directory.Exists(Path.Combine(externalDirectory, "empty")));
+        }
+        finally
+        {
+            Directory.Delete(externalDirectory, recursive: true);
+        }
+    }
+
     [Fact]
     public void PublicDeletionMethods_RejectPathsOutsideRepositoryRoot()
     {

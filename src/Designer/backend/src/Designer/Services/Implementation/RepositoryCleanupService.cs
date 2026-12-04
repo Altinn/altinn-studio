@@ -92,33 +92,46 @@ internal sealed class RepositoryCleanupService : IRepositoryCleanupService
         int failed = 0;
         RepositoryCleanupLeftover? firstFailed = null;
         Exception? firstException = null;
-
-        foreach (
-            RepositoryCleanupLeftover leftover in _candidateSource
-                .FindLeftovers(scheduledForDeleteCutoff, replacedByNewCloneCutoff)
-                .Take(_settings.MaxLeftoversPerRun)
-        )
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (_candidateProcessor.TryDeleteLeftover(leftover, out Exception? exception))
+            // Only deletions count toward the limit, so that folders that can't be deleted don't hold the others
+            // back night after night. As many failures end the run too.
+            foreach (
+                RepositoryCleanupLeftover leftover in _candidateSource.FindLeftovers(
+                    scheduledForDeleteCutoff,
+                    replacedByNewCloneCutoff,
+                    cancellationToken
+                )
+            )
             {
-                deleted++;
-                continue;
+                if (_candidateProcessor.TryDeleteLeftover(leftover, out Exception? exception))
+                {
+                    deleted++;
+                }
+                else
+                {
+                    failed++;
+                    firstFailed ??= leftover;
+                    firstException ??= exception;
+                }
+
+                if (deleted >= _settings.MaxLeftoversPerRun || failed >= _settings.MaxLeftoversPerRun)
+                {
+                    break;
+                }
             }
-
-            failed++;
-            firstFailed ??= leftover;
-            firstException ??= exception;
         }
-
-        if (firstFailed is not null)
+        finally
         {
-            _logger.LogWarning(
-                firstException,
-                "Failed to delete {FailedCount} leftover local repository folders, the first {RepositoryPath}.",
-                failed,
-                firstFailed.RepositoryPath
-            );
+            if (firstFailed is not null)
+            {
+                _logger.LogWarning(
+                    firstException,
+                    "Failed to delete {FailedCount} leftover local repository folders, the first {RepositoryPath}.",
+                    failed,
+                    firstFailed.RepositoryPath
+                );
+            }
         }
 
         return (deleted, failed);
