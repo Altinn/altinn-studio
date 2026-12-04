@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -29,8 +30,9 @@ async def run_spec_pipeline(
         log.info("No attachments provided — skipping spec extraction")
         return None
 
-    system_prompt, lf_prompt = get_prompt_with_langfuse("spec_extraction")
-    user_prompt = render_template("spec_extraction_user", user_goal=user_goal)
+    # Langfuse fetches a prompt it has not cached in a synchronous call, which would stall every session.
+    system_prompt, lf_prompt = await asyncio.to_thread(get_prompt_with_langfuse, "spec_extraction")
+    user_prompt = await asyncio.to_thread(render_template, "spec_extraction_user", user_goal=user_goal)
 
     adapter = build_adapter("planner")  # Vision-capable model
     with trace_span(

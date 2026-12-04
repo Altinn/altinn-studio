@@ -36,4 +36,4 @@ async def test_the_trace_carries_the_callers_name_role_and_prompt(gpt, tmp_path:
     assert name == "llm_call_planner"
     assert kwargs["metadata"]["role"] == "planner"
     assert kwargs["prompt"] == "the managed prompt"
-    assert kwargs["input"]["attachments"] == ["form.pdf"]
+    assert kwargs["input"]["attachment_count"] == 1

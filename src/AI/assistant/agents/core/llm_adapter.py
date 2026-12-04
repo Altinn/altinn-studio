@@ -83,15 +83,15 @@ def _trace_input_summary(
         "last_user_text": _last_user_text_snippet(messages),
         "available_tools": [s["name"] for s in tool_schemas],
     }
-    attachments = [
-        block.name
+    # The masker does not find a person's name, so the names of the files stay out.
+    attachment_count = sum(
+        isinstance(block, AttachmentBlock)
         for message in messages
         if isinstance(message, UserMessage) and isinstance(message.content, list)
         for block in message.content
-        if isinstance(block, AttachmentBlock)
-    ]
-    if attachments:
-        summary["attachments"] = attachments
+    )
+    if attachment_count:
+        summary["attachment_count"] = attachment_count
     return summary
 
 
@@ -261,7 +261,7 @@ def _attachment_block(attachment: AgentAttachment) -> ContentBlock:
         try:
             content = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
-            log.warning("Attachment %s is not valid UTF-8; replacing the invalid bytes", attachment.name)
+            log.warning("An attachment of type %s is not valid UTF-8; replacing the invalid bytes", mime_type)
             content = raw.decode("utf-8-sig", errors="replace")
         text = f"Attachment {attachment.name}:\n\n{content}"
     else:
