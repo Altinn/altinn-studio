@@ -15,6 +15,8 @@ type Fixture struct {
 	Org          string   `json:"org"`
 	App          string   `json:"app"`
 	Environments []string `json:"environments"`
+	// SetupValues stand for what a setup adds to the deploy's values, such as version 9's.
+	SetupValues map[string]any `json:"setupValues"`
 }
 
 // Fixtures reads every fixture in dir, in name order.
@@ -45,4 +47,28 @@ func Fixtures(dir string) ([]Fixture, error) {
 // In is the fixture deployed to an environment.
 func (f Fixture) In(environment string) App {
 	return App{Dir: f.Dir, Org: f.Org, Name: f.App, Environment: environment}
+}
+
+// WithSetupValues merges the fixture's setup values into a HelmRelease's values, as Helm merges values: a map merges
+// into a map, and anything else replaces.
+func (f Fixture) WithSetupValues(helmRelease map[string]any) {
+	spec, _ := helmRelease["spec"].(map[string]any)
+	values, _ := spec["values"].(map[string]any)
+	if values == nil {
+		values = map[string]any{}
+	}
+	spec["values"] = merge(values, f.SetupValues)
+}
+
+func merge(target, source map[string]any) map[string]any {
+	for key, value := range source {
+		targetMap, targetIsMap := target[key].(map[string]any)
+		sourceMap, sourceIsMap := value.(map[string]any)
+		if targetIsMap && sourceIsMap {
+			target[key] = merge(targetMap, sourceMap)
+		} else {
+			target[key] = value
+		}
+	}
+	return target
 }
