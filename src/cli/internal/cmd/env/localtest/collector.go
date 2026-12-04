@@ -30,7 +30,7 @@ func CollectorEndpoint(
 		return "", nil
 	case err != nil:
 		return "", fmt.Errorf("check %s: %w", components.ContainerOtelCollector, err)
-	case !state.Running:
+	case !state.Running || state.Paused:
 		return "", nil
 	default:
 		return topology.OTelURL(), nil

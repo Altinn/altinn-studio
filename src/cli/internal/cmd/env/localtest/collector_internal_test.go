@@ -31,6 +31,7 @@ func TestCollectorEndpoint(t *testing.T) {
 			want:  "http://otel.local.altinn.cloud:4317",
 		},
 		{name: "exited", state: types.ContainerState{Status: "exited"}},
+		{name: "paused", state: types.ContainerState{Status: "paused", Running: true, Paused: true}},
 		{name: "not created", err: types.ErrContainerNotFound},
 		{name: "runtime error", err: errRuntime, wantErr: true},
 		{name: "no runtime", detectErr: errRuntime, wantErr: true},
