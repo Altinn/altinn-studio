@@ -13,16 +13,11 @@ import {
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useWorkflowFailureGroupsQuery } from 'admin/features/apps/hooks/queries/useWorkflowFailureGroupsQuery';
-import { useResumedWorkflowsOutcomeQuery } from 'admin/features/apps/hooks/queries/useResumedWorkflowsOutcomeQuery';
 import { useResumeFailedWorkflowsMutation } from 'admin/features/apps/hooks/mutations/useResumeFailedWorkflowsMutation';
 import type { TaskNameOf } from 'admin/features/apps/hooks/useTaskNames';
 import { useTaskNames } from 'admin/features/apps/hooks/useTaskNames';
 import type { WorkflowFailureGroup } from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
-import type {
-  ResumeGroupResult,
-  ResumeScope,
-  ResumeTarget,
-} from 'admin/features/apps/utils/failureGroups';
+import type { ResumeScope, ResumeTarget } from 'admin/features/apps/utils/failureGroups';
 import {
   DEFAULT_PER_MINUTE,
   PER_MINUTE_OPTIONS,
@@ -40,6 +35,8 @@ import {
 import { formatDateAndTime } from 'admin/features/apps/utils/formatDateAndTime';
 import { extractInstanceGuid } from 'admin/features/apps/utils/workflowHealth';
 
+import type { ResumeRun } from './ResumeRunResult';
+import { ResumeRunResult } from './ResumeRunResult';
 import classes from './WorkflowFailureGroups.module.css';
 
 /** How long the groups are read more often after a resume, past the release of its last workflow. */
@@ -53,14 +50,6 @@ export type WorkflowFailureGroupsProps = {
   org: string;
   environment: string;
   app: string;
-};
-
-type ResumeRun = {
-  stepName: string;
-  scope: ResumeScope;
-  result: ResumeGroupResult;
-  /** The engine was still to release the last workflow when it answered. */
-  releasesLater: boolean;
 };
 
 /**
@@ -481,93 +470,5 @@ const ResumeGroupDialog = ({
         </StudioDialog.Block>
       </StudioDialog>
     </>
-  );
-};
-
-type ResumeRunResultProps = WorkflowFailureGroupsProps & { run: ResumeRun };
-
-/** What the last resume did. A test also says how its workflows have ended so far. */
-const ResumeRunResult = ({ org, environment, app, run }: ResumeRunResultProps): ReactElement => {
-  const { t } = useTranslation();
-  const { stepName, scope, result, releasesLater } = run;
-  const count = result.resumed.length;
-
-  if (count === 0) {
-    return (
-      <StudioAlert data-color='info' data-size='sm'>
-        {t('admin.workflows.failure_groups.result.none', { step: stepName })}
-      </StudioAlert>
-    );
-  }
-  if (scope === 'test') {
-    return (
-      <TestRunResult
-        org={org}
-        environment={environment}
-        app={app}
-        stepName={stepName}
-        workflowIds={result.resumed}
-      />
-    );
-  }
-
-  return (
-    <StudioAlert data-color={result.remaining > 0 ? 'warning' : 'success'} data-size='sm'>
-      {[
-        t('admin.workflows.failure_groups.result.all', { count, step: stepName }),
-        releasesLater
-          ? t('admin.workflows.failure_groups.result.last_release', {
-              time: formatDateAndTime(result.lastReleaseAt),
-            })
-          : undefined,
-        result.remaining > 0
-          ? t('admin.workflows.failure_groups.result.remaining', { count: result.remaining })
-          : undefined,
-      ]
-        .filter(Boolean)
-        .join(' ')}
-    </StudioAlert>
-  );
-};
-
-type TestRunResultProps = WorkflowFailureGroupsProps & {
-  stepName: string;
-  workflowIds: string[];
-};
-
-const TestRunResult = ({
-  org,
-  environment,
-  app,
-  stepName,
-  workflowIds,
-}: TestRunResultProps): ReactElement => {
-  const { t } = useTranslation();
-  const outcome = useResumedWorkflowsOutcomeQuery(org, environment, app, workflowIds);
-  const settled = outcome.active === 0;
-
-  let color = 'info';
-  let verdict: string | undefined;
-  if (outcome.failed > 0) {
-    color = 'danger';
-    verdict = t('admin.workflows.failure_groups.result.test.failed');
-  } else if (settled) {
-    color = 'success';
-    verdict = t('admin.workflows.failure_groups.result.test.succeeded');
-  }
-
-  return (
-    <StudioAlert data-color={color} data-size='sm'>
-      {[
-        t('admin.workflows.failure_groups.result.test', {
-          count: workflowIds.length,
-          step: stepName,
-        }),
-        t('admin.workflows.failure_groups.result.test.outcome', outcome),
-        verdict,
-      ]
-        .filter(Boolean)
-        .join(' ')}
-    </StudioAlert>
   );
 };

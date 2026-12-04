@@ -91,6 +91,7 @@ const showVariants = (user: ReturnType<typeof userEvent.setup>) =>
 const respondWithGroups = (
   groups: WorkflowFailureGroup[] | null,
   statusOf: (workflowId: string) => PersistentItemStatus = () => 'Enqueued',
+  instanceOf: (workflowId: string) => string | undefined = () => undefined,
 ) => {
   vi.mocked(get).mockImplementation(async (url: string) => {
     if (url.endsWith('/workflows/failures')) {
@@ -100,7 +101,12 @@ const respondWithGroups = (
       return [{ id: 'Form', name: 'Utfylling', dataTypeTags: [] }];
     }
     const workflowId = url.slice(url.lastIndexOf('/') + 1);
-    return { databaseId: workflowId, overallStatus: statusOf(workflowId), steps: [] };
+    return {
+      databaseId: workflowId,
+      collectionKey: instanceOf(workflowId),
+      overallStatus: statusOf(workflowId),
+      steps: [],
+    };
   });
 };
 
@@ -272,7 +278,7 @@ describe('WorkflowFailureGroups', () => {
 
     expect(
       await screen.findByText(
-        textMock('admin.workflows.failure_groups.result.test.outcome', {
+        textMock('admin.workflows.failure_groups.result.outcome', {
           completed: 4,
           failed: 0,
           active: 1,
@@ -315,9 +321,14 @@ describe('WorkflowFailureGroups', () => {
     ).toBeInTheDocument();
   });
 
-  it('resumes the whole group at the chosen pace when the operator asks for all of it', async () => {
+  it('resumes the whole group at the chosen pace when the operator asks for all of it, and follows each workflow', async () => {
     const user = userEvent.setup();
-    respondWithGroups([archiveGroup]);
+    const statuses: Record<string, PersistentItemStatus> = { w0: 'Enqueued', w7: 'Failed' };
+    respondWithGroups(
+      [archiveGroup],
+      (workflowId) => statuses[workflowId] ?? 'Completed',
+      (workflowId) => (workflowId === 'w7' ? variantInstanceGuid : undefined),
+    );
     vi.mocked(post).mockResolvedValue({
       resumedAt: '2026-11-30T10:00:05Z',
       resumed: Array.from({ length: 41 }, (_, index) => `w${index}`),
@@ -346,6 +357,58 @@ describe('WorkflowFailureGroups', () => {
         { exact: false },
       ),
     ).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        textMock('admin.workflows.failure_groups.result.outcome', {
+          completed: 39,
+          failed: 1,
+          active: 1,
+        }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+
+    const list = within(
+      screen.getByRole('region', {
+        name: textMock('admin.workflows.failure_groups.result.list.label'),
+      }),
+    );
+    const rows = list.getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(41);
+    const failedAgain = within(rows[0]);
+    expect(failedAgain.getByRole('link', { name: variantInstanceGuid })).toHaveAttribute(
+      'href',
+      `/instances/${variantInstanceGuid}`,
+    );
+    expect(failedAgain.getByText(textMock('admin.workflows.status.failed'))).toBeInTheDocument();
+    expect(
+      within(rows[1]).getByText(textMock('admin.workflows.status.enqueued')),
+    ).toBeInTheDocument();
+  });
+
+  it('does not follow each workflow of a resume larger than the panel reads one by one', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([archiveGroup]);
+    vi.mocked(post).mockResolvedValue({
+      resumedAt: '2026-11-30T10:00:05Z',
+      resumed: Array.from({ length: 101 }, (_, index) => `w${index}`),
+      cascadeResumed: [],
+      remaining: 0,
+    });
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await openResumeDialog(user);
+    await user.selectOptions(select('admin.workflows.failure_groups.resume.scope'), 'all');
+    await user.click(confirmButton());
+
+    expect(
+      await screen.findByText(
+        textMock('admin.workflows.failure_groups.result.not_followed', { max: 100 }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
     expect(get).not.toHaveBeenCalledWith(`${basePath}/w0`, expect.anything());
   });
 

@@ -222,19 +222,32 @@ export type ResumedWorkflowsOutcome = {
   active: number;
 };
 
-/** How the workflows of a test have ended so far. An entry that has not been read counts as active. */
+/**
+ * Where a resumed workflow stands. One that has not been read counts as active, and one that ended
+ * without completing has failed again.
+ */
+export function resumedWorkflowState(
+  workflow: WorkflowStatus | null | undefined,
+): keyof ResumedWorkflowsOutcome {
+  if (!workflow || ACTIVE_WORKFLOW_STATUSES.includes(workflow.overallStatus)) {
+    return 'active';
+  }
+  return workflow.overallStatus === 'Completed' ? 'completed' : 'failed';
+}
+
+/** How the workflows of a resume have ended so far. */
 export function summarizeResumedWorkflows(
   workflows: (WorkflowStatus | null | undefined)[],
 ): ResumedWorkflowsOutcome {
   const outcome: ResumedWorkflowsOutcome = { completed: 0, failed: 0, active: 0 };
   for (const workflow of workflows) {
-    if (!workflow || ACTIVE_WORKFLOW_STATUSES.includes(workflow.overallStatus)) {
-      outcome.active += 1;
-    } else if (workflow.overallStatus === 'Completed') {
-      outcome.completed += 1;
-    } else {
-      outcome.failed += 1;
-    }
+    outcome[resumedWorkflowState(workflow)] += 1;
   }
   return outcome;
 }
+
+/**
+ * The most resumed workflows the panel follows one by one. Each is a request of its own every few
+ * seconds until it has ended, so a larger resume only says how many it put back in the queue.
+ */
+export const MAX_FOLLOWED_WORKFLOWS = 100;

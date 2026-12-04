@@ -37,6 +37,14 @@
   white-space: nowrap;
 }
 
+/* A resume can list up to a hundred workflows, and the failure groups under it must stay in view. */
+.resumedWorkflows {
+  max-height: 20rem;
+  overflow-y: auto;
+  border: 1px solid var(--ds-color-neutral-border-subtle);
+  border-radius: var(--ds-border-radius-md);
+}
+
 .variantToggle {
   align-self: flex-start;
 }

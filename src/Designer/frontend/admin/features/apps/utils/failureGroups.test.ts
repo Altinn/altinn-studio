@@ -21,6 +21,7 @@ import {
   hasSeveralMessages,
   resumeFailureGroup,
   resumeTargetCount,
+  resumedWorkflowState,
   summarizeResumedWorkflows,
   variantMessageLead,
   variantMessageTexts,
@@ -367,6 +368,22 @@ describe('resumeFailureGroup', () => {
     await resumeFailureGroup(send, { group: group(), variant: variant('') }, failedBefore, 'test');
 
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ normalizedMessage: '' }));
+  });
+});
+
+describe('resumedWorkflowState', () => {
+  const workflow = (overallStatus: PersistentItemStatus) => ({ overallStatus }) as WorkflowStatus;
+
+  it('says a workflow that ended without completing failed again', () => {
+    expect(resumedWorkflowState(workflow('Failed'))).toBe('failed');
+    expect(resumedWorkflowState(workflow('Canceled'))).toBe('failed');
+    expect(resumedWorkflowState(workflow('Completed'))).toBe('completed');
+  });
+
+  it('says a workflow the engine still moves, or one not read yet, is active', () => {
+    expect(resumedWorkflowState(workflow('Requeued'))).toBe('active');
+    expect(resumedWorkflowState(undefined)).toBe('active');
+    expect(resumedWorkflowState(null)).toBe('active');
   });
 });
 
