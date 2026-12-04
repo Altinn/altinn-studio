@@ -183,7 +183,7 @@ internal sealed class StudioctlEnvironmentLease : IAsyncDisposable
 
     /// <summary>
     /// Marks localtest as in use until this process exits, so that a test run in another terminal or worktree
-    /// waits rather than stopping or recreating it under these tests. 'studioctl env use' holds the lease for the
+    /// refuses to stop or recreate it under these tests. 'studioctl env use' holds the lease for the
     /// process that runs it, so studioctl must be started directly from this one.
     /// </summary>
     private static async Task MarkEnvironmentInUse(ILogger logger, CancellationToken cancellationToken)
@@ -193,6 +193,7 @@ internal sealed class StudioctlEnvironmentLease : IAsyncDisposable
             await RunForOutput(logger, cancellationToken, "env", "use");
         }
         catch (InvalidOperationException ex)
+            when (ex.Message.Contains("unknown subcommand: use", StringComparison.Ordinal))
         {
             logger.LogWarning(ex, "This studioctl cannot mark localtest as in use; other test runs may stop it");
         }
