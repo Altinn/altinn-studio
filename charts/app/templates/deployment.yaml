@@ -116,6 +116,31 @@ spec:
             - name: app-secrets-volume
               mountPath: {{ .Values.appSecrets.mountPath }}
               readOnly: true
+          {{- if ge (int (.Values.runtimeVersion | default 0)) 9 }}
+          {{- with .Values.probes }}
+          startupProbe:
+            httpGet:
+              path: {{ .path }}
+              port: {{ $.Values.service.internalPort }}
+            failureThreshold: {{ .startup.failureThreshold }}
+            periodSeconds: {{ .startup.periodSeconds }}
+            timeoutSeconds: {{ .startup.timeoutSeconds }}
+          readinessProbe:
+            httpGet:
+              path: {{ .path }}
+              port: {{ $.Values.service.internalPort }}
+            failureThreshold: {{ .readiness.failureThreshold }}
+            periodSeconds: {{ .readiness.periodSeconds }}
+            timeoutSeconds: {{ .readiness.timeoutSeconds }}
+          livenessProbe:
+            httpGet:
+              path: {{ .path }}
+              port: {{ $.Values.service.internalPort }}
+            failureThreshold: {{ .liveness.failureThreshold }}
+            periodSeconds: {{ .liveness.periodSeconds }}
+            timeoutSeconds: {{ .liveness.timeoutSeconds }}
+          {{- end }}
+          {{- else }}
           {{- if .Values.startup.enabled}}
           startupProbe:
             httpGet:
@@ -144,6 +169,7 @@ spec:
             failureThreshold: {{ .Values.liveness.failureThreshold }}
             periodSeconds: {{ .Values.liveness.periodSeconds }}
             timeoutSeconds: {{ .Values.liveness.timeoutSeconds }}
+          {{- end }}
           {{- end }}
       serviceAccountName: {{ template "serviceaccountname" . }}
       automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}

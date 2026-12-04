@@ -1,0 +1,293 @@
+---
+# Source: deployment/templates/podDisruptionBudget.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ttd-runtime-version-9-deployment
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.14.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+spec:
+  # Lets drains evict pods that are not ready, so one broken replica cannot block a node drain.
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: ttd-runtime-version-9-deployment
+---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-runtime-version-9-deployment
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.14.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+---
+# Source: deployment/templates/secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-runtime-version-9-deployment-secrets
+  annotations:
+    "helm.sh/resource-policy": keep
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.14.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+type: Opaque
+immutable: false
+---
+# Source: deployment/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: ttd-runtime-version-9-deployment
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.14.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 5005
+      protocol: TCP
+      appProtocol: http
+      name: http
+  selector:
+    app: ttd-runtime-version-9-deployment
+    release: ttd-runtime-version-9
+  ipFamilyPolicy: PreferDualStack
+  ipFamilies:
+    - IPv4
+    - IPv6
+---
+# Source: deployment/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ttd-runtime-version-9-deployment-v2
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.14.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+spec:
+  selector:
+    matchLabels:
+      app: ttd-runtime-version-9-deployment
+  template:
+    metadata:
+      labels:
+        app: ttd-runtime-version-9-deployment
+        release: ttd-runtime-version-9
+      annotations:
+        altinn.studio/build-id: "1"
+        altinn.studio/deployment-id: deployment-id
+        altinn.studio/source-environment: prod
+        linkerd.io/inject: enabled
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
+        config.linkerd.io/skip-outbound-ports: "443"
+        config.alpha.linkerd.io/proxy-wait-before-exit-seconds: "5"
+        config.linkerd.io/shutdown-grace-period: "20s"
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - ttd-runtime-version-9-deployment
+              topologyKey: kubernetes.io/hostname
+            weight: 100
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: deployment
+          image: "ttdaltinnregistry01.azurecr.io/ttd-runtime-version-9:release-tag"
+          imagePullPolicy: Always
+          env:
+            - name: PlatformSettings__SubscriptionKey
+              value: "subscription-key"
+            - name: AppSettings__AppInsightsRoleName
+              value: "runtime-version-9"
+            - name: AppSettings__AppVersion
+              value: "release-tag"
+            - name: ALTINN_KEYS_DIRECTORY
+              value: "/mnt/keys"
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.uid
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.pod.uid=$(POD_UID)"
+          envFrom:
+            - configMapRef:
+                name: apps-runtime-common-config-env
+            - secretRef:
+                name: apps-runtime-common-secrets-env
+            - secretRef:
+                name: apps-runtime-telemetry-env
+                optional: true
+          ports:
+            - containerPort: 5005
+              name: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 3000
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: datakeys
+              mountPath: /mnt/keys
+            - name: accesstoken
+              mountPath: /accesstoken
+            - name: app-secrets-volume
+              mountPath: /mnt/app-secrets
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 5005
+            failureThreshold: 120
+            periodSeconds: 1
+            timeoutSeconds: 1
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5005
+            failureThreshold: 3
+            periodSeconds: 3
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5005
+            failureThreshold: 3
+            periodSeconds: 10
+            timeoutSeconds: 10
+      serviceAccountName: ttd-runtime-version-9-deployment
+      automountServiceAccountToken: false
+      volumes:
+        - name: datakeys
+          persistentVolumeClaim:
+            claimName: keys
+        - name: accesstoken
+          secret:
+            secretName: accesstoken
+        - name: app-secrets-volume
+          projected:
+            sources:
+              - secret:
+                  name: ttd-runtime-version-9-deployment-secrets
+---
+# Source: deployment/templates/horizontalPodAutoscaler.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ttd-runtime-version-9-deployment
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ttd-runtime-version-9-deployment-v2
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 75
+  behavior:
+    scaleDown:
+      policies:
+      - periodSeconds: 60
+        type: Pods
+        value: 1
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      policies:
+      - periodSeconds: 15
+        type: Pods
+        value: 1
+      stabilizationWindowSeconds: 0
+---
+# Source: deployment/templates/ingressRoute.yaml
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ttd-runtime-version-9-ingress-route
+spec:
+  entryPoints:
+  - http
+  - https
+  routes:
+  - match: Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/runtime-version-9/`)||Host(`ttd.apps.tt02.altinn.no`)&&Path(`/ttd/runtime-version-9`)
+    kind: Rule
+    services:
+    - name: ttd-runtime-version-9-deployment
+      port: 80
+    middlewares:
+      - name: hsts-header
+      - name: ttd-runtime-version-9-deployment
+---
+# Source: deployment/templates/middleware.yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ttd-runtime-version-9-deployment
+spec:
+  headers:
+    customRequestHeaders:
+      l5d-dst-override: ttd-runtime-version-9-deployment.default.svc.cluster.local:80
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: ttd-runtime-version-9-deployment
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.14.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app: ttd-runtime-version-9-deployment
+  port: http
+  proxyProtocol: HTTP/1
+  accessPolicy: all-unauthenticated
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta1
+kind: ServerAuthorization
+metadata:
+  name: ttd-runtime-version-9-deployment
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.14.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+spec:
+  server:
+    name: ttd-runtime-version-9-deployment
+  client:
+    meshTLS:
+      identities:
+        - "*"
