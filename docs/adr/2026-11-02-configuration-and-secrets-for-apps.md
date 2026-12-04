@@ -23,9 +23,8 @@ The decisions:
 5. The runtime directory (A5.1): each kind of value has its own subdirectory, so provisioned secrets never reach the
    app's configuration.
 6. `deployment/app.yaml` is part of this contract. The runtime gives each deploy the setup of its runtime version.
-   Until the `App` resource in [#21792](https://github.com/Altinn/altinn-studio/issues/21792) exists, the deploy
-   pipeline renders that setup (A6.1), with the renderer the runtime operator uses once it does. The `App` resource
-   gets its own ADR after v9 is stable.
+   How it turns a deploy into a running app, such as through the `App` resource in
+   [#21792](https://github.com/Altinn/altinn-studio/issues/21792), is not decided here.
 7. The runtime contract has a version of its own, starting at 9. It is independent of the app libraries' version and
    of the schema version of `deployment/app.yaml`. A form app gets it from its app libraries, and any app can set it
    in `deployment/app.yaml`.
@@ -66,17 +65,10 @@ Every value a v9 app reads belongs to one of these kinds, and each kind has one 
   breaks apps on a runtime version gives a new one. The runtime keeps serving every runtime version that a deployed
   release declares.
 - The build reads the app with the app model in [`src/common`](../../src/common/README.md). It records the runtime
-  version and the Altinn.App version as labels on the image, under names in the contract file, as it records the
-  app's Maskinporten scopes today. The deploy and the runtime read them from there and never infer them again. The
-  build stops when the app sets a runtime version that its libraries do not implement.
-- An image without the labels gets the v8 setup. That covers every release built before the build recorded runtime
-  versions.
-- Studio can also record both versions on the release, such as to warn when a deploy moves an app between runtime
-  versions ([#21881](https://github.com/Altinn/altinn-studio/issues/21881)). That is on our side, and can come after
-  v9 is stable.
-- Runtime version 9 is fixed when v9 is stable. Until then, its setup follows the latest preview of the app
-  libraries, and a preview release can need a rebuild to run on it. A v9 preview built before the build recorded
-  runtime versions gets the v8 setup, and stops at the startup check.
+  version and the Altinn.App version on the release, and as labels on the image under names in the contract file.
+  The deploy and the runtime read them from there and never infer them again. The build stops when the app sets a
+  runtime version that its libraries do not implement.
+- An image without the labels gets the v8 setup.
 
 ### The pod around the app
 
@@ -102,20 +94,17 @@ Every value a v9 app reads belongs to one of these kinds, and each kind has one 
 
 The runtime gives a deploy of runtime version 9:
 
-- the app chart's version for runtime version 9, where the startup, readiness and liveness probes call `/health`.
-  v8 deploys keep the chart version they have today.
+- the pod around the app, as [The pod around the app](#the-pod-around-the-app) describes
 - the startup values that are the same for every v9 app: `ALTINN_RUNTIME_DIRECTORY`, the OTLP endpoint and protocol,
-  and the metric export interval. They come from a ConfigMap per runtime version in each runtime cluster, which only
-  deploys of that runtime version get. A change to them reaches apps when their pods restart, without a redeploy.
-- the startup values for the app itself, which the deploy renders: `OTEL_SERVICE_NAME`, and
-  `OTEL_RESOURCE_ATTRIBUTES` with the pod's UID, `altinn.service_owner`, `altinn.app`, `service.version` and
-  `altinn.app_runtime.version`. The chart sets the pod's UID in that variable today, so the chart for runtime
-  version 9 builds the one variable from both.
+  and the metric export interval. The runtime cluster holds them once per runtime version, and only deploys of that
+  runtime version get them. A change to them reaches apps when their pods restart, without a redeploy.
+- the startup values for the app itself: `OTEL_SERVICE_NAME`, and `OTEL_RESOURCE_ATTRIBUTES` with the pod's UID,
+  `altinn.service_owner`, `altinn.app`, `service.version` and `altinn.app_runtime.version`
 - the runtime directory, as one volume that holds all three subdirectories:
   - `runtime-config/`: the files from `infra/runtime/apps-config` and from the runtime cluster
   - `app-secrets/`: the Secret the runtime operator writes. The volume is not optional, so a new app's pods start
     only once the Secret exists.
-  - `provisioned-secrets/`: the Secrets the runtime operator writes, and the subscription key the deploy writes
+  - `provisioned-secrets/`: the provisioned secrets, including the subscription key while APIM requires it
 - the fields of `deployment/app.yaml`, for the environment it deploys to
 - none of the environment variables v8 apps get
 
@@ -268,9 +257,8 @@ configuration in a library that does not know it.
   - the shared secrets that `deployment/app.yaml` lists in `secrets.names`
   - with `secrets.all: true`, every secret in the vault under its own name, as the Key Vault configuration provider
     reads them today. The v9 upgrade sets it for apps that read the whole vault today. New apps do not get it.
-- The runtime operator reads which secrets the app may read from `secrets` in the deploy's `App` spec. Until the
-  `App` resource exists, that spec is an annotation on the app's HelmRelease, as
-  [Until the `App` resource exists](#until-the-app-resource-exists) describes.
+- The runtime operator reads which secrets the app may read from `secrets` in the `deployment/app.yaml` of the
+  release that runs.
 - Where two secrets give the same key, the one with the app's prefix wins.
 - A secret's name gives its key: `Section--Key` becomes `Section:Key`. This is our rule, not Key Vault's, and holds
   for any store behind the operator.
@@ -299,8 +287,8 @@ configuration in a library that does not know it.
 - When the file is missing, the libraries send no header. Removing the key
   ([#21765](https://github.com/Altinn/altinn-studio/issues/21765)) then means the runtime stops writing the file, and
   needs no library release.
-- Until #21765 removes it, the deploy gets the key from APIM as it does today. For runtime version 9, it writes the
-  key into `provisioned-secrets/` instead of an environment variable. The runtime operator gets no access to APIM.
+- While APIM requires the key, the deploy provides it in `provisioned-secrets/`, so only the deploy has access to
+  APIM.
 
 ### Telemetry
 
@@ -312,8 +300,6 @@ configuration in a library that does not know it.
   UID, `altinn.service_owner`, `altinn.app`, `service.version` and `altinn.app_runtime.version`, the app's
   [runtime version](#the-runtime-version). They are part of [version 9's setup](#version-9s-setup), and studioctl
   sets them for a local run. Without an endpoint, the app exports nothing, as in a local run without a collector.
-- They are never in `infra/runtime/apps-config`, which every app gets, v8 included. Some v8 apps turn on OTLP export
-  in their own code whenever the endpoint variable is set.
 - The libraries set no `OTEL_*` values in code, not even for Development. The app's identity comes from the runtime,
   the same for every kind of app and every SDK. A library may set the app's name and its own version, such as
   `altinn.app_lib.version`, as defaults for a run without the runtime's variables, such as a test, and the runtime's
@@ -420,32 +406,14 @@ configuration in a library that does not know it.
   string and instrumentation key as environment variables, so the deploy pipeline no longer looks them up.
 - v8 and v9 apps run side by side in the same runtime clusters. The runtime chooses the setup for each deploy from
   its runtime version, not for each app, so a rolling update and a redeploy of an older v8 release both work.
-- A v8 and a v9 deploy of the same app are the same HelmRelease, so moving an app to v9, or back to v8, is a Helm
-  upgrade of one release.
+- Moving an app from v8 to v9, or back, updates the running app in place. It is never uninstalled and installed
+  again.
 - The environment variables for v8 apps and the files for v9 apps come from one source, so the two cannot disagree.
   v9 apps never get the v8 environment variables, which would hide a value missing from the files.
 - The v8 libraries from 8.11 read every JSON file at the top of `/mnt/app-secrets`. v9's subdirectories stay out of
   their way.
 - A user keeps their session when an app moves to v9. v9 apps read the same data protection keys as v8 apps, and the
   cookie names in runtime configuration keep v8's values.
-
-### Until the `App` resource exists
-
-- The `App` resource ([#21792](https://github.com/Altinn/altinn-studio/issues/21792)) is how the runtime will turn a
-  deploy into a running app. It is on our side, so it can come after v9 is stable, and it gets its own ADR then.
-  Until it exists, the deploy pipeline gives each deploy the setup of its runtime version (A6.1).
-- The deploy's input is the `App` spec, the same as the resource will hold:
-  - the image, and the deploy's IDs
-  - the runtime version and the Altinn.App version, from the image's labels
-  - the fields of `deployment/app.yaml`
-- One renderer turns an `App` spec into the app's HelmRelease. It is written in Go, so the runtime operator imports
-  it when the `App` resource comes. Until then the deploy pipeline runs it.
-- The app's artifact holds only what is specific to the app. What a runtime version shares between apps comes from
-  objects in the runtime cluster, as [version 9's setup](#version-9s-setup) lists, so we change it without
-  redeploys.
-- The HelmRelease carries its `App` spec as an annotation. The runtime operator reads the app's `secrets` from it.
-  When the `App` resource comes, one job creates an `App` for every deployed release from the annotation, without a
-  rebuild or a redeploy.
 
 ## Problem context
 
@@ -550,12 +518,6 @@ We weigh the alternatives against the [architecture principles](../architecture.
 
 - A5.1: A subdirectory per kind of value.
 - A5.2: One directory, where the app libraries leave out the provisioned secret files by name, as v9 does today.
-
-**How the runtime gives a v9 deploy its setup before v9 is stable**
-
-- A6.1: The deploy pipeline renders the app's HelmRelease, with the renderer the runtime operator uses once the
-  `App` resource exists, and puts the `App` spec on it as an annotation.
-- A6.2: The `App` resource and the runtime operator's controller for it, for v9 deploys, now.
 
 ## Pros and cons
 
@@ -695,29 +657,6 @@ We weigh the alternatives against the [architecture principles](../architecture.
 - Bad, because a library only leaves out the files it knows. A provisioned secret that a later runtime adds lands in
   the app's configuration of every older library, above the other runtime configuration (D5, D7).
 
-### A6.1: The deploy pipeline renders until the `App` resource exists
-
-- Good, because a v8 and a v9 deploy of an app are the same HelmRelease, so moving an app to v9, or rolling it back,
-  is a Helm upgrade without downtime.
-- Good, because the `App` resource, which is on our side, stays off the path to v9 stable (D7).
-- Good, because the renderer, the `App` spec and the secrets sync carry over to the `App` resource unchanged.
-- Bad, because what the deploy renders for an app stays in its artifact until the `App` resource comes or the app is
-  deployed again. What runtime version 9 shares between apps comes from the runtime cluster, which limits this to what
-  is specific to the app.
-- Bad, because the pipeline step that runs the renderer, and the annotation, go when the `App` resource comes.
-- Bad, because every deployed app moves to the `App` resource later, in a job of its own.
-
-### A6.2: The `App` resource now
-
-- Good, because v9 apps start on the mechanism they keep, and the runtime changes their whole setup without a
-  redeploy from the start (D2).
-- Bad, because the app's artifact holds an `App` instead of a HelmRelease. When an app moves to v9, Flux deletes the
-  old HelmRelease, which uninstalls the app before the runtime operator installs it again. A rollback to v8 does the
-  same the other way. Avoiding that depends on details of how Flux applies and prunes objects, and every app that
-  moves to v9 would depend on them.
-- Bad, because it adds a resource, a controller and the `App`'s health in the app's Flux Kustomization to the work
-  before v9 is stable.
-
 ## Decision rationale
 
 The main reason is ownership. The values that depend on where an app runs are part of the contract around the app.
@@ -766,6 +705,8 @@ Telemetry (A4.1):
   service owners' data, so the apps pipeline sends it only to the service owner's Application Insights, never to
   ours.
 - A4.2 would keep the Azure Monitor exporter in every v9 app, only to remove it in the next major version.
+- The exporter's settings come only with version 9's setup, never in `infra/runtime/apps-config`, which v8 apps get
+  too. Some v8 apps turn on OTLP export in their own code whenever the endpoint variable is set.
 
 The runtime directory (A5.1):
 
@@ -795,15 +736,7 @@ The runtime version:
   `secrets` field is part of the app secrets decision, so it belongs here.
 - How the runtime turns the file into a running app, through the `App` resource, the runtime operator and the app
   chart, stays on our side. It can change after v9 is stable without app changes, and has alternatives of its own,
-  such as how existing apps move. It gets its own ADR after v9 is stable.
-
-Until the `App` resource (A6.1):
-
-- Moving an app between v8 and v9 has to be safe in both directions, since every app moves to v9 once and some move
-  back. With one HelmRelease for both, a move is a Helm upgrade. A6.2 would make every move depend on how Flux hands
-  an object from an artifact to the runtime operator.
-- A6.1 keeps what lasts: the `App` spec, the renderer and the secrets sync. What goes is a pipeline step and an
-  annotation, and the annotation is what lets the `App` resource take over deployed apps without a redeploy.
+  such as how existing apps move. It gets its own ADR.
 
 ### What leaving Azure takes
 
@@ -825,34 +758,24 @@ service owner's data in Application Insights, so we do it with the service owner
 
 ## Consequences
 
-- These issues track the work:
-  - [#20980](https://github.com/Altinn/altinn-studio/issues/20980): runtime configuration
-  - [#19779](https://github.com/Altinn/altinn-studio/issues/19779): app secrets
-  - [#19777](https://github.com/Altinn/altinn-studio/issues/19777): the Azure packages the app libraries drop
-  - [#19775](https://github.com/Altinn/altinn-studio/issues/19775): OpenTelemetry
-  - [#21792](https://github.com/Altinn/altinn-studio/issues/21792): `deployment/app.yaml` and the `App` resource
-- The ADR for the `App` resource comes after v9 is stable. Until then, the deploy pipeline renders v9 deploys
-  (A6.1).
 - `studioctl app upgrade v9`:
   - removes the values we own from `appsettings*.json`, and tells the developer where the app had set one
   - removes the Key Vault opt-in from `Program.cs` and the `altinn-appsettings-secret` volume
-  - writes `deployment/app.yaml`, with `secrets.all` for apps that read the whole vault today, and the names apps
-    pass to `GetSecret` as literals in `secrets.names`
+  - writes `deployment/app.yaml`, with `secrets.all` for apps that read the whole vault, and the names apps pass to
+    `GetSecret` as literals in `secrets.names`
   - rewrites `GetSecret` calls into configuration lookups, and reports the calls it cannot rewrite, `GetKey`, and
     apps with Azure credential code or Application Insights SDK code of their own
-- The build records the runtime version and the Altinn.App version as image labels.
-- The deploy pipeline renders v9 deploys with the shared renderer, and adds no environment variables of its own to
-  them. The runtime clusters get a ConfigMap of startup values for runtime version 9, and the app chart a version for
-  it.
-- The runtime operator syncs app secrets into `app-secrets/`, and writes the provisioned secrets it owns.
-- The app libraries still use `Altinn.Common.AccessTokenClient`, which brings in the retired Key Vault package. v9
-  replaces it, either by signing platform access tokens in the libraries or by leaving it to the egress proxy
+- No environment variable reaches a v9 app except the startup values in its runtime version's setup.
+- The runtime cluster provides the service owner's Application Insights connection string
+  ([altinn-platform#4392](https://github.com/Altinn/altinn-platform/issues/4392)) to the collectors and to v8 apps.
+- [`src/App/README.md`](../../src/App/README.md) describes how configuration reaches an app and links here, and
+  [observability.md](../observability.md) says how v9 apps report telemetry.
+
+## Not decided here
+
+- How the runtime turns a deploy into a running app, and how deployed apps move to it: the `App` resource in
+  [#21792](https://github.com/Altinn/altinn-studio/issues/21792).
+- What replaces `Altinn.Common.AccessTokenClient` in the app libraries, which brings in the retired Key Vault
+  package: signing platform access tokens in the libraries, or the egress proxy
   ([#21767](https://github.com/Altinn/altinn-studio/pull/21767)).
-- The runtime clusters provide the service owner's Application Insights connection string
-  ([altinn-platform#4392](https://github.com/Altinn/altinn-platform/issues/4392)) to the collectors and to v8 apps,
-  before the deploy pipeline stops looking it up.
-- The `runtime-obs` collectors have the apps pipeline in every runtime cluster
-  ([#22140](https://github.com/Altinn/altinn-studio/pull/22140)).
-- We take on workload identity for the runtime operator when the platform team offers it in the runtime clusters.
-- As the work lands, [`src/App/README.md`](../../src/App/README.md) describes how configuration reaches an app and
-  links here, and [observability.md](../observability.md) says how v9 apps report telemetry.
+- Workload identity for the runtime operator, which waits for the runtime clusters to offer it.
