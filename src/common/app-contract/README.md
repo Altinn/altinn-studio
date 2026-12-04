@@ -18,18 +18,18 @@ together.
 The runtime gives each deploy the setup of its runtime version, which `runtimeVersions` lists. The build decides an
 app's runtime version once per release, and records it as a label on the app's image, under the names in
 `imageLabels`. The deploy reads the labels and never infers the version again. An image without a runtime version gets
-the setup v8 apps have.
+the setup v8 apps have: it is legacy.
 
 The build reads the app with the app model in
 [Altinn.Studio.Common](../dotnet/Altinn.Studio.Common/src/Domain/App/RuntimeVersionDecision.cs):
 
-| The app                                                                                                    | Runtime version              |
-| ---------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| Sets `spec.runtimeVersion`, and its Altinn.App libraries implement it                                      | The one it sets              |
-| Sets `spec.runtimeVersion`, and is not built on Altinn.App                                                 | The one it sets              |
-| Sets nothing, and its Altinn.App version is in the range of one runtime version                            | That one                     |
-| Sets nothing, and is on Altinn.App from before every range, or not built on Altinn.App, without `app.yaml` | None: the setup v8 apps have |
-| Anything else, such as libraries newer than every range, or in the range of more than one                  | None, and the build stops    |
+| The app                                                                                          | Runtime version                |
+| ------------------------------------------------------------------------------------------------ | ------------------------------ |
+| Sets `spec.runtimeVersion`, and its Altinn.App libraries implement it                            | The one it sets                |
+| Sets `spec.runtimeVersion`, and is not built on Altinn.App                                       | The one it sets                |
+| Sets nothing, and is on Altinn.App 9, previews included                                          | 9                              |
+| Sets nothing, and is on Altinn.App 8 or earlier, or not built on Altinn.App, without `app.yaml`  | Legacy: the setup v8 apps have |
+| Anything else, such as Altinn.App 10 before the contract knows it, or `app.yaml` on a legacy app | The build stops                |
 
 ## Tools
 

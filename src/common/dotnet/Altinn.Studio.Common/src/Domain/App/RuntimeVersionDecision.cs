@@ -10,9 +10,9 @@ namespace Altinn.Studio.Common.Domain.App;
 /// </summary>
 /// <remarks>
 /// An app gets the runtime version it sets in <c>spec.runtimeVersion</c> of <c>deployment/app.yaml</c>, and
-/// otherwise the one its Altinn.App libraries implement. An app with no runtime version gets the setup v8 apps have:
-/// apps on v8 or earlier libraries, on previews of v9 from before the contract, and apps of other kinds that have no
-/// <c>deployment/app.yaml</c>. Everything else that leaves the version unclear stops the build, since the runtime
+/// otherwise the one its Altinn.App libraries implement, so every release of Altinn.App 9, previews included, gives
+/// runtime version 9. Apps on v8 or earlier libraries, and apps of other kinds without <c>deployment/app.yaml</c>, are
+/// legacy and get the setup v8 apps have. Everything else that leaves the version unclear stops the build, since the runtime
 /// never infers it again.
 /// </remarks>
 public abstract record RuntimeVersionDecision
@@ -110,13 +110,13 @@ public abstract record RuntimeVersionDecision
             );
         }
 
-        // Libraries from before the first runtime version: v8 and earlier, and the previews of v9 before it.
+        // Libraries from before the first runtime version: v8 and earlier.
         bool beforeContract = package is { SemanticVersion: { } exact }
             ? supported.All(s => exact < s.From)
             : package is { Major: < RuntimeVersion.First };
         if (beforeContract && !hasDeploymentFile)
         {
-            return new None();
+            return new Legacy();
         }
 
         if (package is { SemanticVersion: not null } && !beforeContract)
@@ -140,7 +140,7 @@ public abstract record RuntimeVersionDecision
                 "The app has deployment/app.yaml, but its libraries implement no runtime version, and the file does "
                     + "not set spec.runtimeVersion. Set it, or remove deployment/app.yaml from an app on v8."
             )
-            : new None();
+            : new Legacy();
     }
 
     // The Altinn.App package that the app's files prove. A v8 app that gets the libraries through a package of its own
@@ -162,8 +162,8 @@ public abstract record RuntimeVersionDecision
     /// <param name="By">What decided it.</param>
     public sealed record Decided(RuntimeVersion Version, DecidedBy By) : RuntimeVersionDecision;
 
-    /// <summary>The release has no runtime version, and gets the setup v8 apps have.</summary>
-    public sealed record None : RuntimeVersionDecision;
+    /// <summary>The release is legacy: it has no runtime version, and gets the setup v8 apps have.</summary>
+    public sealed record Legacy : RuntimeVersionDecision;
 
     /// <summary>The build stops, since the runtime version is not clear.</summary>
     /// <param name="Reason">What is wrong, and what the app developer can do, in a sentence or two.</param>
