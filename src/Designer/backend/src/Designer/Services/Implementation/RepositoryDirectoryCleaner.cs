@@ -138,6 +138,13 @@ public class RepositoryDirectoryCleaner : IRepositoryDirectoryCleaner
             ancestor = ancestor.Parent
         )
         {
+            // Nothing under a folder that is gone exists either, so the deletion is the no-op it is for a missing
+            // path. Attributes reads as every flag, a link among them, for a path that doesn't exist.
+            if (!ancestor.Exists && ancestor.LinkTarget is null)
+            {
+                return;
+            }
+
             if (IsSymbolicLink(ancestor))
             {
                 throw new IOException($"The cleanup path {fullPath} is under the link {ancestor.FullName}.");

@@ -137,6 +137,17 @@ public sealed class RepositoryDirectoryCleanerTests : IDisposable
     }
 
     [Fact]
+    public void Delete_DoesNothingWhenAParentFolderIsGone()
+    {
+        string repositoryPath = Path.Combine(_rootDirectory, "test-user", "ttd", "app");
+
+        _cleaner.Delete(repositoryPath);
+
+        Assert.False(_cleaner.TryDeleteIfEmpty(Path.Combine(_rootDirectory, "test-user", "ttd")));
+        Assert.False(Directory.Exists(Path.Combine(_rootDirectory, "test-user")));
+    }
+
+    [Fact]
     public void PublicDeletionMethods_RejectPathsOutsideRepositoryRoot()
     {
         string outsideDirectory = Directory.CreateTempSubdirectory().FullName;
