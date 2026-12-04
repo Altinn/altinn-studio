@@ -2,7 +2,7 @@ using System;
 
 namespace Altinn.Studio.Designer.Repository.ORMImplementation.Models;
 
-public class PublishedAppsCountDbModel
+public sealed class PublishedAppsCountDbModel
 {
     public required string Org { get; set; }
     public required string Environment { get; set; }

@@ -10,7 +10,7 @@ using Altinn.Studio.Designer.Services.Interfaces;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
 
-public class PlatformPublishedAppsService : IPlatformPublishedAppsService
+public sealed class PlatformPublishedAppsService : IPlatformPublishedAppsService
 {
     /// <summary>
     /// How long a count stands in for the days after it. A night where a service owner's environment does not
@@ -25,13 +25,13 @@ public class PlatformPublishedAppsService : IPlatformPublishedAppsService
         _publishedAppsRepository = publishedAppsRepository;
     }
 
-    public async Task<PlatformPublishedApps> GetPublishedAppsAsync(
+    public async Task<PlatformPublishedApps> GetPublishedApps(
         string environment,
         int months,
         CancellationToken cancellationToken = default
     )
     {
-        var latest = await _publishedAppsRepository.GetLatestCountedOnAsync(environment, cancellationToken);
+        var latest = await _publishedAppsRepository.GetLatestCountedOn(environment, cancellationToken);
         if (latest is null)
         {
             return new PlatformPublishedApps
@@ -44,7 +44,7 @@ public class PlatformPublishedAppsService : IPlatformPublishedAppsService
         }
 
         var requestedStart = latest.Value.AddMonths(-months);
-        var counts = await _publishedAppsRepository.GetDailyCountsAsync(
+        var counts = await _publishedAppsRepository.GetDailyCounts(
             environment,
             requestedStart.AddDays(-CountValidDays),
             cancellationToken

@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Altinn.Studio.Designer.Repository.ORMImplementation.Data.EntityConfigurations;
 
-public class PublishedAppsCountConfiguration : IEntityTypeConfiguration<PublishedAppsCountDbModel>
+public sealed class PublishedAppsCountConfiguration : IEntityTypeConfiguration<PublishedAppsCountDbModel>
 {
     public void Configure(EntityTypeBuilder<PublishedAppsCountDbModel> builder)
     {

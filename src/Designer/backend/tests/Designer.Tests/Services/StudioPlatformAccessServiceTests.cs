@@ -35,7 +35,7 @@ public class StudioPlatformAccessServiceTests
                 },
             ]);
 
-        Assert.Equal(expected, await CreateService().HasPlatformAccessAsync());
+        Assert.Equal(expected, await CreateService().HasPlatformAccess());
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class StudioPlatformAccessServiceTests
     {
         _giteaClient.Setup(c => c.GetTeams()).ReturnsAsync((List<Team>)null);
 
-        Assert.False(await CreateService().HasPlatformAccessAsync());
+        Assert.False(await CreateService().HasPlatformAccess());
     }
 
     private StudioPlatformAccessService CreateService() => new(_giteaClient.Object, _settings);

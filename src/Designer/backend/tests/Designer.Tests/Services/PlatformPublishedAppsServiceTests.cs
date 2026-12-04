@@ -22,10 +22,10 @@ public class PlatformPublishedAppsServiceTests
     public async Task GetPublishedAppsAsync_WhenNothingIsCounted_ShouldReturnAnEmptyResult()
     {
         _repository
-            .Setup(r => r.GetLatestCountedOnAsync(Environment, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestCountedOn(Environment, It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateOnly?)null);
 
-        var result = await CreateService().GetPublishedAppsAsync(Environment, 6);
+        var result = await CreateService().GetPublishedApps(Environment, 6);
 
         Assert.Equal(0, result.AppCount);
         Assert.Null(result.CountedAt);
@@ -44,7 +44,7 @@ public class PlatformPublishedAppsServiceTests
             Count("ssb", s_latest, 142, added: 3, removed: 1)
         );
 
-        var result = await CreateService().GetPublishedAppsAsync(Environment, 6);
+        var result = await CreateService().GetPublishedApps(Environment, 6);
 
         Assert.Equal(146, result.AppCount);
         Assert.Equal(s_latest.AddDays(-1), result.PeriodStart);
@@ -67,7 +67,7 @@ public class PlatformPublishedAppsServiceTests
             Count("skd", s_latest, 5)
         );
 
-        var result = await CreateService().GetPublishedAppsAsync(Environment, 6);
+        var result = await CreateService().GetPublishedApps(Environment, 6);
 
         Assert.Equal([144, 144, 145], result.History.Select(day => day.AppCount));
         var ssb = Assert.Single(result.ServiceOwners, owner => owner.Org == "ssb");
@@ -81,7 +81,7 @@ public class PlatformPublishedAppsServiceTests
         var lastCountOfGone = s_latest.AddDays(-PlatformPublishedAppsService.CountValidDays - 1);
         SetupCounts(Count("gone", lastCountOfGone, 10), Count("skd", lastCountOfGone, 4), Count("skd", s_latest, 4));
 
-        var result = await CreateService().GetPublishedAppsAsync(Environment, 6);
+        var result = await CreateService().GetPublishedApps(Environment, 6);
 
         Assert.Equal(14, result.History[0].AppCount);
         Assert.Equal(14, result.History[^2].AppCount);
@@ -99,10 +99,10 @@ public class PlatformPublishedAppsServiceTests
             Count("skd", s_latest, 6)
         );
 
-        var result = await CreateService().GetPublishedAppsAsync(Environment, 1);
+        var result = await CreateService().GetPublishedApps(Environment, 1);
 
         _repository.Verify(r =>
-            r.GetDailyCountsAsync(
+            r.GetDailyCounts(
                 Environment,
                 requestedStart.AddDays(-PlatformPublishedAppsService.CountValidDays),
                 It.IsAny<CancellationToken>()
@@ -118,7 +118,7 @@ public class PlatformPublishedAppsServiceTests
     {
         SetupCounts(Count("skd", s_latest.AddDays(-1), 4), Count("skd", s_latest, 4), Count("new", s_latest, 2));
 
-        var result = await CreateService().GetPublishedAppsAsync(Environment, 6);
+        var result = await CreateService().GetPublishedApps(Environment, 6);
 
         Assert.Null(Assert.Single(result.ServiceOwners, owner => owner.Org == "new").AppCountAtPeriodStart);
     }
@@ -126,10 +126,10 @@ public class PlatformPublishedAppsServiceTests
     private void SetupCounts(params PublishedAppsDailyCount[] counts)
     {
         _repository
-            .Setup(r => r.GetLatestCountedOnAsync(Environment, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestCountedOn(Environment, It.IsAny<CancellationToken>()))
             .ReturnsAsync(counts.Max(c => c.CountedOn));
         _repository
-            .Setup(r => r.GetDailyCountsAsync(Environment, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetDailyCounts(Environment, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(
                 (string _, DateOnly from, CancellationToken _) =>
                     counts.Where(c => c.CountedOn >= from).OrderBy(c => c.CountedOn).ThenBy(c => c.Org).ToList()

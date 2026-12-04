@@ -7,5 +7,5 @@ namespace Altinn.Studio.Designer.Services.Interfaces;
 /// </summary>
 public interface IStudioPlatformAccessService
 {
-    Task<bool> HasPlatformAccessAsync();
+    Task<bool> HasPlatformAccess();
 }

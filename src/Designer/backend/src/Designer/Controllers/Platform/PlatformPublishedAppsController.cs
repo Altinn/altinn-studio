@@ -15,7 +15,7 @@ namespace Altinn.Studio.Designer.Controllers.Platform;
 [ApiController]
 [Authorize(Policy = AltinnPolicy.MustHaveStudioPlatformAccess)]
 [Route("designer/api/v1/platform/published-apps")]
-public class PlatformPublishedAppsController(IPlatformPublishedAppsService platformPublishedAppsService)
+public sealed class PlatformPublishedAppsController(IPlatformPublishedAppsService platformPublishedAppsService)
     : ControllerBase
 {
     private const int DefaultPeriodMonths = 6;
@@ -44,7 +44,7 @@ public class PlatformPublishedAppsController(IPlatformPublishedAppsService platf
             return BadRequest($"months must be between 1 and {MaxPeriodMonths}.");
         }
 
-        return await platformPublishedAppsService.GetPublishedAppsAsync(
+        return await platformPublishedAppsService.GetPublishedApps(
             environment.ToLowerInvariant(),
             months,
             cancellationToken
