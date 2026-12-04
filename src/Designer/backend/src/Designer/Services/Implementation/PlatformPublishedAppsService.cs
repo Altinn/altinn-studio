@@ -23,6 +23,10 @@ public sealed class PlatformPublishedAppsService : IPlatformPublishedAppsService
 
     private readonly IPublishedAppsRepository _publishedAppsRepository;
 
+    // The apps are counted early in the night, so a count shows the apps at the end of the day before, and the
+    // apps that are new or gone since the previous count changed during that day.
+    private static DateOnly DayTheCountDescribes(DateOnly countedOn) => countedOn.AddDays(-1);
+
     /// <summary>
     /// Initializes a new instance of the <see cref="PlatformPublishedAppsService"/> class.
     /// </summary>
@@ -107,7 +111,7 @@ public sealed class PlatformPublishedAppsService : IPlatformPublishedAppsService
             history.Add(
                 new PublishedAppsDay
                 {
-                    Date = day,
+                    Date = DayTheCountDescribes(day),
                     AppCount = total,
                     AddedCount = changes.Added,
                     RemovedCount = changes.Removed,
@@ -119,7 +123,7 @@ public sealed class PlatformPublishedAppsService : IPlatformPublishedAppsService
         {
             Environment = environment,
             CountedAt = counts.Where(c => c.CountedOn == latest.Value).Max(c => c.CountedAt),
-            PeriodStart = periodStart,
+            PeriodStart = DayTheCountDescribes(periodStart),
             AppCount = history[^1].AppCount,
             ServiceOwners = atLatest
                 .OrderBy(entry => entry.Key, StringComparer.Ordinal)

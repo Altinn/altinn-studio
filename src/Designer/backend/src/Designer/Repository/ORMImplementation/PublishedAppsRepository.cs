@@ -16,8 +16,9 @@ namespace Altinn.Studio.Designer.Repository.ORMImplementation;
 /// </summary>
 public sealed class PublishedAppsRepository : IPublishedAppsRepository
 {
-    // The first count of a service owner in an environment has nothing to compare with, so it adds and
-    // removes nothing. Otherwise the whole starting stock would look like apps published that day.
+    // The first count in an environment has nothing to compare with, so it adds nothing. Otherwise the whole
+    // starting stock would look like apps published that day. A service owner that is counted for the first
+    // time later has published its first apps there, and they are all new.
     private const string UpsertSql = """
         WITH previous AS (
             SELECT apps
@@ -52,7 +53,13 @@ public sealed class PublishedAppsRepository : IPublishedAppsRepository
             @counted_on,
             @counted_at,
             cardinality(@apps),
-            COALESCE((SELECT added_count FROM changes), 0),
+            COALESCE(
+                (SELECT added_count FROM changes),
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM designer.published_apps_counts
+                    WHERE environment = @environment AND counted_on < @counted_on
+                ) THEN cardinality(@apps) ELSE 0 END
+            ),
             COALESCE((SELECT removed_count FROM changes), 0),
             @apps
         )

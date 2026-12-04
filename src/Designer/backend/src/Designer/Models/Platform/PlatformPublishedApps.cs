@@ -56,8 +56,8 @@ public sealed class ServiceOwnerPublishedApps
     public required int AppCount { get; init; }
 
     /// <summary>
-    /// The day <see cref="AppCount"/> is from. It is before the latest count when the service owner's
-    /// environment did not answer the last time.
+    /// The day the apps were counted, unlike the days of the history. It is before the latest count when the
+    /// service owner's environment did not answer the last time.
     /// </summary>
     public required DateOnly CountedOn { get; init; }
 
@@ -74,22 +74,24 @@ public sealed class ServiceOwnerPublishedApps
 public sealed class PublishedAppsDay
 {
     /// <summary>
-    /// The UTC day.
+    /// The day the numbers describe: the day before the night the apps were counted.
     /// </summary>
     public required DateOnly Date { get; init; }
 
     /// <summary>
-    /// The number of apps, with a service owner's previous count standing in when the day has none.
+    /// The number of apps at the end of the day, with a service owner's previous count standing in when it was
+    /// not counted the night after.
     /// </summary>
     public required int AppCount { get; init; }
 
     /// <summary>
-    /// The apps counted that day that were not in the same service owner's previous count.
+    /// The apps that were new that day: counted the night after and not in the same service owner's previous
+    /// count. The apps of the very first count in the environment are not new.
     /// </summary>
     public required int AddedCount { get; init; }
 
     /// <summary>
-    /// The apps of the service owners' previous counts that were gone that day.
+    /// The apps that were taken down that day: in a service owner's previous count and gone the night after.
     /// </summary>
     public required int RemovedCount { get; init; }
 }
