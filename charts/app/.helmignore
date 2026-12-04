@@ -19,3 +19,7 @@
 .project
 .idea/
 *.tmproj
+# Tests, and the files that run them, are not part of the chart.
+test/
+Makefile
+README.md
