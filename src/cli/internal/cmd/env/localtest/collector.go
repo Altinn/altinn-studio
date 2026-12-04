@@ -12,19 +12,37 @@ import (
 	"altinn.studio/studioctl/internal/envtopology"
 )
 
-// collectorCheckTimeout bounds the check for a running collector. `app env` runs whenever an IDE starts an app,
-// and the app waits for it.
+// collectorCheckTimeout bounds DetectCollectorEndpoint, which an app run waits on.
 const collectorCheckTimeout = time.Second
 
 // CollectorEndpoint is the OTLP endpoint of the environment's collector while it runs, and empty otherwise. It reads
 // the collector container's state rather than how the environment was started, so it answers for an environment an
 // earlier command started. A process on the host and a container on the environment's network reach the collector at
 // the same address, since its host name is also the collector's network alias.
-func CollectorEndpoint(ctx context.Context, topology envtopology.Local) (string, error) {
-	return collectorEndpoint(ctx, container.Detect, topology)
+func CollectorEndpoint(
+	ctx context.Context,
+	client container.ContainerClient,
+	topology envtopology.Local,
+) (string, error) {
+	state, err := client.ContainerState(ctx, components.ContainerOtelCollector)
+	switch {
+	case errors.Is(err, types.ErrContainerNotFound):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("check %s: %w", components.ContainerOtelCollector, err)
+	case !state.Running:
+		return "", nil
+	default:
+		return topology.OTelURL(), nil
+	}
 }
 
-func collectorEndpoint(
+// DetectCollectorEndpoint is CollectorEndpoint on the container runtime it detects, within a second.
+func DetectCollectorEndpoint(ctx context.Context, topology envtopology.Local) (string, error) {
+	return detectCollectorEndpoint(ctx, container.Detect, topology)
+}
+
+func detectCollectorEndpoint(
 	ctx context.Context,
 	detect func(context.Context) (container.ContainerClient, error),
 	topology envtopology.Local,
@@ -36,19 +54,9 @@ func collectorEndpoint(
 	if err != nil {
 		return "", fmt.Errorf("connect to container runtime: %w", err)
 	}
-	state, err := client.ContainerState(ctx, components.ContainerOtelCollector)
-	closeErr := client.Close()
-	if closeErr != nil {
-		closeErr = fmt.Errorf("close container client: %w", closeErr)
+	endpoint, err := CollectorEndpoint(ctx, client, topology)
+	if closeErr := client.Close(); closeErr != nil {
+		err = errors.Join(err, fmt.Errorf("close container client: %w", closeErr))
 	}
-	switch {
-	case errors.Is(err, types.ErrContainerNotFound):
-		return "", closeErr
-	case err != nil:
-		return "", errors.Join(fmt.Errorf("check %s: %w", components.ContainerOtelCollector, err), closeErr)
-	case !state.Running:
-		return "", closeErr
-	default:
-		return topology.OTelURL(), closeErr
-	}
+	return endpoint, err
 }

@@ -382,7 +382,7 @@ func runAppFrontendAssetBaseUrl(topology envtopology.Local, flags runFlags) stri
 // collectorEndpoint is the environment's OpenTelemetry collector while it runs, and empty otherwise: an app without
 // one exports nothing.
 func collectorEndpoint(ctx context.Context, out *ui.Output, topology envtopology.Local) string {
-	endpoint, err := envlocaltest.CollectorEndpoint(ctx, topology)
+	endpoint, err := envlocaltest.DetectCollectorEndpoint(ctx, topology)
 	if err != nil {
 		out.Verbosef("no OpenTelemetry collector: %v", err)
 	}
