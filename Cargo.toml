@@ -16,10 +16,10 @@ clap = { version = "4.6.6", features = ["derive"] }
 futures-util = "0.3.34"
 jsonwebtoken = { version = "11.0.0", features = ["aws_lc_rs"] }
 reqwest = { version = "0.13.4", features = ["json"] }
-# The Sandbox crates from digdir/digdir-agents, at the commit tagged `agentctl/v0.1.0-preview.10`.
+# The Sandbox crates from digdir/digdir-agents, at the commit tagged `agentctl/v0.1.0-preview.15`.
 # They set the Microsandbox version, and the images that run Sandboxes download the runtime of the version in Cargo.lock.
-sandbox = { git = "https://github.com/digdir/digdir-agents.git", rev = "a58229f7f9125784b8c4a195329a124b2e1552f9" }
-sandbox-microsandbox = { git = "https://github.com/digdir/digdir-agents.git", rev = "a58229f7f9125784b8c4a195329a124b2e1552f9" }
+sandbox = { git = "https://github.com/digdir/digdir-agents.git", rev = "52a9b8215083dfb3da1cc87fdd9c6ed0f9625ccf" }
+sandbox-microsandbox = { git = "https://github.com/digdir/digdir-agents.git", rev = "52a9b8215083dfb3da1cc87fdd9c6ed0f9625ccf" }
 sandbox-hosting = { path = "src/ci/sandbox-hosting" }
 serde = { version = "1.0.229", features = ["derive"] }
 tempfile = "3.27.0"
