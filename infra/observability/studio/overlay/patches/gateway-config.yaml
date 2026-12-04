@@ -59,9 +59,10 @@ spec:
             - resource.attributes["service.name"] != "studio-loadbalancer"
       # nginx names its span attributes after semantic conventions 1.16, so this branch's copy of the spans gets the
       # current names that http.server.request.duration uses. nginx passes on any method a client sends, so methods
-      # outside the standard set become _OTHER, as the conventions say.
-      # spanmetrics also weights each span by the sampling threshold in its trace state, which nginx copies from the
-      # caller's traceparent. nginx traces every request, so the trace state is cleared and each span counts once.
+      # outside the standard set become _OTHER, as the conventions say. nginx's 499 means the client closed the
+      # connection before a response, so it gets no status code, and error.type says why.
+      # span_metrics also weights each span by the sampling threshold in its trace state, which nginx copies from the
+      # caller's tracestate header. nginx traces every request, so the trace state is cleared and each span counts once.
       transform/loadbalancer_spans:
         error_mode: ignore
         trace_statements:
@@ -69,11 +70,12 @@ spec:
             statements:
               - set(span.trace_state, "")
               - set(span.attributes["http.request.method"], span.attributes["http.method"]) where span.attributes["http.method"] != nil
-              - set(span.attributes["http.request.method"], "_OTHER") where span.attributes["http.request.method"] != nil and not IsMatch(span.attributes["http.request.method"], "^(CONNECT|DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT|TRACE)$")
-              - set(span.attributes["http.response.status_code"], span.attributes["http.status_code"]) where span.attributes["http.status_code"] != nil
+              - set(span.attributes["http.request.method"], "_OTHER") where span.attributes["http.request.method"] != nil and not IsMatch(span.attributes["http.request.method"], "^(CONNECT|DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT|QUERY|TRACE)$")
+              - set(span.attributes["http.response.status_code"], span.attributes["http.status_code"]) where span.attributes["http.status_code"] != nil and span.attributes["http.status_code"] != 499
+              - set(span.attributes["error.type"], "client_closed_request") where span.attributes["http.status_code"] == 499
               - set(span.attributes["error.type"], String(span.attributes["http.status_code"])) where span.attributes["http.status_code"] != nil and span.attributes["http.status_code"] >= 500
               - set(span.attributes["url.scheme"], span.attributes["http.scheme"]) where span.attributes["http.scheme"] != nil
-      # spanmetrics also makes a calls counter, which the histogram's count already gives.
+      # span_metrics also makes a calls counter, which the histogram's count already gives.
       filter/loadbalancer_calls:
         error_mode: ignore
         metrics:
@@ -91,11 +93,11 @@ spec:
       forward/logs: {}
       # nginx's OpenTelemetry module exports traces but no metrics, so the load balancer's http.server.request.duration
       # is made here from its spans, before tail sampling. Each gateway counts the spans the router sends it, and
-      # spanmetrics adds collector.instance.id to keep the two gateways' series apart.
+      # span_metrics adds collector.instance.id to keep the two gateways' series apart.
       # Requests nginx doesn't trace are missing: SignalR's /hubs/, the observability endpoint, the plain HTTP redirect
       # and preview's host. http.route is left out: the span names hold Designer's route templates, hundreds of them,
       # and Designer's own http.server.request.duration has them.
-      spanmetrics/loadbalancer_http:
+      span_metrics/loadbalancer_http:
         namespace: http.server.request
         histogram:
           unit: s
@@ -112,8 +114,6 @@ spec:
           # key exchange without ML-KEM.
           - name: tls.protocol.version
           - name: tls.curve
-        # Beyond this many attribute sets per load balancer pod, the rest go to one series marked otel.metric.overflow.
-        aggregation_cardinality_limit: 500
         metrics_flush_interval: 30s
         # A load balancer pod's series stop 15 minutes after its last span, rather than staying with the gateway.
         metrics_expiration: 15m
@@ -160,8 +160,8 @@ spec:
         traces/loadbalancer_http:
           receivers: [forward/traces]
           processors: [filter/loadbalancer_spans, transform/loadbalancer_spans]
-          exporters: [spanmetrics/loadbalancer_http]
+          exporters: [span_metrics/loadbalancer_http]
         metrics/loadbalancer_http:
-          receivers: [spanmetrics/loadbalancer_http]
+          receivers: [span_metrics/loadbalancer_http]
           processors: [filter/loadbalancer_calls, transform/loadbalancer_duration, batch/metrics]
           exporters: [otlp_http/victoria]
