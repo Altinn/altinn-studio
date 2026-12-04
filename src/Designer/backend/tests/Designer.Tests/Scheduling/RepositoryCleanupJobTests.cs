@@ -28,7 +28,7 @@ public class RepositoryCleanupJobTests
         var cleanupService = new Mock<IRepositoryCleanupService>();
         cleanupService
             .Setup(service => service.DeleteInactiveRepositoriesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RepositoryCleanupResult(1, 1, 0, 0));
+            .ReturnsAsync(new RepositoryCleanupResult(1, 1, 0, 0, 0, 0));
         var job = new RepositoryCleanupJob(cleanupService.Object, new SchedulingSettings());
         var context = new Mock<IJobExecutionContext>();
         context.SetupGet(instance => instance.CancellationToken).Returns(CancellationToken.None);

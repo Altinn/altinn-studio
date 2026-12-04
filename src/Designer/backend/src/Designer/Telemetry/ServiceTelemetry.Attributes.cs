@@ -253,6 +253,8 @@ internal static partial class ServiceTelemetry
             public const string Candidates = Prefix + "candidates";
             public const string Deleted = Prefix + "deleted";
             public const string Failed = Prefix + "failed";
+            public const string LeftoversDeleted = Prefix + "leftovers_deleted";
+            public const string LeftoversFailed = Prefix + "leftovers_failed";
             public const string RetentionDays = Prefix + "retention_days";
             public const string Skipped = Prefix + "skipped";
             public const string TimeoutMinutes = Prefix + "timeout_minutes";
