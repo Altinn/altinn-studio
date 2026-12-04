@@ -817,9 +817,7 @@ def judge_payload(report: Report) -> dict[str, Any]:
 
 async def review(payload: dict[str, Any], model: str | None = None) -> str:
     """The reviewing model's write-up of the evidence above it."""
-    from agents.core.llm_adapter import Generation
-
-    from .generation import adapter_for
+    from agents.core.llm_adapter import Generation, adapter_for
 
     adapter = adapter_for(model or judge_model(), max_tokens=4000)
     return await adapter.complete(

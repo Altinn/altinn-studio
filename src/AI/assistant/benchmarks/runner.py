@@ -570,7 +570,6 @@ def _parser() -> argparse.ArgumentParser:
     check_parser.add_argument("--out")
     check_parser.add_argument("--max-concurrency", type=int, default=5)
     check_parser.add_argument("--role", default="actor", choices=tuple(ROLE_MODEL_CONFIG_KEYS))
-    check_parser.add_argument("--model", default=None)
     check_parser.add_argument("--max-tokens", type=int, default=None)
     check_parser.add_argument("--assets-dir", help="where the e2e PDFs live, default benchmarks/assets")
     check_parser.add_argument("--run-name", help="the Langfuse run name for an e2e build")

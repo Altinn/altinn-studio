@@ -117,16 +117,14 @@ class PlannerTask:
     attachment when the item names one."""
 
     prompt_name: str
-    model: str
     user_template: str | None = None
 
     async def __call__(self, *, item: Any, **_: Any) -> dict[str, Any]:
-        from agents.core.llm_adapter import Generation
+        from agents.core.llm_adapter import Generation, build_adapter
         from agents.prompts.loader import get_prompt_with_langfuse, render_template
         from agents.workflows.spec.pipeline import GENERATION_NAME
 
         from .agent_task import item_field
-        from .generation import adapter_for
 
         item_input = item_field(item, "input") or {}
         system_prompt, lf_prompt = get_prompt_with_langfuse(self.prompt_name)
@@ -136,13 +134,14 @@ class PlannerTask:
             else item_input["user_message"]
         )
 
-        text = await adapter_for(self.model).complete(
+        adapter = build_adapter("planner")
+        text = await adapter.complete(
             system_prompt,
             user_prompt,
             attachments=_attachments(item_input.get("attachments") or []),
             generation=Generation(name=GENERATION_NAME, role="planner", prompt=lf_prompt),
         )
-        return {"text": text, "spec": _first_json_object(text), "model": self.model}
+        return {"text": text, "spec": _first_json_object(text), "model": adapter.model}
 
 
 def _attachments(names: list[str]) -> list[Any]:

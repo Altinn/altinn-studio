@@ -282,7 +282,7 @@ def _defanged(text: str) -> str:
 class AnthropicAdapter(LLMAdapter):
     """Talks to Claude via the Anthropic SDK."""
 
-    def __init__(self, *, model: str, max_tokens: int = _ANTHROPIC_MAX_TOKENS) -> None:
+    def __init__(self, *, model: str, max_tokens: int | None = None) -> None:
         from anthropic import AsyncAnthropic  # local import — optional dep at runtime
 
         config = get_config()
@@ -299,7 +299,7 @@ class AnthropicAdapter(LLMAdapter):
                 "endpoint is on the same resource)."
             )
         self.model = model
-        self.max_tokens = max_tokens
+        self.max_tokens = max_tokens if max_tokens is not None else _ANTHROPIC_MAX_TOKENS
 
     async def _stream_or_fallback(
         self,
@@ -803,17 +803,17 @@ def _normalize_openai_stop(reason: str | None) -> str | None:
 
 
 def build_adapter(role: str = "actor", max_tokens: int | None = None) -> LLMAdapter:
-    """Return the adapter configured for the given role."""
+    """Return the adapter for the model the role is configured with."""
     if role not in ROLE_MODEL_CONFIG_KEYS:
         raise ValueError(f"Unknown model role {role!r}; the roles are {', '.join(ROLE_MODEL_CONFIG_KEYS)}.")
-    model = getattr(get_config(), ROLE_MODEL_CONFIG_KEYS[role])
+    return adapter_for(getattr(get_config(), ROLE_MODEL_CONFIG_KEYS[role]), max_tokens)
 
+
+def adapter_for(model: str, max_tokens: int | None = None) -> LLMAdapter:
+    """Return the adapter for a model by name, such as the judge of the bench report, which is no role's."""
     if is_claude_model(model):
         # Anthropic models don't have a reasoning-token concept here; default
         # max_tokens is fine.  (Claude's extended-thinking is opt-in and
         # billed differently.)
-        return AnthropicAdapter(
-            model=model,
-            max_tokens=max_tokens if max_tokens is not None else _ANTHROPIC_MAX_TOKENS,
-        )
+        return AnthropicAdapter(model=model, max_tokens=max_tokens)
     return OpenAIAdapter(model=model, max_tokens=max_tokens)
