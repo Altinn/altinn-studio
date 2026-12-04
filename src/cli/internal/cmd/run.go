@@ -1377,12 +1377,7 @@ func (c *RunCommand) runDocker(
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			c.out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
-	if prepareErr := c.service.PrepareDockerRun(&spec, client.Toolchain(ctx)); prepareErr != nil {
+	if prepareErr := c.service.PrepareDockerRun(ctx, &spec, client); prepareErr != nil {
 		return fmt.Errorf("prepare app container: %w", prepareErr)
 	}
 

@@ -76,7 +76,7 @@ func cleanupNetwork(t *testing.T, cli container.ContainerClient, name string) {
 func TestDetect(t *testing.T) {
 	cli := detectClient(t)
 
-	toolchain := cli.Toolchain(t.Context())
+	toolchain := cli.Toolchain()
 	if _, err := fmt.Fprintf(
 		os.Stdout,
 		"container toolchain: platform=%s access=%s source=%s socket=%s\n",
@@ -221,7 +221,7 @@ func TestContainerState_NotExists(t *testing.T) {
 
 func TestPodmanCLIInspectExistingVolumeNameAsMissingContainer(t *testing.T) {
 	cli := detectClient(t)
-	if cli.Toolchain(t.Context()).AccessMode != container.AccessPodmanCLI {
+	if cli.Toolchain().AccessMode != container.AccessPodmanCLI {
 		t.Skip("generic Podman inspect ambiguity only applies to the Podman CLI implementation")
 	}
 

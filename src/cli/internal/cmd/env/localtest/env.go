@@ -105,10 +105,10 @@ func (e *Env) Preflight(ctx context.Context, _ envtypes.UpOptions) error {
 
 // Up starts the localtest environment.
 func (e *Env) Up(ctx context.Context, opts envtypes.UpOptions) error {
-	toolchain := e.client.Toolchain(ctx)
+	toolchain := e.client.Toolchain()
 	e.out.Verbosef("Using container toolchain: %s via %s", toolchain.Platform, toolchain.AccessMode)
 
-	runtimeUser, runtimeUsernsMode, relabelBinds := components.RuntimeUser(toolchain)
+	runtimeUser, runtimeUsernsMode, relabelBinds := components.RuntimeUser(ctx, e.client)
 	recorded, hasRecord, err := ReadState(e.cfg)
 	if err != nil {
 		return err
@@ -167,6 +167,9 @@ func (e *Env) Up(ctx context.Context, opts envtypes.UpOptions) error {
 
 // Down stops the localtest environment.
 func (e *Env) Down(ctx context.Context) error {
+	toolchain := e.client.Toolchain()
+	e.out.Verbosef("Using container toolchain: %s via %s", toolchain.Platform, toolchain.AccessMode)
+
 	hasResources, err := e.hasManagedResources(ctx)
 	if err != nil {
 		return err
@@ -192,6 +195,9 @@ func (e *Env) Down(ctx context.Context) error {
 
 // Reset stops localtest if needed and deletes persisted data.
 func (e *Env) Reset(ctx context.Context) error {
+	toolchain := e.client.Toolchain()
+	e.out.Verbosef("Using container toolchain: %s via %s", toolchain.Platform, toolchain.AccessMode)
+
 	if err := CheckForLegacyLocaltest(ctx, e.client); err != nil {
 		return err
 	}
@@ -222,6 +228,9 @@ func (e *Env) Reset(ctx context.Context) error {
 // ResetWorkflowEngineData stops localtest if needed and deletes the workflow-engine database,
 // keeping the persisted localtest instance data.
 func (e *Env) ResetWorkflowEngineData(ctx context.Context) error {
+	toolchain := e.client.Toolchain()
+	e.out.Verbosef("Using container toolchain: %s via %s", toolchain.Platform, toolchain.AccessMode)
+
 	if err := CheckForLegacyLocaltest(ctx, e.client); err != nil {
 		return err
 	}
@@ -780,7 +789,7 @@ func (e *Env) removeWorkflowEngineDbVolume(ctx context.Context) error {
 func (e *Env) cleanupWorkflowEngineDbData(ctx context.Context, targetAbs string) error {
 	helperName := fmt.Sprintf("studioctl-reset-workflow-engine-db-%d", time.Now().UnixNano())
 	relabel := containertypes.SELinuxRelabelNone
-	if e.client.Toolchain(ctx).Platform == containertypes.PlatformPodman && e.client.Toolchain(ctx).SELinux {
+	if _, _, relabelBinds := components.RuntimeUser(ctx, e.client); relabelBinds {
 		relabel = containertypes.SELinuxRelabelShared
 	}
 	containerCfg := containertypes.ContainerConfig{

@@ -20,9 +20,11 @@ import (
 
 // Client implements ContainerClient for Podman using CLI.
 type Client struct {
-	toolchain types.ContainerToolchain
-	// selinuxMu guards toolchain.SELinux, which Toolchain reads from `podman info` on first use.
+	serverVersion string
+	toolchain     types.ContainerToolchain
+	// selinuxMu guards selinux, which Details reads from `podman info` on first use.
 	selinuxMu     sync.Mutex
+	selinux       bool
 	selinuxLoaded bool
 }
 
@@ -41,8 +43,7 @@ func New(ctx context.Context, toolchain types.ContainerToolchain) (*Client, erro
 		toolchain.Platform = types.PlatformPodman
 	}
 	toolchain.ClientVersion = version.ClientVersion
-	toolchain.ServerVersion = version.ServerVersion
-	return &Client{toolchain: toolchain}, nil
+	return &Client{toolchain: toolchain, serverVersion: version.ServerVersion}, nil
 }
 
 // Close releases resources (no-op for CLI client).
@@ -50,16 +51,21 @@ func (c *Client) Close() error {
 	return nil
 }
 
-// Toolchain returns the resolved platform and access mode metadata. The first call also runs
-// `podman info` to learn whether SELinux is enabled.
-func (c *Client) Toolchain(ctx context.Context) types.ContainerToolchain {
+// Toolchain returns the resolved platform and access mode metadata.
+func (c *Client) Toolchain() types.ContainerToolchain {
+	return c.toolchain
+}
+
+// Details returns the version `podman version` reported when the client was created. The first call
+// also runs `podman info` to learn whether SELinux is enabled.
+func (c *Client) Details(ctx context.Context) types.RuntimeDetails {
 	c.selinuxMu.Lock()
 	defer c.selinuxMu.Unlock()
 	if !c.selinuxLoaded {
-		c.toolchain.SELinux = detectSELinuxEnabled(ctx)
+		c.selinux = detectSELinuxEnabled(ctx)
 		c.selinuxLoaded = ctx.Err() == nil
 	}
-	return c.toolchain
+	return types.RuntimeDetails{ServerVersion: c.serverVersion, SELinux: c.selinux}
 }
 
 type podmanVersionInfo struct {

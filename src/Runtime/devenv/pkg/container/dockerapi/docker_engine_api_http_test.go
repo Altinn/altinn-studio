@@ -91,9 +91,8 @@ func TestNew_APIVersionNegotiation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() error = %v", err)
 			}
-			got := c.Toolchain(t.Context())
-			if got.ClientVersion != tt.wantAPI || got.ServerVersion != "5.7.0" || !got.SELinux {
-				t.Fatalf("Toolchain() = %+v, want API %s, server 5.7.0 and SELinux", got, tt.wantAPI)
+			if got := c.Toolchain(); got.ClientVersion != tt.wantAPI {
+				t.Fatalf("Toolchain().ClientVersion = %q, want %s", got.ClientVersion, tt.wantAPI)
 			}
 		})
 	}
@@ -325,9 +324,9 @@ func TestDetectPlatformWithHost_PingNamesPodman(t *testing.T) {
 	}
 }
 
-// A client asks the daemon for its version and security options only when Toolchain is first called: a command
-// that only inspects containers should not wait for /version and /info.
-func TestClient_ToolchainFetchesDetailsOnFirstUse(t *testing.T) {
+// A client asks the daemon for its version and security options only when Details is first called: a command
+// that only inspects containers, or only needs the platform, should not wait for /version and /info.
+func TestClient_DetailsFetchedOnFirstUse(t *testing.T) {
 	t.Setenv("DOCKER_API_VERSION", "")
 
 	var details atomic.Int32
@@ -362,12 +361,16 @@ func TestClient_ToolchainFetchesDetailsOnFirstUse(t *testing.T) {
 		t.Fatalf("connecting made %d /version or /info requests, want 0", n)
 	}
 
+	c.Toolchain()
+	if n := details.Load(); n != 0 {
+		t.Fatalf("Toolchain() made %d /version or /info requests, want 0", n)
+	}
 	for range 2 {
-		if got := c.Toolchain(t.Context()); got.ServerVersion != "5.7.0" || !got.SELinux {
-			t.Fatalf("Toolchain() = %+v, want server 5.7.0 and SELinux", got)
+		if got := c.Details(t.Context()); got.ServerVersion != "5.7.0" || !got.SELinux {
+			t.Fatalf("Details() = %+v, want server 5.7.0 and SELinux", got)
 		}
 	}
 	if n := details.Load(); n != 2 {
-		t.Fatalf("two Toolchain() calls made %d /version and /info requests, want 2", n)
+		t.Fatalf("two Details() calls made %d /version and /info requests, want 2", n)
 	}
 }

@@ -14,6 +14,7 @@ type (
 	ContainerAccessMode = types.ContainerAccessMode
 	DetectionSource     = types.DetectionSource
 	ContainerToolchain  = types.ContainerToolchain
+	RuntimeDetails      = types.RuntimeDetails
 	PortMapping         = types.PortMapping
 	PublishedPort       = types.PublishedPort
 	ContainerListFilter = types.ContainerListFilter
@@ -153,9 +154,13 @@ type ContainerClient interface {
 	// ContainerWait blocks until the container exits and returns the exit code.
 	ContainerWait(ctx context.Context, nameOrID string) (exitCode int, err error)
 
-	// Toolchain returns the selected platform and access mode. The first call may ask the runtime
-	// for its version and whether SELinux is enabled, so call it only where those are needed.
-	Toolchain(ctx context.Context) ContainerToolchain
+	// Toolchain returns the selected platform and access mode. It asks the runtime nothing.
+	Toolchain() ContainerToolchain
+
+	// Details asks the runtime for its version and whether it labels bind mounts for SELinux, best
+	// effort, on the first call, and returns the same answer after that. Only creating containers with
+	// bind mounts and diagnostics need them.
+	Details(ctx context.Context) RuntimeDetails
 
 	// Close releases resources held by the client
 	Close() error

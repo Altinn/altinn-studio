@@ -15,6 +15,7 @@ type Client struct {
 	// Method implementations - set these to customize behavior
 	BuildFunc             func(ctx context.Context, contextPath, dockerfile, tag string, opts ...types.BuildOptions) error
 	ToolchainFunc         func() types.ContainerToolchain
+	DetailsFunc           func(ctx context.Context) types.RuntimeDetails
 	BuildWithProgressFunc func(
 		ctx context.Context,
 		contextPath, dockerfile, tag string,
@@ -338,11 +339,19 @@ func (emptyReader) Read([]byte) (int, error) {
 }
 
 // Toolchain implements ContainerClient.
-func (c *Client) Toolchain(context.Context) types.ContainerToolchain {
+func (c *Client) Toolchain() types.ContainerToolchain {
 	if c.ToolchainFunc != nil {
 		return c.ToolchainFunc()
 	}
 	return types.ContainerToolchain{}
+}
+
+// Details implements ContainerClient.
+func (c *Client) Details(ctx context.Context) types.RuntimeDetails {
+	if c.DetailsFunc != nil {
+		return c.DetailsFunc(ctx)
+	}
+	return types.RuntimeDetails{}
 }
 
 // Close implements ContainerClient.

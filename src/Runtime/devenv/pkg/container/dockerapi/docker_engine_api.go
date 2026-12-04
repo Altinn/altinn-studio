@@ -38,9 +38,10 @@ var (
 // Client implements ContainerClient over the Docker Engine API.
 // It can also connect to Podman's Docker-compatible API socket.
 type Client struct {
-	api       *engine
-	toolchain types.ContainerToolchain
-	// detailsMu guards toolchain's daemon details, which Toolchain fetches on first use.
+	api *engine
+	// details is what Details fetched on first use, guarded by detailsMu.
+	details       types.RuntimeDetails
+	toolchain     types.ContainerToolchain
 	detailsMu     sync.Mutex
 	detailsLoaded bool
 }
@@ -102,23 +103,27 @@ func DetectPlatformWithHost(ctx context.Context, host string) (types.ContainerPl
 	return detectPlatform(ctx, api, host)
 }
 
-// Toolchain returns the resolved platform and access mode metadata. The first call also asks the
-// daemon for its version and security options, best effort.
-func (c *Client) Toolchain(ctx context.Context) types.ContainerToolchain {
+// Toolchain returns the resolved platform and access mode metadata.
+func (c *Client) Toolchain() types.ContainerToolchain {
+	return c.toolchain
+}
+
+// Details asks the daemon for its version and security options on the first call, best effort.
+func (c *Client) Details(ctx context.Context) types.RuntimeDetails {
 	c.detailsMu.Lock()
 	defer c.detailsMu.Unlock()
 	if c.detailsLoaded {
-		return c.toolchain
+		return c.details
 	}
 	if version, err := c.serverVersion(ctx); err == nil {
-		c.toolchain.ServerVersion = version.Version
+		c.details.ServerVersion = version.Version
 	}
 	if info, err := c.info(ctx); err == nil {
-		c.toolchain.SELinux = infoHasSELinux(info)
+		c.details.SELinux = infoHasSELinux(info)
 	}
 	// A canceled caller learns nothing about the daemon; the next caller asks again.
 	c.detailsLoaded = ctx.Err() == nil
-	return c.toolchain
+	return c.details
 }
 
 // Close releases idle connections held by the client.

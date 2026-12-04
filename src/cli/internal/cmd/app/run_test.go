@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	containermock "altinn.studio/devenv/pkg/container/mock"
 	"altinn.studio/devenv/pkg/container/types"
 	"altinn.studio/studioctl/internal/appsecrets"
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
@@ -438,10 +440,12 @@ func TestPrepareDockerRun_RunsAsTheDeveloperAndAdaptsToTheRuntime(t *testing.T) 
 	}
 
 	// Rootless podman with SELinux: keep the developer's uid inside, relabel the bind mounts.
-	if err := service.PrepareDockerRun(
-		&spec,
-		types.ContainerToolchain{Platform: types.PlatformPodman, SELinux: true},
-	); err != nil {
+	podman := containermock.New()
+	podman.ToolchainFunc = func() types.ContainerToolchain {
+		return types.ContainerToolchain{Platform: types.PlatformPodman}
+	}
+	podman.DetailsFunc = func(context.Context) types.RuntimeDetails { return types.RuntimeDetails{SELinux: true} }
+	if err := service.PrepareDockerRun(t.Context(), &spec, podman); err != nil {
 		t.Fatalf("PrepareDockerRun() error = %v", err)
 	}
 	for _, dir := range []string{spec.SecretsDir, spec.KeysDir} {
@@ -456,8 +460,16 @@ func TestPrepareDockerRun_RunsAsTheDeveloperAndAdaptsToTheRuntime(t *testing.T) 
 		}
 	}
 
-	// Docker: same user, no userns mode, no relabelling.
-	if err := service.PrepareDockerRun(&spec, types.ContainerToolchain{Platform: types.PlatformDocker}); err != nil {
+	// Docker: same user, no userns mode, no relabelling, and no need to ask the runtime about SELinux.
+	docker := containermock.New()
+	docker.ToolchainFunc = func() types.ContainerToolchain {
+		return types.ContainerToolchain{Platform: types.PlatformDocker}
+	}
+	docker.DetailsFunc = func(context.Context) types.RuntimeDetails {
+		t.Error("Details() called for Docker")
+		return types.RuntimeDetails{}
+	}
+	if err := service.PrepareDockerRun(t.Context(), &spec, docker); err != nil {
 		t.Fatalf("PrepareDockerRun() error = %v", err)
 	}
 	assertRunsAsTheDeveloper(t, spec, "")

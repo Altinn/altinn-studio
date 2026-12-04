@@ -2,6 +2,7 @@
 package localtest
 
 import (
+	"context"
 	"errors"
 	"io"
 	"testing"
@@ -14,12 +15,12 @@ import (
 )
 
 // Stopping only inspects and removes containers, so it must not wait for the runtime's version and security
-// options, which Toolchain asks the runtime for.
-func TestDown_DoesNotAskForTheToolchain(t *testing.T) {
+// options, which Details asks the runtime for.
+func TestDown_DoesNotAskForRuntimeDetails(t *testing.T) {
 	client := containermock.New()
-	client.ToolchainFunc = func() containertypes.ContainerToolchain {
-		t.Error("Toolchain() called")
-		return containertypes.ContainerToolchain{}
+	client.DetailsFunc = func(context.Context) containertypes.RuntimeDetails {
+		t.Error("Details() called")
+		return containertypes.RuntimeDetails{}
 	}
 	env := NewEnv(
 		&config.Config{DataDir: t.TempDir(), Images: testResetImages()},

@@ -51,12 +51,12 @@ func TestProbeContainerRuntime(t *testing.T) {
 		},
 	}
 
-	value, resolved, tools, toolchain, err := svc.probeContainerRuntime(t.Context())
+	value, resolved, tools, versions, err := svc.probeContainerRuntime(t.Context())
 	if err != nil {
 		t.Fatalf("probeContainerRuntime() error = %v", err)
 	}
-	if toolchain.ClientVersion != "" || toolchain.ServerVersion != "" {
-		t.Fatalf("probeContainerRuntime() toolchain versions = %#v, want empty", toolchain)
+	if versions != (runtimeVersions{}) {
+		t.Fatalf("probeContainerRuntime() versions = %#v, want empty", versions)
 	}
 
 	if value != "Docker (25.0.1)" {
@@ -171,7 +171,6 @@ func TestProbeContainerRuntime_APIWithoutCLIStillSucceeds(t *testing.T) {
 					AccessMode: types.AccessDockerEngineAPI,
 					Source:     types.SourceDefault,
 					SocketPath: "",
-					SELinux:    false,
 				},
 			}, nil
 		},
@@ -219,11 +218,11 @@ func TestCollectPrerequisitesReportsPodmanClientServerMismatch(t *testing.T) {
 				Client: containermock.New(),
 				toolchain: types.ContainerToolchain{
 					ClientVersion: "5.8.2",
-					ServerVersion: "5.2.4",
 					Platform:      types.PlatformPodman,
 					AccessMode:    types.AccessPodmanCLI,
 					Source:        types.SourcePodmanCLI,
 				},
+				details: types.RuntimeDetails{ServerVersion: "5.2.4"},
 			}, nil
 		},
 	}
@@ -260,10 +259,15 @@ func testArgsEqual(got []string, want ...string) bool {
 type dockerEngineClient struct {
 	*containermock.Client
 
+	details   types.RuntimeDetails
 	toolchain types.ContainerToolchain
 }
 
-func (c *dockerEngineClient) Toolchain(context.Context) types.ContainerToolchain {
+func (c *dockerEngineClient) Details(context.Context) types.RuntimeDetails {
+	return c.details
+}
+
+func (c *dockerEngineClient) Toolchain() types.ContainerToolchain {
 	if c.toolchain != (types.ContainerToolchain{}) {
 		return c.toolchain
 	}
@@ -272,6 +276,5 @@ func (c *dockerEngineClient) Toolchain(context.Context) types.ContainerToolchain
 		AccessMode: types.AccessDockerEngineAPI,
 		Source:     types.SourceDefault,
 		SocketPath: "",
-		SELinux:    false,
 	}
 }
