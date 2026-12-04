@@ -35,11 +35,18 @@ public sealed class ImageLabelsTests : IDisposable
     }
 
     [Fact]
-    public void Decide_GivesAPreviewFromBeforeTheContractTheSetupOfV8()
+    public void Decide_GivesAPreviewOfV9RuntimeVersion9()
     {
         WriteProject("9.0.0-preview.10");
 
-        Assert.Equal(new Dictionary<string, string> { [AltinnAppVersionLabel] = "9.0.0-preview.10" }, Labels());
+        Assert.Equal(
+            new Dictionary<string, string>
+            {
+                [AltinnAppVersionLabel] = "9.0.0-preview.10",
+                [RuntimeVersionLabel] = "9",
+            },
+            Labels()
+        );
     }
 
     [Fact]

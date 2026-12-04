@@ -53,7 +53,7 @@ switch (result)
                     $"Runtime version {d.Version}, which deployment/app.yaml sets.",
                 RuntimeVersionDecision.Decided d =>
                     $"Runtime version {d.Version}, which the app's libraries implement.",
-                _ => "No runtime version, so the app gets the setup v8 apps have.",
+                _ => "No runtime version: the app is legacy, and gets the setup v8 apps have.",
             }
         );
         foreach (KeyValuePair<string, string> label in decided.Labels)

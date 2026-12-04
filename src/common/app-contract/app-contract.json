@@ -14,8 +14,8 @@
     {
       "version": 9,
       "altinnAppVersions": {
-        "from": "9.0.0-preview.18",
-        "before": "10.0.0"
+        "from": "9.0.0-0",
+        "before": "10.0.0-0"
       },
       "pod": {
         "port": 5005,
