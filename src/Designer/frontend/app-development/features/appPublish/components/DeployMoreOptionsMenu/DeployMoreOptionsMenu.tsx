@@ -18,7 +18,8 @@ type DeployMoreOptionsMenuProps = {
   environment: string;
   envTitle: string;
   linkToEnv: string;
-  runningApp: RunningApp;
+  /** Absent while Flux retries the app's first install and nothing runs, which leaves only undeploy to do. */
+  runningApp?: RunningApp;
 };
 
 export const DeployMoreOptionsMenu = ({
@@ -52,7 +53,7 @@ export const DeployMoreOptionsMenu = ({
                 data-color='accent'
                 icon={<ArrowsCirclepathIcon />}
                 onClick={() => setIsRestartDialogOpen(true)}
-                disabled={runningApp.status === 'updating'}
+                disabled={runningApp?.status === 'updating'}
               >
                 {t('app_deployment.restart_button')}
               </StudioDropdown.Button>
@@ -82,7 +83,7 @@ export const DeployMoreOptionsMenu = ({
           </StudioDropdown.Item>
         </StudioDropdown.List>
       </StudioDropdown>
-      {canRestart && (
+      {canRestart && runningApp && (
         <RestartAppDialog
           runningApp={runningApp}
           envTitle={envTitle}
@@ -113,7 +114,7 @@ const useReturnFocusAfter = (isDialogOpen: boolean) => {
 };
 
 // The backend checks both again. Hiding the action saves the user a refusal.
-const useCanRestart = (runningApp: RunningApp, environment: string): boolean => {
+const useCanRestart = (runningApp: RunningApp | undefined, environment: string): boolean => {
   const { org, app } = useStudioEnvironmentParams();
   const { data: permissions = [] } = useDeployPermissionsQuery(org, app, {
     hideDefaultError: true,
@@ -121,5 +122,5 @@ const useCanRestart = (runningApp: RunningApp, environment: string): boolean => 
   const mayDeployHere = permissions.some(
     (permission) => permission.toLowerCase() === environment.toLowerCase(),
   );
-  return runningApp.canRestart === true && mayDeployHere;
+  return runningApp?.canRestart === true && mayDeployHere;
 };

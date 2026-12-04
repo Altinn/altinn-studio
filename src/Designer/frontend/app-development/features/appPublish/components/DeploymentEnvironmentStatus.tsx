@@ -21,6 +21,8 @@ export interface DeploymentEnvironmentStatusProps {
   isDeploymentInProgress?: boolean;
   /** The environment could not tell what runs, such as when its cluster does not answer. */
   isStatusUnknown?: boolean;
+  /** Flux keeps trying the app's first install, uninstalling each failed attempt, so nothing may run in between. */
+  isInstallRetrying?: boolean;
   runningApp?: RunningApp;
   envName: string;
   isProduction: boolean;
@@ -30,6 +32,7 @@ export interface DeploymentEnvironmentStatusProps {
 export const DeploymentEnvironmentStatus = ({
   isDeploymentInProgress,
   isStatusUnknown,
+  isInstallRetrying,
   runningApp,
   envName,
   isProduction,
@@ -62,6 +65,7 @@ export const DeploymentEnvironmentStatus = ({
   const environment: DeploymentStatusAlertEnvironment = {
     envName,
     isProduction,
+    isInstallRetrying,
     runningApp,
     urlToApp,
   };
@@ -89,6 +93,20 @@ export const DeploymentEnvironmentStatus = ({
         content={
           <StudioParagraph className={classes.content} data-size='sm'>
             {t('app_deployment.status.unavailable')}
+          </StudioParagraph>
+        }
+      />
+    );
+  }
+
+  if (!runningApp && isInstallRetrying) {
+    return (
+      <DeploymentStatusAlert
+        {...environment}
+        severity='warning'
+        content={
+          <StudioParagraph className={classes.content} data-size='sm'>
+            {t('app_deployment.status.retrying')}
           </StudioParagraph>
         }
       />
@@ -182,7 +200,7 @@ export const DeploymentEnvironmentStatus = ({
 
 type DeploymentStatusAlertEnvironment = Pick<
   DeploymentEnvironmentStatusProps,
-  'envName' | 'isProduction' | 'runningApp' | 'urlToApp'
+  'envName' | 'isProduction' | 'isInstallRetrying' | 'runningApp' | 'urlToApp'
 >;
 
 type DeploymentStatusAlertProps = DeploymentStatusAlertEnvironment & {
@@ -195,6 +213,7 @@ type DeploymentStatusAlertProps = DeploymentStatusAlertEnvironment & {
 const DeploymentStatusAlert = ({
   envName,
   isProduction,
+  isInstallRetrying,
   runningApp,
   urlToApp,
   severity,
@@ -208,8 +227,9 @@ const DeploymentStatusAlert = ({
       <StudioHeading spacing level={2} data-size='xs'>
         {envTitle}
       </StudioHeading>
-      {/* Without a tag, such as for an image deployed by digest, the app still runs and can be restarted. */}
-      {runningApp && (
+      {/* Without a tag, such as for an image deployed by digest, the app still runs and can be restarted. While Flux
+      retries the first install, the app may not run, and the owner can still undeploy it to stop the attempts. */}
+      {(runningApp || isInstallRetrying) && (
         <DeployMoreOptionsMenu
           linkToEnv={urlToApp}
           environment={envName}

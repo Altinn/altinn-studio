@@ -35,6 +35,7 @@ export const DeploymentEnvironment = ({
           runningApp={runningApp}
           isDeploymentInProgress={isDeploymentInProgress}
           isStatusUnknown={isStatusUnknown}
+          isInstallRetrying={deploymentStatus === BuildResult.retrying}
           envName={envName}
           isProduction={isProduction}
           urlToApp={urlToApp}

@@ -11,6 +11,7 @@ using Altinn.Studio.Designer.Infrastructure.Maskinporten;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Repository.Models;
+using Altinn.Studio.Designer.Scheduling;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Telemetry;
 using Designer.Tests.Controllers.ApiTests;
@@ -28,6 +29,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
+using Quartz;
 using Xunit;
 
 namespace Designer.Tests.Controllers.DeploymentWebhooksController;
@@ -64,7 +66,8 @@ public class ReceiveDeployEventTests
         bool shouldAuthenticate,
         string scope = null,
         AppDeployMetrics metrics = null,
-        INotificationService notifications = null
+        INotificationService notifications = null,
+        IScheduler scheduler = null
     )
     {
         string configPath = GetConfigPath();
@@ -96,6 +99,15 @@ public class ReceiveDeployEventTests
                     if (notifications is not null)
                     {
                         services.Replace(ServiceDescriptor.Singleton(notifications));
+                    }
+
+                    if (scheduler is not null)
+                    {
+                        var schedulerFactory = new Mock<ISchedulerFactory>();
+                        schedulerFactory
+                            .Setup(f => f.GetScheduler(It.IsAny<CancellationToken>()))
+                            .ReturnsAsync(scheduler);
+                        services.Replace(ServiceDescriptor.Singleton(schedulerFactory.Object));
                     }
 
                     // Remove the IssuerSchemeCacheInitializer to avoid HTTP calls during test startup
@@ -489,7 +501,7 @@ public class ReceiveDeployEventTests
     }
 
     [Fact]
-    public async Task ReceiveDeployEvent_WithInstallFailedThatFluxRetries_NotifiesOnceAfterHalfAnHour()
+    public async Task ReceiveDeployEvent_WithInstallFailedThatFluxRetries_SchedulesOneNoticeForHalfAnHourAfterTheFirstAttempt()
     {
         // Arrange
         string org = "ttd";
@@ -502,10 +514,12 @@ public class ReceiveDeployEventTests
         );
         await DesignerDbFixture.PrepareEntityInDatabase(deploymentEntity);
         var notifications = new Mock<INotificationService>();
+        var scheduler = new Mock<IScheduler>();
         using var client = CreateClientWithMaskinportenAuth(
             shouldAuthenticate: true,
             scope: RequiredScope,
-            notifications: notifications.Object
+            notifications: notifications.Object,
+            scheduler: scheduler.Object
         );
         DateTimeOffset firstAttempt = new DateTimeOffset(deploymentEntity.Created).AddMinutes(10);
 
@@ -523,17 +537,23 @@ public class ReceiveDeployEventTests
 
         // Assert
         Assert.Equal(Enumerable.Repeat("InstallRetrying", 5), await StoredEventTypes(deploymentEntity));
-        notifications.Verify(
+        string buildId = deploymentEntity.Build.Id;
+        scheduler.Verify(
             s =>
-                s.NotifyServiceOwnersAsync(
-                    org,
-                    It.IsAny<AltinnEnvironment>(),
-                    NotificationKind.Deployment,
-                    It.Is<NotificationPayload>(p => p.Id == $"{deploymentEntity.Build.Id}-retrying"),
+                s.ScheduleJob(
+                    It.Is<IJobDetail>(j =>
+                        j.Key.Equals(InstallRetryNoticeJobConstants.JobKey(org, app, buildId))
+                        && j.JobType == typeof(InstallRetryNoticeJob)
+                        && (string)j.JobDataMap[InstallRetryNoticeJobConstants.Arguments.BuildId] == buildId
+                        && (string)j.JobDataMap[InstallRetryNoticeJobConstants.Arguments.Environment] == "at22"
+                    ),
+                    It.Is<ITrigger>(t => t.StartTimeUtc == firstAttempt.AddMinutes(30)),
                     It.IsAny<CancellationToken>()
                 ),
             Times.Once
         );
+        scheduler.VerifyNoOtherCalls();
+        notifications.VerifyNoOtherCalls();
     }
 
     [Fact]

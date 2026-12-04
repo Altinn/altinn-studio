@@ -129,9 +129,11 @@ export const DeploymentEnvironmentLogList = ({
 
                                 const deployFinish =
                                   deploy.events.at(-1)?.created ?? deploy.build?.finished;
-                                const deployFinishTime = deployFinish
-                                  ? new Date(deployFinish).getTime()
-                                  : undefined;
+                                // Flux is still trying, so later attempts log after the last event.
+                                const deployFinishTime =
+                                  deployFinish && deploymentStatus !== BuildResult.retrying
+                                    ? new Date(deployFinish).getTime()
+                                    : undefined;
 
                                 return (
                                   <StudioLink

@@ -616,6 +616,32 @@ describe('DeploymentEnvironmentLogList', () => {
     });
   });
 
+  it('leaves the grafana log link open-ended while the install is retrying', () => {
+    const deployStart = new Date().toISOString();
+
+    render({
+      pipelineDeploymentList: [
+        {
+          ...pipelineDeployment,
+          build: { ...pipelineDeployment.build, started: deployStart, finished: deployStart },
+          events: [
+            { ...deployEvent, eventType: EventType.PipelineScheduled, created: deployStart },
+            { ...deployEvent, eventType: RetryingEventType.InstallRetrying, created: deployStart },
+          ],
+        },
+      ],
+    });
+
+    expect(grafanaPodLogsUrlMock).toHaveBeenCalledWith({
+      org,
+      env: defaultProps.envName,
+      app,
+      isProduction: defaultProps.isProduction,
+      deployStartTime: new Date(deployStart).getTime(),
+      deployFinishTime: undefined,
+    });
+  });
+
   it('does not render log links when logs are expired (> 30 days)', () => {
     const startedDate = new Date();
     startedDate.setMonth(startedDate.getMonth() - 1);
