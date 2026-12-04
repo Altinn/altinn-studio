@@ -10,5 +10,6 @@ resources:
   - kubernetes-wrapper.yaml
   - flux-config.yaml
   - altinn-charts.yaml
+  - app-chart.yaml
   - apps-syncroot.yaml
   - observability.yaml
