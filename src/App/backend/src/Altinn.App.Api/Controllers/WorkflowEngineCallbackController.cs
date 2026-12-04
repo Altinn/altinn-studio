@@ -201,7 +201,8 @@ public class WorkflowEngineCallbackController : ControllerBase
                     WorkflowAggregateSaveOutcome saveOutcome = await instanceDataUnitOfWork.SaveWorkflowOwnedAggregate(
                         changes,
                         payload.StepId.ToString(),
-                        cancellationToken
+                        cancellationToken,
+                        actor
                     );
                     if (saveOutcome == WorkflowAggregateSaveOutcome.NothingToSave)
                     {
