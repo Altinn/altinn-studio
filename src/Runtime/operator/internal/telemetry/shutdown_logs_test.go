@@ -3,12 +3,13 @@ package telemetry
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/go-logr/logr"
 	"github.com/go-logr/zapr"
+	otellog "go.opentelemetry.io/otel/log"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -19,115 +20,75 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
-const (
-	shutdownInfoMessage = "leader election stopped with the manager"
-	thisFile            = "shutdown_logs_test.go"
-)
-
 // errLeaderElectionLost has the text of the error controller-runtime sends.
 var errLeaderElectionLost = errors.New(leaderElectionLostError)
 
-func newObservedLogger(t *testing.T, shutdown <-chan struct{}) (logr.Logger, *observer.ObservedLogs) {
-	t.Helper()
-	core, logged := observer.New(zapcore.DebugLevel)
-	return WithExpectedShutdownLogs(zapr.NewLogger(zap.New(core, zap.AddCaller())), shutdown), logged
+func newExportingLogger() (logr.Logger, *observer.ObservedLogs, *recordingProcessor) {
+	console, logged := observer.New(zapcore.DebugLevel)
+	recorder := &recordingProcessor{}
+	provider := sdklog.NewLoggerProvider(sdklog.WithProcessor(recorder))
+	return zapr.NewLogger(zap.New(withOTelLogs(console, provider))), logged, recorder
 }
 
-func TestWithExpectedShutdownLogsKeepsTheCallerOfInfo(t *testing.T) {
-	t.Parallel()
-
-	logger, logged := newObservedLogger(t, make(chan struct{}))
-	logger.Info("direct")
-	logger.WithName("manager").WithValues("controller", "test").V(1).Info("derived")
-	logger.WithCallDepth(0).Info("call depth")
-
-	entries := logged.All()
-	if len(entries) != 3 {
-		t.Fatalf("entries = %d, want 3", len(entries))
+func (p *recordingProcessor) bodies() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	bodies := make([]string, 0, len(p.records))
+	for _, record := range p.records {
+		bodies = append(bodies, record.Body().AsString())
 	}
-	for _, entry := range entries {
-		if got := filepath.Base(entry.Caller.File); got != thisFile {
-			t.Errorf("%q caller file = %q, want %s", entry.Message, got, thisFile)
-		}
-	}
+	return bodies
 }
 
-func TestWithExpectedShutdownLogsLogsLeaderElectionLostAtInfoAfterShutdown(t *testing.T) {
+func TestWithOTelLogsLeavesTheManagerStopErrorOnTheConsole(t *testing.T) {
 	t.Parallel()
 
-	shutdown := make(chan struct{})
-	close(shutdown)
-	logger, logged := newObservedLogger(t, shutdown)
-
+	logger, logged, recorder := newExportingLogger()
 	logger.WithName("manager").WithValues("controller", "test").
 		Error(errLeaderElectionLost, stopSequenceErrorMessage)
 
-	entries := logged.All()
-	if len(entries) != 1 {
-		t.Fatalf("entries = %d, want 1", len(entries))
+	if bodies := recorder.bodies(); len(bodies) != 0 {
+		t.Errorf("exported records = %q, want none", bodies)
 	}
-	entry := entries[0]
-	if entry.Level != zapcore.InfoLevel || entry.Message != shutdownInfoMessage {
-		t.Errorf("entry = %v %q, want %v %q", entry.Level, entry.Message, zapcore.InfoLevel, shutdownInfoMessage)
-	}
-	fields := entry.ContextMap()
-	if fields["reason"] != leaderElectionLostError || fields["controller"] != "test" {
-		t.Errorf("fields = %v, want reason=%q and controller=test", fields, leaderElectionLostError)
-	}
-	if entry.LoggerName != "manager" {
-		t.Errorf("logger name = %q, want manager", entry.LoggerName)
-	}
-	if got := filepath.Base(entry.Caller.File); got != thisFile {
-		t.Errorf("caller file = %q, want %s", got, thisFile)
+	if entries := logged.FilterMessage(stopSequenceErrorMessage).All(); len(entries) != 1 ||
+		entries[0].Level != zapcore.ErrorLevel {
+		t.Errorf("console entries = %v, want the error", entries)
 	}
 }
 
-func TestWithExpectedShutdownLogsKeepsOtherErrors(t *testing.T) {
+func TestWithOTelLogsExportsOtherErrors(t *testing.T) {
 	t.Parallel()
 
-	running := make(chan struct{})
-	stopped := make(chan struct{})
-	close(stopped)
-
 	tests := []struct {
-		name     string
-		shutdown <-chan struct{}
-		err      error
-		msg      string
+		name string
+		err  error
+		msg  string
 	}{
-		{"lease lost before shutdown", running, errLeaderElectionLost, stopSequenceErrorMessage},
-		{"other error after shutdown", stopped, context.DeadlineExceeded, stopSequenceErrorMessage},
-		{"other message after shutdown", stopped, errLeaderElectionLost, "problem running manager"},
+		{"other error after stop", context.DeadlineExceeded, stopSequenceErrorMessage},
+		{"lease lost while running", errLeaderElectionLost, "problem running manager"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			logger, logged := newObservedLogger(t, tt.shutdown)
+			logger, _, recorder := newExportingLogger()
 			logger.Error(tt.err, tt.msg)
 
-			entries := logged.All()
-			if len(entries) != 1 {
-				t.Fatalf("entries = %d, want 1", len(entries))
-			}
-			if entries[0].Level != zapcore.ErrorLevel || entries[0].Message != tt.msg {
-				t.Errorf("entry = %v %q, want %v %q", entries[0].Level, entries[0].Message, zapcore.ErrorLevel, tt.msg)
-			}
-			if got := filepath.Base(entries[0].Caller.File); got != thisFile {
-				t.Errorf("caller file = %q, want %s", got, thisFile)
+			if bodies := recorder.bodies(); len(bodies) != 1 || bodies[0] != tt.msg {
+				t.Errorf("exported records = %q, want %q", bodies, tt.msg)
 			}
 		})
 	}
 }
 
-// TestManagerShutdownLogsNoError runs controller-runtime's manager with leader election and stops it,
-// so a controller-runtime upgrade that logs an error on shutdown again fails here.
-func TestManagerShutdownLogsNoError(t *testing.T) {
+// TestManagerStopExportsNoError runs controller-runtime's manager with leader election and stops it,
+// so a controller-runtime upgrade that changes the error it logs on stop fails here.
+func TestManagerStopExportsNoError(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	logger, logged := newObservedLogger(t, ctx.Done())
+	logger, logged, recorder := newExportingLogger()
 
 	lock, err := fakeleaderelection.NewResourceLock(nil, nil, leaderelection.Options{})
 	if err != nil {
@@ -166,20 +127,18 @@ func TestManagerShutdownLogsNoError(t *testing.T) {
 		t.Fatal("the manager did not stop")
 	}
 
-	// The manager can log the stopped leader election after Start returns.
+	// The manager can log the error after Start returns, and can also drop it, when its error
+	// drain sees the stop complete first.
 	deadline := time.Now().Add(5 * time.Second)
-	for logged.FilterMessage(shutdownInfoMessage).Len() == 0 &&
-		logged.FilterMessage(stopSequenceErrorMessage).Len() == 0 &&
-		time.Now().Before(deadline) {
+	for logged.FilterLevelExact(zapcore.ErrorLevel).Len() == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	for _, entry := range logged.All() {
-		if entry.Level >= zapcore.ErrorLevel {
-			t.Errorf("error record on shutdown: %q %v", entry.Message, entry.ContextMap())
+
+	recorder.mu.Lock()
+	defer recorder.mu.Unlock()
+	for _, record := range recorder.records {
+		if record.Severity() >= otellog.SeverityError {
+			t.Errorf("exported error on stop: %q", record.Body().AsString())
 		}
-	}
-	// The manager can also drop the record, when its error drain sees the stop complete first.
-	if n := logged.FilterMessage(shutdownInfoMessage).Len(); n > 1 {
-		t.Errorf("%q records = %d, want at most 1", shutdownInfoMessage, n)
 	}
 }

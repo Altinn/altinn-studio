@@ -121,8 +121,7 @@ func main() {
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
-	logger := zap.New(zap.UseFlagOptions(&opts), zap.RawZapOpts(uberzap.WrapCore(telemetry.WithOTelLogs)))
-	ctrl.SetLogger(logger)
+	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts), zap.RawZapOpts(uberzap.WrapCore(telemetry.WithOTelLogs))))
 
 	ctx := ctrl.SetupSignalHandler()
 
@@ -172,7 +171,6 @@ func main() {
 	)
 	managerCtx := telemetry.WithoutSpan(ctx)
 	mgr, err := newManager(ctrl.Options{
-		Logger: telemetry.WithExpectedShutdownLogs(logger, ctx.Done()),
 		Scheme: scheme,
 		Metrics: metricsserver.Options{
 			BindAddress:   metricsAddr,

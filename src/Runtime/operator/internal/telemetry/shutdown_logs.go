@@ -1,90 +1,49 @@
 package telemetry
 
 import (
-	"github.com/go-logr/logr"
+	"go.uber.org/zap/zapcore"
 )
 
-// controller-runtime's manager logs these, in pkg/manager/internal.go, on every stop with leader
-// election enabled: cancelling leader election runs its OnStoppedLeading callback, which reports
-// the lease as lost even though the manager gave it up.
+// controller-runtime's manager logs this error, in pkg/manager/internal.go, on every stop with
+// leader election enabled: cancelling leader election runs its OnStoppedLeading callback, which
+// reports the lease as lost even though the manager gave it up.
 const (
 	stopSequenceErrorMessage = "error received after stop sequence was engaged"
 	leaderElectionLostError  = "leader election lost"
 )
 
-// WithExpectedShutdownLogs returns logger for the manager. After shutdown closes, it logs
-// controller-runtime's "leader election lost" error at Info rather than Error, so a normal
-// shutdown doesn't export an error.
-//
-// A lease lost while running still reaches Manager.Start's caller as an error. Every other
-// error logs at Error as before.
-func WithExpectedShutdownLogs(logger logr.Logger, shutdown <-chan struct{}) logr.Logger {
-	sink := logger.GetSink()
-	if sink == nil {
-		return logger
+// withoutManagerStopError leaves that error out of the export. The manager logs it only after it
+// has started to stop. A lease lost while the manager runs is returned by Manager.Start instead,
+// and main logs and exits on it.
+type withoutManagerStopError struct {
+	zapcore.Core
+}
+
+//nolint:ireturn // zapcore.Core's With returns the interface.
+func (c withoutManagerStopError) With(fields []zapcore.Field) zapcore.Core {
+	return withoutManagerStopError{Core: c.Core.With(fields)}
+}
+
+func (c withoutManagerStopError) Check(entry zapcore.Entry, checked *zapcore.CheckedEntry) *zapcore.CheckedEntry {
+	if c.Enabled(entry.Level) {
+		return checked.AddCore(entry, c)
 	}
-	// The wrapper adds a frame between the caller and the wrapped sink.
-	if withCallDepth, ok := sink.(logr.CallDepthLogSink); ok {
-		sink = withCallDepth.WithCallDepth(1)
+	return checked
+}
+
+//nolint:wrapcheck // The wrapped core's error passes through unchanged.
+func (c withoutManagerStopError) Write(entry zapcore.Entry, fields []zapcore.Field) error {
+	if entry.Message == stopSequenceErrorMessage && hasError(fields, leaderElectionLostError) {
+		return nil
 	}
-	return logger.WithSink(shutdownLogSink{LogSink: sink, shutdown: shutdown})
+	return c.Core.Write(entry, fields)
 }
 
-type shutdownLogSink struct {
-	logr.LogSink
-
-	shutdown <-chan struct{}
-}
-
-// Init does nothing, because the wrapped sink was initialized with its own logger.
-func (shutdownLogSink) Init(logr.RuntimeInfo) {}
-
-// Info forwards explicitly, because a promoted method adds no stack frame to match the call depth
-// WithExpectedShutdownLogs adds.
-func (s shutdownLogSink) Info(level int, msg string, keysAndValues ...any) {
-	s.LogSink.Info(level, msg, keysAndValues...)
-}
-
-func (s shutdownLogSink) Error(err error, msg string, keysAndValues ...any) {
-	if s.isExpectedOnShutdown(err, msg) {
-		if s.Enabled(0) {
-			fields := make([]any, 0, len(keysAndValues)+2)
-			fields = append(fields, keysAndValues...)
-			fields = append(fields, "reason", err.Error())
-			s.LogSink.Info(0, "leader election stopped with the manager", fields...)
+func hasError(fields []zapcore.Field, text string) bool {
+	for _, field := range fields {
+		if err, ok := field.Interface.(error); ok && field.Type == zapcore.ErrorType && err.Error() == text {
+			return true
 		}
-		return
 	}
-	s.LogSink.Error(err, msg, keysAndValues...)
-}
-
-func (s shutdownLogSink) isExpectedOnShutdown(err error, msg string) bool {
-	if err == nil || msg != stopSequenceErrorMessage || err.Error() != leaderElectionLostError {
-		return false
-	}
-	select {
-	case <-s.shutdown:
-		return true
-	default:
-		return false
-	}
-}
-
-//nolint:ireturn // logr.LogSink's WithValues returns the interface.
-func (s shutdownLogSink) WithValues(keysAndValues ...any) logr.LogSink {
-	return shutdownLogSink{LogSink: s.LogSink.WithValues(keysAndValues...), shutdown: s.shutdown}
-}
-
-//nolint:ireturn // logr.LogSink's WithName returns the interface.
-func (s shutdownLogSink) WithName(name string) logr.LogSink {
-	return shutdownLogSink{LogSink: s.LogSink.WithName(name), shutdown: s.shutdown}
-}
-
-//nolint:ireturn // logr.CallDepthLogSink's WithCallDepth returns the interface.
-func (s shutdownLogSink) WithCallDepth(depth int) logr.LogSink {
-	withCallDepth, ok := s.LogSink.(logr.CallDepthLogSink)
-	if !ok {
-		return s
-	}
-	return shutdownLogSink{LogSink: withCallDepth.WithCallDepth(depth), shutdown: s.shutdown}
+	return false
 }
