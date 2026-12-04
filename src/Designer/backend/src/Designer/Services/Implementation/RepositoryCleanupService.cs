@@ -1,10 +1,12 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Models;
+using Altinn.Studio.Designer.Telemetry;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
@@ -43,34 +45,47 @@ internal sealed class RepositoryCleanupService : IRepositoryCleanupService
         int failed = 0;
         int skipped = 0;
 
-        foreach (
-            RepositoryCleanupCandidate candidate in _candidateSource
-                .FindInactiveRepositories(cutoff, cancellationToken)
-                .Take(_settings.MaxRepositoriesPerRun)
-        )
+        // The counts go on the job's span as each pass ends, also when the job's timeout ends it, so a run that
+        // times out still shows what it did.
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            candidates++;
-
-            RepositoryCleanupCandidateOutcome outcome = await _candidateProcessor.ProcessAsync(
-                candidate,
-                cutoff,
-                cancellationToken
-            );
-            switch (outcome)
+            foreach (
+                RepositoryCleanupCandidate candidate in _candidateSource
+                    .FindInactiveRepositories(cutoff, cancellationToken)
+                    .Take(_settings.MaxRepositoriesPerRun)
+            )
             {
-                case RepositoryCleanupCandidateOutcome.Deleted:
-                    deleted++;
-                    break;
-                case RepositoryCleanupCandidateOutcome.Failed:
-                    failed++;
-                    break;
-                case RepositoryCleanupCandidateOutcome.Skipped:
-                    skipped++;
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null);
+                cancellationToken.ThrowIfCancellationRequested();
+                candidates++;
+
+                RepositoryCleanupCandidateOutcome outcome = await _candidateProcessor.ProcessAsync(
+                    candidate,
+                    cutoff,
+                    cancellationToken
+                );
+                switch (outcome)
+                {
+                    case RepositoryCleanupCandidateOutcome.Deleted:
+                        deleted++;
+                        break;
+                    case RepositoryCleanupCandidateOutcome.Failed:
+                        failed++;
+                        break;
+                    case RepositoryCleanupCandidateOutcome.Skipped:
+                        skipped++;
+                        break;
+                    default:
+                        throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null);
+                }
             }
+        }
+        finally
+        {
+            Activity? jobSpan = RootSpan.OfJob();
+            jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Candidates, candidates);
+            jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Deleted, deleted);
+            jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Failed, failed);
+            jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Skipped, skipped);
         }
 
         (int leftoversDeleted, int leftoversFailed) = DeleteLeftovers(
@@ -123,6 +138,9 @@ internal sealed class RepositoryCleanupService : IRepositoryCleanupService
         }
         finally
         {
+            Activity? jobSpan = RootSpan.OfJob();
+            jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversDeleted, deleted);
+            jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversFailed, failed);
             if (firstFailed is not null)
             {
                 _logger.LogWarning(

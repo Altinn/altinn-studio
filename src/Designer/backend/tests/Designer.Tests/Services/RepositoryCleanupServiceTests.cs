@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Models;
+using Altinn.Studio.Designer.Telemetry;
 using Designer.Tests.TestAttributes;
 using Medallion.Threading;
 using Medallion.Threading.FileSystem;
@@ -396,12 +398,11 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
     {
         var timeProvider = new FakeTimeProvider(_now);
         SchedulingSettings settings = CreateSettings();
-        settings.RepositoryCleanup.MaxLeftoversPerRun = 2;
+        settings.RepositoryCleanup.MaxLeftoversPerRun = 1;
         string[] leftovers =
         [
             CreateRepository($"first-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now),
             CreateRepository($"second-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now),
-            CreateRepository($"third-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now),
         ];
         RepositoryDirectoryCleaner directoryCleaner = CreateDirectoryCleaner();
         int deleteCalls = 0;
@@ -422,8 +423,40 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
 
         RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
 
-        Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 2, 1), result);
+        Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 1, 1), result);
         Assert.Single(leftovers, Directory.Exists);
+    }
+
+    [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_PutsEachPassCountsOnTheJobSpanWhenCancelled()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        CreateRepository("stale-app", _now.AddDays(-31));
+        CreateRepository($"first-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        CreateRepository($"second-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        using var cancellation = new CancellationTokenSource();
+        RepositoryDirectoryCleaner directoryCleaner = CreateDirectoryCleaner();
+        var cleaner = new Mock<IRepositoryDirectoryCleaner>();
+        cleaner
+            .Setup(instance => instance.Delete(It.IsAny<string>()))
+            .Callback<string>(path =>
+            {
+                directoryCleaner.Delete(path);
+                if (path.Contains("_SCHEDULED_FOR_DELETE_"))
+                {
+                    cancellation.Cancel();
+                }
+            });
+        RepositoryCleanupService service = CreateCleanupService(settings, timeProvider, cleaner.Object);
+        using var jobSpan = new Activity("Quartz.Job.Execute").Start();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.DeleteInactiveRepositoriesAsync(cancellation.Token)
+        );
+
+        Assert.Equal(1, jobSpan.GetTagItem(ServiceTelemetry.Attributes.RepositoryCleanup.Deleted));
+        Assert.Equal(1, jobSpan.GetTagItem(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversDeleted));
     }
 
     [Fact]

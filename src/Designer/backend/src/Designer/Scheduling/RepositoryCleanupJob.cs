@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Altinn.Studio.Common.Telemetry;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Services.Interfaces;
-using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.Telemetry;
 using Quartz;
 
@@ -43,15 +42,8 @@ public class RepositoryCleanupJob : IJob
 
         try
         {
-            RepositoryCleanupResult result = await _repositoryCleanupService.DeleteInactiveRepositoriesAsync(
-                timeoutCancellationTokenSource.Token
-            );
-            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Candidates, result.Candidates);
-            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Deleted, result.Deleted);
-            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Failed, result.Failed);
-            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Skipped, result.Skipped);
-            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversDeleted, result.LeftoversDeleted);
-            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversFailed, result.LeftoversFailed);
+            // The service puts its counts on the job's span.
+            await _repositoryCleanupService.DeleteInactiveRepositoriesAsync(timeoutCancellationTokenSource.Token);
         }
         catch (OperationCanceledException exception)
             when (timeoutCancellationTokenSource.IsCancellationRequested
