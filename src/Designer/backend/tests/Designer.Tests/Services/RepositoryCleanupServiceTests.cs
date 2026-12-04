@@ -256,13 +256,14 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteInactiveRepositoriesAsync_DoesNotWarnAboutLeftoversOrInvalidNames()
+    public async Task DeleteInactiveRepositoriesAsync_WarnsOnceAboutInvalidNamesAndNotAboutLeftovers()
     {
         var timeProvider = new FakeTimeProvider(_now);
         SchedulingSettings settings = CreateSettings();
         CreateRepository($"app_SCHEDULED_FOR_DELETE_{_now.AddHours(-1).UtcTicks}", _now.AddDays(-60));
         CreateRepository($"app_REPLACED_BY_NEW_CLONE_{_now.AddDays(-1).UtcTicks}", _now.AddDays(-60));
-        string invalidName = CreateRepository("Invalid_Name", _now.AddDays(-60));
+        string firstInvalidName = CreateRepository("Invalid_Name", _now.AddDays(-60));
+        string secondInvalidName = CreateRepository("Another_Invalid_Name", _now.AddDays(-60));
         var sourceLogger = new CapturingLogger<RepositoryCleanupCandidateSource>();
         RepositoryCleanupService service = CreateCleanupService(
             settings,
@@ -273,11 +274,13 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
 
         RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
 
-        Assert.True(Directory.Exists(invalidName));
+        Assert.True(Directory.Exists(firstInvalidName));
+        Assert.True(Directory.Exists(secondInvalidName));
         Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 0, 0), result);
         LogEntry entry = Assert.Single(sourceLogger.Entries);
-        Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Equal(LogLevel.Warning, entry.Level);
         Assert.Null(entry.Exception);
+        Assert.Contains("Skipped 2 ", entry.Message);
     }
 
     public void Dispose()
@@ -367,7 +370,7 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         return directoryPath;
     }
 
-    private sealed record LogEntry(LogLevel Level, Exception Exception);
+    private sealed record LogEntry(LogLevel Level, Exception Exception, string Message);
 
     private sealed class CapturingLogger<T> : ILogger<T>
     {
@@ -384,6 +387,6 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
             TState state,
             Exception exception,
             Func<TState, Exception, string> formatter
-        ) => Entries.Add(new LogEntry(logLevel, exception));
+        ) => Entries.Add(new LogEntry(logLevel, exception, formatter(state, exception)));
     }
 }

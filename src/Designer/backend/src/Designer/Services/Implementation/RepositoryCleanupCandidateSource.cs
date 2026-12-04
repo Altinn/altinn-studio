@@ -30,37 +30,60 @@ internal sealed class RepositoryCleanupCandidateSource
         CancellationToken cancellationToken
     )
     {
-        foreach (string developerPath in GetDirectories(_repositoryRoot))
+        int invalidCount = 0;
+        string? firstInvalidPath = null;
+        try
         {
-            foreach (string organizationPath in GetDirectories(developerPath))
+            foreach (string developerPath in GetDirectories(_repositoryRoot))
             {
-                foreach (string repositoryPath in GetDirectories(organizationPath))
+                foreach (string organizationPath in GetDirectories(developerPath))
                 {
-                    // FindLeftovers finds these. Their names are not valid repository names.
-                    if (RepositoryCleanupLeftoverName.HasLeftoverSuffix(Path.GetFileName(repositoryPath)))
+                    foreach (string repositoryPath in GetDirectories(organizationPath))
                     {
-                        continue;
-                    }
+                        // FindLeftovers finds these. Their names are not valid repository names.
+                        if (RepositoryCleanupLeftoverName.HasLeftoverSuffix(Path.GetFileName(repositoryPath)))
+                        {
+                            continue;
+                        }
 
-                    AltinnRepoEditingContext? editingContext = TryCreateEditingContext(
-                        developerPath,
-                        organizationPath,
-                        repositoryPath
-                    );
-                    if (
-                        editingContext is not null
-                        && IsGitRepository(repositoryPath)
-                        && IsInactive(repositoryPath, cutoff, cancellationToken)
-                    )
-                    {
-                        yield return new RepositoryCleanupCandidate(
-                            editingContext,
-                            developerPath,
-                            organizationPath,
-                            repositoryPath
-                        );
+                        if (
+                            !AltinnRepoEditingContext.TryFromOrgRepoDeveloper(
+                                Path.GetFileName(organizationPath),
+                                Path.GetFileName(repositoryPath),
+                                Path.GetFileName(developerPath),
+                                out AltinnRepoEditingContext? editingContext
+                            )
+                        )
+                        {
+                            invalidCount++;
+                            firstInvalidPath ??= repositoryPath;
+                            continue;
+                        }
+
+                        if (IsGitRepository(repositoryPath) && IsInactive(repositoryPath, cutoff, cancellationToken))
+                        {
+                            yield return new RepositoryCleanupCandidate(
+                                editingContext,
+                                developerPath,
+                                organizationPath,
+                                repositoryPath
+                            );
+                        }
                     }
                 }
+            }
+        }
+        finally
+        {
+            // Once per scan, also when the caller stops early: every scan meets the same folders again, so a
+            // warning for each would repeat every night.
+            if (invalidCount > 0)
+            {
+                _logger.LogWarning(
+                    "Skipped {InvalidCount} local repository folders with an invalid developer, organization or repository name, the first {RepositoryPath}.",
+                    invalidCount,
+                    firstInvalidPath
+                );
             }
         }
     }
@@ -136,27 +159,5 @@ internal sealed class RepositoryCleanupCandidateSource
     {
         string gitPath = Path.Combine(repositoryPath, ".git");
         return Directory.Exists(gitPath) || File.Exists(gitPath);
-    }
-
-    private AltinnRepoEditingContext? TryCreateEditingContext(
-        string developerPath,
-        string organizationPath,
-        string repositoryPath
-    )
-    {
-        try
-        {
-            return AltinnRepoEditingContext.FromOrgRepoDeveloper(
-                Path.GetFileName(organizationPath),
-                Path.GetFileName(repositoryPath),
-                Path.GetFileName(developerPath)
-            );
-        }
-        catch (ArgumentException)
-        {
-            // Every scan meets the same folders again, so a warning for each would repeat every night.
-            _logger.LogDebug("Skipping local repository with an invalid path: {RepositoryPath}.", repositoryPath);
-            return null;
-        }
     }
 }
