@@ -30,10 +30,18 @@ public partial class AppFixture : IAsyncDisposable
             return new ApiResponse(_fixture, response);
         }
 
-        public async Task<ApiResponse> Post(string endpoint, string token, HttpContent content)
+        public Task<ApiResponse> Post(string endpoint, string token, HttpContent content) =>
+            Send(HttpMethod.Post, endpoint, token, content);
+
+        public async Task<ApiResponse> Send(
+            HttpMethod method,
+            string endpoint,
+            string token,
+            HttpContent? content = null
+        )
         {
             var client = _fixture.GetAppClient();
-            using var request = new HttpRequestMessage(HttpMethod.Post, _fixture.ResolveAppEndpoint(endpoint));
+            using var request = new HttpRequestMessage(method, _fixture.ResolveAppEndpoint(endpoint));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             request.Content = content;
             var response = await client.SendAsync(request);

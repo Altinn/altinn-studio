@@ -122,7 +122,7 @@ _testapps/basic/_scenarios/
         └── model.prefill.json
 ```
 
-A scenario's `config` and `models` files replace the app's own, and its `services` are compiled into the app.
+A scenario's `config`, `models` and `ui` files replace the app's own, and its `services` are compiled into the app.
 
 ### Creating a Scenario
 
@@ -214,7 +214,7 @@ Generated apps are written to `_testapps/generated/`, which is ignored by git.
 2. Ensure localtest is running through `studioctl env up --detach`.
 3. Copy the requested test app to `_testapps/generated/{app}-fNNNN`.
 4. Patch `applicationmetadata.json` to use a unique app id.
-5. Copy scenario `config` into `App/config`, scenario `services` into `App/scenario-overrides/services`, and the shared harness code. The app reads its config files once at startup, so overrides must be in place before the process starts.
+5. Copy scenario `config`, `models` and `ui` into the same folders under `App`, scenario `services` into `App/scenario-overrides/services`, and the shared harness code. The app reads its config files once at startup, so overrides must be in place before the process starts.
 6. Start the app with `studioctl run --mode process --detach --random-host-port --json`.
 7. Run requests through localtest at `http://local.altinn.cloud:8000`.
 8. Stop the app process and delete the generated app folder on fixture disposal.
