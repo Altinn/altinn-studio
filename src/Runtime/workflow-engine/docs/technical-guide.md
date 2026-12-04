@@ -918,7 +918,8 @@ POST /api/v1/ttd%2Fmy-app/workflows/resume
 
 `GET /api/v1/{namespace}/collections` is the per-collection health view, in a stable key order with an opaque cursor.
 Each entry carries its head workflow ids without their statuses, and [get collection](#get-collection) adds those. It
-also carries a `workflowCounts` rollup across all of the collection's workflows, split into primary and auxiliary.
+also carries a `workflowCounts` rollup across all of the collection's workflows, split into primary and auxiliary,
+and `latestFailure`, the last error of its newest failed workflow, when it has one.
 The endpoint has three modes: list (`cursor`, `pageSize`), annotate (`key`, repeatable) and discover
 (`failures=Any|Primary|Auxiliary`). [Query endpoints](workflow-collections.md#query-endpoints) has the mode rules and
 the buckets. `204 No Content` means nothing matched in list or discover mode. Annotate mode always answers `200 OK`,

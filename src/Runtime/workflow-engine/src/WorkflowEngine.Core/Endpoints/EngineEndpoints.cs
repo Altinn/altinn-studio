@@ -298,7 +298,8 @@ internal static class EngineEndpoints
                 """
                 Lists workflow collections in the namespace as a health view: every entry carries a
                 workflowCounts rollup covering all of the collection's workflows, split into primary and
-                auxiliary workflows. Cursor-paginated over a stable,
+                auxiliary workflows, and an entry with a Failed workflow carries latestFailure, the last
+                error of the newest one. Cursor-paginated over a stable,
                 collation-defined key order; treat the cursor as opaque and pass the nextCursor from a
                 response back as the cursor parameter.
 
