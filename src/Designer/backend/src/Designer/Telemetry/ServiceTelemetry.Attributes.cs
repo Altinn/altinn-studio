@@ -75,6 +75,7 @@ internal static partial class ServiceTelemetry
         {
             private const string Prefix = "altinn.designer.published_apps.";
 
+            public const string EnvironmentRemovedCount = Prefix + "environment_removed_count";
             public const string AppCount = Prefix + "app_count";
             public const string CountSkipReason = Prefix + "count_skip_reason";
             public const string EnvironmentCountedCount = Prefix + "environment_counted_count";
