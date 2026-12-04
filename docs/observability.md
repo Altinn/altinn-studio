@@ -336,8 +336,6 @@ A service emits the metrics it needs itself.
 
 - VictoriaMetrics stores metrics under their dotted OpenTelemetry names, such as
   `{"http.server.request.duration_bucket"}`.
-- `http.server.request.duration` comes from both the load balancer and the services behind it, so a request to
-  Designer counts in both. Filter on `service.name`.
 - Use `$__rate_interval` for rates. VictoriaMetrics returns 0, not a gap, for a window that holds no new sample, so a
   window shorter than the export interval gives wrong answers.
 - Grafana links a trace to its logs, and a log to its trace.
