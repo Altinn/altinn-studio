@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { screen, waitForElementToBeRemoved } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitForElementToBeRemoved, within } from '@testing-library/react';
 import { PreviewControlHeader, type PreviewControlHeaderProps } from './PreviewControlHeader';
 import { textMock } from '@designer/testing/mocks/i18nMock';
 import { renderWithProviders } from '../../../test/mocks';
@@ -10,6 +10,7 @@ import { type ServicesContextProps } from 'app-shared/contexts/ServicesContext';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
 import { type QueryClient } from '@tanstack/react-query';
 import { QueryKey } from 'app-shared/types/QueryKey';
+import { applicationMetadata } from 'app-shared/mocks/mocks';
 
 // Move
 vi.mock('app-shared/hooks/queries');
@@ -52,6 +53,10 @@ const defaultProps: PreviewControlHeaderProps = {
 };
 
 describe('PreviewControlHeader', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
   it('should render the spinner initially loading the component', () => {
     renderPreviewControlHeader();
     expect(screen.getByText(textMock('preview.loading_preview_controller'))).toBeInTheDocument();
@@ -91,8 +96,8 @@ describe('PreviewControlHeader', () => {
     queryClient.setQueryData([QueryKey.LayoutSets, org, app], layoutSetsMock);
     renderPreviewControlHeader({ queryClient });
 
-    const select = screen.getByRole('combobox');
-    const options = screen.getAllByRole('option');
+    const select = screen.getByRole('combobox', { name: textMock('preview.select_task') });
+    const options = within(select).getAllByRole('option');
 
     expect(select).toHaveValue(layoutSetsMock[0].id);
     expect(options).toHaveLength(2);
@@ -107,7 +112,7 @@ describe('PreviewControlHeader', () => {
     queryClient.setQueryData([QueryKey.LayoutSets, org, app], layoutSetsMock);
     renderPreviewControlHeader({ queryClient });
 
-    const select = screen.getByRole('combobox');
+    const select = screen.getByRole('combobox', { name: textMock('preview.select_task') });
     await user.selectOptions(select, layoutSetsMock[1].id);
 
     expect(mockHandleChangeLayoutSet).toHaveBeenCalledWith(layoutSetsMock[1].id);
@@ -117,7 +122,48 @@ describe('PreviewControlHeader', () => {
   it('should not render the layout sets dropdown if layoutSets is not available', () => {
     renderPreviewControlHeader();
 
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('combobox', { name: textMock('preview.select_task') }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('lets the developer choose whom the user in preview acts for', async () => {
+    const user = userEvent.setup();
+    const queryClient: QueryClient = createQueryClientMock();
+    queryClient.setQueryData([QueryKey.LayoutSets, org, app], layoutSetsMock);
+    renderPreviewControlHeader({ queryClient });
+
+    const select = screen.getByRole('combobox', { name: textMock('preview.test_as') });
+    expect(select).toHaveValue('automatic');
+    await user.selectOptions(select, 'organization');
+
+    expect(select).toHaveValue('organization');
+    expect(localStorage.getItem(`previewParty:${org}/${app}`)).toBe('"organization"');
+  });
+
+  it('names the party it acts for automatically, the first the app lets start it', () => {
+    const queryClient: QueryClient = createQueryClientMock();
+    queryClient.setQueryData([QueryKey.LayoutSets, org, app], layoutSetsMock);
+    queryClient.setQueryData([QueryKey.AppMetadata, org, app], {
+      ...applicationMetadata,
+      partyTypesAllowed: {
+        bankruptcyEstate: false,
+        organisation: true,
+        person: false,
+        subUnit: false,
+      },
+    });
+    renderPreviewControlHeader({ queryClient });
+
+    const select = screen.getByRole('combobox', { name: textMock('preview.test_as') });
+    expect(select).toHaveValue('automatic');
+    expect(
+      within(select).getByRole('option', {
+        name: textMock('preview.test_as_automatic', {
+          party: textMock('preview.test_as_organization'),
+        }),
+      }),
+    ).toBeInTheDocument();
   });
 });
 

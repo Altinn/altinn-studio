@@ -6,6 +6,7 @@ import { QueryKey } from 'app-shared/types/QueryKey';
 import { ServerCodes } from 'app-shared/enums/ServerCodes';
 import type { HttpError } from 'app-shared/utils/networking';
 import { useReplaceEndedPreviewSession } from './usePreviewSessionQuery';
+import { usePreviewShowsForm } from 'app-shared/hooks/usePreviewParty';
 
 // Preview answers 404 when the session has ended.
 const isSessionEnded = (error: HttpError): boolean =>
@@ -14,7 +15,8 @@ const isSessionEnded = (error: HttpError): boolean =>
 /**
  * An instance at a task in a preview session, created once for each task the page shows. The instance and its form
  * data stay while the session lasts, so returning to a task shows what the developer filled in. When the session has
- * ended, the page starts a new one, and the task gets an instance there.
+ * ended, the page starts a new one, and the task gets an instance there. A party the app doesn't let start it gets
+ * none, as the app wouldn't create one.
  */
 export const usePreviewSessionInstanceQuery = (
   org: string,
@@ -24,6 +26,7 @@ export const usePreviewSessionInstanceQuery = (
 ): UseQueryResult<PreviewSessionInstance> => {
   const { createPreviewSessionInstance } = useServicesContext();
   const replaceEndedSession = useReplaceEndedPreviewSession(org, app);
+  const showsForm = usePreviewShowsForm(org, app);
   return useQuery<PreviewSessionInstance>({
     queryKey: [QueryKey.PreviewSessionInstance, org, app, sessionUrl, taskId],
     queryFn: async () => {
@@ -34,7 +37,7 @@ export const usePreviewSessionInstanceQuery = (
         throw error;
       }
     },
-    enabled: !!sessionUrl && !!taskId,
+    enabled: !!sessionUrl && !!taskId && showsForm === true,
     staleTime: Infinity,
     gcTime: Infinity,
     refetchOnWindowFocus: false,
