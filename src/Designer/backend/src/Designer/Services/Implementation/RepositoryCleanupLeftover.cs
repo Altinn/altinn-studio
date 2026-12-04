@@ -32,7 +32,8 @@ internal static partial class RepositoryCleanupLeftoverName
 {
     private const string UtcTimestampFormat = "yyyyMMddHHmmss";
 
-    // Ticks have 18 digits for every date from the year 318 to 3168.
+    // Ticks have 18 digits for every date from the year 318 to 3168, and integer formatting never pads them with
+    // zeros, so the first digit is not 0.
     private const int TicksLength = 18;
 
     // DateTime.Now.Ticks is local time in an unknown zone. UTC is at most 12 hours later than local time, in the
@@ -40,7 +41,7 @@ internal static partial class RepositoryCleanupLeftoverName
     private static readonly TimeSpan s_latestUtcOffsetFromLocalTime = TimeSpan.FromHours(12);
 
     [GeneratedRegex(
-        "^(?<repo>.+)_(?<kind>SCHEDULED_FOR_DELETE|REPLACED_BY_NEW_CLONE)_(?<time>[0-9]{14}|[0-9]{18})$",
+        "^(?<repo>.+)_(?<kind>SCHEDULED_FOR_DELETE|REPLACED_BY_NEW_CLONE)_(?<time>[0-9]{14}|[1-9][0-9]{17})\\z",
         RegexOptions.CultureInvariant
     )]
     private static partial Regex LeftoverName();

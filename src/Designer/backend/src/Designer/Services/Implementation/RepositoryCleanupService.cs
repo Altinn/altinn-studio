@@ -95,7 +95,7 @@ internal sealed class RepositoryCleanupService : IRepositoryCleanupService
         try
         {
             // Only deletions count toward the limit, so that folders that can't be deleted don't hold the others
-            // back night after night. As many failures end the run too.
+            // back night after night. The job's timeout bounds a run in which every deletion fails.
             foreach (
                 RepositoryCleanupLeftover leftover in _candidateSource.FindLeftovers(
                     scheduledForDeleteCutoff,
@@ -115,7 +115,7 @@ internal sealed class RepositoryCleanupService : IRepositoryCleanupService
                     firstException ??= exception;
                 }
 
-                if (deleted >= _settings.MaxLeftoversPerRun || failed >= _settings.MaxLeftoversPerRun)
+                if (deleted >= _settings.MaxLeftoversPerRun)
                 {
                     break;
                 }

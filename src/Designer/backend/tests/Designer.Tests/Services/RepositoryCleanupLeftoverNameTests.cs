@@ -59,6 +59,8 @@ public class RepositoryCleanupLeftoverNameTests
     [InlineData("app_SCHEDULED_FOR_DELETE_20261399000000")]
     [InlineData("app_SCHEDULED_FOR_DELETE_63764294400000000")]
     [InlineData("app_REPLACED_BY_NEW_CLONE_20261203235959")]
+    [InlineData("app_REPLACED_BY_NEW_CLONE_000000000000000001")]
+    [InlineData("app_SCHEDULED_FOR_DELETE_20261203235959\n")]
     public void TryParse_RejectsNamesDesignerDidNotWrite(string directoryName)
     {
         Assert.False(RepositoryCleanupLeftoverName.TryParse(directoryName, out _, out _, out _));

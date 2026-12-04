@@ -397,16 +397,21 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         var timeProvider = new FakeTimeProvider(_now);
         SchedulingSettings settings = CreateSettings();
         settings.RepositoryCleanup.MaxLeftoversPerRun = 2;
-        string undeletable = CreateRepository($"locked-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
-        string first = CreateRepository($"first-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
-        string second = CreateRepository($"second-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        string[] leftovers =
+        [
+            CreateRepository($"first-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now),
+            CreateRepository($"second-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now),
+            CreateRepository($"third-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now),
+        ];
         RepositoryDirectoryCleaner directoryCleaner = CreateDirectoryCleaner();
+        int deleteCalls = 0;
         var cleaner = new Mock<IRepositoryDirectoryCleaner>();
         cleaner
             .Setup(instance => instance.Delete(It.IsAny<string>()))
             .Callback<string>(path =>
             {
-                if (path == undeletable)
+                deleteCalls++;
+                if (deleteCalls == 1)
                 {
                     throw new IOException("The folder is in use.");
                 }
@@ -417,23 +422,122 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
 
         RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
 
-        Assert.True(Directory.Exists(undeletable));
-        Assert.False(Directory.Exists(first));
-        Assert.False(Directory.Exists(second));
-        Assert.Equal(2, result.LeftoversDeleted);
+        Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 2, 1), result);
+        Assert.Single(leftovers, Directory.Exists);
     }
 
     [Fact]
-    public async Task DeleteInactiveRepositoriesAsync_StopsScanningWhenCancelled()
+    public async Task DeleteInactiveRepositoriesAsync_StopsScanningEmptyFoldersWhenCancelled()
     {
         var timeProvider = new FakeTimeProvider(_now);
         SchedulingSettings settings = CreateSettings();
-        CreateRepository($"app_SCHEDULED_FOR_DELETE_{_now.AddHours(-1).UtcTicks}", _now);
+        Directory.CreateDirectory(Path.Combine(_rootDirectory, "test-user", "ttd"));
         RepositoryCleanupService service = CreateCleanupService(settings, timeProvider, CreateDirectoryCleaner());
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             service.DeleteInactiveRepositoriesAsync(new CancellationToken(canceled: true))
         );
+    }
+
+    [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_StopsDeletingLeftoversWhenCancelled()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        string[] leftovers =
+        [
+            CreateRepository($"first-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now),
+            CreateRepository($"second-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now),
+        ];
+        using var cancellation = new CancellationTokenSource();
+        RepositoryDirectoryCleaner directoryCleaner = CreateDirectoryCleaner();
+        var cleaner = new Mock<IRepositoryDirectoryCleaner>();
+        cleaner
+            .Setup(instance => instance.Delete(It.IsAny<string>()))
+            .Callback<string>(path =>
+            {
+                directoryCleaner.Delete(path);
+                cancellation.Cancel();
+            });
+        RepositoryCleanupService service = CreateCleanupService(settings, timeProvider, cleaner.Object);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.DeleteInactiveRepositoriesAsync(cancellation.Token)
+        );
+
+        Assert.Single(leftovers, Directory.Exists);
+    }
+
+    [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_DoesNotTouchAConfiguredTemplateCache()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        var templateSettings = new CustomTemplateSettings { Cache = { LocalCacheFolder = "templates" } };
+        string cachedTemplate = Path.Combine(
+            _rootDirectory,
+            "templates",
+            "ttd",
+            $"template_SCHEDULED_FOR_DELETE_{_now.AddDays(-2):yyyyMMddHHmmss}"
+        );
+        Directory.CreateDirectory(cachedTemplate);
+        var sourceLogger = new CapturingLogger<RepositoryCleanupCandidateSource>();
+        RepositoryCleanupService service = CreateCleanupService(
+            settings,
+            timeProvider,
+            CreateDirectoryCleaner(),
+            sourceLogger: sourceLogger,
+            templateSettings: templateSettings
+        );
+
+        RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
+
+        Assert.True(Directory.Exists(cachedTemplate));
+        Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 0, 0), result);
+        Assert.Empty(sourceLogger.Entries);
+    }
+
+    [SkipOnOsPlatformsFact("WINDOWS")]
+    public async Task DeleteInactiveRepositoriesAsync_SkipsFoldersItCannotInspectAndContinues()
+    {
+        // Without search permission on the developer folder, its organization folders can be listed but not
+        // inspected. The root user is never denied, so the test has nothing to check as root.
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root")
+        {
+            return;
+        }
+
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        string unreadableDeveloper = Path.Combine(_rootDirectory, "locked-user");
+        Directory.CreateDirectory(Path.Combine(unreadableDeveloper, "ttd"));
+        string staleRepository = CreateRepository("stale-app", _now.AddDays(-31));
+        var sourceLogger = new CapturingLogger<RepositoryCleanupCandidateSource>();
+        RepositoryCleanupService service = CreateCleanupService(
+            settings,
+            timeProvider,
+            CreateDirectoryCleaner(),
+            sourceLogger: sourceLogger
+        );
+        File.SetUnixFileMode(unreadableDeveloper, UnixFileMode.UserRead);
+        try
+        {
+            RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
+
+            Assert.False(Directory.Exists(staleRepository));
+            Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0, 0, 0), result);
+            Assert.Contains(
+                sourceLogger.Entries,
+                entry => entry.Level == LogLevel.Warning && entry.Exception is not null
+            );
+        }
+        finally
+        {
+            File.SetUnixFileMode(
+                unreadableDeveloper,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            );
+        }
     }
 
     public void Dispose()
@@ -463,7 +567,8 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         IRepositoryDirectoryCleaner cleaner,
         ILockService lockService = null,
         ILogger<RepositoryCleanupCandidateSource> sourceLogger = null,
-        ILogger<RepositoryCleanupService> serviceLogger = null
+        ILogger<RepositoryCleanupService> serviceLogger = null,
+        CustomTemplateSettings templateSettings = null
     )
     {
         if (lockService is null)
@@ -477,6 +582,7 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         var timestampScanner = new RepositoryFileTimestampScanner(NullLogger<RepositoryFileTimestampScanner>.Instance);
         var candidateSource = new RepositoryCleanupCandidateSource(
             new ServiceRepositorySettings { RepositoryLocation = _rootDirectory },
+            templateSettings ?? new CustomTemplateSettings(),
             timestampScanner,
             sourceLogger ?? NullLogger<RepositoryCleanupCandidateSource>.Instance
         );

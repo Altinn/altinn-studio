@@ -11,16 +11,19 @@ namespace Altinn.Studio.Designer.Services.Implementation;
 internal sealed class RepositoryCleanupCandidateSource
 {
     private readonly string _repositoryRoot;
+    private readonly string _templateCachePath;
     private readonly RepositoryFileTimestampScanner _timestampScanner;
     private readonly ILogger<RepositoryCleanupCandidateSource> _logger;
 
     public RepositoryCleanupCandidateSource(
         ServiceRepositorySettings repositorySettings,
+        CustomTemplateSettings templateSettings,
         RepositoryFileTimestampScanner timestampScanner,
         ILogger<RepositoryCleanupCandidateSource> logger
     )
     {
         _repositoryRoot = repositorySettings.RepositoryLocation;
+        _templateCachePath = NormalizePath(Path.Combine(_repositoryRoot, templateSettings.Cache.LocalCacheFolder));
         _timestampScanner = timestampScanner;
         _logger = logger;
     }
@@ -121,22 +124,30 @@ internal sealed class RepositoryCleanupCandidateSource
     }
 
     /// <summary>
-    /// Walks <c>root/developer/organization/repository</c>. It skips folders in the root whose names start with a
-    /// dot, such as the template cache, as no developer name does, and developer and organization folders that are
-    /// links, so that a path under the root never leads outside it.
+    /// Walks <c>root/developer/organization/repository</c>. It skips the template cache, which keeps
+    /// <c>owner/templateId</c> folders at the same depth, and other folders in the root whose names start with a dot,
+    /// as no developer name does. It also skips developer and organization folders that are links, or whose kind it
+    /// can't read, so that a path under the root never leads outside it.
     /// </summary>
     private IEnumerable<RepositoryFolder> EnumerateRepositoryFolders(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         foreach (string developerPath in GetDirectories(_repositoryRoot))
         {
-            if (Path.GetFileName(developerPath).StartsWith('.') || IsLink(developerPath))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (
+                Path.GetFileName(developerPath).StartsWith('.')
+                || IsTemplateCache(developerPath)
+                || IsLinkOrUnreadable(developerPath)
+            )
             {
                 continue;
             }
 
             foreach (string organizationPath in GetDirectories(developerPath))
             {
-                if (IsLink(organizationPath))
+                cancellationToken.ThrowIfCancellationRequested();
+                if (IsTemplateCache(organizationPath) || IsLinkOrUnreadable(organizationPath))
                 {
                     continue;
                 }
@@ -150,10 +161,27 @@ internal sealed class RepositoryCleanupCandidateSource
         }
     }
 
-    private static bool IsLink(string path)
+    private bool IsTemplateCache(string path) =>
+        string.Equals(NormalizePath(path), _templateCachePath, StringComparison.Ordinal);
+
+    private static string NormalizePath(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    private bool IsLinkOrUnreadable(string path)
     {
-        var directory = new DirectoryInfo(path);
-        return directory.LinkTarget is not null || directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        try
+        {
+            var directory = new DirectoryInfo(path);
+            return directory.LinkTarget is not null || directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(
+                exception,
+                "Failed to check whether local repository directory {DirectoryPath} is a link.",
+                path
+            );
+            return true;
+        }
     }
 
     private sealed record RepositoryFolder(string DeveloperPath, string OrganizationPath, string RepositoryPath)
