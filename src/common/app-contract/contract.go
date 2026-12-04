@@ -21,12 +21,14 @@ var (
 
 // Contract is app-contract.json.
 type Contract struct {
-	StartupValues      map[string]StartupValue `json:"startupValues"`
-	Schema             string                  `json:"$schema"`
-	ImageLabels        ImageLabels             `json:"imageLabels"`
-	RuntimeVersions    []RuntimeVersion        `json:"runtimeVersions"`
-	RuntimeDirectory   RuntimeDirectory        `json:"runtimeDirectory"`
-	ConfigurationOrder []ConfigurationSource   `json:"configurationOrder"`
+	StartupValues        map[string]StartupValue `json:"startupValues"`
+	Features             map[string]Feature      `json:"features"`
+	RuntimeConfiguration map[string]Key          `json:"runtimeConfiguration"`
+	Schema               string                  `json:"$schema"`
+	ImageLabels          ImageLabels             `json:"imageLabels"`
+	RuntimeVersions      []RuntimeVersion        `json:"runtimeVersions"`
+	RuntimeDirectory     RuntimeDirectory        `json:"runtimeDirectory"`
+	ConfigurationOrder   []ConfigurationSource   `json:"configurationOrder"`
 }
 
 // ImageLabels names the labels the build writes on an app's image.
@@ -124,6 +126,55 @@ type File struct {
 	Description string `json:"description"`
 	Section     string `json:"section,omitempty"`
 	Optional    bool   `json:"optional"`
+}
+
+// Feature is something an app turns on in its own files, which needs runtime configuration only when it is on.
+type Feature struct {
+	Description   string        `json:"description"`
+	TurnedOnBy    string        `json:"turnedOnBy"`
+	UnavailableIn []Unavailable `json:"unavailableIn"`
+}
+
+// Unavailable says where a feature or a value is not supplied, and why.
+type Unavailable struct {
+	Where  string `json:"where"`
+	Reason string `json:"reason"`
+}
+
+// Key is a runtime configuration key.
+type Key struct {
+	// Required is "always", "optional", or the feature that needs the key.
+	Required            Requirement   `json:"required"`
+	Description         string        `json:"description"`
+	ReadBy              string        `json:"readBy"`
+	Deployed            *string       `json:"deployed"`
+	UnavailableIn       []Unavailable `json:"unavailableIn,omitempty"`
+	AppliesWhileRunning bool          `json:"appliesWhileRunning"`
+	LocalRun            bool          `json:"localRun"`
+}
+
+// Requirement says when a key is required.
+type Requirement struct {
+	// Level is "always", "optional" or "feature".
+	Level   string
+	Feature string
+}
+
+// UnmarshalJSON reads "always", "optional" or {"feature": name}.
+func (r *Requirement) UnmarshalJSON(data []byte) error {
+	var level string
+	if err := json.Unmarshal(data, &level); err == nil {
+		*r = Requirement{Level: level}
+		return nil
+	}
+	var feature struct {
+		Feature string `json:"feature"`
+	}
+	if err := json.Unmarshal(data, &feature); err != nil {
+		return fmt.Errorf("a requirement is a level or a feature: %w", err)
+	}
+	*r = Requirement{Level: "feature", Feature: feature.Feature}
+	return nil
 }
 
 // ConfigurationSource is a source of the app's configuration.

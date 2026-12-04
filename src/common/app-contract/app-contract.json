@@ -257,5 +257,404 @@
       "source": "runtimeConfiguration",
       "description": "runtime-config, in name order. Nothing comes after it."
     }
-  ]
+  ],
+  "features": {
+    "eFormidling": {
+      "description": "Sends instance data to eFormidling.",
+      "turnedOnBy": "An eFormidling task in process.bpmn that is not disabled for the environment.",
+      "unavailableIn": [
+        {
+          "where": "at22",
+          "reason": "eFormidling runs only in tt02 and production."
+        },
+        {
+          "where": "at23",
+          "reason": "eFormidling runs only in tt02 and production."
+        },
+        {
+          "where": "at24",
+          "reason": "eFormidling runs only in tt02 and production."
+        },
+        {
+          "where": "yt01",
+          "reason": "eFormidling runs only in tt02 and production."
+        },
+        {
+          "where": "localRun",
+          "reason": "eFormidling runs only in tt02 and production."
+        }
+      ]
+    },
+    "events": {
+      "description": "Registers instance events with Altinn Events.",
+      "turnedOnBy": "AppSettings:RegisterEventsWithEventsComponent set to true.",
+      "unavailableIn": []
+    },
+    "brokerFileTransfer": {
+      "description": "Transfers files through Altinn Broker.",
+      "turnedOnBy": "A BrokerFileTransfer component in a layout.",
+      "unavailableIn": [
+        {
+          "where": "at22",
+          "reason": "Altinn Broker runs only in tt02 and production."
+        },
+        {
+          "where": "at23",
+          "reason": "Altinn Broker runs only in tt02 and production."
+        },
+        {
+          "where": "at24",
+          "reason": "Altinn Broker runs only in tt02 and production."
+        },
+        {
+          "where": "yt01",
+          "reason": "Altinn Broker runs only in tt02 and production."
+        },
+        {
+          "where": "localRun",
+          "reason": "Altinn Broker runs only in tt02 and production."
+        }
+      ]
+    }
+  },
+  "runtimeConfiguration": {
+    "PlatformSettings:ApiStorageEndpoint": {
+      "description": "The Storage API of Altinn Platform.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiRegisterEndpoint": {
+      "description": "The Register API of Altinn Platform.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiProfileEndpoint": {
+      "description": "The Profile API of Altinn Platform.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiAuthenticationEndpoint": {
+      "description": "The Authentication API of Altinn Platform.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiAuthorizationEndpoint": {
+      "description": "The Authorization API of Altinn Platform.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiAccessManagementEndpoint": {
+      "description": "The Access management API of Altinn Platform.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiCorrespondenceEndpoint": {
+      "description": "The Correspondence API of Altinn Platform.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiNotificationEndpoint": {
+      "description": "The Notifications API of Altinn Platform.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiEventsEndpoint": {
+      "description": "The Events API of Altinn Platform.",
+      "required": {
+        "feature": "events"
+      },
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiPdf2Endpoint": {
+      "description": "The PDF generator.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformSettings:ApiWorkflowEngineEndpoint": {
+      "description": "The workflow engine.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformSettings:Altinn3LibraryApiEndpoint": {
+      "description": "Altinn Studio's library code lists.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "EFormidlingClientSettings:BaseUrl": {
+      "description": "The eFormidling integration point.",
+      "required": {
+        "feature": "eFormidling"
+      },
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": false
+    },
+    "AppSettings:EFormidlingSender": {
+      "description": "The organization number Altinn sends to eFormidling as.",
+      "required": {
+        "feature": "eFormidling"
+      },
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": false
+    },
+    "GeneralSettings:HostName": {
+      "description": "The environment's host name, such as tt02.altinn.no.",
+      "required": "always",
+      "readBy": "everyApp",
+      "appliesWhileRunning": false,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "GeneralSettings:ExternalAppBaseUrl": {
+      "description": "The app's own address, with {org}, {app} and {hostName}.",
+      "required": "always",
+      "readBy": "everyApp",
+      "appliesWhileRunning": false,
+      "deployed": "common",
+      "localRun": true
+    },
+    "AppSettings:OpenIdWellKnownEndpoint": {
+      "description": "The OpenID Connect discovery endpoint for users' tokens.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": false,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "AppSettings:RuntimeCookieName": {
+      "description": "The user's token cookie. It keeps v8's name, so users keep their sessions.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": false,
+      "deployed": "common",
+      "localRun": true
+    },
+    "GeneralSettings:AltinnPartyCookieName": {
+      "description": "The cookie for the party the user acts for. It keeps v8's name.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": false,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:PostalCodesUrl": {
+      "description": "The postal code register.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:AltinnLogoUrl": {
+      "description": "The Altinn logo.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:HelpCircleIllustrationUrl": {
+      "description": "The help text illustration.",
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:LoginUrl": {
+      "description": "Login, with {goTo}.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:LogoutUrl": {
+      "description": "Logout.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:UpgradeAuthenticationLevelUrl": {
+      "description": "Login at a higher level, with {goTo}.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:AllFormsUrl": {
+      "description": "Every form in Altinn.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:AccessManagementUrl": {
+      "description": "Access management.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:RolesAndRightsHelpUrl": {
+      "description": "Help on roles and rights.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:AccessManagementChangeAndRedirectUrl": {
+      "description": "Changes the party the user acts for, with {partyId} and {goTo}.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true,
+      "unavailableIn": [
+        {
+          "where": "at22",
+          "reason": "The arbeidsflate does not run there."
+        },
+        {
+          "where": "at24",
+          "reason": "The arbeidsflate does not run there."
+        }
+      ]
+    },
+    "PlatformFrontendSettings:ArbeidsflateInboxUrl": {
+      "description": "The inbox in the arbeidsflate.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true,
+      "unavailableIn": [
+        {
+          "where": "at22",
+          "reason": "The arbeidsflate does not run there."
+        },
+        {
+          "where": "at24",
+          "reason": "The arbeidsflate does not run there."
+        }
+      ]
+    },
+    "PlatformFrontendSettings:ArbeidsflateDialogUrl": {
+      "description": "A dialog in the arbeidsflate, with {dialogId}.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true,
+      "unavailableIn": [
+        {
+          "where": "at22",
+          "reason": "The arbeidsflate does not run there."
+        },
+        {
+          "where": "at24",
+          "reason": "The arbeidsflate does not run there."
+        }
+      ]
+    },
+    "PlatformFrontendSettings:ArbeidsflateProfileUrl": {
+      "description": "The profile in the arbeidsflate.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true,
+      "unavailableIn": [
+        {
+          "where": "at22",
+          "reason": "The arbeidsflate does not run there."
+        },
+        {
+          "where": "at24",
+          "reason": "The arbeidsflate does not run there."
+        }
+      ]
+    },
+    "PlatformFrontendSettings:ArbeidsflatePartiesUrl": {
+      "description": "The parties in the arbeidsflate.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true,
+      "unavailableIn": [
+        {
+          "where": "at22",
+          "reason": "The arbeidsflate does not run there."
+        },
+        {
+          "where": "at24",
+          "reason": "The arbeidsflate does not run there."
+        }
+      ]
+    },
+    "PlatformFrontendSettings:BrokerApiBaseUrl": {
+      "description": "The Altinn Broker API.",
+      "required": {
+        "feature": "brokerFileTransfer"
+      },
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": false
+    },
+    "AppSettings:AppFrontendAssetBaseUrl": {
+      "description": "Where a local run loads the app frontend from.",
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": false,
+      "deployed": null,
+      "localRun": true
+    }
+  }
 }
