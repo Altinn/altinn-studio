@@ -33,7 +33,7 @@ public class PublishedAppsCountJobTests
     public PublishedAppsCountJobTests()
     {
         _repository
-            .Setup(r => r.UpsertAsync(It.IsAny<PublishedAppsSnapshot>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.Upsert(It.IsAny<PublishedAppsSnapshot>(), It.IsAny<CancellationToken>()))
             .Callback<PublishedAppsSnapshot, CancellationToken>((snapshot, _) => _snapshots.Add(snapshot))
             .Returns(Task.CompletedTask);
     }
@@ -99,7 +99,7 @@ public class PublishedAppsCountJobTests
         SetupOrgs("ttd");
         SetupEnvironments("ttd", "tt02");
         SetupDeployments("ttd", "tt02");
-        _repository.Setup(r => r.GetLatestAppCountAsync("ttd", "tt02", It.IsAny<CancellationToken>())).ReturnsAsync(12);
+        _repository.Setup(r => r.GetLatestAppCount("ttd", "tt02", It.IsAny<CancellationToken>())).ReturnsAsync(12);
 
         await CreateJob().Execute(CreateContext());
 
@@ -115,7 +115,7 @@ public class PublishedAppsCountJobTests
         SetupEnvironments("ttd", "tt02");
         SetupDeployments("ttd", "tt02");
         _repository
-            .Setup(r => r.GetLatestAppCountAsync("ttd", "tt02", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestAppCount("ttd", "tt02", It.IsAny<CancellationToken>()))
             .ReturnsAsync(latestAppCount);
 
         await CreateJob().Execute(CreateContext());

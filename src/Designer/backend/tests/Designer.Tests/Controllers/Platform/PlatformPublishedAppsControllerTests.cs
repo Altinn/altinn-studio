@@ -42,7 +42,7 @@ public class PlatformPublishedAppsControllerTests
     public async Task GetPublishedApps_WhenUserIsInThePlatformTeam_ReturnsTheCountsOfTheEnvironment()
     {
         _serviceMock
-            .Setup(s => s.GetPublishedAppsAsync("production", 6, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetPublishedApps("production", 6, It.IsAny<CancellationToken>()))
             .ReturnsAsync(
                 new PlatformPublishedApps
                 {
@@ -91,7 +91,7 @@ public class PlatformPublishedAppsControllerTests
     public async Task GetPublishedApps_WithMonths_ShouldPassThePeriodAndTheEnvironmentInLowerCase()
     {
         _serviceMock
-            .Setup(s => s.GetPublishedAppsAsync("tt02", 12, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetPublishedApps("tt02", 12, It.IsAny<CancellationToken>()))
             .ReturnsAsync(
                 new PlatformPublishedApps
                 {
@@ -105,7 +105,7 @@ public class PlatformPublishedAppsControllerTests
         using var response = await HttpClient.GetAsync($"{Url}?environment=TT02&months=12");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        _serviceMock.Verify(s => s.GetPublishedAppsAsync("tt02", 12, It.IsAny<CancellationToken>()), Times.Once);
+        _serviceMock.Verify(s => s.GetPublishedApps("tt02", 12, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]

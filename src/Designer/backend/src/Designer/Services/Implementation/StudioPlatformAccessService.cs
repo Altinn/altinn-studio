@@ -7,7 +7,7 @@ using Altinn.Studio.Designer.Services.Interfaces;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
 
-public class StudioPlatformAccessService : IStudioPlatformAccessService
+public sealed class StudioPlatformAccessService : IStudioPlatformAccessService
 {
     private readonly IGiteaClient _giteaClient;
     private readonly StudioPlatformAccessSettings _settings;
@@ -18,7 +18,7 @@ public class StudioPlatformAccessService : IStudioPlatformAccessService
         _settings = settings;
     }
 
-    public async Task<bool> HasPlatformAccessAsync()
+    public async Task<bool> HasPlatformAccess()
     {
         var teams = await _giteaClient.GetTeams();
         return teams is not null

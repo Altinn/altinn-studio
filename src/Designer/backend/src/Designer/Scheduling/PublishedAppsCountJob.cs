@@ -21,7 +21,7 @@ namespace Altinn.Studio.Designer.Scheduling;
 /// outside Altinn Studio. Read-only towards the apps.
 /// </summary>
 [DisallowConcurrentExecution]
-public class PublishedAppsCountJob : IJob
+public sealed class PublishedAppsCountJob : IJob
 {
     private readonly IOrgService _orgService;
     private readonly IEnvironmentsService _environmentsService;
@@ -85,7 +85,7 @@ public class PublishedAppsCountJob : IJob
 
                 foreach (var environment in environments)
                 {
-                    outcomes.Add(await CountEnvironmentAsync(org, environment, cancellationToken));
+                    outcomes.Add(await CountEnvironment(org, environment, cancellationToken));
                 }
             }
         }
@@ -111,7 +111,7 @@ public class PublishedAppsCountJob : IJob
         }
     }
 
-    private async Task<CountOutcome> CountEnvironmentAsync(
+    private async Task<CountOutcome> CountEnvironment(
         string org,
         string environmentName,
         CancellationToken cancellationToken
@@ -141,14 +141,14 @@ public class PublishedAppsCountJob : IJob
             // gets too old.
             if (
                 apps.Count == 0
-                && await _publishedAppsRepository.GetLatestAppCountAsync(org, environmentName, cancellationToken) > 0
+                && await _publishedAppsRepository.GetLatestAppCount(org, environmentName, cancellationToken) > 0
             )
             {
                 activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.CountSkipReason, "no_deployments_listed");
                 return CountOutcome.Skipped;
             }
 
-            await _publishedAppsRepository.UpsertAsync(
+            await _publishedAppsRepository.Upsert(
                 new PublishedAppsSnapshot
                 {
                     Org = org,

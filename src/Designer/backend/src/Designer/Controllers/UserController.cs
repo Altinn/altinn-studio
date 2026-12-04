@@ -107,7 +107,7 @@ public class UserController : ControllerBase
     [Route("platform-permissions")]
     public async Task<ActionResult<UserPlatformPermission>> GetUserPlatformPermissions()
     {
-        return new UserPlatformPermission { HasPlatformAccess = await _platformAccessService.HasPlatformAccessAsync() };
+        return new UserPlatformPermission { HasPlatformAccess = await _platformAccessService.HasPlatformAccess() };
     }
 
     [HttpGet]

@@ -8,7 +8,7 @@ namespace Altinn.Studio.Designer.Infrastructure.Authorization;
 /// Grants <see cref="StudioPlatformAccessRequirement"/> to members of the platform access team. Unlike the admin
 /// permission, it does not depend on an org or environment in the route.
 /// </summary>
-public class StudioPlatformAccessHandler : AuthorizationHandler<StudioPlatformAccessRequirement>
+public sealed class StudioPlatformAccessHandler : AuthorizationHandler<StudioPlatformAccessRequirement>
 {
     private readonly IStudioPlatformAccessService _platformAccessService;
 
@@ -22,7 +22,7 @@ public class StudioPlatformAccessHandler : AuthorizationHandler<StudioPlatformAc
         StudioPlatformAccessRequirement requirement
     )
     {
-        if (await _platformAccessService.HasPlatformAccessAsync())
+        if (await _platformAccessService.HasPlatformAccess())
         {
             context.Succeed(requirement);
         }

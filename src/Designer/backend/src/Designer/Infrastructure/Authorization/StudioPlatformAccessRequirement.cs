@@ -2,4 +2,4 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace Altinn.Studio.Designer.Infrastructure.Authorization;
 
-public class StudioPlatformAccessRequirement : IAuthorizationRequirement { }
+public sealed class StudioPlatformAccessRequirement : IAuthorizationRequirement { }

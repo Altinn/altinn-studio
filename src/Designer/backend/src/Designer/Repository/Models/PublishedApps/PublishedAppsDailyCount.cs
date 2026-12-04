@@ -5,7 +5,7 @@ namespace Altinn.Studio.Designer.Repository.Models.PublishedApps;
 /// <summary>
 /// A stored count without the app names, which only the next count needs.
 /// </summary>
-public class PublishedAppsDailyCount
+public sealed class PublishedAppsDailyCount
 {
     public required string Org { get; init; }
     public required DateOnly CountedOn { get; init; }

@@ -6,7 +6,7 @@ namespace Altinn.Studio.Designer.Models.Platform;
 /// <summary>
 /// How many apps every service owner has published in an environment, and how the total has developed.
 /// </summary>
-public class PlatformPublishedApps
+public sealed class PlatformPublishedApps
 {
     public required string Environment { get; init; }
 
@@ -26,7 +26,7 @@ public class PlatformPublishedApps
     public required IReadOnlyList<PublishedAppsDay> History { get; init; }
 }
 
-public class ServiceOwnerPublishedApps
+public sealed class ServiceOwnerPublishedApps
 {
     public required string Org { get; init; }
     public required int AppCount { get; init; }
@@ -44,7 +44,7 @@ public class ServiceOwnerPublishedApps
     public int? AppCountAtPeriodStart { get; init; }
 }
 
-public class PublishedAppsDay
+public sealed class PublishedAppsDay
 {
     public required DateOnly Date { get; init; }
     public required int AppCount { get; init; }

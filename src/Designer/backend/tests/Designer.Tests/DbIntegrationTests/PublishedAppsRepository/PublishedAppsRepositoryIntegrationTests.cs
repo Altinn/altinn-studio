@@ -81,10 +81,8 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     public async Task UpsertAsync_ShouldOnlyCompareWithTheSameOrgAndEnvironment()
     {
         var repository = CreateRepository();
-        await repository.UpsertAsync(
-            Snapshot(TestDataHelper.GenerateTestRepoName(), _environment, s_firstDay, "other")
-        );
-        await repository.UpsertAsync(Snapshot(_org, TestDataHelper.GenerateTestRepoName(), s_firstDay, "other"));
+        await repository.Upsert(Snapshot(TestDataHelper.GenerateTestRepoName(), _environment, s_firstDay, "other"));
+        await repository.Upsert(Snapshot(_org, TestDataHelper.GenerateTestRepoName(), s_firstDay, "other"));
 
         await Upsert(s_firstDay.AddDays(1), "app1");
 
@@ -100,7 +98,7 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
         await Upsert(s_firstDay.AddDays(1), "app1");
         await Upsert(s_firstDay.AddDays(2), "app1");
 
-        var counts = await CreateRepository().GetDailyCountsAsync(_environment, s_firstDay.AddDays(1));
+        var counts = await CreateRepository().GetDailyCounts(_environment, s_firstDay.AddDays(1));
 
         Assert.Equal([s_firstDay.AddDays(1), s_firstDay.AddDays(2)], counts.Select(c => c.CountedOn));
     }
@@ -109,24 +107,24 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     public async Task GetLatestCountedOnAsync_ShouldReturnTheLatestDayOfTheEnvironmentOrNull()
     {
         var repository = CreateRepository();
-        Assert.Null(await repository.GetLatestCountedOnAsync(_environment));
+        Assert.Null(await repository.GetLatestCountedOn(_environment));
 
         await Upsert(s_firstDay, "app1");
         await Upsert(s_firstDay.AddDays(3), "app1");
 
-        Assert.Equal(s_firstDay.AddDays(3), await repository.GetLatestCountedOnAsync(_environment));
+        Assert.Equal(s_firstDay.AddDays(3), await repository.GetLatestCountedOn(_environment));
     }
 
     [Fact]
     public async Task GetLatestAppCountAsync_ShouldReturnTheLatestCountOfTheOrgInTheEnvironmentOrNull()
     {
         var repository = CreateRepository();
-        Assert.Null(await repository.GetLatestAppCountAsync(_org, _environment));
+        Assert.Null(await repository.GetLatestAppCount(_org, _environment));
 
         await Upsert(s_firstDay, "app1");
         await Upsert(s_firstDay.AddDays(1), "app1", "app2");
 
-        Assert.Equal(2, await repository.GetLatestAppCountAsync(_org, _environment));
+        Assert.Equal(2, await repository.GetLatestAppCount(_org, _environment));
     }
 
     [Fact]
@@ -142,10 +140,10 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     private Task Upsert(DateOnly day, params string[] apps) =>
-        CreateRepository().UpsertAsync(Snapshot(_org, _environment, day, apps));
+        CreateRepository().Upsert(Snapshot(_org, _environment, day, apps));
 
     private async Task<System.Collections.Generic.IReadOnlyList<PublishedAppsDailyCount>> GetCounts() =>
-        await CreateRepository().GetDailyCountsAsync(_environment, s_firstDay);
+        await CreateRepository().GetDailyCounts(_environment, s_firstDay);
 
     private static PublishedAppsSnapshot Snapshot(string org, string environment, DateOnly day, params string[] apps) =>
         new()

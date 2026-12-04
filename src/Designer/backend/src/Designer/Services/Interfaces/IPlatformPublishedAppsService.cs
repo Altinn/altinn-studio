@@ -10,7 +10,7 @@ public interface IPlatformPublishedAppsService
     /// Gets the published apps per service owner in an environment and the daily totals of the last
     /// <paramref name="months"/> months.
     /// </summary>
-    Task<PlatformPublishedApps> GetPublishedAppsAsync(
+    Task<PlatformPublishedApps> GetPublishedApps(
         string environment,
         int months,
         CancellationToken cancellationToken = default

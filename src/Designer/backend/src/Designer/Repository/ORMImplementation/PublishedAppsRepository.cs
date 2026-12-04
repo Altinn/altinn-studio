@@ -11,7 +11,7 @@ using NpgsqlTypes;
 
 namespace Altinn.Studio.Designer.Repository.ORMImplementation;
 
-public class PublishedAppsRepository : IPublishedAppsRepository
+public sealed class PublishedAppsRepository : IPublishedAppsRepository
 {
     // The first count of a service owner in an environment has nothing to compare with, so it adds and
     // removes nothing. Otherwise the whole starting stock would look like apps published that day.
@@ -68,7 +68,7 @@ public class PublishedAppsRepository : IPublishedAppsRepository
         _dbContext = dbContext;
     }
 
-    public async Task UpsertAsync(PublishedAppsSnapshot snapshot, CancellationToken cancellationToken = default)
+    public async Task Upsert(PublishedAppsSnapshot snapshot, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
@@ -90,7 +90,7 @@ public class PublishedAppsRepository : IPublishedAppsRepository
         );
     }
 
-    public async Task<IReadOnlyList<PublishedAppsDailyCount>> GetDailyCountsAsync(
+    public async Task<IReadOnlyList<PublishedAppsDailyCount>> GetDailyCounts(
         string environment,
         DateOnly from,
         CancellationToken cancellationToken = default
@@ -113,7 +113,7 @@ public class PublishedAppsRepository : IPublishedAppsRepository
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<int?> GetLatestAppCountAsync(
+    public async Task<int?> GetLatestAppCount(
         string org,
         string environment,
         CancellationToken cancellationToken = default
@@ -127,10 +127,7 @@ public class PublishedAppsRepository : IPublishedAppsRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<DateOnly?> GetLatestCountedOnAsync(
-        string environment,
-        CancellationToken cancellationToken = default
-    )
+    public async Task<DateOnly?> GetLatestCountedOn(string environment, CancellationToken cancellationToken = default)
     {
         return await _dbContext
             .PublishedAppsCounts.AsNoTracking()
