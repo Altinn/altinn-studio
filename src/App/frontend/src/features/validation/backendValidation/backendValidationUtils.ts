@@ -261,7 +261,8 @@ export function moveIssueWithItsRows(
   let beforePath = '';
   let afterPath = '';
   let end = 0;
-  const rowIndexes: number[] = [];
+  const oldRowIndexes: number[] = [];
+  const newRowIndexes: number[] = [];
   for (const match of issue.field.matchAll(/\[(\d+)]/g)) {
     const path = issue.field.slice(end, match.index);
     beforePath += path;
@@ -283,14 +284,25 @@ export function moveIssueWithItsRows(
 
     beforePath += `[${index}]`;
     afterPath += `[${newIndex}]`;
-    rowIndexes.push(newIndex);
+    oldRowIndexes.push(index);
+    newRowIndexes.push(newIndex);
   }
 
   const field = afterPath + issue.field.slice(end);
   if (field === issue.field) {
     return issue;
   }
-  // rowIndexes belong to componentId, and only follow the field when they point to the same rows
-  const movesRowIndexes = issue.rowIndexes?.length === rowIndexes.length;
-  return { ...issue, field, ...(movesRowIndexes ? { rowIndexes } : {}) };
+  return { ...issue, field, rowIndexes: moveRowIndexes(issue.rowIndexes, oldRowIndexes, newRowIndexes) };
+}
+
+/**
+ * The row indexes of the issue's component follow its field only when they are the rows the field is in, so they stay
+ * when they point to other rows.
+ */
+function moveRowIndexes(componentRowIndexes: number[] | undefined, oldRowIndexes: number[], newRowIndexes: number[]) {
+  const sameRows =
+    !!componentRowIndexes?.length &&
+    componentRowIndexes.length <= oldRowIndexes.length &&
+    componentRowIndexes.every((index, i) => index === oldRowIndexes[i]);
+  return sameRows ? newRowIndexes.slice(0, componentRowIndexes.length) : componentRowIndexes;
 }

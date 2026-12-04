@@ -224,6 +224,16 @@ describe('moveIssueWithItsRows', () => {
     expect(moved).toMatchObject({ field: 'group[1].name', componentId: 'name', rowIndexes: [1] });
   });
 
+  it('moves the row indexes of the component when its field is in a list inside the row', () => {
+    const moved = move('group[2].tags[0]', { group: [row('b'), row('c')] }, { componentId: 'tags', rowIndexes: [2] });
+    expect(moved).toMatchObject({ field: 'group[1].tags[0]', rowIndexes: [1] });
+  });
+
+  it('keeps the row indexes of the component when they point to other rows than the field', () => {
+    const moved = move('group[2].name', { group: [row('b'), row('c')] }, { componentId: 'other', rowIndexes: [0] });
+    expect(moved).toMatchObject({ field: 'group[1].name', rowIndexes: [0] });
+  });
+
   it('returns the same issue when its rows did not move', () => {
     const unmoved = issue({ field: 'group[1].name' });
     expect(moveIssueWithItsRows(unmoved, before, { group: [row('a'), row('b')] })).toBe(unmoved);
