@@ -851,6 +851,7 @@
   "app_validation.error_count_other": "{{count}} feil",
   "app_validation.errors_lead": "Dette må du rette opp i før du publiserer appen:",
   "app_validation.errors_tag": "Feil",
+  "app_validation.failed": "Kunne ikke validere appen. Klikk for å prøve igjen.",
   "app_validation.heading": "Valideringsfeil og advarsler",
   "app_validation.no_issues": "Appen har ingen feil eller advarsler.",
   "app_validation.task_settings.default_data_type.missing": "Oppgaven {{taskId}} mangler datamodell. Koble til en datamodell i Prosess.",
