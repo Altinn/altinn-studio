@@ -22,7 +22,6 @@ import {
   DEFAULT_PER_MINUTE,
   PER_MINUTE_OPTIONS,
   TEST_BATCH_SIZE,
-  failureGroupErrorType,
   failureGroupKey,
   failureGroupMessageText,
   failureGroupStepName,
@@ -37,6 +36,8 @@ import { extractInstanceGuid } from 'admin/features/apps/utils/workflowHealth';
 
 import type { ResumeRun } from './ResumeRunResult';
 import { ResumeRunResult } from './ResumeRunResult';
+import { FailureErrorKind } from './FailureErrorKind';
+
 import classes from './WorkflowFailureGroups.module.css';
 
 /** How long the groups are read more often after a resume, past the release of its last workflow. */
@@ -287,24 +288,13 @@ const FailedStep = ({ group, taskNameOf }: FailedStepProps): ReactElement => {
  * came.
  */
 const FailureCause = ({ group }: { group: WorkflowFailureGroup }): ReactElement => {
-  const { t } = useTranslation();
   const severalMessages = hasSeveralMessages(group);
-  const errorType = failureGroupErrorType(group);
-  const httpStatus =
-    group.httpStatusCode == null
-      ? undefined
-      : t('admin.workflows.error.http_status', { status: group.httpStatusCode });
   const messageText = severalMessages
     ? variantMessageLead(group).replace(/:\s*$/, '')
     : failureGroupMessageText(group);
   return (
     <div className={classes.cause}>
-      <span className={classes.errorKind}>
-        {errorType && <code className={classes.engineText}>{errorType}</code>}
-        {errorType && httpStatus && ' · '}
-        {httpStatus}
-        {!errorType && !httpStatus && t('admin.workflows.failure_groups.no_error_type')}
-      </span>
+      <FailureErrorKind errorType={group.errorType} httpStatusCode={group.httpStatusCode} />
       {messageText && <span className={classes.message}>{messageText}</span>}
     </div>
   );

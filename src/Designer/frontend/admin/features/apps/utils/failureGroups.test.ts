@@ -13,7 +13,7 @@ import type {
 import {
   MAX_RESUME_REQUEST_SIZE,
   TEST_BATCH_SIZE,
-  failureGroupErrorType,
+  failureErrorType,
   failureGroupKey,
   failureGroupMessageText,
   failureGroupStepName,
@@ -239,14 +239,14 @@ describe('failureGroupMessageText', () => {
   });
 });
 
-describe('failureGroupErrorType', () => {
+describe('failureErrorType', () => {
   it('is the error type the failures have', () => {
-    expect(failureGroupErrorType(group())).toBe('System.NullReferenceException');
+    expect(failureErrorType(group().errorType)).toBe('System.NullReferenceException');
   });
 
   it('is nothing when the app libraries sent their placeholder for a failure without one', () => {
-    expect(failureGroupErrorType(group({ errorType: 'Not specified' }))).toBeUndefined();
-    expect(failureGroupErrorType(group({ errorType: null }))).toBeUndefined();
+    expect(failureErrorType('Not specified')).toBeUndefined();
+    expect(failureErrorType(null)).toBeUndefined();
   });
 });
 

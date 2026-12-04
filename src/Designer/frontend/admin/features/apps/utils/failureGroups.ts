@@ -129,21 +129,26 @@ function sharedMessageLead(texts: string[]): string {
  */
 export function failureGroupMessageText(group: WorkflowFailureGroup): string | undefined {
   const message = group.messageVariants[0]?.normalizedMessage || group.sampleMessage;
-  if (!message) {
-    return undefined;
-  }
+  return message ? failureMessageText(message) : undefined;
+}
+
+/** What one failure's message reads as: the `detail` of the app's problem, else the message as it came. */
+export function failureMessageText(message: string): string {
   return readEngineErrorMessage(message).detail ?? formatEngineErrorMessage(message);
 }
 
 /** What the app libraries send as the error type of a failure that has none. */
 const NO_ERROR_TYPE = 'Not specified';
 
-/** The group's error type, when its failures have one. */
-export function failureGroupErrorType(group: WorkflowFailureGroup): string | undefined {
-  return group.errorType && group.errorType !== NO_ERROR_TYPE ? group.errorType : undefined;
+/** The error type of a failure, when it has one. */
+export function failureErrorType(errorType: string | null | undefined): string | undefined {
+  return errorType && errorType !== NO_ERROR_TYPE ? errorType : undefined;
 }
 
-/** A failure group knows the step that failed, not the workflows it failed in. */
+/** The step a failure group, or a single failure, failed on. */
+export type FailedStepRef = Pick<WorkflowFailureGroup, 'stepOperationId' | 'stepLabels'>;
+
+/** A failure knows the step that failed, not the workflow it failed in. */
 const NO_WORKFLOW = { operationId: '' };
 
 /**
@@ -151,7 +156,7 @@ const NO_WORKFLOW = { operationId: '' };
  * workflows, so that an operator who opens the example instance finds the step again.
  */
 export function failureGroupStepName(
-  group: WorkflowFailureGroup,
+  group: FailedStepRef,
   t: TFunction,
   taskNameOf?: TaskNameOf,
 ): string {
@@ -164,7 +169,7 @@ export function failureGroupStepName(
 }
 
 /** The id of the process task the failed step ran for, when the app libraries say which. */
-export function failureGroupTask(group: WorkflowFailureGroup): string | undefined {
+export function failureGroupTask(group: FailedStepRef): string | undefined {
   return group.stepLabels?.[PROCESS_ELEMENT_LABEL] || undefined;
 }
 

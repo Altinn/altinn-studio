@@ -12,11 +12,23 @@ import { useFetchMoreResults } from 'admin/features/apps/hooks/useFetchMoreResul
 import { useQueryParamState } from 'admin/features/apps/hooks/useQueryParamState';
 import type { WorkflowProblems as WorkflowProblemsData } from 'admin/features/apps/hooks/queries/useWorkflowProblemsQuery';
 import { useWorkflowProblemsQuery } from 'admin/features/apps/hooks/queries/useWorkflowProblemsQuery';
-import type { CollectionFailureFilter } from 'admin/features/apps/types/workflows/WorkflowCollection';
+import type {
+  CollectionFailureFilter,
+  CollectionLatestFailure,
+} from 'admin/features/apps/types/workflows/WorkflowCollection';
+import type { TaskNameOf } from 'admin/features/apps/hooks/useTaskNames';
+import { useTaskNames } from 'admin/features/apps/hooks/useTaskNames';
 import { WorkflowEngineError } from 'admin/features/apps/components/WorkflowEngineError/WorkflowEngineError';
 import { formatDateAndTime } from 'admin/features/apps/utils/formatDateAndTime';
 import { activeWorkflowCount, extractInstanceGuid } from 'admin/features/apps/utils/workflowHealth';
+import {
+  failureGroupStepName,
+  failureGroupTask,
+  failureMessageText,
+} from 'admin/features/apps/utils/failureGroups';
 import { StatusFilter } from 'admin/features/apps/pages/instances/components/StatusFilter';
+
+import { FailureErrorKind } from './FailureErrorKind';
 
 import classes from './WorkflowProblems.module.css';
 
@@ -48,6 +60,7 @@ export const WorkflowProblems = ({ org, environment, app }: WorkflowProblemsProp
 
   const { data, status, error, fetchNextPage, hasNextPage, isFetchNextPageError } =
     useWorkflowProblemsQuery(org, environment, app, activeFilter);
+  const taskNameOf = useTaskNames(org, environment, app);
 
   return (
     <div className={classes.container}>
@@ -65,6 +78,7 @@ export const WorkflowProblems = ({ org, environment, app }: WorkflowProblemsProp
         status={status}
         error={error}
         data={data}
+        taskNameOf={taskNameOf}
         hasMoreResults={hasNextPage}
         fetchMoreResults={fetchNextPage}
         isFetchMoreError={isFetchNextPageError}
@@ -78,6 +92,7 @@ type WorkflowProblemsContentProps = {
   status: 'pending' | 'error' | 'success';
   error: unknown;
   data?: WorkflowProblemsData;
+  taskNameOf: TaskNameOf;
   hasMoreResults: boolean;
   fetchMoreResults: () => Promise<unknown>;
   isFetchMoreError: boolean;
@@ -88,6 +103,7 @@ const WorkflowProblemsContent = ({
   status,
   error,
   data,
+  taskNameOf,
   hasMoreResults,
   fetchMoreResults,
   isFetchMoreError,
@@ -106,6 +122,7 @@ const WorkflowProblemsContent = ({
     <WorkflowProblemsTable
       collections={data.collections}
       totalCount={data.totalCount}
+      taskNameOf={taskNameOf}
       hasMoreResults={hasMoreResults}
       fetchMoreResults={fetchMoreResults}
       isFetchMoreError={isFetchMoreError}
@@ -116,16 +133,18 @@ const WorkflowProblemsContent = ({
 type WorkflowProblemsTableProps = {
   collections: WorkflowProblemsData['collections'];
   totalCount: number;
+  taskNameOf: TaskNameOf;
   hasMoreResults: boolean;
   fetchMoreResults: () => Promise<unknown>;
   isFetchMoreError: boolean;
 };
 
-const COLUMN_COUNT = 5;
+const COLUMN_COUNT = 6;
 
 const WorkflowProblemsTable = ({
   collections,
   totalCount,
+  taskNameOf,
   hasMoreResults,
   fetchMoreResults,
   isFetchMoreError,
@@ -146,6 +165,7 @@ const WorkflowProblemsTable = ({
         <StudioTable.Head>
           <StudioTable.Row>
             <StudioTable.Cell>{t('admin.instances.id')}</StudioTable.Cell>
+            <StudioTable.Cell>{t('admin.workflows.problems.latest_failure')}</StudioTable.Cell>
             <StudioTable.Cell>{t('admin.workflows.problems.failed_primary')}</StudioTable.Cell>
             <StudioTable.Cell>{t('admin.workflows.problems.failed_auxiliary')}</StudioTable.Cell>
             <StudioTable.Cell>{t('admin.workflows.health.active')}</StudioTable.Cell>
@@ -159,6 +179,9 @@ const WorkflowProblemsTable = ({
               <StudioTable.Row key={collection.key}>
                 <StudioTable.Cell>
                   <InstanceLink collectionKey={collection.key} />
+                </StudioTable.Cell>
+                <StudioTable.Cell>
+                  <LatestFailure failure={collection.latestFailure} taskNameOf={taskNameOf} />
                 </StudioTable.Cell>
                 <StudioTable.Cell>{counts?.primary.failed ?? '-'}</StudioTable.Cell>
                 <StudioTable.Cell>{counts?.auxiliary.failed ?? '-'}</StudioTable.Cell>
@@ -189,6 +212,42 @@ const WorkflowProblemsTable = ({
         )}
       </StudioTable>
     </>
+  );
+};
+
+type LatestFailureProps = { failure?: CollectionLatestFailure; taskNameOf: TaskNameOf };
+
+/**
+ * The step the instance's newest failed workflow stopped on, the kind of error, and under them the
+ * error's message. They read as in the failure groups, so that a row here can be matched to a
+ * group there.
+ */
+const LatestFailure = ({ failure, taskNameOf }: LatestFailureProps): ReactElement => {
+  const { t } = useTranslation();
+
+  if (failure === undefined) {
+    return <span>-</span>;
+  }
+  const stepName = failureGroupStepName(failure, t, taskNameOf);
+  const taskId = failureGroupTask(failure);
+  const taskName = taskId === undefined ? undefined : taskNameOf(taskId);
+  return (
+    <div className={classes.latestFailure}>
+      <span>
+        {stepName}
+        {taskName !== undefined && !stepName.includes(taskName) && (
+          <span className={classes.subtle}>
+            {' · '}
+            {t('admin.workflows.failure_groups.task', { task: taskName })}
+          </span>
+        )}
+        <span className={classes.subtle}>{' · '}</span>
+        <FailureErrorKind errorType={failure.errorType} httpStatusCode={failure.httpStatusCode} />
+      </span>
+      {failure.message && (
+        <span className={classes.message}>{failureMessageText(failure.message)}</span>
+      )}
+    </div>
   );
 };
 

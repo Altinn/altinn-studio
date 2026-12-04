@@ -182,6 +182,7 @@
   "admin.workflows.problems.filter.any": "Alle feil",
   "admin.workflows.problems.filter.auxiliary": "Bare sideflyter som feilet",
   "admin.workflows.problems.filter.primary": "Bare hovedflyter som feilet",
+  "admin.workflows.problems.latest_failure": "Siste feil",
   "admin.workflows.problems.no_results": "Ingen instanser med arbeidsflyter som feilet.",
   "admin.workflows.problems.title": "Instanser med problemer",
   "admin.workflows.problems.total": "Antall instanser med feil: {{total}}",
