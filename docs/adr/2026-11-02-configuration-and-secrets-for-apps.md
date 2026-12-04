@@ -285,9 +285,11 @@ configuration in a library that does not know it.
   package reads the same values.
 - In runtime version 9, every Altinn Platform endpoint the app libraries call points at the egress proxy in the
   runtime cluster ([#21747](https://github.com/Altinn/altinn-studio/issues/21747)).
-- The egress proxy adds what the platform requires of a request from an app: the APIM subscription key while APIM
-  requires one, and a platform access token with the service owner as issuer. A request that already carries a
-  token keeps it.
+- The egress proxy adds what the platform requires of a request from an app: the app's own APIM subscription key
+  while APIM requires one, and a platform access token with the service owner as issuer. A request that already
+  carries a token keeps it. APIM keeps counting quotas per app.
+- The proxy knows which app sent a request from the app's identity in the service mesh. Each app runs as its own
+  service account, and the app cannot choose another app's identity.
 - The app libraries send neither. `PlatformSettings.SubscriptionKey`, `General.SubscriptionKeyHeaderName` and
   `IAccessTokenGenerator` leave the public API, and the libraries drop `Altinn.Common.AccessTokenClient`. In
   production, 13 apps use the subscription key members in their own code and 3 use `IAccessTokenGenerator`. The
@@ -694,8 +696,8 @@ We weigh the alternatives against the [architecture principles](../architecture.
   cluster that runs v9 apps, and be as available as the calls it carries.
 - Bad, because the proxy holds the service owner's signing certificate, and anything that reaches it gets requests
   signed as the service owner. Only the apps' namespace may reach it.
-- Bad, because APIM counts quotas per subscription. To keep them per app, the proxy has to know which app is
-  calling.
+- Bad, because APIM counts quotas per subscription, so the proxy has to know which app is calling. Each app needs an
+  identity of its own in the service mesh.
 
 ## Decision rationale
 
@@ -826,7 +828,4 @@ service owner's data in Application Insights, so we do it with the service owner
 
 - How the runtime turns a deploy into a running app, and how deployed apps move to it: the `App` resource in
   [#21792](https://github.com/Altinn/altinn-studio/issues/21792).
-- Whether the egress proxy sends one APIM subscription key per runtime cluster or one per app, and how it learns
-  which app a request comes from ([#21527](https://github.com/Altinn/altinn-studio/pull/21527),
-  [altinn-studio-charts#83](https://github.com/Altinn/altinn-studio-charts/pull/83)).
 - Workload identity for the runtime operator, which waits for the runtime clusters to offer it.
