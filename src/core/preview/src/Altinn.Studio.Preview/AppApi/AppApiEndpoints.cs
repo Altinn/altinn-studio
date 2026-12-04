@@ -23,8 +23,16 @@ internal static partial class AppApiEndpoints
     {
         // The frontend keeps the platform session alive, which preview doesn't have.
         app.MapGet("/api/authentication/keepAlive", () => Results.Ok());
-        app.MapGet("/api/v1/parties", () => Results.Json(new JsonArray(MockUser.Party())));
-        app.MapPut("/api/v1/parties/{partyId:int}", () => Results.Ok());
+        app.MapGet("/api/v1/parties", GetParties);
+        // The frontend changes party when the user chooses another one in it. The session keeps the party Studio
+        // chose, which the page selects again when it loads.
+        app.MapPut(
+            "/api/v1/parties/{partyId:int}",
+            (int partyId) =>
+                MockUser.PartyIds.Contains(partyId)
+                    ? Results.Text("Party successfully updated")
+                    : Results.BadRequest($"User {MockUser.Id} cannot represent party {partyId}.")
+        );
         app.MapGet("/api/v1/texts/{language}", GetTexts);
 
         app.MapPost("/instances", CreateInstance);
@@ -36,6 +44,13 @@ internal static partial class AppApiEndpoints
         app.MapPut(Instance + "/process/next", MoveProcessNext);
         MapWhatOnlyTheV8FrontendCalls(app);
         return app;
+    }
+
+    /// <summary>The parties the user may act for, or with the filter, those of them the app lets start it.</summary>
+    private static IResult GetParties(HttpContext context, bool allowedToInstantiateFilter = false)
+    {
+        AppFiles files = Files(context);
+        return Results.Json(MockUser.Parties(partyId => !allowedToInstantiateFilter || MayStart(files, partyId)));
     }
 
     private static IResult GetTexts(HttpContext context, string language) =>
@@ -50,7 +65,18 @@ internal static partial class AppApiEndpoints
     )
     {
         PreviewSessionFeature session = Session(context);
-        AppDefinition app = AppDefinition.Read(Files(context));
+        AppFiles files = Files(context);
+        if (!MayStart(files, instanceOwnerPartyId))
+        {
+            // As the app answers, which the frontend shows as the party not being allowed to start the app.
+            return Results.Text(
+                $"Party {instanceOwnerPartyId} is not allowed to instantiate this application "
+                    + $"{session.Session.WorkingCopy.Org}/{session.Session.WorkingCopy.App}",
+                statusCode: StatusCodes.Status403Forbidden
+            );
+        }
+
+        AppDefinition app = AppDefinition.Read(files);
         StateChange<Instance>? created = await sessionStore.Update(
             session.Id,
             state =>
@@ -269,6 +295,9 @@ internal static partial class AppApiEndpoints
         context.Features.GetRequiredFeature<PreviewSessionFeature>();
 
     private static AppFiles Files(HttpContext context) => new(Session(context).Folder);
+
+    private static bool MayStart(AppFiles files, int partyId) =>
+        MockUser.MayStart(files.ApplicationMetadata()?["partyTypesAllowed"], partyId);
 }
 
 /// <summary>The form data changes the frontend saves, as JSON Patches of each data element.</summary>
