@@ -26,7 +26,6 @@ using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Models;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Altinn.Studio.Designer.ViewModels.Response;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
 using Microsoft.Rest.TransientFaultHandling;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
@@ -47,7 +46,6 @@ public class ReleaseService : IReleaseService
     private readonly GeneralSettings _generalSettings;
     private readonly IApiKeyService _apiKeyService;
     private readonly TimeProvider _timeProvider;
-    private readonly ILogger<ReleaseService> _logger;
 
     /// <summary>
     /// Constructor
@@ -63,8 +61,7 @@ public class ReleaseService : IReleaseService
         AzureDevOpsSettings azureDevOpsOptions,
         GeneralSettings generalSettings,
         IApiKeyService apiKeyService,
-        TimeProvider timeProvider,
-        ILogger<ReleaseService> logger
+        TimeProvider timeProvider
     )
     {
         _azureDevOpsSettings = azureDevOpsOptions;
@@ -78,7 +75,6 @@ public class ReleaseService : IReleaseService
         _generalSettings = generalSettings;
         _apiKeyService = apiKeyService;
         _timeProvider = timeProvider;
-        _logger = logger;
     }
 
     /// <inheritdoc/>
@@ -196,33 +192,16 @@ public class ReleaseService : IReleaseService
         await _releaseRepository.Update(releaseEntity);
     }
 
-    /// <summary>
-    /// Reads the status already committed in the built commit. The status on the release is only shown in the release
-    /// list, so a failure to read it is logged and does not stop the build.
-    /// </summary>
+    // Deploys read the same file and fail the same way, so a build that cannot read it would not deploy either.
     private async Task<AppStatus?> GetCommittedAppStatus(ReleaseEntity release)
     {
-        try
-        {
-            string appMetadataJson = await _applicationMetadataService.GetApplicationMetadataJsonFromSpecificReference(
-                release.Org,
-                release.App,
-                release.TargetCommitish
-            );
-            AppStatus? committedAppStatus = ApplicationMetadataJsonHelper.GetStatus(appMetadataJson);
-            return committedAppStatus?.IsReleaseStatus() == true ? committedAppStatus : null;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(
-                ex,
-                "Could not read the app status in commit {CommitId} of {Org}/{App}",
-                release.TargetCommitish,
-                release.Org,
-                release.App
-            );
-            return null;
-        }
+        string appMetadataJson = await _applicationMetadataService.GetApplicationMetadataJsonFromSpecificReference(
+            release.Org,
+            release.App,
+            release.TargetCommitish
+        );
+        AppStatus? committedAppStatus = ApplicationMetadataJsonHelper.GetStatus(appMetadataJson);
+        return committedAppStatus?.IsReleaseStatus() == true ? committedAppStatus : null;
     }
 
     private async Task ValidateUniquenessOfRelease(ReleaseEntity release, CancellationToken _)

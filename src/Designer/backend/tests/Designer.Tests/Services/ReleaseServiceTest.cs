@@ -29,7 +29,6 @@ using Designer.Tests.Utils;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Rest.TransientFaultHandling;
 using Moq;
@@ -486,8 +485,7 @@ public class ReleaseServiceTest
             GetAzureDevOpsSettings(),
             _generalSettings,
             _apiKeyService.Object,
-            _fakeTimeProvider,
-            NullLogger<ReleaseService>.Instance
+            _fakeTimeProvider
         );
     }
 
@@ -660,7 +658,7 @@ public class ReleaseServiceTest
     }
 
     [Fact]
-    public async Task CreateAsync_WithoutAppStatus_WhenTheStatusCannotBeRead_BuildsWithoutAStatus()
+    public async Task CreateAsync_WithoutAppStatus_WhenTheStatusCannotBeRead_DoesNotBuild()
     {
         // Arrange
         const string BaseCommitId = "eec136ac2d31cf984d2053df79f181b99c3b4db5";
@@ -680,23 +678,13 @@ public class ReleaseServiceTest
 
         ReleaseService releaseService = CreateReleaseService();
 
-        // Act
-        await releaseService.CreateAsync(releaseEntity);
-
-        // Assert
+        // Act and assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => releaseService.CreateAsync(releaseEntity));
         _azureDevOpsBuildClient.Verify(
-            b =>
-                b.QueueAsync(
-                    It.Is<QueueBuildParameters>(p => p.AppCommitId == BaseCommitId),
-                    It.IsAny<int>(),
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Once
+            b => b.QueueAsync(It.IsAny<QueueBuildParameters>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            Times.Never
         );
-        _releaseRepository.Verify(
-            r => r.Create(It.Is<ReleaseEntity>(release => release.AppStatus == null)),
-            Times.Once
-        );
+        _releaseRepository.Verify(r => r.Create(It.IsAny<ReleaseEntity>()), Times.Never);
     }
 
     [Fact]
