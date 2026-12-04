@@ -90,6 +90,18 @@ describe('VersionControlButtonsContext', () => {
       expect(screen.getByTestId(isLoadingTestId)).toHaveTextContent('true');
     });
 
+    it('should stop loading when sharing succeeds', async () => {
+      const user = userEvent.setup();
+      renderVersionControlButtonsContextProvider();
+
+      await user.click(screen.getByRole('button', { name: shareButtonName }));
+
+      expect(
+        await screen.findByText(textMock('sync_header.sharing_changes_completed')),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId(isLoadingTestId)).toHaveTextContent('false');
+    });
+
     it('should confirm the share and refresh the editors when sharing succeeds', async () => {
       const user = userEvent.setup();
       const onPullSuccess = vi.fn();

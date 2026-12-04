@@ -27,8 +27,8 @@ export type VersionControlButtonsContextProps = {
   fetchChanges: () => Promise<boolean>;
   onPullSuccess: () => void;
   /**
-   * Runs when the user opens "share changes", while the dialog lists the changes the header knows of. Sharing waits
-   * for it, so files it changes are shared too. It should handle its own errors; sharing goes on if it fails.
+   * Runs when the user opens "share changes". The changed files are listed again when it is done, and sharing waits for
+   * it, so files it changes are listed and shared too. It should handle its own errors; sharing goes on if it fails.
    */
   onBeforeShare?: () => Promise<void>;
 };
@@ -127,6 +127,7 @@ export const VersionControlButtonsContextProvider = ({
 
     // Sharing combined the user's changes with everything on Gitea, so there is nothing to pull.
     toast.success(t('sync_header.sharing_changes_completed'));
+    setIsLoading(false);
     void refreshEditors();
   };
 
