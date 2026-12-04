@@ -135,6 +135,14 @@ appSecrets:
 # app, which keeps the setup v8 apps have always had. Version 9's setup sets 9.
 runtimeVersion: 0
 
+# The app, for its telemetry in runtime version 9: org, name, and version, the release's tag.
+app: {}
+
+# Where runtime version 9 mounts the runtime directory and the data protection keys.
+runtime:
+  directory: /mnt/altinn-runtime
+  keysDirectory: /mnt/keys
+
 # Probes for runtime version 9, in place of startup, readiness and liveness below. All three call the same path. The
 # startup probe gives the app 2 minutes to answer and holds off the others, so they need no initial delay. Readiness
 # takes a pod that stops answering out of the Service after about 10 seconds, and liveness restarts it after 30 to 40.
