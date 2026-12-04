@@ -126,7 +126,7 @@ class TestPropagateSpanAttributes:
 
 
 def test_a_client_the_sdk_builds_itself_reaches_the_assistants_langfuse():
-    """llm_client asks the SDK for a client even when init_langfuse() failed, and the SDK
+    """get_client() returns a client even when init_langfuse() failed, and the SDK
     builds it from the environment, which an old .env can point at cloud.langfuse.com.
     It runs in its own process, because a client serves every later get_client() call."""
     stale = {"LANGFUSE_BASE_URL": "https://cloud.langfuse.com", "LANGFUSE_HOST": "https://cloud.langfuse.com"}

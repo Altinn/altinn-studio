@@ -1,6 +1,6 @@
 # Security controls
 
-Code: `src/AI/assistant/agents/services/decisions/`, `src/AI/assistant/agents/core/tools/`, `src/AI/assistant/shared/utils/spotlight.py`, `src/AI/assistant/agents/services/llm/llm_client.py`, `src/AI/assistant/agents/core/context.py`, `src/AI/assistant/infra/kustomize/networkpolicy.yaml`
+Code: `src/AI/assistant/agents/services/decisions/`, `src/AI/assistant/agents/core/tools/`, `src/AI/assistant/shared/utils/spotlight.py`, `src/AI/assistant/agents/core/llm_adapter.py`, `src/AI/assistant/agents/core/context.py`, `src/AI/assistant/infra/kustomize/networkpolicy.yaml`
 
 The security model has four layers. Each layer covers a risk that the other layers do not cover.
 
@@ -28,4 +28,4 @@ flowchart LR
 
 _The path of a document. The model reports an injection attempt on one line. The code removes the line and sends only a flag._
 
-`src/AI/assistant/shared/utils/spotlight.py` makes the tags. `llm_client.py` applies them to the attachment, and `src/AI/assistant/agents/core/context.py` applies them to the form spec. The control is in code, not in a prompt file. The reason: Langfuse serves the prompts, so a control that is only in a prompt file can disappear after an edit in Langfuse.
+`src/AI/assistant/shared/utils/spotlight.py` makes the tags. `src/AI/assistant/agents/core/llm_adapter.py` applies them to the attachment, and `src/AI/assistant/agents/core/context.py` applies them to the form spec. The control is in code, not in a prompt file. The reason: Langfuse serves the prompts, so a control that is only in a prompt file can disappear after an edit in Langfuse.

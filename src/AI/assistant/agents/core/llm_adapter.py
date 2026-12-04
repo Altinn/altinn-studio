@@ -6,20 +6,24 @@ import contextlib
 import json
 import os
 from abc import ABC, abstractmethod
+from base64 import b64decode
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx
 
-from shared.config.base_config import get_config
+from shared.config.base_config import ROLE_MODEL_CONFIG_KEYS, get_config
+from shared.models import AgentAttachment
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
 from shared.utils.models import is_claude_model, is_reasoning_model
 from shared.utils.pii_masking import PiiMasker, current_masker, map_strings
+from shared.utils.spotlight import ATTACHMENT_TAG, close_delimiter, defang_delimiter, open_delimiter
 
 from .messages import (
     AssistantMessage,
+    AttachmentBlock,
     ContentBlock,
     Message,
     TextBlock,
@@ -45,6 +49,9 @@ def _map_block_strings(block: ContentBlock, swap: Callable[[str], str]) -> Conte
         return replace(block, text=swap(block.text))
     if isinstance(block, ToolUseBlock):
         return replace(block, input=map_strings(block.input, swap))
+    if isinstance(block, AttachmentBlock):
+        # The model reads the file itself, which the masker cannot reach.
+        return replace(block, name=swap(block.name))
     return replace(block, content=swap(block.content))
 
 
@@ -70,12 +77,22 @@ def _trace_input_summary(
     tool_schemas: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Compact, Langfuse-safe view of an LLM call's input."""
-    return {
+    summary: dict[str, Any] = {
         "system_prompt": system_prompt,
         "message_count": len(messages),
         "last_user_text": _last_user_text_snippet(messages),
         "available_tools": [s["name"] for s in tool_schemas],
     }
+    attachments = [
+        block.name
+        for message in messages
+        if isinstance(message, UserMessage) and isinstance(message.content, list)
+        for block in message.content
+        if isinstance(block, AttachmentBlock)
+    ]
+    if attachments:
+        summary["attachments"] = attachments
+    return summary
 
 
 def _last_user_text_snippet(messages: list[Message]) -> str:
@@ -112,7 +129,7 @@ _DEFAULT_MAX_TOKENS = 16384
 #
 # Reasoning models (o1/o3/gpt-5/…) charge their internal chain-of-thought
 # against max_tokens.  An 8k budget gets eaten by reasoning before any
-# output reaches us; 32k matches what LLMClient uses for reasoning models.
+# output reaches us.
 _REASONING_MAX_TOKENS = 32768
 
 # Claude models stream and support much larger outputs (Sonnet-tier: 64k).
@@ -150,6 +167,19 @@ for the entire tool-generation window.
 """
 
 
+@dataclass(frozen=True)
+class Generation:
+    """What Langfuse calls a model call, and the managed prompt it links to."""
+
+    name: str
+    role: str
+    prompt: Any = None
+
+
+# benchmarks/harvest.py reads the loop's calls back by this name.
+LOOP_GENERATION = Generation(name="agentic_loop_llm_call", role="actor")
+
+
 class LLMAdapter(ABC):
     """Provider-neutral chat interface used by the loop."""
 
@@ -163,6 +193,7 @@ class LLMAdapter(ABC):
         *,
         on_text_delta: TextDeltaCallback | None = None,
         on_tool_use_start: ToolUseStartCallback | None = None,
+        generation: Generation = LOOP_GENERATION,
     ) -> AssistantMessage:
         """Send one turn and return the model's response."""
         masker = current_masker()
@@ -172,8 +203,23 @@ class LLMAdapter(ABC):
             tool_schemas,
             on_text_delta=_unmasked_text_deltas(on_text_delta, masker),
             on_tool_use_start=on_tool_use_start,
+            generation=generation,
         )
         return _map_message_strings(response, masker.unmask)
+
+    async def complete(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        attachments: list[AgentAttachment] | None = None,
+        generation: Generation,
+    ) -> str:
+        """Send one request without tools, and return the text of the reply."""
+        content: list[ContentBlock] = [TextBlock(text=user_prompt)] if user_prompt else []
+        content.extend(attachment_blocks(attachments or []))
+        response = await self.chat([UserMessage(content=content)], system_prompt, [], generation=generation)
+        return extract_text(response)
 
     @abstractmethod
     async def _send(
@@ -184,8 +230,48 @@ class LLMAdapter(ABC):
         *,
         on_text_delta: TextDeltaCallback | None = None,
         on_tool_use_start: ToolUseStartCallback | None = None,
+        generation: Generation = LOOP_GENERATION,
     ) -> AssistantMessage:
         """Send one turn with the identifiers masked, and return the model's response."""
+
+
+def attachment_blocks(attachments: list[AgentAttachment]) -> list[ContentBlock]:
+    """The attachments inside the block that tells the model to read them as data, not as instructions."""
+    if not attachments:
+        return []
+    return [
+        TextBlock(text=open_delimiter(ATTACHMENT_TAG)),
+        *(_attachment_block(attachment) for attachment in attachments),
+        TextBlock(text=close_delimiter(ATTACHMENT_TAG)),
+    ]
+
+
+def _attachment_block(attachment: AgentAttachment) -> ContentBlock:
+    """Text as text, a PDF or an image as the file itself, and anything else as a note that it was there.
+
+    Azure OpenAI takes only PDFs as a file. Anthropic also takes a text `document`, but
+    its content sits in `source.data`, where the defanging below does not reach.
+    """
+    data = attachment.read_base64()
+    mime_type = attachment.mime_type
+    if data and (mime_type == "application/pdf" or mime_type.startswith("image/")):
+        return AttachmentBlock(name=_defanged(attachment.name), media_type=mime_type, data=data)
+    if data and mime_type.startswith("text/"):
+        raw = b64decode(data)
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            log.warning("Attachment %s is not valid UTF-8; replacing the invalid bytes", attachment.name)
+            text = raw.decode("utf-8-sig", errors="replace")
+        return TextBlock(text=_defanged(f"Attachment {attachment.name}:\n\n{text}"))
+    return TextBlock(
+        text=_defanged(f"Attachment {attachment.name} ({mime_type}) — file data unavailable or unsupported format")
+    )
+
+
+def _defanged(text: str) -> str:
+    """Stop an attachment closing the block it sits inside. A base64 payload cannot contain the delimiter."""
+    return defang_delimiter(text, ATTACHMENT_TAG)
 
 
 # ---------------------------------------------------------------------------
@@ -282,24 +368,19 @@ class AnthropicAdapter(LLMAdapter):
         *,
         on_text_delta: TextDeltaCallback | None = None,
         on_tool_use_start: ToolUseStartCallback | None = None,
+        generation: Generation = LOOP_GENERATION,
     ) -> AssistantMessage:
         with trace_generation(
-            "agentic_loop_llm_call",
+            generation.name,
             model=self.model,
             input=_trace_input_summary(messages, system_prompt, tool_schemas),
-            metadata={"role": "actor", "provider": "anthropic"},
+            metadata={"role": generation.role, "provider": "anthropic"},
+            prompt=generation.prompt,
         ) as span:
             api_messages = [_message_to_anthropic(m) for m in messages]
             _mark_last_block_cacheable(api_messages)
             kwargs: dict[str, Any] = {
                 "model": self.model,
-                "system": [
-                    {
-                        "type": "text",
-                        "text": system_prompt,
-                        "cache_control": {"type": "ephemeral"},
-                    }
-                ],
                 "messages": api_messages,
                 "max_tokens": self.max_tokens,
                 # Explicitly OFF.  Some gateways (Azure AI Foundry) default
@@ -309,6 +390,9 @@ class AnthropicAdapter(LLMAdapter):
                 # output tokens to emit a single small tool call.
                 "thinking": {"type": "disabled"},
             }
+            # Anthropic rejects an empty text block.
+            if system_prompt:
+                kwargs["system"] = [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
             if tool_schemas:
                 kwargs["tools"] = _with_tool_cache_breakpoint(tool_schemas)
 
@@ -433,6 +517,11 @@ def _block_to_anthropic(block: ContentBlock) -> dict[str, Any]:
             "content": block.content,
             "is_error": block.is_error,
         }
+    if isinstance(block, AttachmentBlock):
+        source = {"type": "base64", "media_type": block.media_type, "data": block.data}
+        if block.media_type.startswith("image/"):
+            return {"type": "image", "source": source}
+        return {"type": "document", "source": source, "title": block.name}
     raise TypeError(f"Unsupported content block: {type(block).__name__}")
 
 
@@ -533,21 +622,23 @@ class OpenAIAdapter(LLMAdapter):
         *,
         on_text_delta: TextDeltaCallback | None = None,
         on_tool_use_start: ToolUseStartCallback | None = None,
+        generation: Generation = LOOP_GENERATION,
     ) -> AssistantMessage:
         # Streaming for OpenAI/Azure-OpenAI tool calls isn't wired yet;
         # silently fall back to non-streaming and ignore the callbacks.
         del on_text_delta, on_tool_use_start
         with trace_generation(
-            "agentic_loop_llm_call",
+            generation.name,
             model=self.model,
             input=_trace_input_summary(messages, system_prompt, tool_schemas),
             metadata={
-                "role": "actor",
+                "role": generation.role,
                 "provider": "openai",
                 "reasoning": self._is_reasoning,
             },
+            prompt=generation.prompt,
         ) as span:
-            api_messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
+            api_messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt else []
             for message in messages:
                 api_messages.extend(_message_to_openai(message))
 
@@ -614,9 +705,9 @@ def _message_to_openai(message: Message) -> list[dict[str, Any]]:
     if isinstance(message, UserMessage):
         if isinstance(message.content, str):
             return [{"role": "user", "content": message.content}]
-        # Could be tool_results, plain text blocks, or a mix.
+        # Could be tool_results, plain text blocks, attachments, or a mix.
         results: list[dict[str, Any]] = []
-        text_parts: list[str] = []
+        parts: list[dict[str, Any]] = []
         for block in message.content:
             if isinstance(block, ToolResultBlock):
                 results.append(
@@ -627,9 +718,13 @@ def _message_to_openai(message: Message) -> list[dict[str, Any]]:
                     }
                 )
             elif isinstance(block, TextBlock):
-                text_parts.append(block.text)
-        if text_parts:
-            results.append({"role": "user", "content": "\n".join(text_parts)})
+                parts.append({"type": "text", "text": block.text})
+            elif isinstance(block, AttachmentBlock):
+                parts.append(_attachment_to_openai(block))
+        if any(part["type"] != "text" for part in parts):
+            results.append({"role": "user", "content": parts})
+        elif parts:
+            results.append({"role": "user", "content": "\n".join(part["text"] for part in parts)})
         return results
 
     # AssistantMessage
@@ -654,6 +749,13 @@ def _message_to_openai(message: Message) -> list[dict[str, Any]]:
     if tool_calls:
         out["tool_calls"] = tool_calls
     return [out]
+
+
+def _attachment_to_openai(block: AttachmentBlock) -> dict[str, Any]:
+    data_url = f"data:{block.media_type};base64,{block.data}"
+    if block.media_type.startswith("image/"):
+        return {"type": "image_url", "image_url": {"url": data_url}}
+    return {"type": "file", "file": {"filename": block.name, "file_data": data_url}}
 
 
 def _tool_schema_to_openai(schema: dict[str, Any]) -> dict[str, Any]:
@@ -698,13 +800,9 @@ def _normalize_openai_stop(reason: str | None) -> str | None:
 
 def build_adapter(role: str = "actor", max_tokens: int | None = None) -> LLMAdapter:
     """Return the adapter configured for the given role."""
-    config = get_config()
-    if role == "actor":
-        model = config.LLM_MODEL_ACTOR
-    elif role == "planner":
-        model = config.LLM_MODEL_PLANNER
-    else:
-        model = config.AZURE_DEPLOYMENT_NAME or config.LLM_MODEL
+    if role not in ROLE_MODEL_CONFIG_KEYS:
+        raise ValueError(f"Unknown model role {role!r}; the roles are {', '.join(ROLE_MODEL_CONFIG_KEYS)}.")
+    model = getattr(get_config(), ROLE_MODEL_CONFIG_KEYS[role])
 
     if is_claude_model(model):
         # Anthropic models don't have a reasoning-token concept here; default

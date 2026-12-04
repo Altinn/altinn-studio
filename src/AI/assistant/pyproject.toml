@@ -18,9 +18,7 @@ dependencies = [
     # Configuration
     "python-dotenv>=1.2.2",
 
-    # LLM & Agent framework
-    "langchain-core>=1.2.23",
-    "langchain-openai>=1.4.0",
+    # Model providers
     "openai>=2.30.0",
     "anthropic>=0.86.0",
 

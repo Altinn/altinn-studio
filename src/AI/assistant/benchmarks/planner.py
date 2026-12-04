@@ -119,14 +119,14 @@ class PlannerTask:
     prompt_name: str
     model: str
     user_template: str | None = None
-    max_tokens: int = 8000
 
     async def __call__(self, *, item: Any, **_: Any) -> dict[str, Any]:
-        import asyncio
-
+        from agents.core.llm_adapter import Generation
         from agents.prompts.loader import get_prompt_with_langfuse, render_template
+        from agents.workflows.spec.pipeline import GENERATION_NAME
 
         from .agent_task import item_field
+        from .generation import adapter_for
 
         item_input = item_field(item, "input") or {}
         system_prompt, lf_prompt = get_prompt_with_langfuse(self.prompt_name)
@@ -136,35 +136,13 @@ class PlannerTask:
             else item_input["user_message"]
         )
 
-        client = _planner_client_for(self.model)
-        attachments = _attachments(item_input.get("attachments") or [])
-
-        text = await asyncio.to_thread(
-            client.call_sync,
+        text = await adapter_for(self.model).complete(
             system_prompt,
             user_prompt,
-            attachments=attachments or None,
-            langfuse_prompt=lf_prompt,
+            attachments=_attachments(item_input.get("attachments") or []),
+            generation=Generation(name=GENERATION_NAME, role="planner", prompt=lf_prompt),
         )
         return {"text": text, "spec": _first_json_object(text), "model": self.model}
-
-
-def _planner_client_for(model: str) -> Any:
-    """An LLMClient for the planner role, pinned to one model."""
-    from agents.services.llm import llm_client
-
-    previous = llm_client.config.LLM_MODEL_PLANNER
-    llm_client.config.LLM_MODEL_PLANNER = model
-    try:
-        client = llm_client.LLMClient(role="planner")
-    finally:
-        llm_client.config.LLM_MODEL_PLANNER = previous
-    if client.model != model:
-        raise RuntimeError(
-            f"asked for {model} and the client resolved {client.model}; the planner "
-            "role is not reading the pinned model"
-        )
-    return client
 
 
 def _attachments(names: list[str]) -> list[Any]:

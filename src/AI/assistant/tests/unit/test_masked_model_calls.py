@@ -11,14 +11,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 
-from agents.core.llm_adapter import AnthropicAdapter
+from agents.core.llm_adapter import AnthropicAdapter, Generation
 from agents.core.messages import AssistantMessage, Message, TextBlock, ToolResultBlock, ToolUseBlock, UserMessage
 from agents.graph import runner
 from agents.graph.state import AgentState
 from agents.services.decisions.gates import judge_request
 from shared.utils.pii_masking import current_masker, session_masker
 
-from .attachment_helpers import make_attachment, stub_llm_client
+from .attachment_helpers import make_attachment
 
 # The repository is public, so the values are made up. test_pii_detection.py says where each comes from.
 EMAIL = "kari.nordmann@example.com"
@@ -113,22 +113,29 @@ class TestOpenAIAdapter:
         assert response.content[1].input["content"] == f"{EMAIL}, {PHONE}"
 
 
-class TestLLMClient:
-    def test_text_is_masked_and_a_pdf_goes_as_it_is(self, tmp_path: Path):
+class TestComplete:
+    async def test_text_is_masked_and_a_pdf_goes_as_it_is(self, claude, tmp_path: Path):
         pdf = make_attachment(tmp_path, f"{NATIONAL_ID}.pdf", "application/pdf", f"%PDF fnr {NATIONAL_ID}".encode())
         notes = make_attachment(tmp_path, "notater.md", "text/markdown", f"Telefon: {PHONE}".encode())
-        client = stub_llm_client()
-        client.role = "planner"
-        client.max_tokens = 1024
-        client.use_anthropic = True
-        client.anthropic_client = MagicMock()
-        client.anthropic_client.messages.create.return_value = SimpleNamespace(
-            content=[SimpleNamespace(type="text", text='{"title": "Kontakt MASKED_EMAIL_1"}')], usage=None
+        sent: dict = {}
+
+        async def stream(*, kwargs, on_text_delta, on_tool_use_start):
+            sent.update(kwargs)
+            return SimpleNamespace(
+                content=[SimpleNamespace(type="text", text='{"title": "Kontakt MASKED_EMAIL_1"}')],
+                stop_reason="end_turn",
+                usage=None,
+            )
+
+        claude._stream_or_fallback = stream
+
+        response = await claude.complete(
+            "Hent ut feltene",
+            f"Skjema for {EMAIL}",
+            attachments=[pdf, notes],
+            generation=Generation(name="spec", role="planner"),
         )
 
-        response = client.call_sync("Hent ut feltene", f"Skjema for {EMAIL}", attachments=[pdf, notes])
-
-        sent = client.anthropic_client.messages.create.call_args.kwargs
         blocks = sent["messages"][0]["content"]
         document = next(block for block in blocks if block["type"] == "document")
         assert document["source"]["data"] == pdf.data_base64

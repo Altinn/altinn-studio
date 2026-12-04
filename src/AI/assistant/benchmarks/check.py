@@ -129,13 +129,7 @@ def role_model(role: str) -> str:
     """The model the role resolves to, so a run is attributable without a stack."""
     from shared.config.base_config import resolved_role_models
 
-    resolved = resolved_role_models()
-    if role in resolved:
-        return resolved[role]
-
-    from agents.core.llm_adapter import build_adapter
-
-    return build_adapter(role).model
+    return resolved_role_models()[role]
 
 
 def _item_id(item: object, index: int) -> str:

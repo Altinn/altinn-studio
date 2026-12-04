@@ -1,6 +1,6 @@
 # Core loop and model adapters
 
-Code: `src/AI/assistant/agents/core/loop.py`, `src/AI/assistant/agents/core/compaction.py`, `src/AI/assistant/agents/core/messages.py`, `src/AI/assistant/agents/core/llm_adapter.py`, `src/AI/assistant/agents/services/llm/llm_client.py`, `src/AI/assistant/shared/utils/pii_masking.py`, `src/AI/assistant/shared/config/base_config.py`
+Code: `src/AI/assistant/agents/core/loop.py`, `src/AI/assistant/agents/core/compaction.py`, `src/AI/assistant/agents/core/messages.py`, `src/AI/assistant/agents/core/llm_adapter.py`, `src/AI/assistant/shared/utils/pii_masking.py`, `src/AI/assistant/shared/config/base_config.py`
 
 ## The loop
 
@@ -62,18 +62,18 @@ Compaction does not change the stored history. It makes a smaller copy for the n
 
 ## Model adapters
 
-The service has three model roles. The **actor** runs the loop. The **planner** runs spec. Nothing uses the **default** role. The request gate uses a decision model, `DECISION_MODEL`, which is not a language model. The model name decides the provider. A Claude model goes to Azure AI Foundry. Other models go to Azure OpenAI.
+The service has two model roles. The **actor** runs the loop. The **planner** runs spec. The request gate uses a decision model, `DECISION_MODEL`, which is not a language model. The model name decides the provider. A Claude model goes to Azure AI Foundry. Other models go to Azure OpenAI.
 
 ```mermaid
 flowchart LR
-  R["Role: actor, planner or default"] --> M["Model name from config"]
+  R["Role: actor or planner"] --> M["Model name from config"]
   M --> Q{"Claude model?"}
   Q -- Yes --> A["AnthropicAdapter, Azure AI Foundry"]
   Q -- No --> O["OpenAIAdapter, Azure OpenAI"]
 ```
 
-_Provider selection. The loop uses `build_adapter`. The other steps use `LLMClient`._
+_Provider selection. The loop and spec both use `build_adapter`._
 
-The default model of each role is in `src/AI/assistant/shared/config/base_config.py`. Environment variables can change each one. `GET /health` shows the model of each role. The messages inside the loop use the Anthropic shape (text, tool_use and tool_result blocks). The OpenAI adapter translates them. Only the Anthropic adapter streams. With a Claude actor, the user sees text and tool placeholders before the turn ends. The OpenAI adapter does not stream, so the text of each turn comes when the turn ends.
+The default model of each role is in `src/AI/assistant/shared/config/base_config.py`. Environment variables can change each one. `GET /health` shows the model of each role. The messages inside the loop use the Anthropic shape (text, tool_use and tool_result blocks). The OpenAI adapter translates them. Spec sends one message with no tools through `complete`, and an uploaded PDF or image goes in that message as an attachment block. Only the Anthropic adapter streams. With a Claude actor, the user sees text and tool placeholders before the turn ends. The OpenAI adapter does not stream, so the text of each turn comes when the turn ends.
 
 The model does not need personal identifiers for its task, so it does not get them. The code that calls a model replaces each identifier with a placeholder, for example `MASKED_EMAIL_1`, and replaces each placeholder in the response with its value. Thus the tools and the user get the real values. The content of a PDF or an image goes to the model without change. `pii_masking.py` keeps the placeholders of each session, so a value has the same placeholder in all model calls of the session.
