@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import classes from './CreateRelease.module.css';
 import type { ChangeEvent } from 'react';
-import { versionNameValid } from './utils';
+import { appStatusTextKeys, versionNameValid } from './utils';
 import { useBranchStatusQuery, useAppReleasesQuery, useOrgListQuery } from '../../../hooks/queries';
 import { useCreateReleaseMutation } from '../../../hooks/mutations';
 import { useGetSelectedScopesQuery } from '../../../hooks/queries/useGetSelectedScopesQuery';
@@ -38,11 +38,6 @@ import { ReleaseRefusal } from './ReleaseRefusal';
 export type CreateReleaseProps = {
   branchName: string;
 };
-const appStatusTextKeys: Record<BuildAppStatus, string> = {
-  UnderDevelopment: 'app_create_release.app_status_under_development',
-  Completed: 'app_create_release.app_status_completed',
-};
-
 const getDefaultAppStatus = (committedAppStatus: StatusOption | undefined): BuildAppStatus =>
   isBuildAppStatus(committedAppStatus) ? committedAppStatus : 'UnderDevelopment';
 
