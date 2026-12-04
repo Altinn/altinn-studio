@@ -384,4 +384,22 @@ describe('SupportedPaletteProvider', () => {
       expect(mockCreate.start).toHaveBeenCalled();
     });
   });
+
+  describe('signing task creation', () => {
+    it.each(['create.altinn-signing-task', 'create.altinn-user-controlled-signing-task'])(
+      '%s turns on the default validator',
+      (entry) => {
+        const result = provider.getPaletteEntries()({});
+
+        result[entry].action.click({});
+
+        expect(mockBpmnFactory.create).toHaveBeenCalledWith(
+          'altinn:SignatureConfig',
+          expect.objectContaining({
+            runDefaultValidator: { $type: 'altinn:RunDefaultValidator', value: true },
+          }),
+        );
+      },
+    );
+  });
 });

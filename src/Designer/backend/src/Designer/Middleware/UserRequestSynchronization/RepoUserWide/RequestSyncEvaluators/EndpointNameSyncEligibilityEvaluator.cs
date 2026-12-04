@@ -75,6 +75,14 @@ public class EndpointNameSyncEligibilityEvaluator : IRepoUserSyncEligibilityEval
             )
         },
         {
+            TrimmedControllerName(nameof(PolicyController)),
+            GenerateFrozenSet(
+                nameof(PolicyController.UpdateApplicationPolicy),
+                nameof(PolicyController.AddApplicationPolicyRule),
+                nameof(PolicyController.RemoveApplicationPolicyRule)
+            )
+        },
+        {
             TrimmedControllerName(nameof(ResourceAdminController)),
             GenerateFrozenSet(nameof(ResourceAdminController.UpdateResource))
         },

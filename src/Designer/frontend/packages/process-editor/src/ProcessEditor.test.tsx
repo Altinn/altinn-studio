@@ -16,6 +16,10 @@ import type * as React from 'react';
 import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
 import { ServerCodes } from 'app-shared/enums/ServerCodes';
 import { toast } from 'react-toastify';
+import { getMockBpmnElementForTask } from '../test/mocks/bpmnDetailsMock';
+import { BpmnModelerInstance } from './utils/bpmnModeler/BpmnModelerInstance';
+import type { TaskEvent } from './types/TaskEvent';
+import type { Policy } from 'app-shared/types/Policy';
 
 const mockBpmnXml: string = `<?xml version="1.0" encoding="UTF-8"?></xml>`;
 
@@ -68,6 +72,57 @@ describe('ProcessEditor', () => {
     renderProcessEditor({ queryClient: createQueryClientMock() });
 
     expect(screen.getByLabelText(textMock('process_editor.loading'))).toBeInTheDocument();
+  });
+
+  it('shows a spinner while loading the policy', () => {
+    renderProcessEditor({
+      bpmnXml: mockBpmnXml,
+      queryClient: queryClientWithAppData(),
+      queries: { getAppPolicy: vi.fn(() => new Promise<Policy>(() => {})) },
+    });
+
+    expect(screen.getByLabelText(textMock('process_editor.loading'))).toBeInTheDocument();
+  });
+
+  it("adds a signing task's data types when the editor closes before the policy rule is saved", async () => {
+    let saveRule: () => void;
+    const addAppPolicyRule = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          saveRule = resolve;
+        }),
+    );
+    const addDataTypeToAppMetadata = vi.fn(() => Promise.resolve());
+    (useBpmnContext as Mock).mockReturnValue({ bpmnDetails: null, isEditAllowed: true });
+    const { unmount } = renderProcessEditor({
+      bpmnXml: mockBpmnXml,
+      queryClient: queryClientWithAppData(),
+      queries: { addAppPolicyRule, addDataTypeToAppMetadata },
+      signatureAccessSupported: true,
+    });
+    await waitFor(() => expect(mockBpmnApiContextProps).toHaveBeenCalled());
+    const { onProcessTaskAdd } = mockBpmnApiContextProps.mock.lastCall[0] as BpmnApiContextProps;
+
+    act(() =>
+      onProcessTaskAdd({
+        taskType: 'signing',
+        taskEvent: {
+          element: { ...getMockBpmnElementForTask('signing'), id: 'Task_1' },
+        } as TaskEvent,
+      }),
+    );
+    await waitFor(() => expect(addAppPolicyRule).toHaveBeenCalled());
+    unmount();
+    saveRule();
+
+    await waitFor(() =>
+      expect(addDataTypeToAppMetadata).toHaveBeenCalledWith(
+        org,
+        app,
+        expect.objectContaining({ dataTypeId: 'signatureInformation-1234', minCount: 1 }),
+      ),
+    );
+    expect(BpmnModelerInstance.getExistingInstance()).toBeNull();
   });
 
   it('shows an error when the BPMN is missing', async () => {
@@ -191,10 +246,12 @@ const renderProcessEditor = ({
   bpmnXml = null,
   queryClient = createQueryClientMock(),
   queries = {},
+  signatureAccessSupported = false,
 }: {
   bpmnXml?: string | null;
   queryClient?: ReturnType<typeof createQueryClientMock>;
   queries?: Record<string, Mock>;
+  signatureAccessSupported?: boolean;
 } = {}) => {
   // The cached copy, and by default also the saved process the editor fetches when it opens
   queryClient.setQueryData([QueryKey.FetchBpmn, org, app], bpmnXml);
@@ -207,7 +264,7 @@ const renderProcessEditor = ({
         {...queries}
         client={queryClient}
       >
-        <ProcessEditor />
+        <ProcessEditor signatureAccessSupported={signatureAccessSupported} />
       </ServicesContextProvider>
     </TestAppRouter>,
   );

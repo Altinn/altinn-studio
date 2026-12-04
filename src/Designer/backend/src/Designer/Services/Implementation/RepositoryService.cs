@@ -25,6 +25,8 @@ using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.App;
 using Altinn.Studio.Designer.RepositoryClient.Model;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.PolicyAdmin;
+using Altinn.Studio.PolicyAdmin.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -1007,18 +1009,94 @@ public class RepositoryService : IRepository
     public async Task<bool> SavePolicy(string org, string repo, string resourceId, XacmlPolicy xacmlPolicy)
     {
         string policyPath = GetPolicyPath(org, repo, resourceId);
+        string xsd = await SerializePolicy(xacmlPolicy);
+        return await PolicyFileLock.RunAsync(
+            policyPath,
+            async () =>
+            {
+                await WriteTextAsync(policyPath, xsd);
+                return true;
+            }
+        );
+    }
 
-        string xsd;
-        await using (MemoryStream stream = new MemoryStream())
+    public Task<bool> UpdatePolicy(string org, string repo, Func<XacmlPolicy, XacmlPolicy> update)
+    {
+        string policyPath = GetPolicyPath(org, repo, null);
+        return PolicyFileLock.RunAsync(
+            policyPath,
+            async () =>
+            {
+                XacmlPolicy updatedPolicy = update(GetPolicy(org, repo, null));
+                if (updatedPolicy is null)
+                {
+                    return false;
+                }
+
+                await WriteTextAsync(policyPath, await SerializePolicy(updatedPolicy));
+                return true;
+            }
+        );
+    }
+
+    public Task<bool> AddPolicyRule(string org, string repo, PolicyRule rule)
+    {
+        string policyPath = GetPolicyPath(org, repo, null);
+        return PolicyFileLock.RunAsync(
+            policyPath,
+            () => EditPolicyFile(policyPath, policyDocument => PolicyRuleEditor.AddRule(policyDocument, rule))
+        );
+    }
+
+    public Task<bool> RemovePolicyRule(string org, string repo, string ruleId)
+    {
+        string policyPath = GetPolicyPath(org, repo, null);
+        return PolicyFileLock.RunAsync(
+            policyPath,
+            () =>
+                EditPolicyFile(policyPath, policyDocument => PolicyRuleEditor.RemovePermitRule(policyDocument, ruleId))
+        );
+    }
+
+    private static async Task<string> SerializePolicy(XacmlPolicy xacmlPolicy)
+    {
+        await using MemoryStream stream = new MemoryStream();
         await using (var xw = XmlWriter.Create(stream, new XmlWriterSettings { Indent = true, Async = true }))
         {
             XacmlSerializer.WritePolicy(xw, xacmlPolicy);
-            xw.Flush();
-            stream.Position = 0;
-            xsd = Encoding.UTF8.GetString(stream.ToArray());
+            await xw.FlushAsync();
         }
-        await WriteTextAsync(policyPath, xsd);
 
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static async Task<bool> EditPolicyFile(string policyPath, Func<XmlDocument, bool> edit)
+    {
+        byte[] policyBytes = await File.ReadAllBytesAsync(policyPath);
+        var policyDocument = new XmlDocument { PreserveWhitespace = true };
+        using (var policyStream = new MemoryStream(policyBytes))
+        {
+            policyDocument.Load(policyStream);
+        }
+
+        if (!edit(policyDocument))
+        {
+            return false;
+        }
+
+        bool hasByteOrderMark = policyBytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
+        await using var updatedStream = new MemoryStream();
+        using (
+            var writer = XmlWriter.Create(
+                updatedStream,
+                new XmlWriterSettings { Encoding = new UTF8Encoding(hasByteOrderMark) }
+            )
+        )
+        {
+            policyDocument.Save(writer);
+        }
+
+        await File.WriteAllBytesAsync(policyPath, updatedStream.ToArray());
         return true;
     }
 

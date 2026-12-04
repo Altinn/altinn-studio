@@ -31,33 +31,22 @@ public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<Proces
 
     public async Task Handle(ProcessTaskIdChangedEvent notification, CancellationToken cancellationToken)
     {
-        bool hasChanges = false;
         await _fileSyncHandlerExecutor.ExecuteWithExceptionHandlingAndConditionalNotification(
             notification.EditingContext,
             SyncErrorCodes.PolicyFileTaskIdSyncError,
             "App/config/authorization/policy.xml",
-            async () =>
-            {
-                var xacmlPolicy = _repository.GetPolicy(
+            () =>
+                _repository.UpdatePolicy(
                     notification.EditingContext.Org,
                     notification.EditingContext.Repo,
-                    null
-                );
-                var resourcePolicy = PolicyConverter.ConvertPolicy(xacmlPolicy);
-                if (TryChangeTaskIds(resourcePolicy, notification.OldId, notification.NewId))
-                {
-                    xacmlPolicy = PolicyConverter.ConvertPolicy(resourcePolicy);
-                    await _repository.SavePolicy(
-                        notification.EditingContext.Org,
-                        notification.EditingContext.Repo,
-                        null,
-                        xacmlPolicy
-                    );
-                    hasChanges = true;
-                }
-
-                return hasChanges;
-            }
+                    xacmlPolicy =>
+                    {
+                        var resourcePolicy = PolicyConverter.ConvertPolicy(xacmlPolicy);
+                        return TryChangeTaskIds(resourcePolicy, notification.OldId, notification.NewId)
+                            ? PolicyConverter.ConvertPolicy(resourcePolicy)
+                            : null;
+                    }
+                )
         );
     }
 

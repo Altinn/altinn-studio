@@ -8,6 +8,11 @@ export class BpmnModelerInstance {
   private static instance: BpmnModeler | null = null;
   private static currentRefContainer = null;
 
+  /** The modeler of the open editor, if any. Unlike getInstance, it never creates one. */
+  public static getExistingInstance(): BpmnModeler | null {
+    return BpmnModelerInstance.instance;
+  }
+
   public static destroyInstance(): void {
     if (BpmnModelerInstance.instance) {
       BpmnModelerInstance.instance.detach();
