@@ -1,0 +1,132 @@
+# The name that DIS Core's proxies (Altinn/altinn-platform-dis-proxies) route to.
+apiVersion: v1
+kind: Service
+metadata:
+  name: altinn-storage
+  labels:
+    app: storage
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 5010
+    protocol: TCP
+    appProtocol: http
+    name: http
+  selector:
+    app: storage
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storage
+  annotations:
+    altinn.studio/image: platform-storage:latest
+    altinn.studio/image-tag: latest
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: storage
+  template:
+    metadata:
+      labels:
+        app: storage
+        azure.workload.identity/use: "true"
+      annotations:
+        linkerd.io/inject: enabled
+        azure.workload.identity/skip-containers: linkerd-proxy;linkerd-init
+        # The same 5s and 50s as UseGracefulShutdown in Program.cs.
+        config.alpha.linkerd.io/proxy-wait-before-exit-seconds: "5"
+        config.linkerd.io/shutdown-grace-period: "50s"
+        config.linkerd.io/skip-outbound-ports: "443,5432,6432"
+    spec:
+      serviceAccountName: storage
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: access-token
+          secret:
+            secretName: storage-access-token
+      containers:
+        - name: storage
+          image: ""
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: http
+              containerPort: 5010
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: storage-settings
+          env:
+          - name: ASPNETCORE_URLS
+            value: http://+:5010
+          - name: ASPNETCORE_ENVIRONMENT
+            value: set-per-environment
+          # Storage in the platform cluster migrates the database the two share.
+          - name: PostgreSqlSettings__MigrateOnStartup
+            value: "false"
+          # As in the platform cluster in at22. Changes are then neither queued for nor sent to
+          # Dialogporten.
+          - name: WolverineSettings__EnableSending
+            value: "false"
+          # DIS Core's proxies to Authorization and Register in the platform cluster.
+          - name: PlatformSettings__ApiAuthorizationEndpoint
+            value: http://altinn-authorization.default.svc.cluster.local/authorization/api/v1/
+          - name: RegisterServiceSettings__ApiRegisterEndpoint
+            value: http://altinn-register.default.svc.cluster.local/register/api/v1/
+          # Storage calls itself.
+          - name: GeneralSettings__OndemandEndpoint
+            value: http://altinn-storage.product-studio-storage.svc.cluster.local/storage/api/v1/
+          - name: GeneralSettings__PdfGeneratorEndpoint
+            value: http://pdf-generator.product-studio-legacy-pdf.svc.cluster.local/pdf
+          - name: GeneralSettings__Hostname
+            value: set-per-environment
+          - name: GeneralSettings__OpenIdWellKnownEndpoint
+            value: set-per-environment
+          volumeMounts:
+            # Altinn.Common.AccessTokenClient reads accesstokencredentials.pfx from this folder.
+            - name: access-token
+              mountPath: /accesstoken
+              readOnly: true
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1024Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 5010
+            failureThreshold: 30
+            periodSeconds: 2
+            timeoutSeconds: 1
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5010
+            periodSeconds: 3
+            failureThreshold: 3
+            timeoutSeconds: 1
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5010
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 1
