@@ -1,0 +1,237 @@
+---
+# Source: deployment/templates/secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-fixed-replicas-deployment-secrets
+  annotations:
+    "helm.sh/resource-policy": keep
+  labels:
+    app: ttd-fixed-replicas-deployment
+    chart: deployment-3.13.0
+    release: ttd-fixed-replicas
+    heritage: Helm
+type: Opaque
+immutable: false
+---
+# Source: deployment/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: ttd-fixed-replicas-deployment
+  labels:
+    app: ttd-fixed-replicas-deployment
+    chart: deployment-3.13.0
+    release: ttd-fixed-replicas
+    heritage: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 5005
+      protocol: TCP
+      appProtocol: http
+      name: http
+  selector:
+    app: ttd-fixed-replicas-deployment
+    release: ttd-fixed-replicas
+  ipFamilyPolicy: PreferDualStack
+  ipFamilies:
+    - IPv4
+    - IPv6
+---
+# Source: deployment/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ttd-fixed-replicas-deployment-v2
+  labels:
+    app: ttd-fixed-replicas-deployment
+    chart: deployment-3.13.0
+    release: ttd-fixed-replicas
+    heritage: Helm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ttd-fixed-replicas-deployment
+  template:
+    metadata:
+      labels:
+        app: ttd-fixed-replicas-deployment
+        release: ttd-fixed-replicas
+      annotations:
+        altinn.studio/build-id: "1"
+        altinn.studio/deployment-id: deployment-id
+        altinn.studio/source-environment: prod
+        linkerd.io/inject: enabled
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
+        config.linkerd.io/skip-outbound-ports: "443"
+        config.alpha.linkerd.io/proxy-wait-before-exit-seconds: "5"
+        config.linkerd.io/shutdown-grace-period: "290s"
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - ttd-fixed-replicas-deployment
+              topologyKey: kubernetes.io/hostname
+            weight: 100
+      terminationGracePeriodSeconds: 300
+      containers:
+        - name: deployment
+          image: "ttdaltinnregistry01.azurecr.io/ttd-fixed-replicas:release-tag"
+          imagePullPolicy: Always
+          env:
+            - name: PlatformSettings__SubscriptionKey
+              value: "subscription-key"
+            - name: AppSettings__AppInsightsRoleName
+              value: "fixed-replicas"
+            - name: AppSettings__AppVersion
+              value: "release-tag"
+            - name: ALTINN_KEYS_DIRECTORY
+              value: "/mnt/keys"
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.uid
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.pod.uid=$(POD_UID)"
+          envFrom:
+            - configMapRef:
+                name: apps-runtime-common-config-env
+            - secretRef:
+                name: apps-runtime-common-secrets-env
+            - secretRef:
+                name: apps-runtime-telemetry-env
+                optional: true
+          ports:
+            - containerPort: 5005
+              name: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 3000
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: datakeys
+              mountPath: /mnt/keys
+            - name: accesstoken
+              mountPath: /accesstoken
+            - name: altinn-appsettings-secret
+              mountPath: /altinn-appsettings-secret
+            - name: app-secrets-volume
+              mountPath: /mnt/app-secrets
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 5005
+            failureThreshold: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5005
+            initialDelaySeconds: 30
+            failureThreshold: 3
+            periodSeconds: 3
+            timeoutSeconds: 30
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5005
+            initialDelaySeconds: 3
+            failureThreshold: 3
+            periodSeconds: 10
+            timeoutSeconds: 30
+      volumes:
+        - name: datakeys
+          persistentVolumeClaim:
+            claimName: keys
+        - name: accesstoken
+          secret:
+            secretName: accesstoken
+        - name: altinn-appsettings-secret
+          secret:
+            secretName: altinn-appsettings-secret
+        - name: app-secrets-volume
+          projected:
+            sources:
+              - secret:
+                  name: ttd-fixed-replicas-deployment-secrets
+---
+# Source: deployment/templates/ingressRoute.yaml
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ttd-fixed-replicas-ingress-route
+spec:
+  entryPoints:
+  - http
+  - https
+  routes:
+  - match: Host(`ttd.apps.altinn.no`)&&PathPrefix(`/ttd/fixed-replicas/`)||Host(`ttd.apps.altinn.no`)&&Path(`/ttd/fixed-replicas`)
+    kind: Rule
+    services:
+    - name: ttd-fixed-replicas-deployment
+      port: 80
+    middlewares:
+      - name: hsts-header
+      - name: ttd-fixed-replicas-deployment
+---
+# Source: deployment/templates/middleware.yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ttd-fixed-replicas-deployment
+spec:
+  headers:
+    customRequestHeaders:
+      l5d-dst-override: ttd-fixed-replicas-deployment.default.svc.cluster.local:80
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: ttd-fixed-replicas-deployment
+  labels:
+    app: ttd-fixed-replicas-deployment
+    chart: deployment-3.13.0
+    release: ttd-fixed-replicas
+    heritage: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app: ttd-fixed-replicas-deployment
+  port: http
+  proxyProtocol: HTTP/1
+  accessPolicy: all-unauthenticated
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta1
+kind: ServerAuthorization
+metadata:
+  name: ttd-fixed-replicas-deployment
+  labels:
+    app: ttd-fixed-replicas-deployment
+    chart: deployment-3.13.0
+    release: ttd-fixed-replicas
+    heritage: Helm
+spec:
+  server:
+    name: ttd-fixed-replicas-deployment
+  client:
+    meshTLS:
+      identities:
+        - "*"

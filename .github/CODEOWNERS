@@ -37,6 +37,7 @@ src/AI/augmenter-agent/**/docker-compose.yaml                             @Erlin
 src/AI/augmenter-agent/**/dockerfile*                                     @ErlingHauan
 
 # Squad Kjøring
+.github/workflows/app-chart-test.yaml                                     @altinn/team-altinn-studio-kjoring
 .github/workflows/cli-build-test.yaml                                     @altinn/team-altinn-studio-kjoring
 .github/workflows/common-go-build.yaml                                    @altinn/team-altinn-studio-kjoring
 .github/workflows/construct-environments-script-test.yaml                 @altinn/team-altinn-studio-kjoring
@@ -45,6 +46,7 @@ src/AI/augmenter-agent/**/dockerfile*                                     @Erlin
 .github/workflows/deploy-lhci-server.yaml                                 @altinn/team-altinn-studio-kjoring
 .github/workflows/deploy-loadbalancer.yaml                                @altinn/team-altinn-studio-kjoring
 .github/workflows/deploy-repositories.yaml                                @altinn/team-altinn-studio-kjoring
+.github/workflows/deploy-runtime-app-chart.yaml                           @altinn/team-altinn-studio-kjoring
 .github/workflows/deploy-runtime-apps-config.yaml                         @altinn/team-altinn-studio-kjoring
 .github/workflows/deploy-runtime-flux-config.yaml                         @altinn/team-altinn-studio-kjoring
 .github/workflows/deploy-runtime-gateway.yaml                             @altinn/team-altinn-studio-kjoring
@@ -79,6 +81,7 @@ src/AI/augmenter-agent/**/dockerfile*                                     @Erlin
 .github/workflows/validate-renovate.yaml                                  @altinn/team-altinn-studio-kjoring
 charts/altinn-loadbalancer-config/**/Chart.yaml                           @altinn/team-altinn-studio-kjoring
 charts/altinn-loadbalancer/**/Chart.yaml                                  @altinn/team-altinn-studio-kjoring
+charts/app/**/Chart.yaml                                                  @altinn/team-altinn-studio-kjoring
 charts/gitea-org-runner-config/**/Chart.yaml                              @altinn/team-altinn-studio-kjoring
 charts/gitea-org-runner/**/Chart.yaml                                     @altinn/team-altinn-studio-kjoring
 src/ci/**/Dockerfile*                                                     @altinn/team-altinn-studio-kjoring
