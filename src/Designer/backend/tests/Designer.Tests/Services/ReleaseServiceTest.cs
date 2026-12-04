@@ -29,6 +29,7 @@ using Designer.Tests.Utils;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Rest.TransientFaultHandling;
 using Moq;
@@ -76,6 +77,15 @@ public class ReleaseServiceTest
                 r.Accept(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(new AcceptedCommit(Sha, AcceptedReleases.Of("8.11.0")));
+        _applicationMetadataService
+            .Setup(s =>
+                s.GetApplicationMetadataJsonFromSpecificReference(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                )
+            )
+            .ReturnsAsync("{}");
     }
 
     [Fact]
@@ -476,7 +486,8 @@ public class ReleaseServiceTest
             GetAzureDevOpsSettings(),
             _generalSettings,
             _apiKeyService.Object,
-            _fakeTimeProvider
+            _fakeTimeProvider,
+            NullLogger<ReleaseService>.Instance
         );
     }
 
@@ -555,7 +566,12 @@ public class ReleaseServiceTest
             Times.Once
         );
         _releaseRepository.Verify(
-            r => r.Create(It.Is<ReleaseEntity>(release => release.TargetCommitish == StatusCommitId)),
+            r =>
+                r.Create(
+                    It.Is<ReleaseEntity>(release =>
+                        release.TargetCommitish == StatusCommitId && release.AppStatus == AppStatus.Completed
+                    )
+                ),
             Times.Once
         );
     }
@@ -582,7 +598,18 @@ public class ReleaseServiceTest
         await releaseService.CreateAsync(releaseEntity);
 
         // Assert
-        _applicationMetadataService.VerifyNoOtherCalls();
+        _applicationMetadataService.Verify(
+            s =>
+                s.CommitAppStatusAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<AppStatus>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
         _azureDevOpsBuildClient.Verify(
             b =>
                 b.QueueAsync(
@@ -590,6 +617,84 @@ public class ReleaseServiceTest
                     It.IsAny<int>(),
                     It.IsAny<CancellationToken>()
                 ),
+            Times.Once
+        );
+    }
+
+    [Theory]
+    [InlineData("""{"status": "Completed"}""", AppStatus.Completed)]
+    [InlineData("""{"status": "UnderDevelopment"}""", AppStatus.UnderDevelopment)]
+    [InlineData("""{"status": "Withdrawn"}""", null)]
+    [InlineData("{}", null)]
+    public async Task CreateAsync_WithoutAppStatus_StoresTheCommittedStatusOnTheRelease(
+        string appMetadataJson,
+        AppStatus? expectedAppStatus
+    )
+    {
+        // Arrange
+        const string BaseCommitId = "eec136ac2d31cf984d2053df79f181b99c3b4db5";
+        ReleaseEntity releaseEntity = new()
+        {
+            TagName = "1",
+            Name = "1",
+            Body = "test-app",
+            TargetCommitish = BaseCommitId,
+            Org = _org,
+            App = _app,
+        };
+        SetupSuccessfulBuild();
+        _applicationMetadataService
+            .Setup(s => s.GetApplicationMetadataJsonFromSpecificReference(_org, _app, BaseCommitId))
+            .ReturnsAsync(appMetadataJson);
+
+        ReleaseService releaseService = CreateReleaseService();
+
+        // Act
+        await releaseService.CreateAsync(releaseEntity);
+
+        // Assert
+        _releaseRepository.Verify(
+            r => r.Create(It.Is<ReleaseEntity>(release => release.AppStatus == expectedAppStatus)),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithoutAppStatus_WhenTheStatusCannotBeRead_BuildsWithoutAStatus()
+    {
+        // Arrange
+        const string BaseCommitId = "eec136ac2d31cf984d2053df79f181b99c3b4db5";
+        ReleaseEntity releaseEntity = new()
+        {
+            TagName = "1",
+            Name = "1",
+            Body = "test-app",
+            TargetCommitish = BaseCommitId,
+            Org = _org,
+            App = _app,
+        };
+        SetupSuccessfulBuild();
+        _applicationMetadataService
+            .Setup(s => s.GetApplicationMetadataJsonFromSpecificReference(_org, _app, BaseCommitId))
+            .ThrowsAsync(new InvalidOperationException("Invalid JSON input"));
+
+        ReleaseService releaseService = CreateReleaseService();
+
+        // Act
+        await releaseService.CreateAsync(releaseEntity);
+
+        // Assert
+        _azureDevOpsBuildClient.Verify(
+            b =>
+                b.QueueAsync(
+                    It.Is<QueueBuildParameters>(p => p.AppCommitId == BaseCommitId),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+        _releaseRepository.Verify(
+            r => r.Create(It.Is<ReleaseEntity>(release => release.AppStatus == null)),
             Times.Once
         );
     }

@@ -26,6 +26,7 @@ using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Models;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Altinn.Studio.Designer.ViewModels.Response;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Rest.TransientFaultHandling;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
@@ -46,6 +47,7 @@ public class ReleaseService : IReleaseService
     private readonly GeneralSettings _generalSettings;
     private readonly IApiKeyService _apiKeyService;
     private readonly TimeProvider _timeProvider;
+    private readonly ILogger<ReleaseService> _logger;
 
     /// <summary>
     /// Constructor
@@ -61,7 +63,8 @@ public class ReleaseService : IReleaseService
         AzureDevOpsSettings azureDevOpsOptions,
         GeneralSettings generalSettings,
         IApiKeyService apiKeyService,
-        TimeProvider timeProvider
+        TimeProvider timeProvider,
+        ILogger<ReleaseService> logger
     )
     {
         _azureDevOpsSettings = azureDevOpsOptions;
@@ -75,6 +78,7 @@ public class ReleaseService : IReleaseService
         _generalSettings = generalSettings;
         _apiKeyService = apiKeyService;
         _timeProvider = timeProvider;
+        _logger = logger;
     }
 
     /// <inheritdoc/>
@@ -91,10 +95,9 @@ public class ReleaseService : IReleaseService
         {
             // The app serves applicationmetadata.json from its image, so the status is committed, to the branch being
             // built, before the commit is accepted and built. The commit stays there if accepting it or queuing the
-            // build fails below.
-            // A retry then finds the status in place and makes no new commit. Gitea commits on top of the head of the
-            // branch when the update is made, and only checks that this file is unchanged, so a push to another file
-            // just before that ends up in the build.
+            // build fails below. A retry then finds the status in place and makes no new commit. Gitea commits on top
+            // of the head of the branch when the update is made, and only checks that this file is unchanged, so a push
+            // to another file just before that ends up in the build.
             release.TargetCommitish = await _applicationMetadataService.CommitAppStatusAsync(
                 release.Org,
                 release.App,
@@ -113,6 +116,7 @@ public class ReleaseService : IReleaseService
             cancellationToken
         );
         release.TargetCommitish = acceptedCommit.Commit;
+        release.AppStatus = appStatus ?? await GetCommittedAppStatus(release);
         AcceptedRelease accepted = acceptedCommit.Release;
         IReadOnlyDictionary<string, string> record = accepted.Record();
 
@@ -190,6 +194,35 @@ public class ReleaseService : IReleaseService
         releaseEntity.Build.Finished = release.Build.Finished;
 
         await _releaseRepository.Update(releaseEntity);
+    }
+
+    /// <summary>
+    /// Reads the status already committed in the built commit. The status on the release is only shown in the release
+    /// list, so a failure to read it is logged and does not stop the build.
+    /// </summary>
+    private async Task<AppStatus?> GetCommittedAppStatus(ReleaseEntity release)
+    {
+        try
+        {
+            string appMetadataJson = await _applicationMetadataService.GetApplicationMetadataJsonFromSpecificReference(
+                release.Org,
+                release.App,
+                release.TargetCommitish
+            );
+            AppStatus? committedAppStatus = ApplicationMetadataJsonHelper.GetStatus(appMetadataJson);
+            return committedAppStatus?.IsReleaseStatus() == true ? committedAppStatus : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                ex,
+                "Could not read the app status in commit {CommitId} of {Org}/{App}",
+                release.TargetCommitish,
+                release.Org,
+                release.App
+            );
+            return null;
+        }
     }
 
     private async Task ValidateUniquenessOfRelease(ReleaseEntity release, CancellationToken _)
