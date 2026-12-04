@@ -40,7 +40,7 @@ export function updateIncrementalValidations(
   // Task errors are kept from state, not derived from the issues, because the bootstrap builds them from the task-level
   // issues only
   previousTaskValidations: BaseValidation[],
-  // Returns undefined when the issue's row was deleted
+  // Returns the same issue when it did not move, and undefined when its row was deleted
   moveWithItsRows: (issue: BackendValidationIssue) => BackendValidationIssue | undefined = (issue) => issue,
 ) {
   const movedIssues = previousBackendIssues.flatMap((issue) => moveWithItsRows(issue) ?? []);
