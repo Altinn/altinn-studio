@@ -65,8 +65,8 @@ export function FormPage({ currentPageId }: { currentPageId: string | undefined 
   const { langAsString } = useLanguage();
   const { mainIds, errorReportIds, formErrors, taskErrors } = useFormState(currentPageId);
   const allErrors = [...formErrors, ...taskErrors];
-  // When all errors are checked again only on submit, the heading must stay true after the user has corrected them. One
-  // note then says what to do for all of them, instead of a mark on each.
+  // When all errors are checked again only on submit, the usual heading would ask the user to correct errors they may
+  // already have corrected
   const allCheckedOnlyOnSubmit = allErrors.length > 0 && allErrors.every(isCheckedOnlyOnSubmit);
   const textResources = useTextResources();
   const validationBoundaryActive = FormStore.raw.useSelector(
@@ -115,12 +115,10 @@ export function FormPage({ currentPageId }: { currentPageId: string | undefined 
           <ErrorReport
             show={validationBoundaryActive && allErrors.length > 0}
             heading={allCheckedOnlyOnSubmit ? <Lang id='form_filler.error_report_header_found_on_submit' /> : undefined}
-            note={allCheckedOnlyOnSubmit ? <Lang id='form_filler.error_report_submit_again' /> : undefined}
             errors={
               <ErrorReportList
                 formErrors={formErrors}
                 taskErrors={taskErrors}
-                markSubmitAgain={!allCheckedOnlyOnSubmit}
               />
             }
           >

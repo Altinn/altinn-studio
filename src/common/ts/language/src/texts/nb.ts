@@ -83,8 +83,6 @@ export function nb() {
     'form_filler.dropdown_alert': 'Er du sikker på at du vil endre til <b>{0}</b>?',
     'form_filler.error_report_header': 'Du må rette disse feilene før du kan gå videre',
     'form_filler.error_report_header_found_on_submit': 'Disse feilene ble funnet da du sendte inn',
-    'form_filler.error_report_submit_again':
-      'Disse feilene blir først sjekket på nytt når du sender inn.',
     'form_filler.error_required': 'Du må fylle ut {0}',
     'form_filler.file_upload_valid_file_format_all': 'alle',
     'form_filler.file_uploader_add_attachment': 'Legg til flere vedlegg',

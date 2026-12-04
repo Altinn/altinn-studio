@@ -235,7 +235,6 @@ describe('BackendValidation', () => {
   });
 
   describe('issues from validators that do not run on save', () => {
-    const submitAgainNote = 'Disse feilene blir først sjekket på nytt når du sender inn.';
     const defaultHeading = 'Du må rette disse feilene før du kan gå videre';
     const foundOnSubmitHeading = 'Disse feilene ble funnet da du sendte inn';
     const submitAgainMark = '(Sjekkes på nytt når du sender inn)';
@@ -291,25 +290,22 @@ describe('BackendValidation', () => {
       expect(screen.getAllByText('Slow component error').length).toBeGreaterThan(0);
       // Other errors need fixing before submit, so the usual heading stays, and each slow error is marked
       expect(screen.getByText(defaultHeading)).toBeInTheDocument();
-      expect(screen.queryByText(submitAgainNote)).not.toBeInTheDocument();
       expect(markedInErrorReport()).toHaveLength(3);
       // Also on the field error and the component error, which both show on the phone number field
       expect(screen.getAllByText(submitAgainMark)).toHaveLength(5);
     });
 
-    it('share one heading and note in the error report when all errors are checked again on submit', async () => {
+    it('get their own heading in the error report when all errors are checked again on submit', async () => {
       const user = userEvent.setup();
       await render();
       rejectProcessNext(rejectedIssues.filter((issue) => issue.noIncrementalUpdates));
       await user.click(screen.getByRole('button', { name: 'Submit' }));
 
-      await screen.findByText(submitAgainNote);
       // The default heading would tell the user to correct errors they may already have corrected
-      expect(screen.getByText(foundOnSubmitHeading)).toBeInTheDocument();
+      await screen.findByText(foundOnSubmitHeading);
       expect(screen.queryByText(defaultHeading)).not.toBeInTheDocument();
-      expect(markedInErrorReport()).toHaveLength(0);
-      // Fields are still marked one by one
-      expect(screen.getAllByText(submitAgainMark)).toHaveLength(2);
+      expect(markedInErrorReport()).toHaveLength(3);
+      expect(screen.getAllByText(submitAgainMark)).toHaveLength(5);
     });
 
     it('are kept when the other validators are fetched again', async () => {

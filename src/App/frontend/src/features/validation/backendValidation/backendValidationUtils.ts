@@ -221,17 +221,22 @@ export function mapValidatorGroupsToDataModelValidations(
 }
 
 /**
- * Replaces all backend validation state with a full set of issues. These can be put together from more than one
- * response, so `initial` is the response that waitForValidation compares with the cached one.
+ * Replaces all backend validation state with a full set of issues
  */
-export function applyInitialValidations(
-  issues: BackendValidationIssue[],
-  updateBackendValidations: FormStoreState['validation']['updateBackendValidations'],
-  initial = issues,
-) {
+export function replaceBackendIssues({
+  issues,
+  response,
+  updateBackendValidations,
+}: {
+  issues: BackendValidationIssue[];
+  // The issues can be put together from more than one response. This is the one waitForValidation compares with the
+  // cached response.
+  response: BackendValidationIssue[];
+  updateBackendValidations: FormStoreState['validation']['updateBackendValidations'];
+}) {
   updateBackendValidations(
     mapValidatorGroupsToDataModelValidations(mapBackendValidationsToValidatorGroups(issues)),
-    { initial },
+    { initial: response },
     mapBackendIssuesToTaskValidations(issues),
     mapBackendIssuesToComponentValidations(issues),
     issues,

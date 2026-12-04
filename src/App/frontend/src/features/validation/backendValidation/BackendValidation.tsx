@@ -4,7 +4,7 @@ import deepEqual from 'fast-deep-equal';
 
 import { useBackendValidationQuery } from 'src/core/queries/backendValidation';
 import { FormStore } from 'src/features/form/FormContext';
-import { applyInitialValidations } from 'src/features/validation/backendValidation/backendValidationUtils';
+import { replaceBackendIssues } from 'src/features/validation/backendValidation/backendValidationUtils';
 
 export function BackendValidation() {
   const store = FormStore.raw.useStore();
@@ -20,11 +20,11 @@ export function BackendValidation() {
     }
     // The query does not run the validators that skip saves, so their issues from the last submit stay
     const keptIssues = backendIssues.filter((issue) => issue.noIncrementalUpdates);
-    applyInitialValidations(
-      [...queriedInitialValidations.filter((issue) => !issue.noIncrementalUpdates), ...keptIssues],
+    replaceBackendIssues({
+      issues: [...queriedInitialValidations.filter((issue) => !issue.noIncrementalUpdates), ...keptIssues],
+      response: queriedInitialValidations,
       updateBackendValidations,
-      queriedInitialValidations,
-    );
+    });
   }, [queriedInitialValidations, store, updateBackendValidations]);
 
   return null;

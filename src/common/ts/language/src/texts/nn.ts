@@ -83,8 +83,6 @@ export function nn() {
     'form_filler.back_to_page': 'Attende til {0}',
     'form_filler.error_report_header': 'Du må retta desse feila før du kan gå vidare',
     'form_filler.error_report_header_found_on_submit': 'Desse feila vart funne då du sende inn',
-    'form_filler.error_report_submit_again':
-      'Desse feila blir først sjekka på nytt når du sender inn.',
     'form_filler.error_required': 'Du må fylla ut {0}',
     'form_filler.file_upload_valid_file_format_all': 'alle',
     'form_filler.file_uploader_add_attachment': 'Legg til fleire vedlegg',

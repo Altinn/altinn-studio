@@ -83,7 +83,6 @@ export function en() {
     'form_filler.back_to_page': 'Back to {0}',
     'form_filler.error_report_header': 'These need to be corrected before continuing',
     'form_filler.error_report_header_found_on_submit': 'These errors were found when you submitted',
-    'form_filler.error_report_submit_again': 'These errors are only checked again when you submit.',
     'form_filler.error_required': 'You have to fill out {0}',
     'form_filler.file_upload_valid_file_format_all': 'all',
     'form_filler.file_uploader_add_attachment': 'Add more attachments',
