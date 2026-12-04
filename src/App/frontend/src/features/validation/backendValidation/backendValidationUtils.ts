@@ -1,4 +1,5 @@
 import dot from 'dot-object';
+import deepEqual from 'fast-deep-equal';
 import { v4 as uuidv4 } from 'uuid';
 
 import { ALTINN_ROW_ID } from 'src/features/formData/types';
@@ -293,4 +294,20 @@ export function moveIssueWithItsRows(
   // rowIndexes belong to componentId, and only follow the field when they point to the same rows
   const movesRowIndexes = issue.rowIndexes?.length === rowIndexes.length;
   return { ...issue, field, ...(movesRowIndexes ? { rowIndexes } : {}) };
+}
+
+/**
+ * Whether a save changed the value at an issue's field. `moved` is the issue from moveIssueWithItsRows, so its field
+ * points to the same rows after the save. Data that is not loaded counts as unchanged.
+ */
+export function hasSavedValueChanged(
+  issue: BackendValidationIssue,
+  moved: BackendValidationIssue,
+  before: object | undefined,
+  after: object | undefined,
+): boolean {
+  if (!issue.field || !moved.field || !before || !after) {
+    return false;
+  }
+  return !deepEqual(dot.pick(issue.field, before), dot.pick(moved.field, after));
 }

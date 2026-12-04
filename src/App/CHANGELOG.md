@@ -17,7 +17,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- After a rejected submit, validators with `NoIncrementalValidation` no longer run again after every save. Their errors stay until the next submit, with a text that says they are only checked again on submit. ([#21338](https://github.com/Altinn/altinn-studio/issues/21338))
+- After a rejected submit, validators with `NoIncrementalValidation` no longer run again after every save. Their errors stay, marked as checked again on submit, until the next submit or until the field they belong to is changed. ([#21338](https://github.com/Altinn/altinn-studio/issues/21338))
 
 ## [9.0.0-preview.17] - 2026-12-03
 
