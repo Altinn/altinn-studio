@@ -58,6 +58,15 @@ spec:
         traces:
           span:
             - resource.attributes["service.name"] != "studio-loadbalancer"
+      # spanmetrics weights each span by the sampling threshold in its trace state. nginx traces every request but
+      # copies the trace state from the caller's traceparent, so one request with a 25% threshold would count as four.
+      # Only this branch's copy of the spans loses it; the trace pipelines keep it.
+      transform/loadbalancer_trace_state:
+        error_mode: ignore
+        trace_statements:
+          - context: span
+            statements:
+              - set(span.trace_state, "")
       # spanmetrics names its counter after its namespace, with .calls added.
       transform/loadbalancer_requests:
         error_mode: ignore
@@ -72,7 +81,7 @@ spec:
       forward/logs: {}
       # nginx's OpenTelemetry module exports only traces, so the load balancer's request counter is derived from its
       # spans, before tail sampling drops most of them. It leaves out what nginx doesn't trace: SignalR's /hubs/, the
-      # observability endpoint and the plain HTTP redirect. It counts by the TLS version and key exchange group the load
+      # observability endpoint, the plain HTTP redirect and preview's host. It counts by the TLS version and key exchange group the load
       # balancer sets on its spans (src/load-balancer/k8s/ssl/ssl.conf), to show how much traffic uses TLS 1.2 or a
       # key exchange without ML-KEM. The router spreads the spans over both gateways, and each counts its share. The
       # counter is cumulative, as Victoria expects, and spanmetrics adds collector.instance.id to keep the two
@@ -130,7 +139,7 @@ spec:
           exporters: [otlp_http/victoria]
         traces/loadbalancer_requests:
           receivers: [forward/traces]
-          processors: [filter/loadbalancer_spans]
+          processors: [filter/loadbalancer_spans, transform/loadbalancer_trace_state]
           exporters: [spanmetrics/loadbalancer_requests]
         metrics/loadbalancer_requests:
           receivers: [spanmetrics/loadbalancer_requests]
