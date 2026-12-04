@@ -35,6 +35,9 @@ export const BranchDropdown = () => {
   const isLoading = isLoadingData || isLoadingOperations;
   const canDeleteCurrentBranch = currentBranch !== DEFAULT_APP_BRANCH;
   const branchNames = branchList?.map((branch) => branch.name) ?? [];
+  const orderedBranchNames = branchNames.includes(DEFAULT_APP_BRANCH)
+    ? [DEFAULT_APP_BRANCH, ...branchNames.filter((name) => name !== DEFAULT_APP_BRANCH)]
+    : branchNames;
   const shouldDisplayBranchList = branchNames.length > 1;
 
   if (isLoading) {
@@ -64,7 +67,7 @@ export const BranchDropdown = () => {
         />
         {shouldDisplayBranchList && (
           <BranchList
-            branchNames={branchNames}
+            branchNames={orderedBranchNames}
             currentBranch={currentBranch}
             onBranchClick={checkoutExistingBranch}
           />
@@ -73,7 +76,7 @@ export const BranchDropdown = () => {
       <CreateBranchDialog
         isOpen={showCreateDialog}
         onClose={() => setShowCreateDialog(false)}
-        existingBranchNames={branchNames}
+        existingBranchNames={orderedBranchNames}
         onCreateBranch={checkoutNewBranch}
         isLoading={isLoading}
         createError={createError}
