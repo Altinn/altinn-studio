@@ -1,4 +1,33 @@
 ---
+# Source: deployment/templates/podDisruptionBudget.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ttd-no-values-app-deployment
+  labels:
+    app: ttd-no-values-app-deployment
+    chart: deployment-3.14.0
+    release: ttd-no-values-app
+    heritage: Helm
+spec:
+  # Lets drains evict pods that are not ready, so one broken replica cannot block a node drain.
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: ttd-no-values-app-deployment
+---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-no-values-app-deployment
+  labels:
+    app: ttd-no-values-app-deployment
+    chart: deployment-3.14.0
+    release: ttd-no-values-app
+    heritage: Helm
+---
 # Source: deployment/templates/secret.yaml
 apiVersion: v1
 kind: Secret
@@ -8,7 +37,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-no-values-app-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-no-values-app
     heritage: Helm
 type: Opaque
@@ -21,7 +50,7 @@ metadata:
   name: ttd-no-values-app-deployment
   labels:
     app: ttd-no-values-app-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-no-values-app
     heritage: Helm
 spec:
@@ -47,7 +76,7 @@ metadata:
   name: ttd-no-values-app-deployment-v2
   labels:
     app: ttd-no-values-app-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-no-values-app
     heritage: Helm
 spec:
@@ -129,6 +158,8 @@ spec:
             - name: app-secrets-volume
               mountPath: /mnt/app-secrets
               readOnly: true
+      serviceAccountName: ttd-no-values-app-deployment
+      automountServiceAccountToken: false
       volumes:
         - name: datakeys
           persistentVolumeClaim:
@@ -211,7 +242,7 @@ metadata:
   name: ttd-no-values-app-deployment
   labels:
     app: ttd-no-values-app-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-no-values-app
     heritage: Helm
 spec:
@@ -229,7 +260,7 @@ metadata:
   name: ttd-no-values-app-deployment
   labels:
     app: ttd-no-values-app-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-no-values-app
     heritage: Helm
 spec:

@@ -1,6 +1,6 @@
-// Renders each fixture the way a deploy to each of its environments does, compares the output with its snapshot and
-// validates it against the Kubernetes and CRD schemas. A change to the chart or to deploy-app.yaml shows up as a
-// change to the snapshots. Run with UPDATE_SNAPSHOTS=1 to write them.
+// Renders each fixture the way a deploy to each of its environments does, adds the values in its setupValues, compares
+// the output with its snapshot and validates it against the Kubernetes and CRD schemas. A change to the chart or to
+// deploy-app.yaml shows up as a change to the snapshots. Run with UPDATE_SNAPSHOTS=1 to write them.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,16 @@ const update = process.env.UPDATE_SNAPSHOTS === '1';
 const CRD_SCHEMAS =
   'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json';
 
+// Merges maps as Helm merges values: a map merges into a map, anything else replaces.
+function merge(target, source) {
+  const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const result = { ...target };
+  for (const [key, value] of Object.entries(source)) {
+    result[key] = isMap(result[key]) && isMap(value) ? merge(result[key], value) : value;
+  }
+  return result;
+}
+
 function validate(manifests) {
   const result = spawnSync(
     'kubeconform',
@@ -28,10 +38,11 @@ function validate(manifests) {
 
 for (const name of readdirSync(fixtures).sort()) {
   const dir = join(fixtures, name);
-  const { org, app, environments } = readCase(dir);
+  const { org, app, environments, setupValues } = readCase(dir);
   for (const environment of environments) {
     test(`${name} deployed to ${environment}`, () => {
       const helmRelease = buildHelmRelease({ appDir: dir, org, app, environment });
+      helmRelease.spec.values = merge(helmRelease.spec.values ?? {}, setupValues ?? {});
       const manifests = renderHelmRelease(helmRelease);
       const snapshot = join(snapshots, `${name}.${environment}.yaml`);
       if (update) {

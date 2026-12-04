@@ -6,8 +6,9 @@ The Helm chart that runs every app in the runtime clusters. The
 ## The name stays `deployment`
 
 The chart came from [altinn-studio-charts](https://github.com/Altinn/altinn-studio-charts), where it was called
-`deployment`. The names of an app's Deployment, its selector, its Service and its container come from the chart's name,
-and Kubernetes cannot change a Deployment's selector in place. Renaming the chart would replace every app's Deployment.
+`deployment`. The names of an app's Deployment, its selector, its Service, its ServiceAccount and its container come
+from the chart's name, and Kubernetes cannot change a Deployment's selector in place. Renaming the chart would replace
+every app's Deployment.
 
 Apps set the chart's values in `deployment/values*.yaml`, so a value keeps its meaning for as long as an app sets it.
 
@@ -18,7 +19,11 @@ with each release ring. Each app's `HelmRelease` refers to the
 [`OCIRepository`](../../infra/runtime/syncroot/base/app-chart.yaml) that follows its cluster's ring. When a ring's tag
 moves, Flux upgrades every app in the ring without a deploy, so a chart change is a change to every app.
 
-To move a ring back, run the workflow with `chart-version` set to the version the ring had.
+To move a ring back, run the workflow with `chart-version` set to the version the ring had. Check first that the older
+chart sets every field the newer one sets. Kubernetes can keep a field that a chart stops setting: a Deployment keeps
+`serviceAccountName`, from the deprecated `serviceAccount`, after Helm deletes the ServiceAccount, and its new pods
+never start. So the workflow refuses charts older than 3.14.0. Undo such a change with a new chart that sets the old
+value, such as `serviceAccountName: default` and `automountServiceAccountToken: true`.
 
 ## Tests
 

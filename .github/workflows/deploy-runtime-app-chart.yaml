@@ -72,6 +72,12 @@ jobs:
               exit 1
             fi
             version="$CHART_VERSION_INPUT"
+            # From 3.14.0, each app runs as its own ServiceAccount. An older chart deletes it, while the Deployment
+            # keeps running new pods as it, so they never start. charts/app/README.md says how to move back instead.
+            if [ "$(printf '%s\n' "3.14.0" "${version%%+*}" | sort -V | head -1)" != "3.14.0" ]; then
+              echo "::error::Rings cannot move back to a chart older than 3.14.0. See charts/app/README.md."
+              exit 1
+            fi
           else
             version="$(yq '.version' Chart.yaml)+${GITHUB_SHA::10}"
           fi

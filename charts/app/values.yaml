@@ -37,7 +37,22 @@ podLabels:
 podAntiAffinity:
   enabled: true
 
+# Limits voluntary disruptions, such as node drains, to one pod at a time.
+# Rendered only when the app can run more than one replica.
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
 terminationGracePeriodSeconds: 30
+
+# Each app runs as its own ServiceAccount, named like the Service (<release>-deployment).
+# Set serviceAccountName to run as an existing ServiceAccount instead; the chart then creates none.
+serviceAccount:
+  # Annotations for the app's ServiceAccount, such as azure.workload.identity/client-id.
+  annotations: {}
+# Apps do not call the Kubernetes API, so their pods get no API token. Linkerd and Azure Workload
+# Identity mount their own projected tokens and do not depend on it.
+automountServiceAccountToken: false
 
 image:
   # Set "repository" name of your image for manual Helm install and upgrade.
@@ -116,6 +131,30 @@ appSecrets:
   #         - key: runtime-common-secrets.json
   #           path: runtime-common-secrets.json
 
+# The runtime version of the app's release, from its image's labels. 0 for a release without one, such as every v8
+# app, which keeps the setup v8 apps have always had. Version 9's setup sets 9.
+runtimeVersion: 0
+
+# Probes for runtime version 9, in place of startup, readiness and liveness below. All three call the same path. The
+# startup probe gives the app 2 minutes to answer and holds off the others, so they need no initial delay. Readiness
+# takes a pod that stops answering out of the Service after about 10 seconds, and liveness restarts it after 30 to 40.
+# No timeout exceeds its period.
+probes:
+  path: /health
+  startup:
+    failureThreshold: 120
+    periodSeconds: 1
+    timeoutSeconds: 1
+  readiness:
+    failureThreshold: 3
+    periodSeconds: 3
+    timeoutSeconds: 3
+  liveness:
+    failureThreshold: 3
+    periodSeconds: 10
+    timeoutSeconds: 10
+
+# Probes for releases without a runtime version.
 startup:
   enabled: false
   path: /health

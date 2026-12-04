@@ -1,4 +1,15 @@
 ---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-fixed-replicas-deployment
+  labels:
+    app: ttd-fixed-replicas-deployment
+    chart: deployment-3.14.0
+    release: ttd-fixed-replicas
+    heritage: Helm
+---
 # Source: deployment/templates/secret.yaml
 apiVersion: v1
 kind: Secret
@@ -8,7 +19,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-fixed-replicas-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-fixed-replicas
     heritage: Helm
 type: Opaque
@@ -21,7 +32,7 @@ metadata:
   name: ttd-fixed-replicas-deployment
   labels:
     app: ttd-fixed-replicas-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-fixed-replicas
     heritage: Helm
 spec:
@@ -47,7 +58,7 @@ metadata:
   name: ttd-fixed-replicas-deployment-v2
   labels:
     app: ttd-fixed-replicas-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-fixed-replicas
     heritage: Helm
 spec:
@@ -155,6 +166,8 @@ spec:
             failureThreshold: 3
             periodSeconds: 10
             timeoutSeconds: 30
+      serviceAccountName: ttd-fixed-replicas-deployment
+      automountServiceAccountToken: false
       volumes:
         - name: datakeys
           persistentVolumeClaim:
@@ -207,7 +220,7 @@ metadata:
   name: ttd-fixed-replicas-deployment
   labels:
     app: ttd-fixed-replicas-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-fixed-replicas
     heritage: Helm
 spec:
@@ -225,7 +238,7 @@ metadata:
   name: ttd-fixed-replicas-deployment
   labels:
     app: ttd-fixed-replicas-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-fixed-replicas
     heritage: Helm
 spec:
