@@ -680,6 +680,47 @@ namespace Altinn.Studio.Designer.Migrations
                     b.ToTable("deployments", "designer");
                 });
 
+            modelBuilder.Entity("Altinn.Studio.Designer.Repository.ORMImplementation.Models.PublishedAppsCountDbModel", b =>
+                {
+                    b.Property<string>("Environment")
+                        .HasColumnType("character varying")
+                        .HasColumnName("environment");
+
+                    b.Property<DateOnly>("CountedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("counted_on");
+
+                    b.Property<string>("Org")
+                        .HasColumnType("character varying")
+                        .HasColumnName("org");
+
+                    b.Property<int>("AddedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("added_count");
+
+                    b.Property<int>("AppCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("app_count");
+
+                    b.PrimitiveCollection<string[]>("Apps")
+                        .IsRequired()
+                        .HasColumnType("character varying[]")
+                        .HasColumnName("apps");
+
+                    b.Property<DateTimeOffset>("CountedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("counted_at");
+
+                    b.Property<int>("RemovedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("removed_count");
+
+                    b.HasKey("Environment", "CountedOn", "Org")
+                        .HasName("published_apps_counts_pkey");
+
+                    b.ToTable("published_apps_counts", "designer");
+                });
+
             modelBuilder.Entity("Altinn.Studio.Designer.Repository.ORMImplementation.Models.ReleaseDbModel", b =>
                 {
                     b.Property<long>("Sequenceno")
