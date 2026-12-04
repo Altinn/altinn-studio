@@ -13,7 +13,9 @@ public interface IPublishedAppsRepository
 {
     /// <summary>
     /// Stores the count of a day. Apps that are new or gone since the service owner's previous count in the
-    /// environment are stored as added and removed. Counting the same day again replaces the count.
+    /// environment are stored as added and removed. All apps of a service owner without a previous count are
+    /// added, except on the first day anything is counted in the environment. Counting the same day again
+    /// replaces the count.
     /// </summary>
     Task Upsert(PublishedAppsSnapshot snapshot, CancellationToken cancellationToken = default);
 

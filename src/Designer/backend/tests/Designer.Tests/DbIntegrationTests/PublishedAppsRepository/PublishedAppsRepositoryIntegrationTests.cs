@@ -23,7 +23,7 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
         : base(dbFixture) { }
 
     [Fact]
-    public async Task Upsert_FirstCount_ShouldStoreTheAppsWithoutCountingThemAsAdded()
+    public async Task Upsert_FirstCountInTheEnvironment_ShouldStoreTheAppsWithoutCountingThemAsAdded()
     {
         await Upsert(s_firstDay, "app1", "app2");
 
@@ -79,15 +79,41 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     [Fact]
-    public async Task Upsert_ShouldOnlyCompareWithTheSameOrgAndEnvironment()
+    public async Task Upsert_FirstCountOfAServiceOwnerInACountedEnvironment_ShouldCountItsAppsAsAdded()
     {
         var repository = CreateRepository();
         await repository.Upsert(Snapshot(TestDataHelper.GenerateTestRepoName(), _environment, s_firstDay, "other"));
-        await repository.Upsert(Snapshot(_org, TestDataHelper.GenerateTestRepoName(), s_firstDay, "other"));
+
+        await Upsert(s_firstDay.AddDays(1), "app1", "app2");
+
+        var count = Assert.Single(await GetCounts(), c => c.Org == _org);
+        Assert.Equal(2, count.AddedCount);
+        Assert.Equal(0, count.RemovedCount);
+    }
+
+    [Fact]
+    public async Task Upsert_ServiceOwnersCountedOnTheFirstDayOfTheEnvironment_ShouldCountNoAppsAsAdded()
+    {
+        var repository = CreateRepository();
+        await repository.Upsert(Snapshot(TestDataHelper.GenerateTestRepoName(), _environment, s_firstDay, "other"));
+        await repository.Upsert(Snapshot(_org, TestDataHelper.GenerateTestRepoName(), s_firstDay.AddDays(-1), "x"));
+
+        await Upsert(s_firstDay, "app1", "app2");
+
+        var count = Assert.Single(await GetCounts(), c => c.Org == _org);
+        Assert.Equal(0, count.AddedCount);
+    }
+
+    [Fact]
+    public async Task Upsert_ShouldOnlyCompareWithTheSameOrg()
+    {
+        var repository = CreateRepository();
+        await repository.Upsert(Snapshot(TestDataHelper.GenerateTestRepoName(), _environment, s_firstDay, "app1"));
+        await Upsert(s_firstDay, "app1");
 
         await Upsert(s_firstDay.AddDays(1), "app1");
 
-        var count = Assert.Single(await GetCounts(), c => c.Org == _org);
+        var count = Assert.Single(await GetCounts(), c => c.Org == _org && c.CountedOn == s_firstDay.AddDays(1));
         Assert.Equal(0, count.AddedCount);
         Assert.Equal(0, count.RemovedCount);
     }
