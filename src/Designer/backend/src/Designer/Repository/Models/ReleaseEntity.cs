@@ -1,5 +1,6 @@
 #nullable disable
 using System.Collections.Generic;
+using Altinn.Platform.Storage.Interface.Enums;
 using Newtonsoft.Json;
 
 namespace Altinn.Studio.Designer.Repository.Models;
@@ -44,6 +45,13 @@ public class ReleaseEntity : BaseEntity
     /// </summary>
     [JsonProperty("buildInputs")]
     public ReleaseBuildInputsEntity BuildInputs { get; set; }
+
+    /// <summary>
+    /// The status in applicationmetadata.json in the built commit, so the release list can show it without reading the
+    /// commit. Not available for releases created before this was tracked, or built from a commit without a status.
+    /// </summary>
+    [JsonProperty("appStatus")]
+    public AppStatus? AppStatus { get; set; }
 
     /// <summary>
     /// Build
