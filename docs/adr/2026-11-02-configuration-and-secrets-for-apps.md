@@ -52,13 +52,13 @@ Every value a v9 app reads belongs to one of these kinds, and each kind has one 
   its runtime version.
 - The runtime version starts at 9, the major version of the app libraries that first implement it. A release
   without a runtime version gets the setup v8 apps have today.
-- The build decides an app's runtime version once per release:
+- Studio decides an app's runtime version once, when it creates a release:
   - from `runtimeVersion` in `deployment/app.yaml`, when the app sets it
   - otherwise, from the runtime version the app's libraries implement. The contract file maps each range of
     Altinn.App versions to the runtime version it implements, so the v9 libraries give runtime version 9.
 - A form app normally leaves `runtimeVersion` out, and moves to a new runtime version when it upgrades its
   libraries. The template and the upgrade do not write it. An app whose libraries implement no runtime version, or
-  more than one, sets it, and the build stops when it does not.
+  more than one, sets it, and Studio refuses the release when it does not.
 - The runtime version is independent of the app libraries' major version, and of the schema version of
   `deployment/app.yaml` in its `apiVersion` and `kind`. The libraries can change their public API, and the file can
   gain fields, without a new runtime version.
@@ -67,10 +67,11 @@ Every value a v9 app reads belongs to one of these kinds, and each kind has one 
 - An addition keeps the runtime version, such as a new key, a new file or a new optional field. Only a change that
   breaks apps on a runtime version gives a new one. The runtime keeps serving every runtime version that a deployed
   release declares.
-- The build reads the app with the app model in [`src/common`](../../src/common/README.md). It records the runtime
-  version and the Altinn.App version on the release, and as labels on the image under names in the contract file.
-  The deploy and the runtime read them from there and never infer them again. The build stops when the app sets a
-  runtime version that its libraries do not implement.
+- Studio reads the app with the app model in [`src/common`](../../src/common/README.md), the same code studioctl uses
+  for a local run. It records the runtime version and the Altinn.App version on the release, and the build writes
+  them as labels on the image under names in the contract file. The deploy and the runtime read them from there and
+  never infer them again. Studio refuses a release when the app sets a runtime version that its libraries do not
+  implement, and says why.
 - An image without the labels gets the v8 setup.
 
 ### The pod around the app
@@ -770,7 +771,7 @@ The runtime version:
 - The runtime contract lasts longer than a major version of the app libraries, and covers apps that have no
   Altinn.App libraries at all. A version of its own lets a new kind of app use the contract as it is.
 - A form app's libraries implement one runtime version, so the version follows from them, and the app's files do not
-  repeat it. The build decides it once and records it, so the runtime never infers it from a package.
+  repeat it. Studio decides it once per release and records it, so the runtime never infers it from a package.
 - Starting at 9 places the first runtime version next to the libraries that implement it.
 - The OTLP exporter's settings are environment variables, because that is how OpenTelemetry SDKs in every language
   read them, and how our own services get them. They apply only at startup, so a file would not let them change
