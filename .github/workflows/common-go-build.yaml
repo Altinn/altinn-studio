@@ -5,6 +5,7 @@ on:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
     paths:
       - 'src/common/go/**'
+      - 'src/common/app-contract/**'
       - '.github/workflows/common-go-build.yaml'
       - '!**/AGENTS.md'
       - '!**/README.md'
@@ -20,9 +21,12 @@ jobs:
     name: Check formatting, lint and test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      matrix:
+        module: [src/common/go, src/common/app-contract]
     defaults:
       run:
-        working-directory: src/common/go
+        working-directory: ${{ matrix.module }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,7 +36,7 @@ jobs:
       - name: Set up Go
         uses: ./.github/actions/setup-go-cached
         with:
-          module: src/common/go
+          module: ${{ matrix.module }}
 
       - name: Check formatting
         run: |
