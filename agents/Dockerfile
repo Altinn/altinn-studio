@@ -198,8 +198,8 @@ RUN set -eu; \
     find /usr/local/share/dotnet-tools/.store -name '*.nupkg' -delete; \
     rm -rf "${scratch}" /tmp/dotnet-tools.json
 
-ARG STUDIOCTL_VERSION=v0.1.0-preview.29
-ARG STUDIOCTL_INSTALL_SCRIPT_SHA256=9a723f023a4e9625c0a5d8be262f54b25c52f563b2e8ca06fe9c5c1e1e575959
+ARG STUDIOCTL_VERSION=v0.1.0-preview.35
+ARG STUDIOCTL_INSTALL_SCRIPT_SHA256=21e60b1e519e89284e6dc2bdb6dea06c4e53305fc0ca551ce0ec6108cef4b159
 
 # The released installer verifies the studioctl binary and its matching resource archive against
 # the release checksum file. Run it as the Agent user so self-updates and runtime state remain
