@@ -60,7 +60,13 @@ export function updateIncrementalValidations(
   ];
   const taskValidations = deepEqual(previousTaskValidations, newTaskValidations) ? undefined : newTaskValidations;
 
-  const newValidatorGroups = mapBackendValidationsToValidatorGroups(movedIssues);
+  // Mapping creates new validation ids, so only a clone keeps them equal for the comparison below
+  const moved =
+    movedIssues.length !== previousBackendIssues.length ||
+    movedIssues.some((issue, i) => issue !== previousBackendIssues[i]);
+  const newValidatorGroups = moved
+    ? mapBackendValidationsToValidatorGroups(movedIssues)
+    : structuredClone(previousValidatorGroups);
   for (const [group, validationIssues] of Object.entries(lastSaveValidations)) {
     newValidatorGroups[group] = mapBackendIssuesToFieldValidations(validationIssues);
   }

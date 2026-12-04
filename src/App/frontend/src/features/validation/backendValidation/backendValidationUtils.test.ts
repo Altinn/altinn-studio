@@ -146,6 +146,20 @@ describe('updateIncrementalValidations', () => {
       ['patched', 'new'],
     ]);
   });
+
+  it('leaves the field validations alone when no validator ran on the save', () => {
+    const update = vi.fn();
+    updateIncrementalValidations(
+      {},
+      [issue({ source: 'Kept', field: 'group[1].name', customTextKey: 'kept' })],
+      update,
+      [],
+    );
+
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0][0]).toBeUndefined();
+  });
+
   it('writes the field validations of issues that moved with their rows', () => {
     const update = vi.fn();
     updateIncrementalValidations(
