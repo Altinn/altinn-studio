@@ -1,13 +1,8 @@
-# The Azure identity Storage runs as. dis-identity-operator creates a ServiceAccount with the same
-# name for it. Storage reaches blob storage, Key Vault and PostgreSQL as this identity, so each of
-# them has to grant it access before Storage works.
 apiVersion: application.dis.altinn.cloud/v1alpha1
 kind: ApplicationIdentity
 metadata:
   name: storage
   annotations:
-    # Flux never deletes it, not even when it is removed from the manifests or the Kustomization
-    # storage is deleted. Deleting it deletes the managed identity, and a recreated one is a new
-    # principal that has none of the access the old one was granted. Removing it is a manual step.
+    # Deleting it deletes the managed identity and the access it has been granted.
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec: {}

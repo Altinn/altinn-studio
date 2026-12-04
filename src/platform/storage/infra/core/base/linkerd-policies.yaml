@@ -1,14 +1,3 @@
-# Linkerd inbound authorization for Storage. DIS Core denies inbound traffic to meshed pods by
-# default, so each caller's identity is allowed explicitly.
-#
-# The callers are the ones DIS Core's proxies let through to Storage in the platform cluster
-# (dis-to-legacy/teams/studio/altinn-storage/proxy/allowed-clients.yaml in
-# Altinn/altinn-platform-dis-proxies). When the proxies send traffic here instead, the caller's
-# own identity arrives, so the two lists have to name the same callers. Storage also calls itself
-# (GeneralSettings__OndemandEndpoint in storage.yaml).
-#
-# The kubelet's probes need nothing: Linkerd authorizes a pod's probe paths on a Server without
-# HTTPRoutes.
 apiVersion: policy.linkerd.io/v1beta3
 kind: Server
 metadata:
@@ -25,6 +14,8 @@ kind: MeshTLSAuthentication
 metadata:
   name: storage-callers
 spec:
+  # Storage itself and the callers in allowed-clients.yaml for altinn-storage in
+  # Altinn/altinn-platform-dis-proxies.
   identities:
     - "storage.product-studio-storage.serviceaccount.identity.linkerd.cluster.local"
     - "authz-api.product-authorization.serviceaccount.identity.linkerd.cluster.local"

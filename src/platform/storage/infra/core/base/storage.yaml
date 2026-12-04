@@ -1,6 +1,4 @@
-# The Service has the name Storage has in the platform cluster. The proxies that DIS Core runs
-# while services move (Altinn/altinn-platform-dis-proxies) route to altinn-storage on port 80 in
-# this namespace once they are told to.
+# The name that DIS Core's proxies (Altinn/altinn-platform-dis-proxies) route to.
 apiVersion: v1
 kind: Service
 metadata:
@@ -26,7 +24,6 @@ metadata:
     altinn.studio/image: platform-storage:latest
     altinn.studio/image-tag: latest
 spec:
-  # One replica while Storage is only tested here.
   replicas: 1
   revisionHistoryLimit: 5
   strategy:
@@ -41,29 +38,21 @@ spec:
     metadata:
       labels:
         app: storage
-        # Gives the pod the token it signs in to Azure with as the storage identity.
         azure.workload.identity/use: "true"
       annotations:
         linkerd.io/inject: enabled
         azure.workload.identity/skip-containers: linkerd-proxy;linkerd-init
-        # Storage stops taking requests 5s after SIGTERM and gets 50s to finish the ones it has
-        # (UseGracefulShutdown in Program.cs). The Linkerd proxy stays up as long.
+        # The same 5s and 50s as UseGracefulShutdown in Program.cs.
         config.alpha.linkerd.io/proxy-wait-before-exit-seconds: "5"
         config.linkerd.io/shutdown-grace-period: "50s"
-        # Azure's APIs and PostgreSQL, with and without PgBouncer, are not in the mesh.
         config.linkerd.io/skip-outbound-ports: "443,5432,6432"
     spec:
-      # The ServiceAccount of the ApplicationIdentity (identity.yaml).
       serviceAccountName: storage
-      # Keep in line with the Linkerd annotations above and UseGracefulShutdown.
       terminationGracePeriodSeconds: 60
       securityContext:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
-      # The pod does not start before the Secrets storage-settings and storage-access-token
-      # exist, which is when someone has written the secrets they come from to Storage's Key
-      # Vault (secrets.yaml).
       volumes:
         - name: access-token
           secret:
@@ -82,8 +71,6 @@ spec:
             - name: http
               containerPort: 5010
               protocol: TCP
-          # A setting in env below wins over the same one in the Secret. A pod reads the Secret
-          # when it starts, so a change to it takes a restart of the Deployment.
           envFrom:
             - secretRef:
                 name: storage-settings
@@ -92,20 +79,17 @@ spec:
             value: http://+:5010
           - name: ASPNETCORE_ENVIRONMENT
             value: set-per-environment
-          # For as long as Storage here and in the platform cluster use the same database, the one
-          # in the platform cluster migrates it and sends what is in its outbox to Dialogporten.
+          # Storage in the platform cluster uses the same database, and does both.
           - name: PostgreSqlSettings__MigrateOnStartup
             value: "false"
           - name: WolverineSettings__EnableSending
             value: "false"
-          # Authorization and Register run in the platform cluster. DIS Core's proxies have a
-          # Service in the default namespace for each, with the name it has there.
+          # DIS Core's proxies to Authorization and Register in the platform cluster.
           - name: PlatformSettings__ApiAuthorizationEndpoint
             value: http://altinn-authorization.default.svc.cluster.local/authorization/api/v1/
           - name: RegisterServiceSettings__ApiRegisterEndpoint
             value: http://altinn-register.default.svc.cluster.local/register/api/v1/
-          # Storage calls itself for the HTML of a form archived from Altinn 2, and the legacy
-          # PDF generator (src/platform/legacy-pdf) to make a PDF of it.
+          # Storage calls itself.
           - name: GeneralSettings__OndemandEndpoint
             value: http://altinn-storage.product-studio-storage.svc.cluster.local/storage/api/v1/
           - name: GeneralSettings__PdfGeneratorEndpoint
@@ -123,8 +107,6 @@ spec:
             requests:
               cpu: 500m
               memory: 1024Mi
-          # Up to 60s (30 * 2s) to start before the liveness probe takes over. Storage does not
-          # answer before it has connected to Service Bus.
           startupProbe:
             httpGet:
               path: /health

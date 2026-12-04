@@ -10,8 +10,7 @@ resources:
   - storage.yaml
   - linkerd-policies.yaml
 
-# The image comes from the annotation, which deploy-dis-core-storage.yaml sets to the build it
-# publishes this artifact with.
+# deploy-dis-core-storage.yaml sets the annotation to the image it has built.
 replacements:
 - source:
     kind: Deployment
