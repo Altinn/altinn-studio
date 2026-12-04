@@ -94,15 +94,16 @@ spec:
 
     service:
       pipelines:
+        # memory_limiter first in each pipeline the receiver feeds, as base asks.
         traces:
           receivers: [otlp]
-          processors: [resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
+          processors: [memory_limiter, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
           exporters: [load_balancing/traces]
         metrics:
           receivers: [otlp]
-          processors: [filter/exporter_calls, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch/metrics]
+          processors: [memory_limiter, filter/exporter_calls, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch/metrics]
           exporters: [load_balancing/metrics]
         logs:
           receivers: [otlp]
-          processors: [filter/logs, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
+          processors: [memory_limiter, filter/logs, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
           exporters: [load_balancing/logs]
