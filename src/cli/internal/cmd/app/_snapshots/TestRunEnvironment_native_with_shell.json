@@ -5,7 +5,7 @@
   "AppSettings__UseOpenTelemetry": "true",
   "AppSettings__UseOpenTelemetryCollector": "true",
   "GeneralSettings__ExternalAppBaseUrl": "http://local.altinn.cloud:8000/{org}/{app}/",
-  "GeneralSettings__HostName": "local.altinn.cloud",
+  "GeneralSettings__HostName": "custom.altinn.example",
   "Kestrel__EndPoints__Http__Url": "http://127.0.0.1:6000",
   "OTEL_EXPORTER_OTLP_ENDPOINT": "http://mine:4318",
   "OTEL_METRIC_EXPORT_INTERVAL": "15000",

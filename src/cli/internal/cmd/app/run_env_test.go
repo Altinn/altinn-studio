@@ -25,6 +25,7 @@ func TestRunEnvironment(t *testing.T) {
 		"RUNTIME_APP_SECRETS_DIR=/elsewhere",
 		"RUNTIME_APP_SECRETS_MASKINPORTEN_FILENAME=other.json",
 		"RUNTIME_APP_SECRETS_APPCODES_FILENAME=other.json",
+		"GeneralSettings__HostName=custom.altinn.example",
 		"PlatformSettings__ApiStorageEndpoint=http://storage.example/api/v1/",
 		"AppSettings__AppFrontendAssetBaseUrl=http://localhost:5173",
 		"Kestrel__EndPoints__Http__Url=http://127.0.0.1:6000",
