@@ -21,15 +21,16 @@ vi.mock('react-chartjs-2');
 
 const publishedApps: PlatformPublishedApps = {
   environment: 'production',
-  countedAt: '2026-12-03T04:00:00Z',
+  countedAt: '2026-12-04T04:00:00Z',
   periodStart: '2026-12-02',
   appCount: 150,
   serviceOwners: [
-    { org: 'nav', appCount: 30, countedOn: '2026-12-02', appCountAtPeriodStart: 30 },
-    { org: 'ssb', appCount: 120, countedOn: '2026-12-03', appCountAtPeriodStart: 110 },
+    { org: 'nav', appCount: 30, countedOn: '2026-12-03', appCountAtPeriodStart: 30 },
+    { org: 'ssb', appCount: 120, countedOn: '2026-12-04', appCountAtPeriodStart: 110 },
   ],
+  // The backend dates each count as the day before the night it was made.
   history: [
-    { date: '2026-12-02', appCount: 140, addedCount: 0, removedCount: 0 },
+    { date: '2026-12-02', appCount: 140, addedCount: 5, removedCount: 1 },
     { date: '2026-12-03', appCount: 150, addedCount: 12, removedCount: 2 },
   ],
 };
@@ -133,6 +134,64 @@ describe('PublishedApps', () => {
         name: textMock('admin.environment.name', { environment: 'tt02' }),
       }),
     ).toHaveTextContent('ssb');
+  });
+
+  it('does not warn when every service owner answered at the latest count', async () => {
+    mockResponse({
+      ...publishedApps,
+      serviceOwners: publishedApps.serviceOwners.map((owner) => ({
+        ...owner,
+        countedOn: '2026-12-04',
+      })),
+    });
+
+    renderPublishedApps();
+
+    await screen.findByText('ssb');
+    expect(screen.queryByText(/admin\.platform\.stale/)).not.toBeInTheDocument();
+  });
+
+  it('shows the total and the new and removed apps after the first day of the period', async () => {
+    mockResponse(publishedApps);
+
+    renderPublishedApps();
+
+    expect(await screen.findByText('150')).toBeInTheDocument();
+    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(
+      screen.getByText(textMock('admin.platform.summary.removed', { count: 2 })),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the period select and the search while another period loads', async () => {
+    const user = userEvent.setup();
+    mockResponse(publishedApps);
+    renderPublishedApps();
+    await user.type(
+      await screen.findByRole('searchbox', {
+        name: textMock('admin.platform.service_owners.search'),
+      }),
+      'ssb',
+    );
+    vi.mocked(get).mockReturnValue(new Promise(() => {}));
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: textMock('admin.platform.period') }),
+      '12',
+    );
+
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith(
+        platformPublishedAppsPath('production', 12),
+        expect.anything(),
+      ),
+    );
+    expect(screen.getByRole('combobox', { name: textMock('admin.platform.period') })).toHaveValue(
+      '12',
+    );
+    expect(
+      screen.getByRole('searchbox', { name: textMock('admin.platform.service_owners.search') }),
+    ).toHaveValue('ssb');
   });
 
   it('fetches the selected period', async () => {

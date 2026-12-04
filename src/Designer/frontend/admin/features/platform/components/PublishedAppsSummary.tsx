@@ -1,17 +1,12 @@
 import { useTranslation } from 'react-i18next';
 import type { PublishedAppsSummary as Summary } from 'admin/features/platform/utils/publishedApps';
-import { formatChange } from 'admin/features/platform/utils/publishedApps';
+import { formatChange, formatDay, formatNumber } from 'admin/features/platform/utils/publishedApps';
 import classes from './PublishedAppsSummary.module.css';
 
-export type PublishedAppsSummaryProps = {
+type PublishedAppsSummaryProps = {
   summary: Summary;
   periodStart: string | null;
 };
-
-const formatNumber = (n: number): string => new Intl.NumberFormat('nb').format(n);
-
-export const formatDay = (day: string): string =>
-  new Date(day).toLocaleDateString('nb-NO', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /** The environment as a whole, before the table per service owner. */
 export const PublishedAppsSummary = ({ summary, periodStart }: PublishedAppsSummaryProps) => {

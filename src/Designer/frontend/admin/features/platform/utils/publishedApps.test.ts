@@ -4,16 +4,17 @@ import { formatChange, publishedAppsSummary, serviceOwnerRows } from './publishe
 
 const publishedApps: PlatformPublishedApps = {
   environment: 'production',
-  countedAt: '2026-12-03T04:00:00Z',
+  countedAt: '2026-12-04T04:00:00Z',
   periodStart: '2026-12-01',
   appCount: 150,
   serviceOwners: [
-    { org: 'dat', appCount: 0, countedOn: '2026-12-03', appCountAtPeriodStart: 2 },
-    { org: 'nav', appCount: 30, countedOn: '2026-12-02', appCountAtPeriodStart: 30 },
-    { org: 'ssb', appCount: 120, countedOn: '2026-12-03', appCountAtPeriodStart: null },
+    { org: 'dat', appCount: 0, countedOn: '2026-12-04', appCountAtPeriodStart: 2 },
+    { org: 'nav', appCount: 30, countedOn: '2026-12-03', appCountAtPeriodStart: 30 },
+    { org: 'ssb', appCount: 120, countedOn: '2026-12-04', appCountAtPeriodStart: null },
   ],
+  // The backend dates each count as the day before the night it was made.
   history: [
-    { date: '2026-12-01', appCount: 140, addedCount: 0, removedCount: 0 },
+    { date: '2026-12-01', appCount: 140, addedCount: 6, removedCount: 1 },
     { date: '2026-12-02', appCount: 152, addedCount: 14, removedCount: 2 },
     { date: '2026-12-03', appCount: 150, addedCount: 1, removedCount: 3 },
   ],
@@ -28,12 +29,12 @@ describe('publishedApps', () => {
 
     it('marks a count that is older than the latest count', () => {
       const rows = serviceOwnerRows(publishedApps);
-      expect(rows.map((row) => row.staleSince)).toEqual([null, '2026-12-02', null]);
+      expect(rows.map((row) => row.staleSince)).toEqual([null, '2026-12-03', null]);
     });
   });
 
   describe('publishedAppsSummary', () => {
-    it('counts service owners with apps and sums the changes of the period', () => {
+    it('counts service owners with apps and sums the changes after the first day', () => {
       expect(publishedAppsSummary(publishedApps)).toEqual({
         serviceOwnersWithApps: 2,
         appCount: 150,

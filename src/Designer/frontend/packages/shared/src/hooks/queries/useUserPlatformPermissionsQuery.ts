@@ -9,5 +9,7 @@ export const useUserPlatformPermissionsQuery = (): UseQueryResult<UserPlatformPe
   return useQuery({
     queryKey: [QueryKey.UserPlatformPermissions],
     queryFn: getUserPlatformPermissions,
+    // The answer only decides whether a menu item is shown, so a failure is no error to the user.
+    meta: { hideDefaultError: true },
   });
 };
