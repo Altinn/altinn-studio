@@ -47,6 +47,11 @@ spec:
           enabled: true
           sizer: bytes
           queue_size: 8388608
+          batch: # as the runtime router's
+            sizer: bytes
+            flush_timeout: 200ms
+            min_size: 524288
+            max_size: 1048576
         protocol:
           otlp:
             tls:
@@ -73,6 +78,11 @@ spec:
           enabled: true
           sizer: bytes
           queue_size: 8388608
+          batch: # as the runtime router's
+            sizer: bytes
+            flush_timeout: 200ms
+            min_size: 524288
+            max_size: 1048576
         protocol:
           otlp:
             tls:
@@ -99,6 +109,11 @@ spec:
           enabled: true
           sizer: bytes
           queue_size: 8388608
+          batch: # as the runtime router's
+            sizer: bytes
+            flush_timeout: 200ms
+            min_size: 524288
+            max_size: 1048576
         protocol:
           otlp:
             tls:
@@ -132,6 +147,13 @@ spec:
           sizer: bytes
           queue_size: 8388608 # as the load_balancing exporters'; the router has 256Mi
           block_on_overflow: false
+          # As the runtime router's, which also keeps a request below the 4 MiB gRPC default
+          # that the platform's collector is assumed to keep.
+          batch:
+            sizer: bytes
+            flush_timeout: 200ms
+            min_size: 524288
+            max_size: 1048576
 
     service:
       telemetry:
@@ -143,28 +165,28 @@ spec:
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [resource/environment, transform/drop, batch]
+          processors: [resource/environment, transform/drop]
           exporters: [load_balancing/traces]
         metrics:
           receivers: [otlp]
-          processors: [filter/exporter_calls, resource/environment, transform/drop, batch]
+          processors: [filter/exporter_calls, resource/environment, transform/drop]
           exporters: [load_balancing/metrics]
         logs:
           receivers: [otlp]
-          processors: [filter/logs, resource/environment, transform/drop, batch]
+          processors: [filter/logs, resource/environment, transform/drop]
           exporters: [load_balancing/logs]
         # Before the gateway's tail sampling, so the platform's collector samples whole traces
         # by its own rules, and without transform/drop, so it gets the attributes the service
         # sends.
         traces/platform:
           receivers: [otlp]
-          processors: [filter/platform_services, resource/environment, batch]
+          processors: [filter/platform_services, resource/environment]
           exporters: [otlp_grpc/platform]
         metrics/platform:
           receivers: [otlp]
-          processors: [filter/platform_services, filter/exporter_calls, resource/environment, batch]
+          processors: [filter/platform_services, filter/exporter_calls, resource/environment]
           exporters: [otlp_grpc/platform]
         logs/platform:
           receivers: [otlp]
-          processors: [filter/platform_services, filter/logs, resource/environment, batch]
+          processors: [filter/platform_services, filter/logs, resource/environment]
           exporters: [otlp_grpc/platform]

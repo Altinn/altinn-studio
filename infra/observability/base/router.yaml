@@ -271,7 +271,6 @@ spec:
               - delete_key(resource.attributes, "telemetry.sdk.name")
               - delete_key(log.attributes, "telemetry.sdk.version")
               - delete_key(resource.attributes, "telemetry.sdk.version")
-      batch: {}
     service:
       extensions: [health_check]
       # The Collector's own metrics, such as its exporters' queue sizes and failed sends. Listing

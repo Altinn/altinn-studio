@@ -126,6 +126,17 @@ spec:
           enabled: true
           sizer: bytes
           queue_size: 8388608 # 8 MiB serialized, several times that in memory; the router has 256Mi
+          # Batches here, not in a batch processor, because only here can a batch be capped in
+          # bytes. The gateway's gRPC receiver refuses a message above its limit
+          # (max_recv_msg_size_mib in base/gateway.yaml), and the exporter drops a refused
+          # request without retrying it. The cap is well below that limit, as the exporter
+          # measures a batch before it splits it by trace ID, and the split copies the resource
+          # and scope for each trace ID: a request to one gateway can be larger than the batch.
+          batch:
+            sizer: bytes
+            flush_timeout: 200ms # as the batch processor's default
+            min_size: 524288 # 512 KiB; below it, a batch waits for flush_timeout
+            max_size: 1048576 # 1 MiB
         protocol:
           otlp:
             tls:
@@ -158,11 +169,9 @@ spec:
           exporters: [routing/traces]
         traces/studio:
           receivers: [routing/traces]
-          processors: [batch]
           exporters: [load_balancing/traces]
         traces/apps:
           receivers: [routing/traces]
-          processors: [batch]
           exporters: [load_balancing/apps_traces]
         traces/unrouted:
           receivers: [routing/traces]
@@ -174,11 +183,9 @@ spec:
           exporters: [routing/metrics]
         metrics/studio:
           receivers: [routing/metrics]
-          processors: [batch]
           exporters: [load_balancing/metrics]
         metrics/apps:
           receivers: [routing/metrics]
-          processors: [batch]
           exporters: [load_balancing/apps_metrics]
         metrics/unrouted:
           receivers: [routing/metrics]
@@ -193,11 +200,9 @@ spec:
           exporters: [routing/logs]
         logs/studio:
           receivers: [routing/logs]
-          processors: [batch]
           exporters: [load_balancing/logs]
         logs/apps:
           receivers: [routing/logs]
-          processors: [batch]
           exporters: [load_balancing/apps_logs]
         logs/unrouted:
           receivers: [routing/logs]
