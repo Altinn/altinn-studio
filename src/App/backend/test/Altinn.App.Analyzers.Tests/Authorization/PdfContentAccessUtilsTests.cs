@@ -107,16 +107,29 @@ public class PdfContentAccessUtilsTests
             Process(PdfTask("PdfTask", "Task_1")),
             Metadata(pdfAction: null),
             UiFolder("Task_1", "model"),
-            Layout(
-                "Task_1",
-                "Page1",
-                Component("secret", "FileUpload"),
-                """{ "id": "list", "type": "AttachmentList", "dataTypeIds": ["secret", "include-all"] }"""
-            )
+            Layout("Task_1", "Page1", Component("secret", "FileUpload"))
         );
 
-        Assert.Equal(2, diagnostics.Count);
+        Assert.Equal(RestrictedData, Assert.Single(diagnostics).Id);
+    }
+
+    [Theory]
+    [InlineData("", "otherFile,secretFile")]
+    [InlineData(""", "dataTypeIds": []""", "otherFile,secretFile")]
+    [InlineData(""", "dataTypeIds": ["include-all"]""", "otherFile,secretFile")]
+    [InlineData(""", "dataTypeIds": ["secretFile", "secret", "ref-data-as-pdf"]""", "secretFile")]
+    [InlineData(""", "dataTypeIds": ["from-task"]""", "otherFile")]
+    public void Attachment_Lists_Show_The_Attachments_The_Frontend_Lists(string dataTypeIds, string expected)
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout("Task_1", "Page1", $$"""{ "id": "list", "type": "AttachmentList"{{dataTypeIds}} }""")
+        );
+
         Assert.All(diagnostics, d => Assert.Equal(RestrictedData, d.Id));
+        Assert.Equal(expected, string.Join(",", diagnostics.Select(DataTypeId).OrderBy(id => id)));
     }
 
     [Fact]
@@ -197,6 +210,24 @@ public class PdfContentAccessUtilsTests
     }
 
     [Fact]
+    public void A_Summary2_Shows_A_Page_The_Automatic_PDF_Showed_Without_Its_Excluded_Components()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model", order: ["Page2", "Page1"], excludedComponents: ["excluded"]),
+            Layout(
+                "Task_1",
+                "Page1",
+                """{ "id": "summary", "type": "Summary2", "target": { "type": "page", "id": "Page2" } }"""
+            ),
+            Layout("Task_1", "Page2", Component("excluded", "Input", bindings: SecretBinding))
+        );
+
+        Assert.Equal("excluded", ComponentId(Assert.Single(diagnostics)));
+    }
+
+    [Fact]
     public void Subforms_Show_Their_Own_UI_Folder()
     {
         var diagnostics = Collect(
@@ -240,6 +271,25 @@ public class PdfContentAccessUtilsTests
     }
 
     [Fact]
+    public void AuthContext_In_The_PDF_Heading_Setting_Is_A_Warning()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout("Task_1", "Page1"),
+            UiFolder("PdfTask", null, hideAppNameInPdf: """["authContext", "write"]""")
+        );
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(AuthContext, diagnostic.Id);
+        Assert.StartsWith(
+            "hideAppNameInPdf in 'ui/PdfTask/Settings.json' uses [\"authContext\", \"write\"]",
+            diagnostic.GetMessage()
+        );
+    }
+
+    [Fact]
     public void Content_No_PDF_Shows_Is_Not_Checked()
     {
         var diagnostics = Collect(
@@ -262,6 +312,14 @@ public class PdfContentAccessUtilsTests
     {
         var message = diagnostic.GetMessage();
         var start = message.IndexOf('\'') + 1;
+        return message.Substring(start, message.IndexOf('\'', start) - start);
+    }
+
+    private static string DataTypeId(Diagnostic diagnostic)
+    {
+        const string marker = "shows data from '";
+        var message = diagnostic.GetMessage();
+        var start = message.IndexOf(marker, StringComparison.Ordinal) + marker.Length;
         return message.Substring(start, message.IndexOf('\'', start) - start);
     }
 
@@ -289,6 +347,9 @@ public class PdfContentAccessUtilsTests
               "dataTypes": [
                 { "id": "model", "appLogic": { "classRef": "App.Models.Model" } },
                 { "id": "secret", "appLogic": { "classRef": "App.Models.Secret" }, "actionRequiredToRead": "secretRead" },
+                { "id": "secretFile", "actionRequiredToRead": "secretRead" },
+                { "id": "otherFile", "actionRequiredToRead": "otherRead", "taskIds": ["PdfTask"] },
+                { "id": "ownedFile", "actionRequiredToRead": "secretRead", "allowedContributors": ["app:owned"] },
                 { "id": "ref-data-as-pdf"{{(pdfAction is null ? "" : $", \"actionRequiredToRead\": \"{pdfAction}\"")}} }
               ]
             }
@@ -301,7 +362,8 @@ public class PdfContentAccessUtilsTests
         string[]? order = null,
         string[]? excludedPages = null,
         string[]? excludedComponents = null,
-        string? pdfLayoutName = null
+        string? pdfLayoutName = null,
+        string? hideAppNameInPdf = null
     )
     {
         static string List(string[] items) => "[" + string.Join(", ", items.Select(i => $"\"{i}\"")) + "]";
@@ -311,6 +373,8 @@ public class PdfContentAccessUtilsTests
             pages.Add($"\"excludeFromPdf\": {List(excludedPages)}");
         if (pdfLayoutName is not null)
             pages.Add($"\"pdfLayoutName\": \"{pdfLayoutName}\"");
+        if (hideAppNameInPdf is not null)
+            pages.Add($"\"hideAppNameInPdf\": {hideAppNameInPdf}");
 
         var settings = new StringBuilder("{ ");
         if (defaultDataType is not null)

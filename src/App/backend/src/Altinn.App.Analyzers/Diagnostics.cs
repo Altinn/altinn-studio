@@ -101,7 +101,7 @@ public static class Diagnostics
             "ALTINNAPP0803",
             Category.Authorization,
             "PDF uses authContext",
-            "{0} in 'ui/{1}/layouts/{2}.json' uses [\"authContext\", \"{3}\"] in the PDF that '{4}' creates. The "
+            "{0} in '{1}' uses [\"authContext\", \"{2}\"] in the PDF that '{3}' creates. The "
                 + "app creates PDFs as the service owner, so the expression gives the service owner's answer, not "
                 + "the answer for the user who moved the process on. Base it on the form data or the process "
                 + "instead, or leave it out of the PDF."
@@ -112,8 +112,8 @@ public static class Diagnostics
             Category.Authorization,
             "Code that runs for every reader requires a user",
             "{0} {1}, which fails when the caller is not a user. The app runs {0} for everyone who reads the "
-                + "form, the service owner included, and creates PDFs as the service owner, so the PDF cannot be "
-                + "created. Check the caller first, for example with "
+                + "form, the service owner included, and creates PDFs as the service owner, so creating the PDF "
+                + "fails if this code runs then. Check the caller first, for example with "
                 + "'authenticationContext.Current is Authenticated.User user'."
         );
     }

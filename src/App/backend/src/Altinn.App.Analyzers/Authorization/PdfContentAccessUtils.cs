@@ -21,6 +21,8 @@ namespace Altinn.App.Analyzers.Authorization;
 internal static class PdfContentAccessUtils
 {
     internal const string PdfDataType = "ref-data-as-pdf";
+    private const string IncludeAllAttachments = "include-all";
+    private const string FromTaskAttachments = "from-task";
 
     private static readonly HashSet<string> _attachmentComponents = new(StringComparer.Ordinal)
     {
@@ -53,6 +55,7 @@ internal static class PdfContentAccessUtils
         var pdfAction = dataTypes?.Find(PdfDataType)?.ActionRequiredToRead;
 
         var reported = new HashSet<(string Path, int Start)>();
+        var reportedRestricted = new HashSet<(string Path, int Start, string DataType)>();
         foreach (var (pdfTaskId, content) in FindPdfContent(parsed.Document, folders))
         {
             token.ThrowIfCancellationRequested();
@@ -61,7 +64,7 @@ internal static class PdfContentAccessUtils
             {
                 if (dataTypes is not null)
                 {
-                    foreach (var dataTypeId in DataTypesShownBy(shown))
+                    foreach (var dataTypeId in DataTypesShownBy(shown, dataTypes, pdfTaskId))
                     {
                         var action = dataTypes.Find(dataTypeId)?.ActionRequiredToRead;
                         if (action is null || string.Equals(action, pdfAction, StringComparison.Ordinal))
@@ -70,7 +73,7 @@ internal static class PdfContentAccessUtils
                         }
 
                         var anchor = shown.Component.GetProperty("id") ?? shown.Component;
-                        if (!reported.Add((shown.Page.File.Path, anchor.Start)))
+                        if (!reportedRestricted.Add((shown.Page.File.Path, anchor.Start, dataTypeId)))
                         {
                             continue;
                         }
@@ -97,7 +100,8 @@ internal static class PdfContentAccessUtils
                     diagnostics,
                     reported,
                     pdfTaskId,
-                    shown.Page,
+                    shown.Page.File,
+                    shown.Page.RelativePath,
                     $"Component '{shown.Id}'",
                     shown.Component
                 );
@@ -107,7 +111,31 @@ internal static class PdfContentAccessUtils
             {
                 foreach (var property in page.PageProperties)
                 {
-                    ReportAuthContext(diagnostics, reported, pdfTaskId, page, "The page", property);
+                    ReportAuthContext(
+                        diagnostics,
+                        reported,
+                        pdfTaskId,
+                        page.File,
+                        page.RelativePath,
+                        "The page",
+                        property
+                    );
+                }
+            }
+
+            foreach (var folder in content.SettingsFolders)
+            {
+                if (folder.SettingsFile is { } settingsFile && folder.HideAppNameInPdf is { } hideAppName)
+                {
+                    ReportAuthContext(
+                        diagnostics,
+                        reported,
+                        pdfTaskId,
+                        settingsFile,
+                        $"ui/{folder.Name}/Settings.json",
+                        "hideAppNameInPdf",
+                        hideAppName
+                    );
                 }
             }
         }
@@ -117,14 +145,15 @@ internal static class PdfContentAccessUtils
         List<Diagnostic> diagnostics,
         HashSet<(string Path, int Start)> reported,
         string pdfTaskId,
-        UiPage page,
+        AdditionalText file,
+        string relativePath,
         string subject,
         JsonValue value
     )
     {
         foreach (var expression in FindExpressions(value, "authContext"))
         {
-            if (!reported.Add((page.File.Path, expression.Start)))
+            if (!reported.Add((file.Path, expression.Start)))
             {
                 continue;
             }
@@ -135,10 +164,9 @@ internal static class PdfContentAccessUtils
             diagnostics.Add(
                 Diagnostic.Create(
                     Diagnostics.Authorization.PdfUsesAuthContext,
-                    FileLocationHelper.GetLocation(page.File, expression.Start, expression.End),
+                    FileLocationHelper.GetLocation(file, expression.Start, expression.End),
                     subject,
-                    page.Folder.Name,
-                    page.Name,
+                    relativePath,
                     key,
                     pdfTaskId
                 )
@@ -155,8 +183,13 @@ internal static class PdfContentAccessUtils
         foreach (var pdfTask in PdfServiceTaskUtils.FindPdfServiceTasks(document))
         {
             var content = new PdfContent(folders);
+            if (folders.TryGetValue(pdfTask.Id, out var ownFolder))
+            {
+                content.SettingsFolders.Add(ownFolder);
+            }
+
             if (
-                folders.TryGetValue(pdfTask.Id, out var ownFolder)
+                ownFolder is not null
                 && ownFolder.PdfLayoutName is { } pdfLayoutName
                 && ownFolder.Pages.TryGetValue(pdfLayoutName, out var pdfLayout)
             )
@@ -199,6 +232,7 @@ internal static class PdfContentAccessUtils
             }
 
             var content = new PdfContent(folders);
+            content.SettingsFolders.Add(folder);
             if (folder.PdfLayoutName is { } pdfLayoutName && folder.Pages.TryGetValue(pdfLayoutName, out var page))
             {
                 content.AddPage(page, applyPdfExclusions: false);
@@ -217,7 +251,11 @@ internal static class PdfContentAccessUtils
     /// <c>dataModel</c> expressions, where a binding or expression without one reads the UI folder's
     /// <c>defaultDataType</c>, and the data types of the attachments it lists.
     /// </summary>
-    private static IEnumerable<string> DataTypesShownBy(ShownComponent shown)
+    private static IEnumerable<string> DataTypesShownBy(
+        ShownComponent shown,
+        MetadataDataTypes dataTypes,
+        string pdfTaskId
+    )
     {
         var result = new HashSet<string>(StringComparer.Ordinal);
         var defaultDataType = shown.Page.Folder.DefaultDataType;
@@ -262,22 +300,59 @@ internal static class PdfContentAccessUtils
             // The frontend stores and lists an upload component's attachments under its id.
             result.Add(shown.Id);
         }
-        else if (
-            shown.Type == "AttachmentList"
-            && shown.Component.GetProperty("dataTypeIds") is { Type: JsonType.Array } dataTypeIds
-        )
+        else if (shown.Type == "AttachmentList")
         {
-            foreach (var dataTypeId in dataTypeIds.GetArrayValues())
+            foreach (var dataTypeId in AttachmentListDataTypes(shown.Component, dataTypes, pdfTaskId))
             {
-                if (dataTypeId.Type == JsonType.String)
-                {
-                    result.Add(dataTypeId.GetString());
-                }
+                result.Add(dataTypeId);
             }
         }
 
         result.Remove(PdfDataType);
         return result;
+    }
+
+    /// <summary>
+    /// The data types whose attachments an <c>AttachmentList</c> lists, like the frontend: only attachment data types,
+    /// not form data, <c>app:owned</c> data or PDFs. No <c>dataTypeIds</c> or <c>include-all</c> lists all of them,
+    /// and <c>from-task</c> those whose <c>taskIds</c> include the task the PDF is created in.
+    /// </summary>
+    private static IEnumerable<string> AttachmentListDataTypes(
+        JsonValue component,
+        MetadataDataTypes dataTypes,
+        string pdfTaskId
+    )
+    {
+        var selectors = component.GetProperty("dataTypeIds") is { Type: JsonType.Array } dataTypeIds
+            ? dataTypeIds
+                .GetArrayValues()
+                .Where(value => value.Type == JsonType.String)
+                .Select(value => value.GetString())
+                .ToList()
+            : [];
+        var includeAll = selectors.Count == 0 || selectors.Contains(IncludeAllAttachments);
+        var fromTask = selectors.Contains(FromTaskAttachments);
+
+        foreach (var dataType in dataTypes.All)
+        {
+            if (
+                dataType.HasClassRef
+                || dataType.Id == PdfDataType
+                || dataType.AllowedContributors?.Contains("app:owned") == true
+            )
+            {
+                continue;
+            }
+
+            if (
+                includeAll
+                || selectors.Contains(dataType.Id)
+                || (fromTask && dataType.TaskIds?.Exists(taskId => taskId.Value == pdfTaskId) == true)
+            )
+            {
+                yield return dataType.Id;
+            }
+        }
     }
 
     /// <summary>The expressions in <paramref name="value"/> that call <paramref name="function"/>.</summary>
@@ -315,11 +390,17 @@ internal static class PdfContentAccessUtils
     private sealed class PdfContent(Dictionary<string, UiFolder> folders)
     {
         private readonly HashSet<(string Folder, string Page, string Id)> _seen = [];
-        private readonly HashSet<(string Folder, string Page)> _seenPages = [];
+        private readonly HashSet<(string Folder, string Page, bool ApplyPdfExclusions)> _seenPages = [];
         private readonly HashSet<string> _seenFolders = new(StringComparer.Ordinal);
 
         internal List<ShownComponent> Components { get; } = [];
         internal List<UiPage> Pages { get; } = [];
+
+        /// <summary>
+        /// The UI folders whose Settings.json the PDF reads <c>hideAppNameInPdf</c> from: the PDF task's own folder,
+        /// or the subform folder of a <c>subformPdf</c> task.
+        /// </summary>
+        internal List<UiFolder> SettingsFolders { get; } = [];
 
         /// <summary>The folder's pages in order, as the automatic PDF and a Summary2 of a whole folder show them.</summary>
         internal void AddFolder(UiFolder folder, bool applyPdfExclusions)
@@ -345,12 +426,17 @@ internal static class PdfContentAccessUtils
 
         internal void AddPage(UiPage page, bool applyPdfExclusions)
         {
-            if (!_seenPages.Add((page.Folder.Name, page.Name)))
+            // A page the automatic PDF shows without its excludeFromPdf components can still be summarized whole.
+            if (!_seenPages.Add((page.Folder.Name, page.Name, applyPdfExclusions)))
             {
                 return;
             }
 
-            Pages.Add(page);
+            if (!Pages.Contains(page))
+            {
+                Pages.Add(page);
+            }
+
             var excluded = applyPdfExclusions ? page.Folder.ExcludedComponents : null;
             var suppressed = page.Suppressed(excluded);
             foreach (var component in page.Components)
@@ -474,6 +560,7 @@ internal static class PdfContentAccessUtils
             Folder = folder;
             Name = name;
             File = file;
+            RelativePath = $"ui/{folder.Name}/layouts/{name}.json";
 
             var components = new List<UiComponent>();
             var pageProperties = new List<JsonValue>();
@@ -515,6 +602,7 @@ internal static class PdfContentAccessUtils
         internal UiFolder Folder { get; }
         internal string Name { get; }
         internal AdditionalText File { get; }
+        internal string RelativePath { get; }
         internal List<UiComponent> Components { get; }
         internal Dictionary<string, UiComponent> ComponentsById { get; }
 
@@ -603,9 +691,10 @@ internal static class PdfContentAccessUtils
         private const string LayoutsFolder = "/layouts/";
         private const string JsonSuffix = ".json";
 
-        private UiFolder(string name, JsonValue? settings)
+        private UiFolder(string name, AdditionalText? settingsFile, JsonValue? settings)
         {
             Name = name;
+            SettingsFile = settingsFile;
             var pages = settings?.Type == JsonType.Object ? settings.GetPropertyIgnoreCase("pages") : null;
             var components = settings?.Type == JsonType.Object ? settings.GetPropertyIgnoreCase("components") : null;
 
@@ -615,6 +704,7 @@ internal static class PdfContentAccessUtils
             PdfLayoutName = NonBlank(
                 pages?.Type == JsonType.Object ? pages.GetPropertyIgnoreCase("pdfLayoutName") : null
             );
+            HideAppNameInPdf = pages?.Type == JsonType.Object ? pages.GetPropertyIgnoreCase("hideAppNameInPdf") : null;
             Order = StringList(pages?.Type == JsonType.Object ? pages.GetPropertyIgnoreCase("order") : null);
             ExcludedPages = new HashSet<string>(
                 StringList(pages?.Type == JsonType.Object ? pages.GetPropertyIgnoreCase("excludeFromPdf") : null),
@@ -629,6 +719,8 @@ internal static class PdfContentAccessUtils
         }
 
         internal string Name { get; }
+        internal AdditionalText? SettingsFile { get; }
+        internal JsonValue? HideAppNameInPdf { get; }
         internal string? DefaultDataType { get; }
         internal string? PdfLayoutName { get; }
         internal List<string> Order { get; }
@@ -649,7 +741,7 @@ internal static class PdfContentAccessUtils
             var folders = new Dictionary<string, UiFolder>(StringComparer.Ordinal);
             foreach (var entry in PdfServiceTaskUtils.FindUiFolders(additionalFiles, appRoot))
             {
-                folders[entry.Key] = new UiFolder(entry.Key, TryParse(entry.Value, token));
+                folders[entry.Key] = new UiFolder(entry.Key, entry.Value, TryParse(entry.Value, token));
             }
 
             var uiRoot = appRoot + "ui/";
