@@ -14,11 +14,12 @@ public sealed class RuntimeVersionDecisionTests
     private static readonly RuntimeVersion _nine = Version(9);
     private static readonly RuntimeVersion _ten = Version(10);
 
-    private static readonly RuntimeVersionSupport[] _contract = [Support(9, "9.0.0-preview.18", "10.0.0")];
+    private static readonly RuntimeVersionSupport[] _contract = [Support(9, "9.0.0-0", "10.0.0-0")];
 
     [Theory]
     [InlineData("9.0.0")]
-    [InlineData("9.0.0-preview.18")]
+    [InlineData("9.0.0-preview.4")]
+    [InlineData("9.0.0-pr.1973.branch.bffb1113")]
     [InlineData("9.4.2")]
     public void Decide_GivesTheRuntimeVersionTheLibrariesImplement(string altinnApp)
     {
@@ -30,51 +31,49 @@ public sealed class RuntimeVersionDecisionTests
     [Theory]
     [InlineData("8.11.0")]
     [InlineData("7.15.2")]
-    [InlineData("9.0.0-preview.17")]
-    [InlineData("9.0.0-pr.1973.branch.bffb1113")]
-    public void Decide_GivesNoneToLibrariesFromBeforeTheFirstRuntimeVersion(string altinnApp)
+    public void Decide_GivesLegacyToLibrariesFromBeforeTheFirstRuntimeVersion(string altinnApp)
     {
         RuntimeVersionDecision decision = Decide(FormApp(altinnApp), hasDeploymentFile: false, declared: null);
 
-        Assert.IsType<RuntimeVersionDecision.None>(decision);
+        Assert.IsType<RuntimeVersionDecision.Legacy>(decision);
     }
 
     [Fact]
-    public void Decide_GivesNoneToAFloatingVersionOfV8()
+    public void Decide_GivesLegacyToAFloatingVersionOfV8()
     {
         RuntimeVersionDecision decision = Decide(FormApp("8.*"), hasDeploymentFile: false, declared: null);
 
-        Assert.IsType<RuntimeVersionDecision.None>(decision);
+        Assert.IsType<RuntimeVersionDecision.Legacy>(decision);
     }
 
     [Fact]
-    public void Decide_GivesNoneToAV8AppThatGetsTheLibrariesThroughAPackageOfItsOwn()
+    public void Decide_GivesLegacyToAV8AppThatGetsTheLibrariesThroughAPackageOfItsOwn()
     {
         AppDescription app = Describe(
             ("App/App.csproj", Project("Dibk.Altinn.App", "2.0.0")),
             ("App/views/Home/Index.cshtml", Index("4.37.0"))
         );
 
-        Assert.IsType<RuntimeVersionDecision.None>(Decide(app, hasDeploymentFile: false, declared: null));
+        Assert.IsType<RuntimeVersionDecision.Legacy>(Decide(app, hasDeploymentFile: false, declared: null));
     }
 
     [Fact]
-    public void Decide_GivesNoneToAnAppOfAnotherKindWithoutADeploymentFile()
+    public void Decide_GivesLegacyToAnAppOfAnotherKindWithoutADeploymentFile()
     {
         AppDescription app = Describe(("Dockerfile", "FROM scratch"));
 
-        Assert.IsType<RuntimeVersionDecision.None>(Decide(app, hasDeploymentFile: false, declared: null));
+        Assert.IsType<RuntimeVersionDecision.Legacy>(Decide(app, hasDeploymentFile: false, declared: null));
     }
 
     [Fact]
     public void Decide_StopsForLibrariesNewerThanTheContract()
     {
         var stopped = Assert.IsType<RuntimeVersionDecision.Stopped>(
-            Decide(FormApp("10.0.0"), hasDeploymentFile: false, declared: null)
+            Decide(FormApp("10.0.0-preview.1"), hasDeploymentFile: false, declared: null)
         );
 
         Assert.Contains(
-            "Altinn.App.Api 10.0.0 implements no runtime version",
+            "Altinn.App.Api 10.0.0-preview.1 implements no runtime version",
             stopped.Reason,
             StringComparison.Ordinal
         );
@@ -127,7 +126,7 @@ public sealed class RuntimeVersionDecisionTests
 
     [Theory]
     [InlineData("8.11.0", "implements no runtime version")]
-    [InlineData("9.0.0-preview.10", "implements no runtime version")]
+    [InlineData("7.15.2", "implements no runtime version")]
     public void Decide_StopsWhenTheAppSetsARuntimeVersionItsLibrariesDoNotImplement(string altinnApp, string reason)
     {
         var stopped = Assert.IsType<RuntimeVersionDecision.Stopped>(
