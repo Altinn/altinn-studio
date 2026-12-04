@@ -1,18 +1,18 @@
 {
   "axes": {
     "actor_prompt": "859723f81f27",
-    "code": "f675d9e clean",
+    "code": "c70aaef clean",
     "dataset": "81 items ad6fce35911d",
     "environment": "local",
     "evaluators": "not recorded",
     "judge": "gpt-6.1-sol",
-    "models": "actor gpt-6.1-terra, decision gpt-6-luna, default gpt-6-luna, planner gpt-6.1-sol",
+    "models": "actor gpt-6.1-terra, decision gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
-    "sampling": "reasoning_effort low, temperature 0.1, temperature_planner model default",
+    "sampling": "reasoning_effort low",
     "tools": "be6a2325e8a0"
   },
-  "check_id": "20261203T123137Z-drop-the-rejection-heading-and-the-goal-suggestions-71d7",
-  "label": "drop the rejection heading and the goal suggestions",
-  "recorded_at": "2026-12-03T12:42:35+00:00",
-  "why": "Removes the goal suggestions and their prompt goal_suggestions.md, which moves the prompts axis, and the rejection heading in Designer. No eval measures either. Full check with e2e on f675d9e7fe with a clean tree, against the local Designer stack, with the preview check off as in production. The actor prompt, tools, dataset and models match the previous baseline. No score dropped: both builds committed an app, in under four minutes each, and every skill check passed on v8 and v9. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The run is adopted with --force for the four render behaviors that the render check leaves unscored. The judge is gpt-6.1-sol."
+  "check_id": "20261204T085554Z-one-model-client-for-every-call-5aad",
+  "label": "one model client for every call",
+  "recorded_at": "2026-12-04T09:04:16+00:00",
+  "why": "Moves spec extraction, the Planner/spec bench and the review of the report onto the loop's adapter. This changes the code of the Planner/spec and generation evaluators, which moves the evaluators axis. Full check with e2e on c70aaefd8a with a clean tree, against the local Designer stack, with the preview check off as in production. The actor prompt, tools, dataset and role models match the previous baseline. The models axis no longer lists the default role, which this change removes. The check refused the comparison on the dataset axis, because the copy of the previous baseline in Langfuse has 80 items and no Planner/spec scores. Both runs record 81 items ad6fce35911d. Spec extraction on gpt-6.1-sol read the PDF in both builds, 5 pages and 46 fields, and Planner/spec scores 1.000 on spec.parses and spec.covers-every-label. Both builds committed an app in under four minutes, and every v9 check passed. The v8 build left out the free-text field for Andre in D3, so build.has-the-requested-fields-v8 is 0.976 and expressions.behave-v8 is 0.800. This is one item on an unchanged actor, so it is read as variance. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The run is adopted with --force for the four render behaviors that the render check leaves unscored. The judge is gpt-6.1-sol."
 }
