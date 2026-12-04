@@ -21,12 +21,12 @@ describe('validateSubform', () => {
       maxCount: 0,
     });
 
-  it('points to the subforms with errors', () => {
+  it('lists the subforms that have errors', () => {
     const [validation] = validate({ second: [error(false)] });
     expect(validation).toMatchObject({ subformDataElementIds: ['second'] });
   });
 
-  it('is checked again only on submit when all errors inside come from validators that do not run on save', () => {
+  it('marks the subform error as checked again only on submit when all errors inside come from validators that do not run on save', () => {
     expect(isCheckedOnlyOnSubmit(validate({ first: [error(true)], second: [error(true)] })[0])).toBe(true);
     expect(isCheckedOnlyOnSubmit(validate({ first: [error(true)], second: [error(false)] })[0])).toBe(false);
   });
