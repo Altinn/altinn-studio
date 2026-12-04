@@ -1,33 +1,37 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.AppContract;
+namespace Altinn.Studio.Common.AppContract;
 
-/// <summary>What the build needs from the contract file, which the tool embeds.</summary>
-internal sealed record AppContractFile(
-    string RuntimeVersionLabel,
-    string AltinnAppVersionLabel,
-    IReadOnlyList<RuntimeVersionSupport> RuntimeVersions
-)
+/// <summary>
+/// What .NET components need from <c>src/common/app-contract/app-contract.json</c>, which this assembly embeds.
+/// </summary>
+public sealed class AppContractFile
 {
-    /// <summary>The name of the embedded contract file.</summary>
-    public const string ResourceName = "app-contract.json";
+    private const string ResourceName = "app-contract.json";
 
-    /// <summary>Reads the embedded contract file.</summary>
-    public static AppContractFile Load() => Parse(ReadResource(ResourceName));
+    private static readonly Lazy<AppContractFile> _embedded = new(() => Parse(ReadResource()));
+
+    private AppContractFile(IReadOnlyList<RuntimeVersionSupport> runtimeVersions)
+    {
+        RuntimeVersions = runtimeVersions;
+    }
+
+    /// <summary>The contract this assembly was built with.</summary>
+    public static AppContractFile Embedded => _embedded.Value;
+
+    /// <summary>The runtime versions, and the Altinn.App versions that implement each.</summary>
+    public IReadOnlyList<RuntimeVersionSupport> RuntimeVersions { get; }
 
     /// <summary>Reads a contract file that its schema has validated.</summary>
-    /// <exception cref="InvalidDataException">The file does not have what the build needs.</exception>
+    /// <exception cref="InvalidDataException">The file does not have what this type reads.</exception>
     public static AppContractFile Parse(string json)
     {
         JsonNode root = JsonNode.Parse(json) ?? throw new InvalidDataException("The contract file is empty.");
-        string runtimeVersionLabel = Text(root["imageLabels"]?["runtimeVersion"]?["name"], "the runtime version label");
-        string altinnAppLabel = Text(root["imageLabels"]?["altinnAppVersion"]?["name"], "the Altinn.App version label");
         var versions = new List<RuntimeVersionSupport>();
         foreach (JsonNode? entry in root["runtimeVersions"]?.AsArray() ?? [])
         {
@@ -46,23 +50,17 @@ internal sealed record AppContractFile(
             );
         }
 
-        return new AppContractFile(runtimeVersionLabel, altinnAppLabel, versions);
+        return new AppContractFile(versions);
     }
 
-    /// <summary>Reads a file that is embedded in the tool.</summary>
-    public static string ReadResource(string name)
+    private static string ReadResource()
     {
         using Stream stream =
-            Assembly.GetExecutingAssembly().GetManifestResourceStream(name)
-            ?? throw new InvalidOperationException($"{name} is not embedded in the tool.");
+            typeof(AppContractFile).Assembly.GetManifestResourceStream(ResourceName)
+            ?? throw new InvalidOperationException($"{ResourceName} is not embedded.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }
-
-    private static string Text(JsonNode? node, string what) =>
-        node?.GetValue<string>() is { Length: > 0 } text
-            ? text
-            : throw new InvalidDataException($"The contract file does not name {what}.");
 
     private static SemanticVersion Version(JsonNode? node, RuntimeVersion runtimeVersion) =>
         SemanticVersion.TryParse(node?.GetValue<string>(), out SemanticVersion? version)

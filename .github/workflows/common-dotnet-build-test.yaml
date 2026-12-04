@@ -45,15 +45,9 @@ jobs:
         run: |
           dotnet csharpier check .
           dotnet csharpier check ../Altinn.Studio.Common
-          dotnet csharpier check ../Altinn.Studio.AppContract
-          dotnet csharpier check ../Altinn.Studio.AppContract.Tests
 
       - name: Test
         run: dotnet test
-
-      # Checks the contract file against its schema, and deployment/app.yaml's schema against the fixtures.
-      - name: Test the app contract
-        run: dotnet test ../Altinn.Studio.AppContract.Tests
 
       # The app model must also compile where an analyzer runs.
       - name: Build the app model for netstandard2.0
