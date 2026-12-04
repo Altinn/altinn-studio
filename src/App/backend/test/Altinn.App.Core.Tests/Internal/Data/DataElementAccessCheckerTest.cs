@@ -5,6 +5,7 @@ using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
@@ -96,6 +97,84 @@ public class DataElementAccessCheckerTest
         Assert.Equal(result1.Detail, result2.Detail);
         Assert.Equal(StatusCodes.Status403Forbidden, result1.Status!.Value);
         Assert.Contains("Access denied", result1.Detail);
+    }
+
+    [Fact]
+    public async Task RequiredActions_InACallback_AreAllowedWithoutAskingAuthorization()
+    {
+        // Arrange
+        var fixture = Fixture.Create();
+        var instance = fixture.Data.DefaultInstance;
+        instance.Org = TestAuthentication.DefaultOrg;
+        var dataType = fixture.Data.DataTypeA;
+        dataType.ActionRequiredToRead = "read-sensitive";
+        dataType.ActionRequiredToWrite = "write-sensitive";
+        fixture
+            .Mocks.HttpContextAccessorMock.Setup(x => x.HttpContext)
+            .Returns(
+                new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(WorkflowCallbackAuthentication.Scheme)),
+                }
+            );
+        fixture
+            .Mocks.AuthenticationContextMock.Setup(x => x.Current)
+            .Returns(TestAuthentication.GetAppAuthentication());
+
+        // Act
+        var canRead = await fixture.DataElementAccessChecker.CanRead(instance, dataType);
+        var canUpdate = await fixture.DataElementAccessChecker.CanUpdate(instance, dataType);
+
+        // Assert
+        Assert.True(canRead);
+        Assert.True(canUpdate);
+        fixture.Mocks.AuthorizationServiceMock.Verify(
+            x =>
+                x.AuthorizeAction(
+                    It.IsAny<AppIdentifier>(),
+                    It.IsAny<InstanceIdentifier>(),
+                    It.IsAny<ClaimsPrincipal>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Theory]
+    [InlineData(TestAuthentication.DefaultOrg)]
+    [InlineData("other-org")]
+    public async Task RequiredActions_AServiceOwnerThroughTheApi_IsAskedForAuthorization(string org)
+    {
+        // Arrange
+        var fixture = Fixture.Create();
+        var instance = fixture.Data.DefaultInstance;
+        instance.Org = TestAuthentication.DefaultOrg;
+        var dataType = fixture.Data.DataTypeA;
+        dataType.ActionRequiredToRead = "read-sensitive";
+        dataType.ActionRequiredToWrite = "write-sensitive";
+        fixture
+            .Mocks.AuthenticationContextMock.Setup(x => x.Current)
+            .Returns(TestAuthentication.GetServiceOwnerAuthentication(org: org));
+
+        // Act
+        var canRead = await fixture.DataElementAccessChecker.CanRead(instance, dataType);
+        var canUpdate = await fixture.DataElementAccessChecker.CanUpdate(instance, dataType);
+
+        // Assert
+        Assert.False(canRead);
+        Assert.False(canUpdate);
+        fixture.Mocks.AuthorizationServiceMock.Verify(
+            x =>
+                x.AuthorizeAction(
+                    It.IsAny<AppIdentifier>(),
+                    It.IsAny<InstanceIdentifier>(),
+                    It.IsAny<ClaimsPrincipal>(),
+                    "read-sensitive",
+                    It.IsAny<string>()
+                ),
+            Times.Once
+        );
     }
 
     [Theory]
