@@ -20,20 +20,3 @@ export const hasUncommittedChanges = (repoStatus: RepoStatus): boolean =>
 // published by the next share.
 export const hasChangesToShare = (repoStatus: RepoStatus): boolean =>
   hasUncommittedChanges(repoStatus) || repoStatus.aheadBy !== 0;
-
-/**
- * Runs the preparation of a share, such as generating the data models, and gets the repo status after it.
- * Sharing must still be possible when the preparation fails.
- */
-export const prepareShare = async (
-  onBeforeShare: (() => Promise<void>) | undefined,
-  refetchRepoStatus: () => Promise<{ data?: RepoStatus }>,
-): Promise<RepoStatus | undefined> => {
-  try {
-    await onBeforeShare?.();
-  } catch (error) {
-    console.error(error);
-  }
-  const { data } = await refetchRepoStatus();
-  return data;
-};

@@ -236,7 +236,6 @@
   "ai_assistant.uncommitted_changes_continue": "Fortsett uten å dele",
   "ai_assistant.uncommitted_changes_description": "Du har endringer som ikke er delt. Assistenten bygger videre på dem. Hvis du sletter endringene til assistenten etterpå, sletter du også dine egne. Del endringene dine først, så kan du alltid gå tilbake til dem.",
   "ai_assistant.uncommitted_changes_heading": "Vil du dele endringene dine først?",
-  "ai_assistant.uncommitted_changes_share_first": "Del endringene mine først",
   "altinn2_role_warning.body": "Denne {{itemType}} bruker følgende Altinn 2-roller: <ul></ul>",
   "altinn2_role_warning.footer": "Legg til tilsvarende tilgangspakker før 31.12.26 for å unngå at brukere mister tilgang.",
   "altinn2_role_warning.heading": "Altinn 2-roller fases ut 31.12.26",
