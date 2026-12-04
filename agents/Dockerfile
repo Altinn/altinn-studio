@@ -204,11 +204,13 @@ ARG STUDIOCTL_INSTALL_SCRIPT_SHA256=9a723f023a4e9625c0a5d8be262f54b25c52f563b2e8
 # The released installer verifies the studioctl binary and its matching resource archive against
 # the release checksum file. Run it as the Agent user so self-updates and runtime state remain
 # writable after the home directory is mounted and synchronized by the Agent platform. Fresh
-# installations baseline legacy migrations without requiring a container runtime in minimal.
+# installations baseline legacy migrations without requiring a container runtime in minimal. The
+# deployed apps' volumes mount below .reference, and the mount would create it as root.
 RUN install -d -m 0755 -o agent -g agent \
         /home/agent/.config \
         /home/agent/.config/altinn-studio \
         /home/agent/.local/bin \
+        /home/agent/code/.reference \
         /home/agent/code/apps
 RUN curl -fsSL \
         "https://github.com/Altinn/altinn-studio/releases/download/studioctl/${STUDIOCTL_VERSION}/install.sh" \

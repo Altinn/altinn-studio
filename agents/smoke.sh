@@ -49,6 +49,8 @@ echo "## app development"
 test -d /home/agent/code/apps || fail "/home/agent/code/apps is missing"
 test "$(stat -c %U:%G /home/agent/code/apps)" = agent:agent \
     || fail "/home/agent/code/apps is not owned by agent"
+test "$(stat -c %U:%G /home/agent/code/.reference)" = agent:agent \
+    || fail "/home/agent/code/.reference is not owned by agent"
 test -x /home/agent/.config/altinn-studio/bin/studioctl-server/studioctl-server \
     || fail "studioctl-server resource is missing"
 test -f /home/agent/.config/altinn-studio/data/infra/otel-collector.yaml \
