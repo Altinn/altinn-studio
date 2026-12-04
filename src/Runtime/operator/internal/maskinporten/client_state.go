@@ -1,4 +1,4 @@
-//nolint:cyclop,errcheck,forcetypeassert,funlen,gocognit,gocritic,gocyclo,govet,maintidx,nestif,nilnil // Production-critical state logic is intentionally kept close to the pre-refactor implementation; suppress lint-driven rewrites here.
+//nolint:cyclop,errcheck,funlen,gocognit,gocritic,gocyclo,govet,maintidx,nestif,nilnil // Production-critical state logic is intentionally kept close to the pre-refactor implementation; suppress lint-driven rewrites here.
 package maskinporten
 
 import (
@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -359,17 +360,12 @@ func (s *ClientState) Reconcile(
 		}
 		assert.That(len(jwks.Keys) > 0, "JWKS must have at least one key", "appId", s.AppId)
 		secretStateContent := &SecretStateContent{
-			ClientId:  "", // set via the callback below
+			ClientId:  "", // the client created by the command before it
 			Authority: EnsureTrailingSlash(configValue.MaskinportenApi.AuthorityUrl),
 			Jwks:      jwks,
 			Jwk:       jwks.Keys[0],
 		}
-		commands = append(commands, NewCreateClientInApiCommand(apiState, func(respObj any) error {
-			resp := respObj.(*CreateClientInApiCommandResponse)
-			apiState.ClientId = resp.Resp.ClientId
-			secretStateContent.ClientId = resp.Resp.ClientId
-			return nil
-		}))
+		commands = append(commands, NewCreateClientInApiCommand(apiState))
 		if s.Crd.Status.ClientId != "" {
 			// The app had a client before, for example one deleted in the self-service portal and then
 			// recovered as docs/maintenance.md describes. Apps on app-lib before v8.12.5, which don't
@@ -460,14 +456,17 @@ func (s *ClientState) Reconcile(
 			}
 
 			// Check if self service API public JWKS drifted from what we have in secret
-			// (e.g., manual modification via self-service portal)
+			// (e.g., manual modification via self-service portal).
+			// Expired keys don't count: the API may drop them, and rejects a key set that has one.
+			// The secret keeps the previous key until the next rotation, after it has expired.
+			now := clock.Now()
 			apiJwksDrifted := false
 			if !jwksRotated && s.Api.Jwks != nil {
 				secretPublicJwks, err := s.Secret.Content.Jwks.ToPublic()
 				if err != nil {
 					return nil, fmt.Errorf("build public JWKS from secret: %w", err)
 				}
-				apiJwksDrifted = !jwksEqual(s.Api.Jwks, secretPublicJwks)
+				apiJwksDrifted = !jwksEqual(s.Api.Jwks.Unexpired(now), secretPublicJwks.Unexpired(now))
 			}
 
 			jwksChanged := jwksRotated || apiJwksDrifted
@@ -483,6 +482,7 @@ func (s *ClientState) Reconcile(
 						apiPublicJwks, err = jwks.ToPublic()
 					} else {
 						apiPublicJwks, err = s.Secret.Content.Jwks.ToPublic()
+						apiPublicJwks = apiPublicJwks.Unexpired(now)
 					}
 					if err != nil {
 						return nil, fmt.Errorf("build public JWKS for API update: %w", err)
@@ -528,12 +528,14 @@ func (s *ClientState) Reconcile(
 	return commands, nil
 }
 
-// scopesEqual compares two scope slices, treating nil and empty as equal.
+// scopesEqual compares two scope slices as sets. The API keeps scopes in its own order, not the
+// order they were sent in.
 func scopesEqual(a, b []string) bool {
-	if len(a) == 0 && len(b) == 0 {
-		return true
-	}
-	return reflect.DeepEqual(a, b)
+	return slices.Equal(scopeSet(a), scopeSet(b))
+}
+
+func scopeSet(scopes []string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(scopes)))
 }
 
 // EnsureTrailingSlash ensures the URL ends with a trailing slash.
@@ -643,8 +645,7 @@ func (s *ClientState) buildApiReq(context *operatorcontext.Context) *AddClientRe
 }
 
 type Command struct {
-	Data     any
-	Callback func(respObj any) error
+	Data any
 }
 
 type CommandList []Command
@@ -661,9 +662,9 @@ func (l CommandList) Strings() []string {
 type CreateClientInApiCommand struct {
 	Api *ApiState
 }
-type CreateClientInApiCommandResponse struct {
-	Resp *ClientResponse
-}
+
+// UpdateSecretContentCommand writes the app's Maskinporten settings to its secret. Settings without a
+// client ID are for the client a CreateClientInApiCommand earlier in the same reconcile creates.
 type UpdateSecretContentCommand struct {
 	SecretContent       *SecretStateContent
 	RotationFingerprint string
@@ -683,28 +684,19 @@ type RemoveFinalizerCommand struct {
 type AddFinalizerCommand struct {
 }
 
-func NewCreateClientInApiCommand(api *ApiState, callback func(respObj any) error) Command {
+func NewCreateClientInApiCommand(api *ApiState) Command {
 	assert.That(api != nil, "CreateClientInApiCommand requires non-nil Api")
-	return Command{
-		Data:     &CreateClientInApiCommand{Api: api},
-		Callback: callback,
-	}
+	return Command{Data: &CreateClientInApiCommand{Api: api}}
 }
 
 func NewUpdateClientInApiCommand(api *ApiState) Command {
 	assert.That(api != nil, "UpdateClientInApiCommand requires non-nil Api")
-	return Command{
-		Data:     &UpdateClientInApiCommand{Api: api},
-		Callback: nil,
-	}
+	return Command{Data: &UpdateClientInApiCommand{Api: api}}
 }
 
 func NewUpdateSecretContentCommand(content *SecretStateContent) Command {
 	assert.That(content != nil, "UpdateSecretContentCommand requires non-nil SecretContent")
-	return Command{
-		Data:     &UpdateSecretContentCommand{SecretContent: content},
-		Callback: nil,
-	}
+	return Command{Data: &UpdateSecretContentCommand{SecretContent: content}}
 }
 
 func NewUpdateSecretContentCommandForRotation(content *SecretStateContent) Command {
@@ -716,44 +708,28 @@ func NewUpdateSecretContentCommandForRotation(content *SecretStateContent) Comma
 			SecretContent:       content,
 			RotationFingerprint: fingerprint,
 		},
-		Callback: nil,
 	}
 }
 
 func NewDeleteClientInApiCommand(clientId string) Command {
 	assert.That(clientId != "", "DeleteClientInApiCommand requires non-empty ClientId")
-	return Command{
-		Data:     &DeleteClientInApiCommand{ClientId: clientId},
-		Callback: nil,
-	}
+	return Command{Data: &DeleteClientInApiCommand{ClientId: clientId}}
 }
 
 func NewDeleteSecretContentCommand() Command {
-	return Command{
-		Data:     &DeleteSecretContentCommand{},
-		Callback: nil,
-	}
+	return Command{Data: &DeleteSecretContentCommand{}}
 }
 
 func NewRemoveRotateAnnotationCommand() Command {
-	return Command{
-		Data:     &RemoveRotateAnnotationCommand{},
-		Callback: nil,
-	}
+	return Command{Data: &RemoveRotateAnnotationCommand{}}
 }
 
 func NewRemoveFinalizerCommand() Command {
-	return Command{
-		Data:     &RemoveFinalizerCommand{},
-		Callback: nil,
-	}
+	return Command{Data: &RemoveFinalizerCommand{}}
 }
 
 func NewAddFinalizerCommand() Command {
-	return Command{
-		Data:     &AddFinalizerCommand{},
-		Callback: nil,
-	}
+	return Command{Data: &AddFinalizerCommand{}}
 }
 
 // ErrSkipped indicates a command was not executed because a previous command failed.

@@ -73,14 +73,13 @@ internal sealed class EnqueueAuxiliaryWorkflows(
                     Context = JsonSerializer.SerializeToElement(
                         new AppWorkflowContext
                         {
-                            Actor = context.Payload.Actor,
                             Org = context.AppId.Org,
                             App = context.AppId.App,
                             InstanceOwnerPartyId = context.InstanceId.InstanceOwnerPartyId,
                             InstanceGuid = context.InstanceId.InstanceGuid,
                             CallbackToken = callbackTokenGenerator.GenerateToken(
                                 context.InstanceId.InstanceGuid,
-                                context.Payload.Actor,
+                                context.Actor,
                                 auxiliaryWorkflows
                             ),
                         }

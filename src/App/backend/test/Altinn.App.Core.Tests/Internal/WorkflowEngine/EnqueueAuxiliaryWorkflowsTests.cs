@@ -48,10 +48,10 @@ public class EnqueueAuxiliaryWorkflowsTests
             InstanceId = _instanceId,
             InstanceDataMutator = null!,
             CancellationToken = CancellationToken.None,
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = EnqueueAuxiliaryWorkflows.Key,
-                Actor = new Actor { UserId = 1337 },
                 WorkflowId = _primaryWorkflowId,
                 StepId = Guid.NewGuid(),
                 State = SignedTestState,
@@ -113,9 +113,8 @@ public class EnqueueAuxiliaryWorkflowsTests
 
         Assert.NotNull(capturedRequest);
         var context = JsonSerializer.Deserialize<AppWorkflowContext>(capturedRequest.Context!.Value)!;
-        Assert.Equal(CreateContext().Payload.Actor, context.Actor);
         Assert.Equal(_instanceId.InstanceGuid, context.InstanceGuid);
-        tokens.AssertMintedFor(capturedRequest);
+        tokens.AssertMintedFor(capturedRequest, CreateContext().Actor);
         Assert.Equal(2, capturedRequest.Workflows.Count);
         Assert.All(
             capturedRequest.Workflows,

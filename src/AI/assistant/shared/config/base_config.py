@@ -36,20 +36,16 @@ class BaseConfig:
         "AZURE_ANTHROPIC_ENDPOINT", "https://team-altinnstudio-ai.services.ai.azure.com/anthropic/"
     )
     AZURE_API_VERSION = os.getenv("AZURE_API_VERSION", "2025-03-01-preview")
-    AZURE_DEPLOYMENT_NAME = os.getenv("AZURE_DEPLOYMENT_NAME", "gpt-6-luna")
     # Judges each request before the agent starts. The decisions API takes only gpt-6-luna.
     DECISION_MODEL = os.getenv("DECISION_MODEL", "gpt-6-luna")
 
     OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
     OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL")
-    LLM_MODEL = os.getenv("LLM_MODEL", "gpt-6-luna")
-    LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.1"))
     # Reviews the eval report; not in the agent's path.
     LLM_MODEL_EVAL_JUDGE = os.getenv("LLM_MODEL_EVAL_JUDGE", "gpt-6.1-sol")
     LLM_REASONING_EFFORT = os.getenv("LLM_REASONING_EFFORT", "low")
 
     LLM_MODEL_PLANNER = os.getenv("LLM_MODEL_PLANNER", "gpt-6.1-sol")
-    LLM_TEMPERATURE_PLANNER = os.getenv("LLM_TEMPERATURE_PLANNER")  # None → model default
 
     LLM_MODEL_ACTOR = os.getenv("LLM_MODEL_ACTOR", "gpt-6.1-terra")
 
@@ -89,21 +85,11 @@ ROLE_MODEL_CONFIG_KEYS = {
     "planner": "LLM_MODEL_PLANNER",
 }
 
-# The role LLMClient has no branch for, reached by get_llm_client() with no role.
-DEFAULT_ROLE = "default"
-
-
-def default_role_model() -> str:
-    """What the default role runs on: the model LLMClient picks with no role."""
-    config = get_config()
-    return config.AZURE_DEPLOYMENT_NAME if config.AZURE_API_KEY else config.LLM_MODEL
-
 
 def resolved_role_models() -> dict[str, str]:
     """The model each role resolves to, as this process is configured."""
     config = get_config()
     models = {role: getattr(config, key) for role, key in ROLE_MODEL_CONFIG_KEYS.items()}
-    models[DEFAULT_ROLE] = default_role_model()
     # The decision model is not an LLM, but it is here so a benchmark run records which model judged the requests.
     models["decision"] = config.DECISION_MODEL
     return models

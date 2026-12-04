@@ -1,4 +1,4 @@
-"""Agentic-loop graph node: builds the prompt and tool registry, runs the loop,
+"""The agentic loop step: builds the prompt and tool registry, runs the loop,
 bridges its events to the EventSink, and reflects the outcome onto AgentState.
 
 `state.allow_app_changes` gates the write tools, so a read-only run can still

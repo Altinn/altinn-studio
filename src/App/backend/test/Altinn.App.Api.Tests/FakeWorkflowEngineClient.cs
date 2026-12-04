@@ -575,7 +575,6 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
                 AppCallbackPayload payload = new()
                 {
                     CommandKey = appCommandData.CommandKey,
-                    Actor = workflow.Context.Actor,
                     Payload = appCommandData.Payload,
                     State = currentState,
                     WorkflowId = workflow.DatabaseId,
@@ -920,7 +919,10 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
             new ClaimsIdentity(
                 [
                     new Claim(JwtClaimTypes.JwtId, context.InstanceGuid.ToString()),
-                    new Claim(JwtClaimTypes.WorkflowCallback.ActorHash, validated.ActorHash),
+                    new Claim(
+                        JwtClaimTypes.WorkflowCallback.Actor,
+                        WorkflowCallbackActorClaim.Serialize(validated.Actor)
+                    ),
                 ],
                 WorkflowEngineCallbackDefaults.AuthenticationScheme
             )

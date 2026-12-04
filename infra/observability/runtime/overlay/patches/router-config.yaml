@@ -138,13 +138,18 @@ spec:
           dns:
             hostname: otel-gateway-collector-headless.runtime-obs.svc.cluster.local
             port: '4317'
-      load_balancing/logs: *load_balancing
+      load_balancing/logs: &load_balancing_logs
+        <<: *load_balancing
+        # The gateways don't sample logs, so they don't need a trace's records together. By
+        # trace ID, the exporter copies the resource for each trace ID, and for each record
+        # without one, which can make a request many times larger than the batch.
+        routing_key: resource
       load_balancing/metrics: &load_balancing_metrics
         <<: *load_balancing
         # Metrics carry no trace ID; each resource's series stay on one gateway.
         routing_key: resource
       load_balancing/apps_traces: *load_balancing
-      load_balancing/apps_logs: *load_balancing
+      load_balancing/apps_logs: *load_balancing_logs
       load_balancing/apps_metrics: *load_balancing_metrics
       nop: {}
 
@@ -174,11 +179,11 @@ spec:
           exporters: [routing/metrics]
         metrics/studio:
           receivers: [routing/metrics]
-          processors: [batch]
+          processors: [batch/metrics]
           exporters: [load_balancing/metrics]
         metrics/apps:
           receivers: [routing/metrics]
-          processors: [batch]
+          processors: [batch/metrics]
           exporters: [load_balancing/apps_metrics]
         metrics/unrouted:
           receivers: [routing/metrics]
