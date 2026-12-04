@@ -18,21 +18,19 @@ import { useQueryParamState } from 'admin/features/apps/hooks/useQueryParamState
 import { usePlatformPublishedAppsQuery } from 'admin/features/platform/hooks/queries/usePlatformPublishedAppsQuery';
 import { usePaginationTexts } from 'admin/features/platform/hooks/usePaginationTexts';
 import { PublishedAppsChart } from 'admin/features/platform/components/PublishedAppsChart';
-import {
-  formatDay,
-  PublishedAppsSummary,
-} from 'admin/features/platform/components/PublishedAppsSummary';
+import { PublishedAppsSummary } from 'admin/features/platform/components/PublishedAppsSummary';
 import type { PlatformPublishedApps } from 'admin/features/platform/types/PlatformPublishedApps';
 import {
   formatChange,
+  formatDay,
   publishedAppsSummary,
   serviceOwnerRows,
 } from 'admin/features/platform/utils/publishedApps';
 import classes from './PublishedApps.module.css';
 
 /** The environments the nightly count covers. The other test environments hold only test apps. */
-export const PLATFORM_ENVIRONMENTS = ['production', 'tt02'];
-export const PERIOD_MONTHS = [6, 12];
+const PLATFORM_ENVIRONMENTS = ['production', 'tt02'];
+const PERIOD_MONTHS = [6, 12];
 
 /**
  * The platform view for the Studio team: how many apps every service owner has published in an

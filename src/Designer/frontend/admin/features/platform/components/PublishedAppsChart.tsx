@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { Line } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -12,14 +13,29 @@ import type { ChartOptions } from 'chart.js';
 import 'chartjs-adapter-date-fns';
 import { nb } from 'date-fns/locale';
 import type { PublishedAppsDay } from 'admin/features/platform/types/PlatformPublishedApps';
+import { formatDay, formatNumber } from 'admin/features/platform/utils/publishedApps';
 import classes from './PublishedAppsChart.module.css';
 
 ChartJS.register(LinearScale, LineElement, PointElement, TimeScale, Tooltip);
 
 const LINE_COLOR = '#0860a3';
 
-export type PublishedAppsChartProps = {
+type PublishedAppsChartProps = {
   history: PublishedAppsDay[];
+};
+
+// The values of the chart are only in the tooltip, which a screen reader cannot reach, so the label carries
+// where the line starts and ends.
+const chartLabel = (history: PublishedAppsDay[], t: TFunction): string => {
+  const first = history.at(0);
+  const last = history.at(-1);
+  if (!first || !last) return t('admin.platform.chart.label');
+  return t('admin.platform.chart.label_with_values', {
+    startCount: formatNumber(first.appCount),
+    startDate: formatDay(first.date),
+    endCount: formatNumber(last.appCount),
+    endDate: formatDay(last.date),
+  });
 };
 
 /** The number of published apps in the environment, one point per counted day. */
@@ -34,14 +50,7 @@ export const PublishedAppsChart = ({ history }: PublishedAppsChartProps) => {
       legend: { display: false },
       tooltip: {
         callbacks: {
-          title: (items) =>
-            items.length
-              ? new Date(items[0].parsed.x).toLocaleDateString('nb-NO', {
-                  day: 'numeric',
-                  month: 'long',
-                  year: 'numeric',
-                })
-              : '',
+          title: (items) => (items.length ? formatDay(items[0].parsed.x) : ''),
           label: (item) => t('admin.platform.chart.tooltip_apps', { count: item.parsed.y }),
           afterLabel: (item) => {
             const day = history[item.dataIndex];
@@ -64,7 +73,7 @@ export const PublishedAppsChart = ({ history }: PublishedAppsChartProps) => {
       y: {
         ticks: {
           precision: 0,
-          callback: (value) => new Intl.NumberFormat('nb').format(Number(value)),
+          callback: (value) => formatNumber(Number(value)),
         },
       },
     },
@@ -85,7 +94,7 @@ export const PublishedAppsChart = ({ history }: PublishedAppsChartProps) => {
 
   return (
     <div className={classes.chart}>
-      <Line options={options} data={data} aria-label={t('admin.platform.chart.label')} role='img' />
+      <Line options={options} data={data} aria-label={chartLabel(history, t)} role='img' />
     </div>
   );
 };

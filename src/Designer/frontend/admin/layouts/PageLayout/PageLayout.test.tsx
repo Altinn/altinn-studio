@@ -19,8 +19,9 @@ vi.mock('react-router-dom', async () => ({
   useNavigate: () => mockNavigate,
 }));
 vi.mock('app-shared/components/PageHeader/PageHeader', () => ({
-  PageHeader: ({ onOrgSelect, onUserSelect }: any) => (
+  PageHeader: ({ owner, onOrgSelect, onUserSelect }: any) => (
     <>
+      <span>owner: {owner}</span>
       <button
         onClick={() =>
           onOrgSelect({ username: 'skd', full_name: 'Skatteetaten', avatar_url: '', id: 2 })
@@ -85,6 +86,16 @@ describe('PageLayout', () => {
   it('renders the Outlet', () => {
     renderPageLayout();
     expect(screen.getByText('Outlet')).toBeInTheDocument();
+  });
+
+  it('gives the header the owner in the path', () => {
+    renderPageLayout(['/ttd/apps']);
+    expect(screen.getByText('owner: ttd')).toBeInTheDocument();
+  });
+
+  it('gives the header the user as owner on the platform pages, which belong to no owner', () => {
+    renderPageLayout(['/platform']);
+    expect(screen.getByText('owner: testuser')).toBeInTheDocument();
   });
 
   it('scrolls to top on mount', () => {
