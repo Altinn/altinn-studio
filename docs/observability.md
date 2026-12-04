@@ -323,9 +323,7 @@ section.
 - The gateway samples traces, as [Sampling](#sampling) describes. A service sets `altinn.sampling` only to mark a
   trace to be kept.
 
-A service emits the metrics it needs itself. The one exception is the load balancer: nginx's OpenTelemetry module
-exports no metrics, so in Studio's clusters the gateway makes the load balancer's `http.server.request.duration` from
-its spans.
+A service emits the metrics it needs itself.
 
 ## Querying
 
