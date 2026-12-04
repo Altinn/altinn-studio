@@ -41,7 +41,7 @@ export function ShareChangesDialog({ open, onClose }: ShareChangesDialogProps): 
     >
       <StudioDialog.Block>
         <StudioHeading level={2} id={headingId}>
-          {t('sync_header.describe_and_validate')}
+          {t('sync_header.changes_to_share')}
         </StudioHeading>
       </StudioDialog.Block>
       <StudioDialog.Block>{open && <ShareChangesForm onClose={onClose} />}</StudioDialog.Block>

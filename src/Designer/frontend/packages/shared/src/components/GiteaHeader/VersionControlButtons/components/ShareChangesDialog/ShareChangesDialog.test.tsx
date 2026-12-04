@@ -35,7 +35,7 @@ describe('ShareChangesDialog', () => {
     renderShareChangesDialog();
 
     expect(
-      screen.getByRole('dialog', { name: textMock('sync_header.describe_and_validate') }),
+      screen.getByRole('dialog', { name: textMock('sync_header.changes_to_share') }),
     ).toBeInTheDocument();
     expect(
       await screen.findByText(textMock('sync_header.describe_and_validate_sub_message')),

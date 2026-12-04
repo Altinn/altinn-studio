@@ -37,7 +37,7 @@ describe('ShareChangesButton', () => {
     await user.click(getShareButton());
 
     expect(
-      await screen.findByRole('dialog', { name: textMock('sync_header.describe_and_validate') }),
+      await screen.findByRole('dialog', { name: textMock('sync_header.changes_to_share') }),
     ).toBeInTheDocument();
     expect(
       await screen.findByRole('button', { name: textMock('sync_header.review_file_changes') }),
@@ -108,16 +108,14 @@ describe('ShareChangesButton', () => {
   it('should render the button with text on a large screen', () => {
     renderShareChangesButton();
 
-    expect(screen.getByText(textMock('sync_header.changes_to_share'))).toBeInTheDocument();
-    expect(getShareButton()).toBeInTheDocument();
+    expect(getShareButton()).toHaveTextContent(textMock('sync_header.changes_to_share'));
   });
 
   it('should not render the button text on a small screen', () => {
     (useMediaQuery as Mock).mockReturnValue(true);
     renderShareChangesButton();
 
-    expect(screen.queryByText(textMock('sync_header.changes_to_share'))).not.toBeInTheDocument();
-    expect(getShareButton()).toBeInTheDocument();
+    expect(getShareButton()).not.toHaveTextContent(textMock('sync_header.changes_to_share'));
   });
 });
 
