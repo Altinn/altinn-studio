@@ -71,6 +71,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
     // True for the unit of work of a workflow callback. A binary element is then read by the blob version this unit of
     // work lists for it, which Storage serves to the service owner also after it has deleted or replaced the element.
+    // A form read from Storage then keeps its re-serialized bytes as the baseline for change detection, as a form
+    // restored from the callback state does, so a callback that only reads a form does not see it as changed.
     private readonly bool _readsCapturedBlobVersions;
 
     // Data elements to delete (eg RemoveDataElement(dataElementId)), but not yet deleted from instance or storage
@@ -191,12 +193,23 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 }
                 var binaryData = await GetBinaryData(dataElementIdentifier);
                 var dataElement = GetDataElement(dataElementIdentifier);
-
-                return FormDataWrapperFactory.Create(
-                    _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement),
+                object model = _modelSerializationService.DeserializeFromStorage(
+                    binaryData.Span,
                     dataType,
                     dataElement
                 );
+
+                if (_readsCapturedBlobVersions && !_changesForBinaryUpdate.ContainsKey(dataElementIdentifier))
+                {
+                    (ReadOnlyMemory<byte> normalized, _) = _modelSerializationService.SerializeToStorage(
+                        model,
+                        dataType,
+                        dataElement
+                    );
+                    _binaryCache.Set(dataElementIdentifier, normalized);
+                }
+
+                return FormDataWrapperFactory.Create(model, dataType, dataElement);
             }
         );
     }
@@ -595,12 +608,15 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     internal bool StagedCompleteConfirmation => _stagedCompleteConfirmation;
 
     /// <summary>
-    /// Captures all form data from the cache for state transport.
+    /// Captures form data from the cache for state transport.
     /// Iterates Instance.Data, finds form data elements (via DataTypes where AppLogic.ClassRef is set),
     /// ensures each is loaded, and serializes to JSON.
     /// </summary>
+    /// <param name="modelSerializationService">Serializes each data model to JSON.</param>
+    /// <param name="include">Which form data elements to capture. All of them when <c>null</c>.</param>
     internal async Task<List<(string Id, string DataType, System.Text.Json.JsonElement Data)>> CaptureFormData(
-        ModelSerializationService modelSerializationService
+        ModelSerializationService modelSerializationService,
+        Func<DataElement, bool>? include = null
     )
     {
         var result = new List<(string Id, string DataType, System.Text.Json.JsonElement Data)>();
@@ -609,6 +625,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         {
             var dataType = DataTypes.FirstOrDefault(dt => dt.Id == dataElement.DataType);
             if (dataType?.AppLogic?.ClassRef is null)
+                continue;
+            if (include is not null && !include(dataElement))
                 continue;
 
             DataElementIdentifier identifier = dataElement;

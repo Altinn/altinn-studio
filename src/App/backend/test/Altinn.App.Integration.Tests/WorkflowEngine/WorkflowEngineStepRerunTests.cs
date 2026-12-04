@@ -16,16 +16,25 @@ namespace Altinn.App.Integration.Tests.WorkflowEngine;
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection(WorkflowEngineTestCollection.Name)]
-public class WorkflowEngineStepRerunTests(ITestOutputHelper output, AppFixtureClassFixture classFixture)
-    : IClassFixture<AppFixtureClassFixture>
+public class WorkflowEngineStepRerunTests(ITestOutputHelper output)
 {
     private const string Scenario = "workflow-engine-step-rerun";
 
-    [Fact]
-    public async Task ProcessNext_StageThatReplacedAndRemovedFilesRunsAgainAfterItsSave_Completes()
+    /// <summary>
+    /// Without the data models in the callback state, the rerun reads them from Storage at the versions the state
+    /// lists, so it sees what the first run saw either way.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessNext_StageThatReplacedAndRemovedFilesRunsAgainAfterItsSave_Completes(bool cacheFormData)
     {
-        await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, scenario: Scenario);
-        var fixture = fixtureScope.Fixture;
+        await using var fixture = await AppFixture.Create(
+            output,
+            TestApps.Basic,
+            scenario: Scenario,
+            environmentVariables: WorkflowEngineTestCollection.CacheFormData(cacheFormData)
+        );
         using (var reset = await fixture.GetDirectAppClient().PostAsync($"/test/{Scenario}/reset", null))
         {
             reset.EnsureSuccessStatusCode();
