@@ -122,7 +122,7 @@ def get_raw_langfuse_prompt(prompt_name: str, **kwargs):
     """Return the raw Langfuse prompt object (not compiled) for linking to generation spans.
 
     Returns None if Langfuse is disabled, unavailable, or the prompt is not found.
-    Pass the returned object to call_sync/call_async via the langfuse_prompt parameter.
+    Pass the returned object as the `prompt` of the model call's `Generation`.
     """
     client = get_langfuse_client()
     if not client:

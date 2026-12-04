@@ -3,36 +3,28 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 from agents.core.llm_adapter import AnthropicAdapter, LLMAdapter, OpenAIAdapter, _usage_details
 from agents.core.messages import Message, UserMessage
+
+from ..model_replies import answer_anthropic, answer_openai, anthropic_message, openai_completion
 
 MESSAGES: list[Message] = [UserMessage(content="say ok")]
 
 
 def _completion(prompt_tokens: int, cached: int | None):
     details = SimpleNamespace(cached_tokens=cached) if cached is not None else None
-    return SimpleNamespace(
-        choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(content="ok", tool_calls=[]),
-                finish_reason="stop",
-            )
-        ],
-        usage=SimpleNamespace(
-            prompt_tokens=prompt_tokens,
-            completion_tokens=7,
-            prompt_tokens_details=details,
-        ),
+    return openai_completion(
+        "ok",
+        usage=SimpleNamespace(prompt_tokens=prompt_tokens, completion_tokens=7, prompt_tokens_details=details),
     )
 
 
 def _anthropic_message(cache_read: int | None, cache_creation: int | None):
     # The SDK types both cache counts as optional, with None when the endpoint leaves them out.
-    return SimpleNamespace(
-        content=[SimpleNamespace(type="text", text="ok")],
-        stop_reason="end_turn",
+    return anthropic_message(
+        "ok",
         usage=SimpleNamespace(
             input_tokens=2,
             output_tokens=610,
@@ -51,13 +43,12 @@ async def _traced_chat(adapter: LLMAdapter) -> tuple[dict, dict]:
 
 
 async def _chat(adapter: OpenAIAdapter, completion) -> tuple[dict, dict]:
-    adapter._client = MagicMock()
-    adapter._client.chat.completions.create = AsyncMock(return_value=completion)
+    answer_openai(adapter, completion)
     return await _traced_chat(adapter)
 
 
 async def _chat_anthropic(adapter: AnthropicAdapter, message) -> tuple[dict, dict]:
-    adapter._stream_or_fallback = AsyncMock(return_value=message)
+    answer_anthropic(adapter, message)
     return await _traced_chat(adapter)
 
 
