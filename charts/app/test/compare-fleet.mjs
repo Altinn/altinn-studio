@@ -72,12 +72,14 @@ function diff(base, head) {
 
 // A diff with the app's own names replaced, so that apps with the same change fall into one group.
 function signature(text, org, app) {
+  const escape = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const word = (name) => new RegExp(`(?<![A-Za-z0-9])${escape(name)}(?![A-Za-z0-9])`, 'g');
   const release = `${org}-${app}`.toLowerCase();
   return text
     .split('\n')
     .filter((line) => /^[+-]/.test(line) && !/^(\+\+\+|---) /.test(line))
     .map((line) =>
-      line.replaceAll(release, '<release>').replaceAll(org, '<org>').replaceAll(app, '<app>'),
+      line.replaceAll(release, '<release>').replace(word(org), '<org>').replace(word(app), '<app>'),
     )
     .join('\n');
 }
