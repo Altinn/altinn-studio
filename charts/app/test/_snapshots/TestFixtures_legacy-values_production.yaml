@@ -17,6 +17,17 @@ spec:
     matchLabels:
       app: ttd-legacy-values-deployment
 ---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-legacy-values-deployment
+  labels:
+    app: ttd-legacy-values-deployment
+    chart: deployment-3.14.0
+    release: ttd-legacy-values
+    heritage: Helm
+---
 # Source: deployment/templates/secret.yaml
 apiVersion: v1
 kind: Secret
@@ -147,6 +158,8 @@ spec:
             - name: app-secrets-volume
               mountPath: /mnt/app-secrets
               readOnly: true
+      serviceAccountName: ttd-legacy-values-deployment
+      automountServiceAccountToken: false
       volumes:
         - name: datakeys
           persistentVolumeClaim:

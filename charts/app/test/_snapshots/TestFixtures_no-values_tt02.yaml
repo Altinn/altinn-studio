@@ -17,6 +17,17 @@ spec:
     matchLabels:
       app: ttd-no-values-app-deployment
 ---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-no-values-app-deployment
+  labels:
+    app: ttd-no-values-app-deployment
+    chart: deployment-3.14.0
+    release: ttd-no-values-app
+    heritage: Helm
+---
 # Source: deployment/templates/secret.yaml
 apiVersion: v1
 kind: Secret
@@ -147,6 +158,8 @@ spec:
             - name: app-secrets-volume
               mountPath: /mnt/app-secrets
               readOnly: true
+      serviceAccountName: ttd-no-values-app-deployment
+      automountServiceAccountToken: false
       volumes:
         - name: datakeys
           persistentVolumeClaim:

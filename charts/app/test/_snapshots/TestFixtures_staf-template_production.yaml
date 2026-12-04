@@ -17,6 +17,17 @@ spec:
     matchLabels:
       app: staf-staf-template-deployment
 ---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: staf-staf-template-deployment
+  labels:
+    app: staf-staf-template-deployment
+    chart: deployment-3.14.0
+    release: staf-staf-template
+    heritage: Helm
+---
 # Source: deployment/templates/secret.yaml
 apiVersion: v1
 kind: Secret
@@ -163,6 +174,8 @@ spec:
             failureThreshold: 3
             periodSeconds: 10
             timeoutSeconds: 30
+      serviceAccountName: staf-staf-template-deployment
+      automountServiceAccountToken: false
       volumes:
         - name: datakeys
           persistentVolumeClaim:
