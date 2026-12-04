@@ -37,12 +37,8 @@ func CollectorEndpoint(
 	}
 }
 
-// DetectCollectorEndpoint is CollectorEndpoint on the container runtime it detects, within a second.
-func DetectCollectorEndpoint(ctx context.Context, topology envtopology.Local) (string, error) {
-	return detectCollectorEndpoint(ctx, container.Detect, topology)
-}
-
-func detectCollectorEndpoint(
+// DetectCollectorEndpoint is CollectorEndpoint on the client detect returns, within a second.
+func DetectCollectorEndpoint(
 	ctx context.Context,
 	detect func(context.Context) (container.ContainerClient, error),
 	topology envtopology.Local,

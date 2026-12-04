@@ -13,6 +13,7 @@ import (
 	envtypes "altinn.studio/studioctl/internal/cmd/env"
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	"altinn.studio/studioctl/internal/envtopology"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/ui"
@@ -31,6 +32,7 @@ var (
 // EnvCommand implements the 'env' subcommand.
 type EnvCommand struct {
 	hostsFileTargets func() ([]osutil.HostsTarget, error)
+	containerClient  containerclient.Connect
 	cfg              *config.Config
 	out              *ui.Output
 }
@@ -144,9 +146,10 @@ func (o envResetOutput) Print(out *ui.Output) error {
 }
 
 // NewEnvCommand creates a new env command.
-func NewEnvCommand(cfg *config.Config, out *ui.Output) *EnvCommand {
+func NewEnvCommand(cfg *config.Config, out *ui.Output, containerClient containerclient.Connect) *EnvCommand {
 	return &EnvCommand{
 		hostsFileTargets: osutil.LocalHostsFileTargets,
+		containerClient:  containerClient,
 		cfg:              cfg,
 		out:              out,
 	}
@@ -250,7 +253,7 @@ func (c *EnvCommand) withContainerClient(
 	ctx context.Context,
 	run func(client container.ContainerClient) error,
 ) error {
-	client, err := container.Detect(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}

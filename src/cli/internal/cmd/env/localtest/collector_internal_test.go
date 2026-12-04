@@ -55,12 +55,12 @@ func TestCollectorEndpoint(t *testing.T) {
 				return client, nil
 			}
 
-			got, err := detectCollectorEndpoint(t.Context(), detect, envtopology.NewLocal("8000"))
+			got, err := DetectCollectorEndpoint(t.Context(), detect, envtopology.NewLocal("8000"))
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("detectCollectorEndpoint() error = %v, wantErr %v", err, tt.wantErr)
+				t.Fatalf("DetectCollectorEndpoint() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if got != tt.want {
-				t.Errorf("detectCollectorEndpoint() = %q, want %q", got, tt.want)
+				t.Errorf("DetectCollectorEndpoint() = %q, want %q", got, tt.want)
 			}
 		})
 	}

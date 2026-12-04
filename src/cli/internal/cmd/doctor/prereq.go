@@ -87,7 +87,7 @@ func (s *Service) probeContainerRuntime(
 		}
 	}()
 
-	toolchain := cli.Toolchain()
+	toolchain := cli.Toolchain(ctx)
 	platformName := toolchain.Platform.String()
 	version := containerToolVersion(tools, platformToolVersionName(toolchain.Platform))
 	if (version == "" || version == unknownValue) &&

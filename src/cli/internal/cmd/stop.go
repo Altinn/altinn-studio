@@ -10,13 +10,13 @@ import (
 	containerruntime "altinn.studio/devenv/pkg/container"
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	repocontext "altinn.studio/studioctl/internal/context"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/studioctlserver"
 	"altinn.studio/studioctl/internal/ui"
 )
 
-type containerClientFactory func(context.Context) (containerruntime.ContainerClient, error)
 type stopProcessFunc func(context.Context, int) error
 
 var (
@@ -29,7 +29,7 @@ type StopCommand struct {
 	out             *ui.Output
 	server          studioctlServerAccess
 	service         *appsvc.Service
-	containerClient containerClientFactory
+	containerClient containerclient.Connect
 	stopProcess     stopProcessFunc
 }
 
@@ -56,16 +56,21 @@ type appStopOutput struct {
 }
 
 // NewStopCommand creates a new top-level stop alias command.
-func NewStopCommand(cfg *config.Config, out *ui.Output) *StopCommand {
-	return newStopCommand(cfg, out, appsvc.NewService(cfg))
+func NewStopCommand(cfg *config.Config, out *ui.Output, containerClient containerclient.Connect) *StopCommand {
+	return newStopCommand(cfg, out, appsvc.NewService(cfg), containerClient)
 }
 
-func newStopCommand(cfg *config.Config, out *ui.Output, service *appsvc.Service) *StopCommand {
+func newStopCommand(
+	cfg *config.Config,
+	out *ui.Output,
+	service *appsvc.Service,
+	containerClient containerclient.Connect,
+) *StopCommand {
 	return &StopCommand{
 		out:             out,
 		server:          newStudioctlServerAccess(cfg),
 		service:         service,
-		containerClient: containerruntime.Detect,
+		containerClient: containerClient,
 		stopProcess: func(ctx context.Context, pid int) error {
 			return osutil.StopProcess(ctx, pid, dotnetShutdownTimeout)
 		},

@@ -153,8 +153,9 @@ type ContainerClient interface {
 	// ContainerWait blocks until the container exits and returns the exit code.
 	ContainerWait(ctx context.Context, nameOrID string) (exitCode int, err error)
 
-	// Toolchain returns the selected platform and access mode.
-	Toolchain() ContainerToolchain
+	// Toolchain returns the selected platform and access mode. The first call may ask the runtime
+	// for its version and whether SELinux is enabled, so call it only where those are needed.
+	Toolchain(ctx context.Context) ContainerToolchain
 
 	// Close releases resources held by the client
 	Close() error

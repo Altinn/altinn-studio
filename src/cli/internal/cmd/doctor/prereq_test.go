@@ -263,7 +263,7 @@ type dockerEngineClient struct {
 	toolchain types.ContainerToolchain
 }
 
-func (c *dockerEngineClient) Toolchain() types.ContainerToolchain {
+func (c *dockerEngineClient) Toolchain(context.Context) types.ContainerToolchain {
 	if c.toolchain != (types.ContainerToolchain{}) {
 		return c.toolchain
 	}

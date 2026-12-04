@@ -338,7 +338,7 @@ func (emptyReader) Read([]byte) (int, error) {
 }
 
 // Toolchain implements ContainerClient.
-func (c *Client) Toolchain() types.ContainerToolchain {
+func (c *Client) Toolchain(context.Context) types.ContainerToolchain {
 	if c.ToolchainFunc != nil {
 		return c.ToolchainFunc()
 	}

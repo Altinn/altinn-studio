@@ -144,17 +144,25 @@ type DiskCheck struct {
 	Message string `json:"message"`
 }
 
-// New creates a new doctor service.
-func New(cfg *config.Config, debugf func(format string, args ...any)) *Service {
+// New creates a new doctor service. The prerequisites and the environment's diagnostics both use the container
+// runtime client connect returns, and nil detects the runtime.
+func New(
+	cfg *config.Config,
+	debugf func(format string, args ...any),
+	connect func(ctx context.Context) (container.ContainerClient, error),
+) *Service {
 	if debugf == nil {
 		debugf = func(string, ...any) {}
+	}
+	if connect == nil {
+		connect = container.Detect
 	}
 	return &Service{
 		cfg:             cfg,
 		debugf:          debugf,
 		lookPath:        exec.LookPath,
 		versionOutput:   commandVersionOutput,
-		containerDetect: container.Detect,
+		containerDetect: connect,
 	}
 }
 

@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	containerruntime "altinn.studio/devenv/pkg/container"
 	"altinn.studio/studioctl/internal/appcontainers"
 	"altinn.studio/studioctl/internal/appimage"
 	"altinn.studio/studioctl/internal/auth"
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	repocontext "altinn.studio/studioctl/internal/context"
 	"altinn.studio/studioctl/internal/envtopology"
 	"altinn.studio/studioctl/internal/osutil"
@@ -38,7 +38,8 @@ type AppCommand struct {
 	service *appsvc.Service
 	// probeLocaltest reports a running localtest that studioctl did not start, and otherwise returns the
 	// environment's OTLP endpoint, empty while no collector runs. Nil skips both checks.
-	probeLocaltest func(context.Context, envtopology.Local) (string, error)
+	probeLocaltest  func(context.Context, envtopology.Local) (string, error)
+	containerClient containerclient.Connect
 }
 
 const (
@@ -90,21 +91,22 @@ func (o appBuildOutput) PrintFinal(out *ui.Output) error {
 }
 
 // NewAppCommand creates a new app command.
-func NewAppCommand(cfg *config.Config, out *ui.Output) *AppCommand {
+func NewAppCommand(cfg *config.Config, out *ui.Output, containerClient containerclient.Connect) *AppCommand {
 	service := appsvc.NewService(cfg)
 	return &AppCommand{
 		out:     out,
 		cfg:     cfg,
-		logs:    newAppLogsCommand(cfg, out, service),
+		logs:    newAppLogsCommand(cfg, out, service, containerClient),
 		ps:      newAppPsCommand(cfg, out, service),
-		run:     newRunCommand(cfg, out, service),
-		stop:    newStopCommand(cfg, out, service),
+		run:     newRunCommand(cfg, out, service, containerClient),
+		stop:    newStopCommand(cfg, out, service, containerClient),
 		server:  newStudioctlServerAccess(cfg),
 		service: service,
 
 		probeLocaltest: func(ctx context.Context, topology envtopology.Local) (string, error) {
-			return probeLocaltestRuntime(ctx, out, topology)
+			return probeLocaltestRuntime(ctx, out, containerClient, topology)
 		},
+		containerClient: containerClient,
 	}
 }
 
@@ -204,7 +206,7 @@ func (c *AppCommand) runBuild(ctx context.Context, args []string) error {
 	}
 	defer cleanupGeneratedDockerfile(c.out, cleanupDockerfile)
 
-	client, err := containerruntime.Detect(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
@@ -343,11 +345,16 @@ const localtestProbeTimeout = 2 * time.Second
 // probeLocaltestRuntime returns ErrLegacyLocaltestRunning when a localtest that studioctl did not start is running,
 // and otherwise the environment's OTLP endpoint, empty while no collector runs. Both checks share one client and one
 // timeout. A container runtime that cannot be reached or inspected has neither.
-func probeLocaltestRuntime(ctx context.Context, out *ui.Output, topology envtopology.Local) (string, error) {
+func probeLocaltestRuntime(
+	ctx context.Context,
+	out *ui.Output,
+	connect containerclient.Connect,
+	topology envtopology.Local,
+) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, localtestProbeTimeout)
 	defer cancel()
 
-	client, err := containerruntime.Detect(ctx)
+	client, err := connect(ctx)
 	if err != nil {
 		return "", nil
 	}
@@ -775,12 +782,17 @@ func parseOrgRepo(s string) (org, repo string, err error) {
 
 // AppContainersCommand is a hidden command used by studioctl-server for container runtime discovery.
 type AppContainersCommand struct {
-	out *ui.Output
+	out             *ui.Output
+	containerClient containerclient.Connect
 }
 
 // NewAppContainersCommand creates a hidden app-container discovery command.
-func NewAppContainersCommand(_ *config.Config, out *ui.Output) *AppContainersCommand {
-	return &AppContainersCommand{out: out}
+func NewAppContainersCommand(
+	_ *config.Config,
+	out *ui.Output,
+	containerClient containerclient.Connect,
+) *AppContainersCommand {
+	return &AppContainersCommand{out: out, containerClient: containerClient}
 }
 
 // Name returns the command name.
@@ -794,7 +806,7 @@ func (c *AppContainersCommand) Usage() string { return "" }
 
 // Run executes the command.
 func (c *AppContainersCommand) Run(ctx context.Context, _ []string) error {
-	client, err := containerruntime.Detect(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}

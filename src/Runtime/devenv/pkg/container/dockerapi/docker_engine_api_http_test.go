@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ func TestNew_APIVersionNegotiation(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch req.URL.Path {
-				case "/_ping":
+				case pingPath:
 					w.Header().Set("Api-Version", tt.daemonAPI)
 				case "/v" + tt.wantAPI + "/version":
 					if _, err := io.WriteString(w, `{"Version":"5.7.0"}`); err != nil {
@@ -90,7 +91,7 @@ func TestNew_APIVersionNegotiation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() error = %v", err)
 			}
-			got := c.Toolchain()
+			got := c.Toolchain(t.Context())
 			if got.ClientVersion != tt.wantAPI || got.ServerVersion != "5.7.0" || !got.SELinux {
 				t.Fatalf("Toolchain() = %+v, want API %s, server 5.7.0 and SELinux", got, tt.wantAPI)
 			}
@@ -271,4 +272,102 @@ func newHTTPTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	c := &Client{api: api}
 	t.Cleanup(func() { closeBestEffort(c) })
 	return c
+}
+
+func TestDetectPlatformWithHost_PingNamesPodman(t *testing.T) {
+	t.Setenv("DOCKER_API_VERSION", "")
+
+	tests := []struct {
+		name         string
+		libpod       string
+		want         types.ContainerPlatform
+		wantVersions int32
+	}{
+		// Podman's ping names its Libpod API, so detection does not wait for Podman's slow /version.
+		{name: "podman", libpod: "5.7.0", want: types.PlatformPodman, wantVersions: 0},
+		{name: "docker", libpod: "", want: types.PlatformDocker, wantVersions: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var versions atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch req.URL.Path {
+				case pingPath:
+					w.Header().Set("Api-Version", "1.41")
+					if tt.libpod != "" {
+						w.Header().Set("Libpod-Api-Version", tt.libpod)
+					}
+				case "/v1.41/version":
+					versions.Add(1)
+					version := `{"Version":"28.0.0","Platform":{"Name":"Docker Engine - Community"}}`
+					if _, err := io.WriteString(w, version); err != nil {
+						t.Error(err)
+					}
+				default:
+					t.Errorf("unexpected request: %s %s", req.Method, req.URL)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			got, err := DetectPlatformWithHost(t.Context(), "tcp://"+strings.TrimPrefix(server.URL, "http://"))
+			if err != nil {
+				t.Fatalf("DetectPlatformWithHost() error = %v", err)
+			}
+			if got != tt.want {
+				t.Fatalf("DetectPlatformWithHost() = %v, want %v", got, tt.want)
+			}
+			if n := versions.Load(); n != tt.wantVersions {
+				t.Fatalf("/version requests = %d, want %d", n, tt.wantVersions)
+			}
+		})
+	}
+}
+
+// A client asks the daemon for its version and security options only when Toolchain is first called: a command
+// that only inspects containers should not wait for /version and /info.
+func TestClient_ToolchainFetchesDetailsOnFirstUse(t *testing.T) {
+	t.Setenv("DOCKER_API_VERSION", "")
+
+	var details atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		body := ""
+		switch req.URL.Path {
+		case pingPath:
+			w.Header().Set("Api-Version", "1.41")
+		case "/v1.41/version":
+			details.Add(1)
+			body = `{"Version":"5.7.0"}`
+		case "/v1.41/info":
+			details.Add(1)
+			body = `{"SecurityOptions":["name=selinux"]}`
+		default:
+			t.Errorf("unexpected request: %s %s", req.Method, req.URL)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+		if _, err := io.WriteString(w, body); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	c, err := NewWithHost(t.Context(), "tcp://"+strings.TrimPrefix(server.URL, "http://"), types.ContainerToolchain{})
+	if err != nil {
+		t.Fatalf("NewWithHost() error = %v", err)
+	}
+	t.Cleanup(func() { closeBestEffort(c) })
+	if n := details.Load(); n != 0 {
+		t.Fatalf("connecting made %d /version or /info requests, want 0", n)
+	}
+
+	for range 2 {
+		if got := c.Toolchain(t.Context()); got.ServerVersion != "5.7.0" || !got.SELinux {
+			t.Fatalf("Toolchain() = %+v, want server 5.7.0 and SELinux", got)
+		}
+	}
+	if n := details.Load(); n != 2 {
+		t.Fatalf("two Toolchain() calls made %d /version and /info requests, want 2", n)
+	}
 }
