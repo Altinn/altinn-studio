@@ -75,14 +75,22 @@ func (c *EnvCommand) refuseIfInUse(subcommand string, force bool) error {
 	)
 }
 
-// refuseIfInUseLocked is refuseIfInUse under the environment lock.
-func (c *EnvCommand) refuseIfInUseLocked(ctx context.Context, subcommand string, force bool) error {
+// stopUnlessInUse stops a foreground environment that was interrupted, unless other processes use it.
+func (c *EnvCommand) stopUnlessInUse(ctx context.Context, stop func(context.Context) error) error {
 	lock, err := envlease.NewStore(c.cfg).Lock(ctx)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
 	defer closeLock(c.out, lock)
-	return c.refuseIfInUse(subcommand, force)
+	err = c.refuseIfInUse("down", false)
+	if errors.Is(err, errEnvironmentInUse) {
+		c.out.Println(err.Error())
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return stop(ctx)
 }
 
 func processCount(n int) string {

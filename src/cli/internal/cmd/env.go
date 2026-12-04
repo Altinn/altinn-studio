@@ -8,6 +8,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 
 	"altinn.studio/devenv/pkg/container"
 	envtypes "altinn.studio/studioctl/internal/cmd/env"
@@ -391,6 +392,8 @@ func (c *EnvCommand) runLocaltestUp(
 	env := envlocaltest.NewEnv(c.cfg, envOut, client)
 
 	upOpts := envtypes.UpOptions{
+		Started:           nil,
+		GuardStop:         c.stopUnlessInUse,
 		Detach:            flags.detach,
 		DevWorkflowEngine: flags.devWorkflowEngine,
 		Monitoring:        flags.monitoring,
@@ -399,10 +402,12 @@ func (c *EnvCommand) runLocaltestUp(
 		Port:              flags.port,
 	}
 
-	preflightErr := env.Preflight(ctx, upOpts)
-	if preflightErr != nil {
-		return fmt.Errorf("preflight check: %w", preflightErr)
+	release, err := c.lockAndPreflight(ctx, env, upOpts, flags.force)
+	if err != nil {
+		return err
 	}
+	defer release()
+	upOpts.Started = release
 
 	status, err := env.StatusForUp(ctx, upOpts)
 	if err != nil {
@@ -423,7 +428,7 @@ func (c *EnvCommand) runLocaltestUp(
 		}.Print(c.out)
 	}
 	if status.AnyRunning {
-		if err := c.refuseIfInUseLocked(ctx, "up", flags.force); err != nil {
+		if err := c.refuseIfInUse("up", flags.force); err != nil {
 			return err
 		}
 	}
@@ -442,6 +447,37 @@ func (c *EnvCommand) runLocaltestUp(
 		AlreadyRunning: false,
 		JSONOutput:     flags.jsonOutput,
 	}.Print(c.out)
+}
+
+// lockAndPreflight takes the environment lock, which env up holds until its containers run, and runs the preflight
+// checks. A preflight that would reset the workflow-engine data first checks that no one else uses the environment.
+func (c *EnvCommand) lockAndPreflight(
+	ctx context.Context,
+	env *envlocaltest.Env,
+	upOpts envtypes.UpOptions,
+	force bool,
+) (func(), error) {
+	lock, err := envlease.NewStore(c.cfg).Lock(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+	release := sync.OnceFunc(func() { closeLock(c.out, lock) })
+
+	resetPending, err := env.WorkflowEngineResetPending()
+	if err == nil && resetPending {
+		err = c.refuseIfInUse("up", force)
+	}
+	if err == nil {
+		err = env.Preflight(ctx, upOpts)
+		if err != nil {
+			err = fmt.Errorf("preflight check: %w", err)
+		}
+	}
+	if err != nil {
+		release()
+		return nil, fmt.Errorf("%w", err)
+	}
+	return release, nil
 }
 
 // envDownFlags holds parsed flags for the env down command.

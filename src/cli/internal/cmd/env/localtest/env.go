@@ -142,6 +142,9 @@ func (e *Env) Up(ctx context.Context, opts envtypes.UpOptions) error {
 	if err := e.applyResources(ctx, manifest.Resources, buildOpts.ImageMode); err != nil {
 		return err
 	}
+	if opts.Started != nil {
+		opts.Started()
+	}
 
 	localtestURL := topology.LocaltestURL()
 
@@ -153,7 +156,7 @@ func (e *Env) Up(ctx context.Context, opts envtypes.UpOptions) error {
 	}
 
 	if !opts.Detach {
-		return e.runForeground(ctx, localtestURL, manifest.Resources)
+		return e.runForeground(ctx, localtestURL, manifest.Resources, opts.GuardStop)
 	}
 
 	e.out.Println("")
@@ -440,6 +443,7 @@ func (e *Env) runForeground(
 	ctx context.Context,
 	localtestURL string,
 	resources []resource.Resource,
+	guardStop func(context.Context, func(context.Context) error) error,
 ) error {
 	e.out.Println("")
 	e.out.Println("Localtest is running. Press Ctrl+C to stop.")
@@ -456,10 +460,16 @@ func (e *Env) runForeground(
 	teardownCtx, cancel := context.WithTimeout(context.Background(), teardownTimeout)
 	defer cancel()
 
-	destroyManifest := components.NewManifest(e.buildDestroyOptions())
+	if guardStop == nil {
+		return e.stopForeground(teardownCtx) //nolint:contextcheck // cleanup runs after the command's context ended
+	}
+	//nolint:contextcheck // cleanup runs after the command's context ended
+	return guardStop(teardownCtx, e.stopForeground)
+}
 
-	//nolint:contextcheck // intentionally using new context for cleanup after cancellation
-	if err := e.destroyResources(teardownCtx, destroyManifest.Resources, ""); err != nil {
+func (e *Env) stopForeground(ctx context.Context) error {
+	destroyManifest := components.NewManifest(e.buildDestroyOptions())
+	if err := e.destroyResources(ctx, destroyManifest.Resources, ""); err != nil {
 		e.out.Warningf("Failed to stop environment cleanly: %v", err)
 		return err
 	}

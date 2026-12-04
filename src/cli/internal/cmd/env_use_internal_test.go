@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -8,14 +9,18 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"altinn.studio/devenv/pkg/container/mock"
 	containertypes "altinn.studio/devenv/pkg/container/types"
 	containerbackend "altinn.studio/devenv/pkg/resource/executor/container"
+	envtypes "altinn.studio/studioctl/internal/cmd/env"
+	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/cmd/env/localtest/components"
 	"altinn.studio/studioctl/internal/envlease"
+	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/ui"
 )
 
@@ -124,4 +129,81 @@ func otherRunningProcess(t *testing.T) int {
 		}
 	})
 	return cmd.Process.Pid
+}
+
+func TestEnvUpHoldsTheLockUntilItsContainersRun(t *testing.T) {
+	t.Parallel()
+
+	command := &EnvCommand{cfg: testEnvCommandConfig(t), out: ui.NewOutput(io.Discard, io.Discard, false)}
+	env := envlocaltest.NewEnv(command.cfg, command.out, mock.New())
+	release, err := command.lockAndPreflight(context.Background(), env, envtypes.UpOptions{}, false)
+	if err != nil {
+		t.Fatalf("lockAndPreflight() error = %v", err)
+	}
+
+	waitCtx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if lock, lockErr := osutil.AcquireFileLock(waitCtx, command.cfg.EnvLockPath()); lockErr == nil {
+		closeLock(command.out, lock)
+		t.Fatal("AcquireFileLock() succeeded while env up held the lock")
+	}
+
+	release()
+	lock, err := osutil.AcquireFileLock(context.Background(), command.cfg.EnvLockPath())
+	if err != nil {
+		t.Fatalf("AcquireFileLock() after release error = %v", err)
+	}
+	closeLock(command.out, lock)
+}
+
+func TestEnvUpLeavesAPendingResetWhileOthersUseTheEnvironment(t *testing.T) {
+	t.Parallel()
+
+	command := &EnvCommand{cfg: testEnvCommandConfig(t), out: ui.NewOutput(io.Discard, io.Discard, false)}
+	if err := envlocaltest.ScheduleWorkflowEngineDataReset(command.cfg.DataDir); err != nil {
+		t.Fatalf("ScheduleWorkflowEngineDataReset() error = %v", err)
+	}
+	if _, err := envlease.NewStore(command.cfg).Take(otherRunningProcess(t), "/work/other"); err != nil {
+		t.Fatalf("Take() error = %v", err)
+	}
+	client := mock.New()
+	var resets atomic.Int32
+	client.VolumeRemoveFunc = func(context.Context, string, bool) error {
+		resets.Add(1)
+		return nil
+	}
+
+	err := command.runLocaltestUp(context.Background(), client, envUpFlags{runtime: runtimeLocaltest, detach: true})
+	if !errors.Is(err, errEnvironmentInUse) {
+		t.Fatalf("runLocaltestUp() error = %v, want %v", err, errEnvironmentInUse)
+	}
+	if resets.Load() != 0 {
+		t.Fatalf("workflow-engine data was reset %d times while another process used the environment", resets.Load())
+	}
+}
+
+func TestInterruptedForegroundEnvLeavesTheEnvironmentToOthers(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	command := &EnvCommand{cfg: testEnvCommandConfig(t), out: ui.NewOutput(&out, io.Discard, false)}
+	stops := 0
+	stop := func(context.Context) error {
+		stops++
+		return nil
+	}
+
+	if err := command.stopUnlessInUse(context.Background(), stop); err != nil || stops != 1 {
+		t.Fatalf("stopUnlessInUse() with no other users = %v, stops = %d; want it stopped", err, stops)
+	}
+
+	if _, err := envlease.NewStore(command.cfg).Take(otherRunningProcess(t), "/work/other"); err != nil {
+		t.Fatalf("Take() error = %v", err)
+	}
+	if err := command.stopUnlessInUse(context.Background(), stop); err != nil || stops != 1 {
+		t.Fatalf("stopUnlessInUse() with another user = %v, stops = %d; want it left running", err, stops)
+	}
+	if !strings.Contains(out.String(), "/work/other") {
+		t.Fatalf("output = %q, want the other process named", out.String())
+	}
 }
