@@ -48,23 +48,8 @@ class TestOpenAI:
         assert "tools" not in sent
         assert [part["type"] for part in sent["messages"][1]["content"]] == ["text", "text", "file", "text"]
 
-    async def test_an_empty_system_prompt_is_left_out(self, gpt):
-        create = _with_reply(gpt, "{}")
-
-        await gpt.complete("", "Return compact JSON", generation=SPEC)
-
-        assert [message["role"] for message in create.call_args.kwargs["messages"]] == ["user"]
-
 
 class TestAnthropic:
-    async def test_an_empty_system_prompt_is_left_out(self, claude):
-        """The compact retry sends none, and Anthropic rejects an empty text block."""
-        sent = _anthropic_reply(claude, "{}")
-
-        await claude.complete("", "Return compact JSON", generation=SPEC)
-
-        assert "system" not in sent.call_args.kwargs["kwargs"]
-
     async def test_the_reply_is_the_text(self, claude):
         _anthropic_reply(claude, '{"title": "Skjema"}')
 

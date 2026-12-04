@@ -51,34 +51,9 @@ async def run_spec_pipeline(
                 generation=Generation(name=GENERATION_NAME, role="planner", prompt=lf_prompt),
             )
         except Exception as e:
-            error_str = str(e)
-            log.error(f"Spec extraction LLM call failed: {error_str}")
-            span.update(output={"error": error_str})
-
-            # If max_tokens was hit, retry with a shorter prompt asking for compact output
-            if "max_tokens" in error_str or "output limit" in error_str:
-                log.info("Retrying spec extraction with compact prompt...")
-                compact_prompt = (
-                    "Extract fields from the attached form. Return ONLY compact JSON: "
-                    '{"title":"...","language":"nb","total_pages":N,'
-                    '"pages":[{"page_name":"side1","title":"...","fields":'
-                    '[{"id":"...","label":"...","field_type":"text","data_model_binding":"..."}]}]}'
-                    "\nOmit description, options, required unless essential. Minimize whitespace."
-                )
-                try:
-                    raw_response = await adapter.complete(
-                        "",
-                        compact_prompt,
-                        attachments=attachments,
-                        generation=Generation(name=GENERATION_NAME, role="planner"),
-                    )
-                    log.info(f"Retry succeeded, response length: {len(raw_response)}")
-                except Exception as retry_err:
-                    log.error(f"Spec extraction retry also failed: {retry_err}")
-                    span.update(output={"error": str(retry_err), "retry_failed": True})
-                    return None
-            else:
-                return None
+            log.error(f"Spec extraction LLM call failed: {e}")
+            span.update(output={"error": str(e)})
+            return None
 
         # Parse inside the span so we can record the result
         form_spec = _parse_spec_response(raw_response)

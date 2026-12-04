@@ -381,6 +381,13 @@ class AnthropicAdapter(LLMAdapter):
             _mark_last_block_cacheable(api_messages)
             kwargs: dict[str, Any] = {
                 "model": self.model,
+                "system": [
+                    {
+                        "type": "text",
+                        "text": system_prompt,
+                        "cache_control": {"type": "ephemeral"},
+                    }
+                ],
                 "messages": api_messages,
                 "max_tokens": self.max_tokens,
                 # Explicitly OFF.  Some gateways (Azure AI Foundry) default
@@ -390,9 +397,6 @@ class AnthropicAdapter(LLMAdapter):
                 # output tokens to emit a single small tool call.
                 "thinking": {"type": "disabled"},
             }
-            # Anthropic rejects an empty text block.
-            if system_prompt:
-                kwargs["system"] = [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
             if tool_schemas:
                 kwargs["tools"] = _with_tool_cache_breakpoint(tool_schemas)
 
@@ -638,7 +642,7 @@ class OpenAIAdapter(LLMAdapter):
             },
             prompt=generation.prompt,
         ) as span:
-            api_messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] if system_prompt else []
+            api_messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
             for message in messages:
                 api_messages.extend(_message_to_openai(message))
 

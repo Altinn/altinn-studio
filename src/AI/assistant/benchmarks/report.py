@@ -817,17 +817,16 @@ def judge_payload(report: Report) -> dict[str, Any]:
 
 async def review(payload: dict[str, Any], model: str | None = None) -> str:
     """The reviewing model's write-up of the evidence above it."""
-    from agents.core.messages import UserMessage
+    from agents.core.llm_adapter import Generation
 
     from .generation import adapter_for
 
     adapter = adapter_for(model or judge_model(), max_tokens=4000)
-    reply = await adapter.chat(
-        messages=[UserMessage(content=json.dumps(payload, ensure_ascii=False, indent=2))],
-        system_prompt=PROMPT_PATH.read_text(encoding="utf-8"),
-        tool_schemas=[],
+    return await adapter.complete(
+        PROMPT_PATH.read_text(encoding="utf-8"),
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        generation=Generation(name="benchmark_report_review", role="judge"),
     )
-    return "".join(block.text for block in reply.content if getattr(block, "text", None)).strip()
 
 
 def timestamp() -> str:
