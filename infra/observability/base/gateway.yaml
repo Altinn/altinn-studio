@@ -64,8 +64,7 @@ spec:
             # under 2 KB. The router's queue refuses a request above 8 MiB. The load_balancing
             # exporter's split by trace ID can make a request larger than that, as it copies the
             # resource and scope for each scope it sends to a gateway; 32 MiB is a margin for
-            # that, not a bound. It doesn't bound memory either: the routers' queues bound what
-            # is in flight.
+            # that, not a bound.
             max_recv_msg_size_mib: 32
           http:
             endpoint: 0.0.0.0:4318

@@ -148,7 +148,8 @@ spec:
       pipelines:
         # The receiver feeds traces/in, metrics/in and logs/in, so memory_limiter refuses data
         # there, before it is copied to the gateways' and the platform's pipelines. A refusal
-        # after one copy had gone on would make the service send both again.
+        # after one copy had gone on would make a sender that retries, such as a gateway sending
+        # its own metrics, send both again.
         traces/in:
           receivers: [otlp]
           processors: [memory_limiter]
