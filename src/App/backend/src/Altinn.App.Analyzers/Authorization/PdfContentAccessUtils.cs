@@ -23,6 +23,7 @@ internal static class PdfContentAccessUtils
     internal const string PdfDataType = "ref-data-as-pdf";
     private const string IncludeAllAttachments = "include-all";
     private const string FromTaskAttachments = "from-task";
+    private const string GlobalSettingsPath = "ui/Settings.json";
 
     private static readonly HashSet<string> _attachmentComponents = new(StringComparer.Ordinal)
     {
@@ -49,6 +50,15 @@ internal static class PdfContentAccessUtils
         {
             return;
         }
+
+        var globalSettingsFile = additionalFiles.FirstOrDefault(file =>
+            ProcessFile.NormalizedPath(file) == appRoot + GlobalSettingsPath
+        );
+        var globalHideAppName =
+            globalSettingsFile is not null
+            && UiFolder.TryParse(globalSettingsFile, token) is { Type: JsonType.Object } globalSettings
+                ? globalSettings.GetPropertyIgnoreCase("hideAppNameInPdf")
+                : null;
 
         var metadataFile = MetadataFile.FindSingle(additionalFiles);
         var dataTypes = metadataFile is null ? null : MetadataFile.TryRead(metadataFile, token)?.DataTypes;
@@ -137,6 +147,24 @@ internal static class PdfContentAccessUtils
                         hideAppName
                     );
                 }
+            }
+
+            // A folder without its own hideAppNameInPdf uses the one in ui/Settings.json.
+            if (
+                globalSettingsFile is not null
+                && globalHideAppName is not null
+                && content.SettingsFolders.TrueForAll(folder => folder.HideAppNameInPdf is null)
+            )
+            {
+                ReportAuthContext(
+                    diagnostics,
+                    reported,
+                    pdfTaskId,
+                    globalSettingsFile,
+                    GlobalSettingsPath,
+                    "hideAppNameInPdf",
+                    globalHideAppName
+                );
             }
         }
     }
@@ -313,8 +341,8 @@ internal static class PdfContentAccessUtils
     }
 
     /// <summary>
-    /// The data types whose attachments an <c>AttachmentList</c> lists, like the frontend: only attachment data types,
-    /// not form data, <c>app:owned</c> data or PDFs. No <c>dataTypeIds</c> or <c>include-all</c> lists all of them,
+    /// The data types whose attachments an <c>AttachmentList</c> lists, like the frontend: not data types with
+    /// <c>appLogic</c>, <c>app:owned</c> data or PDFs. No <c>dataTypeIds</c> or <c>include-all</c> lists all of them,
     /// and <c>from-task</c> those whose <c>taskIds</c> include the task the PDF is created in.
     /// </summary>
     private static IEnumerable<string> AttachmentListDataTypes(
@@ -336,7 +364,7 @@ internal static class PdfContentAccessUtils
         foreach (var dataType in dataTypes.All)
         {
             if (
-                dataType.HasClassRef
+                dataType.HasAppLogic
                 || dataType.Id == PdfDataType
                 || dataType.AllowedContributors?.Contains("app:owned") == true
             )
@@ -791,7 +819,7 @@ internal static class PdfContentAccessUtils
             return folders;
         }
 
-        private static JsonValue? TryParse(AdditionalText file, CancellationToken token)
+        internal static JsonValue? TryParse(AdditionalText file, CancellationToken token)
         {
             var content = file.GetText(token)?.ToString();
             if (content is null)

@@ -117,7 +117,7 @@ public class PdfContentAccessUtilsTests
     [InlineData("", "otherFile,secretFile")]
     [InlineData(""", "dataTypeIds": []""", "otherFile,secretFile")]
     [InlineData(""", "dataTypeIds": ["include-all"]""", "otherFile,secretFile")]
-    [InlineData(""", "dataTypeIds": ["secretFile", "secret", "ref-data-as-pdf"]""", "secretFile")]
+    [InlineData(""", "dataTypeIds": ["secretFile", "secret", "logicFile", "ref-data-as-pdf"]""", "secretFile")]
     [InlineData(""", "dataTypeIds": ["from-task"]""", "otherFile")]
     public void Attachment_Lists_Show_The_Attachments_The_Frontend_Lists(string dataTypeIds, string expected)
     {
@@ -315,6 +315,36 @@ public class PdfContentAccessUtilsTests
         return message.Substring(start, message.IndexOf('\'', start) - start);
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("false", false)]
+    public void AuthContext_In_The_App_Level_Heading_Setting_Is_A_Warning(string? folderSetting, bool reported)
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout("Task_1", "Page1"),
+            UiFolder("PdfTask", null, hideAppNameInPdf: folderSetting),
+            new InMemoryAdditionalText(
+                AppRoot + "ui/Settings.json",
+                """{ "hideAppNameInPdf": ["authContext", "write"] }"""
+            )
+        );
+
+        if (reported)
+        {
+            Assert.StartsWith(
+                "hideAppNameInPdf in 'ui/Settings.json' uses [\"authContext\", \"write\"]",
+                Assert.Single(diagnostics).GetMessage()
+            );
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+    }
+
     private static string DataTypeId(Diagnostic diagnostic)
     {
         const string marker = "shows data from '";
@@ -350,6 +380,7 @@ public class PdfContentAccessUtilsTests
                 { "id": "secretFile", "actionRequiredToRead": "secretRead" },
                 { "id": "otherFile", "actionRequiredToRead": "otherRead", "taskIds": ["PdfTask"] },
                 { "id": "ownedFile", "actionRequiredToRead": "secretRead", "allowedContributors": ["app:owned"] },
+                { "id": "logicFile", "actionRequiredToRead": "secretRead", "appLogic": { "autoCreate": true } },
                 { "id": "ref-data-as-pdf"{{(pdfAction is null ? "" : $", \"actionRequiredToRead\": \"{pdfAction}\"")}} }
               ]
             }

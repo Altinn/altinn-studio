@@ -109,7 +109,8 @@ internal static class MetadataFile
             dataType.GetPropertyIgnoreCase("actionRequiredToRead") is { Type: JsonType.String } action
             && !string.IsNullOrWhiteSpace(action.GetString())
                 ? action.GetString()
-                : null
+                : null,
+            appLogic?.Type == JsonType.Object
         );
     }
 
@@ -201,6 +202,7 @@ internal sealed record MetadataDataTypes(List<MetadataDataType> All)
 /// <param name="ActionRequiredToRead">
 /// <c>actionRequiredToRead</c>, or null when it is absent, blank or not a string.
 /// </param>
+/// <param name="HasAppLogic">Whether <c>appLogic</c> is an object, with or without a <c>classRef</c>.</param>
 internal sealed record MetadataDataType(
     string Id,
     bool HasClassRef,
@@ -208,7 +210,8 @@ internal sealed record MetadataDataType(
     List<string?>? AllowedContributors,
     MetadataTaskId? TaskId,
     List<MetadataTaskId>? TaskIds,
-    string? ActionRequiredToRead
+    string? ActionRequiredToRead,
+    bool HasAppLogic
 );
 
 /// <summary>
