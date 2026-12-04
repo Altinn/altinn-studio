@@ -38,6 +38,14 @@ public interface IPublishedAppsRepository
     );
 
     /// <summary>
+    /// Gets the service owners whose most recent stored count in an environment has apps.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetServiceOwnersWithApps(
+        string environment,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Gets the latest day any service owner was counted in an environment, or null when none is stored.
     /// </summary>
     Task<DateOnly?> GetLatestCountedOn(string environment, CancellationToken cancellationToken = default);

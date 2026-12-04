@@ -143,6 +143,20 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     [Fact]
+    public async Task GetServiceOwnersWithApps_ShouldReturnTheOrgsWhoseLatestCountInTheEnvironmentHasApps()
+    {
+        var repository = CreateRepository();
+        var emptied = $"{_org}-emptied";
+        await Upsert(s_firstDay, "app1");
+        await Upsert(s_firstDay.AddDays(1), "app1", "app2");
+        await repository.Upsert(Snapshot(emptied, _environment, s_firstDay, "app1"));
+        await repository.Upsert(Snapshot(emptied, _environment, s_firstDay.AddDays(1)));
+        await repository.Upsert(Snapshot($"{_org}-elsewhere", $"{_environment}-other", s_firstDay, "app1"));
+
+        Assert.Equal([_org], await repository.GetServiceOwnersWithApps(_environment));
+    }
+
+    [Fact]
     public async Task GetLatestCount_ShouldReturnTheLatestCountOfTheOrgInTheEnvironmentOrNull()
     {
         var repository = CreateRepository();

@@ -37,6 +37,55 @@ public class PublishedAppsCountJobTests
             .Setup(r => r.Upsert(It.IsAny<PublishedAppsSnapshot>(), It.IsAny<CancellationToken>()))
             .Callback<PublishedAppsSnapshot, CancellationToken>((snapshot, _) => _snapshots.Add(snapshot))
             .Returns(Task.CompletedTask);
+        _repository
+            .Setup(r => r.GetServiceOwnersWithApps(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+    }
+
+    [Fact]
+    public async Task Execute_WhenAServiceOwnerIsNoLongerListedWithTheEnvironment_ShouldStoreItWithoutApps()
+    {
+        SetupOrgs("ttd");
+        SetupEnvironments("ttd", "tt02", "production");
+        SetupDeployments("ttd", "tt02", "app1");
+        SetupDeployments("ttd", "production", "app1");
+        SetupServiceOwnersWithApps("tt02", "gone", "ttd");
+
+        await CreateJob().Execute(CreateContext());
+
+        var removed = Assert.Single(_snapshots, s => s.Org == "gone");
+        Assert.Equal("tt02", removed.Environment);
+        Assert.Empty(removed.Apps);
+        Assert.Equal(new DateOnly(2026, 12, 3), removed.CountedOn);
+    }
+
+    [Fact]
+    public async Task Execute_WhenTheEnvironmentsOfAServiceOwnerCannotBeRead_ShouldKeepItsCount()
+    {
+        SetupOrgs("broken", "ttd");
+        _environmentsService
+            .Setup(s => s.GetOrganizationEnvironments("broken", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("cdn down"));
+        SetupEnvironments("ttd", "tt02");
+        SetupDeployments("ttd", "tt02", "app1");
+        SetupServiceOwnersWithApps("tt02", "broken");
+
+        await CreateJob().Execute(CreateContext());
+
+        Assert.DoesNotContain(_snapshots, s => s.Org == "broken");
+    }
+
+    [Fact]
+    public async Task Execute_WhenNoServiceOwnerIsListedWithAnEnvironment_ShouldKeepTheCountsOfIt()
+    {
+        SetupOrgs("ttd");
+        SetupEnvironments("ttd", "tt02");
+        SetupDeployments("ttd", "tt02", "app1");
+        SetupServiceOwnersWithApps("production", "skd");
+
+        await CreateJob().Execute(CreateContext());
+
+        Assert.DoesNotContain(_snapshots, s => s.Environment == "production");
     }
 
     [Fact]
@@ -225,6 +274,13 @@ public class PublishedAppsCountJobTests
         var context = new Mock<IJobExecutionContext>();
         context.Setup(c => c.CancellationToken).Returns(cancellationToken);
         return context.Object;
+    }
+
+    private void SetupServiceOwnersWithApps(string environment, params string[] orgs)
+    {
+        _repository
+            .Setup(r => r.GetServiceOwnersWithApps(environment, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(orgs);
     }
 
     private void SetupLatestCount(string org, string environment, int appCount, int nightsAgo)

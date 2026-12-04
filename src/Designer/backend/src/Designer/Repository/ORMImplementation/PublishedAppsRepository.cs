@@ -152,6 +152,20 @@ public sealed class PublishedAppsRepository : IPublishedAppsRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> GetServiceOwnersWithApps(
+        string environment,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var counts = _dbContext.PublishedAppsCounts.AsNoTracking().Where(c => c.Environment == environment);
+        return await counts
+            .Where(c => c.AppCount > 0 && c.CountedOn == counts.Where(o => o.Org == c.Org).Max(o => o.CountedOn))
+            .Select(c => c.Org)
+            .OrderBy(org => org)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<DateOnly?> GetLatestCountedOn(string environment, CancellationToken cancellationToken = default)
     {
         return await _dbContext

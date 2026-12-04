@@ -71,7 +71,8 @@ public sealed class PublishedAppsCountJob : IJob
         var cancellationToken = timeoutCancellationTokenSource.Token;
 
         var outcomes = new List<CountOutcome>();
-        var failedServiceOwners = 0;
+        var listed = new HashSet<(string Org, string Environment)>();
+        var failedServiceOwners = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             var orgs = (await _orgService.GetOrgList(cancellationToken))
@@ -93,15 +94,18 @@ public sealed class PublishedAppsCountJob : IJob
                 catch (Exception ex) when (IsIsolatedFailure(ex, cancellationToken))
                 {
                     _logger.LogError(ex, "Could not read the environments of {Org}; its apps are not counted.", org);
-                    failedServiceOwners++;
+                    failedServiceOwners.Add(org);
                     continue;
                 }
 
                 foreach (var environment in environments)
                 {
+                    listed.Add((org, environment));
                     outcomes.Add(await CountEnvironment(org, environment, cancellationToken));
                 }
             }
+
+            outcomes.AddRange(await StoreServiceOwnersThatLeft(listed, failedServiceOwners, cancellationToken));
         }
         catch (OperationCanceledException ex)
             when (timeoutCancellationTokenSource.IsCancellationRequested
@@ -123,7 +127,7 @@ public sealed class PublishedAppsCountJob : IJob
         }
         finally
         {
-            SetOutcomeTags(activity, outcomes, failedServiceOwners);
+            SetOutcomeTags(activity, outcomes, failedServiceOwners.Count);
         }
     }
 
@@ -197,6 +201,61 @@ public sealed class PublishedAppsCountJob : IJob
         }
     }
 
+    /// <summary>
+    /// Stores that a service owner has no apps in an environment it is no longer listed with. The list was read
+    /// without errors, so the service owner has left the environment, and there is no answer to wait for.
+    /// </summary>
+    private async Task<List<CountOutcome>> StoreServiceOwnersThatLeft(
+        HashSet<(string Org, string Environment)> listed,
+        HashSet<string> failedServiceOwners,
+        CancellationToken cancellationToken
+    )
+    {
+        var outcomes = new List<CountOutcome>();
+        var countedAt = _timeProvider.GetUtcNow();
+        foreach (var environment in PublishedAppsCountJobConstants.Environments)
+        {
+            // An environment that no service owner is listed with is missing from the list of environments, or
+            // is one this Altinn Studio does not publish to. Neither says that the service owners have left.
+            if (!listed.Any(entry => entry.Environment == environment))
+            {
+                continue;
+            }
+
+            var serviceOwnersWithApps = await _publishedAppsRepository.GetServiceOwnersWithApps(
+                environment,
+                cancellationToken
+            );
+            foreach (var org in serviceOwnersWithApps)
+            {
+                if (listed.Contains((org, environment)) || failedServiceOwners.Contains(org))
+                {
+                    continue;
+                }
+
+                await _publishedAppsRepository.Upsert(
+                    new PublishedAppsSnapshot
+                    {
+                        Org = org,
+                        Environment = environment,
+                        CountedOn = DateOnly.FromDateTime(countedAt.UtcDateTime),
+                        CountedAt = countedAt,
+                        Apps = [],
+                    },
+                    cancellationToken
+                );
+                _logger.LogInformation(
+                    "{Org} is no longer listed with {Environment}; its apps are stored as removed.",
+                    org,
+                    environment
+                );
+                outcomes.Add(CountOutcome.Removed);
+            }
+        }
+
+        return outcomes;
+    }
+
     private static void SetOutcomeTags(Activity? activity, List<CountOutcome> outcomes, int failedServiceOwners)
     {
         activity?.SetTag(
@@ -210,6 +269,10 @@ public sealed class PublishedAppsCountJob : IJob
         activity?.SetTag(
             ServiceTelemetry.Attributes.PublishedApps.EnvironmentFailedCount,
             outcomes.Count(o => o == CountOutcome.Failed)
+        );
+        activity?.SetTag(
+            ServiceTelemetry.Attributes.PublishedApps.EnvironmentRemovedCount,
+            outcomes.Count(o => o == CountOutcome.Removed)
         );
         activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.ServiceOwnerFailedCount, failedServiceOwners);
     }
@@ -225,5 +288,6 @@ public sealed class PublishedAppsCountJob : IJob
         Counted,
         Skipped,
         Failed,
+        Removed,
     }
 }
