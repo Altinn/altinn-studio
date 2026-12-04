@@ -44,6 +44,10 @@
 !cli/Directory.Packages.props
 !cli/common/dotnet/Altinn.Studio.AppDist/**
 !cli/common/dotnet/Directory.Build.props
+!common/app-contract/*.go
+!common/app-contract/*.json
+!common/app-contract/go.mod
+!common/app-contract/go.sum
 !common/dotnet/Altinn.Studio.Common.Telemetry/**
 !common/dotnet/Altinn.Studio.Common.Telemetry/Altinn.Studio.Common.Telemetry.csproj
 !common/dotnet/Altinn.Studio.Common.Telemetry/src/**
