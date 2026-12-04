@@ -216,9 +216,8 @@ class LLMAdapter(ABC):
         generation: Generation,
     ) -> str:
         """Send one request without tools, and return the text of the reply."""
-        content: list[ContentBlock] = [TextBlock(text=user_prompt)] if user_prompt else []
-        content.extend(attachment_blocks(attachments or []))
-        response = await self.chat([UserMessage(content=content)], system_prompt, [], generation=generation)
+        message = UserMessage(content=[TextBlock(text=user_prompt), *attachment_blocks(attachments or [])])
+        response = await self.chat([message], system_prompt, [], generation=generation)
         return extract_text(response)
 
     @abstractmethod
@@ -250,28 +249,24 @@ def _attachment_block(attachment: AgentAttachment) -> ContentBlock:
     """Text as text, a PDF or an image as the file itself, and anything else as a note that it was there.
 
     Azure OpenAI takes only PDFs as a file. Anthropic also takes a text `document`, but
-    its content sits in `source.data`, where the defanging below does not reach.
+    its content sits in `source.data`, where the defanging below does not reach. A base64
+    payload needs no defanging, because it cannot contain the delimiter.
     """
     data = attachment.read_base64()
     mime_type = attachment.mime_type
     if data and (mime_type == "application/pdf" or mime_type.startswith("image/")):
-        return AttachmentBlock(name=_defanged(attachment.name), media_type=mime_type, data=data)
+        return AttachmentBlock(name=defang_delimiter(attachment.name, ATTACHMENT_TAG), media_type=mime_type, data=data)
     if data and mime_type.startswith("text/"):
         raw = b64decode(data)
         try:
-            text = raw.decode("utf-8-sig")
+            content = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             log.warning("Attachment %s is not valid UTF-8; replacing the invalid bytes", attachment.name)
-            text = raw.decode("utf-8-sig", errors="replace")
-        return TextBlock(text=_defanged(f"Attachment {attachment.name}:\n\n{text}"))
-    return TextBlock(
-        text=_defanged(f"Attachment {attachment.name} ({mime_type}) — file data unavailable or unsupported format")
-    )
-
-
-def _defanged(text: str) -> str:
-    """Stop an attachment closing the block it sits inside. A base64 payload cannot contain the delimiter."""
-    return defang_delimiter(text, ATTACHMENT_TAG)
+            content = raw.decode("utf-8-sig", errors="replace")
+        text = f"Attachment {attachment.name}:\n\n{content}"
+    else:
+        text = f"Attachment {attachment.name} ({mime_type}) — file data unavailable or unsupported format"
+    return TextBlock(text=defang_delimiter(text, ATTACHMENT_TAG))
 
 
 # ---------------------------------------------------------------------------

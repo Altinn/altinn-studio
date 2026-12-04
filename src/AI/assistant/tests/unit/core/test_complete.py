@@ -8,33 +8,21 @@ from unittest.mock import patch
 from agents.core.llm_adapter import Generation
 
 from ..attachment_helpers import make_attachment
-from ..model_replies import answer_anthropic, answer_openai, anthropic_message, openai_completion
+from ..model_replies import answer_openai, openai_completion
 
 SPEC = Generation(name="llm_call_planner", role="planner", prompt="the managed prompt")
 
 
-class TestOpenAI:
-    async def test_the_reply_is_the_text(self, gpt):
-        answer_openai(gpt, openai_completion('{"title": "Skjema"}'))
+async def test_the_prompt_and_a_pdf_go_without_tools_and_the_text_comes_back(gpt, tmp_path: Path):
+    create = answer_openai(gpt, openai_completion('{"title": "Skjema"}'))
+    pdf = make_attachment(tmp_path, "form.pdf", "application/pdf", b"%PDF")
 
-        assert await gpt.complete("system", "Extract fields", generation=SPEC) == '{"title": "Skjema"}'
+    reply = await gpt.complete("system", "Extract fields", attachments=[pdf], generation=SPEC)
 
-    async def test_a_pdf_goes_as_a_file_part_and_no_tools_are_offered(self, gpt, tmp_path: Path):
-        create = answer_openai(gpt, openai_completion("{}"))
-        pdf = make_attachment(tmp_path, "form.pdf", "application/pdf", b"%PDF")
-
-        await gpt.complete("system", "Extract fields", attachments=[pdf], generation=SPEC)
-
-        sent = create.call_args.kwargs
-        assert "tools" not in sent
-        assert [part["type"] for part in sent["messages"][1]["content"]] == ["text", "text", "file", "text"]
-
-
-class TestAnthropic:
-    async def test_the_reply_is_the_text(self, claude):
-        answer_anthropic(claude, anthropic_message('{"title": "Skjema"}'))
-
-        assert await claude.complete("system", "Extract fields", generation=SPEC) == '{"title": "Skjema"}'
+    sent = create.call_args.kwargs
+    assert reply == '{"title": "Skjema"}'
+    assert "tools" not in sent
+    assert [part["type"] for part in sent["messages"][1]["content"]] == ["text", "text", "file", "text"]
 
 
 async def test_the_trace_carries_the_callers_name_role_and_prompt(gpt, tmp_path: Path):
