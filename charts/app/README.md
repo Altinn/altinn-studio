@@ -7,7 +7,7 @@ app's `deployment/values*.yaml` and the deploy's own.
 ## The name stays `deployment`
 
 The chart is called `deployment`, as it was in [altinn-studio-charts](https://github.com/Altinn/altinn-studio-charts),
-where versions up to 3.13.0 came from. The Deployment's name, its selector, the Service, the ServiceAccount and the
+where versions up to 3.13.0 came from. The Deployment's name, its selector, the Service and the
 container all take their names from the chart's name, and Kubernetes cannot change a Deployment's selector in place.
 Renaming the chart would replace every app's Deployment.
 
