@@ -1,10 +1,5 @@
-# A release of runtime version 9. setupValues stand for what version 9's setup adds to the deploy's values.
+# A release of runtime version 9, which the deploy renders with its renderer from deployment/app.yaml.
 org: ttd
 app: runtime-version-9
-environments: [tt02]
-setupValues:
-  runtimeVersion: 9
-  app:
-    org: ttd
-    name: runtime-version-9
-    version: release-tag
+environments: [tt02, production]
+runtimeVersion: 9

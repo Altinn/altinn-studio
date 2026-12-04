@@ -7,6 +7,10 @@ on:
       - 'charts/app/**'
       - 'src/App/azure-pipelines/deploy-app.yaml'
       - 'src/App/azure-pipelines/deploy-app.test.mjs'
+      - 'src/Runtime/operator/internal/apprelease/**'
+      - 'src/Runtime/operator/cmd/apprelease/**'
+      - 'src/common/app-contract/**'
+      - 'infra/runtime/syncroot/**'
       - '.github/workflows/app-chart-test.yaml'
       - '!**/README.md'
   workflow_dispatch:
@@ -41,6 +45,12 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
+
+      # The deploy renders releases with a runtime version with the renderer in the operator's module.
+      - name: Set up Go
+        uses: ./.github/actions/setup-go-cached
+        with:
+          module: src/Runtime/operator
 
       - name: Install Helm
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1

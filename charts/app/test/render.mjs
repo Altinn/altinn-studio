@@ -15,6 +15,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const chartDir = fileURLToPath(new URL('..', import.meta.url));
+const operatorDir = fileURLToPath(new URL('../../../src/Runtime/operator', import.meta.url));
+const contractDir = fileURLToPath(new URL('../../../src/common/app-contract', import.meta.url));
 export const deployPipeline = fileURLToPath(
   new URL('../../../src/App/azure-pipelines/deploy-app.yaml', import.meta.url),
 );
@@ -149,4 +151,60 @@ export function readCase(dir) {
 
 export function readText(path) {
   return readFileSync(path, 'utf8');
+}
+
+let renderer;
+
+/**
+ * Builds the HelmRelease a deploy of a release with a runtime version would publish, with the renderer the deploy
+ * runs (src/Runtime/operator/cmd/apprelease).
+ * @param {{appDir: string, org: string, app: string, environment: string, runtimeVersion: number}} input
+ */
+export function buildRuntimeHelmRelease({ appDir, org, app, environment, runtimeVersion }) {
+  if (!renderer) {
+    renderer = join(mkdtempSync(join(tmpdir(), 'apprelease-')), 'apprelease');
+    execFileSync('go', ['build', '-o', renderer, './cmd/apprelease'], {
+      cwd: operatorDir,
+      stdio: 'inherit',
+    });
+  }
+  const out = mkdtempSync(join(tmpdir(), 'app-chart-release-'));
+  try {
+    execFileSync(
+      renderer,
+      [
+        'render',
+        ...[
+          '--contract',
+          contractDir,
+          '--app-file',
+          join(appDir, 'deployment', 'app.yaml'),
+          '--out',
+          out,
+        ],
+        ...[
+          '--org',
+          org,
+          '--app',
+          app,
+          '--environment',
+          environment,
+          '--studio-environment',
+          'prod',
+        ],
+        ...[
+          '--image-repository',
+          `${org}altinnregistry01.azurecr.io/${`${org}-${app}`.toLowerCase()}`,
+        ],
+        ...['--image-tag', 'release-tag', '--deployment-id', 'deployment-id', '--build-id', '1'],
+        ...['--runtime-version', String(runtimeVersion)],
+      ],
+      { stdio: ['ignore', 'ignore', 'pipe'] },
+    );
+    return JSON.parse(
+      execFileSync('yq', ['-o=json', '.', join(out, 'helmrelease.yaml')], { encoding: 'utf8' }),
+    );
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 }
