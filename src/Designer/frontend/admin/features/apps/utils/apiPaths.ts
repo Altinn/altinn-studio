@@ -99,6 +99,17 @@ type WorkflowsQuery = {
   pageSize?: number;
 };
 
+export const workflowPath = (org: string, env: string, app: string, workflowId: string) =>
+  `${workflowsBasePath(org, env, app)}/workflows/${workflowId}`; // Get
+
+/** The app's failed workflows, grouped by how they failed. */
+export const workflowFailureGroupsPath = (org: string, env: string, app: string) =>
+  `${workflowsBasePath(org, env, app)}/workflows/failures`; // Get
+
+/** Resumes the failed workflows of one failure group. The group is in the body. */
+export const resumeFailedWorkflowsPath = (org: string, env: string, app: string) =>
+  `${workflowsBasePath(org, env, app)}/workflows/resume`; // Post
+
 export const resumeWorkflowPath = (
   org: string,
   env: string,

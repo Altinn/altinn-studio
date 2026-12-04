@@ -97,6 +97,42 @@ export function deriveWorkflowHealth(
   return WorkflowHealth.Healthy;
 }
 
+/** One thing that is true of a collection with problems, and how many of its workflows it is true of. */
+export type CollectionProblemState = {
+  health: WorkflowHealth;
+  count: number;
+};
+
+/**
+ * What a collection with problems is in, worst first: a stuck process, lost auxiliary work, and
+ * whatever is still in flight. Unlike `deriveWorkflowHealth`, which gives one verdict, this keeps
+ * them apart, since a list of failures has to say both that a process is stuck and that work beside
+ * it was lost. The work in flight is named with the same precedence as there.
+ */
+export function collectionProblemStates(
+  counts: CollectionWorkflowCounts,
+): CollectionProblemState[] {
+  const states: CollectionProblemState[] = [];
+  if (counts.primary.failed > 0) {
+    states.push({ health: WorkflowHealth.Failed, count: counts.primary.failed });
+  }
+  if (counts.auxiliary.failed > 0) {
+    states.push({
+      health: WorkflowHealth.AuxiliaryWorkflowFailed,
+      count: counts.auxiliary.failed,
+    });
+  }
+  const inFlight = deriveWorkflowHealth({
+    ...counts,
+    primary: { ...counts.primary, failed: 0 },
+    auxiliary: { ...counts.auxiliary, failed: 0 },
+  });
+  if (inFlight !== WorkflowHealth.Healthy) {
+    states.push({ health: inFlight, count: activeWorkflowCount(counts) });
+  }
+  return states;
+}
+
 /** Workflows of either role still in flight. */
 export function activeWorkflowCount(counts: CollectionWorkflowCounts): number {
   return counts.primary.active + counts.auxiliary.active;

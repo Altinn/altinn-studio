@@ -356,6 +356,215 @@ public class WorkflowsControllerTests
     }
 
     [Fact]
+    public async Task GetWorkflowFailureGroups_ForwardsTheWindow_AndPassesResponseThrough()
+    {
+        const string upstreamBody = /*lang=json,strict*/
+            """{"evaluatedAt":"2026-11-30T10:00:00Z","groups":[{"stepOperationId":"ExecuteServiceTask: 2","count":41}]}""";
+        _runtimeGatewayClientMock
+            .Setup(client =>
+                client.GetWorkflowFailureGroupsAsync(
+                    Org,
+                    App,
+                    It.Is<AltinnEnvironment>(environment => environment.Name == Env),
+                    new DateTimeOffset(2026, 11, 29, 0, 0, 0, TimeSpan.Zero),
+                    new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(JsonResponse(HttpStatusCode.OK, upstreamBody));
+
+        using var response = await HttpClient.GetAsync(
+            $"{BasePath()}/workflows/failures?failedFrom=2026-11-29T00:00:00Z&failedBefore=2026-11-30T00:00:00Z"
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(upstreamBody, await response.Content.ReadAsStringAsync());
+        _runtimeGatewayClientMock.VerifyAll();
+        Assert.Empty(AuditMessages());
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_ForwardsTheGroup_AndRecordsOneAuditEntryWithWhatWasResumed()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        string upstreamBody = /*lang=json,strict*/
+            $$"""{"resumedAt":"2026-11-30T10:00:05Z","resumed":["{{first}}","{{second}}"],"cascadeResumed":["{{Guid.NewGuid()}}"],"lastReleaseAt":"2026-11-30T10:00:35Z","remaining":39}""";
+        ResumeFailedWorkflowsRequest forwarded = null;
+        _runtimeGatewayClientMock
+            .Setup(client =>
+                client.ResumeFailedWorkflowsAsync(
+                    Org,
+                    App,
+                    It.Is<AltinnEnvironment>(environment => environment.Name == Env),
+                    It.IsAny<ResumeFailedWorkflowsRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback(
+                (string _, string _, AltinnEnvironment _, ResumeFailedWorkflowsRequest request, CancellationToken _) =>
+                    forwarded = request
+            )
+            .ReturnsAsync(JsonResponse(HttpStatusCode.Accepted, upstreamBody));
+        string requestedDetails = null;
+        _adminAuditLoggerMock
+            .Setup(logger =>
+                logger.LogWorkflowBulkActionRequestedAsync(
+                    Org,
+                    Env,
+                    App,
+                    AdminAuditActions.ResumeFailedWorkflows,
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback(
+                (string _, string _, string _, string _, string details, CancellationToken _) =>
+                    requestedDetails = details
+            )
+            .ReturnsAsync(AuditEntryId);
+        string recordedOutcome = null;
+        _adminAuditLoggerMock
+            .Setup(logger =>
+                logger.LogWorkflowBulkActionOutcomeAsync(
+                    AuditEntryId,
+                    true,
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback((long _, bool _, string outcome, CancellationToken _) => recordedOutcome = outcome)
+            .Returns(Task.CompletedTask);
+
+        using var response = await HttpClient.PostAsync(
+            $"{BasePath()}/workflows/resume",
+            new StringContent( /*lang=json,strict*/
+                """
+                {
+                  "stepOperationId": "ExecuteServiceTask: 2",
+                  "stepLabels": { "stepName": "SendToArchive" },
+                  "httpStatusCode": 500,
+                  "errorType": "System.NullReferenceException",
+                  "normalizedMessage": "Archive answered 503 for instance */*",
+                  "failedBefore": "2026-11-30T10:00:00Z",
+                  "limit": 5,
+                  "perMinute": 4
+                }
+                """,
+                Encoding.UTF8,
+                "application/json"
+            )
+        );
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(upstreamBody, await response.Content.ReadAsStringAsync());
+
+        Assert.NotNull(forwarded);
+        Assert.Equal("ExecuteServiceTask: 2", forwarded.StepOperationId);
+        Assert.Equal("SendToArchive", forwarded.StepLabels["stepName"]);
+        Assert.Equal(500, forwarded.HttpStatusCode);
+        Assert.Equal("System.NullReferenceException", forwarded.ErrorType);
+        Assert.Equal("Archive answered 503 for instance */*", forwarded.NormalizedMessage);
+        Assert.Equal(new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero), forwarded.FailedBefore);
+        Assert.Equal(5, forwarded.Limit);
+        Assert.Equal(4, forwarded.PerMinute);
+
+        using var requested = System.Text.Json.JsonDocument.Parse(requestedDetails);
+        Assert.Equal(
+            "SendToArchive",
+            requested.RootElement.GetProperty("stepLabels").GetProperty("stepName").GetString()
+        );
+        Assert.Equal(
+            "Archive answered 503 for instance */*",
+            requested.RootElement.GetProperty("normalizedMessage").GetString()
+        );
+        Assert.Equal(5, requested.RootElement.GetProperty("limit").GetInt32());
+
+        using var outcomeJson = System.Text.Json.JsonDocument.Parse(recordedOutcome);
+        var answer = outcomeJson.RootElement;
+        Assert.False(answer.TryGetProperty("limit", out _));
+        Assert.Equal(202, answer.GetProperty("statusCode").GetInt32());
+        Assert.Equal(2, answer.GetProperty("resumed").GetInt32());
+        Assert.Equal(1, answer.GetProperty("cascadeResumed").GetInt32());
+        Assert.Equal(39, answer.GetProperty("remaining").GetInt32());
+        Assert.Equal("2026-11-30T10:00:05Z", answer.GetProperty("resumedAt").GetString());
+        Assert.DoesNotContain(first.ToString(), recordedOutcome);
+
+        (string attempt, string outcome) = AssertAttemptAndOutcomeAudited();
+        foreach (string auditMessage in new[] { attempt, outcome })
+        {
+            Assert.Contains("bulk resume", auditMessage);
+            Assert.Contains("ExecuteServiceTask: 2", auditMessage);
+            Assert.Contains($"{Org}/{App} ({Env})", auditMessage);
+            Assert.Contains("testUser", auditMessage);
+        }
+        Assert.Contains("outcome: 202", outcome);
+        _runtimeGatewayClientMock.Verify(
+            client =>
+                client.GetWorkflowAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<AltinnEnvironment>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_RefusedByTheEngine_MarksTheAuditEntryFailed()
+    {
+        const string upstreamBody = /*lang=json,strict*/
+            """{"title":"Invalid bulk resume request","status":400,"detail":"failedBefore is required."}""";
+        _runtimeGatewayClientMock
+            .Setup(client =>
+                client.ResumeFailedWorkflowsAsync(
+                    Org,
+                    App,
+                    It.IsAny<AltinnEnvironment>(),
+                    It.IsAny<ResumeFailedWorkflowsRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(JsonResponse(HttpStatusCode.BadRequest, upstreamBody, "application/problem+json"));
+        _adminAuditLoggerMock
+            .Setup(logger =>
+                logger.LogWorkflowBulkActionRequestedAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(AuditEntryId);
+
+        using var response = await HttpClient.PostAsync(
+            $"{BasePath()}/workflows/resume",
+            new StringContent( /*lang=json,strict*/
+                """{"stepOperationId":"ExecuteServiceTask: 2","limit":5}""",
+                Encoding.UTF8,
+                "application/json"
+            )
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(upstreamBody, await response.Content.ReadAsStringAsync());
+        _adminAuditLoggerMock.Verify(
+            logger =>
+                logger.LogWorkflowBulkActionOutcomeAsync(
+                    AuditEntryId,
+                    false,
+                    It.Is<string>(outcome => outcome.Contains("\"statusCode\":400")),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
     public async Task NudgeWorkflow_PassesResponseThrough_AndAudits()
     {
         SetupWorkflowRead();

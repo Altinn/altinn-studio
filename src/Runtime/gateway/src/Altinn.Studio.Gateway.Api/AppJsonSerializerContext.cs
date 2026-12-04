@@ -35,6 +35,7 @@ namespace Altinn.Studio.Gateway.Api;
 [JsonSerializable(typeof(List<AppHealthMetric>))]
 [JsonSerializable(typeof(TriggerReconcileRequest))]
 [JsonSerializable(typeof(FailWorkflowRequest))]
+[JsonSerializable(typeof(ResumeFailedWorkflowsRequest))]
 // Results.Problem writes it, and the AOT image has no reflection fallback.
 [JsonSerializable(typeof(ProblemDetails))]
 internal sealed partial class AppJsonSerializerContext : JsonSerializerContext { }

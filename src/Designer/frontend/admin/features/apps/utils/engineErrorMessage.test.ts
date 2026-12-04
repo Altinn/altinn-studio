@@ -18,6 +18,14 @@ describe('readEngineErrorMessage', () => {
     });
   });
 
+  it('lifts the detail out of the problem body', () => {
+    expect(
+      readEngineErrorMessage(
+        'AppCommand failed with client error UnprocessableEntity: {"title":"ServiceTaskFailedException","status":422,"detail":"Archive answered 503 for instance *","nonRetryable":true}',
+      ).detail,
+    ).toBe('Archive answered 503 for instance *');
+  });
+
   it('finds nothing in other braces, in other JSON, or in no body at all', () => {
     expect(readEngineErrorMessage('Timed out after {30s}')).toEqual({});
     expect(readEngineErrorMessage('Answer: [{"title":"x"}]')).toEqual({});

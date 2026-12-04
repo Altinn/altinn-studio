@@ -251,6 +251,131 @@ public sealed class WorkflowPassthroughTests
     }
 
     [Fact]
+    public async Task ListFailureGroups_ForwardsTheWindow_WithoutAnAuditLine()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = CreateAuthorizedClient();
+        _factory.EngineHandler.ResponseFactory = _ =>
+            FakeWorkflowEngineHandler.JsonResponse("""{"evaluatedAt":"2026-11-30T10:00:00Z","groups":[]}""");
+
+        var response = await client.GetAsync(
+            new Uri(
+                $"{GatewayPrefix}/workflows/failures?failedFrom=2026-11-29T00:00:00Z&failedBefore=2026-11-30T00:00:00Z",
+                UriKind.Relative
+            ),
+            ct
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("evaluatedAt", await response.Content.ReadAsStringAsync(ct), StringComparison.Ordinal);
+        var upstream = Assert.Single(_factory.EngineHandler.Requests);
+        Assert.Equal(HttpMethod.Get, upstream.Method);
+        Assert.Equal(
+            $"{UpstreamPrefix}/workflows/failures?failedFrom=2026-11-29T00%3A00%3A00Z&failedBefore=2026-11-30T00%3A00%3A00Z",
+            upstream.Uri.AbsoluteUri
+        );
+        Assert.Empty(AuditEntries());
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_ForwardsOnlyTheRequestFields_AndEmitsAuditLine()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = CreateAuthorizedClient(GenerateAuditableToken());
+        _factory.EngineHandler.ResponseFactory = _ =>
+            FakeWorkflowEngineHandler.JsonResponse("""{"resumed":[],"remaining":41}""", HttpStatusCode.Accepted);
+
+        using var content = new StringContent(
+            """
+            {
+              "stepOperationId": "ExecuteServiceTask: 2",
+              "stepLabels": { "stepName": "SendToArchive" },
+              "httpStatusCode": 500,
+              "errorType": "System.NullReferenceException",
+              "normalizedMessage": "Archive answered 503 for instance */*",
+              "failedBefore": "2026-11-30T10:00:00+00:00",
+              "limit": 5,
+              "cascade": false,
+              "namespace": "another/app"
+            }
+            """,
+            System.Text.Encoding.UTF8,
+            "application/json"
+        );
+        var response = await client.PostAsync(
+            new Uri($"{GatewayPrefix}/workflows/resume", UriKind.Relative),
+            content,
+            ct
+        );
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Contains("\"remaining\":41", await response.Content.ReadAsStringAsync(ct), StringComparison.Ordinal);
+
+        var upstream = Assert.Single(_factory.EngineHandler.Requests);
+        Assert.Equal(HttpMethod.Post, upstream.Method);
+        Assert.Equal($"{UpstreamPrefix}/workflows/resume", upstream.Uri.AbsoluteUri);
+        Assert.NotNull(upstream.Body);
+        using var forwarded = System.Text.Json.JsonDocument.Parse(upstream.Body);
+        var body = forwarded.RootElement;
+        Assert.Equal("ExecuteServiceTask: 2", body.GetProperty("stepOperationId").GetString());
+        Assert.Equal("SendToArchive", body.GetProperty("stepLabels").GetProperty("stepName").GetString());
+        Assert.Equal(500, body.GetProperty("httpStatusCode").GetInt32());
+        Assert.Equal("System.NullReferenceException", body.GetProperty("errorType").GetString());
+        Assert.Equal("Archive answered 503 for instance */*", body.GetProperty("normalizedMessage").GetString());
+        Assert.Equal(
+            new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero),
+            body.GetProperty("failedBefore").GetDateTimeOffset()
+        );
+        Assert.Equal(5, body.GetProperty("limit").GetInt32());
+        Assert.False(body.TryGetProperty("cascade", out _));
+        Assert.False(body.TryGetProperty("namespace", out _));
+
+        var audit = Assert.Single(AuditEntries());
+        Assert.Contains("bulk resume", audit.Message, StringComparison.Ordinal);
+        Assert.Contains("ExecuteServiceTask: 2", audit.Message, StringComparison.Ordinal);
+        Assert.Contains("stepName=SendToArchive", audit.Message, StringComparison.Ordinal);
+        Assert.Contains("System.NullReferenceException", audit.Message, StringComparison.Ordinal);
+        Assert.Contains("Archive answered 503 for instance */*", audit.Message, StringComparison.Ordinal);
+        Assert.Contains("ttd/my-app", audit.Message, StringComparison.Ordinal);
+        Assert.Contains("studio-designer-client", audit.Message, StringComparison.Ordinal);
+        Assert.Contains("202", audit.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_KeepsTheAuditLineOnOneLine()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = CreateAuthorizedClient(GenerateAuditableToken());
+
+        using var content = new StringContent(
+            """{"stepOperationId":"Step\nWorkflow mutation: forged","failedBefore":"2026-11-30T10:00:00Z","limit":1}""",
+            System.Text.Encoding.UTF8,
+            "application/json"
+        );
+        await client.PostAsync(new Uri($"{GatewayPrefix}/workflows/resume", UriKind.Relative), content, ct);
+
+        var audit = Assert.Single(AuditEntries());
+        Assert.DoesNotContain('\n', audit.Message);
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_WithoutBody_IsRefused_WithoutContactingEngine()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = CreateAuthorizedClient();
+
+        var response = await client.PostAsync(
+            new Uri($"{GatewayPrefix}/workflows/resume", UriKind.Relative),
+            content: null,
+            ct
+        );
+
+        Assert.False(response.IsSuccessStatusCode);
+        Assert.Empty(_factory.EngineHandler.Requests);
+        Assert.Empty(AuditEntries());
+    }
+
+    [Fact]
     public async Task NudgeWorkflow_ForwardsWithoutBody_AndEmitsAuditLine()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -482,6 +607,7 @@ public sealed class WorkflowPassthroughTests
     [InlineData("/collections?key=a&evil=1")]
     [InlineData("/workflows?role=Primary&keys=a")] // near-miss of the real "key"/"collectionKey" names
     [InlineData("/workflows?isHead=false")] // the workflow role filter is "role"
+    [InlineData("/workflows/failures?status=Failed")] // the grouping takes a window only
     [InlineData("/workflows/00000000-0000-0000-0000-000000000001?verbose=true")] // route allows no params
     public async Task UnknownQueryParameters_ReturnBadRequest_WithoutContactingEngine(string pathAndQuery)
     {

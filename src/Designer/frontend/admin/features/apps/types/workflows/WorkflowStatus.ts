@@ -54,6 +54,12 @@ export type WorkflowErrorEntry = {
   message: string;
   httpStatusCode?: number | null;
   wasRetryable: boolean;
+  /**
+   * What kind of error it was, in a form that is the same for every workflow that failed the same
+   * way: the exception type, for a command of the app that threw. Absent on errors recorded before
+   * the engine kept it, and on errors the engine raised itself.
+   */
+  errorType?: string | null;
 };
 
 export type WorkflowStepStatus = {

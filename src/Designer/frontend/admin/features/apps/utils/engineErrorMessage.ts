@@ -10,6 +10,8 @@
  */
 export type EngineErrorReading = {
   title?: string;
+  /** The problem's `detail`: what went wrong, in the app's words. */
+  detail?: string;
   failureCode?: string;
   /** The engine's own words before the body, when there is a body. */
   prefix?: string;
@@ -31,10 +33,11 @@ export function readEngineErrorMessage(message: string): EngineErrorReading {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return {};
   }
-  const fields = body as { title?: unknown; workflowFailureCode?: unknown };
+  const fields = body as { title?: unknown; detail?: unknown; workflowFailureCode?: unknown };
   const prefix = message.slice(0, bodyStart).trim();
   return {
     title: asText(fields.title),
+    detail: asText(fields.detail),
     failureCode: asText(fields.workflowFailureCode),
     prefix: prefix || undefined,
     body,

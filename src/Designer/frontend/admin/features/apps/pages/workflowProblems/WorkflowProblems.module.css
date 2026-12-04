@@ -10,6 +10,38 @@
   gap: 1rem;
 }
 
+.latestFailure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-1);
+}
+
+.problemStates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.problemState {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-size-2);
+  white-space: nowrap;
+}
+
+.subtle {
+  color: var(--ds-color-neutral-text-subtle);
+}
+
+/* A message from the engine or the app, shown as it came: not translated. */
+.message {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .footerCell {
   padding: 1rem;
   text-align: center;
