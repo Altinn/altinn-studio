@@ -1,0 +1,7 @@
+# the build decides the runtime version once per release.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  environments:
+    tt02:
+      runtimeVersion: 9
