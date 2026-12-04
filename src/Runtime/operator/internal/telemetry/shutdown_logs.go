@@ -39,13 +39,19 @@ type shutdownLogSink struct {
 // Init does nothing, because the wrapped sink was initialized with its own logger.
 func (shutdownLogSink) Init(logr.RuntimeInfo) {}
 
+// Info forwards explicitly, because a promoted method adds no stack frame to match the call depth
+// WithExpectedShutdownLogs adds.
+func (s shutdownLogSink) Info(level int, msg string, keysAndValues ...any) {
+	s.LogSink.Info(level, msg, keysAndValues...)
+}
+
 func (s shutdownLogSink) Error(err error, msg string, keysAndValues ...any) {
 	if s.isExpectedOnShutdown(err, msg) {
 		if s.Enabled(0) {
 			fields := make([]any, 0, len(keysAndValues)+2)
 			fields = append(fields, keysAndValues...)
 			fields = append(fields, "reason", err.Error())
-			s.Info(0, "leader election stopped with the manager", fields...)
+			s.LogSink.Info(0, "leader election stopped with the manager", fields...)
 		}
 		return
 	}

@@ -19,7 +19,10 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
-const shutdownInfoMessage = "leader election stopped with the manager"
+const (
+	shutdownInfoMessage = "leader election stopped with the manager"
+	thisFile            = "shutdown_logs_test.go"
+)
 
 // errLeaderElectionLost has the text of the error controller-runtime sends.
 var errLeaderElectionLost = errors.New(leaderElectionLostError)
@@ -28,6 +31,25 @@ func newObservedLogger(t *testing.T, shutdown <-chan struct{}) (logr.Logger, *ob
 	t.Helper()
 	core, logged := observer.New(zapcore.DebugLevel)
 	return WithExpectedShutdownLogs(zapr.NewLogger(zap.New(core, zap.AddCaller())), shutdown), logged
+}
+
+func TestWithExpectedShutdownLogsKeepsTheCallerOfInfo(t *testing.T) {
+	t.Parallel()
+
+	logger, logged := newObservedLogger(t, make(chan struct{}))
+	logger.Info("direct")
+	logger.WithName("manager").WithValues("controller", "test").V(1).Info("derived")
+	logger.WithCallDepth(0).Info("call depth")
+
+	entries := logged.All()
+	if len(entries) != 3 {
+		t.Fatalf("entries = %d, want 3", len(entries))
+	}
+	for _, entry := range entries {
+		if got := filepath.Base(entry.Caller.File); got != thisFile {
+			t.Errorf("%q caller file = %q, want %s", entry.Message, got, thisFile)
+		}
+	}
 }
 
 func TestWithExpectedShutdownLogsLogsLeaderElectionLostAtInfoAfterShutdown(t *testing.T) {
@@ -55,8 +77,8 @@ func TestWithExpectedShutdownLogsLogsLeaderElectionLostAtInfoAfterShutdown(t *te
 	if entry.LoggerName != "manager" {
 		t.Errorf("logger name = %q, want manager", entry.LoggerName)
 	}
-	if got := filepath.Base(entry.Caller.File); got != "shutdown_logs_test.go" {
-		t.Errorf("caller file = %q, want shutdown_logs_test.go", got)
+	if got := filepath.Base(entry.Caller.File); got != thisFile {
+		t.Errorf("caller file = %q, want %s", got, thisFile)
 	}
 }
 
@@ -91,15 +113,15 @@ func TestWithExpectedShutdownLogsKeepsOtherErrors(t *testing.T) {
 			if entries[0].Level != zapcore.ErrorLevel || entries[0].Message != tt.msg {
 				t.Errorf("entry = %v %q, want %v %q", entries[0].Level, entries[0].Message, zapcore.ErrorLevel, tt.msg)
 			}
-			if got := filepath.Base(entries[0].Caller.File); got != "shutdown_logs_test.go" {
-				t.Errorf("caller file = %q, want shutdown_logs_test.go", got)
+			if got := filepath.Base(entries[0].Caller.File); got != thisFile {
+				t.Errorf("caller file = %q, want %s", got, thisFile)
 			}
 		})
 	}
 }
 
 // TestManagerShutdownLogsNoError runs controller-runtime's manager with leader election and stops it,
-// so a controller-runtime upgrade that changes what it logs on shutdown fails here.
+// so a controller-runtime upgrade that logs an error on shutdown again fails here.
 func TestManagerShutdownLogsNoError(t *testing.T) {
 	t.Parallel()
 
@@ -156,8 +178,8 @@ func TestManagerShutdownLogsNoError(t *testing.T) {
 			t.Errorf("error record on shutdown: %q %v", entry.Message, entry.ContextMap())
 		}
 	}
-	if logged.FilterMessage(shutdownInfoMessage).Len() != 1 {
-		t.Errorf("%q records = %d, want 1; controller-runtime's shutdown logging may have changed",
-			shutdownInfoMessage, logged.FilterMessage(shutdownInfoMessage).Len())
+	// The manager can also drop the record, when its error drain sees the stop complete first.
+	if n := logged.FilterMessage(shutdownInfoMessage).Len(); n > 1 {
+		t.Errorf("%q records = %d, want at most 1", shutdownInfoMessage, n)
 	}
 }
