@@ -258,7 +258,7 @@ public static class ApplicationMetadataMapper
         return
         [
             .. keywords
-                .Where(keyword => keyword is not null)
+                .Where(keyword => !string.IsNullOrWhiteSpace(keyword?.Word))
                 .Select(keyword => new ServiceKeyword { Word = keyword.Word, Language = keyword.Language }),
         ];
     }

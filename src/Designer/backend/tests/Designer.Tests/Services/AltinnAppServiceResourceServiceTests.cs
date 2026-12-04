@@ -84,9 +84,16 @@ public class AltinnAppServiceResourceServiceTests
     }
 
     [Fact]
-    public void ToServiceKeywords_SkipsNullKeywords()
+    public void ToServiceKeywords_SkipsKeywordsWithoutWord()
     {
-        List<Keyword> keywords = [new() { Word = "skatt", Language = "nb" }, null!];
+        List<Keyword> keywords =
+        [
+            new() { Word = "skatt", Language = "nb" },
+            new() { Word = "", Language = "nb" },
+            new() { Word = " ", Language = "nb" },
+            new() { Word = null, Language = "nb" },
+            null!,
+        ];
 
         var result = keywords.ToServiceKeywords();
 
