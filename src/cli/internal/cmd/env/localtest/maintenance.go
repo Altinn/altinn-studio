@@ -42,6 +42,18 @@ func (e *Env) applyScheduledWorkflowEngineDataReset(ctx context.Context) error {
 	return nil
 }
 
+// WorkflowEngineResetPending reports whether the next env up resets the workflow-engine data first, which removes
+// its containers.
+func (e *Env) WorkflowEngineResetPending() (bool, error) {
+	if _, err := os.Stat(workflowEngineResetMarkerPath(e.cfg.DataDir)); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("inspect workflow-engine reset marker: %w", err)
+	}
+	return true, nil
+}
+
 func workflowEngineResetMarkerPath(dataDir string) string {
 	return filepath.Join(dataDir, workflowEngineResetMarker)
 }

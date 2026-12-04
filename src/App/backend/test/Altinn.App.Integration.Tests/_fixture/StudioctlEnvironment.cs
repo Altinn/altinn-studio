@@ -33,6 +33,7 @@ internal sealed class StudioctlEnvironmentLease : IAsyncDisposable
             {
                 try
                 {
+                    await MarkEnvironmentInUse(logger, cancellationToken);
                     var status = await GetStatus(logger, cancellationToken);
                     _startedByFixture = !status.Running && !status.AnyRunning;
 
@@ -178,6 +179,24 @@ internal sealed class StudioctlEnvironmentLease : IAsyncDisposable
                 .GetString()
             ?? throw new InvalidOperationException("studioctl doctor reported no data directory");
         return Path.Join(dataDirectory, "AltinnPlatformLocal");
+    }
+
+    /// <summary>
+    /// Marks localtest as in use until this process exits, so that a test run in another terminal or worktree
+    /// refuses to stop or recreate it under these tests. 'studioctl env use' holds the lease for the
+    /// process that runs it, so studioctl must be started directly from this one.
+    /// </summary>
+    private static async Task MarkEnvironmentInUse(ILogger logger, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RunForOutput(logger, cancellationToken, "env", "use");
+        }
+        catch (InvalidOperationException ex)
+            when (ex.Message.Contains("unknown subcommand: use", StringComparison.Ordinal))
+        {
+            logger.LogWarning(ex, "This studioctl cannot mark localtest as in use; other test runs may stop it");
+        }
     }
 
     private static async Task<StudioctlStatus> GetStatus(ILogger logger, CancellationToken cancellationToken)

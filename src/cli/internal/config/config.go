@@ -213,6 +213,16 @@ func (c *Config) StudioctlServerLockPath() string {
 	return filepath.Join(c.SocketDir, StudioctlServerName+".lock")
 }
 
+// EnvLeasesDir returns the directory holding the processes that use the environment.
+func (c *Config) EnvLeasesDir() string {
+	return filepath.Join(c.Home, "env", "leases")
+}
+
+// EnvLockPath returns the path to the lock that env up, env down, env reset and env use take turns on.
+func (c *Config) EnvLockPath() string {
+	return filepath.Join(c.Home, "env", "env.lock")
+}
+
 // StudioctlServerLogDir returns the directory containing studioctl server log files.
 func (c *Config) StudioctlServerLogDir() string {
 	return filepath.Join(c.LogDir, StudioctlServerName)

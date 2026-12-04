@@ -8,12 +8,14 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 
 	"altinn.studio/devenv/pkg/container"
 	envtypes "altinn.studio/studioctl/internal/cmd/env"
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/config"
 	"altinn.studio/studioctl/internal/containerclient"
+	"altinn.studio/studioctl/internal/envlease"
 	"altinn.studio/studioctl/internal/envtopology"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/ui"
@@ -175,6 +177,7 @@ func (c *EnvCommand) Usage() string {
 		"  reset    Delete persisted environment data",
 		"  status   Show environment status",
 		"  logs     Stream environment logs",
+		"  use      Mark the environment as in use until this process exits",
 		"",
 		"Common options:",
 		"  -r, --runtime    Runtime to use (default: localtest)",
@@ -186,9 +189,14 @@ func (c *EnvCommand) Usage() string {
 		"  --monitoring     Start monitoring stack",
 		"  --pgadmin        Start pgAdmin for the workflow-engine database",
 		"  --open           Open localtest in browser after starting",
+		"  --force          Change containers even while others use the environment",
+		"",
+		"Options for 'env down':",
+		"  --force          Stop even while others use the environment",
 		"",
 		"Options for 'env reset':",
 		"  -y, --yes        Skip confirmation prompt",
+		"  --force          Reset even while others use the environment",
 		"",
 		fmt.Sprintf("Run '%s env <subcommand> --help' for more information.", osutil.CurrentBin()),
 	)
@@ -217,6 +225,8 @@ func (c *EnvCommand) Run(ctx context.Context, args []string) error {
 		return c.runStatus(ctx, subArgs)
 	case "logs":
 		return c.runLogs(ctx, subArgs)
+	case "use":
+		return c.runUse(ctx, subArgs)
 	case "-h", flagHelp, helpSubcmd:
 		c.out.Print(c.Usage())
 		return nil
@@ -271,6 +281,7 @@ type envUpFlags struct {
 	pgAdmin           bool
 	openBrowser       bool
 	jsonOutput        bool
+	force             bool
 }
 
 func (c *EnvCommand) parseUpFlags(args []string) (envUpFlags, bool, error) {
@@ -293,6 +304,7 @@ func (c *EnvCommand) parseUpFlags(args []string) (envUpFlags, bool, error) {
 			"  --monitoring     Start monitoring stack",
 			"  --pgadmin        Start pgAdmin for the workflow-engine database",
 			"  --open           Open localtest in browser after starting",
+			"  --force          Change containers even while others use the environment",
 			"  --json           Output as JSON",
 		))
 	}
@@ -307,6 +319,7 @@ func (c *EnvCommand) parseUpFlags(args []string) (envUpFlags, bool, error) {
 	fs.BoolVar(&f.jsonOutput, "json", false, "Output as JSON")
 	fs.BoolVar(&f.devWorkflowEngine, "dev-workflow-engine", false, "Route workflow-engine to a host process")
 	fs.IntVar(&f.port, "port", 0, "Serve localtest on this host port")
+	fs.BoolVar(&f.force, "force", false, "Change containers even while others use the environment")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -377,6 +390,8 @@ func (c *EnvCommand) runLocaltestUp(
 	env := envlocaltest.NewEnv(c.cfg, envOut, client)
 
 	upOpts := envtypes.UpOptions{
+		Started:           nil,
+		GuardStop:         c.stopUnlessInUse,
 		Detach:            flags.detach,
 		DevWorkflowEngine: flags.devWorkflowEngine,
 		Monitoring:        flags.monitoring,
@@ -385,10 +400,12 @@ func (c *EnvCommand) runLocaltestUp(
 		Port:              flags.port,
 	}
 
-	preflightErr := env.Preflight(ctx, upOpts)
-	if preflightErr != nil {
-		return fmt.Errorf("preflight check: %w", preflightErr)
+	release, err := c.lockAndPreflight(ctx, env, upOpts, flags.force)
+	if err != nil {
+		return err
 	}
+	defer release()
+	upOpts.Started = release
 
 	status, err := env.StatusForUp(ctx, upOpts)
 	if err != nil {
@@ -408,6 +425,11 @@ func (c *EnvCommand) runLocaltestUp(
 			JSONOutput:     flags.jsonOutput,
 		}.Print(c.out)
 	}
+	if status.AnyRunning {
+		if err := c.refuseIfInUse("up", flags.force); err != nil {
+			return err
+		}
+	}
 
 	if err := env.Up(ctx, upOpts); err != nil {
 		return fmt.Errorf("env up: %w", err)
@@ -425,10 +447,42 @@ func (c *EnvCommand) runLocaltestUp(
 	}.Print(c.out)
 }
 
+// lockAndPreflight takes the environment lock, which env up holds until its containers run, and runs the preflight
+// checks. A preflight that would reset the workflow-engine data first checks that no one else uses the environment.
+func (c *EnvCommand) lockAndPreflight(
+	ctx context.Context,
+	env *envlocaltest.Env,
+	upOpts envtypes.UpOptions,
+	force bool,
+) (func(), error) {
+	lock, err := envlease.NewStore(c.cfg).Lock(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+	release := sync.OnceFunc(func() { closeLock(c.out, lock) })
+
+	resetPending, err := env.WorkflowEngineResetPending()
+	if err == nil && resetPending {
+		err = c.refuseIfInUse("up", force)
+	}
+	if err == nil {
+		err = env.Preflight(ctx, upOpts)
+		if err != nil {
+			err = fmt.Errorf("preflight check: %w", err)
+		}
+	}
+	if err != nil {
+		release()
+		return nil, fmt.Errorf("%w", err)
+	}
+	return release, nil
+}
+
 // envDownFlags holds parsed flags for the env down command.
 type envDownFlags struct {
 	runtime    string
 	jsonOutput bool
+	force      bool
 }
 
 func (c *EnvCommand) parseDownFlags(args []string) (envDownFlags, bool, error) {
@@ -437,6 +491,7 @@ func (c *EnvCommand) parseDownFlags(args []string) (envDownFlags, bool, error) {
 	fs.StringVar(&f.runtime, "r", runtimeLocaltest, "Runtime to use")
 	fs.StringVar(&f.runtime, "runtime", runtimeLocaltest, "Runtime to use")
 	fs.BoolVar(&f.jsonOutput, "json", false, "Output as JSON")
+	fs.BoolVar(&f.force, "force", false, "Stop even while others use the environment")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -460,6 +515,14 @@ func (c *EnvCommand) runDown(ctx context.Context, args []string) error {
 	return c.withContainerClient(ctx, func(client container.ContainerClient) error {
 		env, err := c.getEnvWithOutput(flags.runtime, client, commandOutput(c.out, flags.jsonOutput))
 		if err != nil {
+			return err
+		}
+		lock, err := envlease.NewStore(c.cfg).Lock(ctx)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+		defer closeLock(c.out, lock)
+		if err := c.refuseIfInUse("down", flags.force); err != nil {
 			return err
 		}
 		if err := env.Down(ctx); err != nil {
@@ -487,6 +550,7 @@ type envResetFlags struct {
 	runtime    string
 	yes        bool
 	jsonOutput bool
+	force      bool
 }
 
 func (c *EnvCommand) parseResetFlags(args []string) (envResetFlags, bool, error) {
@@ -497,6 +561,7 @@ func (c *EnvCommand) parseResetFlags(args []string) (envResetFlags, bool, error)
 	fs.BoolVar(&f.yes, "y", false, "Skip confirmation prompt")
 	fs.BoolVar(&f.yes, "yes", false, "Skip confirmation prompt")
 	fs.BoolVar(&f.jsonOutput, "json", false, "Output as JSON")
+	fs.BoolVar(&f.force, "force", false, "Reset even while others use the environment")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -534,6 +599,14 @@ func (c *EnvCommand) runReset(ctx context.Context, args []string) error {
 		resetter, ok := env.(envtypes.Resetter)
 		if !ok {
 			return fmt.Errorf("%w: %s", errResetUnsupported, flags.runtime)
+		}
+		lock, err := envlease.NewStore(c.cfg).Lock(ctx)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+		defer closeLock(c.out, lock)
+		if err := c.refuseIfInUse("reset", flags.force); err != nil {
+			return err
 		}
 
 		if err := resetter.Reset(ctx); err != nil {
