@@ -179,11 +179,11 @@ spec:
           exporters: [routing/metrics]
         metrics/studio:
           receivers: [routing/metrics]
-          processors: [batch]
+          processors: [batch/metrics]
           exporters: [load_balancing/metrics]
         metrics/apps:
           receivers: [routing/metrics]
-          processors: [batch]
+          processors: [batch/metrics]
           exporters: [load_balancing/apps_metrics]
         metrics/unrouted:
           receivers: [routing/metrics]

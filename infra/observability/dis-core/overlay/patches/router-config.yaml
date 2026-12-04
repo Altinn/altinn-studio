@@ -147,7 +147,7 @@ spec:
           exporters: [load_balancing/traces]
         metrics:
           receivers: [otlp]
-          processors: [filter/exporter_calls, resource/environment, transform/drop, batch]
+          processors: [filter/exporter_calls, resource/environment, transform/drop, batch/metrics]
           exporters: [load_balancing/metrics]
         logs:
           receivers: [otlp]
@@ -162,7 +162,7 @@ spec:
           exporters: [otlp_grpc/platform]
         metrics/platform:
           receivers: [otlp]
-          processors: [filter/platform_services, filter/exporter_calls, resource/environment, batch]
+          processors: [filter/platform_services, filter/exporter_calls, resource/environment, batch/metrics]
           exporters: [otlp_grpc/platform]
         logs/platform:
           receivers: [otlp]

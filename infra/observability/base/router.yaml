@@ -280,6 +280,9 @@ spec:
       batch:
         send_batch_size: 2048
         send_batch_max_size: 2048
+      # Metrics keep the defaults: when the batch processor splits a metric's points, all parts
+      # but the last lose its metadata field (batchprocessor's splitMetric in 0.161.0).
+      batch/metrics: {}
     service:
       extensions: [health_check]
       # The Collector's own metrics, such as its exporters' queue sizes and failed sends. Listing

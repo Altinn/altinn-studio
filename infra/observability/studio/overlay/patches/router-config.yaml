@@ -100,7 +100,7 @@ spec:
           exporters: [load_balancing/traces]
         metrics:
           receivers: [otlp]
-          processors: [filter/exporter_calls, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
+          processors: [filter/exporter_calls, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch/metrics]
           exporters: [load_balancing/metrics]
         logs:
           receivers: [otlp]
