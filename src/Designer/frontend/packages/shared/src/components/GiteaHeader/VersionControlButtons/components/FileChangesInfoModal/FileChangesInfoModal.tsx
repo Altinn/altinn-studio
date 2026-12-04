@@ -4,7 +4,7 @@ import { StudioDialog, StudioHeading } from '@designer/components';
 import { useTranslation } from 'react-i18next';
 import classes from './FileChangesInfoModal.module.css';
 import { ClockDashedIcon } from '@designer/icons';
-import { FileChangesTable } from '../../../FileChangesTable';
+import { FileChangesTable } from '../FileChangesTable';
 
 export interface FileChangesInfoModalProps {
   fileChanges: RepoContentStatus[];

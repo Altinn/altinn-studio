@@ -2208,7 +2208,6 @@
   "sync_header.data_model_missing": "Datamodell mangler",
   "sync_header.data_model_missing_helper": "Vi anbefaler at du laster opp en datamodell før du kloner appen.",
   "sync_header.data_model_missing_link": "Gå til Datamodell-siden",
-  "sync_header.describe_and_validate": "Beskriv endringene dine og del dem",
   "sync_header.describe_and_validate_btnText": "Del endringer",
   "sync_header.describe_and_validate_sub_message": "Beskriv hva du har endret før du deler endringene dine. Hvis noen andre har gjort endringer på samme sted som deg, får du beskjed.",
   "sync_header.describe_changes_made": "Beskriv endringene som er gjort",
