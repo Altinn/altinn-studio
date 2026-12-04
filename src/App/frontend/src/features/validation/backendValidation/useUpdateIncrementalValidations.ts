@@ -40,10 +40,14 @@ export function updateIncrementalValidations(
   // Task errors are kept from state, not derived from the issues, because the bootstrap builds them from the task-level
   // issues only
   previousTaskValidations: BaseValidation[],
+  // Returns undefined when the issue's row was deleted
+  moveWithItsRows: (issue: BackendValidationIssue) => BackendValidationIssue | undefined = (issue) => issue,
 ) {
+  const movedIssues = previousBackendIssues.flatMap((issue) => moveWithItsRows(issue) ?? []);
+
   // Validators that did not run on save are not in lastSaveValidations, and keep their issues
   const backendIssues = [
-    ...previousBackendIssues.filter((issue) => !(issue.source in lastSaveValidations)),
+    ...movedIssues.filter((issue) => !(issue.source in lastSaveValidations)),
     ...Object.values(lastSaveValidations).flat(),
   ];
 
@@ -56,7 +60,7 @@ export function updateIncrementalValidations(
   ];
   const taskValidations = deepEqual(previousTaskValidations, newTaskValidations) ? undefined : newTaskValidations;
 
-  const newValidatorGroups = structuredClone(previousValidatorGroups);
+  const newValidatorGroups = mapBackendValidationsToValidatorGroups(movedIssues);
   for (const [group, validationIssues] of Object.entries(lastSaveValidations)) {
     newValidatorGroups[group] = mapBackendIssuesToFieldValidations(validationIssues);
   }

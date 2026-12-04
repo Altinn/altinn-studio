@@ -1,5 +1,7 @@
+import dot from 'dot-object';
 import { v4 as uuidv4 } from 'uuid';
 
+import { ALTINN_ROW_ID } from 'src/features/formData/types';
 import { BackendValidationSeverity, BuiltInValidationIssueSources, ValidationMask } from 'src/features/validation';
 import type { FormStoreState } from 'src/features/form/FormContext';
 import type { TextReference } from 'src/features/language/useLanguage';
@@ -241,4 +243,54 @@ export function replaceBackendIssues({
     mapBackendIssuesToComponentValidations(issues),
     issues,
   );
+}
+
+/**
+ * Moves an issue's field to where its rows are after a save, found by row id. Returns undefined when a row was deleted.
+ * Data that is not loaded, or has no row ids, has no rows a save can move, so the field stays.
+ */
+export function moveIssueWithItsRows(
+  issue: BackendValidationIssue,
+  before: object | undefined,
+  after: object | undefined,
+): BackendValidationIssue | undefined {
+  if (!issue.field || !before || !after) {
+    return issue;
+  }
+
+  let beforePath = '';
+  let afterPath = '';
+  let end = 0;
+  const rowIndexes: number[] = [];
+  for (const match of issue.field.matchAll(/\[(\d+)]/g)) {
+    const path = issue.field.slice(end, match.index);
+    beforePath += path;
+    afterPath += path;
+    end = match.index + match[0].length;
+
+    const index = Number(match[1]);
+    const rowId = dot.pick(`${beforePath}[${index}].${ALTINN_ROW_ID}`, before);
+    const rowsAfter = dot.pick(afterPath, after);
+    const newIndex =
+      rowId === undefined
+        ? index
+        : Array.isArray(rowsAfter)
+          ? rowsAfter.findIndex((row) => row?.[ALTINN_ROW_ID] === rowId)
+          : -1;
+    if (newIndex === -1) {
+      return undefined;
+    }
+
+    beforePath += `[${index}]`;
+    afterPath += `[${newIndex}]`;
+    rowIndexes.push(newIndex);
+  }
+
+  const field = afterPath + issue.field.slice(end);
+  if (field === issue.field) {
+    return issue;
+  }
+  // rowIndexes belong to componentId, and only follow the field when they point to the same rows
+  const movesRowIndexes = issue.rowIndexes?.length === rowIndexes.length;
+  return { ...issue, field, ...(movesRowIndexes ? { rowIndexes } : {}) };
 }
