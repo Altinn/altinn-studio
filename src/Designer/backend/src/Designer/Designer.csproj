@@ -178,6 +178,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Migrations/SqlScripts/**/*.sql" />
+    <EmbeddedResource Include="../../../../common/app-contract/app.schema.json" LogicalName="app.schema.json" />
   </ItemGroup>
 
   <ItemGroup>

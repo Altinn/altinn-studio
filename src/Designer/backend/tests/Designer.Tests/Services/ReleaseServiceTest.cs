@@ -7,6 +7,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Infrastructure.Models;
@@ -15,6 +16,7 @@ using Altinn.Studio.Designer.Repository;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Repository.Models.AppScope;
 using Altinn.Studio.Designer.Services.Implementation;
+using Altinn.Studio.Designer.Services.Implementation.AppContract;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Enums;
@@ -39,6 +41,7 @@ public class ReleaseServiceTest
     private readonly Mock<IReleaseRepository> _releaseRepository;
     private readonly Mock<IAppScopesService> _appScopesService;
     private readonly Mock<IGiteaClient> _giteaClient;
+    private readonly Mock<IAppRuntimeVersionReader> _appRuntimeVersionReader = new();
     private readonly Mock<IAzureDevOpsBuildClient> _azureDevOpsBuildClient;
     private readonly Mock<IApiKeyService> _apiKeyService;
     private readonly Mock<ILogger<ReleaseService>> _logger;
@@ -77,6 +80,101 @@ public class ReleaseServiceTest
                 )
             )
             .ReturnsAsync((FileSystemObject)null);
+        _appRuntimeVersionReader
+            .Setup(r =>
+                r.ReadAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(new AppRuntimeVersion(null, null));
+    }
+
+    [Fact]
+    public async Task CreateAsync_PassesTheRuntimeVersionToTheBuildAndRecordsIt()
+    {
+        ReleaseEntity releaseEntity = new()
+        {
+            TagName = "1",
+            Name = "1",
+            Body = "test-app",
+            TargetCommitish = "eec136ac2d31cf984d2053df79f181b99c3b4db5",
+            Org = _org,
+            App = _app,
+        };
+        RuntimeVersion.TryCreate(9, out RuntimeVersion nine);
+        _appRuntimeVersionReader
+            .Setup(r => r.ReadAsync(_org, _app, releaseEntity.TargetCommitish, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AppRuntimeVersion(nine, "9.0.0"));
+        _releaseRepository
+            .Setup(r =>
+                r.Get(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<List<string>>(),
+                    It.IsAny<List<string>>()
+                )
+            )
+            .ReturnsAsync(new List<ReleaseEntity>());
+        _releaseRepository
+            .Setup(r => r.Create(It.IsAny<ReleaseEntity>()))
+            .ReturnsAsync(GetReleases("createdRelease.json").First());
+        _azureDevOpsBuildClient
+            .Setup(b => b.QueueAsync(It.IsAny<QueueBuildParameters>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GetBuild());
+
+        await CreateReleaseService().CreateAsync(releaseEntity);
+
+        _azureDevOpsBuildClient.Verify(
+            b =>
+                b.QueueAsync(
+                    It.Is<QueueBuildParameters>(p => p.AppRuntimeVersion == "9" && p.AppAltinnAppVersion == "9.0.0"),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+        _releaseRepository.Verify(
+            r =>
+                r.Create(
+                    It.Is<ReleaseEntity>(release =>
+                        release.BuildInputs.RuntimeVersion == 9 && release.BuildInputs.AltinnAppVersion == "9.0.0"
+                    )
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task CreateAsync_DoesNotQueueABuildWhenTheRuntimeVersionIsUnclear()
+    {
+        ReleaseEntity releaseEntity = new()
+        {
+            TagName = "1",
+            Name = "1",
+            TargetCommitish = "eec136ac2d31cf984d2053df79f181b99c3b4db5",
+            Org = _org,
+            App = _app,
+        };
+        _appRuntimeVersionReader
+            .Setup(r => r.ReadAsync(_org, _app, releaseEntity.TargetCommitish, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new AppRuntimeVersionException("unclear", []));
+        _releaseRepository
+            .Setup(r =>
+                r.Get(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<List<string>>(),
+                    It.IsAny<List<string>>()
+                )
+            )
+            .ReturnsAsync(new List<ReleaseEntity>());
+
+        await Assert.ThrowsAsync<AppRuntimeVersionException>(() => CreateReleaseService().CreateAsync(releaseEntity));
+
+        _azureDevOpsBuildClient.Verify(
+            b => b.QueueAsync(It.IsAny<QueueBuildParameters>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
     }
 
     [Fact]
@@ -272,6 +370,7 @@ public class ReleaseServiceTest
             _releaseRepository.Object,
             _appScopesService.Object,
             _giteaClient.Object,
+            _appRuntimeVersionReader.Object,
             GetAzureDevOpsSettings(),
             _generalSettings,
             _apiKeyService.Object,

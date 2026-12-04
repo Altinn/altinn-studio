@@ -16,6 +16,7 @@ using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Repository;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Repository.Models.AppScope;
+using Altinn.Studio.Designer.Services.Implementation.AppContract;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps;
@@ -40,6 +41,7 @@ public class ReleaseService : IReleaseService
     private readonly IReleaseRepository _releaseRepository;
     private readonly IAppScopesService _appScopesService;
     private readonly IGiteaClient _giteaClient;
+    private readonly IAppRuntimeVersionReader _appRuntimeVersionReader;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly GeneralSettings _generalSettings;
     private readonly IApiKeyService _apiKeyService;
@@ -55,6 +57,7 @@ public class ReleaseService : IReleaseService
         IReleaseRepository releaseRepository,
         IAppScopesService appScopesService,
         IGiteaClient giteaClient,
+        IAppRuntimeVersionReader appRuntimeVersionReader,
         AzureDevOpsSettings azureDevOpsOptions,
         GeneralSettings generalSettings,
         IApiKeyService apiKeyService,
@@ -67,6 +70,7 @@ public class ReleaseService : IReleaseService
         _releaseRepository = releaseRepository;
         _appScopesService = appScopesService;
         _giteaClient = giteaClient;
+        _appRuntimeVersionReader = appRuntimeVersionReader;
         _httpContextAccessor = httpContextAccessor;
         _generalSettings = generalSettings;
         _apiKeyService = apiKeyService;
@@ -83,6 +87,12 @@ public class ReleaseService : IReleaseService
         release.PopulateBaseProperties(release.Org, release.App, httpContext);
 
         await ValidateUniquenessOfRelease(release, cancellationToken);
+        AppRuntimeVersion runtimeVersion = await _appRuntimeVersionReader.ReadAsync(
+            release.Org,
+            release.App,
+            release.TargetCommitish,
+            cancellationToken
+        );
 
         var (deployToken, authHeaderName) = await GetDeployTokenAsync(httpContext);
         string developer = AuthenticationHelper.GetDeveloperUserName(httpContext);
@@ -92,7 +102,12 @@ public class ReleaseService : IReleaseService
             cancellationToken
         );
         List<string> appMaskinportenScopes = GetMaskinportenScopes(appScopes);
-        release.BuildInputs = new ReleaseBuildInputsEntity { MaskinportenScopes = appMaskinportenScopes };
+        release.BuildInputs = new ReleaseBuildInputsEntity
+        {
+            MaskinportenScopes = appMaskinportenScopes,
+            RuntimeVersion = runtimeVersion.RuntimeVersion?.Number,
+            AltinnAppVersion = runtimeVersion.AltinnAppVersion,
+        };
 
         QueueBuildParameters queueBuildParameters = new()
         {
@@ -105,6 +120,8 @@ public class ReleaseService : IReleaseService
             AppAuthHeaderName = authHeaderName,
             AltinnStudioHostname = _generalSettings.HostName,
             AppMaskinportenScopes = SerializeAppScopes(appMaskinportenScopes),
+            AppRuntimeVersion = runtimeVersion.RuntimeVersion?.ToString() ?? string.Empty,
+            AppAltinnAppVersion = runtimeVersion.AltinnAppVersion ?? string.Empty,
         };
 
         // NOTE: these codepaths are sensitive to leaving partial state/progress if the user/caller

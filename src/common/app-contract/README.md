@@ -12,4 +12,5 @@ as YAML 1.2. .NET code uses `AppContractFile` in
 [Altinn.Studio.Common](../dotnet/Altinn.Studio.Common/src/AppContract/AppContractFile.cs).
 
 [RuntimeVersionDecision](../dotnet/Altinn.Studio.Common/src/Domain/App/RuntimeVersionDecision.cs) decides an app's
-runtime version from its files.
+runtime version from its files. Designer runs it when it creates a release, and the build records the result as an
+image label, so the deploy never infers it.
