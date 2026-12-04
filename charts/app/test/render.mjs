@@ -16,7 +16,6 @@ import { fileURLToPath } from 'node:url';
 
 export const chartDir = fileURLToPath(new URL('..', import.meta.url));
 const operatorDir = fileURLToPath(new URL('../../../src/Runtime/operator', import.meta.url));
-const contractDir = fileURLToPath(new URL('../../../src/common/app-contract', import.meta.url));
 export const deployPipeline = fileURLToPath(
   new URL('../../../src/App/azure-pipelines/deploy-app.yaml', import.meta.url),
 );
@@ -174,14 +173,7 @@ export function buildRuntimeHelmRelease({ appDir, org, app, environment, runtime
       renderer,
       [
         'render',
-        ...[
-          '--contract',
-          contractDir,
-          '--app-file',
-          join(appDir, 'deployment', 'app.yaml'),
-          '--out',
-          out,
-        ],
+        ...['--app-file', join(appDir, 'deployment', 'app.yaml'), '--out', out],
         ...[
           '--org',
           org,

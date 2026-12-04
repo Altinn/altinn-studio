@@ -11,6 +11,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	appcontract "altinn.studio/app-contract"
 )
 
 // AppSpecAnnotation holds the App spec on the HelmRelease, where the runtime operator reads which secrets the app may
@@ -22,11 +24,11 @@ const namespace = "default"
 // AppSpec is everything a deploy decides about the app. The App resource will hold the same.
 type AppSpec struct {
 	// File is the app's deployment/app.yaml. An app without one gets the runtime's defaults.
-	File   *AppFile `json:"file,omitempty"`
-	Deploy Deploy   `json:"deploy"`
-	Image  Image    `json:"image"`
-	Org    string   `json:"org"`
-	App    string   `json:"app"`
+	File   *appcontract.App `json:"file,omitempty"`
+	Deploy Deploy           `json:"deploy"`
+	Image  Image            `json:"image"`
+	Org    string           `json:"org"`
+	App    string           `json:"app"`
 	// Environment is the runtime environment, such as tt02 or production.
 	Environment string `json:"environment"`
 	// StudioEnvironment is the Studio environment that deploys the app: dev, staging or prod.
@@ -222,16 +224,16 @@ func values(spec AppSpec) map[string]any {
 	}
 	if resources := fields.Resources; resources != nil {
 		values := map[string]any{}
-		for name, amounts := range map[string]*CPUAndMemory{"requests": resources.Requests, "limits": resources.Limits} {
+		for name, amounts := range map[string]*appcontract.CPUAndMemory{"requests": resources.Requests, "limits": resources.Limits} {
 			if amounts == nil {
 				continue
 			}
 			set := map[string]any{}
 			if amounts.CPU != "" {
-				set["cpu"] = amounts.CPU.String()
+				set["cpu"] = string(amounts.CPU)
 			}
 			if amounts.Memory != "" {
-				set["memory"] = amounts.Memory
+				set["memory"] = string(amounts.Memory)
 			}
 			values[name] = set
 		}

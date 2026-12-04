@@ -694,7 +694,7 @@ steps:
       script: |
         set -euo pipefail
 
-        # The renderer and the contract at this pipeline's commit, which src/Runtime/operator/cmd/apprelease reads.
+        # The renderer at this pipeline's commit, with the contract it embeds.
         SOURCE="$(Agent.TempDirectory)/altinn-studio"
         git clone --quiet --depth 1 --filter=blob:none --no-checkout https://github.com/Altinn/altinn-studio "${SOURCE}"
         git -C "${SOURCE}" sparse-checkout set src/common/app-contract src/common/go src/Runtime/operator
@@ -702,13 +702,11 @@ steps:
         git -C "${SOURCE}" checkout --quiet FETCH_HEAD
         (cd "${SOURCE}/src/Runtime/operator" && go build -o "$(Agent.TempDirectory)/apprelease" ./cmd/apprelease)
         APPRELEASE="$(Agent.TempDirectory)/apprelease"
-        CONTRACT="${SOURCE}/src/common/app-contract"
 
-        VERSIONS=$("${APPRELEASE}" setup --contract "${CONTRACT}" --image-labels image-labels.json)
+        VERSIONS=$("${APPRELEASE}" setup --image-labels image-labels.json)
         echo "Image: ${VERSIONS}"
 
         "${APPRELEASE}" render \
-          --contract "${CONTRACT}" \
           --app-file "${APP_COMMIT_ID}/deployment/app.yaml" \
           --out "${FLUX_ARTIFACT_DIR}" \
           --org "${APP_OWNER}" \
