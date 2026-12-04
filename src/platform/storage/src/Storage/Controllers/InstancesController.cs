@@ -38,7 +38,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances")]
 [ApiController]
-public class InstancesController : ControllerBase
+public class InstancesController : StorageControllerBase
 {
     private readonly IInstanceRepository _instanceRepository;
     private readonly IPartiesWithInstancesClient _partiesWithInstancesClient;
@@ -207,7 +207,7 @@ public class InstancesController : ControllerBase
                     await _authorizationService.AuthorizeInstances(result.Instances);
                 if (problem is not null)
                 {
-                    return problem.ToResult();
+                    return Problem(problem);
                 }
 
                 result.Instances = authorizedInstances;
@@ -408,7 +408,7 @@ public class InstancesController : ControllerBase
                 "// Instances Controller // Authorization of instantiation got no decision for app {AppId}.",
                 appInfo.Id
             );
-            return AuthorizationProblems.AuthorizationUnavailable().ToResult();
+            return Problem(AuthorizationProblems.AuthorizationUnavailable());
         }
 
         bool authorized;
@@ -429,7 +429,7 @@ public class InstancesController : ControllerBase
 
         if (!authorized)
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         InstanceInternal storedInstance = null;
@@ -517,11 +517,11 @@ public class InstancesController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         (InstanceInternal instance, ProblemDetails problem) =
@@ -535,7 +535,7 @@ public class InstancesController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         instance.Status ??= new InstanceStatus();
@@ -554,7 +554,7 @@ public class InstancesController : ControllerBase
 
         if (InstanceHelper.IsPreventedFromDeletion(instance.Status, appInfo))
         {
-            return AuthorizationProblems.DeletionPrevented().ToResult();
+            return Problem(AuthorizationProblems.DeletionPrevented());
         }
 
         DateTime now = DateTime.UtcNow;
@@ -600,7 +600,7 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (ProcessStatusConflictException e)
         {
@@ -662,11 +662,11 @@ public class InstancesController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         List<string> updateProperties = [];
@@ -680,7 +680,7 @@ public class InstancesController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         string org = User.GetOrg();
@@ -717,7 +717,7 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (ProcessStatusConflictException e)
         {
@@ -796,7 +796,7 @@ public class InstancesController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         InstanceInternal updatedInstance;
@@ -864,11 +864,11 @@ public class InstancesController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         DateTime creationTime = DateTime.UtcNow;
@@ -893,7 +893,7 @@ public class InstancesController : ControllerBase
         string org = User.GetOrg();
         if (!instance.Org.Equals(org))
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         InstanceInternal updatedInstance;
@@ -924,7 +924,7 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (ProcessStatusConflictException e)
         {
@@ -992,11 +992,11 @@ public class InstancesController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (presentationTexts?.Texts == null)
@@ -1016,7 +1016,7 @@ public class InstancesController : ControllerBase
 
         if (await _processAuthorizer.AuthorizePresentationTextsUpdate(instance) is { } problem)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         if (instance.PresentationTexts == null)
@@ -1051,7 +1051,7 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (ProcessStatusConflictException e)
         {
@@ -1108,11 +1108,11 @@ public class InstancesController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (dataValues?.Values == null)
@@ -1135,7 +1135,7 @@ public class InstancesController : ControllerBase
             { } problem
         )
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         InstanceInternal updatedInstance;
@@ -1151,7 +1151,7 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
@@ -1254,7 +1254,7 @@ public class InstancesController : ControllerBase
             && !_authorizationService.UserHasRequiredScope(_generalSettings.InstanceReadScope)
         )
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         if (
@@ -1326,12 +1326,12 @@ public class InstancesController : ControllerBase
                 "// Instances Controller // Cross-org instance query got no decision for org: {Org}",
                 queryParameters.Org.Clean()
             );
-            return AuthorizationProblems.AuthorizationUnavailable().ToResult();
+            return Problem(AuthorizationProblems.AuthorizationUnavailable());
         }
 
         if (!DecisionHelper.ValidatePdpDecision(response.Response, HttpContext.User))
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         return null;
@@ -1521,7 +1521,7 @@ public class InstancesController : ControllerBase
         );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         Instance mappedInstance = instance.ToApiModel();

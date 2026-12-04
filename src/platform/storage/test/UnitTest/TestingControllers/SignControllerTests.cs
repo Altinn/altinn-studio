@@ -7,7 +7,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Common.AccessToken.Services;
@@ -289,7 +289,7 @@ public class SignControllerTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(VersionMismatchData))]
-    public async Task SignRequest_VersionMismatch_ReturnsSharedByteExactProblemDetails(
+    public async Task SignRequest_VersionMismatch_ReturnsSharedProblemDetails(
         StorageVersionMismatchException exception,
         string expectedBody
     )
@@ -338,10 +338,12 @@ public class SignControllerTests : IAsyncLifetime
         );
         Assert.Equal("9", response.Headers.GetValues(StorageHeaders.InstanceVersion).Single());
         Assert.Equal("4", response.Headers.GetValues(StorageHeaders.ProcessStateVersion).Single());
-        Assert.Equal(
-            Encoding.UTF8.GetBytes(expectedBody),
-            await response.Content.ReadAsByteArrayAsync()
+        JsonObject body = Assert.IsType<JsonObject>(
+            JsonNode.Parse(await response.Content.ReadAsStringAsync())
         );
+        Assert.False(string.IsNullOrEmpty(body["traceId"]?.GetValue<string>()));
+        body.Remove("traceId");
+        Assert.Equal(expectedBody, body.ToJsonString());
     }
 
     [Fact]

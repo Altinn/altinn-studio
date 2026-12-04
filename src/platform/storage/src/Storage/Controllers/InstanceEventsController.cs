@@ -21,7 +21,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances/{instanceOwnerPartyId}/{instanceGuid}/events")]
 [ApiController]
-public class InstanceEventsController : ControllerBase
+public class InstanceEventsController : StorageControllerBase
 {
     private readonly IAuthorization _authorizationService;
     private readonly IInstanceEventRepository _repository;
@@ -80,13 +80,16 @@ public class InstanceEventsController : ControllerBase
 
         if (!IsRouteInstance(instanceEvent.InstanceId, instanceOwnerPartyId, instanceGuid))
         {
-            return new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Type = "instance_event_instance_mismatch",
-                Title = "Instance event for another instance",
-                Detail = "The instanceId of the instance event must be the instance in the route.",
-            }.ToResult();
+            return Problem(
+                new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Type = "instance_event_instance_mismatch",
+                    Title = "Instance event for another instance",
+                    Detail =
+                        "The instanceId of the instance event must be the instance in the route.",
+                }
+            );
         }
 
         instanceEvent.Created = instanceEvent.Created?.ToUniversalTime() ?? DateTime.UtcNow;
@@ -102,7 +105,7 @@ public class InstanceEventsController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         InstanceEvent result = await _repository.InsertInstanceEvent(
@@ -153,7 +156,7 @@ public class InstanceEventsController : ControllerBase
         );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         InstanceEvent theEvent = await _repository.GetOneEvent(instanceGuid, eventGuid);
@@ -231,7 +234,7 @@ public class InstanceEventsController : ControllerBase
         );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         List<InstanceEvent> instanceEvents = await _repository.ListInstanceEvents(

@@ -92,8 +92,12 @@ public class InstanceMutationsControllerUnitTests
         );
 
         // Assert
-        NotFoundObjectResult notFound = Assert.IsType<NotFoundObjectResult>(result.Result);
-        Assert.Equal($"Cannot find application {_appId} in storage", notFound.Value);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status404NotFound,
+            "application_not_found",
+            $"Cannot find application {_appId} in storage"
+        );
     }
 
     [Fact]
@@ -498,8 +502,12 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Contains("Unable to parse mutation request JSON", badRequest.Value.ToString());
+        ProblemDetails problem = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest
+        );
+        Assert.Equal("invalid_mutation_request", problem.Type);
+        Assert.Contains("Unable to parse mutation request JSON", problem.Detail);
         fixture.InstanceRepository.Verify(
             repository =>
                 repository.GetOne(
@@ -576,8 +584,12 @@ public class InstanceMutationsControllerUnitTests
             idempotencyKeyHeader: "not-a-guid"
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal("Idempotency-Key must be a valid GUID.", badRequest.Value);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            "Idempotency-Key must be a valid GUID."
+        );
         fixture.InstanceRepository.Verify(
             repository =>
                 repository.GetOne(
@@ -621,8 +633,12 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal("No multipart file part named 'missingFile' was supplied.", badRequest.Value);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_multipart_body",
+            "No multipart file part named 'missingFile' was supplied."
+        );
         InstanceMutationAsserts.VerifyStagedBlobCompensation(
             fixture.DataRepository,
             fixture.BlobRepository
@@ -669,10 +685,11 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(
-            "No multipart file part named 'missingUpdateFile' was supplied.",
-            badRequest.Value
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_multipart_body",
+            "No multipart file part named 'missingUpdateFile' was supplied."
         );
         InstanceMutationAsserts.VerifyStagedBlobCompensation(
             fixture.DataRepository,
@@ -1403,8 +1420,12 @@ public class InstanceMutationsControllerUnitTests
             idempotencyKeyHeader: Guid.NewGuid().ToString()
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal("deleteInstance.hard must be true.", badRequest.Value);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            "deleteInstance.hard must be true."
+        );
         fixture.InstanceRepository.Verify(
             repository =>
                 repository.GetOne(
@@ -1604,10 +1625,11 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(
-            "deleteInstance cannot be combined with other aggregate mutation operations.",
-            badRequest.Value
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            "deleteInstance cannot be combined with other aggregate mutation operations."
         );
         fixture.InstanceRepository.Verify(
             repository =>
@@ -1784,10 +1806,11 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(
-            "deleteInstance cannot be combined with other aggregate mutation operations.",
-            badRequest.Value
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            "deleteInstance cannot be combined with other aggregate mutation operations."
         );
         fixture.Pdp.VerifyAsked(AuthorizationActions.Delete, Times.Never());
         fixture.MutationRepository.Verify(
@@ -1825,10 +1848,11 @@ public class InstanceMutationsControllerUnitTests
             idempotencyKeyHeader: Guid.NewGuid().ToString()
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(
-            "deleteInstance cannot be combined with other aggregate mutation operations.",
-            badRequest.Value
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            "deleteInstance cannot be combined with other aggregate mutation operations."
         );
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
     }
@@ -1877,7 +1901,11 @@ public class InstanceMutationsControllerUnitTests
                 : Guid.NewGuid().ToString()
         );
 
-        Assert.IsType<BadRequestObjectResult>(result.Result);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request"
+        );
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
     }
 
@@ -3186,8 +3214,12 @@ public class InstanceMutationsControllerUnitTests
             return;
         }
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(expectedError, badRequest.Value);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            expectedError
+        );
         Assert.Null(capturedMutation);
         fixture.MutationRepository.Verify(
             repository =>
@@ -3476,11 +3508,10 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        JsonResult conflict = Assert.IsType<JsonResult>(result.Result);
-        Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
-        Assert.Equal("application/problem+json", conflict.ContentType);
-        ProblemDetails problem = Assert.IsType<ProblemDetails>(conflict.Value);
-        Assert.Equal(StatusCodes.Status409Conflict, problem.Status);
+        ProblemDetails problem = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status409Conflict
+        );
         Assert.Equal("process_status_conflict", problem.Type);
         Assert.Equal("Process status conflict", problem.Title);
         Assert.Contains("processing", problem.Detail, StringComparison.Ordinal);
@@ -3524,7 +3555,7 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        JsonResult conflict = Assert.IsType<JsonResult>(result.Result);
+        ObjectResult conflict = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
         ProblemDetails problem = Assert.IsType<ProblemDetails>(conflict.Value);
         Assert.Contains(
@@ -3834,7 +3865,11 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<BadRequestObjectResult>(result.Result);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request"
+        );
         fixture.InstanceRepository.Verify(
             repository =>
                 repository.GetOne(
@@ -3877,10 +3912,11 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(
-            "Instance ID in InstanceEvent does not match the Instance ID",
-            badRequest.Value
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            "Instance ID in InstanceEvent does not match the Instance ID"
         );
     }
 
@@ -4356,15 +4392,17 @@ public class InstanceMutationsControllerUnitTests
 
         if (processStatusConflict)
         {
-            JsonResult conflict = Assert.IsType<JsonResult>(result.Result);
+            ObjectResult conflict = Assert.IsType<ObjectResult>(result.Result);
             ProblemDetails problem = Assert.IsType<ProblemDetails>(conflict.Value);
             Assert.Equal("process_status_conflict", problem.Type);
         }
         else
         {
-            ObjectResult genericConflict = Assert.IsType<ObjectResult>(result.Result);
-            Assert.Equal(StatusCodes.Status409Conflict, genericConflict.StatusCode);
-            Assert.Equal("event insert failed", Assert.IsType<string>(genericConflict.Value));
+            ProblemDetails problem = await ProblemAsserts.AssertProblemAsync(
+                result.Result,
+                StatusCodes.Status409Conflict
+            );
+            Assert.Equal("event insert failed", problem.Detail);
         }
         fixture.BlobRepository.Verify(
             repository =>
@@ -4647,10 +4685,11 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(
-            "Multipart aggregate mutation requests must start with a 'mutation' JSON field.",
-            badRequest.Value
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_multipart_body",
+            "Multipart aggregate mutation requests must start with a 'mutation' JSON field."
         );
         fixture.BlobRepository.Verify(
             repository =>
@@ -4690,10 +4729,11 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(
-            "Multipart aggregate mutation requests must contain only one 'mutation' field.",
-            badRequest.Value
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_multipart_body",
+            "Multipart aggregate mutation requests must contain only one 'mutation' field."
         );
         fixture.BlobRepository.Verify(
             repository =>
@@ -4728,10 +4768,11 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(
-            "Multipart aggregate mutation requests must start with a 'mutation' JSON field.",
-            badRequest.Value
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_multipart_body",
+            "Multipart aggregate mutation requests must start with a 'mutation' JSON field."
         );
     }
 
@@ -4770,8 +4811,12 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal("Unexpected multipart part 'unknownFile'.", badRequest.Value);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_multipart_body",
+            "Unexpected multipart part 'unknownFile'."
+        );
         fixture.BlobRepository.Verify(
             repository =>
                 repository.WriteBlob(
@@ -4824,10 +4869,11 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(
-            "Multipart file part name 'attachment' was supplied more than once.",
-            badRequest.Value
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_multipart_body",
+            "Multipart file part name 'attachment' was supplied more than once."
         );
         fixture.BlobRepository.Verify(
             repository =>
@@ -4877,10 +4923,11 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(
-            "contentPartName 'sharedPart' is referenced by more than one operation.",
-            badRequest.Value
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            "contentPartName 'sharedPart' is referenced by more than one operation."
         );
         fixture.BlobRepository.Verify(
             repository =>
@@ -4921,9 +4968,12 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        UnprocessableEntityObjectResult unprocessable =
-            Assert.IsType<UnprocessableEntityObjectResult>(result.Result);
-        Assert.Equal("Could not process attached file", unprocessable.Value);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status422UnprocessableEntity,
+            "empty_file",
+            "Could not process attached file"
+        );
         fixture.BlobRepository.Verify(
             repository =>
                 repository.DeleteBlob(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>()),
@@ -4970,8 +5020,12 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal("File parts require a multipart/form-data request.", badRequest.Value);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            "File parts require a multipart/form-data request."
+        );
     }
 
     [Fact]
@@ -4996,8 +5050,12 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal("Mutation JSON exceeds maximum allowed size.", badRequest.Value);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            "Mutation JSON exceeds maximum allowed size."
+        );
     }
 
     [Fact]
@@ -5024,11 +5082,12 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.StartsWith(
-            "Unable to parse mutation request JSON:",
-            Assert.IsType<string>(badRequest.Value)
+        ProblemDetails problem = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest
         );
+        Assert.Equal("invalid_mutation_request", problem.Type);
+        Assert.StartsWith("Unable to parse mutation request JSON:", problem.Detail);
     }
 
     [Fact]
@@ -5115,8 +5174,12 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal("Mutation JSON exceeds maximum allowed size.", badRequest.Value);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            "Mutation JSON exceeds maximum allowed size."
+        );
     }
 
     [Fact]
@@ -5419,7 +5482,7 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        JsonResult conflict = Assert.IsType<JsonResult>(result.Result);
+        ObjectResult conflict = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal("task_binding_conflict", Assert.IsType<ProblemDetails>(conflict.Value).Type);
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
         VerifyNoBlobWritten(fixture);
@@ -5482,7 +5545,7 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        JsonResult conflict = Assert.IsType<JsonResult>(result.Result);
+        ObjectResult conflict = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal("task_binding_conflict", Assert.IsType<ProblemDetails>(conflict.Value).Type);
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
     }
@@ -5528,7 +5591,7 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        JsonResult conflict = Assert.IsType<JsonResult>(result.Result);
+        ObjectResult conflict = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal("process_status_conflict", Assert.IsType<ProblemDetails>(conflict.Value).Type);
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
         VerifyNoBlobWritten(fixture);
@@ -5609,7 +5672,11 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        Assert.IsType<ConflictObjectResult>(result.Result);
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status409Conflict,
+            "data_element_locked"
+        );
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
         VerifyNoBlobWritten(fixture);
     }
@@ -5666,7 +5733,7 @@ public class InstanceMutationsControllerUnitTests
             CancellationToken.None
         );
 
-        JsonResult conflict = Assert.IsType<JsonResult>(result.Result);
+        ObjectResult conflict = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal("task_binding_conflict", Assert.IsType<ProblemDetails>(conflict.Value).Type);
         InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
         VerifyNoBlobWritten(fixture);
@@ -6200,4 +6267,19 @@ public class InstanceMutationsControllerUnitTests
         Mock<IPDP> Pdp,
         Mock<IProcessAuthorizer> ProcessAuthorizer
     );
+
+    private static async Task AssertMutationProblemAsync(
+        IActionResult result,
+        int status,
+        string type,
+        string detail = null
+    )
+    {
+        ProblemDetails problem = await ProblemAsserts.AssertProblemAsync(result, status);
+        Assert.Equal(type, problem.Type);
+        if (detail is not null)
+        {
+            Assert.Equal(detail, problem.Detail);
+        }
+    }
 }

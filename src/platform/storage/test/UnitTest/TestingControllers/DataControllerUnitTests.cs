@@ -2815,7 +2815,7 @@ public class DataControllerUnitTests
         );
 
         // Assert
-        JsonResult conflict = Assert.IsType<JsonResult>(result.Result);
+        ObjectResult conflict = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal("task_binding_conflict", Assert.IsType<ProblemDetails>(conflict.Value).Type);
         VerifyNothingWritten(fixture);
     }
@@ -2866,7 +2866,7 @@ public class DataControllerUnitTests
         );
 
         // Assert
-        JsonResult conflict = Assert.IsType<JsonResult>(result.Result);
+        ObjectResult conflict = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal("task_binding_conflict", Assert.IsType<ProblemDetails>(conflict.Value).Type);
         VerifyNothingWritten(fixture);
     }

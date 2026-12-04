@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Common.AccessToken.Services;
@@ -155,10 +156,10 @@ public class ProcessControllerTest : IAsyncLifetime
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        ProblemDetails? problem = JsonConvert.DeserializeObject<ProblemDetails>(
-            await response.Content.ReadAsStringAsync()
-        );
-        Assert.Equal("malformed_version_precondition", problem?.Type);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        JsonNode? problem = JsonNode.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("malformed_version_precondition", (string?)problem?["type"]);
+        Assert.False(string.IsNullOrEmpty((string?)problem?["traceId"]));
     }
 
     /// <summary>

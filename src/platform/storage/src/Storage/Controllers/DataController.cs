@@ -33,7 +33,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}")]
 [ApiController]
-public class DataController : ControllerBase
+public class DataController : StorageControllerBase
 {
     private const long RequestSizeLimit = 2000 * 1024 * 1024;
 
@@ -128,11 +128,11 @@ public class DataController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         (InstanceInternal instance, ProblemDetails problem) =
@@ -146,7 +146,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         (DataElementInternal dataElement, ActionResult dataElementError) =
@@ -195,12 +195,12 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         if (dataTypeDefinition.GetTaskBindingConflict(instance, isDelete: true) is { } conflict)
         {
-            return conflict;
+            return Problem(conflict);
         }
 
         DateTime deletedTime = DateTime.UtcNow;
@@ -264,7 +264,7 @@ public class DataController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
@@ -321,7 +321,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         (DataElementInternal dataElement, ActionResult dataElementError) =
@@ -355,7 +355,7 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         bool appOwnerRequestingElement = User.GetOrg() == instance.Org;
@@ -523,7 +523,7 @@ public class DataController : ControllerBase
                 );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         DataElementBlobVersion blobVersion = await _dataRepository.ReadBlobVersion(
@@ -578,7 +578,7 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         Stream dataStream = await _blobRepository.ReadBlob(
@@ -639,7 +639,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         bool appOwnerRequestingElement = User.GetOrg() == instance.Org;
@@ -698,11 +698,11 @@ public class DataController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (instanceOwnerPartyId == 0 || string.IsNullOrEmpty(dataType) || Request.Body == null)
@@ -723,7 +723,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         (Application application, ActionResult applicationError) = await GetApplicationAsync(
@@ -750,12 +750,12 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         if (dataTypeDefinition.GetTaskBindingConflict(instance, isDelete: false) is { } conflict)
         {
-            return conflict;
+            return Problem(conflict);
         }
 
         DateTime creationTime = DateTime.UtcNow;
@@ -814,7 +814,7 @@ public class DataController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
@@ -880,11 +880,11 @@ public class DataController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (instanceOwnerPartyId == 0 || Request.Body == null)
@@ -905,7 +905,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         (Application application, ActionResult applicationError) = await GetApplicationAsync(
@@ -939,12 +939,12 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         if (dataTypeDefinition.GetTaskBindingConflict(instance, isDelete: false) is { } conflict)
         {
-            return conflict;
+            return Problem(conflict);
         }
 
         bool taskBound = dataTypeDefinition.IsTaskBound();
@@ -958,11 +958,13 @@ public class DataController : ControllerBase
             && preconditions.ProcessStateVersion != instance.Versions.ProcessStateVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new ProcessStateVersionMismatchException(
-                    instance.Versions.InstanceVersion,
-                    instance.Versions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new ProcessStateVersionMismatchException(
+                        instance.Versions.InstanceVersion,
+                        instance.Versions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -1109,7 +1111,7 @@ public class DataController : ControllerBase
                 blobVersionId,
                 application.StorageAccountNumber
             );
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (DataElementBlobVersionMismatchException exception)
         {
@@ -1219,11 +1221,11 @@ public class DataController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (
@@ -1245,7 +1247,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         (DataElementInternal storedDataElement, ActionResult dataElementError) =
@@ -1287,12 +1289,12 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         if (dataTypeDefinition.GetTaskBindingConflict(instance, isDelete: false) is { } conflict)
         {
-            return conflict;
+            return Problem(conflict);
         }
 
         Dictionary<string, object> propertyList = new()
@@ -1326,7 +1328,7 @@ public class DataController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
@@ -1612,7 +1614,7 @@ public class DataController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {

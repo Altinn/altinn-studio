@@ -21,7 +21,7 @@ namespace Altinn.Platform.Storage.Controllers;
     "storage/api/v1/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/data/{dataGuid:guid}/lock"
 )]
 [ApiController]
-public class DataLockController : ControllerBase
+public class DataLockController : StorageControllerBase
 {
     private readonly IInstanceRepository _instanceRepository;
     private readonly IDataRepository _dataRepository;
@@ -92,7 +92,7 @@ public class DataLockController : ControllerBase
 
         if (await _processAuthorizer.AuthorizeDataElementLock(instance) is { } lockProblem)
         {
-            return lockProblem.ToResult();
+            return Problem(lockProblem);
         }
 
         DataElementInternal? dataElement = instance.Data.FirstOrDefault(d => d.Id == dataGuid);
@@ -168,7 +168,7 @@ public class DataLockController : ControllerBase
         );
         if (instance == null)
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         ProblemDetails? unlockProblem = await _authorizationService.AuthorizeAnyOfInstanceActions(
@@ -177,7 +177,7 @@ public class DataLockController : ControllerBase
         );
         if (unlockProblem is not null)
         {
-            return unlockProblem.ToResult();
+            return Problem(unlockProblem);
         }
 
         try

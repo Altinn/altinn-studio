@@ -61,14 +61,12 @@ public class DataTypeExtensionsTests
     {
         DataType dataType = new() { Id = "model", TaskIds = [.. taskIds] };
 
-        JsonResult conflict = dataType.GetTaskBindingConflict(
+        ProblemDetails problem = dataType.GetTaskBindingConflict(
             CreateInstance(currentTask),
             isDelete: false
         );
 
-        Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
-        Assert.Equal("application/problem+json", conflict.ContentType);
-        ProblemDetails problem = Assert.IsType<ProblemDetails>(conflict.Value);
+        Assert.NotNull(problem);
         Assert.Equal("task_binding_conflict", problem.Type);
         Assert.Equal(StatusCodes.Status409Conflict, problem.Status);
         Assert.Equal(expected, problem.Detail);

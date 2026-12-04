@@ -26,7 +26,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/process")]
 [ApiController]
-public class ProcessController : ControllerBase
+public class ProcessController : StorageControllerBase
 {
     private readonly IInstanceRepository _instanceRepository;
     private readonly IInstanceEventRepository _instanceEventRepository;
@@ -117,11 +117,11 @@ public class ProcessController : ControllerBase
             string? ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult? preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails? preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         InstanceInternal existingInstance = await _instanceRepository.GetOne(
@@ -141,11 +141,13 @@ public class ProcessController : ControllerBase
             && preconditions.InstanceVersion != currentVersions.InstanceVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new InstanceVersionMismatchException(
-                    currentVersions.InstanceVersion,
-                    currentVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new InstanceVersionMismatchException(
+                        currentVersions.InstanceVersion,
+                        currentVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -155,11 +157,13 @@ public class ProcessController : ControllerBase
             && preconditions.ProcessStateVersion != currentVersions.ProcessStateVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new ProcessStateVersionMismatchException(
-                    currentVersions.InstanceVersion,
-                    currentVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new ProcessStateVersionMismatchException(
+                        currentVersions.InstanceVersion,
+                        currentVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -169,7 +173,7 @@ public class ProcessController : ControllerBase
             { } processNextProblem
         )
         {
-            return processNextProblem.ToResult();
+            return Problem(processNextProblem);
         }
 
         UpdateInstance(existingInstance, processState, out var updateProperties);
@@ -187,7 +191,7 @@ public class ProcessController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (ProcessStatusConflictException e)
         {
@@ -255,11 +259,11 @@ public class ProcessController : ControllerBase
             string? ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult? preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails? preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (processStateUpdate?.State is null)
@@ -284,11 +288,13 @@ public class ProcessController : ControllerBase
             && preconditions.InstanceVersion != currentVersions.InstanceVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new InstanceVersionMismatchException(
-                    currentVersions.InstanceVersion,
-                    currentVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new InstanceVersionMismatchException(
+                        currentVersions.InstanceVersion,
+                        currentVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -298,11 +304,13 @@ public class ProcessController : ControllerBase
             && preconditions.ProcessStateVersion != currentVersions.ProcessStateVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new ProcessStateVersionMismatchException(
-                    currentVersions.InstanceVersion,
-                    currentVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new ProcessStateVersionMismatchException(
+                        currentVersions.InstanceVersion,
+                        currentVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -350,7 +358,7 @@ public class ProcessController : ControllerBase
             { } processNextProblem
         )
         {
-            return processNextProblem.ToResult();
+            return Problem(processNextProblem);
         }
 
         // When the instance is entering a task, remove any data elements that were generated by previous
@@ -425,7 +433,7 @@ public class ProcessController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
@@ -503,7 +511,7 @@ public class ProcessController : ControllerBase
         );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         string[] eventTypes = Enum.GetNames<InstanceEventType>()

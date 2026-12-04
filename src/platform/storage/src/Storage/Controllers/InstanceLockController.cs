@@ -31,7 +31,7 @@ public class InstanceLockController(
     IInstanceLockRepository instanceLockRepository,
     IProcessAuthorizer processAuthorizer,
     ILogger<InstanceLockController> logger
-) : ControllerBase
+) : StorageControllerBase
 {
     private const string _lockTokenHeader = "Altinn-Storage-Lock-Token";
 
@@ -114,7 +114,7 @@ public class InstanceLockController(
                 lockProblem.Detail = "Not authorized to acquire instance lock.";
             }
 
-            return lockProblem.ToResult();
+            return Problem(lockProblem);
         }
 
         var (result, lockToken) = await instanceLockRepository.TryAcquireLock(

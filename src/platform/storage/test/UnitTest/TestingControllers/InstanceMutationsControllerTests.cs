@@ -118,11 +118,14 @@ public class InstanceMutationsControllerTests : IAsyncLifetime
             $"{SensitiveDataApp.GetInstanceUrl()}/mutations",
             JsonContent.Create(request, options: _serializerOptions)
         );
-        string content = await response.Content.ReadAsStringAsync();
 
         // Assert
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(ExpectedDuplicateDataElementMutationIdsResponse(dataElementId), content);
+        await AssertProblemResponseAsync(
+            response,
+            HttpStatusCode.BadRequest,
+            "invalid_mutation_request",
+            $"dataElementId '{dataElementId}' is referenced by more than one operation."
+        );
         InstanceMutationAsserts.VerifyApplyNever(mutationRepositoryMock);
     }
 
@@ -162,16 +165,19 @@ public class InstanceMutationsControllerTests : IAsyncLifetime
             $"{SensitiveDataApp.GetInstanceUrl()}/mutations",
             multipartContent
         );
-        string content = await response.Content.ReadAsStringAsync();
 
         // Assert
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(ExpectedDuplicateDataElementMutationIdsResponse(dataElementId), content);
+        await AssertProblemResponseAsync(
+            response,
+            HttpStatusCode.BadRequest,
+            "invalid_mutation_request",
+            $"dataElementId '{dataElementId}' is referenced by more than one operation."
+        );
         InstanceMutationAsserts.VerifyApplyNever(mutationRepositoryMock);
     }
 
     [Fact]
-    public async Task CommitMutation_RepositoryConflicts_OnlyProcessStatusUsesProblemDetailsResponse()
+    public async Task CommitMutation_RepositoryConflicts_ReturnProblemDetailsResponse()
     {
         InstanceInternal storedInstance = CreateMutationInstance(
             new ProcessState
@@ -240,9 +246,12 @@ public class InstanceMutationsControllerTests : IAsyncLifetime
             JsonContent.Create(request, options: _serializerOptions)
         );
 
-        Assert.Equal(HttpStatusCode.Conflict, unrelatedResponse.StatusCode);
-        Assert.Equal("application/json", unrelatedResponse.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("\"unrelated conflict\"", await unrelatedResponse.Content.ReadAsStringAsync());
+        await AssertProblemResponseAsync(
+            unrelatedResponse,
+            HttpStatusCode.Conflict,
+            type: null,
+            "unrelated conflict"
+        );
     }
 
     [Fact]
@@ -626,8 +635,24 @@ public class InstanceMutationsControllerTests : IAsyncLifetime
         );
     }
 
-    private static string ExpectedDuplicateDataElementMutationIdsResponse(Guid dataElementId) =>
-        $"\"dataElementId '{dataElementId}' is referenced by more than one operation.\"";
+    private static async Task AssertProblemResponseAsync(
+        HttpResponseMessage response,
+        HttpStatusCode status,
+        string type,
+        string detail
+    )
+    {
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
+        if (type is not null)
+        {
+            Assert.Equal(type, body.RootElement.GetProperty("type").GetString());
+        }
+
+        Assert.Equal((int)status, body.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal(detail, body.RootElement.GetProperty("detail").GetString());
+    }
 
     private static InstanceInternal CreateMutationInstance(
         ProcessState process,
