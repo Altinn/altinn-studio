@@ -12,8 +12,7 @@ internal static class GeneralSettingsHostNameMigration
     public static Task<MigrationResult> Migrate(string appFolder) =>
         AppSettingsKeyRemoval.Migrate(
             appFolder,
-            "GeneralSettings",
-            "HostName",
+            ["GeneralSettings", "HostName"],
             removed: (messages, name, _) =>
                 messages.Warn($"Removed GeneralSettings:HostName from {name}: the platform and studioctl set it."),
             notRemoved: (messages, name) =>
