@@ -56,6 +56,14 @@ internal sealed class HelmRelease
             ? value
             : null;
 
+    /// <summary>
+    /// Whether the HelmRelease is suspended: helm-controller then leaves it alone, and so does not retry its install.
+    /// </summary>
+    public bool IsSuspended() =>
+        _root.TryGetProperty("spec", out var spec)
+        && spec.TryGetProperty("suspend", out var suspend)
+        && suspend.ValueKind == JsonValueKind.True;
+
     public string? GetImageTag()
     {
         if (

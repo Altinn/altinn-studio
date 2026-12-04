@@ -17,7 +17,7 @@ internal static class FluxWebhookEndpoints
         string? TraceParent,
         string? TraceState,
         bool HelmReleaseKept,
-        bool RetriesInstallWithoutLimit
+        bool FluxRetriesInstall
     );
 
     public static RouteGroupBuilder MapFluxWebhookEndpoint(this RouteGroupBuilder internalApiV1)
@@ -126,7 +126,7 @@ internal static class FluxWebhookEndpoints
 
             // An app's first install retries without a limit, uninstalling each failed attempt before the next, so a
             // failed install of a HelmRelease that is kept hasn't ended the deploy.
-            willRetry = fluxReason == "InstallFailed" && info.HelmReleaseKept && info.RetriesInstallWithoutLimit;
+            willRetry = fluxReason == "InstallFailed" && info.HelmReleaseKept && info.FluxRetriesInstall;
             if (willRetry)
             {
                 webhookSpan?.SetTag(ServiceTelemetry.Attributes.DeployEventWillRetry, true);
@@ -281,7 +281,8 @@ internal static class FluxWebhookEndpoints
                 // A HelmRelease created under the same name after the event's one was deleted is not the event's.
                 HelmReleaseKept: !helmRelease.IsBeingDeleted()
                     && (string.IsNullOrEmpty(eventUid) || eventUid == helmRelease.GetUid()),
-                RetriesInstallWithoutLimit: helmRelease.GetInstallRemediationRetries() < 0
+                // A suspended HelmRelease is not reconciled, so its install is not tried again until it is resumed.
+                FluxRetriesInstall: helmRelease.GetInstallRemediationRetries() < 0 && !helmRelease.IsSuspended()
             );
         }
 
@@ -312,7 +313,7 @@ internal static class FluxWebhookEndpoints
             ResolveTraceContextValue(annotations: null, StudioLabels.TraceParent),
             ResolveTraceContextValue(annotations: null, StudioLabels.TraceState),
             HelmReleaseKept: false,
-            RetriesInstallWithoutLimit: false
+            FluxRetriesInstall: false
         );
     }
 

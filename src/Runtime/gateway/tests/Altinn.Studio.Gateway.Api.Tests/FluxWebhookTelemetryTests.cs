@@ -285,18 +285,21 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
         Assert.True(webhookSpan.GetTagItem(ServiceTelemetry.Attributes.DeployEventWillRetry) is true);
     }
 
-    // Flux stops after a limited number of retries, the HelmRelease is going away, or another one has its name.
+    // Flux stops after a limited number of retries, the HelmRelease is going away, another one has its name, or it is
+    // suspended.
     [Theory]
-    [InlineData("InstallFailed", 1, null, "uid-1")]
-    [InlineData("InstallFailed", null, null, "uid-1")]
-    [InlineData("InstallFailed", -1, "2026-12-03T08:00:00Z", "uid-1")]
-    [InlineData("InstallFailed", -1, null, "uid-of-the-new-one")]
-    [InlineData("UpgradeFailed", -1, null, "uid-1")]
+    [InlineData("InstallFailed", 1, null, "uid-1", false)]
+    [InlineData("InstallFailed", null, null, "uid-1", false)]
+    [InlineData("InstallFailed", -1, "2026-12-03T08:00:00Z", "uid-1", false)]
+    [InlineData("InstallFailed", -1, null, "uid-of-the-new-one", false)]
+    [InlineData("InstallFailed", -1, null, "uid-1", true)]
+    [InlineData("UpgradeFailed", -1, null, "uid-1", false)]
     public async Task FailureThatEndsTheDeploy_TellsDesignerItWontRetry(
         string reason,
         int? installRetries,
         string? deletionTimestamp,
-        string helmReleaseUid
+        string helmReleaseUid,
+        bool suspended
     )
     {
         await Handle(
@@ -307,7 +310,8 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
                 buildId: "12345",
                 deletionTimestamp: deletionTimestamp,
                 uid: helmReleaseUid,
-                installRetries: installRetries
+                installRetries: installRetries,
+                suspended: suspended
             )
         );
 
@@ -389,15 +393,17 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
         string traceParent = "",
         string? deletionTimestamp = null,
         string uid = "uid-1",
-        int? installRetries = null
-    ) =>
-        $$"""
+        int? installRetries = null,
+        bool suspended = false
+    )
+    {
+        string suspend = suspended ? "true" : "false";
+        string spec = installRetries is null
+            ? ""
+            : $"\"spec\": {{ \"suspend\": {suspend}, \"install\": {{ \"remediation\": {{ \"retries\": {installRetries} }} }} }},";
+        return $$"""
             {
-              {{(
-                installRetries is null
-                    ? ""
-                    : $"\"spec\": {{ \"install\": {{ \"remediation\": {{ \"retries\": {installRetries} }} }} }},"
-            )}}
+              {{spec}}
               "metadata": {
                 "uid": "{{uid}}",
                 {{(deletionTimestamp is null ? "" : $"\"deletionTimestamp\": \"{deletionTimestamp}\",")}}
@@ -411,6 +417,7 @@ public sealed class FluxWebhookTelemetryTests : IDisposable
               }
             }
             """;
+    }
 
     private static FluxEvent FluxEventFor(
         string helmReleaseName,
