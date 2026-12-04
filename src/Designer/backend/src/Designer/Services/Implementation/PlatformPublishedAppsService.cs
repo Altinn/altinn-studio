@@ -10,6 +10,9 @@ using Altinn.Studio.Designer.Services.Interfaces;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
 
+/// <summary>
+/// Builds the platform view of published apps from the stored nightly counts.
+/// </summary>
 public sealed class PlatformPublishedAppsService : IPlatformPublishedAppsService
 {
     /// <summary>
@@ -20,11 +23,15 @@ public sealed class PlatformPublishedAppsService : IPlatformPublishedAppsService
 
     private readonly IPublishedAppsRepository _publishedAppsRepository;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PlatformPublishedAppsService"/> class.
+    /// </summary>
     public PlatformPublishedAppsService(IPublishedAppsRepository publishedAppsRepository)
     {
         _publishedAppsRepository = publishedAppsRepository;
     }
 
+    /// <inheritdoc />
     public async Task<PlatformPublishedApps> GetPublishedApps(
         string environment,
         int months,

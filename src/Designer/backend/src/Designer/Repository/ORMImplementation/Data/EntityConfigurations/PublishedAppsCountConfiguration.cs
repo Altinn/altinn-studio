@@ -4,8 +4,12 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Altinn.Studio.Designer.Repository.ORMImplementation.Data.EntityConfigurations;
 
+/// <summary>
+/// Maps <see cref="PublishedAppsCountDbModel"/> to the table designer.published_apps_counts.
+/// </summary>
 public sealed class PublishedAppsCountConfiguration : IEntityTypeConfiguration<PublishedAppsCountDbModel>
 {
+    /// <inheritdoc />
     public void Configure(EntityTypeBuilder<PublishedAppsCountDbModel> builder)
     {
         builder.ToTable("published_apps_counts", "designer");

@@ -19,7 +19,7 @@ public class PlatformPublishedAppsServiceTests
     private readonly Mock<IPublishedAppsRepository> _repository = new();
 
     [Fact]
-    public async Task GetPublishedAppsAsync_WhenNothingIsCounted_ShouldReturnAnEmptyResult()
+    public async Task GetPublishedApps_WhenNothingIsCounted_ShouldReturnAnEmptyResult()
     {
         _repository
             .Setup(r => r.GetLatestCountedOn(Environment, It.IsAny<CancellationToken>()))
@@ -35,12 +35,12 @@ public class PlatformPublishedAppsServiceTests
     }
 
     [Fact]
-    public async Task GetPublishedAppsAsync_ShouldSumServiceOwnersPerDayAndMeasureChangeFromThePeriodStart()
+    public async Task GetPublishedApps_ShouldSumServiceOwnersPerDayAndMeasureChangeFromThePeriodStart()
     {
         SetupCounts(
             Count("skd", s_latest.AddDays(-1), 4),
             Count("ssb", s_latest.AddDays(-1), 140),
-            Count("skd", s_latest, 4),
+            Count("skd", s_latest, 4, added: 1, removed: 1),
             Count("ssb", s_latest, 142, added: 3, removed: 1)
         );
 
@@ -50,15 +50,15 @@ public class PlatformPublishedAppsServiceTests
         Assert.Equal(s_latest.AddDays(-1), result.PeriodStart);
         Assert.Equal(new DateTimeOffset(2026, 12, 10, 4, 0, 0, TimeSpan.Zero), result.CountedAt);
         Assert.Equal([144, 146], result.History.Select(day => day.AppCount));
-        Assert.Equal(3, result.History[1].AddedCount);
-        Assert.Equal(1, result.History[1].RemovedCount);
+        Assert.Equal(4, result.History[1].AddedCount);
+        Assert.Equal(2, result.History[1].RemovedCount);
         Assert.Equal(["skd", "ssb"], result.ServiceOwners.Select(owner => owner.Org));
         Assert.Equal(142, result.ServiceOwners[1].AppCount);
         Assert.Equal(140, result.ServiceOwners[1].AppCountAtPeriodStart);
     }
 
     [Fact]
-    public async Task GetPublishedAppsAsync_WhenAServiceOwnerMissesANight_ShouldKeepItsLastCount()
+    public async Task GetPublishedApps_WhenAServiceOwnerMissesANight_ShouldKeepItsLastCount()
     {
         SetupCounts(
             Count("skd", s_latest.AddDays(-2), 4),
@@ -76,7 +76,7 @@ public class PlatformPublishedAppsServiceTests
     }
 
     [Fact]
-    public async Task GetPublishedAppsAsync_WhenACountIsTooOld_ShouldLeaveTheServiceOwnerOut()
+    public async Task GetPublishedApps_WhenACountIsTooOld_ShouldLeaveTheServiceOwnerOut()
     {
         var lastCountOfGone = s_latest.AddDays(-PlatformPublishedAppsService.CountValidDays - 1);
         SetupCounts(Count("gone", lastCountOfGone, 10), Count("skd", lastCountOfGone, 4), Count("skd", s_latest, 4));
@@ -90,7 +90,7 @@ public class PlatformPublishedAppsServiceTests
     }
 
     [Fact]
-    public async Task GetPublishedAppsAsync_WhenCountingStartedBeforeThePeriod_ShouldStartAtThePeriodWithCountsCarriedIn()
+    public async Task GetPublishedApps_WhenCountingStartedBeforeThePeriod_ShouldStartAtThePeriodWithCountsCarriedIn()
     {
         var requestedStart = s_latest.AddMonths(-1);
         SetupCounts(
@@ -114,7 +114,7 @@ public class PlatformPublishedAppsServiceTests
     }
 
     [Fact]
-    public async Task GetPublishedAppsAsync_WhenAServiceOwnerIsNewInThePeriod_ShouldHaveNoCountAtThePeriodStart()
+    public async Task GetPublishedApps_WhenAServiceOwnerIsNewInThePeriod_ShouldHaveNoCountAtThePeriodStart()
     {
         SetupCounts(Count("skd", s_latest.AddDays(-1), 4), Count("skd", s_latest, 4), Count("new", s_latest, 2));
 

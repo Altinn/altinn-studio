@@ -6,6 +6,9 @@ using Altinn.Studio.Designer.Repository.Models.PublishedApps;
 
 namespace Altinn.Studio.Designer.Repository;
 
+/// <summary>
+/// Stores and reads the nightly counts of published apps per service owner and environment.
+/// </summary>
 public interface IPublishedAppsRepository
 {
     /// <summary>
@@ -24,9 +27,16 @@ public interface IPublishedAppsRepository
     );
 
     /// <summary>
-    /// Gets the most recent stored app count of a service owner in an environment, or null when none is stored.
+    /// Gets the most recent stored count of a service owner in an environment, or null when none is stored.
     /// </summary>
-    Task<int?> GetLatestAppCount(string org, string environment, CancellationToken cancellationToken = default);
+    Task<PublishedAppsDailyCount?> GetLatestCount(
+        string org,
+        string environment,
+        CancellationToken cancellationToken = default
+    );
 
+    /// <summary>
+    /// Gets the latest day any service owner was counted in an environment, or null when none is stored.
+    /// </summary>
     Task<DateOnly?> GetLatestCountedOn(string environment, CancellationToken cancellationToken = default);
 }

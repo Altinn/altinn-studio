@@ -12,16 +12,27 @@ public sealed class StudioPlatformAccessHandler : AuthorizationHandler<StudioPla
 {
     private readonly IStudioPlatformAccessService _platformAccessService;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="StudioPlatformAccessHandler"/> class.
+    /// </summary>
     public StudioPlatformAccessHandler(IStudioPlatformAccessService platformAccessService)
     {
         _platformAccessService = platformAccessService;
     }
 
+    /// <inheritdoc />
     protected override async Task HandleRequirementAsync(
         AuthorizationHandlerContext context,
         StudioPlatformAccessRequirement requirement
     )
     {
+        // Without a logged-in user there is nobody to ask Gitea about, and the call would fail as an error.
+        if (context.User?.Identity?.IsAuthenticated != true)
+        {
+            context.Fail();
+            return;
+        }
+
         if (await _platformAccessService.HasPlatformAccess())
         {
             context.Succeed(requirement);

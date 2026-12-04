@@ -32,7 +32,8 @@ public sealed class PlatformPublishedAppsController(IPlatformPublishedAppsServic
         CancellationToken cancellationToken = default
     )
     {
-        if (environment is null || !PublishedAppsCountJobConstants.IsCountedEnvironment(environment))
+        var countedEnvironment = PublishedAppsCountJobConstants.CountedEnvironmentName(environment);
+        if (countedEnvironment is null)
         {
             return BadRequest(
                 $"environment must be one of: {string.Join(", ", PublishedAppsCountJobConstants.Environments)}."
@@ -44,10 +45,6 @@ public sealed class PlatformPublishedAppsController(IPlatformPublishedAppsServic
             return BadRequest($"months must be between 1 and {MaxPeriodMonths}.");
         }
 
-        return await platformPublishedAppsService.GetPublishedApps(
-            environment.ToLowerInvariant(),
-            months,
-            cancellationToken
-        );
+        return await platformPublishedAppsService.GetPublishedApps(countedEnvironment, months, cancellationToken);
     }
 }

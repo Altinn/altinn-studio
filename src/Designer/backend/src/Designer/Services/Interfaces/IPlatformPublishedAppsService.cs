@@ -4,6 +4,9 @@ using Altinn.Studio.Designer.Models.Platform;
 
 namespace Altinn.Studio.Designer.Services.Interfaces;
 
+/// <summary>
+/// Reads the stored counts of published apps for the platform view.
+/// </summary>
 public interface IPlatformPublishedAppsService
 {
     /// <summary>

@@ -11,14 +11,15 @@ using Altinn.Studio.Designer.Repository.Models.PublishedApps;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.RuntimeGateway;
+using Microsoft.Extensions.Logging;
 using Quartz;
 
 namespace Altinn.Studio.Designer.Scheduling;
 
 /// <summary>
-/// Counts the apps that run in each service owner's environments, as the runtime gateway lists them, and stores
-/// the count of the day. The stored deployments are no substitute, since they miss apps that were removed
-/// outside Altinn Studio. Read-only towards the apps.
+/// Counts the apps each service owner has deployed from this Altinn Studio to production and TT02, as the runtime
+/// gateway lists them, and stores the count of the day. The stored deployments are no substitute, since they miss
+/// apps that were removed outside Altinn Studio. Read-only towards the apps.
 /// </summary>
 [DisallowConcurrentExecution]
 public sealed class PublishedAppsCountJob : IJob
@@ -28,13 +29,23 @@ public sealed class PublishedAppsCountJob : IJob
     private readonly IRuntimeGatewayClient _runtimeGatewayClient;
     private readonly IPublishedAppsRepository _publishedAppsRepository;
     private readonly TimeProvider _timeProvider;
+    private readonly ILogger<PublishedAppsCountJob> _logger;
 
+    private const string SpanCountEnvironment = "published_apps.count_environment";
+    private const string SkipReasonNoDeploymentsListed = "no_deployments_listed";
+    private const string SkipReasonCountFailed = "count_failed";
+    private const string ErrorTypeTimedOut = "timed_out";
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PublishedAppsCountJob"/> class.
+    /// </summary>
     public PublishedAppsCountJob(
         IOrgService orgService,
         IEnvironmentsService environmentsService,
         IRuntimeGatewayClient runtimeGatewayClient,
         IPublishedAppsRepository publishedAppsRepository,
-        TimeProvider timeProvider
+        TimeProvider timeProvider,
+        ILogger<PublishedAppsCountJob> logger
     )
     {
         _orgService = orgService;
@@ -42,8 +53,10 @@ public sealed class PublishedAppsCountJob : IJob
         _runtimeGatewayClient = runtimeGatewayClient;
         _publishedAppsRepository = publishedAppsRepository;
         _timeProvider = timeProvider;
+        _logger = logger;
     }
 
+    /// <inheritdoc />
     public async Task Execute(IJobExecutionContext context)
     {
         var activity = RootSpan.OfJob();
@@ -72,13 +85,14 @@ public sealed class PublishedAppsCountJob : IJob
                 try
                 {
                     environments = (await _environmentsService.GetOrganizationEnvironments(org, cancellationToken))
-                        .Select(e => e.Name)
-                        .Where(PublishedAppsCountJobConstants.IsCountedEnvironment)
+                        .Select(e => PublishedAppsCountJobConstants.CountedEnvironmentName(e.Name))
+                        .OfType<string>()
+                        .Distinct(StringComparer.Ordinal)
                         .ToList();
                 }
                 catch (Exception ex) when (IsIsolatedFailure(ex, cancellationToken))
                 {
-                    activity?.AddException(ex);
+                    _logger.LogError(ex, "Could not read the environments of {Org}; its apps are not counted.", org);
                     failedServiceOwners++;
                     continue;
                 }
@@ -95,14 +109,16 @@ public sealed class PublishedAppsCountJob : IJob
             )
         {
             activity?.SetStatus(ActivityStatusCode.Error, "Job timed out.");
-            activity?.AddException(ex);
+            activity?.SetTag(ServiceTelemetry.Attributes.ErrorType, ErrorTypeTimedOut);
             activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.TimedOut, true);
+            _logger.LogError(ex, "Counting published apps timed out after {Timeout}.", timeout);
             throw new TimeoutException($"{nameof(PublishedAppsCountJob)} timed out after {timeout}.", ex);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            activity?.SetStatus(ActivityStatusCode.Error);
-            activity?.AddException(ex);
+            activity?.SetStatus(ActivityStatusCode.Error, "Counting published apps failed.");
+            activity?.SetTag(ServiceTelemetry.Attributes.ErrorType, ex.GetType().FullName);
+            _logger.LogError(ex, "Counting published apps failed.");
             throw;
         }
         finally
@@ -117,7 +133,7 @@ public sealed class PublishedAppsCountJob : IJob
         CancellationToken cancellationToken
     )
     {
-        using var activity = ServiceTelemetry.Source.StartActivity($"{nameof(PublishedAppsCountJob)}.CountEnvironment");
+        using var activity = ServiceTelemetry.Source.StartActivity(SpanCountEnvironment);
         activity.SetServiceOwner(org);
         activity.SetTargetEnvironment(environmentName);
 
@@ -135,17 +151,26 @@ public sealed class PublishedAppsCountJob : IJob
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
 
-            // An empty list while apps were counted last time is more likely a gateway problem than everything
-            // being taken down at once, and storing it would count every app as removed and then as published
-            // again. A service owner that really has no apps left drops out of the view when its last count
-            // gets too old.
-            if (
-                apps.Count == 0
-                && await _publishedAppsRepository.GetLatestAppCount(org, environmentName, cancellationToken) > 0
-            )
+            var countedOn = DateOnly.FromDateTime(countedAt.UtcDateTime);
+
+            // An empty list right after apps were counted may be a cluster that is being rebuilt, and storing it
+            // would count every app as removed and then as published again. The list has to stay empty for some
+            // nights before the service owner is stored as having no apps.
+            if (apps.Count == 0)
             {
-                activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.CountSkipReason, "no_deployments_listed");
-                return CountOutcome.Skipped;
+                var latest = await _publishedAppsRepository.GetLatestCount(org, environmentName, cancellationToken);
+                if (
+                    latest is { AppCount: > 0 }
+                    && countedOn.DayNumber - latest.CountedOn.DayNumber
+                        < PublishedAppsCountJobConstants.EmptyListConfirmNights
+                )
+                {
+                    activity?.SetTag(
+                        ServiceTelemetry.Attributes.PublishedApps.CountSkipReason,
+                        SkipReasonNoDeploymentsListed
+                    );
+                    return CountOutcome.Skipped;
+                }
             }
 
             await _publishedAppsRepository.Upsert(
@@ -153,7 +178,7 @@ public sealed class PublishedAppsCountJob : IJob
                 {
                     Org = org,
                     Environment = environmentName,
-                    CountedOn = DateOnly.FromDateTime(countedAt.UtcDateTime),
+                    CountedOn = countedOn,
                     CountedAt = countedAt,
                     Apps = apps,
                 },
@@ -164,9 +189,10 @@ public sealed class PublishedAppsCountJob : IJob
         }
         catch (Exception ex) when (IsIsolatedFailure(ex, cancellationToken))
         {
-            activity?.SetStatus(ActivityStatusCode.Error);
-            activity?.AddException(ex);
-            activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.CountSkipReason, "count_failed");
+            activity?.SetStatus(ActivityStatusCode.Error, "Could not count the published apps.");
+            activity?.SetTag(ServiceTelemetry.Attributes.ErrorType, ex.GetType().FullName);
+            activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.CountSkipReason, SkipReasonCountFailed);
+            _logger.LogError(ex, "Could not count the published apps of {Org} in {Environment}.", org, environmentName);
             return CountOutcome.Failed;
         }
     }
