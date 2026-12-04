@@ -1,4 +1,5 @@
 #nullable enable
+using System.Linq;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Factories;
@@ -49,6 +50,7 @@ public class AltinnAppServiceResourceServiceTests
         Assert.True(result.Delegable);
         Assert.NotNull(result.RightDescription);
         Assert.Equal(ResourceType.AltinnApp, result.ResourceType);
+        Assert.Equal([("skatt", "nb"), ("avgift", "nb")], result.Keywords?.Select(k => (k.Word, k.Language)));
         Assert.True(validationResult.Errors.Count == 0);
     }
 
