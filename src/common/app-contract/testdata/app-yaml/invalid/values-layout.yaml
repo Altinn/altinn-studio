@@ -1,0 +1,6 @@
+# deployment is not a field. The values.yaml layout is not app.yaml.
+apiVersion: altinn.studio/v1
+kind: App
+deployment:
+  autoscaling:
+    enabled: true
