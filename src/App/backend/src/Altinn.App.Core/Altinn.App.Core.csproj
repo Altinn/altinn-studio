@@ -28,7 +28,6 @@
     <PackageReference Include="Altinn.Platform.Models"/>
     <PackageReference Include="Altinn.Platform.Storage.Interface"/>
     <PackageReference Include="JmesPath.Net"/>
-    <PackageReference Include="Microsoft.ApplicationInsights.AspNetCore"/>
     <PackageReference Include="Microsoft.Extensions.Caching.Hybrid"/>
     <PackageReference Include="Newtonsoft.Json"/>
     <PackageReference Include="NetEscapades.EnumGenerators" PrivateAssets="all" ExcludeAssets="runtime" />
@@ -38,6 +37,11 @@
   <ItemGroup>
     <!-- Internal analyzers are for analysis of _our_ code, so we reference this project as an analyzer (it's a build-time dep) -->
     <ProjectReference Include="../Altinn.App.Internal.Analyzers/Altinn.App.Internal.Analyzers.csproj" PrivateAssets="all" ReferenceOutputAssembly="false" OutputItemType="Analyzer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared telemetry compiled as source to avoid a runtime package dependency, as Altinn.App.Api does. -->
+    <Compile Include="../../../../common/dotnet/Altinn.Studio.Common.Telemetry/src/StartTimeGauge.cs" Link="Features/Telemetry/StartTimeGauge.cs" />
   </ItemGroup>
 
   <ItemGroup>
