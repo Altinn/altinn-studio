@@ -1,24 +1,23 @@
-using Altinn.Studio.Gateway.Api.Clients.K8s;
+using Altinn.Studio.Gateway.Api.Settings;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using OpenTelemetry;
 
 namespace Altinn.Studio.Gateway.Api.Health;
 
 /// <summary>
-/// Checks that apps can reach the Altinn Platform. It calls the platform's OpenID configuration, which every app reads
-/// when it starts, on the host apps get for Storage from apps-config. Once that address is the platform proxy's, the
-/// request takes the proxy, which adds a platform access token as it does for apps' requests.
+/// Checks that apps can reach the Altinn Platform through the platform proxy. It calls the proxy's health port, which
+/// answers whether a ready proxy pod can sign tokens, identify apps and get an answer from the platform. The health
+/// port forwards nothing, so the gateway never gets requests signed as the service owner. Without ready proxy pods,
+/// the Service has no endpoints, and Linkerd fails the request.
 /// </summary>
-internal sealed class PlatformAccessHealthCheck(IHttpClientFactory httpClientFactory, AppsConfigClient appsConfig)
-    : IHealthCheck
+internal sealed class PlatformAccessHealthCheck(
+    IHttpClientFactory httpClientFactory,
+    IOptions<RuntimeHealthSettings> settings
+) : IHealthCheck
 {
     public const string Name = "platform-access";
     public const string HttpClientName = "platform-access-health";
-
-    /// <summary>
-    /// Small, public and without side effects. Storage's own health endpoint isn't exposed on the platform's host.
-    /// </summary>
-    private const string OpenIdConfigurationPath = "/authentication/api/v1/openid/.well-known/openid-configuration";
 
     public async Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context,
@@ -28,19 +27,11 @@ internal sealed class PlatformAccessHealthCheck(IHttpClientFactory httpClientFac
         // A check isn't traffic, and the gateway keeps every trace it starts.
         using var _ = SuppressInstrumentationScope.Begin();
 
-        var storageEndpoint = await appsConfig.GetStorageEndpoint(cancellationToken);
-        if (storageEndpoint is null)
-        {
-            return HealthCheckResult.Unhealthy("apps-config has no Storage address.");
-        }
-
         var client = httpClientFactory.CreateClient(HttpClientName);
-        using var response = await client.GetAsync(CheckUrl(storageEndpoint), cancellationToken);
+        using var response = await client.GetAsync(settings.Value.PlatformProxyHealthUrl, cancellationToken);
 
         return response.IsSuccessStatusCode
             ? HealthCheckResult.Healthy()
-            : HealthCheckResult.Unhealthy($"The platform answered {(int)response.StatusCode}.");
+            : HealthCheckResult.Unhealthy($"The platform proxy answered {(int)response.StatusCode}.");
     }
-
-    internal static Uri CheckUrl(Uri storageEndpoint) => new(storageEndpoint, OpenIdConfigurationPath);
 }

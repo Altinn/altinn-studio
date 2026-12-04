@@ -275,36 +275,22 @@ public sealed class RuntimeHealthTests : IDisposable
 
     [Theory]
     [InlineData(HttpStatusCode.OK, HealthStatus.Healthy)]
-    // The platform proxy can't sign tokens, or the platform didn't answer it.
-    [InlineData(HttpStatusCode.BadGateway, HealthStatus.Unhealthy)]
+    // A proxy pod answered that it can't sign tokens, or that the platform didn't answer it.
+    [InlineData(HttpStatusCode.ServiceUnavailable, HealthStatus.Unhealthy)]
     // What Linkerd answers when the platform proxy has no ready pods.
     [InlineData(HttpStatusCode.GatewayTimeout, HealthStatus.Unhealthy)]
-    public async Task PlatformAccessCheck_CallsTheHostAppsGetForStorage(HttpStatusCode answer, HealthStatus expected)
+    public async Task PlatformAccessCheck_CallsThePlatformProxysHealthPort(HttpStatusCode answer, HealthStatus expected)
     {
-        using var platform = new FakeWorkflowEngineHandler { ResponseFactory = _ => new HttpResponseMessage(answer) };
+        using var proxy = new FakeWorkflowEngineHandler { ResponseFactory = _ => new HttpResponseMessage(answer) };
 
-        var result = await RunPlatformAccessCheck(
-            """{"PlatformSettings__ApiStorageEndpoint":"http://platform-proxy.example/storage/api/v1/"}""",
-            platform
-        );
+        var result = await RunPlatformAccessCheck(proxy);
 
         Assert.Equal(expected, result.Status);
-        var request = Assert.Single(platform.Requests);
+        var request = Assert.Single(proxy.Requests);
         Assert.Equal(
-            new Uri("http://platform-proxy.example/authentication/api/v1/openid/.well-known/openid-configuration"),
+            new Uri("http://platform-proxy.runtime-platform-proxy.svc.cluster.local:5041/health/platform"),
             request.Uri
         );
-    }
-
-    [Fact]
-    public async Task PlatformAccessCheck_IsUnhealthyWhenAppsConfigHasNoStorageAddress()
-    {
-        using var platform = new FakeWorkflowEngineHandler();
-
-        var result = await RunPlatformAccessCheck("{}", platform);
-
-        Assert.Equal(HealthStatus.Unhealthy, result.Status);
-        Assert.Empty(platform.Requests);
     }
 
     [Theory]
@@ -364,23 +350,16 @@ public sealed class RuntimeHealthTests : IDisposable
         return await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
     }
 
-    private static async Task<HealthCheckResult> RunPlatformAccessCheck(
-        string appsConfigData,
-        HttpMessageHandler platform
-    )
+    private static async Task<HealthCheckResult> RunPlatformAccessCheck(HttpMessageHandler proxy)
     {
         var services = new ServiceCollection();
         services
             .AddHttpClient(PlatformAccessHealthCheck.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => platform);
+            .ConfigurePrimaryHttpMessageHandler(() => proxy);
         using var provider = services.BuildServiceProvider();
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.example" },
-            new FakeConfigMapHandler(appsConfigData)
-        );
         var check = new PlatformAccessHealthCheck(
             provider.GetRequiredService<IHttpClientFactory>(),
-            new AppsConfigClient(kubernetes)
+            Options.Create(new RuntimeHealthSettings())
         );
 
         return await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);

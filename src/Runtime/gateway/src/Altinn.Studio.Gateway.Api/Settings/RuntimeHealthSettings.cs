@@ -14,10 +14,18 @@ internal sealed class RuntimeHealthSettings
     public bool CheckPdf3 { get; set; } = true;
 
     /// <summary>
-    /// Whether to check that apps can reach the Altinn Platform. Off where apps-config gives no Storage address, such
-    /// as the local kind cluster.
+    /// Whether to check that apps can reach the Altinn Platform through the platform proxy. Off where the proxy
+    /// doesn't run, such as the local kind cluster.
     /// </summary>
     public bool CheckPlatformAccess { get; set; } = true;
+
+    /// <summary>
+    /// The platform proxy's health port, which answers whether the platform answers through the proxy.
+    /// </summary>
+#pragma warning disable S5332 // In-cluster service URL; transport security is provided by the Linkerd mesh (mTLS)
+    public Uri PlatformProxyHealthUrl { get; set; } =
+        new("http://platform-proxy.runtime-platform-proxy.svc.cluster.local:5041/health/platform");
+#pragma warning restore S5332
 
     /// <summary>
     /// How often the checks run.
