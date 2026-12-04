@@ -116,29 +116,18 @@ spec:
           image: "ttdaltinnregistry01.azurecr.io/ttd-runtime-version-9:release-tag"
           imagePullPolicy: Always
           env:
-            - name: PlatformSettings__SubscriptionKey
-              value: "subscription-key"
-            - name: AppSettings__AppInsightsRoleName
+            - name: OTEL_SERVICE_NAME
               value: "runtime-version-9"
-            - name: AppSettings__AppVersion
-              value: "release-tag"
-            - name: ALTINN_KEYS_DIRECTORY
-              value: "/mnt/keys"
             - name: POD_UID
               valueFrom:
                 fieldRef:
                   apiVersion: v1
                   fieldPath: metadata.uid
             - name: OTEL_RESOURCE_ATTRIBUTES
-              value: "k8s.pod.uid=$(POD_UID)"
+              value: "k8s.pod.uid=$(POD_UID),altinn.service_owner=ttd,altinn.app=runtime-version-9,service.version=release-tag,altinn.app_runtime.version=9"
           envFrom:
             - configMapRef:
-                name: apps-runtime-common-config-env
-            - secretRef:
-                name: apps-runtime-common-secrets-env
-            - secretRef:
-                name: apps-runtime-telemetry-env
-                optional: true
+                name: app-runtime-9
           ports:
             - containerPort: 5005
               name: http
@@ -153,10 +142,8 @@ spec:
           volumeMounts:
             - name: datakeys
               mountPath: /mnt/keys
-            - name: accesstoken
-              mountPath: /accesstoken
-            - name: app-secrets-volume
-              mountPath: /mnt/app-secrets
+            - name: runtime-directory
+              mountPath: /mnt/altinn-runtime
               readOnly: true
           startupProbe:
             httpGet:
@@ -181,18 +168,40 @@ spec:
             timeoutSeconds: 10
       serviceAccountName: ttd-runtime-version-9-deployment
       automountServiceAccountToken: false
+      enableServiceLinks: false
       volumes:
         - name: datakeys
           persistentVolumeClaim:
             claimName: keys
-        - name: accesstoken
-          secret:
-            secretName: accesstoken
-        - name: app-secrets-volume
+        - name: runtime-directory
           projected:
             sources:
+              # The same runtime configuration v8 apps get as environment variables, from infra/runtime/apps-config.
+              - configMap:
+                  name: apps-runtime-common-config
+                  items:
+                    - key: runtime-common.json
+                      path: runtime-config/10-common.json
+                    - key: runtime-overrides.json
+                      path: runtime-config/20-environment.json
+              # The runtime operator writes the app's secrets. Not optional, so a new app's pods start only once
+              # the operator has written them.
+              - secret:
+                  name: ttd-runtime-version-9-deployment-app-secrets
+                  items:
+                    - key: secrets.json
+                      path: app-secrets/secrets.json
               - secret:
                   name: ttd-runtime-version-9-deployment-secrets
+                  items:
+                    - key: app-codes.json
+                      path: provisioned-secrets/app-codes.json
+              - secret:
+                  name: ttd-runtime-version-9-deployment-secrets
+                  optional: true
+                  items:
+                    - key: maskinporten-settings.json
+                      path: provisioned-secrets/maskinporten-settings.json
 ---
 # Source: deployment/templates/horizontalPodAutoscaler.yaml
 apiVersion: autoscaling/v2

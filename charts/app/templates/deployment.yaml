@@ -1,3 +1,5 @@
+{{- $v9 := ge (int (.Values.runtimeVersion | default 0)) 9 }}
+{{- $fullName := include "fullname" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -68,6 +70,23 @@ spec:
         - name: {{ .Chart.Name }}
           image: "{{ required "A valid image.repository value is required!" .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if $v9 }}
+          {{- with .Values.app }}
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: {{ .name | quote }}
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.uid
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: {{ printf "k8s.pod.uid=$(POD_UID),altinn.service_owner=%s,altinn.app=%s,service.version=%s,altinn.app_runtime.version=%d" .org .name .version (int $.Values.runtimeVersion) | quote }}
+          envFrom:
+            - configMapRef:
+                name: {{ printf "app-runtime-%d" (int $.Values.runtimeVersion) }}
+          {{- end }}
+          {{- else }}
           env:
           {{- if .Values.image.environment}}
           {{- range $environment := .Values.image.environment}}
@@ -87,6 +106,7 @@ spec:
           {{- if .Values.image.envFrom }}
           envFrom:
           {{- toYaml .Values.image.envFrom | nindent 12 }}
+          {{- end }}
           {{- end }}
           ports:
             - containerPort: {{ .Values.service.internalPort }}
@@ -109,6 +129,13 @@ spec:
             runAsGroup: 3000
             allowPrivilegeEscalation: false
           volumeMounts:
+            {{- if $v9 }}
+            - name: datakeys
+              mountPath: {{ .Values.runtime.keysDirectory }}
+            - name: runtime-directory
+              mountPath: {{ .Values.runtime.directory }}
+              readOnly: true
+            {{- else }}
             {{- range $mount := .Values.volumeMounts}}
             - name: {{ $mount.name }}
               mountPath: {{ $mount.mountPath }}
@@ -116,6 +143,7 @@ spec:
             - name: app-secrets-volume
               mountPath: {{ .Values.appSecrets.mountPath }}
               readOnly: true
+            {{- end }}
           {{- if ge (int (.Values.runtimeVersion | default 0)) 9 }}
           {{- with .Values.probes }}
           startupProbe:
@@ -173,6 +201,42 @@ spec:
           {{- end }}
       serviceAccountName: {{ template "serviceaccountname" . }}
       automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      {{- if $v9 }}
+      enableServiceLinks: false
+      volumes:
+        - name: datakeys
+          persistentVolumeClaim:
+            claimName: keys
+        - name: runtime-directory
+          projected:
+            sources:
+              # The same runtime configuration v8 apps get as environment variables, from infra/runtime/apps-config.
+              - configMap:
+                  name: apps-runtime-common-config
+                  items:
+                    - key: runtime-common.json
+                      path: runtime-config/10-common.json
+                    - key: runtime-overrides.json
+                      path: runtime-config/20-environment.json
+              # The runtime operator writes the app's secrets. Not optional, so a new app's pods start only once
+              # the operator has written them.
+              - secret:
+                  name: {{ $fullName }}-app-secrets
+                  items:
+                    - key: secrets.json
+                      path: app-secrets/secrets.json
+              - secret:
+                  name: {{ $fullName }}-secrets
+                  items:
+                    - key: app-codes.json
+                      path: provisioned-secrets/app-codes.json
+              - secret:
+                  name: {{ $fullName }}-secrets
+                  optional: true
+                  items:
+                    - key: maskinporten-settings.json
+                      path: provisioned-secrets/maskinporten-settings.json
+      {{- else }}
       volumes:
         {{- range $volume := .Values.volumes }}
         - name: {{ $volume.name }}
@@ -193,3 +257,4 @@ spec:
 {{- with .Values.appSecrets.additionalSources }}
 {{- toYaml . | nindent 14 }}
 {{- end }}
+      {{- end }}

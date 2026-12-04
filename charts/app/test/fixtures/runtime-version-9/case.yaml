@@ -4,3 +4,7 @@ app: runtime-version-9
 environments: [tt02]
 setupValues:
   runtimeVersion: 9
+  app:
+    org: ttd
+    name: runtime-version-9
+    version: release-tag
