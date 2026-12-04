@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Models;
+using Microsoft.Extensions.Logging;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
 
@@ -14,25 +15,29 @@ internal sealed class RepositoryCleanupService : IRepositoryCleanupService
     private readonly TimeProvider _timeProvider;
     private readonly RepositoryCleanupCandidateSource _candidateSource;
     private readonly RepositoryCleanupCandidateProcessor _candidateProcessor;
+    private readonly ILogger<RepositoryCleanupService> _logger;
 
     public RepositoryCleanupService(
         SchedulingSettings schedulingSettings,
         TimeProvider timeProvider,
         RepositoryCleanupCandidateSource candidateSource,
-        RepositoryCleanupCandidateProcessor candidateProcessor
+        RepositoryCleanupCandidateProcessor candidateProcessor,
+        ILogger<RepositoryCleanupService> logger
     )
     {
         _settings = schedulingSettings.RepositoryCleanup;
         _timeProvider = timeProvider;
         _candidateSource = candidateSource;
         _candidateProcessor = candidateProcessor;
+        _logger = logger;
     }
 
     public async Task<RepositoryCleanupResult> DeleteInactiveRepositoriesAsync(
         CancellationToken cancellationToken = default
     )
     {
-        DateTimeOffset cutoff = _timeProvider.GetUtcNow() - _settings.RetentionPeriod;
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        DateTimeOffset cutoff = now - _settings.RetentionPeriod;
         int candidates = 0;
         int deleted = 0;
         int failed = 0;
@@ -68,6 +73,54 @@ internal sealed class RepositoryCleanupService : IRepositoryCleanupService
             }
         }
 
-        return new RepositoryCleanupResult(candidates, deleted, failed, skipped);
+        (int leftoversDeleted, int leftoversFailed) = DeleteLeftovers(
+            now - _settings.LeftoverGracePeriod,
+            cutoff,
+            cancellationToken
+        );
+
+        return new RepositoryCleanupResult(candidates, deleted, failed, skipped, leftoversDeleted, leftoversFailed);
+    }
+
+    private (int Deleted, int Failed) DeleteLeftovers(
+        DateTimeOffset scheduledForDeleteCutoff,
+        DateTimeOffset replacedByNewCloneCutoff,
+        CancellationToken cancellationToken
+    )
+    {
+        int deleted = 0;
+        int failed = 0;
+        RepositoryCleanupLeftover? firstFailed = null;
+        Exception? firstException = null;
+
+        foreach (
+            RepositoryCleanupLeftover leftover in _candidateSource
+                .FindLeftovers(scheduledForDeleteCutoff, replacedByNewCloneCutoff)
+                .Take(_settings.MaxLeftoversPerRun)
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_candidateProcessor.TryDeleteLeftover(leftover, out Exception? exception))
+            {
+                deleted++;
+                continue;
+            }
+
+            failed++;
+            firstFailed ??= leftover;
+            firstException ??= exception;
+        }
+
+        if (firstFailed is not null)
+        {
+            _logger.LogWarning(
+                firstException,
+                "Failed to delete {FailedCount} leftover local repository folders, the first {RepositoryPath}.",
+                failed,
+                firstFailed.RepositoryPath
+            );
+        }
+
+        return (deleted, failed);
     }
 }

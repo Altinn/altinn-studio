@@ -36,6 +36,12 @@ internal sealed class RepositoryCleanupCandidateSource
             {
                 foreach (string repositoryPath in GetDirectories(organizationPath))
                 {
+                    // FindLeftovers finds these. Their names are not valid repository names.
+                    if (RepositoryCleanupLeftoverName.HasLeftoverSuffix(Path.GetFileName(repositoryPath)))
+                    {
+                        continue;
+                    }
+
                     AltinnRepoEditingContext? editingContext = TryCreateEditingContext(
                         developerPath,
                         organizationPath,
@@ -49,6 +55,52 @@ internal sealed class RepositoryCleanupCandidateSource
                     {
                         yield return new RepositoryCleanupCandidate(
                             editingContext,
+                            developerPath,
+                            organizationPath,
+                            repositoryPath
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Finds leftover repository folders renamed before the cutoff of their kind: a clone renamed for deletion is
+    /// deleted once its background deletion has had time to end, and a backup of a replaced clone once it is as old
+    /// as an inactive repository.
+    /// </summary>
+    public IEnumerable<RepositoryCleanupLeftover> FindLeftovers(
+        DateTimeOffset scheduledForDeleteCutoff,
+        DateTimeOffset replacedByNewCloneCutoff
+    )
+    {
+        foreach (string developerPath in GetDirectories(_repositoryRoot))
+        {
+            foreach (string organizationPath in GetDirectories(developerPath))
+            {
+                foreach (string repositoryPath in GetDirectories(organizationPath))
+                {
+                    if (
+                        !RepositoryCleanupLeftoverName.TryParse(
+                            Path.GetFileName(repositoryPath),
+                            out RepositoryCleanupLeftoverKind kind,
+                            out DateTimeOffset renamedAt
+                        )
+                    )
+                    {
+                        continue;
+                    }
+
+                    DateTimeOffset cutoff =
+                        kind == RepositoryCleanupLeftoverKind.ScheduledForDelete
+                            ? scheduledForDeleteCutoff
+                            : replacedByNewCloneCutoff;
+                    if (renamedAt < cutoff)
+                    {
+                        yield return new RepositoryCleanupLeftover(
+                            kind,
+                            renamedAt,
                             developerPath,
                             organizationPath,
                             repositoryPath
@@ -100,13 +152,10 @@ internal sealed class RepositoryCleanupCandidateSource
                 Path.GetFileName(developerPath)
             );
         }
-        catch (ArgumentException exception)
+        catch (ArgumentException)
         {
-            _logger.LogWarning(
-                exception,
-                "Skipping local repository with an invalid path: {RepositoryPath}.",
-                repositoryPath
-            );
+            // Every scan meets the same folders again, so a warning for each would repeat every night.
+            _logger.LogDebug("Skipping local repository with an invalid path: {RepositoryPath}.", repositoryPath);
             return null;
         }
     }

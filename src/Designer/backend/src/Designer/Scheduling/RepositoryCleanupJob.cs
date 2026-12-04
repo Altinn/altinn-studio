@@ -50,6 +50,8 @@ public class RepositoryCleanupJob : IJob
             activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Deleted, result.Deleted);
             activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Failed, result.Failed);
             activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Skipped, result.Skipped);
+            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversDeleted, result.LeftoversDeleted);
+            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversFailed, result.LeftoversFailed);
         }
         catch (OperationCanceledException exception)
             when (timeoutCancellationTokenSource.IsCancellationRequested

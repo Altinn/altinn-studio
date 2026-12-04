@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -75,6 +76,28 @@ internal sealed class RepositoryCleanupCandidateProcessor
             );
             return RepositoryCleanupCandidateOutcome.Failed;
         }
+    }
+
+    /// <summary>
+    /// Deletes a leftover folder without a lock: no request works in a renamed folder. A failure is returned rather
+    /// than logged, so a run that fails on many leftovers logs it once.
+    /// </summary>
+    public bool TryDeleteLeftover(RepositoryCleanupLeftover leftover, [NotNullWhen(false)] out Exception? exception)
+    {
+        try
+        {
+            _directoryCleaner.Delete(leftover.RepositoryPath);
+        }
+        catch (Exception deleteException) when (deleteException is IOException or UnauthorizedAccessException)
+        {
+            exception = deleteException;
+            return false;
+        }
+
+        _directoryCleaner.TryDeleteIfEmpty(leftover.OrganizationPath);
+        _directoryCleaner.TryDeleteIfEmpty(leftover.DeveloperPath);
+        exception = null;
+        return true;
     }
 
     private async Task<RepositoryCleanupCandidateOutcome> ProcessLockedAsync(

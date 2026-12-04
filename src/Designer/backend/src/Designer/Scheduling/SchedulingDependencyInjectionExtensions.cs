@@ -177,6 +177,11 @@ public static class SchedulingDependencyInjectionExtensions
         string sectionPath = $"{nameof(SchedulingSettings)}:{nameof(SchedulingSettings.RepositoryCleanup)}";
         ValidateRange(settings.RetentionDays, MaximumRetentionDays, $"{sectionPath}:{nameof(settings.RetentionDays)}");
         ValidatePositive(settings.MaxRepositoriesPerRun, $"{sectionPath}:{nameof(settings.MaxRepositoriesPerRun)}");
+        ValidatePositive(settings.MaxLeftoversPerRun, $"{sectionPath}:{nameof(settings.MaxLeftoversPerRun)}");
+        ValidatePositive(
+            settings.LeftoverGracePeriodHours,
+            $"{sectionPath}:{nameof(settings.LeftoverGracePeriodHours)}"
+        );
         ValidatePositive(settings.DeletionRetryAttempts, $"{sectionPath}:{nameof(settings.DeletionRetryAttempts)}");
         ValidatePositive(
             settings.DeletionRetryDelayMilliseconds,

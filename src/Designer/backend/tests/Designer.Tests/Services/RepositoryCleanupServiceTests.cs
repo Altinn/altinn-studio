@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +12,7 @@ using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Models;
 using Medallion.Threading;
 using Medallion.Threading.FileSystem;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -42,7 +44,7 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         Assert.False(Directory.Exists(staleRepository));
         Assert.True(Directory.Exists(activeRepository));
         Assert.True(Directory.Exists(nonGitDirectory));
-        Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0), result);
+        Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0, 0, 0), result);
     }
 
     [Fact]
@@ -61,7 +63,7 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
 
         Assert.False(Directory.Exists(repositoryPath));
-        Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0), result);
+        Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0, 0, 0), result);
     }
 
     [Fact]
@@ -95,7 +97,7 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
 
         Assert.True(Directory.Exists(repositoryPath));
-        Assert.Equal(new RepositoryCleanupResult(1, 0, 0, 1), result);
+        Assert.Equal(new RepositoryCleanupResult(1, 0, 0, 1, 0, 0), result);
         cleaner.Verify(instance => instance.Delete(It.IsAny<string>()), Times.Never);
     }
 
@@ -115,7 +117,7 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         Assert.False(Directory.Exists(organizationPath));
         Assert.False(Directory.Exists(developerPath));
         Assert.True(Directory.Exists(_rootDirectory));
-        Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0), result);
+        Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0, 0, 0), result);
     }
 
     [Fact]
@@ -131,7 +133,7 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
 
         Assert.NotEqual(Directory.Exists(firstRepository), Directory.Exists(secondRepository));
-        Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0), result);
+        Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0, 0, 0), result);
     }
 
     [Fact]
@@ -161,7 +163,121 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
 
         Assert.Equal(settings.RepositoryCleanup.DeletionRetryAttempts, attempts);
         Assert.False(Directory.Exists(repositoryPath));
-        Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0), result);
+        Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0, 0, 0), result);
+    }
+
+    [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_DeletesLeftoversOnceTheirCutoffHasPassed()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        string scheduledByTicks = CreateRepository(
+            $"old-app_SCHEDULED_FOR_DELETE_{_now.AddHours(-25).UtcTicks}",
+            _now.AddDays(-1)
+        );
+        string scheduledByUtcTime = CreateRepository(
+            $"old-gitops_SCHEDULED_FOR_DELETE_{_now.AddHours(-25):yyyyMMddHHmmss}",
+            _now.AddDays(-1)
+        );
+        string scheduledRecently = CreateRepository(
+            $"new-app_SCHEDULED_FOR_DELETE_{_now.AddHours(-1).UtcTicks}",
+            _now.AddDays(-1)
+        );
+        string oldBackup = CreateRepository($"old-app_REPLACED_BY_NEW_CLONE_{_now.AddDays(-31).UtcTicks}", _now);
+        string recentBackup = CreateRepository($"new-app_REPLACED_BY_NEW_CLONE_{_now.AddDays(-29).UtcTicks}", _now);
+        RepositoryCleanupService service = CreateCleanupService(settings, timeProvider, CreateDirectoryCleaner());
+
+        RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
+
+        Assert.False(Directory.Exists(scheduledByTicks));
+        Assert.False(Directory.Exists(scheduledByUtcTime));
+        Assert.True(Directory.Exists(scheduledRecently));
+        Assert.False(Directory.Exists(oldBackup));
+        Assert.True(Directory.Exists(recentBackup));
+        Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 3, 0), result);
+    }
+
+    [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_DeletesEmptyParentDirectoriesOfLeftovers()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        string leftover = CreateRepository($"app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        string organizationPath = Directory.GetParent(leftover)!.FullName;
+        string developerPath = Directory.GetParent(organizationPath)!.FullName;
+        RepositoryCleanupService service = CreateCleanupService(settings, timeProvider, CreateDirectoryCleaner());
+
+        await service.DeleteInactiveRepositoriesAsync();
+
+        Assert.False(Directory.Exists(organizationPath));
+        Assert.False(Directory.Exists(developerPath));
+    }
+
+    [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_StopsAfterConfiguredLeftoverLimit()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        settings.RepositoryCleanup.MaxLeftoversPerRun = 1;
+        string first = CreateRepository($"first-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        string second = CreateRepository($"second-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        RepositoryCleanupService service = CreateCleanupService(settings, timeProvider, CreateDirectoryCleaner());
+
+        RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
+
+        Assert.NotEqual(Directory.Exists(first), Directory.Exists(second));
+        Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 1, 0), result);
+    }
+
+    [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_LogsLeftoverDeletionFailuresOnce()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        CreateRepository($"first-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        CreateRepository($"second-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        var cleaner = new Mock<IRepositoryDirectoryCleaner>();
+        cleaner
+            .Setup(instance => instance.Delete(It.IsAny<string>()))
+            .Throws(new UnauthorizedAccessException("Access denied."));
+        var serviceLogger = new CapturingLogger<RepositoryCleanupService>();
+        RepositoryCleanupService service = CreateCleanupService(
+            settings,
+            timeProvider,
+            cleaner.Object,
+            serviceLogger: serviceLogger
+        );
+
+        RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
+
+        Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 0, 2), result);
+        LogEntry warning = Assert.Single(serviceLogger.Entries, entry => entry.Level >= LogLevel.Warning);
+        Assert.IsType<UnauthorizedAccessException>(warning.Exception);
+    }
+
+    [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_DoesNotWarnAboutLeftoversOrInvalidNames()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        CreateRepository($"app_SCHEDULED_FOR_DELETE_{_now.AddHours(-1).UtcTicks}", _now.AddDays(-60));
+        CreateRepository($"app_REPLACED_BY_NEW_CLONE_{_now.AddDays(-1).UtcTicks}", _now.AddDays(-60));
+        string invalidName = CreateRepository("Invalid_Name", _now.AddDays(-60));
+        var sourceLogger = new CapturingLogger<RepositoryCleanupCandidateSource>();
+        RepositoryCleanupService service = CreateCleanupService(
+            settings,
+            timeProvider,
+            CreateDirectoryCleaner(),
+            sourceLogger: sourceLogger
+        );
+
+        RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
+
+        Assert.True(Directory.Exists(invalidName));
+        Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 0, 0), result);
+        LogEntry entry = Assert.Single(sourceLogger.Entries);
+        Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Null(entry.Exception);
     }
 
     public void Dispose()
@@ -189,7 +305,9 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         SchedulingSettings settings,
         TimeProvider timeProvider,
         IRepositoryDirectoryCleaner cleaner,
-        ILockService lockService = null
+        ILockService lockService = null,
+        ILogger<RepositoryCleanupCandidateSource> sourceLogger = null,
+        ILogger<RepositoryCleanupService> serviceLogger = null
     )
     {
         if (lockService is null)
@@ -204,7 +322,7 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         var candidateSource = new RepositoryCleanupCandidateSource(
             new ServiceRepositorySettings { RepositoryLocation = _rootDirectory },
             timestampScanner,
-            NullLogger<RepositoryCleanupCandidateSource>.Instance
+            sourceLogger ?? NullLogger<RepositoryCleanupCandidateSource>.Instance
         );
         var candidateProcessor = new RepositoryCleanupCandidateProcessor(
             settings,
@@ -214,7 +332,13 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
             lockService,
             NullLogger<RepositoryCleanupCandidateProcessor>.Instance
         );
-        return new RepositoryCleanupService(settings, timeProvider, candidateSource, candidateProcessor);
+        return new RepositoryCleanupService(
+            settings,
+            timeProvider,
+            candidateSource,
+            candidateProcessor,
+            serviceLogger ?? NullLogger<RepositoryCleanupService>.Instance
+        );
     }
 
     private RepositoryDirectoryCleaner CreateDirectoryCleaner() =>
@@ -241,5 +365,25 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         File.WriteAllText(filePath, "content");
         File.SetLastWriteTimeUtc(filePath, lastModified.UtcDateTime);
         return directoryPath;
+    }
+
+    private sealed record LogEntry(LogLevel Level, Exception Exception);
+
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public List<LogEntry> Entries { get; } = [];
+
+        public IDisposable BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception exception,
+            Func<TState, Exception, string> formatter
+        ) => Entries.Add(new LogEntry(logLevel, exception));
     }
 }
