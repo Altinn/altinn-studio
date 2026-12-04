@@ -133,14 +133,15 @@ public class DeploymentWebhooksController : ControllerBase
     }
 
     /// <summary>
-    /// Whether a failed install comes so soon after the pipeline that the next attempt may still succeed.
+    /// Whether a failed install comes so soon after the pipeline that the next attempt may still succeed. Flux can
+    /// report it before Designer has seen the pipeline succeed, which then starts the grace period.
     /// </summary>
     private static bool IsInGracePeriod(DeploymentEntity deployment, DeployEventRequest request)
     {
-        DateTimeOffset start =
-            deployment.Events.FirstOrDefault(e => e.EventType == DeployEventType.PipelineSucceeded)?.Timestamp
-            ?? new DateTimeOffset(DateTime.SpecifyKind(deployment.Created, DateTimeKind.Utc));
-        return request.Timestamp - start < s_installRetryGracePeriod;
+        DeployEvent? pipelineSucceeded = deployment.Events.FirstOrDefault(e =>
+            e.EventType == DeployEventType.PipelineSucceeded
+        );
+        return pipelineSucceeded is null || request.Timestamp - pipelineSucceeded.Timestamp < s_installRetryGracePeriod;
     }
 
     /// <summary>

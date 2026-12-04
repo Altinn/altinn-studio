@@ -553,7 +553,7 @@ public class ReceiveDeployEventTests
     public async Task ReceiveDeployEvent_WithInstallFailedThatFluxRetriesSoonAfterThePipeline_WaitsForTheNextAttempt()
     {
         // Arrange
-        var (org, app, deploymentEntity) = await PrepareDeployment();
+        var (org, app, deploymentEntity, pipelineSucceeded) = await PrepareDeployment();
         var notifications = new Mock<INotificationService>();
         using var metrics = new AppDeployMetricsRecorder();
         using var client = CreateClientWithMaskinportenAuth(
@@ -562,19 +562,18 @@ public class ReceiveDeployEventTests
             metrics: metrics.Metrics,
             notifications: notifications.Object
         );
-        DateTimeOffset created = new(deploymentEntity.Created, TimeSpan.Zero);
 
         // Act
         await PostFluxEvents(
             client,
             org,
             app,
-            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(5), willRetry: true),
-            FluxEvent(deploymentEntity, "InstallSucceeded", created.AddMinutes(9))
+            FluxEvent(deploymentEntity, "InstallFailed", pipelineSucceeded.AddMinutes(5), willRetry: true),
+            FluxEvent(deploymentEntity, "InstallSucceeded", pipelineSucceeded.AddMinutes(9))
         );
 
         // Assert
-        Assert.Equal(["InstallSucceeded"], await StoredEventTypes(deploymentEntity));
+        Assert.Equal(["PipelineSucceeded", "InstallSucceeded"], await StoredEventTypes(deploymentEntity));
         RecordedAppDeployMeasurement deploy = Assert.Single(metrics.Measurements(AppDeployMetrics.DurationMetricName));
         Assert.Equal("install_succeeded", deploy.Tags["altinn.designer.app_deploy.result"]);
         notifications.VerifyNoOtherCalls();
@@ -584,27 +583,32 @@ public class ReceiveDeployEventTests
     public async Task ReceiveDeployEvent_WithInstallFailedThatFluxRetriesAfterTheGracePeriod_EndsTheDeploy()
     {
         // Arrange
-        var (org, app, deploymentEntity) = await PrepareDeployment();
+        var (org, app, deploymentEntity, pipelineSucceeded) = await PrepareDeployment();
         var notifications = new Mock<INotificationService>();
         using var client = CreateClientWithMaskinportenAuth(
             shouldAuthenticate: true,
             scope: RequiredScope,
             notifications: notifications.Object
         );
-        DateTimeOffset created = new(deploymentEntity.Created, TimeSpan.Zero);
 
         // Act
         await PostFluxEvents(
             client,
             org,
             app,
-            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(5), willRetry: true),
-            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(11), willRetry: true),
-            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(17), willRetry: true)
+            FluxEvent(deploymentEntity, "InstallFailed", pipelineSucceeded.AddMinutes(5), willRetry: true),
+            FluxEvent(deploymentEntity, "InstallFailed", pipelineSucceeded.AddMinutes(10), willRetry: true),
+            FluxEvent(deploymentEntity, "InstallFailed", pipelineSucceeded.AddMinutes(16), willRetry: true)
         );
 
         // Assert
-        Assert.Equal(["InstallFailed"], await StoredEventTypes(deploymentEntity));
+        Assert.Equal(["PipelineSucceeded", "InstallFailed"], await StoredEventTypes(deploymentEntity));
+        DateTimeOffset storedFailure = await DesignerDbFixture
+            .DbContext.DeployEvents.AsNoTracking()
+            .Where(e => e.Deployment.Buildid == deploymentEntity.Build.Id && e.EventType == "InstallFailed")
+            .Select(e => e.Timestamp)
+            .SingleAsync();
+        Assert.Equal(pipelineSucceeded.AddMinutes(10), storedFailure);
         notifications.Verify(
             n =>
                 n.NotifyServiceOwnersAsync(
@@ -619,106 +623,78 @@ public class ReceiveDeployEventTests
     }
 
     [Fact]
+    public async Task ReceiveDeployEvent_WithInstallFailedThatFluxRetriesBeforeThePipelineSucceeded_WaitsForTheNextAttempt()
+    {
+        // Arrange
+        var (org, app, deploymentEntity, _) = await PrepareDeployment(withPipelineSucceeded: false);
+        using var client = CreateClientWithMaskinportenAuth(shouldAuthenticate: true, scope: RequiredScope);
+        DateTimeOffset created = new(deploymentEntity.Created, TimeSpan.Zero);
+
+        // Act
+        await PostFluxEvents(
+            client,
+            org,
+            app,
+            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(30), willRetry: true)
+        );
+
+        // Assert
+        Assert.Empty(await StoredEventTypes(deploymentEntity));
+    }
+
+    [Fact]
     public async Task ReceiveDeployEvent_WithInstallSucceededAfterTheInstallFailed_EndsTheDeployAsSucceeded()
     {
         // Arrange
-        var (org, app, deploymentEntity) = await PrepareDeployment();
+        var (org, app, deploymentEntity, pipelineSucceeded) = await PrepareDeployment();
         using var metrics = new AppDeployMetricsRecorder();
         using var client = CreateClientWithMaskinportenAuth(
             shouldAuthenticate: true,
             scope: RequiredScope,
             metrics: metrics.Metrics
         );
-        DateTimeOffset created = new(deploymentEntity.Created, TimeSpan.Zero);
 
         // Act
         await PostFluxEvents(
             client,
             org,
             app,
-            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(12), willRetry: true),
-            FluxEvent(deploymentEntity, "InstallSucceeded", created.AddMinutes(30)),
-            FluxEvent(deploymentEntity, "InstallSucceeded", created.AddMinutes(31))
+            FluxEvent(deploymentEntity, "InstallFailed", pipelineSucceeded.AddMinutes(12), willRetry: true),
+            FluxEvent(deploymentEntity, "InstallSucceeded", pipelineSucceeded.AddMinutes(30)),
+            FluxEvent(deploymentEntity, "InstallSucceeded", pipelineSucceeded.AddMinutes(31))
         );
 
         // Assert
-        Assert.Equal(["InstallFailed", "InstallSucceeded"], await StoredEventTypes(deploymentEntity));
+        Assert.Equal(
+            ["PipelineSucceeded", "InstallFailed", "InstallSucceeded"],
+            await StoredEventTypes(deploymentEntity)
+        );
         RecordedAppDeployMeasurement deploy = Assert.Single(metrics.Measurements(AppDeployMetrics.DurationMetricName));
         Assert.Equal("install_failed", deploy.Tags["altinn.designer.app_deploy.result"]);
     }
 
-    [Fact]
-    public async Task ReceiveDeployEvent_WithInstallFailedThatFluxRetries_CountsTheGracePeriodFromThePipeline()
-    {
-        // Arrange
-        var (org, app, deploymentEntity) = await PrepareDeployment();
-        DateTimeOffset pipelineSucceeded = new DateTimeOffset(deploymentEntity.Created, TimeSpan.Zero).AddMinutes(12);
-        await DesignerDbFixture.PrepareDeployEventInDatabase(
-            org,
-            deploymentEntity.Build.Id,
-            new DeployEvent
-            {
-                EventType = DeployEventType.PipelineSucceeded,
-                Message = "Pipeline succeeded",
-                Timestamp = pipelineSucceeded,
-                Created = pipelineSucceeded,
-                Origin = DeployEventOrigin.PollingJob,
-            }
-        );
-        using var client = CreateClientWithMaskinportenAuth(shouldAuthenticate: true, scope: RequiredScope);
-
-        // Act
-        await PostFluxEvents(
-            client,
-            org,
-            app,
-            FluxEvent(deploymentEntity, "InstallFailed", pipelineSucceeded.AddMinutes(5), willRetry: true),
-            FluxEvent(deploymentEntity, "InstallFailed", pipelineSucceeded.AddMinutes(10), willRetry: true)
-        );
-
-        // Assert
-        Assert.Equal(["PipelineSucceeded", "InstallFailed"], await StoredEventTypes(deploymentEntity));
-        DateTimeOffset storedFailure = await DesignerDbFixture
-            .DbContext.DeployEvents.AsNoTracking()
-            .Where(e => e.Deployment.Buildid == deploymentEntity.Build.Id && e.EventType == "InstallFailed")
-            .Select(e => e.Timestamp)
-            .SingleAsync();
-        Assert.Equal(pipelineSucceeded.AddMinutes(10), storedFailure, TimeSpan.FromMilliseconds(1));
-    }
-
     [Theory]
-    [InlineData("PipelineFailed", 20, 30)]
-    [InlineData(null, 20, 15)]
+    [InlineData(true, 20, 15)]
+    [InlineData(false, 20, 30)]
     public async Task ReceiveDeployEvent_WithInstallSucceededThatWouldHideAFailure_KeepsTheFailure(
-        string laterEventType,
+        bool pipelineSucceeded,
         int failedMinutes,
         int succeededMinutes
     )
     {
         // Arrange
-        var (org, app, deploymentEntity) = await PrepareDeployment();
+        var (org, app, deploymentEntity, _) = await PrepareDeployment(pipelineSucceeded);
         using var client = CreateClientWithMaskinportenAuth(shouldAuthenticate: true, scope: RequiredScope);
         DateTimeOffset created = new(deploymentEntity.Created, TimeSpan.Zero);
         await PostFluxEvents(
             client,
             org,
             app,
-            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(failedMinutes), willRetry: true)
+            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(failedMinutes))
         );
-        if (laterEventType is not null)
+        if (!pipelineSucceeded)
         {
-            await DesignerDbFixture.PrepareDeployEventInDatabase(
-                org,
-                deploymentEntity.Build.Id,
-                new DeployEvent
-                {
-                    EventType = Enum.Parse<DeployEventType>(laterEventType),
-                    Message = laterEventType,
-                    Timestamp = created.AddMinutes(failedMinutes + 1),
-                    Created = DateTimeOffset.UtcNow,
-                    Origin = DeployEventOrigin.PollingJob,
-                }
-            );
+            await PrepareEvent(deploymentEntity, DeployEventType.PipelineFailed, created.AddMinutes(failedMinutes + 1));
         }
 
         // Act
@@ -730,11 +706,18 @@ public class ReceiveDeployEventTests
         );
 
         // Assert
-        List<string> stored = await StoredEventTypes(deploymentEntity);
-        Assert.DoesNotContain("InstallSucceeded", stored);
+        Assert.DoesNotContain("InstallSucceeded", await StoredEventTypes(deploymentEntity));
     }
 
-    private async Task<(string Org, string App, DeploymentEntity Deployment)> PrepareDeployment()
+    /// <summary>
+    /// A deploy whose pipeline succeeded when it was created, unless <paramref name="withPipelineSucceeded"/> is false.
+    /// </summary>
+    private async Task<(
+        string Org,
+        string App,
+        DeploymentEntity Deployment,
+        DateTimeOffset PipelineSucceeded
+    )> PrepareDeployment(bool withPipelineSucceeded = true)
     {
         string org = "ttd";
         string app = TestDataHelper.GenerateTestRepoName();
@@ -745,8 +728,30 @@ public class ReceiveDeployEventTests
             deploymentType: DeploymentType.Deploy
         );
         await DesignerDbFixture.PrepareEntityInDatabase(deploymentEntity);
-        return (org, app, deploymentEntity);
+        // Whole seconds, which Postgres stores exactly, so that the grace period's boundary can be tested.
+        DateTimeOffset created = new(deploymentEntity.Created, TimeSpan.Zero);
+        DateTimeOffset pipelineSucceeded = created.AddTicks(-(created.Ticks % TimeSpan.TicksPerSecond));
+        if (withPipelineSucceeded)
+        {
+            await PrepareEvent(deploymentEntity, DeployEventType.PipelineSucceeded, pipelineSucceeded);
+        }
+
+        return (org, app, deploymentEntity, pipelineSucceeded);
     }
+
+    private Task PrepareEvent(DeploymentEntity deployment, DeployEventType eventType, DateTimeOffset timestamp) =>
+        DesignerDbFixture.PrepareDeployEventInDatabase(
+            deployment.Org,
+            deployment.Build.Id,
+            new DeployEvent
+            {
+                EventType = eventType,
+                Message = eventType.ToString(),
+                Timestamp = timestamp,
+                Created = DateTimeOffset.UtcNow,
+                Origin = DeployEventOrigin.PollingJob,
+            }
+        );
 
     private static async Task PostFluxEvents(
         HttpClient client,
