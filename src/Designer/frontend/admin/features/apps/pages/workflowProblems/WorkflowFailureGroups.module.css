@@ -45,8 +45,9 @@
   border-radius: var(--ds-border-radius-md);
 }
 
-.variantToggle {
-  align-self: flex-start;
+/* A message of the group in the row above it. */
+.variantMessage {
+  padding-left: var(--ds-size-8);
 }
 
 .variantRow {

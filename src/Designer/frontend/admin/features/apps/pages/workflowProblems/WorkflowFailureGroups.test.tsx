@@ -81,13 +81,6 @@ const mixedGroup: WorkflowFailureGroup = {
   ],
 };
 
-const showVariants = (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(
-    screen.getByRole('button', {
-      name: textMock('admin.workflows.failure_groups.variants.show', { count: 2 }),
-    }),
-  );
-
 const respondWithGroups = (
   groups: WorkflowFailureGroup[] | null,
   statusOf: (workflowId: string) => PersistentItemStatus = () => 'Enqueued',
@@ -199,8 +192,6 @@ describe('WorkflowFailureGroups', () => {
     renderFailureGroups();
     const groupRow = within(await screen.findByRole('row', { name: /SendToArchive/ }));
     expect(groupRow.getByText("Service task 'verify' failed")).toBeInTheDocument();
-
-    await showVariants(user);
 
     const row = within(screen.getByRole('row', { name: /^Cost centre lookup failed for \*/ }));
     await user.click(
@@ -457,18 +448,10 @@ describe('WorkflowFailureGroups', () => {
     expect(screen.getByRole('cell', { name: 'SendToArchive' })).toBeInTheDocument();
   });
 
-  it('lists the messages of a group that has several, when the operator asks for them', async () => {
-    const user = userEvent.setup();
+  it('lists the messages of a group that has several under it', async () => {
     respondWithGroups([mixedGroup]);
     renderFailureGroups();
     await screen.findByRole('cell', { name: 'SendToArchive' });
-
-    expect(screen.queryByText(archiveDown)).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(textMock('admin.workflows.failure_groups.show_message')),
-    ).not.toBeInTheDocument();
-
-    await showVariants(user);
 
     const largest = within(screen.getByRole('row', { name: /Archive answered 503/ }));
     expect(largest.getByRole('cell', { name: '38' })).toBeInTheDocument();
@@ -482,13 +465,40 @@ describe('WorkflowFailureGroups', () => {
         exact: false,
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it('lists the largest messages of a group with many, and the rest when the operator asks', async () => {
+    const user = userEvent.setup();
+    const messages = Array.from({ length: 7 }, (_, index) => `Archive rejected field ${index}`);
+    respondWithGroups([
+      {
+        ...mixedGroup,
+        messageVariantCount: 7,
+        messageVariants: messages.map((normalizedMessage) => ({
+          ...mixedGroup.messageVariants[0],
+          normalizedMessage,
+        })),
+      },
+    ]);
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    expect(screen.getByRole('row', { name: /Archive rejected field 4/ })).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /Archive rejected field 5/ })).not.toBeInTheDocument();
 
     await user.click(
       screen.getByRole('button', {
-        name: textMock('admin.workflows.failure_groups.variants.hide'),
+        name: textMock('admin.workflows.failure_groups.variants.show_all', { count: 7 }),
       }),
     );
-    expect(screen.queryByText(archiveDown)).not.toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /Archive rejected field 6/ })).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: textMock('admin.workflows.failure_groups.variants.show_fewer'),
+      }),
+    );
+    expect(screen.queryByRole('row', { name: /Archive rejected field 6/ })).not.toBeInTheDocument();
   });
 
   it("lists a message that is the app's problem details by its detail, in the table and in the dialog", async () => {
@@ -513,8 +523,6 @@ describe('WorkflowFailureGroups', () => {
     renderFailureGroups();
     await screen.findByRole('cell', { name: 'SendToArchive' });
 
-    await showVariants(user);
-
     expect(screen.queryByText(/AppCommand failed/)).not.toBeInTheDocument();
     const row = within(screen.getByRole('row', { name: /^Cost centre lookup failed for \*/ }));
     await user.click(
@@ -526,16 +534,9 @@ describe('WorkflowFailureGroups', () => {
   });
 
   it('says so when the engine returned only the largest of the messages', async () => {
-    const user = userEvent.setup();
     respondWithGroups([{ ...mixedGroup, messageVariantCount: 57 }]);
     renderFailureGroups();
     await screen.findByRole('cell', { name: 'SendToArchive' });
-
-    await user.click(
-      screen.getByRole('button', {
-        name: textMock('admin.workflows.failure_groups.variants.show', { count: 57 }),
-      }),
-    );
 
     expect(
       screen.getByText(
@@ -555,7 +556,6 @@ describe('WorkflowFailureGroups', () => {
     });
     renderFailureGroups();
     await screen.findByRole('cell', { name: 'SendToArchive' });
-    await showVariants(user);
 
     const smallest = within(screen.getByRole('row', { name: /Signee list is empty/ }));
     await user.click(
@@ -606,13 +606,24 @@ describe('WorkflowFailureGroups', () => {
     renderFailureGroups();
     await screen.findByRole('cell', { name: 'SendToArchive' });
 
-    await openResumeDialog(user);
+    const groupRow = within(screen.getByRole('row', { name: /SendToArchive/ }));
+    await user.click(
+      groupRow.getByRole('button', {
+        name: textMock('admin.workflows.failure_groups.resume.whole_group'),
+      }),
+    );
+    const dialog = within(groupRow.getByRole('dialog', { hidden: true }));
 
     expect(
-      screen.getByText(textMock('admin.workflows.failure_groups.resume.mixed', { count: 2 })),
+      dialog.getByText(textMock('admin.workflows.failure_groups.resume.mixed', { count: 2 })),
     ).toBeInTheDocument();
 
-    await user.click(confirmButton());
+    await user.click(
+      dialog.getByRole('button', {
+        name: textMock('admin.workflows.failure_groups.resume.confirm'),
+        hidden: true,
+      }),
+    );
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(vi.mocked(post).mock.calls[0][1]).not.toHaveProperty('normalizedMessage');
   });

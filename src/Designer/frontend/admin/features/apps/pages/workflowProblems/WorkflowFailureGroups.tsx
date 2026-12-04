@@ -46,6 +46,9 @@ const UNLIMITED_PACE = 'unlimited';
 
 const COLUMN_COUNT = 6;
 
+/** How many of a group's messages are listed before the operator asks for all of them. */
+const LISTED_VARIANTS = 5;
+
 export type WorkflowFailureGroupsProps = {
   org: string;
   environment: string;
@@ -57,7 +60,7 @@ export type WorkflowFailureGroupsProps = {
  * resume the workflows that bug failed, and only those: a few first as a test, then the rest.
  *
  * Two bugs can fail the same step with the same error type. A group whose failures have more than
- * one message can be opened, and each message resumed on its own.
+ * one message lists them under it, and each message can be resumed on its own.
  *
  * Shows nothing when no workflow has failed, and nothing when the read fails. The engine and the
  * gateway roll out per cluster, so an environment can lack the read, and the list of instances
@@ -71,7 +74,7 @@ export const WorkflowFailureGroups = ({
   const { t } = useTranslation();
   const [watchUntil, setWatchUntil] = useState<number>();
   const [lastRun, setLastRun] = useState<ResumeRun>();
-  const [openGroups, setOpenGroups] = useState<string[]>([]);
+  const [fullyListedGroups, setFullyListedGroups] = useState<string[]>([]);
   const { data } = useWorkflowFailureGroupsQuery(org, environment, app, watchUntil);
   const taskNameOf = useTaskNames(org, environment, app);
   const {
@@ -106,15 +109,20 @@ export const WorkflowFailureGroups = ({
 
   const pendingKey = isPending && variables ? failureGroupKey(variables.target) : undefined;
 
-  const toggleGroup = (key: string) =>
-    setOpenGroups((open) =>
-      open.includes(key) ? open.filter((openKey) => openKey !== key) : [...open, key],
+  const toggleFullList = (key: string) =>
+    setFullyListedGroups((listed) =>
+      listed.includes(key) ? listed.filter((listedKey) => listedKey !== key) : [...listed, key],
     );
 
   const renderResumeDialog = (target: ResumeTarget, variantText?: string) => (
     <ResumeGroupDialog
       target={target}
       buttonVariant={target.variant ? 'tertiary' : 'secondary'}
+      buttonText={
+        !target.variant && hasSeveralMessages(target.group)
+          ? t('admin.workflows.failure_groups.resume.whole_group')
+          : t('admin.workflows.failure_groups.resume')
+      }
       stepName={failureGroupStepName(target.group, t, taskNameOf)}
       variantText={variantText}
       evaluatedAt={data?.evaluatedAt}
@@ -161,7 +169,9 @@ export const WorkflowFailureGroups = ({
           <StudioTable.Body>
             {groups.map((group) => {
               const key = failureGroupKey({ group });
-              const isOpen = hasSeveralMessages(group) && openGroups.includes(key);
+              const variants = hasSeveralMessages(group) ? group.messageVariants : [];
+              const isFullyListed = fullyListedGroups.includes(key);
+              const listed = isFullyListed ? variants : variants.slice(0, LISTED_VARIANTS);
               const variantTexts = variantMessageTexts(group);
               const lead = variantMessageLead(group);
               return (
@@ -171,11 +181,7 @@ export const WorkflowFailureGroups = ({
                       <FailedStep group={group} taskNameOf={taskNameOf} />
                     </StudioTable.Cell>
                     <StudioTable.Cell>
-                      <FailureCause
-                        group={group}
-                        isOpen={isOpen}
-                        onToggle={() => toggleGroup(key)}
-                      />
+                      <FailureCause group={group} />
                     </StudioTable.Cell>
                     <StudioTable.Cell>{group.count}</StudioTable.Cell>
                     <StudioTable.Cell className={classes.oneLine}>
@@ -188,39 +194,59 @@ export const WorkflowFailureGroups = ({
                       {renderResumeDialog({ group })}
                     </StudioTable.Cell>
                   </StudioTable.Row>
-                  {isOpen &&
-                    group.messageVariants.map((variant, index) => (
-                      <StudioTable.Row
-                        key={failureGroupKey({ group, variant })}
-                        className={classes.variantRow}
-                      >
-                        <StudioTable.Cell />
-                        <StudioTable.Cell>
-                          <VariantMessage text={variantTexts[index].slice(lead.length)} />
-                        </StudioTable.Cell>
-                        <StudioTable.Cell>{variant.count}</StudioTable.Cell>
-                        <StudioTable.Cell className={classes.oneLine}>
-                          {formatDateAndTime(variant.lastFailedAt)}
-                        </StudioTable.Cell>
-                        <StudioTable.Cell className={classes.oneLine}>
-                          <ExampleInstanceLink collectionKey={variant.sampleCollectionKey} />
-                        </StudioTable.Cell>
-                        <StudioTable.Cell className={classes.oneLine}>
-                          {renderResumeDialog({ group, variant }, variantTexts[index])}
-                        </StudioTable.Cell>
-                      </StudioTable.Row>
-                    ))}
-                  {isOpen && group.messageVariantCount > group.messageVariants.length && (
+                  {listed.map((variant, index) => (
+                    <StudioTable.Row
+                      key={failureGroupKey({ group, variant })}
+                      className={classes.variantRow}
+                    >
+                      <StudioTable.Cell />
+                      <StudioTable.Cell className={classes.variantMessage}>
+                        <VariantMessage text={variantTexts[index].slice(lead.length)} />
+                      </StudioTable.Cell>
+                      <StudioTable.Cell>{variant.count}</StudioTable.Cell>
+                      <StudioTable.Cell className={classes.oneLine}>
+                        {formatDateAndTime(variant.lastFailedAt)}
+                      </StudioTable.Cell>
+                      <StudioTable.Cell className={classes.oneLine}>
+                        <ExampleInstanceLink collectionKey={variant.sampleCollectionKey} />
+                      </StudioTable.Cell>
+                      <StudioTable.Cell className={classes.oneLine}>
+                        {renderResumeDialog({ group, variant }, variantTexts[index])}
+                      </StudioTable.Cell>
+                    </StudioTable.Row>
+                  ))}
+                  {variants.length > LISTED_VARIANTS && (
                     <StudioTable.Row className={classes.variantRow}>
                       <StudioTable.Cell />
                       <StudioTable.Cell colSpan={COLUMN_COUNT - 1}>
-                        {t('admin.workflows.failure_groups.variants.truncated', {
-                          shown: group.messageVariants.length,
-                          total: group.messageVariantCount,
-                        })}
+                        <StudioButton
+                          data-size='sm'
+                          variant='tertiary'
+                          aria-expanded={isFullyListed}
+                          onClick={() => toggleFullList(key)}
+                        >
+                          {isFullyListed
+                            ? t('admin.workflows.failure_groups.variants.show_fewer')
+                            : t('admin.workflows.failure_groups.variants.show_all', {
+                                count: variants.length,
+                              })}
+                        </StudioButton>
                       </StudioTable.Cell>
                     </StudioTable.Row>
                   )}
+                  {listed.length === variants.length &&
+                    group.messageVariantCount > variants.length &&
+                    variants.length > 0 && (
+                      <StudioTable.Row className={classes.variantRow}>
+                        <StudioTable.Cell />
+                        <StudioTable.Cell colSpan={COLUMN_COUNT - 1}>
+                          {t('admin.workflows.failure_groups.variants.truncated', {
+                            shown: variants.length,
+                            total: group.messageVariantCount,
+                          })}
+                        </StudioTable.Cell>
+                      </StudioTable.Row>
+                    )}
                 </Fragment>
               );
             })}
@@ -254,19 +280,13 @@ const FailedStep = ({ group, taskNameOf }: FailedStepProps): ReactElement => {
   );
 };
 
-type FailureCauseProps = {
-  group: WorkflowFailureGroup;
-  /** The group's message variants are listed below it. */
-  isOpen: boolean;
-  onToggle: () => void;
-};
-
 /**
  * The error the group shares, and under it the message when its failures have one. A group with
- * several messages says what they all start with, and offers to list them, since each of them may
- * be a cause of its own. The error type and the messages are the app's own text, shown as they came.
+ * several messages says what they all start with; the rows under it list them, since each of them
+ * may be a cause of its own. The error type and the messages are the app's own text, shown as they
+ * came.
  */
-const FailureCause = ({ group, isOpen, onToggle }: FailureCauseProps): ReactElement => {
+const FailureCause = ({ group }: { group: WorkflowFailureGroup }): ReactElement => {
   const { t } = useTranslation();
   const severalMessages = hasSeveralMessages(group);
   const errorType = failureGroupErrorType(group);
@@ -286,21 +306,6 @@ const FailureCause = ({ group, isOpen, onToggle }: FailureCauseProps): ReactElem
         {!errorType && !httpStatus && t('admin.workflows.failure_groups.no_error_type')}
       </span>
       {messageText && <span className={classes.message}>{messageText}</span>}
-      {severalMessages && (
-        <StudioButton
-          data-size='sm'
-          variant='tertiary'
-          aria-expanded={isOpen}
-          className={classes.variantToggle}
-          onClick={onToggle}
-        >
-          {isOpen
-            ? t('admin.workflows.failure_groups.variants.hide')
-            : t('admin.workflows.failure_groups.variants.show', {
-                count: group.messageVariantCount,
-              })}
-        </StudioButton>
-      )}
     </div>
   );
 };
@@ -334,6 +339,7 @@ type ResumeGroupDialogProps = {
   target: ResumeTarget;
   /** How much the button that opens the dialog stands out in the table. */
   buttonVariant: 'secondary' | 'tertiary';
+  buttonText: string;
   /** What the failed step is called in the table. */
   stepName: string;
   /** What the target's message variant is listed as, when the target is one. */
@@ -354,6 +360,7 @@ type ResumeGroupDialogProps = {
 const ResumeGroupDialog = ({
   target,
   buttonVariant,
+  buttonText,
   stepName,
   variantText,
   evaluatedAt,
@@ -392,7 +399,7 @@ const ResumeGroupDialog = ({
         onClick={handleOpen}
       >
         {isPending && <StudioSpinner aria-label={t('general.loading')} />}
-        {t('admin.workflows.failure_groups.resume')}
+        {buttonText}
       </StudioButton>
       <StudioDialog ref={dialogRef} className={classes.dialog}>
         <StudioDialog.Block>
