@@ -28,6 +28,9 @@ The decisions:
 7. The runtime contract has a version of its own, starting at 9. It is independent of the app libraries' version and
    of the schema version of `deployment/app.yaml`. A form app gets it from its app libraries, and any app can set it
    in `deployment/app.yaml`.
+8. Credentials for Altinn Platform (A6.2): v9 apps send neither an APIM subscription key nor a platform access
+   token. Their calls to Altinn Platform go through the egress proxy in the runtime cluster, which adds what the
+   platform requires.
 
 ### Kinds of values
 
@@ -35,7 +38,7 @@ Every value a v9 app reads belongs to one of these kinds, and each kind has one 
 
 | Kind                  | Examples                                                                                            | Owner              | Deployed app                                                                                   | Local run                                                                                            | App can override |
 | --------------------- | --------------------------------------------------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------- |
-| Provisioned secrets   | The app's Maskinporten client, app codes, the APIM subscription key                                 | Team Altinn Studio | Files the runtime operator writes into `provisioned-secrets/`                                  | Files studioctl writes into `provisioned-secrets/`                                                   | No               |
+| Provisioned secrets   | The app's Maskinporten client, app codes                                                            | Team Altinn Studio | Files the runtime operator writes into `provisioned-secrets/`                                  | Files studioctl writes into `provisioned-secrets/`                                                   | No               |
 | Runtime configuration | Altinn Platform endpoints, host names, cookie names, links to other Altinn services                 | Team Altinn Studio | JSON files in `runtime-config/`, from `infra/runtime/apps-config` and from the runtime cluster | JSON files studioctl writes into `runtime-config/`                                                   | No               |
 | Startup values        | The environment's name, where the runtime directory is, the app's version, the OTLP export settings | Team Altinn Studio | Environment variables the runtime cluster sets                                                 | Environment variables studioctl sets                                                                 | No               |
 | Contracts             | The validation message prefixes that app code writes and the app libraries parse                    | Team Altinn Studio | Constants in the app libraries                                                                 | The same                                                                                             | No               |
@@ -104,9 +107,10 @@ The runtime gives a deploy of runtime version 9:
   - `runtime-config/`: the files from `infra/runtime/apps-config` and from the runtime cluster
   - `app-secrets/`: the Secret the runtime operator writes. The volume is not optional, so a new app's pods start
     only once the Secret exists.
-  - `provisioned-secrets/`: the provisioned secrets, including the subscription key while APIM requires it
+  - `provisioned-secrets/`: the provisioned secrets
 - the fields of `deployment/app.yaml`, for the environment it deploys to
-- none of the environment variables v8 apps get
+- none of the environment variables v8 apps get, no APIM subscription key and no certificate for signing platform
+  access tokens
 
 The contract file lists what the setup of each runtime version gives, and the tests of the deploy and the runtime
 operator check against it.
@@ -173,7 +177,7 @@ The app's configuration is layered from lowest to highest:
 - Runtime configuration never arrives as an environment variable. Environment variables carry only startup values.
 - The deploy pipeline adds no runtime configuration and looks up no values for an app. The values it adds today
   move:
-  - the subscription key to provisioned secrets
+  - the subscription key to the egress proxy
   - the app's version to startup values
   - the Application Insights values out of v9 apps, since the collectors export for them
 
@@ -274,21 +278,26 @@ configuration in a library that does not know it.
   writes the same file. A local run needs no Azure login. User secrets and `appsettings.Local.json` also work, below
   studioctl's values.
 
-### Altinn Platform endpoints and the subscription key
+### How apps reach Altinn Platform
 
 - Altinn Platform endpoints, such as `PlatformSettings:ApiStorageEndpoint` and `EFormidlingClientSettings:BaseUrl`,
-  are runtime configuration, and the app libraries read them through `IOptionsMonitor`. Pointing apps at the egress
-  proxy ([#21747](https://github.com/Altinn/altinn-studio/issues/21747)) is then a change to `apps-config`, which
-  reaches running v9 apps without a restart. The `Altinn.Common.PEP` package reads the same values.
-- The APIM subscription key is a provisioned secret. The app libraries read it themselves and send it on their calls
-  to Altinn Platform, including the PEP package's calls. No public member exposes it, so
-  `PlatformSettings.SubscriptionKey` and `General.SubscriptionKeyHeaderName` leave the public API. 13 apps in
-  production use them in their own code, and the upgrade reports them.
-- When the file is missing, the libraries send no header. Removing the key
-  ([#21765](https://github.com/Altinn/altinn-studio/issues/21765)) then means the runtime stops writing the file, and
-  needs no library release.
-- While APIM requires the key, the deploy provides it in `provisioned-secrets/`, so only the deploy has access to
-  APIM.
+  are runtime configuration, and the app libraries read them through `IOptionsMonitor`. The `Altinn.Common.PEP`
+  package reads the same values.
+- In runtime version 9, every Altinn Platform endpoint the app libraries call points at the egress proxy in the
+  runtime cluster ([#21747](https://github.com/Altinn/altinn-studio/issues/21747)).
+- The egress proxy adds what the platform requires of a request from an app: the APIM subscription key while APIM
+  requires one, and a platform access token with the service owner as issuer. A request that already carries a
+  token keeps it.
+- The app libraries send neither. `PlatformSettings.SubscriptionKey`, `General.SubscriptionKeyHeaderName` and
+  `IAccessTokenGenerator` leave the public API, and the libraries drop `Altinn.Common.AccessTokenClient`. In
+  production, 13 apps use the subscription key members in their own code and 3 use `IAccessTokenGenerator`. The
+  upgrade reports them.
+- No v9 app pod holds a subscription key or the certificate that signs platform access tokens.
+- How the proxy proves which app a request comes from, and removing the subscription key
+  ([#21765](https://github.com/Altinn/altinn-studio/issues/21765)), change the proxy and not apps.
+  [#21527](https://github.com/Altinn/altinn-studio/pull/21527) describes how Storage authenticates requests from the
+  proxy.
+- A local run calls localtest directly, which requires neither.
 
 ### Telemetry
 
@@ -409,6 +418,8 @@ configuration in a library that does not know it.
 - Moving an app from v8 to v9, or back, updates the running app in place. It is never uninstalled and installed
   again.
 - The environment variables for v8 apps and the files for v9 apps come from one source, so the two cannot disagree.
+  Where a value differs between runtime versions, such as the Altinn Platform endpoints, the source says so for each
+  runtime version.
   v9 apps never get the v8 environment variables, which would hide a value missing from the files.
 - The v8 libraries from 8.11 read every JSON file at the top of `/mnt/app-secrets`. v9's subdirectories stay out of
   their way.
@@ -444,14 +455,16 @@ Secrets and telemetry put a cloud provider inside every app:
   configuration provider, 77 call `ISecretsClient`, and 23 build an Azure credential of their own.
 - The app libraries carry the classic Application Insights SDK and the Azure Monitor exporter, and the deploy
   pipeline looks up each app's connection string in the service owner's subscription.
+- Every app sends an APIM subscription key that the deploy looks up, and holds the certificate that signs platform
+  access tokens as its service owner.
 
 v9 is the major version where we can make the breaking changes, and it has a deadline of its own. Service owners run
 `studioctl app upgrade v9` until v9 is stable, and not after. What v9 writes into an app's files, what it puts in the
 libraries' public API and what it builds into the libraries has to be right at stable. Once the contract is in every
 app, later changes on our side reach v9 apps without a redeploy:
 
-- the egress proxy to Altinn Platform ([#21747](https://github.com/Altinn/altinn-studio/issues/21747),
-  [#21527](https://github.com/Altinn/altinn-studio/pull/21527))
+- how apps prove to Altinn Platform which app a request comes from
+  ([#21527](https://github.com/Altinn/altinn-studio/pull/21527))
 - removing the APIM subscription key ([#21765](https://github.com/Altinn/altinn-studio/issues/21765))
 - collectors for app telemetry ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - the `App` resource that the runtime operator turns into the app's deployment
@@ -518,6 +531,11 @@ We weigh the alternatives against the [architecture principles](../architecture.
 
 - A5.1: A subdirectory per kind of value.
 - A5.2: One directory, where the app libraries leave out the provisioned secret files by name, as v9 does today.
+
+**How an app's requests carry the credentials Altinn Platform requires**
+
+- A6.1: The app libraries send the subscription key and a platform access token, from provisioned secrets.
+- A6.2: The egress proxy in the runtime cluster adds them, and the app libraries send neither.
 
 ## Pros and cons
 
@@ -657,6 +675,28 @@ We weigh the alternatives against the [architecture principles](../architecture.
 - Bad, because a library only leaves out the files it knows. A provisioned secret that a later runtime adds lands in
   the app's configuration of every older library, above the other runtime configuration (D5, D7).
 
+### A6.1: The app libraries send the credentials
+
+- Good, because an app's calls to the platform do not depend on a proxy.
+- Bad, because every app pod holds a certificate that signs requests as its service owner (D9).
+- Bad, because the app libraries carry APIM's header, and `Altinn.Common.AccessTokenClient` with the retired Key
+  Vault package it brings in, for the life of v9 (D7, D8).
+- Bad, because a change to how apps authenticate to the platform, such as an app claim or removing APIM, needs a
+  library release and every app upgraded (D2).
+
+### A6.2: The egress proxy adds the credentials
+
+- Good, because the app libraries know nothing of APIM or of how the platform authenticates apps. Removing APIM or
+  adding an app claim changes the proxy, not apps (D2, D7, D8).
+- Good, because no app pod holds a signing certificate or a subscription key (D9).
+- Good, because one component signs, and we roll it out by ring.
+- Bad, because every call a v9 app makes to the platform goes through the proxy, so it has to run in every runtime
+  cluster that runs v9 apps, and be as available as the calls it carries.
+- Bad, because the proxy holds the service owner's signing certificate, and anything that reaches it gets requests
+  signed as the service owner. Only the apps' namespace may reach it.
+- Bad, because APIM counts quotas per subscription. To keep them per app, the proxy has to know which app is
+  calling.
+
 ## Decision rationale
 
 The main reason is ownership. The values that depend on where an app runs are part of the contract around the app.
@@ -715,6 +755,14 @@ The runtime directory (A5.1):
 - `RUNTIME_APP_SECRETS_DIR` names a directory that holds much more than secrets, and "app secrets" is the name of
   another kind. The name cannot change after v9 is stable without a library upgrade in every app.
 
+Credentials for Altinn Platform (A6.2):
+
+- How the platform authenticates apps is about to change: APIM goes, and Storage starts to require a platform access
+  token ([#21527](https://github.com/Altinn/altinn-studio/pull/21527)). A6.1 would put today's credentials into every
+  v9 app for the life of v9. A6.2 keeps them in a component we change at any time.
+- The token the app libraries sign today has the service owner as issuer and no app claim, so the proxy's token
+  proves the same thing. Telling apps apart is an addition in the proxy.
+
 The runtime version:
 
 - The runtime contract lasts longer than a major version of the app libraries, and covers apps that have no
@@ -749,7 +797,7 @@ These are the Azure services left in the contract, and what leaving each takes. 
 - Application Insights, where app telemetry ends up: the apps pipeline exports to another backend. Service owners
   rebuild the queries and alerts they have in Application Insights.
 - The connection string the runtime cluster provides for it: goes with Application Insights.
-- The APIM subscription key: goes with APIM, through #21765.
+- The APIM subscription key: the egress proxy stops adding it when APIM goes, through #21765.
 
 v8 apps keep Key Vault in their own code, so leaving Key Vault for them needs the service owner to upgrade them.
 Their telemetry can move without an upgrade from 8.11, where `AppSettings:UseOpenTelemetry` and
@@ -765,6 +813,9 @@ service owner's data in Application Insights, so we do it with the service owner
     `GetSecret` as literals in `secrets.names`
   - rewrites `GetSecret` calls into configuration lookups, and reports the calls it cannot rewrite, `GetKey`, and
     apps with Azure credential code or Application Insights SDK code of their own
+  - reports app code that uses the subscription key members or `IAccessTokenGenerator`
+- The egress proxy runs in every runtime cluster that runs v9 apps, and carries every call they make to Altinn
+  Platform.
 - No environment variable reaches a v9 app except the startup values in its runtime version's setup.
 - The runtime cluster provides the service owner's Application Insights connection string
   ([altinn-platform#4392](https://github.com/Altinn/altinn-platform/issues/4392)) to the collectors and to v8 apps.
@@ -775,7 +826,7 @@ service owner's data in Application Insights, so we do it with the service owner
 
 - How the runtime turns a deploy into a running app, and how deployed apps move to it: the `App` resource in
   [#21792](https://github.com/Altinn/altinn-studio/issues/21792).
-- What replaces `Altinn.Common.AccessTokenClient` in the app libraries, which brings in the retired Key Vault
-  package: signing platform access tokens in the libraries, or the egress proxy
-  ([#21767](https://github.com/Altinn/altinn-studio/pull/21767)).
+- Whether the egress proxy sends one APIM subscription key per runtime cluster or one per app, and how it learns
+  which app a request comes from ([#21527](https://github.com/Altinn/altinn-studio/pull/21527),
+  [altinn-studio-charts#83](https://github.com/Altinn/altinn-studio-charts/pull/83)).
 - Workload identity for the runtime operator, which waits for the runtime clusters to offer it.
