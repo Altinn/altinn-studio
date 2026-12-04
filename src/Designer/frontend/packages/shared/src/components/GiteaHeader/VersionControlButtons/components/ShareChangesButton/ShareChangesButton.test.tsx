@@ -40,7 +40,7 @@ describe('ShareChangesButton', () => {
       await screen.findByRole('dialog', { name: textMock('sync_header.describe_and_validate') }),
     ).toBeInTheDocument();
     expect(
-      await screen.findByRole('tab', { name: textMock('sync_header.review_file_changes') }),
+      await screen.findByRole('button', { name: textMock('sync_header.review_file_changes') }),
     ).toBeInTheDocument();
   });
 

@@ -30,26 +30,23 @@ const defaultProps: ShareChangesDialogProps = {
 };
 
 describe('ShareChangesDialog', () => {
-  it('shows the form to share in the first tab and the changed files in the second', async () => {
+  it('shows the changed files in a dialog on top', async () => {
     const user = userEvent.setup();
     renderShareChangesDialog();
 
     expect(
       screen.getByRole('dialog', { name: textMock('sync_header.describe_and_validate') }),
     ).toBeInTheDocument();
-    expect(await findShareTab()).toHaveAttribute('aria-selected', 'true');
-    expect(await findDescriptionField()).toBeVisible();
-
+    expect(
+      await screen.findByText(textMock('sync_header.describe_and_validate_sub_message')),
+    ).toBeInTheDocument();
     await user.click(
-      screen.getByRole('tab', { name: textMock('sync_header.review_file_changes') }),
+      await screen.findByRole('button', { name: textMock('sync_header.review_file_changes') }),
     );
 
     expect(
-      screen.getByRole('columnheader', {
-        name: textMock('sync_header.show_changes_modal.column_header_file_name'),
-      }),
-    ).toBeVisible();
-    expect(screen.getByLabelText(textMock('sync_header.describe_changes_made'))).not.toBeVisible();
+      screen.getByRole('heading', { name: textMock('sync_header.show_changes_modal.title') }),
+    ).toBeInTheDocument();
   });
 
   it('lets the page prepare the files before it lists the changes to share', async () => {
@@ -128,9 +125,6 @@ describe('ShareChangesDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
-
-const findShareTab = () =>
-  screen.findByRole('tab', { name: textMock('sync_header.share_changes_tab') });
 
 const findDescriptionField = () =>
   screen.findByLabelText(textMock('sync_header.describe_changes_made'));
