@@ -3,10 +3,7 @@ using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppContract;
 
-/// <summary>
-/// Decides the labels the build writes on an app's image: its runtime version, and the Altinn.App version it is built
-/// on. The deploy and the runtime read them, and never infer them again.
-/// </summary>
+/// <summary>Decides the labels the build writes on an app's image.</summary>
 internal static class ImageLabels
 {
     /// <summary>Reads the app in a directory, and decides its labels.</summary>
@@ -58,7 +55,7 @@ internal static class ImageLabels
         return new ImageLabelsResult.Decided(labels, decision, description);
     }
 
-    // Only an exact version is recorded, since a floating one says nothing about what the image holds.
+    // A floating version says nothing about what the image holds.
     private static string? AltinnAppVersion(AppDescription description) =>
         description switch
         {

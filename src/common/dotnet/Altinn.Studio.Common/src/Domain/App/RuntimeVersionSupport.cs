@@ -3,13 +3,9 @@ using System;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// A runtime version, and the versions of the Altinn.App libraries that implement it: from <see cref="From"/>, up to
-/// but not including <see cref="Before"/>, by semantic version precedence.
+/// A runtime version, and the Altinn.App versions from <see cref="From"/> up to <see cref="Before"/> that implement it.
 /// </summary>
-/// <remarks>
-/// The contract file lists one for each runtime version. The ranges of two runtime versions may overlap, when a
-/// release of the libraries implements both.
-/// </remarks>
+/// <remarks>Ranges may overlap, when a release of the libraries implements two runtime versions.</remarks>
 public sealed record RuntimeVersionSupport
 {
     private RuntimeVersionSupport(RuntimeVersion version, SemanticVersion from, SemanticVersion before)

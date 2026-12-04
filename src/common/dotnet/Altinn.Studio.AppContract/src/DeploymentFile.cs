@@ -23,10 +23,7 @@ internal sealed partial record DeploymentFile(JsonObject Content, RuntimeVersion
 
     private static readonly string _schemaText = AppContractFile.ReadResource(SchemaResourceName);
 
-    /// <summary>
-    /// Reads the file, and checks it against the schema in the contract file and the rules a schema cannot hold.
-    /// </summary>
-    /// <returns>The file, or the errors that make it invalid, each with where in the file it is.</returns>
+    /// <summary>Reads the file, and checks it against its schema and the rules a schema cannot hold.</summary>
     public static DeploymentFileResult Read(string yaml)
     {
         JsonNode? content;
@@ -44,7 +41,7 @@ internal sealed partial record DeploymentFile(JsonObject Content, RuntimeVersion
         }
 
         var errors = new List<string>();
-        // A schema builds what it evaluates with on first use, which is not safe to share between threads.
+        // A JsonSchema is not safe to share between threads.
         EvaluationResults results = JsonSchema
             .FromText(_schemaText)
             .Evaluate(content, new EvaluationOptions { OutputFormat = OutputFormat.List });
@@ -96,12 +93,11 @@ internal sealed partial record DeploymentFile(JsonObject Content, RuntimeVersion
         }
     }
 
-    // The schema rejects every field it does not list, which includes the ones Team Altinn Studio owns.
     private const string NotAField =
         "is not a field of deployment/app.yaml. The file holds only what the app controls, and the runtime sets "
         + "everything else, such as the image, probes, volumes and service accounts.";
 
-    // A schema cannot compare two values, so the order of min and max is checked here.
+    // A schema cannot compare two values.
     private static IEnumerable<string> ScalingErrors(JsonObject file)
     {
         if (file["spec"] is not JsonObject spec)
@@ -137,7 +133,6 @@ internal sealed partial record DeploymentFile(JsonObject Content, RuntimeVersion
     /// <summary>Converts YAML to the JSON it stands for, by the YAML 1.2 core schema.</summary>
     private static partial class YamlJson
     {
-        // The documents an app could be made to hold are small, so the depth is bounded rather than the size.
         private const int MaxDepth = 32;
 
         public static JsonNode? Convert(string yaml)

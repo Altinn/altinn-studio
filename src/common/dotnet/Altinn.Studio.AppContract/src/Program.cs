@@ -4,10 +4,7 @@ using System.IO;
 using Altinn.Studio.AppContract;
 using Altinn.Studio.Common.Domain.App;
 
-// app-contract image-labels <app directory>
-//
-// Prints the image's labels as name=value lines on standard output, and what decided them on standard error. Exits
-// with 1 when the build has to stop, and 2 when the tool cannot run.
+// Prints name=value labels. Exits with 1 when the build has to stop, and 2 when the tool cannot run.
 const int Stop = 1;
 const int CannotRun = 2;
 

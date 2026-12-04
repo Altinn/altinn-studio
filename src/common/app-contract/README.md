@@ -1,53 +1,15 @@
-# The app contract
+# App contract
 
-The contract between an app and the runtime it runs in, in a machine-readable form. The ADR on configuration and secrets
-for apps, in [#18309](https://github.com/Altinn/altinn-studio/pull/18309), says why it looks like this.
+The contract between an app and the runtime it runs in, as ADR
+[#18309](https://github.com/Altinn/altinn-studio/pull/18309) decides it. [app-contract.json](app-contract.json) is the
+contract, and [app.schema.json](app.schema.json) validates `deployment/app.yaml`.
 
-- [app-contract.json](app-contract.json) is the contract file. [app-contract.schema.json](app-contract.schema.json)
-  validates it.
-- [app.schema.json](app.schema.json) validates `deployment/app.yaml`, the file in which an app tells the runtime what
-  it needs.
-- [testdata/app-yaml](testdata/app-yaml) has files that every reader of `deployment/app.yaml` has to accept or reject.
+The app libraries, studioctl, the deploy pipeline and the runtime operator read these files when they are built or run,
+and keep no copy. Each tests against [testdata/app-yaml](testdata/app-yaml).
 
-Each user reads these files when it is built or run, and keeps no copy of its own: the app libraries, studioctl, the
-deploy pipeline, the Go renderer and the runtime operator. A change that adds a value adds it here and to its suppliers
-together.
-
-## The runtime version
-
-The runtime gives each deploy the setup of its runtime version, which `runtimeVersions` lists. The build decides an
-app's runtime version once per release, and records it as a label on the app's image, under the names in
-`imageLabels`. The deploy reads the labels and never infers the version again. An image without a runtime version gets
-the setup v8 apps have: it is legacy.
-
-The build reads the app with the app model in
-[Altinn.Studio.Common](../dotnet/Altinn.Studio.Common/src/Domain/App/RuntimeVersionDecision.cs):
-
-| The app                                                                                          | Runtime version                |
-| ------------------------------------------------------------------------------------------------ | ------------------------------ |
-| Sets `spec.runtimeVersion`, and its Altinn.App libraries implement it                            | The one it sets                |
-| Sets `spec.runtimeVersion`, and is not built on Altinn.App                                       | The one it sets                |
-| Sets nothing, and is on Altinn.App 9, previews included                                          | 9                              |
-| Sets nothing, and is on Altinn.App 8 or earlier, or not built on Altinn.App, without `app.yaml`  | Legacy: the setup v8 apps have |
-| Anything else, such as Altinn.App 10 before the contract knows it, or `app.yaml` on a legacy app | The build stops                |
-
-## Tools
-
-[Altinn.Studio.AppContract](../dotnet/Altinn.Studio.AppContract) is the tool the build pipeline runs. It embeds the
-contract file and `app.schema.json` when it is built.
+The build records each release's runtime version as an image label, so the deploy never infers it. The build pipeline
+runs [Altinn.Studio.AppContract](../dotnet/Altinn.Studio.AppContract) for this:
 
 ```sh
-cd src/common/dotnet
-dotnet run --project Altinn.Studio.AppContract -- image-labels <app directory>
-```
-
-It prints the labels as `name=value` lines, and says on standard error what it read. It exits with 1 when the build
-has to stop, such as for an invalid `deployment/app.yaml`, and says why.
-
-## Tests
-
-```sh
-cd src/common/dotnet
-dotnet test Altinn.Studio.AppContract.Tests       # the contract and its schemas
-dotnet test Altinn.Studio.Common.Tests            # the runtime version decision
+dotnet run --project src/common/dotnet/Altinn.Studio.AppContract -- image-labels <app directory>
 ```

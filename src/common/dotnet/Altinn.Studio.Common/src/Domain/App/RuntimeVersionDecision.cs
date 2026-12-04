@@ -8,13 +8,7 @@ namespace Altinn.Studio.Common.Domain.App;
 /// <summary>
 /// The runtime version of a release of an app, which the build decides once and records on the app's image.
 /// </summary>
-/// <remarks>
-/// An app gets the runtime version it sets in <c>spec.runtimeVersion</c> of <c>deployment/app.yaml</c>, and
-/// otherwise the one its Altinn.App libraries implement, so every release of Altinn.App 9, previews included, gives
-/// runtime version 9. Apps on v8 or earlier libraries, and apps of other kinds without <c>deployment/app.yaml</c>, are
-/// legacy and get the setup v8 apps have. Everything else that leaves the version unclear stops the build, since the runtime
-/// never infers it again.
-/// </remarks>
+/// <remarks>The runtime never infers the version again, so anything unclear stops the build.</remarks>
 public abstract record RuntimeVersionDecision
 {
     private RuntimeVersionDecision() { }
@@ -143,8 +137,7 @@ public abstract record RuntimeVersionDecision
             : new Legacy();
     }
 
-    // The Altinn.App package that the app's files prove. A v8 app that gets the libraries through a package of its own
-    // has none, and is on v8 by its app frontend.
+    // A v8 app that gets the libraries through a package of its own has none.
     private static AltinnAppPackage? Package(AppDescription app) =>
         app switch
         {
@@ -166,7 +159,7 @@ public abstract record RuntimeVersionDecision
     public sealed record Legacy : RuntimeVersionDecision;
 
     /// <summary>The build stops, since the runtime version is not clear.</summary>
-    /// <param name="Reason">What is wrong, and what the app developer can do, in a sentence or two.</param>
+    /// <param name="Reason">What is wrong, and what the app developer can do.</param>
     public sealed record Stopped(string Reason) : RuntimeVersionDecision;
 }
 
