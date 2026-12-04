@@ -1,0 +1,396 @@
+using System.Collections.Immutable;
+using System.Text;
+using Altinn.App.Analyzers.Authorization;
+using Altinn.App.Analyzers.Tests.Fixtures;
+using Microsoft.CodeAnalysis;
+
+namespace Altinn.App.Analyzers.Tests.Authorization;
+
+public class PdfContentAccessUtilsTests
+{
+    private const string AppRoot = "/repo/App/";
+    private const string RestrictedData = "ALTINNAPP0802";
+    private const string AuthContext = "ALTINNAPP0803";
+
+    private const string SecretBinding = """{ "simpleBinding": { "dataType": "secret", "field": "value" } }""";
+
+    [Fact]
+    public void Restricted_Data_In_An_Automatic_PDF_Is_A_Warning()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout("Task_1", "Page1", Component("name", "Input", bindings: SecretBinding))
+        );
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(RestrictedData, diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+        Assert.Equal(AppRoot + "ui/Task_1/layouts/Page1.json", diagnostic.Location.GetLineSpan().Path);
+        Assert.Equal(
+            "Component 'name' in 'ui/Task_1/layouts/Page1.json' shows data from 'secret', which needs the action "
+                + "'secretRead' to read, in the PDF that 'PdfTask' creates. The PDF is stored as 'ref-data-as-pdf', "
+                + "which needs no action to read, so everyone who can read the instance's PDFs sees the data. Set "
+                + "actionRequiredToRead to 'secretRead' on 'ref-data-as-pdf' in applicationmetadata.json, or leave "
+                + "the data out of the PDF.",
+            diagnostic.GetMessage()
+        );
+    }
+
+    [Fact]
+    public void A_PDF_Data_Type_That_Needs_The_Same_Action_Is_Valid()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: "secretRead"),
+            UiFolder("Task_1", "model"),
+            Layout("Task_1", "Page1", Component("name", "Input", bindings: SecretBinding))
+        );
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public void A_PDF_Data_Type_That_Needs_Another_Action_Is_A_Warning()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: "otherRead"),
+            UiFolder("Task_1", "model"),
+            Layout("Task_1", "Page1", Component("name", "Input", bindings: SecretBinding))
+        );
+
+        Assert.Contains("which needs the action 'otherRead' instead", Assert.Single(diagnostics).GetMessage());
+    }
+
+    [Theory]
+    [InlineData("""{ "simpleBinding": "value" }""", "secret")]
+    [InlineData("""{ "simpleBinding": { "field": "value" } }""", "secret")]
+    [InlineData("""{ "simpleBinding": "value" }""", "model")]
+    public void Bindings_Without_A_Data_Type_Read_The_Default_Data_Type(string bindings, string defaultDataType)
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", defaultDataType),
+            Layout("Task_1", "Page1", Component("name", "Input", bindings: bindings))
+        );
+
+        Assert.Equal(defaultDataType == "secret" ? 1 : 0, diagnostics.Count);
+    }
+
+    [Theory]
+    [InlineData("""["dataModel", "value", "secret"]""", true)]
+    [InlineData("""["equals", ["dataModel", "value", "secret"], "yes"]""", true)]
+    [InlineData("""["dataModel", "value"]""", false)]
+    public void DataModel_Expressions_Read_Their_Data_Type(string expression, bool reported)
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout(
+                "Task_1",
+                "Page1",
+                $$"""{ "id": "text", "type": "Paragraph", "textResourceBindings": { "title": {{expression}} } }"""
+            )
+        );
+
+        Assert.Equal(reported ? 1 : 0, diagnostics.Count);
+    }
+
+    [Fact]
+    public void Upload_Components_Show_The_Attachments_Of_Their_Own_Data_Type()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout(
+                "Task_1",
+                "Page1",
+                Component("secret", "FileUpload"),
+                """{ "id": "list", "type": "AttachmentList", "dataTypeIds": ["secret", "include-all"] }"""
+            )
+        );
+
+        Assert.Equal(2, diagnostics.Count);
+        Assert.All(diagnostics, d => Assert.Equal(RestrictedData, d.Id));
+    }
+
+    [Fact]
+    public void Excluded_And_Hidden_Content_Is_Not_In_The_PDF()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder(
+                "Task_1",
+                "model",
+                order: ["Page1", "Page2"],
+                excludedPages: ["Page2"],
+                excludedComponents: ["excludedGroup"]
+            ),
+            Layout(
+                "Task_1",
+                "Page1",
+                """{ "id": "excludedGroup", "type": "Group", "children": ["inExcluded"] }""",
+                Component("inExcluded", "Input", bindings: SecretBinding),
+                """{ "id": "hiddenGroup", "type": "RepeatingGroup", "hidden": true, "children": ["0:inHidden"] }""",
+                Component("inHidden", "Input", bindings: SecretBinding),
+                Component("shownByExpression", "Input", bindings: SecretBinding, hidden: """["equals", 1, 1]""")
+            ),
+            Layout("Task_1", "Page2", Component("onExcludedPage", "Input", bindings: SecretBinding)),
+            Layout("Task_1", "NotInOrder", Component("notInOrder", "Input", bindings: SecretBinding))
+        );
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.StartsWith("Component 'shownByExpression'", diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void A_PDF_Layout_Shows_Only_What_It_Summarizes()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model", order: ["Page1", "Page2"]),
+            Layout(
+                "Task_1",
+                "Page1",
+                """{ "id": "group", "type": "Group", "children": ["inGroup"] }""",
+                Component("inGroup", "Input", bindings: SecretBinding),
+                Component("notSummarized", "Input", bindings: SecretBinding)
+            ),
+            Layout("Task_1", "Page2", Component("onPage2", "Input", bindings: SecretBinding)),
+            UiFolder("PdfTask", null, pdfLayoutName: "Pdf"),
+            Layout(
+                "PdfTask",
+                "Pdf",
+                """{ "id": "summary1", "type": "Summary2", "target": { "type": "component", "id": "group", "taskId": "Task_1" } }""",
+                """{ "id": "summary2", "type": "Summary2", "target": { "type": "page", "id": "Page2", "taskId": "Task_1" } }"""
+            )
+        );
+
+        Assert.Equal(["inGroup", "onPage2"], diagnostics.Select(ComponentId).OrderBy(id => id));
+    }
+
+    [Fact]
+    public void A_Summary2_Of_A_Whole_Task_Shows_All_Its_Pages()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model", order: ["Page1"], excludedComponents: ["excluded"]),
+            Layout("Task_1", "Page1", Component("excluded", "Input", bindings: SecretBinding)),
+            UiFolder("PdfTask", null, pdfLayoutName: "Pdf"),
+            Layout(
+                "PdfTask",
+                "Pdf",
+                """{ "id": "summary", "type": "Summary2", "target": { "type": "layoutSet", "taskId": "Task_1" } }"""
+            )
+        );
+
+        // excludeFromPdf applies to the automatic PDF only.
+        Assert.Equal("excluded", ComponentId(Assert.Single(diagnostics)));
+    }
+
+    [Fact]
+    public void Subforms_Show_Their_Own_UI_Folder()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1"), SubformPdfTask("SubformPdf", "subform")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout("Task_1", "Page1", """{ "id": "entries", "type": "Subform", "layoutSet": "subform" }"""),
+            UiFolder("subform", "secret"),
+            Layout("subform", "Page1", Component("entry", "Input", bindings: """{ "simpleBinding": "value" }"""))
+        );
+
+        // Reported once, although both PDFs show it.
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Contains("in the PDF that 'PdfTask' creates", diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void AuthContext_In_A_PDF_Is_A_Warning()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model", order: ["Page1", "Page2"]),
+            Layout("Task_1", "Page1", Component("signed", "Paragraph", hidden: """["not", ["authContext", "sign"]]""")),
+            PageLayout("Task_1", "Page2", hidden: """["authContext", "write"]""")
+        );
+
+        Assert.Equal(2, diagnostics.Count);
+        Assert.All(diagnostics, d => Assert.Equal(AuthContext, d.Id));
+        Assert.Equal(
+            "Component 'signed' in 'ui/Task_1/layouts/Page1.json' uses [\"authContext\", \"sign\"] in the PDF that "
+                + "'PdfTask' creates. The app creates PDFs as the service owner, so the expression gives the service "
+                + "owner's answer, not the answer for the user who moved the process on. Base it on the form data or "
+                + "the process instead, or leave it out of the PDF.",
+            diagnostics[0].GetMessage()
+        );
+        Assert.StartsWith(
+            "The page in 'ui/Task_1/layouts/Page2.json' uses [\"authContext\", \"write\"]",
+            diagnostics[1].GetMessage()
+        );
+    }
+
+    [Fact]
+    public void Content_No_PDF_Shows_Is_Not_Checked()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout(
+                "Task_1",
+                "Page1",
+                Component("name", "Input", bindings: SecretBinding, hidden: """["authContext", "sign"]""")
+            ),
+            UiFolder("PdfTask", null, pdfLayoutName: "Pdf"),
+            Layout("PdfTask", "Pdf", """{ "id": "title", "type": "Paragraph" }""")
+        );
+
+        Assert.Empty(diagnostics);
+    }
+
+    private static string ComponentId(Diagnostic diagnostic)
+    {
+        var message = diagnostic.GetMessage();
+        var start = message.IndexOf('\'') + 1;
+        return message.Substring(start, message.IndexOf('\'', start) - start);
+    }
+
+    private static List<Diagnostic> Collect(string process, params AdditionalText[] files)
+    {
+        var all = ImmutableArray.CreateBuilder<AdditionalText>();
+        all.Add(new InMemoryAdditionalText(AppRoot + "config/process/process.bpmn", process));
+        all.AddRange(files);
+
+        var diagnostics = new List<Diagnostic>();
+        PdfContentAccessUtils.CollectDiagnostics(all.ToImmutable(), CancellationToken.None, diagnostics);
+        return diagnostics
+            .OrderBy(d => d.Location.GetLineSpan().Path)
+            .ThenBy(d => d.Location.SourceSpan.Start)
+            .ToList();
+    }
+
+    private static AdditionalText Metadata(string? pdfAction) =>
+        new InMemoryAdditionalText(
+            AppRoot + "config/applicationmetadata.json",
+            $$"""
+            {
+              "id": "ttd/app",
+              "org": "ttd",
+              "dataTypes": [
+                { "id": "model", "appLogic": { "classRef": "App.Models.Model" } },
+                { "id": "secret", "appLogic": { "classRef": "App.Models.Secret" }, "actionRequiredToRead": "secretRead" },
+                { "id": "ref-data-as-pdf"{{(pdfAction is null ? "" : $", \"actionRequiredToRead\": \"{pdfAction}\"")}} }
+              ]
+            }
+            """
+        );
+
+    private static AdditionalText UiFolder(
+        string folder,
+        string? defaultDataType,
+        string[]? order = null,
+        string[]? excludedPages = null,
+        string[]? excludedComponents = null,
+        string? pdfLayoutName = null
+    )
+    {
+        static string List(string[] items) => "[" + string.Join(", ", items.Select(i => $"\"{i}\"")) + "]";
+
+        var pages = new List<string> { $"\"order\": {List(order ?? ["Page1"])}" };
+        if (excludedPages is not null)
+            pages.Add($"\"excludeFromPdf\": {List(excludedPages)}");
+        if (pdfLayoutName is not null)
+            pages.Add($"\"pdfLayoutName\": \"{pdfLayoutName}\"");
+
+        var settings = new StringBuilder("{ ");
+        if (defaultDataType is not null)
+            settings.Append($"\"defaultDataType\": \"{defaultDataType}\", ");
+        settings.Append($"\"pages\": {{ {string.Join(", ", pages)} }}");
+        if (excludedComponents is not null)
+            settings.Append($", \"components\": {{ \"excludeFromPdf\": {List(excludedComponents)} }}");
+        settings.Append(" }");
+
+        return new InMemoryAdditionalText(AppRoot + $"ui/{folder}/Settings.json", settings.ToString());
+    }
+
+    private static AdditionalText Layout(string folder, string page, params string[] components) =>
+        PageLayout(folder, page, null, components);
+
+    private static AdditionalText PageLayout(string folder, string page, string? hidden, params string[] components) =>
+        new InMemoryAdditionalText(
+            AppRoot + $"ui/{folder}/layouts/{page}.json",
+            $$"""{ "data": { {{(hidden is null ? "" : $"\"hidden\": {hidden}, ")}}"layout": [{{string.Join(
+                ", ",
+                components
+            )}}] } }"""
+        );
+
+    private static string Component(string id, string type, string? bindings = null, string? hidden = null)
+    {
+        var json = new StringBuilder($"{{ \"id\": \"{id}\", \"type\": \"{type}\"");
+        if (bindings is not null)
+            json.Append($", \"dataModelBindings\": {bindings}");
+        if (hidden is not null)
+            json.Append($", \"hidden\": {hidden}");
+        return json.Append(" }").ToString();
+    }
+
+    private static string PdfTask(string id, params string[] autoPdfTaskIds)
+    {
+        var taskIds = string.Concat(autoPdfTaskIds.Select(t => $"<altinn:taskId>{t}</altinn:taskId>"));
+        var autoPdf = autoPdfTaskIds.Length == 0 ? "" : $"<altinn:autoPdfTaskIds>{taskIds}</altinn:autoPdfTaskIds>";
+        return ServiceTask(
+            id,
+            "pdf",
+            $"<altinn:pdfConfig><altinn:filenameTextResourceKey>name</altinn:filenameTextResourceKey>{autoPdf}</altinn:pdfConfig>"
+        );
+    }
+
+    private static string SubformPdfTask(string id, string uiFolder) =>
+        ServiceTask(
+            id,
+            "subformPdf",
+            $"<altinn:subformPdfConfig><altinn:filenameTextResourceKey>name</altinn:filenameTextResourceKey><altinn:subformUiFolder>{uiFolder}</altinn:subformUiFolder></altinn:subformPdfConfig>"
+        );
+
+    private static string ServiceTask(string id, string taskType, string config) =>
+        $"""
+                <bpmn:serviceTask id="{id}">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>{taskType}</altinn:taskType>
+                      {config}
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:serviceTask>
+
+            """;
+
+    private static string Process(params string[] serviceTasks) =>
+        $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" id="Definitions_1">
+              <bpmn:process id="Altinn_Process_Definition" isExecutable="true">
+                <bpmn:startEvent id="StartEvent_1" />
+                <bpmn:task id="Task_1">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>data</altinn:taskType>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+            {string.Concat(serviceTasks)}    <bpmn:endEvent id="EndEvent_1" />
+              </bpmn:process>
+            </bpmn:definitions>
+            """;
+}

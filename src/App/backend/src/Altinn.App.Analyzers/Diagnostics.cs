@@ -86,6 +86,36 @@ public static class Diagnostics
             "Could not verify that the app owner '{0}' is permitted the action(s) [{1}] on {0}/{2}: {3}. Verify "
                 + "this manually - the app performs the corresponding operations as the service owner."
         );
+
+        public static readonly DiagnosticDescriptor PdfShowsRestrictedData = Warning(
+            "ALTINNAPP0802",
+            Category.Authorization,
+            "PDF shows data that needs an action to read",
+            "{0} in 'ui/{1}/layouts/{2}.json' shows data from '{3}', which needs the action '{4}' to read, in the "
+                + "PDF that '{5}' creates. The PDF is stored as 'ref-data-as-pdf', which {6}, so everyone who can "
+                + "read the instance's PDFs sees the data. Set actionRequiredToRead to '{4}' on 'ref-data-as-pdf' "
+                + "in applicationmetadata.json, or leave the data out of the PDF."
+        );
+
+        public static readonly DiagnosticDescriptor PdfUsesAuthContext = Warning(
+            "ALTINNAPP0803",
+            Category.Authorization,
+            "PDF uses authContext",
+            "{0} in 'ui/{1}/layouts/{2}.json' uses [\"authContext\", \"{3}\"] in the PDF that '{4}' creates. The "
+                + "app creates PDFs as the service owner, so the expression gives the service owner's answer, not "
+                + "the answer for the user who moved the process on. Base it on the form data or the process "
+                + "instead, or leave it out of the PDF."
+        );
+
+        public static readonly DiagnosticDescriptor ReadHookRequiresUser = Warning(
+            "ALTINNAPP0804",
+            Category.Authorization,
+            "Code that runs for every reader requires a user",
+            "{0} {1}, which fails when the caller is not a user. The app runs {0} for everyone who reads the "
+                + "form, the service owner included, and creates PDFs as the service owner, so the PDF cannot be "
+                + "created. Check the caller first, for example with "
+                + "'authenticationContext.Current is Authenticated.User user'."
+        );
     }
 
     internal static class Metadata

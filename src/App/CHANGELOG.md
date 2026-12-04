@@ -10,6 +10,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- Build warnings for PDFs, which the app creates as the service owner: data that needs an action to read in a PDF everyone with access to the instance can read (`ALTINNAPP0802`), `authContext` in a PDF (`ALTINNAPP0803`), and `ProcessDataRead` or options providers that require a logged-in user (`ALTINNAPP0804`). ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+
 ### Changed
 
 - Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
