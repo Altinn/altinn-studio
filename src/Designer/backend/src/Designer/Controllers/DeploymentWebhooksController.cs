@@ -88,10 +88,16 @@ public class DeploymentWebhooksController : ControllerBase
         RootSpan.Of(HttpContext).SetAppDeployBuild(buildId);
 
         // Flux keeps trying a failed first install, so an attempt can succeed after an earlier one ended the deploy.
+        // Studio shows the last event, so the success must come after the failure, and not hide a failed pipeline.
+        DeployEvent? installFailed = deployment.Events.FirstOrDefault(e =>
+            e.EventType == DeployEventType.InstallFailed
+        );
         bool isInstallSucceededAfterFailure =
             eventType == DeployEventType.InstallSucceeded
-            && deployment.Events.Any(e => e.EventType == DeployEventType.InstallFailed)
-            && deployment.Events.All(e => e.EventType != DeployEventType.InstallSucceeded);
+            && request.Timestamp > installFailed?.Timestamp
+            && deployment.Events.All(e =>
+                e.EventType is not (DeployEventType.InstallSucceeded or DeployEventType.PipelineFailed)
+            );
         if (deployment.HasFinalEvent && !isInstallSucceededAfterFailure)
         {
             return Ok();

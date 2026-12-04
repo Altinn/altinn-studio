@@ -647,6 +647,93 @@ public class ReceiveDeployEventTests
         Assert.Equal("install_failed", deploy.Tags["altinn.designer.app_deploy.result"]);
     }
 
+    [Fact]
+    public async Task ReceiveDeployEvent_WithInstallFailedThatFluxRetries_CountsTheGracePeriodFromThePipeline()
+    {
+        // Arrange
+        var (org, app, deploymentEntity) = await PrepareDeployment();
+        DateTimeOffset pipelineSucceeded = new DateTimeOffset(deploymentEntity.Created, TimeSpan.Zero).AddMinutes(12);
+        await DesignerDbFixture.PrepareDeployEventInDatabase(
+            org,
+            deploymentEntity.Build.Id,
+            new DeployEvent
+            {
+                EventType = DeployEventType.PipelineSucceeded,
+                Message = "Pipeline succeeded",
+                Timestamp = pipelineSucceeded,
+                Created = pipelineSucceeded,
+                Origin = DeployEventOrigin.PollingJob,
+            }
+        );
+        using var client = CreateClientWithMaskinportenAuth(shouldAuthenticate: true, scope: RequiredScope);
+
+        // Act
+        await PostFluxEvents(
+            client,
+            org,
+            app,
+            FluxEvent(deploymentEntity, "InstallFailed", pipelineSucceeded.AddMinutes(5), willRetry: true),
+            FluxEvent(deploymentEntity, "InstallFailed", pipelineSucceeded.AddMinutes(10), willRetry: true)
+        );
+
+        // Assert
+        Assert.Equal(["PipelineSucceeded", "InstallFailed"], await StoredEventTypes(deploymentEntity));
+        DateTimeOffset storedFailure = await DesignerDbFixture
+            .DbContext.DeployEvents.AsNoTracking()
+            .Where(e => e.Deployment.Buildid == deploymentEntity.Build.Id && e.EventType == "InstallFailed")
+            .Select(e => e.Timestamp)
+            .SingleAsync();
+        Assert.Equal(pipelineSucceeded.AddMinutes(10), storedFailure, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Theory]
+    [InlineData("PipelineFailed", 20, 30)]
+    [InlineData(null, 20, 15)]
+    public async Task ReceiveDeployEvent_WithInstallSucceededThatWouldHideAFailure_KeepsTheFailure(
+        string laterEventType,
+        int failedMinutes,
+        int succeededMinutes
+    )
+    {
+        // Arrange
+        var (org, app, deploymentEntity) = await PrepareDeployment();
+        using var client = CreateClientWithMaskinportenAuth(shouldAuthenticate: true, scope: RequiredScope);
+        DateTimeOffset created = new(deploymentEntity.Created, TimeSpan.Zero);
+        await PostFluxEvents(
+            client,
+            org,
+            app,
+            FluxEvent(deploymentEntity, "InstallFailed", created.AddMinutes(failedMinutes), willRetry: true)
+        );
+        if (laterEventType is not null)
+        {
+            await DesignerDbFixture.PrepareDeployEventInDatabase(
+                org,
+                deploymentEntity.Build.Id,
+                new DeployEvent
+                {
+                    EventType = Enum.Parse<DeployEventType>(laterEventType),
+                    Message = laterEventType,
+                    Timestamp = created.AddMinutes(failedMinutes + 1),
+                    Created = DateTimeOffset.UtcNow,
+                    Origin = DeployEventOrigin.PollingJob,
+                }
+            );
+        }
+
+        // Act
+        await PostFluxEvents(
+            client,
+            org,
+            app,
+            FluxEvent(deploymentEntity, "InstallSucceeded", created.AddMinutes(succeededMinutes))
+        );
+
+        // Assert
+        List<string> stored = await StoredEventTypes(deploymentEntity);
+        Assert.DoesNotContain("InstallSucceeded", stored);
+    }
+
     private async Task<(string Org, string App, DeploymentEntity Deployment)> PrepareDeployment()
     {
         string org = "ttd";
