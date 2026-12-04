@@ -53,6 +53,8 @@ type DotnetRunSpec struct {
 
 // DotnetRunOptions contains native run-specific app options.
 type DotnetRunOptions struct {
+	// OTLPEndpoint is the environment's collector while it runs, and empty otherwise.
+	OTLPEndpoint            string
 	AppFrontendAssetBaseUrl string
 	RandomHostPort          bool
 }
@@ -66,6 +68,8 @@ type DockerRunSpec struct {
 
 // DockerRunOptions contains docker run-specific app options.
 type DockerRunOptions struct {
+	// OTLPEndpoint is the environment's collector while it runs, and empty otherwise.
+	OTLPEndpoint            string
 	ImageTag                string
 	AppFrontendAssetBaseUrl string
 	RandomHostPort          bool
@@ -140,7 +144,15 @@ func (s *Service) BuildDotnetRunSpec(
 		AppArgs:        args,
 		BuildArgs:      []string{"build", projectPath},
 		TargetPathArgs: []string{"msbuild", projectPath, "-getProperty:TargetPath"},
-		Env:            newAppRunEnv(env, baseURL, topology, opts.AppFrontendAssetBaseUrl, secretsDir, ""),
+		Env: newAppRunEnv(
+			env,
+			baseURL,
+			topology,
+			opts.AppFrontendAssetBaseUrl,
+			secretsDir,
+			"",
+			opts.OTLPEndpoint,
+		),
 	}, nil
 }
 
@@ -277,6 +289,7 @@ func (s *Service) BuildDockerRunSpec(
 				opts.AppFrontendAssetBaseUrl,
 				appsecrets.ContainerDir,
 				keysDirEnv,
+				opts.OTLPEndpoint,
 			),
 			Command: args,
 			CapAdd:  nil,

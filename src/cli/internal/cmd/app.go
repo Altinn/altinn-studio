@@ -36,8 +36,9 @@ type AppCommand struct {
 	stop    *StopCommand
 	server  studioctlServerAccess
 	service *appsvc.Service
-	// checkLegacyLocaltest reports a running localtest that studioctl did not start. Nil skips the check.
-	checkLegacyLocaltest func(context.Context) error
+	// probeLocaltest reports a running localtest that studioctl did not start, and otherwise returns the
+	// environment's OTLP endpoint, empty while no collector runs. Nil skips both checks.
+	probeLocaltest func(context.Context, envtopology.Local) (string, error)
 }
 
 const (
@@ -101,8 +102,8 @@ func NewAppCommand(cfg *config.Config, out *ui.Output) *AppCommand {
 		server:  newStudioctlServerAccess(cfg),
 		service: service,
 
-		checkLegacyLocaltest: func(ctx context.Context) error {
-			return checkLegacyLocaltestRunning(ctx, out)
+		probeLocaltest: func(ctx context.Context, topology envtopology.Local) (string, error) {
+			return probeLocaltestRuntime(ctx, out, topology)
 		},
 	}
 }
@@ -302,18 +303,19 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 		return fmt.Errorf("%w: run from an app directory or use -p to specify path", ErrNoAppFound)
 	}
 
-	// The app libraries run `app env --json` whenever an app starts in Development and studioctl is installed,
-	// and apply what it prints. With app-localtest running instead of studioctl's environment, that would
-	// point the app at the wrong ports, so the command fails and the app keeps its own configuration.
-	if c.checkLegacyLocaltest != nil {
-		if err = c.checkLegacyLocaltest(ctx); err != nil {
-			return err
-		}
-	}
-
 	topology, err := envlocaltest.RecordedTopology(c.cfg)
 	if err != nil {
 		return fmt.Errorf("read localtest port: %w", err)
+	}
+
+	// The app libraries run `app env --json` whenever an app starts in Development and studioctl is installed,
+	// and apply what it prints. With app-localtest running instead of studioctl's environment, that would
+	// point the app at the wrong ports, so the command fails and the app keeps its own configuration.
+	var otlpEndpoint string
+	if c.probeLocaltest != nil {
+		if otlpEndpoint, err = c.probeLocaltest(ctx, topology); err != nil {
+			return err
+		}
 	}
 	spec, err := c.service.BuildDotnetRunSpec(
 		ctx,
@@ -322,6 +324,7 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 		nil,
 		topology,
 		appsvc.DotnetRunOptions{
+			OTLPEndpoint:            otlpEndpoint,
 			AppFrontendAssetBaseUrl: appEnvFrontendAssetBaseURL(topology, flags),
 			RandomHostPort:          flags.randomHostPort,
 		},
@@ -333,19 +336,20 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 	return printAppEnv(c.out, spec.Env, flags.jsonOutput)
 }
 
-// legacyLocaltestCheckTimeout bounds the container runtime probe, which app startup waits on. Detecting the
-// runtime alone can take half a second, and the app libraries give the whole of `app env` three seconds.
-const legacyLocaltestCheckTimeout = 2 * time.Second
+// localtestProbeTimeout bounds the container runtime probe, which app startup waits on. Detecting the runtime
+// alone can take half a second, and the app libraries give the whole of `app env` three seconds.
+const localtestProbeTimeout = 2 * time.Second
 
-// checkLegacyLocaltestRunning returns ErrLegacyLocaltestRunning when a localtest that studioctl did not start
-// is running. A container runtime that cannot be reached or inspected has no legacy localtest to report.
-func checkLegacyLocaltestRunning(ctx context.Context, out *ui.Output) error {
-	ctx, cancel := context.WithTimeout(ctx, legacyLocaltestCheckTimeout)
+// probeLocaltestRuntime returns ErrLegacyLocaltestRunning when a localtest that studioctl did not start is running,
+// and otherwise the environment's OTLP endpoint, empty while no collector runs. Both checks share one client and one
+// timeout. A container runtime that cannot be reached or inspected has neither.
+func probeLocaltestRuntime(ctx context.Context, out *ui.Output, topology envtopology.Local) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, localtestProbeTimeout)
 	defer cancel()
 
 	client, err := containerruntime.Detect(ctx)
 	if err != nil {
-		return nil
+		return "", nil
 	}
 	defer func() {
 		if cerr := client.Close(); cerr != nil {
@@ -355,9 +359,13 @@ func checkLegacyLocaltestRunning(ctx context.Context, out *ui.Output) error {
 
 	err = envlocaltest.CheckForLegacyLocaltest(ctx, client)
 	if errors.Is(err, envlocaltest.ErrLegacyLocaltestRunning) {
-		return fmt.Errorf("app env: %w", err)
+		return "", fmt.Errorf("app env: %w", err)
 	}
-	return nil
+	endpoint, err := envlocaltest.CollectorEndpoint(ctx, client, topology)
+	if err != nil {
+		out.Verbosef("no OpenTelemetry collector: %v", err)
+	}
+	return endpoint, nil
 }
 
 func (c *AppCommand) parseAppEnvFlags(args []string) (appEnvFlags, bool, error) {
