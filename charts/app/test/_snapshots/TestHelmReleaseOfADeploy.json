@@ -13,16 +13,10 @@
     "namespace": "default"
   },
   "spec": {
-    "chart": {
-      "spec": {
-        "chart": "deployment",
-        "sourceRef": {
-          "kind": "HelmRepository",
-          "name": "altinn-charts",
-          "namespace": "default"
-        },
-        "version": "3.13.0"
-      }
+    "chartRef": {
+      "kind": "OCIRepository",
+      "name": "app-chart",
+      "namespace": "default"
     },
     "install": {
       "remediation": {
@@ -107,6 +101,7 @@
       "readiness": {
         "enabled": true
       },
+      "runtimeVersion": 0,
       "service": {
         "name": "ttd-template-app"
       },
