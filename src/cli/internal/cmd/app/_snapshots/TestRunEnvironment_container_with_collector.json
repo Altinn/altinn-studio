@@ -3,6 +3,7 @@
   "ASPNETCORE_ENVIRONMENT": "Development",
   "AppSettings__OpenIdWellKnownEndpoint": "http://local.altinn.cloud:8000/authentication/api/v1/openid/",
   "AppSettings__UseOpenTelemetry": "true",
+  "AppSettings__UseOpenTelemetryCollector": "true",
   "GeneralSettings__ExternalAppBaseUrl": "http://local.altinn.cloud:8000/{org}/{app}/",
   "GeneralSettings__HostName": "local.altinn.cloud",
   "Kestrel__EndPoints__Http__Url": "http://*:5005",

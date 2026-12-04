@@ -48,6 +48,12 @@ func TestRunEnvironment(t *testing.T) {
 		{name: "native_with_collector", otlp: collector},
 		{name: "native_with_shell", current: shell},
 		{name: "native_with_shell_and_collector", current: shell, otlp: collector},
+		{name: "native_with_empty_endpoint", current: []string{"OTEL_EXPORTER_OTLP_ENDPOINT="}},
+		{
+			name:    "native_with_empty_endpoint_and_collector",
+			current: []string{"OTEL_EXPORTER_OTLP_ENDPOINT="},
+			otlp:    collector,
+		},
 		{
 			name:    "native_with_collector_and_open_telemetry_off",
 			current: []string{"AppSettings__UseOpenTelemetry=false"},

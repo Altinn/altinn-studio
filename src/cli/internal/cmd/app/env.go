@@ -23,9 +23,11 @@ const (
 	// which Grafana's queries assume. The SDK's default is 60 s.
 	envMetricExportInterval = "OTEL_METRIC_EXPORT_INTERVAL"
 	metricExportInterval    = "15000"
-	// envUseOpenTelemetry turns OpenTelemetry on in v8 apps, which use Application Insights otherwise. v9 apps
-	// always use OpenTelemetry and ignore it.
-	envUseOpenTelemetry = "AppSettings__UseOpenTelemetry"
+	// envUseOpenTelemetry turns OpenTelemetry on in v8 apps, which use Application Insights otherwise, and
+	// envUseOpenTelemetryCollector makes them export over OTLP even when they have an Application Insights connection
+	// string. v9 apps always export over OTLP and ignore both.
+	envUseOpenTelemetry          = "AppSettings__UseOpenTelemetry"
+	envUseOpenTelemetryCollector = "AppSettings__UseOpenTelemetryCollector"
 )
 
 // newAppRunEnv builds the environment an app is started with. secretsDir is required - every run is given a
@@ -120,13 +122,15 @@ func (e appEnv) addRunDefaults(
 // addOTLPDefaults points the app at the environment's collector while one runs, and leaves the telemetry variables
 // unset otherwise, so an app exports exactly when it has somewhere to export to. An endpoint from the shell wins,
 // and an app with an endpoint, the collector's or the shell's, gets the other settings unless the shell sets them.
+// An empty endpoint is no endpoint, as the SDK reads it.
 func (e appEnv) addOTLPDefaults(otlpEndpoint string) {
-	if otlpEndpoint != "" {
-		e.setDefault(envOTLPEndpoint, otlpEndpoint)
+	if e.values[envOTLPEndpoint] == "" && otlpEndpoint != "" {
+		e.values[envOTLPEndpoint] = otlpEndpoint
 	}
-	if _, exports := e.values[envOTLPEndpoint]; exports {
+	if e.values[envOTLPEndpoint] != "" {
 		e.setDefault(envMetricExportInterval, metricExportInterval)
 		e.setDefault(envUseOpenTelemetry, "true")
+		e.setDefault(envUseOpenTelemetryCollector, "true")
 	}
 }
 
