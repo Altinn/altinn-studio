@@ -8,6 +8,9 @@ namespace Altinn.Studio.Designer.Models.Platform;
 /// </summary>
 public sealed class PlatformPublishedApps
 {
+    /// <summary>
+    /// The environment the counts are from.
+    /// </summary>
     public required string Environment { get; init; }
 
     /// <summary>
@@ -21,14 +24,35 @@ public sealed class PlatformPublishedApps
     /// </summary>
     public DateOnly? PeriodStart { get; init; }
 
+    /// <summary>
+    /// The number of published apps of all service owners at the latest count.
+    /// </summary>
     public required int AppCount { get; init; }
+
+    /// <summary>
+    /// The service owners that have a count that is still valid.
+    /// </summary>
     public required IReadOnlyList<ServiceOwnerPublishedApps> ServiceOwners { get; init; }
+
+    /// <summary>
+    /// The total of each day from <see cref="PeriodStart"/> to the latest count.
+    /// </summary>
     public required IReadOnlyList<PublishedAppsDay> History { get; init; }
 }
 
+/// <summary>
+/// The published apps of one service owner.
+/// </summary>
 public sealed class ServiceOwnerPublishedApps
 {
+    /// <summary>
+    /// The short name of the service owner.
+    /// </summary>
     public required string Org { get; init; }
+
+    /// <summary>
+    /// The number of apps at the service owner's latest count.
+    /// </summary>
     public required int AppCount { get; init; }
 
     /// <summary>
@@ -44,10 +68,28 @@ public sealed class ServiceOwnerPublishedApps
     public int? AppCountAtPeriodStart { get; init; }
 }
 
+/// <summary>
+/// The published apps of all service owners on one day.
+/// </summary>
 public sealed class PublishedAppsDay
 {
+    /// <summary>
+    /// The UTC day.
+    /// </summary>
     public required DateOnly Date { get; init; }
+
+    /// <summary>
+    /// The number of apps, with a service owner's previous count standing in when the day has none.
+    /// </summary>
     public required int AppCount { get; init; }
+
+    /// <summary>
+    /// The apps counted that day that were not in the same service owner's previous count.
+    /// </summary>
     public required int AddedCount { get; init; }
+
+    /// <summary>
+    /// The apps of the service owners' previous counts that were gone that day.
+    /// </summary>
     public required int RemovedCount { get; init; }
 }

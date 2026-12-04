@@ -11,6 +11,9 @@ using NpgsqlTypes;
 
 namespace Altinn.Studio.Designer.Repository.ORMImplementation;
 
+/// <summary>
+/// Stores the nightly counts of published apps in designer.published_apps_counts.
+/// </summary>
 public sealed class PublishedAppsRepository : IPublishedAppsRepository
 {
     // The first count of a service owner in an environment has nothing to compare with, so it adds and
@@ -63,11 +66,15 @@ public sealed class PublishedAppsRepository : IPublishedAppsRepository
 
     private readonly DesignerdbContext _dbContext;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PublishedAppsRepository"/> class.
+    /// </summary>
     public PublishedAppsRepository(DesignerdbContext dbContext)
     {
         _dbContext = dbContext;
     }
 
+    /// <inheritdoc />
     public async Task Upsert(PublishedAppsSnapshot snapshot, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -90,6 +97,7 @@ public sealed class PublishedAppsRepository : IPublishedAppsRepository
         );
     }
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<PublishedAppsDailyCount>> GetDailyCounts(
         string environment,
         DateOnly from,
@@ -113,7 +121,8 @@ public sealed class PublishedAppsRepository : IPublishedAppsRepository
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<int?> GetLatestAppCount(
+    /// <inheritdoc />
+    public async Task<PublishedAppsDailyCount?> GetLatestCount(
         string org,
         string environment,
         CancellationToken cancellationToken = default
@@ -123,10 +132,19 @@ public sealed class PublishedAppsRepository : IPublishedAppsRepository
             .PublishedAppsCounts.AsNoTracking()
             .Where(c => c.Org == org && c.Environment == environment)
             .OrderByDescending(c => c.CountedOn)
-            .Select(c => (int?)c.AppCount)
+            .Select(c => new PublishedAppsDailyCount
+            {
+                Org = c.Org,
+                CountedOn = c.CountedOn,
+                CountedAt = c.CountedAt,
+                AppCount = c.AppCount,
+                AddedCount = c.AddedCount,
+                RemovedCount = c.RemovedCount,
+            })
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
     public async Task<DateOnly?> GetLatestCountedOn(string environment, CancellationToken cancellationToken = default)
     {
         return await _dbContext

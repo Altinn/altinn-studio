@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Repository.Models.PublishedApps;
@@ -22,7 +23,7 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
         : base(dbFixture) { }
 
     [Fact]
-    public async Task UpsertAsync_FirstCount_ShouldStoreTheAppsWithoutCountingThemAsAdded()
+    public async Task Upsert_FirstCount_ShouldStoreTheAppsWithoutCountingThemAsAdded()
     {
         await Upsert(s_firstDay, "app1", "app2");
 
@@ -36,7 +37,7 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     [Fact]
-    public async Task UpsertAsync_LaterCount_ShouldCountAppsThatAreNewOrGoneSinceThePreviousCount()
+    public async Task Upsert_LaterCount_ShouldCountAppsThatAreNewOrGoneSinceThePreviousCount()
     {
         await Upsert(s_firstDay, "kept", "removed1", "removed2");
 
@@ -51,7 +52,7 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     [Fact]
-    public async Task UpsertAsync_AllAppsGoneAndBackAgain_ShouldCountEveryAppAsRemovedAndThenAdded()
+    public async Task Upsert_AllAppsGoneAndBackAgain_ShouldCountEveryAppAsRemovedAndThenAdded()
     {
         await Upsert(s_firstDay, "app1", "app2");
         await Upsert(s_firstDay.AddDays(1));
@@ -64,7 +65,7 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     [Fact]
-    public async Task UpsertAsync_SameDayAgain_ShouldReplaceTheCountAndCompareWithTheDayBefore()
+    public async Task Upsert_SameDayAgain_ShouldReplaceTheCountAndCompareWithTheDayBefore()
     {
         await Upsert(s_firstDay, "app1");
         await Upsert(s_firstDay.AddDays(1), "app1", "app2");
@@ -78,7 +79,7 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     [Fact]
-    public async Task UpsertAsync_ShouldOnlyCompareWithTheSameOrgAndEnvironment()
+    public async Task Upsert_ShouldOnlyCompareWithTheSameOrgAndEnvironment()
     {
         var repository = CreateRepository();
         await repository.Upsert(Snapshot(TestDataHelper.GenerateTestRepoName(), _environment, s_firstDay, "other"));
@@ -92,7 +93,7 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     [Fact]
-    public async Task GetDailyCountsAsync_ShouldReturnCountsFromTheDayAndOnwardsOldestFirst()
+    public async Task GetDailyCounts_ShouldReturnCountsFromTheDayAndOnwardsOldestFirst()
     {
         await Upsert(s_firstDay, "app1");
         await Upsert(s_firstDay.AddDays(1), "app1");
@@ -104,7 +105,7 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     [Fact]
-    public async Task GetLatestCountedOnAsync_ShouldReturnTheLatestDayOfTheEnvironmentOrNull()
+    public async Task GetLatestCountedOn_ShouldReturnTheLatestDayOfTheEnvironmentOrNull()
     {
         var repository = CreateRepository();
         Assert.Null(await repository.GetLatestCountedOn(_environment));
@@ -116,19 +117,24 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     [Fact]
-    public async Task GetLatestAppCountAsync_ShouldReturnTheLatestCountOfTheOrgInTheEnvironmentOrNull()
+    public async Task GetLatestCount_ShouldReturnTheLatestCountOfTheOrgInTheEnvironmentOrNull()
     {
         var repository = CreateRepository();
-        Assert.Null(await repository.GetLatestAppCount(_org, _environment));
+        Assert.Null(await repository.GetLatestCount(_org, _environment));
 
         await Upsert(s_firstDay, "app1");
         await Upsert(s_firstDay.AddDays(1), "app1", "app2");
+        await repository.Upsert(Snapshot($"{_org}-other", _environment, s_firstDay.AddDays(2), "x1", "x2", "x3"));
+        await repository.Upsert(Snapshot(_org, $"{_environment}-other", s_firstDay.AddDays(2), "y1"));
 
-        Assert.Equal(2, await repository.GetLatestAppCount(_org, _environment));
+        var latest = await repository.GetLatestCount(_org, _environment);
+        Assert.NotNull(latest);
+        Assert.Equal(s_firstDay.AddDays(1), latest.CountedOn);
+        Assert.Equal(2, latest.AppCount);
     }
 
     [Fact]
-    public async Task UpsertAsync_ShouldStoreTheAppNamesForTheNextComparison()
+    public async Task Upsert_ShouldStoreTheAppNamesForTheNextComparison()
     {
         await Upsert(s_firstDay, "b-app", "a-app", "a-app");
 
@@ -142,7 +148,7 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     private Task Upsert(DateOnly day, params string[] apps) =>
         CreateRepository().Upsert(Snapshot(_org, _environment, day, apps));
 
-    private async Task<System.Collections.Generic.IReadOnlyList<PublishedAppsDailyCount>> GetCounts() =>
+    private async Task<IReadOnlyList<PublishedAppsDailyCount>> GetCounts() =>
         await CreateRepository().GetDailyCounts(_environment, s_firstDay);
 
     private static PublishedAppsSnapshot Snapshot(string org, string environment, DateOnly day, params string[] apps) =>

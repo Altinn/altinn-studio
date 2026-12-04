@@ -12,6 +12,7 @@ using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.TypedHttpClients.RuntimeGateway;
 using Altinn.Studio.Designer.TypedHttpClients.RuntimeGateway.Models;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Quartz;
@@ -93,17 +94,32 @@ public class PublishedAppsCountJobTests
         Assert.Equal("ttd", Assert.Single(_snapshots).Org);
     }
 
-    [Fact]
-    public async Task Execute_WhenNoAppsAreListedButAppsWereCountedBefore_ShouldNotStoreTheEmptyList()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Execute_WhenNoAppsAreListedRightAfterAppsWereCounted_ShouldNotStoreTheEmptyList(int nightsAgo)
     {
         SetupOrgs("ttd");
         SetupEnvironments("ttd", "tt02");
         SetupDeployments("ttd", "tt02");
-        _repository.Setup(r => r.GetLatestAppCount("ttd", "tt02", It.IsAny<CancellationToken>())).ReturnsAsync(12);
+        SetupLatestCount("ttd", "tt02", appCount: 12, nightsAgo);
 
         await CreateJob().Execute(CreateContext());
 
         Assert.Empty(_snapshots);
+    }
+
+    [Fact]
+    public async Task Execute_WhenNoAppsAreListedForSeveralNights_ShouldStoreZero()
+    {
+        SetupOrgs("ttd");
+        SetupEnvironments("ttd", "tt02");
+        SetupDeployments("ttd", "tt02");
+        SetupLatestCount("ttd", "tt02", appCount: 12, PublishedAppsCountJobConstants.EmptyListConfirmNights);
+
+        await CreateJob().Execute(CreateContext());
+
+        Assert.Empty(Assert.Single(_snapshots).Apps);
     }
 
     [Theory]
@@ -114,13 +130,82 @@ public class PublishedAppsCountJobTests
         SetupOrgs("ttd");
         SetupEnvironments("ttd", "tt02");
         SetupDeployments("ttd", "tt02");
-        _repository
-            .Setup(r => r.GetLatestAppCount("ttd", "tt02", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(latestAppCount);
+        if (latestAppCount is not null)
+        {
+            SetupLatestCount("ttd", "tt02", latestAppCount.Value, nightsAgo: 1);
+        }
 
         await CreateJob().Execute(CreateContext());
 
         Assert.Empty(Assert.Single(_snapshots).Apps);
+    }
+
+    [Fact]
+    public async Task Execute_ShouldStoreTheEnvironmentUnderTheNameThePageReads()
+    {
+        SetupOrgs("ttd");
+        SetupEnvironments("ttd", "TT02");
+        SetupDeployments("ttd", "tt02", "app1");
+
+        await CreateJob().Execute(CreateContext());
+
+        Assert.Equal("tt02", Assert.Single(_snapshots).Environment);
+    }
+
+    [Fact]
+    public async Task Execute_WhenACallTimesOut_ShouldCountTheRest()
+    {
+        SetupOrgs("slow", "ttd");
+        SetupEnvironments("slow", "production");
+        SetupEnvironments("ttd", "production");
+        _runtimeGatewayClient
+            .Setup(c =>
+                c.GetAppDeployments("slow", AltinnEnvironment.FromName("production"), It.IsAny<CancellationToken>())
+            )
+            .ThrowsAsync(new TaskCanceledException("The request timed out."));
+        SetupDeployments("ttd", "production", "app1");
+
+        await CreateJob().Execute(CreateContext());
+
+        Assert.Equal("ttd", Assert.Single(_snapshots).Org);
+    }
+
+    [Fact]
+    public async Task Execute_WhenTheHostStops_ShouldStopCounting()
+    {
+        using var hostStopping = new CancellationTokenSource();
+        SetupOrgs("first", "second");
+        SetupEnvironments("first", "production");
+        SetupEnvironments("second", "production");
+        _runtimeGatewayClient
+            .Setup(c =>
+                c.GetAppDeployments("first", AltinnEnvironment.FromName("production"), It.IsAny<CancellationToken>())
+            )
+            .Returns(
+                async (string _, AltinnEnvironment _, CancellationToken cancellationToken) =>
+                {
+                    await hostStopping.CancelAsync();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return [];
+                }
+            );
+        SetupDeployments("second", "production", "app1");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CreateJob().Execute(CreateContext(hostStopping.Token))
+        );
+
+        Assert.Empty(_snapshots);
+    }
+
+    [Fact]
+    public async Task Execute_WhenTheOrgListCannotBeRead_ShouldFail()
+    {
+        _orgService
+            .Setup(s => s.GetOrgList(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("cdn down"));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => CreateJob().Execute(CreateContext()));
     }
 
     private PublishedAppsCountJob CreateJob()
@@ -130,16 +215,34 @@ public class PublishedAppsCountJobTests
             _environmentsService.Object,
             _runtimeGatewayClient.Object,
             _repository.Object,
-            new FakeTimeProvider(s_now)
+            new FakeTimeProvider(s_now),
+            NullLogger<PublishedAppsCountJob>.Instance
         );
     }
 
-    private static IJobExecutionContext CreateContext()
+    private static IJobExecutionContext CreateContext(CancellationToken cancellationToken = default)
     {
         var context = new Mock<IJobExecutionContext>();
-        context.Setup(c => c.CancellationToken).Returns(CancellationToken.None);
-        context.Setup(c => c.MergedJobDataMap).Returns(new JobDataMap());
+        context.Setup(c => c.CancellationToken).Returns(cancellationToken);
         return context.Object;
+    }
+
+    private void SetupLatestCount(string org, string environment, int appCount, int nightsAgo)
+    {
+        var countedAt = s_now.AddDays(-nightsAgo);
+        _repository
+            .Setup(r => r.GetLatestCount(org, environment, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                new PublishedAppsDailyCount
+                {
+                    Org = org,
+                    CountedOn = DateOnly.FromDateTime(countedAt.UtcDateTime),
+                    CountedAt = countedAt,
+                    AppCount = appCount,
+                    AddedCount = 0,
+                    RemovedCount = 0,
+                }
+            );
     }
 
     private void SetupOrgs(params string[] orgs)
