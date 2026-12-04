@@ -104,6 +104,11 @@ public class ReleaseService : IReleaseService
                 appStatus.Value,
                 cancellationToken
             );
+            release.AppStatus = appStatus;
+        }
+        else
+        {
+            release.AppStatus = await GetCommittedAppStatus(release);
         }
 
         var (deployToken, authHeaderName) = await GetDeployTokenAsync(httpContext);
@@ -172,6 +177,35 @@ public class ReleaseService : IReleaseService
         releaseEntity.Build.Finished = release.Build.Finished;
 
         await _releaseRepository.Update(releaseEntity);
+    }
+
+    /// <summary>
+    /// Reads the status already committed in the built commit. The status on the release is only shown in the release
+    /// list, so a failure to read it is logged and does not stop the build.
+    /// </summary>
+    private async Task<AppStatus?> GetCommittedAppStatus(ReleaseEntity release)
+    {
+        try
+        {
+            string appMetadataJson = await _applicationMetadataService.GetApplicationMetadataJsonFromSpecificReference(
+                release.Org,
+                release.App,
+                release.TargetCommitish
+            );
+            AppStatus? committedAppStatus = ApplicationMetadataJsonHelper.GetStatus(appMetadataJson);
+            return committedAppStatus?.IsReleaseStatus() == true ? committedAppStatus : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                ex,
+                "Could not read the app status in commit {CommitId} of {Org}/{App}",
+                release.TargetCommitish,
+                release.Org,
+                release.App
+            );
+            return null;
+        }
     }
 
     private async Task ValidateUniquenessOfRelease(ReleaseEntity release, CancellationToken _)
