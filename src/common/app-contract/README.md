@@ -7,9 +7,9 @@ contract, and [app.schema.json](app.schema.json) validates `deployment/app.yaml`
 The app libraries, studioctl, the deploy pipeline and the runtime operator read these files when they are built or run,
 and keep no copy. Each tests against [testdata/app-yaml](testdata/app-yaml).
 
-The build records each release's runtime version as an image label, so the deploy never infers it. The build pipeline
-runs [Altinn.Studio.AppContract](../dotnet/Altinn.Studio.AppContract) for this:
+Go code imports `altinn.studio/app-contract`, a module in this folder that embeds the files and reads `app.yaml`
+as YAML 1.2. .NET code uses `AppContractFile` in
+[Altinn.Studio.Common](../dotnet/Altinn.Studio.Common/src/AppContract/AppContractFile.cs).
 
-```sh
-dotnet run --project src/common/dotnet/Altinn.Studio.AppContract -- image-labels <app directory>
-```
+[RuntimeVersionDecision](../dotnet/Altinn.Studio.Common/src/Domain/App/RuntimeVersionDecision.cs) decides an app's
+runtime version from its files.
