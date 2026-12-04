@@ -8,7 +8,7 @@ namespace Altinn.Studio.AppContract;
 /// <summary>An app's files in a directory on disk, such as the build's clone of its repository.</summary>
 internal sealed class AppDirectory : AppSource
 {
-    // The readers want project files, props files, an index page and settings files. Larger files are not those.
+    // The files the readers want are much smaller.
     private const long MaxReadSize = 4 << 20;
     private const int MaxFiles = 100_000;
 

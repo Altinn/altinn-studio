@@ -8,10 +8,7 @@ using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppContract;
 
-/// <summary>
-/// What the build needs from the contract file, <c>src/common/app-contract/app-contract.json</c>, which is embedded
-/// when the tool is built.
-/// </summary>
+/// <summary>What the build needs from the contract file, which the tool embeds.</summary>
 internal sealed record AppContractFile(
     string RuntimeVersionLabel,
     string AltinnAppVersionLabel,
