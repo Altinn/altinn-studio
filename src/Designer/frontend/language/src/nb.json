@@ -248,6 +248,7 @@
   "api_errors.ModelWithTheSameTypeNameExists": "Det er allerede et skjema som produserer modellen med navnet du har oppgitt",
   "api_errors.ResourceNotFound": "Studio prøver å finne en fil som ikke finnes.",
   "api_errors.ResourcePublishingError": "Det oppsto en feil under publisering av metadata til Ressursregisteret.",
+  "api_errors.RuntimeVersionUnclear": "Studio kan ikke avgjøre hvilken versjon av kjøremiljøet appen skal bruke. Sjekk at appen bruker en utgitt versjon av Altinn.App, og at deployment/app.yaml er gyldig.",
   "api_errors.SessionExpired": "Du blir logget ut fordi økten din har utløpt. Logg inn på nytt.",
   "api_errors.Unauthorized": "Handlingen du prøver å utføre krever rettigheter du ikke har. Du blir nå logget ut.",
   "api_errors.UploadedImageNotValid": "Det opplastede bildet er ikke en gyldig filtype",

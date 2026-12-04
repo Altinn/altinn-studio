@@ -62,4 +62,16 @@ public class ReleaseBuildInputsEntity
     /// </summary>
     [JsonProperty("maskinportenScopes")]
     public List<string> MaskinportenScopes { get; set; }
+
+    /// <summary>
+    /// The runtime version, or <c>null</c> for a legacy app.
+    /// </summary>
+    [JsonProperty("runtimeVersion")]
+    public int? RuntimeVersion { get; set; }
+
+    /// <summary>
+    /// The exact Altinn.App version the app references, if any.
+    /// </summary>
+    [JsonProperty("altinnAppVersion")]
+    public string AltinnAppVersion { get; set; }
 }

@@ -17,6 +17,7 @@ using Altinn.Studio.Designer.Repository.Implementation;
 using Altinn.Studio.Designer.Repository.ORMImplementation;
 using Altinn.Studio.Designer.Repository.ORMImplementation.Data;
 using Altinn.Studio.Designer.Services.Implementation;
+using Altinn.Studio.Designer.Services.Implementation.AppContract;
 using Altinn.Studio.Designer.Services.Implementation.Assistant;
 using Altinn.Studio.Designer.Services.Implementation.GitOps;
 using Altinn.Studio.Designer.Services.Implementation.Organisation;
@@ -113,6 +114,7 @@ public static class ServiceRegistration
         services.AddScoped<ICanUseFeatureEvaluator, CanUseAiAssistantEvaluator>();
         services.AddScoped<ICanUseAiAssistantEvaluator, CanUseAiAssistantEvaluator>();
         services.AddTransient<IReleaseService, ReleaseService>();
+        services.AddTransient<IAppRuntimeVersionReader, AppRuntimeVersionReader>();
         services.AddTransient<IDeploymentService, DeploymentService>();
         services.AddTransient<AppRuntime>();
         services.AddTransient<IAppScopesService, AppScopesService>();

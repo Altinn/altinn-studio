@@ -1,10 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Filters;
+using Altinn.Studio.Designer.Filters.Releases;
 using Altinn.Studio.Designer.Infrastructure.ApiKeyAuth;
 using Altinn.Studio.Designer.ModelBinding.Constants;
 using Altinn.Studio.Designer.Repository.Models;
+using Altinn.Studio.Designer.Services.Implementation.AppContract;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Enums;
 using Altinn.Studio.Designer.ViewModels.Request;
@@ -87,6 +91,20 @@ public class ReleasesController : ControllerBase
             return BadRequest(ModelState);
         }
 
-        return Created(string.Empty, await _releaseService.CreateAsync(release));
+        try
+        {
+            return Created(string.Empty, await _releaseService.CreateAsync(release));
+        }
+        catch (AppRuntimeVersionException ex)
+        {
+            return BadRequest(
+                ProblemDetailsUtils.GenerateProblemDetails(
+                    ex,
+                    ReleaseErrorCodes.RuntimeVersionUnclear,
+                    HttpStatusCode.BadRequest,
+                    [.. ex.Details]
+                )
+            );
+        }
     }
 }
