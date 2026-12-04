@@ -201,6 +201,66 @@ public class InstanceMutationResponseContractTests
     }
 
     [Fact]
+    public async Task Apply_WhenReadingTheResultFailsAfterTheCommit_KeepsTheRecordSoTheRetryAddsNoEvent()
+    {
+        await using var storage = new LocalStorageFixture();
+        Instance instance = await storage.CreateInstance();
+        Guid instanceGuid = Guid.Parse(instance.Id.Split('/')[1]);
+        InstanceVersionResult initialVersions = await storage.InstanceRepository.ReadVersions(
+            instanceGuid
+        );
+        // Events and a caller result alone leave the instance version as it is, so only the record tells a retry
+        // that the mutation committed.
+        var mutation = new InstanceMutationCommit(
+            CreateDataElements: [],
+            UpdateDataElements: [],
+            DeleteDataElements: [],
+            InstanceUpdates: MutationInstance(instance),
+            InstanceUpdateProperties: [],
+            ExpectedInstanceVersion: initialVersions.InstanceVersion,
+            ExpectedProcessStateVersion: initialVersions.ProcessStateVersion,
+            InstanceEvents:
+            [
+                new InstanceEvent
+                {
+                    EventType = InstanceEventType.Saved.ToString(),
+                    InstanceId = instance.Id,
+                    InstanceOwnerPartyId = instance.InstanceOwner.PartyId,
+                    Created = DateTime.UtcNow,
+                },
+            ],
+            IdempotencyKey: "events-only-unreadable-result",
+            CallerResult: """{"kind":"completed"}"""
+        );
+        // Only the read of the result lists the instance's data elements, so an unreadable one fails it alone.
+        string dataFolder = Path.Combine(
+            storage.Root,
+            storage.Settings.DocumentDbFolder,
+            storage.Settings.DataCollectionFolder,
+            instanceGuid.ToString()
+        );
+        Directory.CreateDirectory(dataFolder);
+        string unreadable = Path.Combine(dataFolder, "unreadable.json");
+        await File.WriteAllTextAsync(unreadable, "not json");
+
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            storage.MutationRepository.Apply(instanceGuid, instanceInternalId: 0, mutation)
+        );
+        File.Delete(unreadable);
+        InstanceMutationApplyResult retried = await storage.MutationRepository.Apply(
+            instanceGuid,
+            instanceInternalId: 0,
+            mutation
+        );
+
+        Assert.True(retried.Replayed);
+        Assert.Equal("""{"kind":"completed"}""", retried.CallerResult);
+        Assert.Single(
+            await storage.InstanceEventRepository.ListInstanceEvents(instance.Id, null, null, null)
+        );
+    }
+
+    [Fact]
     public async Task Apply_VersionMismatch_PersistsNoInstanceEvents()
     {
         await using var storage = new LocalStorageFixture();
