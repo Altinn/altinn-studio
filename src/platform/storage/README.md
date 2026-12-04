@@ -34,7 +34,9 @@ deployment. The platform Key Vault, the storage accounts and PostgreSQL each hav
 PostgreSQL and the storage accounts have to let DIS Core's network in.
 
 Storage in DIS Core and in the platform cluster can use the same database. The one in the platform cluster then
-migrates it, sends what is in the outbox, and runs the cleanup jobs.
+migrates it and runs the cleanup jobs. Storage in DIS Core neither queues nor sends changes to Dialogporten
+(`WolverineSettings__EnableSending`), which is how the platform cluster is set up in at22 too. In an environment where
+the platform cluster sends them, Storage in DIS Core has to as well, or the changes made through it are left out.
 
 ## Getting Started
 
