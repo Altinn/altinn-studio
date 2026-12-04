@@ -333,7 +333,7 @@ public class SignControllerTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
         Assert.Equal(
-            "application/json; charset=utf-8",
+            "application/problem+json; charset=utf-8",
             response.Content.Headers.ContentType?.ToString()
         );
         Assert.Equal("9", response.Headers.GetValues(StorageHeaders.InstanceVersion).Single());
