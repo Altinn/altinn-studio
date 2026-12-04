@@ -11,17 +11,22 @@
   gap: var(--ds-size-1);
 }
 
-/* Free text from the engine and the app, shown as it came: not translated, and at the size of the
-   text around it. */
+/* An identifier from the app, such as an exception type, at the size of the text around it. */
 .engineText {
   font-family: 'Courier New', monospace;
   font-size: inherit;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
+.errorKind {
+  color: var(--ds-color-neutral-text-subtle);
+}
+
+/* A message from the engine or the app, shown as it came: not translated. */
 .message {
   display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .task {

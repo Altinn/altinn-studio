@@ -136,7 +136,6 @@
   "admin.workflows.failure_groups.resume.scope.all": "Alle {{count}}",
   "admin.workflows.failure_groups.resume.scope.test": "Test med {{count}} først",
   "admin.workflows.failure_groups.resume.variant": "Bare arbeidsflyter med denne feilmeldingen blir tatt med. Stjernene står for ID-er, tidspunkter og tall som varierer fra feil til feil.",
-  "admin.workflows.failure_groups.show_message": "Vis feilmelding",
   "admin.workflows.failure_groups.task": "Prosessteg: {{task}}",
   "admin.workflows.failure_groups.title": "Feil etter årsak",
   "admin.workflows.failure_groups.variants.hide": "Skjul feilmeldingene",

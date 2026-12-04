@@ -13,13 +13,16 @@ import type {
 import {
   MAX_RESUME_REQUEST_SIZE,
   TEST_BATCH_SIZE,
+  failureGroupErrorType,
   failureGroupKey,
+  failureGroupMessageText,
   failureGroupStepName,
   failureGroupTask,
   hasSeveralMessages,
   resumeFailureGroup,
   resumeTargetCount,
   summarizeResumedWorkflows,
+  variantMessageLead,
   variantMessageTexts,
 } from './failureGroups';
 
@@ -172,6 +175,77 @@ describe('variantMessageTexts', () => {
     });
 
     expect(variantMessageTexts(mixed)).toEqual(messages);
+  });
+});
+
+describe('variantMessageLead', () => {
+  const problem = (detail: string): string =>
+    `AppCommand failed with client error UnprocessableEntity: {"title":"ServiceTaskFailedException","status":422,"detail":"${detail}"}`;
+  const withMessages = (messages: string[]): WorkflowFailureGroup =>
+    group({
+      messageVariantCount: messages.length,
+      messageVariants: messages.map((m) => variant(m)),
+    });
+
+  it('is what the details all start with, up to their last shared colon', () => {
+    const mixed = withMessages([
+      problem(
+        "Service task 'verify' failed: Cost centre lookup failed for *: registry answered 404.",
+      ),
+      problem("Service task 'verify' failed: Cost centre is closed."),
+    ]);
+
+    expect(variantMessageLead(mixed)).toBe("Service task 'verify' failed: ");
+  });
+
+  it('is empty when the details share no start that ends in a colon', () => {
+    expect(
+      variantMessageLead(withMessages([problem('Archive is down'), problem('Archive is full')])),
+    ).toBe('');
+  });
+
+  it('is empty when a detail is nothing more than the shared start', () => {
+    const mixed = withMessages([problem('Archive failed: '), problem('Archive failed: no room')]);
+
+    expect(variantMessageLead(mixed)).toBe('');
+  });
+
+  it('is empty when the variants are listed with their whole messages', () => {
+    const mixed = withMessages(['Step failed: timed out', 'Step failed: refused']);
+
+    expect(variantMessageLead(mixed)).toBe('');
+  });
+});
+
+describe('failureGroupMessageText', () => {
+  it("is the detail of the app's problem", () => {
+    const message =
+      'AppCommand failed with client error UnprocessableEntity: {"title":"Not specified","status":422,"detail":"Could not read form data."}';
+
+    expect(failureGroupMessageText(group({ messageVariants: [variant(message)] }))).toBe(
+      'Could not read form data.',
+    );
+    expect(failureGroupMessageText(group({ sampleMessage: message }))).toBe(
+      'Could not read form data.',
+    );
+  });
+
+  it('is the message as it came when it is no problem with a detail', () => {
+    expect(failureGroupMessageText(group({ sampleMessage: 'Timed out after 30 seconds' }))).toBe(
+      'Timed out after 30 seconds',
+    );
+    expect(failureGroupMessageText(group())).toBeUndefined();
+  });
+});
+
+describe('failureGroupErrorType', () => {
+  it('is the error type the failures have', () => {
+    expect(failureGroupErrorType(group())).toBe('System.NullReferenceException');
+  });
+
+  it('is nothing when the app libraries sent their placeholder for a failure without one', () => {
+    expect(failureGroupErrorType(group({ errorType: 'Not specified' }))).toBeUndefined();
+    expect(failureGroupErrorType(group({ errorType: null }))).toBeUndefined();
   });
 });
 

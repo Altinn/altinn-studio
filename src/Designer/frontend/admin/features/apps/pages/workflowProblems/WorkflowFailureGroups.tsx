@@ -3,7 +3,6 @@ import type { ChangeEvent, ReactElement } from 'react';
 import {
   StudioAlert,
   StudioButton,
-  StudioDetails,
   StudioDialog,
   StudioHeading,
   StudioParagraph,
@@ -19,7 +18,6 @@ import { useResumeFailedWorkflowsMutation } from 'admin/features/apps/hooks/muta
 import type { TaskNameOf } from 'admin/features/apps/hooks/useTaskNames';
 import { useTaskNames } from 'admin/features/apps/hooks/useTaskNames';
 import type { WorkflowFailureGroup } from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
-import { formatEngineErrorMessage } from 'admin/features/apps/utils/engineErrorMessage';
 import type {
   ResumeGroupResult,
   ResumeScope,
@@ -29,11 +27,14 @@ import {
   DEFAULT_PER_MINUTE,
   PER_MINUTE_OPTIONS,
   TEST_BATCH_SIZE,
+  failureGroupErrorType,
   failureGroupKey,
+  failureGroupMessageText,
   failureGroupStepName,
   failureGroupTask,
   hasSeveralMessages,
   resumeTargetCount,
+  variantMessageLead,
   variantMessageTexts,
 } from 'admin/features/apps/utils/failureGroups';
 import { formatDateAndTime } from 'admin/features/apps/utils/formatDateAndTime';
@@ -124,6 +125,7 @@ export const WorkflowFailureGroups = ({
   const renderResumeDialog = (target: ResumeTarget, variantText?: string) => (
     <ResumeGroupDialog
       target={target}
+      buttonVariant={target.variant ? 'tertiary' : 'secondary'}
       stepName={failureGroupStepName(target.group, t, taskNameOf)}
       variantText={variantText}
       evaluatedAt={data?.evaluatedAt}
@@ -172,6 +174,7 @@ export const WorkflowFailureGroups = ({
               const key = failureGroupKey({ group });
               const isOpen = hasSeveralMessages(group) && openGroups.includes(key);
               const variantTexts = variantMessageTexts(group);
+              const lead = variantMessageLead(group);
               return (
                 <Fragment key={key}>
                   <StudioTable.Row>
@@ -204,7 +207,7 @@ export const WorkflowFailureGroups = ({
                       >
                         <StudioTable.Cell />
                         <StudioTable.Cell>
-                          <VariantMessage text={variantTexts[index]} />
+                          <VariantMessage text={variantTexts[index].slice(lead.length)} />
                         </StudioTable.Cell>
                         <StudioTable.Cell>{variant.count}</StudioTable.Cell>
                         <StudioTable.Cell className={classes.oneLine}>
@@ -270,24 +273,30 @@ type FailureCauseProps = {
 };
 
 /**
- * The error the group shares. A group with one message shows it on request. A group with several
- * offers to list them instead, since each of them may be a cause of its own. The error type and the
- * message are the app's own text, so they are shown as they came and set apart as technical output.
+ * The error the group shares, and under it the message when its failures have one. A group with
+ * several messages says what they all start with, and offers to list them, since each of them may
+ * be a cause of its own. The error type and the messages are the app's own text, shown as they came.
  */
 const FailureCause = ({ group, isOpen, onToggle }: FailureCauseProps): ReactElement => {
   const { t } = useTranslation();
   const severalMessages = hasSeveralMessages(group);
+  const errorType = failureGroupErrorType(group);
+  const httpStatus =
+    group.httpStatusCode == null
+      ? undefined
+      : t('admin.workflows.error.http_status', { status: group.httpStatusCode });
+  const messageText = severalMessages
+    ? variantMessageLead(group).replace(/:\s*$/, '')
+    : failureGroupMessageText(group);
   return (
     <div className={classes.cause}>
-      <span>
-        {group.errorType ? (
-          <code className={classes.engineText}>{group.errorType}</code>
-        ) : (
-          t('admin.workflows.failure_groups.no_error_type')
-        )}
-        {group.httpStatusCode != null &&
-          ` · ${t('admin.workflows.error.http_status', { status: group.httpStatusCode })}`}
+      <span className={classes.errorKind}>
+        {errorType && <code className={classes.engineText}>{errorType}</code>}
+        {errorType && httpStatus && ' · '}
+        {httpStatus}
+        {!errorType && !httpStatus && t('admin.workflows.failure_groups.no_error_type')}
       </span>
+      {messageText && <span className={classes.message}>{messageText}</span>}
       {severalMessages && (
         <StudioButton
           data-size='sm'
@@ -303,18 +312,6 @@ const FailureCause = ({ group, isOpen, onToggle }: FailureCauseProps): ReactElem
               })}
         </StudioButton>
       )}
-      {!severalMessages && group.sampleMessage && (
-        <StudioDetails data-size='sm'>
-          <StudioDetails.Summary>
-            {t('admin.workflows.failure_groups.show_message')}
-          </StudioDetails.Summary>
-          <StudioDetails.Content>
-            <code className={`${classes.engineText} ${classes.message}`}>
-              {formatEngineErrorMessage(group.sampleMessage)}
-            </code>
-          </StudioDetails.Content>
-        </StudioDetails>
-      )}
     </div>
   );
 };
@@ -325,7 +322,7 @@ const VariantMessage = ({ text }: { text: string }): ReactElement => {
   if (!text) {
     return <span>{t('admin.workflows.failure_groups.variants.no_message')}</span>;
   }
-  return <code className={`${classes.engineText} ${classes.message}`}>{text}</code>;
+  return <span className={classes.message}>{text}</span>;
 };
 
 /** The newest failure's instance, when the engine's collection key is an instance id. */
@@ -346,6 +343,8 @@ const ExampleInstanceLink = ({
 
 type ResumeGroupDialogProps = {
   target: ResumeTarget;
+  /** How much the button that opens the dialog stands out in the table. */
+  buttonVariant: 'secondary' | 'tertiary';
   /** What the failed step is called in the table. */
   stepName: string;
   /** What the target's message variant is listed as, when the target is one. */
@@ -365,6 +364,7 @@ type ResumeGroupDialogProps = {
  */
 const ResumeGroupDialog = ({
   target,
+  buttonVariant,
   stepName,
   variantText,
   evaluatedAt,
@@ -398,7 +398,7 @@ const ResumeGroupDialog = ({
     <>
       <StudioButton
         data-size='sm'
-        variant='secondary'
+        variant={buttonVariant}
         disabled={isPending || disabled}
         onClick={handleOpen}
       >

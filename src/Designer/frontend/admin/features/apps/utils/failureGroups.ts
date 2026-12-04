@@ -5,7 +5,7 @@ import type {
   WorkflowFailureMessageVariant,
 } from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
 import type { WorkflowStatus } from 'admin/features/apps/types/workflows/WorkflowStatus';
-import { readEngineErrorMessage } from './engineErrorMessage';
+import { formatEngineErrorMessage, readEngineErrorMessage } from './engineErrorMessage';
 import type { TFunction } from 'i18next';
 import type { TaskNameOf } from 'admin/features/apps/hooks/useTaskNames';
 import { stepDisplayName } from './stepNames';
@@ -73,12 +73,74 @@ export function hasSeveralMessages(group: WorkflowFailureGroup): boolean {
  * same, every variant of the group is listed with its whole message instead.
  */
 export function variantMessageTexts(group: WorkflowFailureGroup): string[] {
-  const whole = group.messageVariants.map((variant) => variant.normalizedMessage);
-  const details = whole.map((message) => readEngineErrorMessage(message).detail);
+  return variantDetails(group) ?? group.messageVariants.map((variant) => variant.normalizedMessage);
+}
+
+/**
+ * What the listed variants of a group all start with, for the group's row to say once. Empty when
+ * the variants are listed with their whole messages, which start with the engine's own words.
+ */
+export function variantMessageLead(group: WorkflowFailureGroup): string {
+  return sharedMessageLead(variantDetails(group) ?? []);
+}
+
+function variantDetails(group: WorkflowFailureGroup): string[] | undefined {
+  const details = group.messageVariants.map(
+    (variant) => readEngineErrorMessage(variant.normalizedMessage).detail,
+  );
   const allDistinct = new Set(details).size === details.length;
   return details.every((detail) => detail !== undefined) && allDistinct
     ? (details as string[])
-    : whole;
+    : undefined;
+}
+
+const LEAD_END = ': ';
+
+/**
+ * What the given message texts all start with, up to and including their last shared colon, such
+ * as "Service task 'archive' failed: ". A table that lists the texts under each other can then say
+ * it once. Empty when there is one text only, when they share no such start, or when one of them
+ * is nothing more than it.
+ */
+function sharedMessageLead(texts: string[]): string {
+  if (texts.length < 2) {
+    return '';
+  }
+  const [first, ...others] = texts;
+  let shared = first.length;
+  for (const text of others) {
+    let index = 0;
+    while (index < shared && index < text.length && text[index] === first[index]) {
+      index += 1;
+    }
+    shared = index;
+  }
+  const leadEnd = first.slice(0, shared).lastIndexOf(LEAD_END);
+  if (leadEnd < 0) {
+    return '';
+  }
+  const lead = first.slice(0, leadEnd + LEAD_END.length);
+  return texts.some((text) => text.length === lead.length) ? '' : lead;
+}
+
+/**
+ * What the message of a group reads as when all its failures have the same one: the `detail` of
+ * the app's problem, and otherwise the message as it came.
+ */
+export function failureGroupMessageText(group: WorkflowFailureGroup): string | undefined {
+  const message = group.messageVariants[0]?.normalizedMessage || group.sampleMessage;
+  if (!message) {
+    return undefined;
+  }
+  return readEngineErrorMessage(message).detail ?? formatEngineErrorMessage(message);
+}
+
+/** What the app libraries send as the error type of a failure that has none. */
+const NO_ERROR_TYPE = 'Not specified';
+
+/** The group's error type, when its failures have one. */
+export function failureGroupErrorType(group: WorkflowFailureGroup): string | undefined {
+  return group.errorType && group.errorType !== NO_ERROR_TYPE ? group.errorType : undefined;
 }
 
 /** A failure group knows the step that failed, not the workflows it failed in. */

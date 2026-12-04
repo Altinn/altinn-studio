@@ -148,6 +148,65 @@ describe('WorkflowFailureGroups', () => {
     expect(untyped.queryByRole('link')).not.toBeInTheDocument();
   });
 
+  it('shows the message of a group whose failures have the same one, and no placeholder error type', async () => {
+    respondWithGroups([
+      {
+        ...smallGroup,
+        httpStatusCode: 422,
+        errorType: 'Not specified',
+        sampleMessage:
+          'AppCommand failed with client error UnprocessableEntity: {"title":"Not specified","status":422,"detail":"Could not read form data."}',
+      },
+    ]);
+    renderFailureGroups();
+
+    const row = within(await screen.findByRole('row', { name: /EndTask: 0/ }));
+    expect(row.getByText('Could not read form data.')).toBeInTheDocument();
+    expect(
+      row.getByText(textMock('admin.workflows.error.http_status', { status: 422 })),
+    ).toBeInTheDocument();
+    expect(row.queryByText(/Not specified/)).not.toBeInTheDocument();
+    expect(row.queryByText(/AppCommand failed/)).not.toBeInTheDocument();
+  });
+
+  it('says once what the messages of a group all start with', async () => {
+    const user = userEvent.setup();
+    const problem = (detail: string): string =>
+      `AppCommand failed with client error UnprocessableEntity: {"title":"ServiceTaskFailedException","status":422,"detail":"${detail}"}`;
+    respondWithGroups([
+      {
+        ...mixedGroup,
+        messageVariants: [
+          {
+            ...mixedGroup.messageVariants[0],
+            normalizedMessage: problem(
+              "Service task 'verify' failed: Cost centre lookup failed for *",
+            ),
+          },
+          {
+            ...mixedGroup.messageVariants[1],
+            normalizedMessage: problem("Service task 'verify' failed: The registry is closed"),
+          },
+        ],
+      },
+    ]);
+    renderFailureGroups();
+    const groupRow = within(await screen.findByRole('row', { name: /SendToArchive/ }));
+    expect(groupRow.getByText("Service task 'verify' failed")).toBeInTheDocument();
+
+    await showVariants(user);
+
+    const row = within(screen.getByRole('row', { name: /^Cost centre lookup failed for \*/ }));
+    await user.click(
+      row.getByRole('button', { name: textMock('admin.workflows.failure_groups.resume') }),
+    );
+    expect(
+      within(screen.getByRole('dialog')).getByText(
+        "Service task 'verify' failed: Cost centre lookup failed for *",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('says which process task the failed step ran for, by the name the app gives the task', async () => {
     respondWithGroups([
       {
