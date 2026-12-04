@@ -52,48 +52,68 @@ spec:
           queue_size: 268435456
 
     processors:
-      # Only the load balancer's spans reach spanmetrics/loadbalancer_requests.
       filter/loadbalancer_spans:
         error_mode: ignore
         traces:
           span:
             - resource.attributes["service.name"] != "studio-loadbalancer"
-      # spanmetrics weights each span by the sampling threshold in its trace state. nginx traces every request but
-      # copies the trace state from the caller's traceparent, so one request with a 25% threshold would count as four.
-      # Only this branch's copy of the spans loses it; the trace pipelines keep it.
-      transform/loadbalancer_trace_state:
+      # nginx names its span attributes after semantic conventions 1.16, so this branch's copy of the spans gets the
+      # current names that http.server.request.duration uses. nginx passes on any method a client sends, so methods
+      # outside the standard set become _OTHER, as the conventions say.
+      # spanmetrics also weights each span by the sampling threshold in its trace state, which nginx copies from the
+      # caller's traceparent. nginx traces every request, so the trace state is cleared and each span counts once.
+      transform/loadbalancer_spans:
         error_mode: ignore
         trace_statements:
           - context: span
             statements:
               - set(span.trace_state, "")
-      # spanmetrics names its counter after its namespace, with .calls added.
-      transform/loadbalancer_requests:
+              - set(span.attributes["http.request.method"], span.attributes["http.method"]) where span.attributes["http.method"] != nil
+              - set(span.attributes["http.request.method"], "_OTHER") where span.attributes["http.request.method"] != nil and not IsMatch(span.attributes["http.request.method"], "^(CONNECT|DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT|TRACE)$")
+              - set(span.attributes["http.response.status_code"], span.attributes["http.status_code"]) where span.attributes["http.status_code"] != nil
+              - set(span.attributes["error.type"], String(span.attributes["http.status_code"])) where span.attributes["http.status_code"] != nil and span.attributes["http.status_code"] >= 500
+              - set(span.attributes["url.scheme"], span.attributes["http.scheme"]) where span.attributes["http.scheme"] != nil
+      # spanmetrics also makes a calls counter, which the histogram's count already gives.
+      filter/loadbalancer_calls:
+        error_mode: ignore
+        metrics:
+          metric:
+            - metric.name == "http.server.request.calls"
+      transform/loadbalancer_duration:
         error_mode: ignore
         metric_statements:
           - context: metric
             statements:
-              - set(metric.name, "altinn.loadbalancer.requests") where metric.name == "altinn.loadbalancer.calls"
-              - set(metric.description, "Traced requests to the load balancer over TLS, by TLS version and key exchange group.") where metric.name == "altinn.loadbalancer.requests"
+              - set(metric.description, "Duration of HTTP server requests.") where metric.name == "http.server.request.duration"
 
     connectors:
       forward/traces: {}
       forward/logs: {}
-      # nginx's OpenTelemetry module exports only traces, so the load balancer's request counter is derived from its
-      # spans, before tail sampling drops most of them. It leaves out what nginx doesn't trace: SignalR's /hubs/, the
-      # observability endpoint, the plain HTTP redirect and preview's host. It counts by the TLS version and key exchange group the load
-      # balancer sets on its spans (src/load-balancer/k8s/ssl/ssl.conf), to show how much traffic uses TLS 1.2 or a
-      # key exchange without ML-KEM. The router spreads the spans over both gateways, and each counts its share. The
-      # counter is cumulative, as Victoria expects, and spanmetrics adds collector.instance.id to keep the two
-      # gateways' series apart. A query sums over it.
-      spanmetrics/loadbalancer_requests:
-        namespace: altinn.loadbalancer
+      # nginx's OpenTelemetry module exports traces but no metrics, so the load balancer's http.server.request.duration
+      # is made here from its spans, before tail sampling. Each gateway counts the spans the router sends it, and
+      # spanmetrics adds collector.instance.id to keep the two gateways' series apart.
+      # Requests nginx doesn't trace are missing: SignalR's /hubs/, the observability endpoint, the plain HTTP redirect
+      # and preview's host. http.route is left out: the span names hold Designer's route templates, hundreds of them,
+      # and Designer's own http.server.request.duration has them.
+      spanmetrics/loadbalancer_http:
+        namespace: http.server.request
         histogram:
-          disable: true
+          unit: s
+          # The buckets the semantic conventions advise, as the .NET services use.
+          explicit:
+            buckets: [5ms, 10ms, 25ms, 50ms, 75ms, 100ms, 250ms, 500ms, 750ms, 1s, 2.5s, 5s, 7.5s, 10s]
         exclude_dimensions: [span.name, span.kind, status.code]
         dimensions:
+          - name: http.request.method
+          - name: http.response.status_code
+          - name: error.type
+          - name: url.scheme
+          # Set by the load balancer (src/load-balancer/k8s/ssl/ssl.conf), to show how much traffic uses TLS 1.2 or a
+          # key exchange without ML-KEM.
           - name: tls.protocol.version
           - name: tls.curve
+        # Beyond this many attribute sets per load balancer pod, the rest go to one series marked otel.metric.overflow.
+        aggregation_cardinality_limit: 500
         metrics_flush_interval: 30s
         # A load balancer pod's series stop 15 minutes after its last span, rather than staying with the gateway.
         metrics_expiration: 15m
@@ -137,11 +157,11 @@ spec:
           receivers: [forward/logs]
           processors: [batch]
           exporters: [otlp_http/victoria]
-        traces/loadbalancer_requests:
+        traces/loadbalancer_http:
           receivers: [forward/traces]
-          processors: [filter/loadbalancer_spans, transform/loadbalancer_trace_state]
-          exporters: [spanmetrics/loadbalancer_requests]
-        metrics/loadbalancer_requests:
-          receivers: [spanmetrics/loadbalancer_requests]
-          processors: [transform/loadbalancer_requests, batch/metrics]
+          processors: [filter/loadbalancer_spans, transform/loadbalancer_spans]
+          exporters: [spanmetrics/loadbalancer_http]
+        metrics/loadbalancer_http:
+          receivers: [spanmetrics/loadbalancer_http]
+          processors: [filter/loadbalancer_calls, transform/loadbalancer_duration, batch/metrics]
           exporters: [otlp_http/victoria]

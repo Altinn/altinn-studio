@@ -323,9 +323,9 @@ section.
 - The gateway samples traces, as [Sampling](#sampling) describes. A service sets `altinn.sampling` only to mark a
   trace to be kept.
 
-The pipeline derives one metric from spans: in Studio's clusters, the gateway counts the load balancer's requests in
-`altinn.loadbalancer.requests`, as [Exceptions](#exceptions) describes. Otherwise a service emits the metrics it needs
-itself.
+A service emits the metrics it needs itself. The one exception is the load balancer: nginx's OpenTelemetry module
+exports no metrics, so in Studio's clusters the gateway makes the load balancer's `http.server.request.duration` from
+its spans.
 
 ## Querying
 
@@ -338,6 +338,8 @@ itself.
 
 - VictoriaMetrics stores metrics under their dotted OpenTelemetry names, such as
   `{"http.server.request.duration_bucket"}`.
+- `http.server.request.duration` comes from both the load balancer and the services behind it, so a request to
+  Designer counts in both. Filter on `service.name`.
 - Use `$__rate_interval` for rates. VictoriaMetrics returns 0, not a gap, for a window that holds no new sample, so a
   window shorter than the export interval gives wrong answers.
 - Grafana links a trace to its logs, and a log to its trace.
@@ -407,7 +409,7 @@ The stack can't do these, so don't design telemetry that needs them:
 When a service can't follow a rule, the pull request that needs the exception adds it to this table, with the reason.
 The team decides in review.
 
-| Service             | Rule                                          | Instead                                                                                                                                                                                           | Why                                                                                             |
-| ------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| observability-proxy | Metrics over OTLP, named `altinn.<service>.…` | vmagent scrapes its metrics every 30 s, under Prometheus names, and writes them directly to storage                                                                                               | OTLP from the proxy goes through the proxy itself, so a broken proxy would hide its own metrics |
-| load balancer       | A service emits the metrics it needs itself   | The Studio gateway counts its spans before sampling, in `altinn.loadbalancer.requests` by `tls.protocol.version` and `tls.curve`. Requests nginx doesn't trace, such as preview's, aren't counted | nginx's OpenTelemetry module exports only traces                                                |
+| Service             | Rule                                          | Instead                                                                                             | Why                                                                                             |
+| ------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| observability-proxy | Metrics over OTLP, named `altinn.<service>.…` | vmagent scrapes its metrics every 30 s, under Prometheus names, and writes them directly to storage | OTLP from the proxy goes through the proxy itself, so a broken proxy would hide its own metrics |
+| load balancer       | Metrics over OTLP                             | The Studio gateway makes its `http.server.request.duration` from its spans                          | nginx's OpenTelemetry module exports traces, not metrics                                        |
