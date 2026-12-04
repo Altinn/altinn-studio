@@ -19,6 +19,7 @@ using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Models;
+using Altinn.Studio.Designer.TypedHttpClients.RuntimeGateway;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Altinn.Studio.Designer.ViewModels.Response;
 using MediatR;
@@ -53,6 +54,7 @@ public class DeploymentService : IDeploymentService
     private readonly INotificationService _notificationService;
     private readonly IHostEnvironment _hostEnvironment;
     private readonly AppDeployMetrics _metrics;
+    private readonly IRuntimeGatewayClient _runtimeGatewayClient;
 
     /// <summary>
     /// Constructor
@@ -74,6 +76,7 @@ public class DeploymentService : IDeploymentService
         INotificationService notificationService,
         IHostEnvironment hostEnvironment,
         AppDeployMetrics metrics,
+        IRuntimeGatewayClient runtimeGatewayClient,
         GitOpsSettings gitOpsSettings = null
     )
     {
@@ -94,6 +97,7 @@ public class DeploymentService : IDeploymentService
         _notificationService = notificationService;
         _hostEnvironment = hostEnvironment;
         _metrics = metrics;
+        _runtimeGatewayClient = runtimeGatewayClient;
     }
 
     /// <inheritdoc/>
@@ -152,11 +156,21 @@ public class DeploymentService : IDeploymentService
         // This particular multi-step process can start mutating state via `AddAppToGitOpsRepoIfNotExists`
         cancellationToken = CancellationToken.None;
 
-        bool shouldPushSyncRootImage = await AddAppToGitOpsRepoIfNotExists(
+        var environment = AltinnEnvironment.FromName(deployment.EnvName);
+        bool gitOpsChanged = await AddAppToGitOpsRepoIfNotExists(
             authenticatedContext,
             AltinnRepoName.FromName(authenticatedContext.Repo),
-            AltinnEnvironment.FromName(deployment.EnvName)
+            environment
         );
+        // A previous attempt may have committed GitOps without publishing syncroot to the cluster.
+        bool shouldPushSyncRootImage =
+            gitOpsChanged
+            || !await _runtimeGatewayClient.AppHelmReleaseExists(
+                authenticatedContext.Org,
+                authenticatedContext.Repo,
+                environment,
+                cancellationToken
+            );
 
         Build queuedBuild = await QueueDeploymentBuild(
             release,
@@ -326,7 +340,15 @@ public class DeploymentService : IDeploymentService
         // This particular multi-step process can start mutating state via `RemoveAppFromGitOpsRepoIfExists`
         cancellationToken = CancellationToken.None;
 
-        await RemoveAppFromGitOpsRepoIfExists(editingContext, env);
+        bool gitOpsChanged = await RemoveAppFromGitOpsRepoIfExists(editingContext, env);
+        bool shouldPushSyncRootImage =
+            gitOpsChanged
+            || await _runtimeGatewayClient.AppHelmReleaseExists(
+                editingContext.Org,
+                editingContext.Repo,
+                AltinnEnvironment.FromName(env),
+                cancellationToken
+            );
 
         // find the deployed tag
         DeploymentEntity lastDeployed = await _deploymentRepository.GetLastDeployed(
@@ -341,6 +363,7 @@ public class DeploymentService : IDeploymentService
             AppOwner = editingContext.Org,
             AppRepo = editingContext.Repo,
             AppEnvironment = env,
+            PushSyncRootGitopsImage = shouldPushSyncRootImage ? "true" : "false",
             AltinnStudioHostname = _generalSettings.HostName,
             AppDeployToken = appDeployToken,
             AppAuthHeaderName = appAuthHeaderName,
@@ -452,13 +475,13 @@ public class DeploymentService : IDeploymentService
             _ => value,
         };
 
-    private async Task RemoveAppFromGitOpsRepoIfExists(AltinnRepoEditingContext editingContext, string env)
+    private async Task<bool> RemoveAppFromGitOpsRepoIfExists(AltinnRepoEditingContext editingContext, string env)
     {
         var orgContext = AltinnOrgEditingContext.FromOrgDeveloper(editingContext.Org, editingContext.Developer);
 
         if (!await _gitOpsConfigurationManager.GitOpsConfigurationExistsAsync(orgContext))
         {
-            return;
+            return false;
         }
         var environment = AltinnEnvironment.FromName(env);
         await _gitOpsConfigurationManager.EnsureGitOpsConfigurationExistsAsync(orgContext, environment);
@@ -473,11 +496,12 @@ public class DeploymentService : IDeploymentService
 
         if (!appExistsInGitOps)
         {
-            return;
+            return false;
         }
 
         await _gitOpsConfigurationManager.RemoveAppFromGitOpsEnvironmentConfigurationAsync(editingContext, environment);
         _gitOpsConfigurationManager.PersistGitOpsConfiguration(orgContext, environment);
+        return true;
     }
 
     private async Task PublishDeploymentPipelineQueued(
