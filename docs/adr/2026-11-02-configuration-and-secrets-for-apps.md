@@ -287,8 +287,9 @@ configuration in a library that does not know it.
 - In runtime version 9, every Altinn Platform endpoint the app libraries call points at the egress proxy in the
   runtime cluster ([#21747](https://github.com/Altinn/altinn-studio/issues/21747)).
 - The egress proxy adds what the platform requires of a request from an app: the app's own APIM subscription key
-  while APIM requires one, and a platform access token with the service owner as issuer. A request that already
-  carries a token keeps it. APIM keeps counting quotas per app.
+  while APIM requires one, and a platform access token with the service owner as issuer and the app as its app claim.
+  It replaces any token or key the request carries, so what reaches the platform says which app sent it, whatever
+  the app sent. APIM keeps counting quotas per app.
 - The proxy knows which app sent a request from the app's identity in the service mesh. Each app runs as its own
   service account, and the app cannot choose another app's identity.
 - The app libraries send neither. `PlatformSettings.SubscriptionKey`, `General.SubscriptionKeyHeaderName` and
@@ -764,7 +765,10 @@ Credentials for Altinn Platform (A6.2):
   token ([#21527](https://github.com/Altinn/altinn-studio/pull/21527)). A6.1 would put today's credentials into every
   v9 app for the life of v9. A6.2 keeps them in a component we change at any time.
 - The token the app libraries sign today has the service owner as issuer and no app claim, so the proxy's token
-  proves the same thing. Telling apps apart is an addition in the proxy.
+  proves at least as much. The proxy replaces what an app sends, so an app cannot present itself as another app.
+- The platform can rely on the app claim once only the proxy can sign it, with a key no app can reach
+  ([#21527](https://github.com/Altinn/altinn-studio/pull/21527)). That is a change in the proxy and the platform, not
+  in apps.
 
 The runtime version:
 
