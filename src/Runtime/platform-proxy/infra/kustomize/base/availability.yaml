@@ -1,4 +1,4 @@
-# v9 apps reach the platform only through the proxy, so it runs at least three pods, one in each zone (see the
+# v9 apps reach the platform only through the proxy, so it runs at least two pods, in different zones (see the
 # Deployment's topologySpreadConstraints), and a voluntary disruption takes at most one.
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -10,7 +10,7 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: platform-proxy
-  minReplicas: 3
+  minReplicas: 2
   maxReplicas: 6
   metrics:
     - type: Resource
