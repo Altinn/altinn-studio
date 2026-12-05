@@ -56,8 +56,8 @@ func NewIssuer(serviceOwner serviceowner.Code) *Issuer {
 }
 
 // SetCredentials makes the issuer sign with credentials from now on, and reports whether it does. The
-// platform rejects a token whose certificate is outside its validity, so while credentials are not valid
-// yet, the issuer keeps the ones it has, unless those have expired.
+// platform rejects a token whose certificate is outside its validity, so while credentials are not valid,
+// because they are not valid yet or have expired, the issuer keeps the ones it has if those are.
 func (i *Issuer) SetCredentials(credentials *Credentials) bool {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -65,7 +65,7 @@ func (i *Issuer) SetCredentials(credentials *Credentials) bool {
 		return true
 	}
 	now := i.now()
-	if i.credentials != nil && now.Before(credentials.notBefore) && now.Before(i.credentials.notAfter) {
+	if i.credentials != nil && i.credentials.validAt(now) && !credentials.validAt(now) {
 		return false
 	}
 	i.credentials = credentials
@@ -98,8 +98,7 @@ func (i *Issuer) Valid() bool {
 	if i.credentials == nil {
 		return false
 	}
-	now := i.now()
-	return !now.Before(i.credentials.notBefore) && !now.After(i.credentials.notAfter)
+	return i.credentials.validAt(i.now())
 }
 
 // Token returns a valid token that names the app name, such as my-app, in urn:altinn:app, as the app libraries'

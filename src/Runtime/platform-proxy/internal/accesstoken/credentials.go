@@ -80,3 +80,8 @@ func (c *Credentials) NotBefore() time.Time {
 func (c *Credentials) NotAfter() time.Time {
 	return c.notAfter
 }
+
+// validAt reports whether the certificate is valid at now.
+func (c *Credentials) validAt(now time.Time) bool {
+	return !now.Before(c.notBefore) && !now.After(c.notAfter)
+}

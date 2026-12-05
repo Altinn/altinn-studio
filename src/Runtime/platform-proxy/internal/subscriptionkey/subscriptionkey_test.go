@@ -101,3 +101,13 @@ func secret(namespace, name, key string) *corev1.Secret {
 		Data:       map[string][]byte{DataKey: []byte(key), "other": []byte("x")},
 	}
 }
+
+func TestKeyBeforeTheSecretsAreListed(t *testing.T) {
+	keys, err := New(fake.NewClientset(secret(namespace, "ttd-app-a", "key-a")), namespace)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if key, err := keys.Key(app.MustParseRelease("ttd-app-a")); !errors.Is(err, ErrNotLoaded) {
+		t.Errorf("Key before Run = %q, %v, want ErrNotLoaded", key, err)
+	}
+}

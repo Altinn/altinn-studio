@@ -8,8 +8,10 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"altinn.studio/common/app"
 	"altinn.studio/platform-proxy/internal/accesstoken"
 	"altinn.studio/platform-proxy/internal/identity"
+	"altinn.studio/platform-proxy/internal/subscriptionkey"
 	"altinn.studio/platform-proxy/internal/telemetry/attr"
 )
 
@@ -164,16 +166,19 @@ func TestCredentialsPerAPI(t *testing.T) {
 	}
 }
 
-func TestPassesOnAKeyToAnAPIThatGetsNone(t *testing.T) {
+func TestRemovesAKeyForAnAPIThatTakesNone(t *testing.T) {
 	up := newUpstream(t)
 	p := newProxy(t, up.URL, &fakeIssuer{token: signedToken})
 
 	r := newRequest(t, http.MethodPost, "/notifications/api/v1/orders/sms", nil)
 	r.Header.Set(SubscriptionKeyHeader, "apps-key")
+	r.Header["ocp-apim-subscription-key"] = []string{"apps-key"}
 	p.ServeHTTP(httptest.NewRecorder(), r)
 
-	if got := up.request.Header.Get(SubscriptionKeyHeader); got != "apps-key" {
-		t.Errorf("upstream got %s %q, want the app's", SubscriptionKeyHeader, got)
+	for name := range up.request.Header {
+		if strings.EqualFold(name, SubscriptionKeyHeader) {
+			t.Errorf("upstream got %s %q, want none", name, up.request.Header.Values(name))
+		}
 	}
 	assertSpanAttribute(t, attr.SubscriptionKey, attr.SubscriptionKeyNotUsed)
 }
@@ -373,4 +378,27 @@ func TestRefusesUpgrades(t *testing.T) {
 			}
 		})
 	}
+}
+
+// notLoadedKeys are keys the proxy hasn't listed yet.
+type notLoadedKeys struct{}
+
+func (notLoadedKeys) Key(app.ID) (string, error) { return "", subscriptionkey.ErrNotLoaded }
+
+// Before the proxy has listed the key Secrets, it can't tell an app without a Secret from one whose Secret is
+// broken, so it refuses rather than pass on a key the app sent.
+func TestRefusesBeforeTheKeysAreLoaded(t *testing.T) {
+	up := newUpstream(t)
+	p := newProxyWith(t, up.URL, &fakeIssuer{token: signedToken}, defaultCallers, notLoadedKeys{})
+
+	r := newRequest(t, http.MethodGet, "/profile/api/v1/users/1", nil)
+	r.Header.Set(SubscriptionKeyHeader, "key-of-app-b")
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, r)
+
+	assertProblem(t, w, http.StatusServiceUnavailable)
+	if up.request != nil {
+		t.Error("the request was forwarded")
+	}
+	assertSpanAttribute(t, attr.SubscriptionKey, attr.SubscriptionKeyNotLoaded)
 }

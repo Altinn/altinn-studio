@@ -22,8 +22,8 @@ const (
 type api struct {
 	// tokenHeader is the header the platform access token goes in.
 	tokenHeader string
-	// keyless are paths under the API whose requests get no subscription key, since the app libraries send
-	// none to them and APIM may reject a key for an API outside the key's product.
+	// keyless are paths under the API whose requests get no subscription key, and lose any the app sent, since
+	// the app libraries send none to them and APIM may reject a key for an API outside the key's product.
 	keyless []string
 	// subscriptionKey is whether requests to the API get the app's subscription key.
 	subscriptionKey bool

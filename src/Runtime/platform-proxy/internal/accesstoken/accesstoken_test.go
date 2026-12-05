@@ -210,6 +210,25 @@ func TestSetCredentialsWaitsForAReplacementToBeValid(t *testing.T) {
 	verify(t, mustToken(t, issuer), &nextKey.PublicKey)
 }
 
+// A replacement that has already expired, such as an old Secret restored by mistake, doesn't replace a valid
+// certificate.
+func TestSetCredentialsKeepsValidOverExpired(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	issuer := NewIssuer(ttd)
+	issuer.now = func() time.Time { return now }
+	currentKey, current := newCertificateValid(t, now.Add(-time.Hour), now.Add(time.Hour))
+	oldKey, old := newCertificateValid(t, now.Add(-48*time.Hour), now.Add(-24*time.Hour))
+	issuer.SetCredentials(mustCredentials(t, currentKey, current))
+
+	if issuer.SetCredentials(mustCredentials(t, oldKey, old)) {
+		t.Error("expired credentials replaced valid ones")
+	}
+	if !issuer.Valid() {
+		t.Error("the issuer is no longer Valid")
+	}
+	verify(t, mustToken(t, issuer), &currentKey.PublicKey)
+}
+
 func TestSetCredentialsReplacesExpired(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	issuer := NewIssuer(ttd)

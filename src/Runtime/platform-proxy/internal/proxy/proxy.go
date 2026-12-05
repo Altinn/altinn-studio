@@ -46,6 +46,8 @@ const (
 	errorCallerNotIdentified = "caller_not_identified"
 	// errorSubscriptionKeyMissing means the proxy has no subscription key for the app, and the app sent none.
 	errorSubscriptionKeyMissing = "subscription_key_missing"
+	// errorSubscriptionKeyNotLoaded means the proxy hasn't listed the subscription key Secrets yet.
+	errorSubscriptionKeyNotLoaded = "subscription_key_not_loaded"
 	// errorSubscriptionKeyInvalid means the app's subscription key Secret holds no valid key.
 	errorSubscriptionKeyInvalid = "subscription_key_invalid"
 	errorHopByHopHeader         = "hop_by_hop_header"
@@ -81,8 +83,8 @@ type Identifier interface {
 
 // SubscriptionKeys holds the apps' subscription keys.
 type SubscriptionKeys interface {
-	// Key returns the subscription key of the app id, subscriptionkey.ErrNoSecret when the app has none, or
-	// another error when its Secret is broken.
+	// Key returns the subscription key of the app id, subscriptionkey.ErrNoSecret when the app has none,
+	// subscriptionkey.ErrNotLoaded before the keys are loaded, or another error when its Secret is broken.
 	Key(id app.ID) (string, error)
 }
 
@@ -127,30 +129,8 @@ func New(
 			// Sets the Host header to the platform's. ReverseProxy has already removed any X-Forwarded
 			// headers the app sent, and none are added: the platform has no use for pod addresses.
 			pr.SetURL(upstream)
-			// Linkerd's headers, such as the caller's identity, are for the proxy only. The tokens the app
-			// sent are replaced: exactly one token header leaves the proxy, since the platform rejects a
-			// request with more than one token. Compared in any case, as the map can hold a name as it was set.
-			for name := range pr.Out.Header {
-				lower := strings.ToLower(name)
-				if strings.HasPrefix(lower, "l5d-") || strings.EqualFold(name, accesstoken.Header) ||
-					strings.EqualFold(name, IntegrationPointTokenHeader) {
-					delete(pr.Out.Header, name)
-				}
-			}
-			// Set on the outgoing request, after ReverseProxy has removed the hop-by-hop headers, and
-			// replacing any values the app sent.
-			req := requestFrom(pr.In.Context())
-			if req.token != "" {
-				pr.Out.Header.Set(req.tokenHeader, req.token)
-			}
-			if req.subscriptionKey != "" {
-				for name := range pr.Out.Header {
-					if strings.EqualFold(name, SubscriptionKeyHeader) {
-						delete(pr.Out.Header, name)
-					}
-				}
-				pr.Out.Header.Set(SubscriptionKeyHeader, req.subscriptionKey)
-			}
+			// After ReverseProxy has removed the hop-by-hop headers.
+			setCredentials(pr.Out.Header, requestFrom(pr.In.Context()))
 			// Only the trace context, so the platform's spans join the request's trace. Baggage is sent
 			// as the app sent it.
 			propagation.TraceContext{}.Inject(pr.Out.Context(), propagation.HeaderCarrier(pr.Out.Header))
@@ -163,6 +143,29 @@ func New(
 		ErrorLog: log.New(io.Discard, "", 0),
 	}
 	return p, nil
+}
+
+// setCredentials removes Linkerd's headers and the credentials the app sent from header, the outgoing request's,
+// and sets the proxy's. Linkerd's headers, such as the caller's identity, are for the proxy only. Exactly one token
+// header leaves the proxy, since the platform rejects a request with more than one token. The app's key replaces
+// any the app sent, and an API that takes no key gets none. Names are compared in any case, as the map can hold a
+// name as it was set.
+func setCredentials(header http.Header, req *request) {
+	removeKey := req.subscriptionKey != "" || req.subscriptionKeyOutcome == attr.SubscriptionKeyNotUsed
+	for name := range header {
+		if strings.HasPrefix(strings.ToLower(name), "l5d-") ||
+			strings.EqualFold(name, accesstoken.Header) ||
+			strings.EqualFold(name, IntegrationPointTokenHeader) ||
+			(removeKey && strings.EqualFold(name, SubscriptionKeyHeader)) {
+			delete(header, name)
+		}
+	}
+	if req.token != "" {
+		header.Set(req.tokenHeader, req.token)
+	}
+	if req.subscriptionKey != "" {
+		header.Set(SubscriptionKeyHeader, req.subscriptionKey)
+	}
 }
 
 // newTransport has no overall timeout and no timeout for the response headers: an upload of a large data
@@ -327,6 +330,12 @@ func (p *Proxy) prepareSubscriptionKey(
 			req.subscriptionKeyOutcome = attr.SubscriptionKeyReplaced
 		}
 		return true
+	case errors.Is(err, subscriptionkey.ErrNotLoaded):
+		req.subscriptionKeyOutcome = attr.SubscriptionKeyNotLoaded
+		req.errorType = errorSubscriptionKeyNotLoaded
+		writeProblem(ctx, p.logger, w, http.StatusServiceUnavailable,
+			"The platform proxy has not loaded the subscription keys yet")
+		return false
 	case !errors.Is(err, subscriptionkey.ErrNoSecret):
 		req.subscriptionKeyOutcome = attr.SubscriptionKeyInvalid
 		req.errorType = errorSubscriptionKeyInvalid

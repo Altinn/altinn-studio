@@ -46,9 +46,10 @@ func TestParseClientID(t *testing.T) {
 func TestIdentify(t *testing.T) {
 	longRelease := "ttd-" + strings.Repeat("a", 30)
 	apps := startApps(t,
-		// The app chart's account for each app.
+		// The app chart's account for each app, and one for an app that sets nameOverride.
 		chartAccount("ttd-app-a"),
 		chartAccount(longRelease),
+		chartAccountNamed("ttd-app-e", "backend"),
 		// The namespace's own account, which apps that name no account run as.
 		account("default", nil, nil),
 		// An app's account that another chart, or a person, created: Helm's annotation without the chart's label.
@@ -70,7 +71,11 @@ func TestIdentify(t *testing.T) {
 		want     Caller
 	}{
 		{id("ttd-app-a-deployment", "default"), identified("ttd-app-a-deployment", "ttd-app-a")},
-		{id(accountName(longRelease), "default"), identified(accountName(longRelease), longRelease)},
+		{
+			id(chartName(longRelease, "deployment"), "default"),
+			identified(chartName(longRelease, "deployment"), longRelease),
+		},
+		{id("ttd-app-e-backend", "default"), identified("ttd-app-e-backend", "ttd-app-e")},
 		{id("default", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "default"}},
 		{id("ttd-app-b-deployment", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "ttd-app-b-deployment"}},
 		{id("ttd-app-c-deployment", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "ttd-app-c-deployment"}},
@@ -92,14 +97,14 @@ func TestIdentify(t *testing.T) {
 	}
 }
 
-// The chart cuts a long release's account name at 63 characters, so the name alone can't say the release.
+// The chart cuts a long release's account name at 63 characters, after the release, which Helm limits to 53.
 func TestIdentifyAnAppWithALongRelease(t *testing.T) {
-	org, name := strings.Repeat("o", 40), "a"+strings.Repeat("b", 28)+"c"
+	org, name := strings.Repeat("o", 22), "a"+strings.Repeat("b", 28)+"c"
 	release := org + "-" + name
 	apps := startAppsOf(t, org, chartAccount(release))
-	account := accountName(release)
-	if len(account) != maxNameLength {
-		t.Fatalf("accountName(%q) = %q, want it cut at %d characters", release, account, maxNameLength)
+	account := chartName(release, "deployment")
+	if len(release) != 53 || len(account) != 63 {
+		t.Fatalf("release %q and account %q, want 53 and 63 characters", release, account)
 	}
 	if got := apps.Identify(id(account, "default")); got != identified(account, release) {
 		t.Errorf("Identify(%q) = %+v", account, got)
@@ -177,7 +182,13 @@ func identified(serviceAccount, release string) Caller {
 
 // chartAccount is the service account the app chart creates for release, as Helm installs it.
 func chartAccount(release string) *corev1.ServiceAccount {
-	return account(accountName(release),
+	return chartAccountNamed(release, "deployment")
+}
+
+// chartAccountNamed is the account the app chart creates for release when its name is name: the chart's own name,
+// deployment, or the app's nameOverride.
+func chartAccountNamed(release, name string) *corev1.ServiceAccount {
+	return account(chartName(release, name),
 		map[string]string{releaseAnnotation: release, "unrelated": "x"},
 		map[string]string{releaseLabel: release, "chart": "deployment-3.14.0"})
 }
@@ -194,4 +205,13 @@ func account(name string, annotations, labels map[string]string) *corev1.Service
 func inNamespace(a *corev1.ServiceAccount, namespace string) *corev1.ServiceAccount {
 	a.Namespace = namespace
 	return a
+}
+
+// chartName is the name the app chart's fullname template gives release's resources.
+func chartName(release, name string) string {
+	full := release + "-" + name
+	if len(full) > 63 {
+		full = full[:63]
+	}
+	return strings.TrimSuffix(full, "-")
 }

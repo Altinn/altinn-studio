@@ -7,7 +7,9 @@
 //
 // The app chart gives each app a service account of its own, named after the app's Helm release, <org>-<app>. The
 // caller is the app whose release created its service account. Any other account, such as default or one an app
-// names in serviceAccountName, is not an app's.
+// names in serviceAccountName, is not an app's. The check tells the chart's accounts from others by their
+// metadata, not against someone who sets out to copy it: whoever can write service accounts in the apps' namespace
+// is trusted to say which app runs as which account.
 //
 // An app can still borrow another app's account, by naming it in serviceAccountName. That gets it nothing it can't
 // already get: anyone who can run a pod in the apps' namespace can mount the accesstoken certificate the proxy
@@ -43,10 +45,6 @@ const (
 	releaseAnnotation = "meta.helm.sh/release-name"
 	// releaseLabel is the release the app chart labels its resources with.
 	releaseLabel = "release"
-	// chartName is the app chart's name. The chart names an app's service account <release>-<chartName>.
-	chartName = "deployment"
-	// maxNameLength is where Helm charts cut names, the length of a DNS label.
-	maxNameLength = 63
 	// resyncPeriod is 0: the informer's watch keeps the cache current, and lookups need no periodic events.
 	resyncPeriod = 0
 )
@@ -167,11 +165,12 @@ func (a *Apps) Identify(clientID string) Caller {
 }
 
 // appOf returns the app whose release created account through the app chart, if it is one of the service
-// owner's. The account must carry the release in both Helm's annotation and the chart's label, and have the name
-// the chart gives the release's account, so that an account another chart or a person created doesn't pass.
+// owner's. The account must carry the release in both Helm's annotation and the chart's label, and have a name
+// the chart gives one of the release's resources, <release>-<name>, where name is the chart's name or the app's
+// nameOverride. Helm limits a release to 53 characters, so cutting the name at 63 never reaches the release.
 func (a *Apps) appOf(account *corev1.ServiceAccount) (app.ID, bool) {
 	release := account.Annotations[releaseAnnotation]
-	if release == "" || account.Labels[releaseLabel] != release || account.Name != accountName(release) {
+	if release == "" || account.Labels[releaseLabel] != release || !strings.HasPrefix(account.Name, release+"-") {
 		return app.ID{}, false
 	}
 	id, err := app.ParseRelease(release)
@@ -179,15 +178,6 @@ func (a *Apps) appOf(account *corev1.ServiceAccount) (app.ID, bool) {
 		return app.ID{}, false
 	}
 	return id, true
-}
-
-// accountName is the name the app chart gives release's service account, as its fullname template does.
-func accountName(release string) string {
-	name := release + "-" + chartName
-	if len(name) > maxNameLength {
-		name = name[:maxNameLength]
-	}
-	return strings.TrimSuffix(name, "-")
 }
 
 // slimServiceAccount keeps a service account's name, release annotation and release label. Anything else, such as

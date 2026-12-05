@@ -32,6 +32,8 @@ const (
 var (
 	// ErrNoSecret means the app has no Secret with a subscription key.
 	ErrNoSecret = errors.New("no subscription key Secret")
+	// ErrNotLoaded means the proxy hasn't listed the Secrets yet, so it doesn't know whether the app has one.
+	ErrNotLoaded = errors.New("the subscription key Secrets are not loaded yet")
 	// ErrInvalid means the app's Secret has no subscription key that can go in a header.
 	ErrInvalid = errors.New("the subscription key Secret has no valid " + DataKey)
 )
@@ -74,9 +76,12 @@ func (k *Keys) WaitForSync(ctx context.Context, timeout time.Duration) bool {
 }
 
 // Key returns the subscription key of id, from the Secret named after its Helm release, such as ttd-my-app. It
-// returns ErrNoSecret when the app has no Secret, and ErrInvalid when its Secret holds no key that can go in a
-// header.
+// returns ErrNoSecret when the app has no Secret, ErrInvalid when its Secret holds no key that can go in a
+// header, and ErrNotLoaded before the proxy has listed the Secrets.
 func (k *Keys) Key(id app.ID) (string, error) {
+	if !k.informer.HasSynced() {
+		return "", ErrNotLoaded
+	}
 	object, exists, err := k.informer.GetStore().GetByKey(k.namespace + "/" + id.Release())
 	if err != nil || !exists {
 		return "", ErrNoSecret
