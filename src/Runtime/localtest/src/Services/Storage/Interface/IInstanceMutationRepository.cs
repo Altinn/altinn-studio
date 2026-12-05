@@ -11,14 +11,14 @@ namespace Altinn.Platform.Storage.Repository;
 public interface IInstanceMutationRepository
 {
     /// <summary>
-    /// Admits a replay when an idempotent aggregate mutation has already been committed.
-    /// Returns the replayed result with an instance snapshot, or throws when replay cannot be admitted.
+    /// Admits a replay when an idempotent aggregate mutation has already been committed under the key.
+    /// Returns the replayed result, null when no mutation is committed under the key, or throws when
+    /// the mutation under the key belongs to another instance or another expected version, or the
+    /// instance has moved past the version that mutation produced or no longer exists.
     /// </summary>
     Task<InstanceMutationApplyResult> TryReplayAdmission(
         Guid instanceGuid,
         int expectedInstanceVersion,
-        int currentInstanceVersion,
-        int currentProcessStateVersion,
         string idempotencyKey,
         CancellationToken cancellationToken = default
     );
