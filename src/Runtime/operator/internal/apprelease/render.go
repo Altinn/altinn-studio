@@ -14,9 +14,28 @@ import (
 	appcontract "altinn.studio/app-contract"
 )
 
-// AppSpecAnnotation holds the App spec on the HelmRelease, where the runtime operator reads which secrets the app may
-// read.
+// AppSpecAnnotation holds the App spec on the HelmRelease, as JSON in an AppSpecDocument. The runtime operator reads
+// which secrets the app may read from it, and the App resource will start from it, so it is a contract like
+// deployment/app.yaml: everything Render needs besides the subscription key is in it, which the tests check by
+// rendering again from the annotation alone.
+//
+// Readers have to handle every version ever written. Within a version, changes are additive: a new optional field,
+// which a release without it does without. A change that breaks a reader, such as removing, renaming or changing the
+// meaning of a field, needs a new version, and readers handle it alongside the old ones.
 const AppSpecAnnotation = "altinn.studio/app-spec"
+
+const (
+	// AppSpecAPIVersion and AppSpecKind are those of the App resource the annotation leads to.
+	AppSpecAPIVersion = "resources.altinn.studio/v1"
+	AppSpecKind       = "App"
+)
+
+// AppSpecDocument is the annotation's JSON.
+type AppSpecDocument struct {
+	APIVersion string  `json:"apiVersion"`
+	Kind       string  `json:"kind"`
+	Spec       AppSpec `json:"spec"`
+}
 
 const namespace = "default"
 
@@ -51,6 +70,7 @@ type Deploy struct {
 
 var (
 	errInvalidSpec = errors.New("invalid App spec")
+	errNoAppSpec   = errors.New("the HelmRelease has no App spec")
 	// The names Designer allows, which name the app's Kubernetes objects.
 	orgName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 	appName = regexp.MustCompile(`^[a-z][a-z0-9-]{1,28}[a-z0-9]$`)
@@ -92,7 +112,7 @@ func Render(spec AppSpec, subscriptionKey string) (*helmv2.HelmRelease, error) {
 	if err := spec.validate(); err != nil {
 		return nil, err
 	}
-	specJSON, err := json.Marshal(spec)
+	specJSON, err := json.Marshal(AppSpecDocument{APIVersion: AppSpecAPIVersion, Kind: AppSpecKind, Spec: spec})
 	if err != nil {
 		return nil, fmt.Errorf("encode the App spec: %w", err)
 	}
@@ -231,4 +251,23 @@ func values(spec AppSpec, subscriptionKey string) map[string]any {
 		result["resources"] = values
 	}
 	return result
+}
+
+// ReadAppSpec reads the App spec from a HelmRelease that Render wrote.
+func ReadAppSpec(helmRelease *helmv2.HelmRelease) (AppSpec, error) {
+	value, ok := helmRelease.Annotations[AppSpecAnnotation]
+	if !ok {
+		return AppSpec{}, fmt.Errorf("%w: %s", errNoAppSpec, helmRelease.Name)
+	}
+	var document AppSpecDocument
+	if err := json.Unmarshal([]byte(value), &document); err != nil {
+		return AppSpec{}, fmt.Errorf("%w: %s: %w", errInvalidSpec, helmRelease.Name, err)
+	}
+	if document.APIVersion != AppSpecAPIVersion || document.Kind != AppSpecKind {
+		return AppSpec{}, fmt.Errorf(
+			"%w: %s has %s %s, which this reader does not know",
+			errInvalidSpec, helmRelease.Name, document.APIVersion, document.Kind,
+		)
+	}
+	return document.Spec, nil
 }
