@@ -29,11 +29,6 @@ permissions:
   id-token: write
   contents: read
 
-# A later run must not tag a ring before an earlier one does.
-concurrency:
-  group: deploy-runtime-app-chart
-  cancel-in-progress: false
-
 env:
   CHART_REPOSITORY: altinncr.azurecr.io/studio-apps/app-chart
   HELM_VERSION: v3.22.1
