@@ -149,12 +149,4 @@ func newPFX(t *testing.T) []byte {
 }
 
 // ttd is the service owner the tests' tokens are for.
-var ttd = mustCode("ttd")
-
-func mustCode(value string) serviceowner.Code {
-	code, err := serviceowner.Parse(value)
-	if err != nil {
-		panic(err)
-	}
-	return code
-}
+var ttd = serviceowner.MustParse("ttd")

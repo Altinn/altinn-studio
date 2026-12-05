@@ -45,3 +45,15 @@ func TestZeroCode(t *testing.T) {
 		t.Errorf("the zero Code is %q, IsZero %v", code, code.IsZero())
 	}
 }
+
+func TestMustParse(t *testing.T) {
+	if got := MustParse("ttd"); got.String() != "ttd" {
+		t.Errorf("MustParse(ttd) = %q", got)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("MustParse(TTD) didn't panic")
+		}
+	}()
+	MustParse("TTD")
+}

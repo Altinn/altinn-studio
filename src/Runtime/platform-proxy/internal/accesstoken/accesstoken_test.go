@@ -122,7 +122,7 @@ func TestTokenNamesTheApp(t *testing.T) {
 	issuer.now = func() time.Time { return now }
 	issuer.SetCredentials(mustCredentials(t, key, certificate))
 
-	token, err := issuer.Token(mustName("my-app"))
+	token, err := issuer.Token(app.MustParseName("my-app"))
 	if err != nil {
 		t.Fatalf("Token(): %v", err)
 	}
@@ -140,14 +140,14 @@ func TestTokenNamesTheApp(t *testing.T) {
 	}
 
 	// Each app has a token of its own.
-	other, err := issuer.Token(mustName("other-app"))
+	other, err := issuer.Token(app.MustParseName("other-app"))
 	if err != nil {
 		t.Fatalf("Token(): %v", err)
 	}
 	if _, otherClaims := verify(t, other, &key.PublicKey); otherClaims.App != "other-app" {
 		t.Errorf("the other app's token names %q", otherClaims.App)
 	}
-	if again, err := issuer.Token(mustName("my-app")); err != nil || again != token {
+	if again, err := issuer.Token(app.MustParseName("my-app")); err != nil || again != token {
 		t.Error("the app's token was not reused")
 	}
 }
@@ -320,20 +320,4 @@ func decodeSegment(t *testing.T, segment string, value any) {
 }
 
 // ttd is the service owner the tests' tokens are for.
-var ttd = mustCode("ttd")
-
-func mustCode(value string) serviceowner.Code {
-	code, err := serviceowner.Parse(value)
-	if err != nil {
-		panic(err)
-	}
-	return code
-}
-
-func mustName(value string) app.Name {
-	name, err := app.ParseName(value)
-	if err != nil {
-		panic(err)
-	}
-	return name
-}
+var ttd = serviceowner.MustParse("ttd")

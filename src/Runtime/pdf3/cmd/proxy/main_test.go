@@ -169,7 +169,7 @@ func TestGeneratePdf_ServiceOwnerAndApp(t *testing.T) {
 	const appPage = "https://ttd.apps.tt02.altinn.no/ttd/my-app/instance/512345/0fc98a23?pdf=1"
 	tests := []struct {
 		name             string
-		configured       string
+		configured       sharedserviceowner.Code
 		header           string
 		appHostname      string
 		url              string
@@ -186,7 +186,7 @@ func TestGeneratePdf_ServiceOwnerAndApp(t *testing.T) {
 		},
 		{
 			name:             "configured service owner wins over the header",
-			configured:       "ttd",
+			configured:       sharedserviceowner.MustParse("ttd"),
 			header:           "ikta",
 			appHostname:      "tt02.altinn.no",
 			url:              appPage,
@@ -195,7 +195,7 @@ func TestGeneratePdf_ServiceOwnerAndApp(t *testing.T) {
 		},
 		{
 			name:             "configured service owner without a header",
-			configured:       "ttd",
+			configured:       sharedserviceowner.MustParse("ttd"),
 			appHostname:      "tt02.altinn.no",
 			url:              appPage,
 			wantServiceOwner: "ttd",
@@ -219,7 +219,7 @@ func TestGeneratePdf_ServiceOwnerAndApp(t *testing.T) {
 					client,
 					"http://worker",
 					tt.appHostname,
-					mustCode(tt.configured),
+					tt.configured,
 				)),
 				"POST /pdf",
 				otelhttp.WithTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))),
@@ -383,16 +383,4 @@ func TestLoadAPIKeys(t *testing.T) {
 			}
 		})
 	}
-}
-
-// mustCode parses a service owner code for a test, or returns the zero Code for "".
-func mustCode(value string) sharedserviceowner.Code {
-	if value == "" {
-		return sharedserviceowner.Code{}
-	}
-	code, err := sharedserviceowner.Parse(value)
-	if err != nil {
-		panic(err)
-	}
-	return code
 }

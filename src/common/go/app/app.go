@@ -45,6 +45,16 @@ func ParseName(s string) (Name, error) {
 	return Name{value: s}, nil
 }
 
+// MustParseName returns the app name in s, and panics when s isn't one. It is for names known to be valid, such as
+// in tests.
+func MustParseName(s string) Name {
+	name, err := ParseName(s)
+	if err != nil {
+		panic(err)
+	}
+	return name
+}
+
 // String returns the name, such as apps-test, or "" for the zero Name.
 func (n Name) String() string {
 	return n.value
@@ -72,6 +82,16 @@ func ParseRelease(release string) (ID, error) {
 		return ID{}, fmt.Errorf("%w %q: %w", ErrInvalidRelease, release, err)
 	}
 	return ID{Org: code, Name: appName}, nil
+}
+
+// MustParseRelease returns the app whose Helm release is release, and panics when it isn't an app's. It is for
+// releases known to be valid, such as in tests.
+func MustParseRelease(release string) ID {
+	id, err := ParseRelease(release)
+	if err != nil {
+		panic(err)
+	}
+	return id
 }
 
 // Release returns the app's Helm release, <org>-<app>.

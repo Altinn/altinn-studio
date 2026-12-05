@@ -69,8 +69,8 @@ func TestIdentify(t *testing.T) {
 		clientID string
 		want     Caller
 	}{
-		{id("ttd-app-a-deployment", "default"), identified("ttd-app-a-deployment", "ttd/app-a")},
-		{id(accountName(longRelease), "default"), identified(accountName(longRelease), "ttd/"+longRelease[4:])},
+		{id("ttd-app-a-deployment", "default"), identified("ttd-app-a-deployment", "ttd-app-a")},
+		{id(accountName(longRelease), "default"), identified(accountName(longRelease), longRelease)},
 		{id("default", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "default"}},
 		{id("ttd-app-b-deployment", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "ttd-app-b-deployment"}},
 		{id("ttd-app-c-deployment", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "ttd-app-c-deployment"}},
@@ -101,7 +101,7 @@ func TestIdentifyAnAppWithALongRelease(t *testing.T) {
 	if len(account) != maxNameLength {
 		t.Fatalf("accountName(%q) = %q, want it cut at %d characters", release, account, maxNameLength)
 	}
-	if got := apps.Identify(id(account, "default")); got != identified(account, org+"/"+name) {
+	if got := apps.Identify(id(account, "default")); got != identified(account, release) {
 		t.Errorf("Identify(%q) = %+v", account, got)
 	}
 }
@@ -143,11 +143,7 @@ func startApps(t *testing.T, objects ...runtime.Object) testApps {
 func startAppsOf(t *testing.T, owner string, objects ...runtime.Object) testApps {
 	t.Helper()
 	client := fake.NewClientset(objects...)
-	code, err := serviceowner.Parse(owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	apps, err := NewApps(client, code)
+	apps, err := NewApps(client, serviceowner.MustParse(owner))
 	if err != nil {
 		t.Fatalf("NewApps: %v", err)
 	}
@@ -175,8 +171,8 @@ func id(serviceAccount, namespace string) string {
 	return serviceAccount + "." + namespace + identitySuffix
 }
 
-func identified(serviceAccount, appID string) Caller {
-	return Caller{Outcome: Identified, ServiceAccount: serviceAccount, App: mustApp(appID)}
+func identified(serviceAccount, release string) Caller {
+	return Caller{Outcome: Identified, ServiceAccount: serviceAccount, App: app.MustParseRelease(release)}
 }
 
 // chartAccount is the service account the app chart creates for release, as Helm installs it.
@@ -198,13 +194,4 @@ func account(name string, annotations, labels map[string]string) *corev1.Service
 func inNamespace(a *corev1.ServiceAccount, namespace string) *corev1.ServiceAccount {
 	a.Namespace = namespace
 	return a
-}
-
-// mustApp returns the app org/app.
-func mustApp(appID string) app.ID {
-	id, err := app.ParseRelease(strings.Replace(appID, "/", "-", 1))
-	if err != nil {
-		panic(err)
-	}
-	return id
 }

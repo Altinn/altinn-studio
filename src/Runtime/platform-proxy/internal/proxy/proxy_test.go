@@ -82,7 +82,7 @@ var (
 	defaultCallers = fakeCallers{appA: {
 		Outcome:        identity.Identified,
 		ServiceAccount: "ttd-app-a-deployment",
-		App:            mustApp("ttd-app-a"),
+		App:            app.MustParseRelease("ttd-app-a"),
 	}}
 	defaultKeys = fakeKeys{"ttd-app-a": keyA}
 )
@@ -500,12 +500,4 @@ func serveRaw(t *testing.T, response string) string {
 		}
 	}()
 	return listener.Addr().String()
-}
-
-func mustApp(release string) app.ID {
-	id, err := app.ParseRelease(release)
-	if err != nil {
-		panic(err)
-	}
-	return id
 }

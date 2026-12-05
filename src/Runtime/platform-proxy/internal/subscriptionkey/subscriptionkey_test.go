@@ -42,7 +42,7 @@ func TestKey(t *testing.T) {
 		"ttd-old-key": {ErrInvalid, ""},
 	}
 	for release, want := range tests {
-		key, err := keys.Key(mustApp(release))
+		key, err := keys.Key(app.MustParseRelease(release))
 		if key != want.key || !errors.Is(err, want.err) {
 			t.Errorf("Key(%q) = %q, %v, want %q, %v", release, key, err, want.key, want.err)
 		}
@@ -85,7 +85,7 @@ func waitForKey(t *testing.T, keys *Keys, release, want string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if key, err := keys.Key(mustApp(release)); key == want && (err == nil) == (want != "") {
+		if key, err := keys.Key(app.MustParseRelease(release)); key == want && (err == nil) == (want != "") {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -100,12 +100,4 @@ func secret(namespace, name, key string) *corev1.Secret {
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
 		Data:       map[string][]byte{DataKey: []byte(key), "other": []byte("x")},
 	}
-}
-
-func mustApp(release string) app.ID {
-	id, err := app.ParseRelease(release)
-	if err != nil {
-		panic(err)
-	}
-	return id
 }

@@ -54,3 +54,22 @@ func TestParseRelease(t *testing.T) {
 		}
 	}
 }
+
+func TestMustParse(t *testing.T) {
+	if got := MustParseRelease("ttd-apps-test"); got.String() != "ttd/apps-test" {
+		t.Errorf("MustParseRelease = %q", got)
+	}
+	if got := MustParseName("apps-test"); got.String() != "apps-test" {
+		t.Errorf("MustParseName = %q", got)
+	}
+	for _, parse := range []func(){func() { MustParseRelease("ttd") }, func() { MustParseName("A") }} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("didn't panic")
+				}
+			}()
+			parse()
+		}()
+	}
+}

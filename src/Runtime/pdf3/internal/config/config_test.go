@@ -128,7 +128,7 @@ func TestPDFAConversionConfigEnabledFor(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := tc.cfg.EnabledFor(tc.environment, mustCode(t, tc.serviceOwner))
+			got := tc.cfg.EnabledFor(tc.environment, serviceowner.MustParse(tc.serviceOwner))
 			if got != tc.want {
 				t.Fatalf("EnabledFor() = %v, want %v", got, tc.want)
 			}
@@ -189,13 +189,4 @@ func TestReadConfigAPIKeysFile(t *testing.T) {
 	if got := ReadConfig().APIKeysFile; got != "/mnt/api-keys/keys" {
 		t.Fatalf("APIKeysFile = %q, want /mnt/api-keys/keys", got)
 	}
-}
-
-func mustCode(t *testing.T, value string) serviceowner.Code {
-	t.Helper()
-	code, err := serviceowner.Parse(value)
-	if err != nil {
-		t.Fatalf("Parse(%q): %v", value, err)
-	}
-	return code
 }

@@ -110,7 +110,7 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 	const appPage = "https://ttd.apps.tt02.altinn.no/ttd/my-app/instance/512345/0fc98a23?pdf=1"
 	tests := []struct {
 		name             string
-		configured       string
+		configured       sharedserviceowner.Code
 		header           string
 		appHostname      string
 		url              string
@@ -119,7 +119,7 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 	}{
 		{
 			name:             "config wins over header",
-			configured:       "ttd",
+			configured:       sharedserviceowner.MustParse("ttd"),
 			header:           "ikta",
 			appHostname:      "tt02.altinn.no",
 			url:              appPage,
@@ -141,7 +141,12 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 			url:         appPage,
 			wantApp:     "my-app",
 		},
-		{name: "unknown app hostname records no app", configured: "ttd", url: appPage, wantServiceOwner: "ttd"},
+		{
+			name:             "unknown app hostname records no app",
+			configured:       sharedserviceowner.MustParse("ttd"),
+			url:              appPage,
+			wantServiceOwner: "ttd",
+		},
 		{name: "page that isn't an app's", appHostname: "tt02.altinn.no", url: "https://example.com/ttd/my-app/"},
 	}
 	for _, tt := range tests {
@@ -150,7 +155,7 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 
 			spans := tracetest.NewSpanRecorder()
 			var gotServiceOwner sharedserviceowner.Code
-			cfg := &config.Config{ServiceOwner: mustCode(tt.configured), AppHostname: tt.appHostname}
+			cfg := &config.Config{ServiceOwner: tt.configured, AppHostname: tt.appHostname}
 			handler := otelhttp.NewHandler(
 				generatePdfHandler(slog.New(slog.DiscardHandler), serviceOwnerGenerator{got: &gotServiceOwner}, cfg),
 				"POST /generate",
@@ -183,16 +188,4 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 			}
 		})
 	}
-}
-
-// mustCode parses a service owner code for a test, or returns the zero Code for "".
-func mustCode(value string) sharedserviceowner.Code {
-	if value == "" {
-		return sharedserviceowner.Code{}
-	}
-	code, err := sharedserviceowner.Parse(value)
-	if err != nil {
-		panic(err)
-	}
-	return code
 }

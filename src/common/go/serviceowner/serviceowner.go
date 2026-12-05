@@ -33,6 +33,15 @@ func Parse(s string) (Code, error) {
 	return Code{value: s}, nil
 }
 
+// MustParse returns the code in s, and panics when s isn't one. It is for codes known to be valid, such as in tests.
+func MustParse(s string) Code {
+	code, err := Parse(s)
+	if err != nil {
+		panic(err)
+	}
+	return code
+}
+
 // String returns the code, such as ttd, or "" for the zero Code.
 func (c Code) String() string {
 	return c.value

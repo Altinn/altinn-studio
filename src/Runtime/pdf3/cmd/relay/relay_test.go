@@ -85,7 +85,7 @@ func newTestRelay(t *testing.T, upstream string) *relay {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	return newRelay(logger, upstream, keys, mustCode("ttd"), func() bool { return false })
+	return newRelay(logger, upstream, keys, sharedserviceowner.MustParse("ttd"), func() bool { return false })
 }
 
 // recordSpans makes the global tracer provider, which the relay's middleware uses, record its spans
@@ -1385,16 +1385,4 @@ func TestRelayRecordsWhyAnUpstreamResponseWasNotPassedOn(t *testing.T) {
 			requireRequestDurationWithStatus(t, metrics, tt.wantStatus, tt.wantType)
 		})
 	}
-}
-
-// mustCode parses a service owner code for a test, or returns the zero Code for "".
-func mustCode(value string) sharedserviceowner.Code {
-	if value == "" {
-		return sharedserviceowner.Code{}
-	}
-	code, err := sharedserviceowner.Parse(value)
-	if err != nil {
-		panic(err)
-	}
-	return code
 }
