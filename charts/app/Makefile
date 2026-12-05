@@ -9,7 +9,7 @@ lint:
 	helm lint .
 
 test:
-	node --test test/chart.test.mjs ../../src/App/azure-pipelines/deploy-app.test.mjs
+	node --test test/render.test.mjs test/chart.test.mjs ../../src/App/azure-pipelines/deploy-app.test.mjs
 
 update-snapshots:
 	UPDATE_SNAPSHOTS=1 node --test test/chart.test.mjs

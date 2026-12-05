@@ -53,12 +53,98 @@ function expandMacros(text, env) {
   );
 }
 
-// Evaluates the few condition forms deploy-app.yaml uses, so the harness runs the same steps a deploy does.
-function conditionHolds(condition, env) {
+// Evaluates an Azure Pipelines condition, so the harness runs the steps a deploy runs. It knows only the functions
+// deploy-app.yaml uses, and throws on anything else rather than guess.
+export function conditionHolds(condition, env) {
   if (!condition) return true;
-  const value = (name) => env[name] ?? '';
-  const checks = [...condition.matchAll(/\b(eq|ne)\(variables\['([A-Z_]+)'\], '([^']*)'\)/g)];
-  return checks.every(([, op, name, expected]) => (op === 'eq') === (value(name) === expected));
+  const text = String(condition).trim();
+  let position = 0;
+  const fail = (what) => {
+    throw new Error(`unsupported condition at ${position}, ${what}: ${text}`);
+  };
+  const skipSpace = () => {
+    while (/\s/.test(text[position] ?? '')) position++;
+  };
+  const expect = (token) => {
+    skipSpace();
+    if (!text.startsWith(token, position)) fail(`expected ${token}`);
+    position += token.length;
+  };
+  const string = () => {
+    expect("'");
+    const end = text.indexOf("'", position);
+    if (end < 0) fail('unterminated string');
+    const value = text.slice(position, end);
+    position = end + 1;
+    return value;
+  };
+  const expression = () => {
+    skipSpace();
+    if (text[position] === "'") return string();
+    const name = /^[A-Za-z]+/.exec(text.slice(position))?.[0];
+    if (!name) fail('expected a function, a variable or a string');
+    position += name.length;
+    if (name === 'variables') {
+      expect('[');
+      const variable = string();
+      expect(']');
+      return env[variable] ?? '';
+    }
+    expect('(');
+    const args = [];
+    skipSpace();
+    if (text[position] !== ')') {
+      args.push(expression());
+      for (skipSpace(); text[position] === ','; skipSpace()) {
+        position++;
+        args.push(expression());
+      }
+    }
+    expect(')');
+    const same = (left, right) => String(left).toLowerCase() === String(right).toLowerCase();
+    switch (name) {
+      case 'succeeded':
+        if (args.length !== 0) fail('succeeded() takes no arguments');
+        return true;
+      case 'and':
+        return args.every(Boolean);
+      case 'or':
+        return args.some(Boolean);
+      case 'not':
+        if (args.length !== 1) fail('not() takes one argument');
+        return !args[0];
+      case 'eq':
+      case 'ne':
+        if (args.length !== 2) fail(`${name}() takes two arguments`);
+        return same(args[0], args[1]) === (name === 'eq');
+      default:
+        return fail(`unknown function ${name}`);
+    }
+  };
+  const result = expression();
+  skipSpace();
+  if (position !== text.length) fail('unexpected text after the condition');
+  if (typeof result !== 'boolean') fail('the condition is not a boolean');
+  return result;
+}
+
+// Runs a step's script as the Bash@3 task does: without -e, failing on a non-zero exit, and on any output to stderr
+// when the step sets failOnStderr.
+function runStep(step, cwd, env) {
+  const result = spawnSync(
+    'bash',
+    ['--noprofile', '--norc', '-c', expandMacros(step.inputs.script, env)],
+    {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+    },
+  );
+  const failOnStderr = String(step.inputs.failOnStderr ?? false) === 'true';
+  if (result.status !== 0 || (failOnStderr && result.stderr.trim() !== '')) {
+    throw new Error(`step '${step.displayName}' failed:\n${result.stdout}${result.stderr}`);
+  }
+  return result;
 }
 
 /**
@@ -95,14 +181,7 @@ export function buildHelmRelease({ appDir, org, app, environment, pipeline = dep
       if (!step) throw new Error(`deploy-app.yaml has no step named '${displayName}'`);
       if (!conditionHolds(step.condition, env)) continue;
       const cwd = join(root, expandMacros(step.inputs.workingDirectory ?? '.', env));
-      const result = spawnSync('bash', ['-e', '-c', expandMacros(step.inputs.script, env)], {
-        cwd,
-        encoding: 'utf8',
-        env: { ...process.env, ...env },
-      });
-      if (result.status !== 0) {
-        throw new Error(`step '${displayName}' failed:\n${result.stdout}${result.stderr}`);
-      }
+      const result = runStep(step, cwd, env);
       for (const [, name, value] of result.stdout.matchAll(
         /##vso\[task\.setvariable variable=([A-Za-z_]+);\](.*)/g,
       )) {
