@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
-	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -85,7 +84,11 @@ func (s AppSpec) validate() error {
 
 // Render gives the app's HelmRelease. Its name, labels and annotations are those of a v8 app's, which the gateway,
 // Designer's deploy events and undeploy rely on, so a release moves between v8 and v9 in place.
-func Render(spec AppSpec) (*helmv2.HelmRelease, error) {
+//
+// subscriptionKey is the app's APIM subscription key. The chart writes it into a Secret in the platform proxy's
+// namespace, which adds it to the app's requests to Altinn Platform. It is not part of the App spec, since the App
+// spec goes on the HelmRelease as an annotation.
+func Render(spec AppSpec, subscriptionKey string) (*helmv2.HelmRelease, error) {
 	if err := spec.validate(); err != nil {
 		return nil, err
 	}
@@ -93,7 +96,7 @@ func Render(spec AppSpec) (*helmv2.HelmRelease, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode the App spec: %w", err)
 	}
-	valuesJSON, err := json.Marshal(values(spec))
+	valuesJSON, err := json.Marshal(values(spec, subscriptionKey))
 	if err != nil {
 		return nil, fmt.Errorf("encode the values: %w", err)
 	}
@@ -132,21 +135,6 @@ func Render(spec AppSpec) (*helmv2.HelmRelease, error) {
 	}, nil
 }
 
-// SubscriptionKeySecret holds the app's APIM subscription key, which the egress proxy adds to the app's requests.
-// The app itself never gets it.
-func SubscriptionKeySecret(spec AppSpec, key string) *corev1.Secret {
-	return &corev1.Secret{
-		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      spec.ReleaseName() + "-subscription-key",
-			Namespace: namespace,
-			Labels:    labels(spec),
-		},
-		Type:       corev1.SecretTypeOpaque,
-		StringData: map[string]string{"subscription-key": key},
-	}
-}
-
 func labels(spec AppSpec) map[string]string {
 	return map[string]string{
 		"altinn.studio/managed-by":         "altinn-studio",
@@ -169,7 +157,7 @@ func hostName(environment string) string {
 	}
 }
 
-func values(spec AppSpec) map[string]any {
+func values(spec AppSpec, subscriptionKey string) map[string]any {
 	release := spec.ReleaseName()
 	host := fmt.Sprintf("%s.apps.%s", spec.Org, hostName(spec.Environment))
 	match := fmt.Sprintf(
@@ -200,6 +188,9 @@ func values(spec AppSpec) map[string]any {
 				"middlewares": []any{map[string]any{"name": "hsts-header"}},
 			}},
 		},
+	}
+	if subscriptionKey != "" {
+		result["platformProxy"] = map[string]any{"subscriptionKey": subscriptionKey}
 	}
 	if spec.File == nil {
 		return result

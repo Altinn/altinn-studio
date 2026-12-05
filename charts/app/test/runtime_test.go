@@ -206,3 +206,45 @@ func document(t *testing.T, manifests []byte, kind string) []byte {
 	t.Fatalf("no %s rendered", kind)
 	return nil
 }
+
+// The platform proxy reads a v9 app's key from a Secret in its own namespace, named after the release
+// (src/Runtime/platform-proxy). The app's pods get no key.
+func TestRuntimeVersion9GivesThePlatformProxyTheKey(t *testing.T) {
+	chart, _, fixtures := setup(t)
+	fixture := runtimeFixture(t, fixtures)
+	helmRelease, err := deploy.BuildRuntimeHelmRelease(fixture.In("tt02"), 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifests, err := deploy.Render(chart, helmRelease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var secret struct {
+		Metadata struct {
+			Name      string            `json:"name"`
+			Namespace string            `json:"namespace"`
+			Labels    map[string]string `json:"labels"`
+		} `json:"metadata"`
+		StringData map[string]string `json:"stringData"`
+	}
+	for _, part := range bytes.Split(manifests, []byte("\n---")) {
+		if yaml.Unmarshal(part, &secret) == nil && secret.Metadata.Namespace == "runtime-platform-proxy" {
+			break
+		}
+		secret.Metadata.Namespace = ""
+	}
+	if secret.Metadata.Namespace == "" {
+		t.Fatal("no Secret in runtime-platform-proxy")
+	}
+	if secret.Metadata.Name != fixture.Org+"-"+fixture.App {
+		t.Errorf("the Secret is named %s", secret.Metadata.Name)
+	}
+	if secret.Metadata.Labels["altinn.studio/platform-proxy"] != "subscription-key" ||
+		secret.StringData["subscription-key"] != deploy.SubscriptionKey {
+		t.Errorf("the Secret is %+v", secret)
+	}
+	if bytes.Contains(document(t, manifests, "Deployment"), []byte(deploy.SubscriptionKey)) {
+		t.Error("the Deployment holds the key")
+	}
+}

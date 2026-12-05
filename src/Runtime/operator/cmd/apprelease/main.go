@@ -5,8 +5,8 @@
 //	  prints {"runtimeVersion": 9, "altinnAppVersion": "..."} from the image's labels, as docker image inspect
 //	  prints them. runtimeVersion 0 means the image has none and gets the legacy setup.
 //	apprelease render --app-file <deployment/app.yaml> --out <dir> --org ... (see -h)
-//	  validates deployment/app.yaml and writes helmrelease.yaml into --out. With SUBSCRIPTION_KEY set, it also writes
-//	  subscription-key.yaml, the Secret the egress proxy reads.
+//	  validates deployment/app.yaml and writes helmrelease.yaml into --out. SUBSCRIPTION_KEY is the app's APIM
+//	  subscription key, which the chart gives the platform proxy.
 package main
 
 import (
@@ -116,17 +116,11 @@ func render(args []string) error {
 		spec.File = &app
 	}
 
-	helmRelease, err := apprelease.Render(spec)
+	helmRelease, err := apprelease.Render(spec, os.Getenv("SUBSCRIPTION_KEY"))
 	if err != nil {
 		return fmt.Errorf("render: %w", err)
 	}
-	if err := write(filepath.Join(*out, "helmrelease.yaml"), helmRelease); err != nil {
-		return err
-	}
-	if key := os.Getenv("SUBSCRIPTION_KEY"); key != "" {
-		return write(filepath.Join(*out, "subscription-key.yaml"), apprelease.SubscriptionKeySecret(spec, key))
-	}
-	return nil
+	return write(filepath.Join(*out, "helmrelease.yaml"), helmRelease)
 }
 
 // write writes an object as YAML, without the empty status and creationTimestamp that typed objects carry.

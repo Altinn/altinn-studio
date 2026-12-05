@@ -135,6 +135,11 @@ appSecrets:
 # app, which keeps the setup v8 apps have always had. Version 9's setup sets 9.
 runtimeVersion: 0
 
+# The app's APIM subscription key for the platform proxy, which the chart writes into a Secret in the proxy's
+# namespace. Version 9's setup sets it, and its pods get no key.
+platformProxy:
+  subscriptionKey: ""
+
 # The app, for its telemetry in runtime version 9: org, name, and version, the release's tag.
 app: {}
 

@@ -723,7 +723,7 @@ steps:
           --altinn-app-version "$(echo "${VERSIONS}" | jq -r '.altinnAppVersion')"
 
         echo "Rendered HelmRelease:"
-        yq eval 'del(.spec.values.image)' "${FLUX_ARTIFACT_DIR}/${HELMRELEASE_FILE}"
+        yq eval 'del(.spec.values.platformProxy)' "${FLUX_ARTIFACT_DIR}/${HELMRELEASE_FILE}"
       failOnStderr: false
 
   - task: Bash@3
