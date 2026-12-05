@@ -29,6 +29,8 @@ import (
 	"altinn.studio/pdf3/internal/serviceowner"
 	"altinn.studio/pdf3/internal/telemetry"
 	"altinn.studio/pdf3/internal/telemetry/attr"
+
+	sharedserviceowner "altinn.studio/common/serviceowner"
 )
 
 var errWorkerUnreachable = errors.New("worker unreachable")
@@ -58,7 +60,7 @@ func TestCallWorker_LogsRetriesAtInfoAndExhaustionAtError(t *testing.T) {
 		1,
 		maxRetries,
 		nil,
-		"",
+		sharedserviceowner.Code{},
 	); done {
 		t.Fatal("callWorker() = true on a retryable failure, want a retry")
 	}
@@ -78,7 +80,7 @@ func TestCallWorker_LogsRetriesAtInfoAndExhaustionAtError(t *testing.T) {
 		maxRetries,
 		maxRetries,
 		nil,
-		"",
+		sharedserviceowner.Code{},
 	); !done {
 		t.Fatal("callWorker() = false on the last attempt, want it to give up")
 	}
@@ -114,7 +116,7 @@ func TestCallWorker_CountsRetriesByReason(t *testing.T) {
 		t.Helper()
 		callWorker(
 			logger, t.Context(), &http.Client{Transport: transport}, "http://worker/generate",
-			r, httptest.NewRecorder(), time.Now(), attempt, maxRetries, nil, "",
+			r, httptest.NewRecorder(), time.Now(), attempt, maxRetries, nil, sharedserviceowner.Code{},
 		)
 	}
 	call(failingTransport{}, 1)
@@ -217,7 +219,7 @@ func TestGeneratePdf_ServiceOwnerAndApp(t *testing.T) {
 					client,
 					"http://worker",
 					tt.appHostname,
-					tt.configured,
+					mustCode(tt.configured),
 				)),
 				"POST /pdf",
 				otelhttp.WithTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))),
@@ -310,7 +312,7 @@ func TestGeneratePdf_OversizedBody(t *testing.T) {
 				&http.Client{Transport: failingTransport{}},
 				"http://worker",
 				"",
-				"",
+				sharedserviceowner.Code{},
 			)
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/pdf", strings.NewReader(oversized))
 			r.Header.Set("Content-Type", tt.contentType)
@@ -381,4 +383,16 @@ func TestLoadAPIKeys(t *testing.T) {
 			}
 		})
 	}
+}
+
+// mustCode parses a service owner code for a test, or returns the zero Code for "".
+func mustCode(value string) sharedserviceowner.Code {
+	if value == "" {
+		return sharedserviceowner.Code{}
+	}
+	code, err := sharedserviceowner.Parse(value)
+	if err != nil {
+		panic(err)
+	}
+	return code
 }

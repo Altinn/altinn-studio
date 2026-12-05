@@ -19,6 +19,8 @@ import (
 	"altinn.studio/pdf3/internal/serviceowner"
 	"altinn.studio/pdf3/internal/telemetry/attr"
 	"altinn.studio/pdf3/internal/types"
+
+	sharedserviceowner "altinn.studio/common/serviceowner"
 )
 
 // stubGenerator returns a fixed PDF, or err when it is set.
@@ -94,7 +96,7 @@ func TestGeneratePdfHandlerLogsURLWithoutQueryOrFragment(t *testing.T) {
 type serviceOwnerGenerator struct {
 	stubGenerator
 
-	got *string
+	got *sharedserviceowner.Code
 }
 
 func (g serviceOwnerGenerator) Generate(ctx context.Context, req types.PdfRequest) (*types.PdfResult, *types.PDFError) {
@@ -147,8 +149,8 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 			t.Parallel()
 
 			spans := tracetest.NewSpanRecorder()
-			var gotServiceOwner string
-			cfg := &config.Config{ServiceOwner: tt.configured, AppHostname: tt.appHostname}
+			var gotServiceOwner sharedserviceowner.Code
+			cfg := &config.Config{ServiceOwner: mustCode(tt.configured), AppHostname: tt.appHostname}
 			handler := otelhttp.NewHandler(
 				generatePdfHandler(slog.New(slog.DiscardHandler), serviceOwnerGenerator{got: &gotServiceOwner}, cfg),
 				"POST /generate",
@@ -166,7 +168,7 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 			if w.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200", w.Code)
 			}
-			if gotServiceOwner != tt.wantServiceOwner {
+			if gotServiceOwner.String() != tt.wantServiceOwner {
 				t.Errorf("generator got service owner %q, want %q", gotServiceOwner, tt.wantServiceOwner)
 			}
 			attrs := attribute.NewSet(spans.Ended()[0].Attributes()...)
@@ -181,4 +183,16 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 			}
 		})
 	}
+}
+
+// mustCode parses a service owner code for a test, or returns the zero Code for "".
+func mustCode(value string) sharedserviceowner.Code {
+	if value == "" {
+		return sharedserviceowner.Code{}
+	}
+	code, err := sharedserviceowner.Parse(value)
+	if err != nil {
+		panic(err)
+	}
+	return code
 }

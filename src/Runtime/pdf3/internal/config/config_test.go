@@ -3,6 +3,8 @@ package config
 import (
 	"testing"
 
+	"altinn.studio/common/serviceowner"
+
 	"altinn.studio/common/telemetry"
 )
 
@@ -94,9 +96,9 @@ func TestPDFAConversionConfigEnabledFor(t *testing.T) {
 			want:         false,
 		},
 		{
-			name:         "combo match ignores case and whitespace",
+			name:         "combo match ignores the environment's case and whitespace",
 			environment:  " TT02 ",
-			serviceOwner: " IKTA ",
+			serviceOwner: "ikta",
 			cfg:          defaultPDFAConversionConfig,
 			want:         true,
 		},
@@ -126,7 +128,7 @@ func TestPDFAConversionConfigEnabledFor(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := tc.cfg.EnabledFor(tc.environment, tc.serviceOwner)
+			got := tc.cfg.EnabledFor(tc.environment, mustCode(t, tc.serviceOwner))
 			if got != tc.want {
 				t.Fatalf("EnabledFor() = %v, want %v", got, tc.want)
 			}
@@ -187,4 +189,13 @@ func TestReadConfigAPIKeysFile(t *testing.T) {
 	if got := ReadConfig().APIKeysFile; got != "/mnt/api-keys/keys" {
 		t.Fatalf("APIKeysFile = %q, want /mnt/api-keys/keys", got)
 	}
+}
+
+func mustCode(t *testing.T, value string) serviceowner.Code {
+	t.Helper()
+	code, err := serviceowner.Parse(value)
+	if err != nil {
+		t.Fatalf("Parse(%q): %v", value, err)
+	}
+	return code
 }

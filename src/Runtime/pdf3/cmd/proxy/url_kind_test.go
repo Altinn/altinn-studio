@@ -17,6 +17,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	sharedserviceowner "altinn.studio/common/serviceowner"
 )
 
 // workerStub answers every worker request with status, and records the URL of each.
@@ -143,7 +145,9 @@ func TestGeneratePdf_URLKind(t *testing.T) {
 			worker := &workerStub{status: tt.workerStatus}
 			client := &http.Client{Transport: worker}
 			handler := otelhttp.NewHandler(
-				http.HandlerFunc(generatePdf(logger, client, "http://worker", tt.appHostname, "")),
+				http.HandlerFunc(
+					generatePdf(logger, client, "http://worker", tt.appHostname, sharedserviceowner.Code{}),
+				),
 				"POST /pdf",
 				otelhttp.WithMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))),
 				otelhttp.WithTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))),

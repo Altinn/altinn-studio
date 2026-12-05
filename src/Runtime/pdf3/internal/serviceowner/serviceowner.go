@@ -14,19 +14,20 @@ import (
 // Header carries the service owner from the relay to a shared pdf3.
 const Header = "X-Altinn-Service-Owner"
 
-// FromHeader returns the service owner in a request's Header value, or "" if it isn't a valid one.
-func FromHeader(value string) string {
-	if !sharedserviceowner.Valid(value) {
-		return ""
+// FromHeader returns the service owner in a request's Header value, or the zero Code if it isn't a valid one.
+func FromHeader(value string) sharedserviceowner.Code {
+	code, err := sharedserviceowner.Parse(value)
+	if err != nil {
+		return sharedserviceowner.Code{}
 	}
-	return value
+	return code
 }
 
 // Resolve returns the service owner of a request: configured, the PDF3_SERVICEOWNER of the
 // cluster pdf3 runs in, if it is set, and otherwise the one in the request's Header value.
-// It returns "" when neither is known.
-func Resolve(configured string, header string) string {
-	if configured != "" {
+// It returns the zero Code when neither is known.
+func Resolve(configured sharedserviceowner.Code, header string) sharedserviceowner.Code {
+	if !configured.IsZero() {
 		return configured
 	}
 	return FromHeader(header)
@@ -35,14 +36,14 @@ func Resolve(configured string, header string) string {
 type contextKey struct{}
 
 // WithContext returns ctx carrying the request's service owner.
-func WithContext(ctx context.Context, serviceOwner string) context.Context {
+func WithContext(ctx context.Context, serviceOwner sharedserviceowner.Code) context.Context {
 	return context.WithValue(ctx, contextKey{}, serviceOwner)
 }
 
-// FromContext returns the service owner WithContext put on ctx, or "".
-func FromContext(ctx context.Context) string {
-	if serviceOwner, ok := ctx.Value(contextKey{}).(string); ok {
+// FromContext returns the service owner WithContext put on ctx, or the zero Code.
+func FromContext(ctx context.Context) sharedserviceowner.Code {
+	if serviceOwner, ok := ctx.Value(contextKey{}).(sharedserviceowner.Code); ok {
 		return serviceOwner
 	}
-	return ""
+	return sharedserviceowner.Code{}
 }
