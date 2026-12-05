@@ -66,8 +66,6 @@ public class InstanceMutationResponseContractTests
         InstanceMutationApplyResult replayed = await storage.MutationRepository.TryReplayAdmission(
             instanceGuid,
             initialVersions.InstanceVersion,
-            created.Versions.InstanceVersion,
-            created.Versions.ProcessStateVersion,
             idempotencyKey
         );
 
@@ -189,8 +187,6 @@ public class InstanceMutationResponseContractTests
         InstanceMutationApplyResult replayed = await storage.MutationRepository.TryReplayAdmission(
             instanceGuid,
             initialVersions.InstanceVersion,
-            applied.Versions.InstanceVersion,
-            applied.Versions.ProcessStateVersion,
             idempotencyKey
         );
 
