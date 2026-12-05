@@ -220,7 +220,7 @@ func TestRuntimeVersion9GivesThePlatformProxyTheKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var secret struct {
+	type secretObject struct {
 		Metadata struct {
 			Name      string            `json:"name"`
 			Namespace string            `json:"namespace"`
@@ -228,11 +228,13 @@ func TestRuntimeVersion9GivesThePlatformProxyTheKey(t *testing.T) {
 		} `json:"metadata"`
 		StringData map[string]string `json:"stringData"`
 	}
+	var secret secretObject
 	for _, part := range bytes.Split(manifests, []byte("\n---")) {
-		if yaml.Unmarshal(part, &secret) == nil && secret.Metadata.Namespace == "runtime-platform-proxy" {
+		var object secretObject
+		if yaml.Unmarshal(part, &object) == nil && object.Metadata.Namespace == "runtime-platform-proxy" {
+			secret = object
 			break
 		}
-		secret.Metadata.Namespace = ""
 	}
 	if secret.Metadata.Namespace == "" {
 		t.Fatal("no Secret in runtime-platform-proxy")
@@ -240,8 +242,8 @@ func TestRuntimeVersion9GivesThePlatformProxyTheKey(t *testing.T) {
 	if secret.Metadata.Name != fixture.Org+"-"+fixture.App {
 		t.Errorf("the Secret is named %s", secret.Metadata.Name)
 	}
-	if secret.Metadata.Labels["altinn.studio/platform-proxy"] != "subscription-key" ||
-		secret.StringData["subscription-key"] != deploy.SubscriptionKey {
+	if len(secret.Metadata.Labels) != 0 || len(secret.StringData) != 1 ||
+		secret.StringData["apim-subscription-key"] != deploy.SubscriptionKey {
 		t.Errorf("the Secret is %+v", secret)
 	}
 	if bytes.Contains(document(t, manifests, "Deployment"), []byte(deploy.SubscriptionKey)) {
