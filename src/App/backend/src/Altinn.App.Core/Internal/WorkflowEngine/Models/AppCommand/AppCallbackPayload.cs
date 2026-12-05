@@ -95,6 +95,13 @@ public sealed record AppCallbackPayload
     /// </summary>
     [JsonPropertyName("isFinalWaitCheck")]
     public bool IsFinalWaitCheck { get; init; }
+
+    /// <summary>
+    /// Whether an earlier attempt of this step failed, timed out or was interrupted, so it may have done its work
+    /// without the engine knowing. <c>false</c> on a first attempt and after a deferral.
+    /// </summary>
+    [JsonPropertyName("previousAttemptUnsettled")]
+    public bool PreviousAttemptUnsettled { get; init; }
 }
 
 /// <summary>

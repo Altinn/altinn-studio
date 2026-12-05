@@ -62,6 +62,34 @@ public sealed class ResumedAtPersistenceTests(PostgresFixture fixture) : IAsyncL
         Assert.Equal(createdAt, (await fixture.GetWorkflow(primary.DatabaseId))?.CreatedAt);
     }
 
+    [Fact]
+    public async Task RecoverDependencyResolvedWorkflows_StampsTheRecoveredWorkflow()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+
+        const string ns = "resumed-at";
+        var dependency = await WorkflowTestHelper.InsertAndSetStatus(
+            repo,
+            context,
+            PersistentItemStatus.Completed,
+            ns: ns
+        );
+        var recovered = await WorkflowTestHelper.InsertAndSetStatus(
+            repo,
+            context,
+            PersistentItemStatus.DependencyFailed,
+            ns: ns,
+            dependencies: [dependency.DatabaseId]
+        );
+
+        await fixture
+            .CreateMaintenanceService()
+            .RecoverDependencyResolvedWorkflows(_resumedAt, TestContext.Current.CancellationToken);
+
+        Assert.Equal(_resumedAt, await GetResumedAt(context, recovered.DatabaseId));
+    }
+
     private static Task<DateTimeOffset?> GetResumedAt(EngineDbContext context, Guid workflowId) =>
         context
             .Workflows.AsNoTracking()

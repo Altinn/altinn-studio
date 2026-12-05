@@ -65,7 +65,7 @@ public class WorkflowExecutorStateTests
             InitialState = "init",
         };
 
-        await executor.Execute(workflow, step, CancellationToken.None);
+        await executor.Execute(workflow, step, false, CancellationToken.None);
 
         Assert.Equal("init", command.CapturedStateIn);
     }
@@ -91,7 +91,7 @@ public class WorkflowExecutorStateTests
             InitialState = null,
         };
 
-        await executor.Execute(workflow, step, CancellationToken.None);
+        await executor.Execute(workflow, step, false, CancellationToken.None);
 
         Assert.Null(command.CapturedStateIn);
     }
@@ -117,7 +117,7 @@ public class WorkflowExecutorStateTests
             Steps = [step0, step1],
         };
 
-        await executor.Execute(workflow, step1, CancellationToken.None);
+        await executor.Execute(workflow, step1, false, CancellationToken.None);
 
         Assert.Equal("from-step-0", command.CapturedStateIn);
     }
@@ -145,7 +145,7 @@ public class WorkflowExecutorStateTests
             Steps = [step0, step1, step2],
         };
 
-        await executor.Execute(workflow, step2, CancellationToken.None);
+        await executor.Execute(workflow, step2, false, CancellationToken.None);
 
         Assert.Equal("from-step-0", command.CapturedStateIn);
     }
@@ -172,7 +172,7 @@ public class WorkflowExecutorStateTests
             Steps = [step0, step1],
         };
 
-        await executor.Execute(workflow, step1, CancellationToken.None);
+        await executor.Execute(workflow, step1, false, CancellationToken.None);
 
         Assert.Null(command.CapturedStateIn);
     }

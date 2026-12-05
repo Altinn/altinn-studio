@@ -54,7 +54,9 @@ public class WorkflowExecutorTests
         var workflow = WorkflowEngineTestFixture.CreateWorkflow(step);
 
         // Act & Assert
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => executor.Execute(workflow, step, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            executor.Execute(workflow, step, false, cts.Token)
+        );
     }
 
     [Fact]
@@ -72,7 +74,7 @@ public class WorkflowExecutorTests
         var workflow = WorkflowEngineTestFixture.CreateWorkflow(step);
 
         // Act
-        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        var result = await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ExecutionStatus.CriticalError, result.Status);
@@ -93,7 +95,7 @@ public class WorkflowExecutorTests
         var workflow = WorkflowEngineTestFixture.CreateWorkflow(step);
 
         // Act
-        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        var result = await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ExecutionStatus.CriticalError, result.Status);
@@ -113,7 +115,7 @@ public class WorkflowExecutorTests
         var workflow = WorkflowEngineTestFixture.CreateWorkflow(step);
 
         // Act
-        var result = await executor.Execute(workflow, step, CancellationToken.None);
+        var result = await executor.Execute(workflow, step, false, CancellationToken.None);
 
         // Assert
         Assert.Equal(ExecutionStatus.Success, result.Status);
@@ -136,7 +138,7 @@ public class WorkflowExecutorTests
         var workflow = WorkflowEngineTestFixture.CreateWorkflow(step);
 
         // Act
-        var result = await executor.Execute(workflow, step, CancellationToken.None);
+        var result = await executor.Execute(workflow, step, false, CancellationToken.None);
 
         // Assert
         Assert.Equal(ExecutionStatus.Success, result.Status);
@@ -161,7 +163,7 @@ public class WorkflowExecutorTests
         var workflow = WorkflowEngineTestFixture.CreateWorkflow(step);
 
         // Act
-        var result = await executor.Execute(workflow, step, CancellationToken.None);
+        var result = await executor.Execute(workflow, step, false, CancellationToken.None);
 
         // Assert
         Assert.Equal(ExecutionStatus.RetryableError, result.Status);
@@ -183,7 +185,7 @@ public class WorkflowExecutorTests
         var workflow = WorkflowEngineTestFixture.CreateWorkflow(step);
 
         // Act
-        var result = await executor.Execute(workflow, step, CancellationToken.None);
+        var result = await executor.Execute(workflow, step, false, CancellationToken.None);
 
         // Assert
         Assert.Equal(ExecutionStatus.Success, result.Status);
@@ -219,7 +221,7 @@ public class WorkflowExecutorTests
         var workflow = WorkflowEngineTestFixture.CreateWorkflow(step);
 
         // Act
-        var result = await executor.Execute(workflow, step, CancellationToken.None);
+        var result = await executor.Execute(workflow, step, false, CancellationToken.None);
 
         // Assert
         Assert.Equal(ExecutionStatus.Success, result.Status);
@@ -245,7 +247,7 @@ public class WorkflowExecutorTests
         var current = CaptureStep(order: 1, stateOut: "state-from-my-own-last-attempt");
         var workflow = WorkflowWith(previous, current);
 
-        await executor.Execute(workflow, current, TestContext.Current.CancellationToken);
+        await executor.Execute(workflow, current, false, TestContext.Current.CancellationToken);
 
         Assert.Equal("state-from-my-own-last-attempt", capture.ObservedStateIn);
     }
@@ -266,7 +268,7 @@ public class WorkflowExecutorTests
         var current = CaptureStep(order: 1);
         var workflow = WorkflowWith(previous, current);
 
-        await executor.Execute(workflow, current, TestContext.Current.CancellationToken);
+        await executor.Execute(workflow, current, false, TestContext.Current.CancellationToken);
 
         Assert.Equal("state-from-previous-step", capture.ObservedStateIn);
     }
@@ -288,7 +290,7 @@ public class WorkflowExecutorTests
         step.FirstDeferredAt = firstDeferredAt;
         var workflow = WorkflowWith(step);
 
-        await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         Assert.Equal(firstDeferredAt.AddHours(6), capture.ObservedWaitDeadline);
     }
@@ -312,7 +314,7 @@ public class WorkflowExecutorTests
         var workflow = WorkflowWith(step);
 
         var before = DateTimeOffset.UtcNow;
-        await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
         var after = DateTimeOffset.UtcNow;
 
         Assert.NotNull(capture.ObservedExecutionDeadline);
@@ -332,7 +334,7 @@ public class WorkflowExecutorTests
         var step = CaptureStep(order: 0);
         var workflow = WorkflowWith(step);
 
-        await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         // Nothing is being waited on yet, so there is no deadline to report — the whole budget is ahead.
         Assert.Null(capture.ObservedWaitDeadline);
@@ -361,7 +363,7 @@ public class WorkflowExecutorTests
         step.ExecutionStartedAt = firstDeferredAt.AddHours(6).AddSeconds(startedSecondsFromDeadline);
         var workflow = WorkflowWith(step);
 
-        await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         Assert.Equal(expectedFinal, capture.ObservedIsFinalWaitCheck);
     }
@@ -380,7 +382,7 @@ public class WorkflowExecutorTests
         step.ExecutionStartedAt = DateTimeOffset.UtcNow;
         var workflow = WorkflowWith(step);
 
-        await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         Assert.False(capture.ObservedIsFinalWaitCheck);
     }
@@ -402,7 +404,7 @@ public class WorkflowExecutorTests
         var workflow = WorkflowEngineTestFixture.CreateWorkflow(step);
 
         // Act
-        var result = await executor.Execute(workflow, step, CancellationToken.None);
+        var result = await executor.Execute(workflow, step, false, CancellationToken.None);
 
         // Assert
         Assert.Equal(ExecutionStatus.RetryableError, result.Status);
