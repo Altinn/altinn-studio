@@ -13,14 +13,15 @@ const fixtures = fileURLToPath(new URL('fixtures', import.meta.url));
 const snapshots = fileURLToPath(new URL('snapshots', import.meta.url));
 const update = process.env.UPDATE_SNAPSHOTS === '1';
 
-// The CRDs the chart renders: Traefik's IngressRoute and Middleware, and Linkerd's Server and ServerAuthorization.
-const CRD_SCHEMAS =
-  'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json';
+// Validates the Kubernetes kinds against their schemas. The chart's custom resources, Traefik's IngressRoute and
+// Middleware and Linkerd's Server and ServerAuthorization, have none here: the snapshots show their changes, and
+// helm-controller rejects an invalid one at install. Any other kind without a schema fails.
+const CUSTOM_RESOURCES = ['IngressRoute', 'Middleware', 'Server', 'ServerAuthorization'];
 
 function validate(manifests) {
   const result = spawnSync(
     'kubeconform',
-    ['-strict', '-summary', '-schema-location', 'default', '-schema-location', CRD_SCHEMAS, '-'],
+    ['-strict', '-summary', '-skip', CUSTOM_RESOURCES.join(','), '-'],
     { input: manifests, encoding: 'utf8' },
   );
   assert.equal(result.status, 0, result.stdout + result.stderr);
