@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -55,6 +56,53 @@ func TestParsePKCS12(t *testing.T) {
 	}
 }
 
+// The runtime clusters' certificates mark the subject key identifier critical, which Go's certificate parser
+// refuses and .NET accepts.
+func TestParsePKCS12WithACriticalSubjectKeyIdentifier(t *testing.T) {
+	key, der := newCertificateWithCriticalSubjectKeyID(t)
+	if _, err := x509.ParseCertificate(der); err == nil {
+		t.Fatal("crypto/x509 parsed the certificate, so this test proves nothing")
+	}
+	_, other := newCertificate(t)
+	sum := sha1.Sum(der)
+	wantKeyID := strings.ToUpper(hex.EncodeToString(sum[:]))
+
+	encoders := map[string]*pkcs12.Encoder{
+		"modern":     pkcs12.Modern2023,
+		"legacy RC2": pkcs12.LegacyRC2,
+		"legacy DES": pkcs12.LegacyDES,
+	}
+	for name, encoder := range encoders {
+		t.Run(name, func(t *testing.T) {
+			// Encode only needs the certificate's DER.
+			pfx, err := encoder.Encode(key, &x509.Certificate{Raw: der}, nil, "")
+			if err != nil {
+				t.Fatalf("encode: %v", err)
+			}
+			credentials, err := ParsePKCS12(pfx)
+			if err != nil {
+				t.Fatalf("ParsePKCS12: %v", err)
+			}
+			if credentials.KeyID() != wantKeyID {
+				t.Errorf("KeyID() = %q, want %q", credentials.KeyID(), wantKeyID)
+			}
+			if !credentials.validAt(time.Now()) {
+				t.Errorf("validity %v to %v doesn't include now", credentials.NotBefore(), credentials.NotAfter())
+			}
+		})
+	}
+
+	t.Run("with a chain", func(t *testing.T) {
+		pfx, err := pkcs12.Modern2023.Encode(key, &x509.Certificate{Raw: der}, []*x509.Certificate{other}, "")
+		if err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+		if credentials, err := ParsePKCS12(pfx); err != nil || credentials.KeyID() != wantKeyID {
+			t.Errorf("ParsePKCS12 = %v, want the key's certificate", err)
+		}
+	})
+}
+
 func TestParsePKCS12RejectsGarbage(t *testing.T) {
 	if _, err := ParsePKCS12([]byte("not a PKCS #12 file")); err == nil {
 		t.Fatal("ParsePKCS12 accepted garbage")
@@ -64,7 +112,7 @@ func TestParsePKCS12RejectsGarbage(t *testing.T) {
 func TestNewCredentialsRejectsMismatchedKey(t *testing.T) {
 	_, certificate := newCertificate(t)
 	otherKey, _ := newCertificate(t)
-	if _, err := newCredentials(otherKey, certificate); err == nil {
+	if _, err := newCredentials(otherKey, certificate.Raw); err == nil {
 		t.Fatal("newCredentials accepted a key that does not match the certificate")
 	}
 }
@@ -285,9 +333,37 @@ func newCertificateValid(t *testing.T, notBefore, notAfter time.Time) (*rsa.Priv
 	return key, certificate
 }
 
+// newCertificateWithCriticalSubjectKeyID returns a key and the DER of a certificate for it whose subject key
+// identifier extension is marked critical.
+func newCertificateWithCriticalSubjectKeyID(t *testing.T) (*rsa.PrivateKey, []byte) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	keyID, err := asn1.Marshal([]byte{1, 2, 3, 4})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "ttd"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		ExtraExtensions: []pkix.Extension{
+			{Id: asn1.ObjectIdentifier{2, 5, 29, 14}, Critical: true, Value: keyID},
+		},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("create certificate: %v", err)
+	}
+	return key, der
+}
+
 func mustCredentials(t *testing.T, key *rsa.PrivateKey, certificate *x509.Certificate) *Credentials {
 	t.Helper()
-	credentials, err := newCredentials(key, certificate)
+	credentials, err := newCredentials(key, certificate.Raw)
 	if err != nil {
 		t.Fatalf("newCredentials: %v", err)
 	}
