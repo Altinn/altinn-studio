@@ -1,0 +1,76 @@
+# The proxy signs platform access tokens with the certificate apps mount from the accesstoken Secret. A pod
+# can only mount Secrets from its own namespace, so the proxy reads this one through the Kubernetes API.
+# It identifies apps from the Deployments, ReplicaSets and Pods in the apps' namespace, and can read no other Secret
+# there.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-proxy
+  namespace: default
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    resourceNames:
+      - accesstoken
+    verbs:
+      - get
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - replicasets
+    verbs:
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-proxy
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: platform-proxy
+subjects:
+  - kind: ServiceAccount
+    name: platform-proxy
+    namespace: runtime-platform-proxy
+---
+# The apps' subscription keys, one Secret per app in the proxy's own namespace (see the README).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-proxy-subscription-keys
+  namespace: runtime-platform-proxy
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-proxy-subscription-keys
+  namespace: runtime-platform-proxy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: platform-proxy-subscription-keys
+subjects:
+  - kind: ServiceAccount
+    name: platform-proxy
+    namespace: runtime-platform-proxy

@@ -1,0 +1,98 @@
+package subscriptionkey
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+const namespace = "runtime-platform-proxy"
+
+func TestKey(t *testing.T) {
+	keys, client := startKeys(t,
+		secret(namespace, "ttd-app-a", true, "key-a\n"),
+		// Not labelled for the proxy.
+		secret(namespace, "ttd-app-b", false, "key-b"),
+		// In another namespace.
+		secret("default", "ttd-app-c", true, "key-c"),
+		secret(namespace, "ttd-empty", true, " \n"),
+		secret(namespace, "ttd-newline", true, "key\nwith a newline"),
+	)
+
+	tests := map[string]string{
+		"ttd-app-a":   "key-a",
+		"ttd-app-b":   "",
+		"ttd-app-c":   "",
+		"ttd-empty":   "",
+		"ttd-newline": "",
+		"ttd-missing": "",
+	}
+	for release, want := range tests {
+		key, ok := keys.Key(release)
+		if key != want || ok != (want != "") {
+			t.Errorf("Key(%q) = %q, %v, want %q", release, key, ok, want)
+		}
+	}
+
+	// A key written after the proxy started, and a rotated one.
+	created := secret(namespace, "ttd-app-d", true, "key-d")
+	if _, err := client.CoreV1().Secrets(namespace).Create(t.Context(), created, metav1.CreateOptions{}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	waitForKey(t, keys, "ttd-app-d", "key-d")
+	rotated := secret(namespace, "ttd-app-a", true, "key-a-2")
+	if _, err := client.CoreV1().Secrets(namespace).Update(t.Context(), rotated, metav1.UpdateOptions{}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	waitForKey(t, keys, "ttd-app-a", "key-a-2")
+	if err := client.CoreV1().Secrets(namespace).Delete(t.Context(), "ttd-app-a", metav1.DeleteOptions{}); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	waitForKey(t, keys, "ttd-app-a", "")
+}
+
+func startKeys(t *testing.T, objects ...runtime.Object) (*Keys, *fake.Clientset) {
+	t.Helper()
+	client := fake.NewClientset(objects...)
+	keys, err := New(client, namespace)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go keys.Run(ctx)
+	if !keys.WaitForSync(t.Context(), 5*time.Second) {
+		t.Fatal("the Secrets did not sync")
+	}
+	return keys, client
+}
+
+func waitForKey(t *testing.T, keys *Keys, release, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if key, _ := keys.Key(release); key == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("Key(%q) never became %q", release, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func secret(namespace, name string, labelled bool, key string) *corev1.Secret {
+	s := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Data:       map[string][]byte{DataKey: []byte(key), "other": []byte("x")},
+	}
+	if labelled {
+		s.Labels = map[string]string{Label: LabelValue}
+	}
+	return s
+}

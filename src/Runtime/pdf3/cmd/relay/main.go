@@ -15,12 +15,12 @@ import (
 	"strings"
 	"time"
 
+	"altinn.studio/common/serviceowner"
 	"altinn.studio/pdf3/internal/auth"
 	"altinn.studio/pdf3/internal/config"
 	ihttp "altinn.studio/pdf3/internal/http"
 	"altinn.studio/pdf3/internal/log"
 	iruntime "altinn.studio/pdf3/internal/runtime"
-	"altinn.studio/pdf3/internal/serviceowner"
 	"altinn.studio/pdf3/internal/telemetry"
 	"altinn.studio/pdf3/internal/telemetry/attr"
 )

@@ -1,0 +1,46 @@
+# Anything that reaches the proxy's port gets requests signed as the cluster's service owner, so only the apps'
+# namespace may, and the runtime gateway for the health port, which forwards nothing.
+#
+# Meshed clients connect to Linkerd's inbound port, 4143, and name the port they want in a header (Linkerd's
+# outboundTransportMode, transport-header by default). So this policy limits who may connect at all, and Linkerd's
+# policy (linkerd.yaml) decides who may use the proxy's port: callers in the apps' namespace with mTLS, over HTTP.
+# The proxy's port itself is open to the apps' namespace so that a client without the mesh gets Linkerd's refusal
+# rather than a timeout.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: platform-proxy-allow-ingress
+  namespace: runtime-platform-proxy
+spec:
+  podSelector:
+    matchLabels:
+      app: platform-proxy
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: default
+      ports:
+        - port: 4143
+          protocol: TCP
+        - port: 5040
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: runtime-gateway
+      ports:
+        - port: 4143
+          protocol: TCP
+        - port: 5041
+          protocol: TCP
+    # The Azure Monitor Agent, to the Linkerd proxy's metrics only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 4191
+          protocol: TCP
