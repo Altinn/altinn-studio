@@ -109,19 +109,21 @@ yourself, is the durable guard for send-then-poll work: give the send its own st
 - A failed attempt saves nothing — the retry starts from exactly the state the attempt received. A stage
   that must _record_ something records it and returns `Completed()` or `EndTask`. A step can still save and
   then fail, when what follows its result cannot be planned; a resume replays the save and fails the same way.
-- A stage also runs again when its save committed but the app's answer never reached the engine, and two
-  attempts can even overlap. The retry starts from the state the first attempt received. Storage keeps the
-  save that commits first, which can be the retry's when attempts overlap, and discards the other because the
-  step id is the same. The stages after it see what that save holds.
-- The retry may decide differently, for example because an external system answers differently the second
-  time. Every stage, send and handler saves its result when it completes, also when it changed no data,
-  so within 48 hours of the first committed save the step still goes on from the result the attempt that
-  saved first committed, with that attempt's data. A stage or reply handler may therefore decide from an
+- When its save committed but the app's answer never reached the engine, the engine runs the step again.
+  Within 48 hours of the save, the app finds it before the stage runs, so the stage does not run a second time
+  and the step goes on from that save. Two attempts can still overlap, when the engine gives up on a slow
+  attempt that then saves: both run the stage from the state the first attempt received. Storage keeps the save that commits
+  first, which can be the retry's, and discards the other because the step id is the same. The stages after
+  it see what that save holds.
+- An overlapping attempt may decide differently, for example because an external system answers differently
+  the second time. Every stage, send and handler saves its result when it completes, also when it changed no
+  data, so within 48 hours of the first committed save the step still goes on from the result the attempt
+  that saved first committed, with that attempt's data. A stage or reply handler may therefore decide from an
   external answer.
-- A failure or deferral is not committed, so a retry after one decides again. A retry that fails permanently
-  fails the step even when an earlier attempt committed a result, and a retry that defers waits even when an
-  earlier attempt committed one; the next retry that completes goes on from that result. A handler that keys its external calls on
-  `StageContext.StepId` can avoid such a failure by returning what it returned the first time.
+- A failure or deferral is not committed, so a retry after one decides again. An overlapping attempt that
+  fails permanently fails the step even when the other attempt committed a result, and one that defers waits;
+  the next retry goes on from that result. A handler that keys its external calls on `StageContext.StepId`
+  can avoid such a failure by returning what it returned the first time.
 - Storage takes a step's result only from the organization that owns the instance. If a step changes a data
   type that `OverrideAuthenticationMethod` set to a token that does not carry the organization that owns the
   instance, Storage refuses the save and the step fails permanently.

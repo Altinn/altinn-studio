@@ -41,12 +41,39 @@ internal sealed class ExecuteServiceTask(
     public override ProcessStepOptions? DefaultStepOptions { get; } =
         new() { MaxExecutionTime = DefaultServiceTaskTimeout };
 
-    public override async Task<WorkflowEngineCommandResult> Execute(
+    public override Task<WorkflowEngineCommandResult> Execute(
         WorkflowEngineCommandContext context,
         ExecuteServiceTaskPayload payload
+    ) =>
+        Run(
+            context,
+            payload,
+            async step => ServiceTaskRelay.Decide(await step.RunHandler(), payload.ServiceTaskType, step.Derive)
+        );
+
+    /// <summary>
+    /// Resolves the step's item as <see cref="Execute"/> does, with the same refusals, and goes on from the verdict an
+    /// earlier run committed instead of running the handler.
+    /// </summary>
+    public override Task<WorkflowEngineCommandResult> FollowCommittedRun(
+        WorkflowEngineCommandContext context,
+        ExecuteServiceTaskPayload payload
+    ) =>
+        Run(
+            context,
+            payload,
+            step =>
+                Task.FromResult<WorkflowEngineCommandResult>(
+                    new CommittedRunWorkflowEngineCommandResult { Derive = step.Derive }
+                )
+        );
+
+    private async Task<WorkflowEngineCommandResult> Run(
+        WorkflowEngineCommandContext context,
+        ExecuteServiceTaskPayload payload,
+        Func<ResolvedItem.Step, Task<WorkflowEngineCommandResult>> goOn
     )
     {
-        IInstanceDataMutator instanceDataMutator = context.InstanceDataMutator;
         Instance instance = context.InstanceDataMutator.Instance;
         ProcessState? processState = instance.Process;
         if (processState is null)
@@ -75,47 +102,12 @@ internal sealed class ExecuteServiceTask(
 
             ServiceTaskPipeline pipeline = serviceTask.ResolvePipeline();
 
-            StageContext serviceTaskContext = StageExecution.CreateContext(context);
-
-            // A receive step carries the same item index as its stage's send; the engine's rendezvous, present on a
-            // receive workflow's step and never on another, is what tells the two apart.
-            AppCallbackMailbox? rendezvous = context.Payload.Mailbox;
-            WorkflowEngineCommandResult result = pipeline.Items.ElementAtOrDefault(itemIndex) switch
+            return ResolveItem(context, pipeline, itemIndex, serviceTaskType) switch
             {
-                null => PipelineItemNotFound(serviceTaskType, itemIndex),
-
-                ServiceTaskItem.Stage when rendezvous is not null => MailboxReceiptOnStage(serviceTaskType, itemIndex),
-
-                ServiceTaskItem.Stage stage => ServiceTaskRelay.DecideStage(
-                    await stage.Work(serviceTaskContext),
-                    serviceTaskType,
-                    context.StateCarry,
-                    itemIndex,
-                    pipeline
-                ),
-
-                ServiceTaskItem.ExternalStage external when rendezvous is { } receipt => await ExecuteReply(
-                    context,
-                    external,
-                    receipt,
-                    itemIndex,
-                    serviceTaskType,
-                    serviceTaskContext,
-                    pipeline
-                ),
-
-                ServiceTaskItem.ExternalStage external => await ExecuteSend(
-                    context,
-                    external,
-                    itemIndex,
-                    serviceTaskType,
-                    serviceTaskContext
-                ),
-
-                { } item => throw new UnreachableException($"Unknown pipeline item type: {item.GetType().Name}"),
+                ResolvedItem.Refused refused => refused.Failure,
+                ResolvedItem.Step step => await goOn(step),
+                { } other => throw new UnreachableException($"Unknown resolution: {other.GetType().Name}"),
             };
-
-            return result;
         }
         catch (Exception ex)
         {
@@ -125,10 +117,73 @@ internal sealed class ExecuteServiceTask(
     }
 
     /// <summary>
+    /// The pipeline item a step runs, resolved before its handler: the handler call and what follows a verdict, or
+    /// why the step is refused without running anything.
+    /// </summary>
+    private abstract record ResolvedItem
+    {
+        private ResolvedItem() { }
+
+        public sealed record Step(
+            Func<Task<ServiceTaskReplyResult>> RunHandler,
+            Func<ServiceTaskVerdict, WorkflowEngineCommandResult> Derive
+        ) : ResolvedItem;
+
+        public sealed record Refused(FailedWorkflowEngineCommandResult Failure) : ResolvedItem;
+    }
+
+    private ResolvedItem ResolveItem(
+        WorkflowEngineCommandContext context,
+        ServiceTaskPipeline pipeline,
+        int itemIndex,
+        string serviceTaskType
+    )
+    {
+        StageContext serviceTaskContext = StageExecution.CreateContext(context);
+
+        // A receive step carries the same item index as its stage's send; the engine's rendezvous, present on a
+        // receive workflow's step and never on another, is what tells the two apart.
+        AppCallbackMailbox? rendezvous = context.Payload.Mailbox;
+        return pipeline.Items.ElementAtOrDefault(itemIndex) switch
+        {
+            null => new ResolvedItem.Refused(PipelineItemNotFound(serviceTaskType, itemIndex)),
+
+            ServiceTaskItem.Stage when rendezvous is not null => new ResolvedItem.Refused(
+                MailboxReceiptOnStage(serviceTaskType, itemIndex)
+            ),
+
+            ServiceTaskItem.Stage stage => new ResolvedItem.Step(
+                async () => await stage.Work(serviceTaskContext),
+                ServiceTaskRelay.DeriveStage(serviceTaskType, context.StateCarry, itemIndex, pipeline)
+            ),
+
+            ServiceTaskItem.ExternalStage external when rendezvous is { } receipt => ResolveReply(
+                context,
+                external,
+                receipt,
+                itemIndex,
+                serviceTaskType,
+                serviceTaskContext,
+                pipeline
+            ),
+
+            ServiceTaskItem.ExternalStage external => ResolveSend(
+                context,
+                external,
+                itemIndex,
+                serviceTaskType,
+                serviceTaskContext
+            ),
+
+            { } item => throw new UnreachableException($"Unknown pipeline item type: {item.GetType().Name}"),
+        };
+    }
+
+    /// <summary>
     /// An external stage's send: handed the reply address the mint step right before it opened, so it can publish
     /// it.
     /// </summary>
-    private static async Task<WorkflowEngineCommandResult> ExecuteSend(
+    private static ResolvedItem ResolveSend(
         WorkflowEngineCommandContext context,
         ServiceTaskItem.ExternalStage stage,
         int stageIndex,
@@ -138,24 +193,22 @@ internal sealed class ExecuteServiceTask(
     {
         if (context.StateCarry.FindMailbox(stageIndex) is not { } carried)
         {
-            return FailedWorkflowEngineCommandResult.Permanent(
-                $"The external stage at index {stageIndex} of service task '{serviceTaskType}' sends with a reply "
-                    + "address, but no mailbox id for it reached this step in the workflow state. Either this "
-                    + "workflow was enqueued before the item was an external stage — its step list was fixed then, "
-                    + "and holds no mint step to record an id — or the mint step ran immediately before this step "
-                    + "and its record did not survive into this step's state.",
-                "MailboxIdMissingFromState"
+            return new ResolvedItem.Refused(
+                FailedWorkflowEngineCommandResult.Permanent(
+                    $"The external stage at index {stageIndex} of service task '{serviceTaskType}' sends with a reply "
+                        + "address, but no mailbox id for it reached this step in the workflow state. Either this "
+                        + "workflow was enqueued before the item was an external stage — its step list was fixed then, "
+                        + "and holds no mint step to record an id — or the mint step ran immediately before this step "
+                        + "and its record did not survive into this step's state.",
+                    "MailboxIdMissingFromState"
+                )
             );
         }
 
         ReplyAddress address = new() { Id = carried.Id, Deadline = carried.Deadline };
-        return ServiceTaskRelay.DecideSend(
-            await stage.Send(serviceTaskContext, address),
-            serviceTaskType,
-            context.StateCarry,
-            carried,
-            stage,
-            stageIndex
+        return new ResolvedItem.Step(
+            async () => await stage.Send(serviceTaskContext, address),
+            ServiceTaskRelay.DeriveSend(serviceTaskType, context.StateCarry, carried, stage, stageIndex)
         );
     }
 
@@ -164,7 +217,7 @@ internal sealed class ExecuteServiceTask(
     /// disagreement between the engine's rendezvous and this pipeline is a permanent failure — either wrong answer
     /// would end the wait falsely.
     /// </summary>
-    private async Task<WorkflowEngineCommandResult> ExecuteReply(
+    private ResolvedItem ResolveReply(
         WorkflowEngineCommandContext context,
         ServiceTaskItem.ExternalStage stage,
         AppCallbackMailbox receipt,
@@ -176,19 +229,29 @@ internal sealed class ExecuteServiceTask(
     {
         if ((receipt.Delivery is null) == (receipt.DisposedReason is null))
         {
-            return FailedWorkflowEngineCommandResult.Permanent(
-                $"Service task '{serviceTaskType}' was handed a mailbox rendezvous carrying "
-                    + (
-                        receipt.Delivery is null
-                            ? "neither a message nor a reason the mailbox closed"
-                            : "both a message and a reason the mailbox closed"
-                    )
-                    + ". Exactly one of the two is always present, so this callback cannot be answered.",
-                "MailboxReceiptAmbiguous"
+            return new ResolvedItem.Refused(
+                FailedWorkflowEngineCommandResult.Permanent(
+                    $"Service task '{serviceTaskType}' was handed a mailbox rendezvous carrying "
+                        + (
+                            receipt.Delivery is null
+                                ? "neither a message nor a reason the mailbox closed"
+                                : "both a message and a reason the mailbox closed"
+                        )
+                        + ". Exactly one of the two is always present, so this callback cannot be answered.",
+                    "MailboxReceiptAmbiguous"
+                )
             );
         }
 
-        ServiceTaskReplyResult result;
+        Func<ServiceTaskVerdict, WorkflowEngineCommandResult> derive = ServiceTaskRelay.DeriveReply(
+            serviceTaskType,
+            receipt,
+            context.StateCarry,
+            stage,
+            stageIndex,
+            pipeline
+        );
+
         if (receipt.Delivery is { } delivery)
         {
             // Opening the envelope is what makes the mailbox id, task type and idempotency key trustworthy —
@@ -200,38 +263,25 @@ internal sealed class ExecuteServiceTask(
             }
             catch (MailboxDeliveryEnvelopeException ex)
             {
-                return DeliveryEnvelopeInvalid(serviceTaskType, receipt, ex);
+                return new ResolvedItem.Refused(DeliveryEnvelopeInvalid(serviceTaskType, receipt, ex));
             }
 
-            result = await stage.OnReply(
-                serviceTaskContext,
-                new ServiceTaskReply
-                {
-                    Payload = body,
-                    IdempotencyKey = delivery.IdempotencyKey,
-                    AcceptedAt = delivery.AcceptedAt,
-                    Position = receipt.Seq,
-                }
-            );
-        }
-        else if (stage.OnTimeout is { } onTimeout)
-        {
-            result = await onTimeout(serviceTaskContext);
-        }
-        else
-        {
-            return NoReplyInTime(serviceTaskType, stage, stageIndex);
+            var reply = new ServiceTaskReply
+            {
+                Payload = body,
+                IdempotencyKey = delivery.IdempotencyKey,
+                AcceptedAt = delivery.AcceptedAt,
+                Position = receipt.Seq,
+            };
+            return new ResolvedItem.Step(() => stage.OnReply(serviceTaskContext, reply), derive);
         }
 
-        return ServiceTaskRelay.DecideReply(
-            result,
-            serviceTaskType,
-            receipt,
-            context.StateCarry,
-            stage,
-            stageIndex,
-            pipeline
-        );
+        if (stage.OnTimeout is { } onTimeout)
+        {
+            return new ResolvedItem.Step(async () => await onTimeout(serviceTaskContext), derive);
+        }
+
+        return new ResolvedItem.Refused(NoReplyInTime(serviceTaskType, stage, stageIndex));
     }
 
     /// <summary>

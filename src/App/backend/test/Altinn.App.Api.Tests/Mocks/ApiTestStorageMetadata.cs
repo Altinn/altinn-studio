@@ -17,6 +17,7 @@ internal sealed class ApiTestStorageMetadata
         TaskCreationOptions.RunContinuationsAsynchronously
     );
     private int _aggregateMutationRequestCount;
+    private int _committedMutationLookupCount;
     private readonly ConcurrentQueue<string?> _sentCallerResults = new();
     private CountdownEvent? _gatheredMutations;
     private CountdownEvent? _checkedMutations;
@@ -104,6 +105,11 @@ internal sealed class ApiTestStorageMetadata
     }
 
     public int AggregateMutationRequestCount => Volatile.Read(ref _aggregateMutationRequestCount);
+
+    /// <summary>How many times a caller asked whether a mutation is committed under its idempotency key.</summary>
+    public int CommittedMutationLookupCount => Volatile.Read(ref _committedMutationLookupCount);
+
+    public void RegisterCommittedMutationLookup() => Interlocked.Increment(ref _committedMutationLookupCount);
 
     /// <summary>
     /// False to act as a Storage that predates <c>callerResult</c>: it ignores the field and answers without one.

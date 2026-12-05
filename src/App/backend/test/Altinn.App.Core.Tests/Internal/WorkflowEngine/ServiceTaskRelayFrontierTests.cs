@@ -414,12 +414,10 @@ public class ServiceTaskRelayFrontierTests
             relay,
             reader,
             collection,
-            ServiceTaskRelay.DecideStage(
+            ServiceTaskRelay.Decide(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                carry,
-                PrepareIndex,
-                _pipeline
+                ServiceTaskRelay.DeriveStage(ServiceTaskType, carry, PrepareIndex, _pipeline)
             ),
             primary,
             "the primary workflow settled after the stage"
@@ -431,13 +429,16 @@ public class ServiceTaskRelayFrontierTests
             relay,
             reader,
             collection,
-            ServiceTaskRelay.DecideSend(
+            ServiceTaskRelay.Decide(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                carry,
-                new CarriedMailbox { Id = _archiveMailboxId, Deadline = _deadline },
-                External(ArchiveIndex),
-                ArchiveIndex
+                ServiceTaskRelay.DeriveSend(
+                    ServiceTaskType,
+                    carry,
+                    new CarriedMailbox { Id = _archiveMailboxId, Deadline = _deadline },
+                    External(ArchiveIndex),
+                    ArchiveIndex
+                )
             ),
             running,
             "the archive's send settled"
@@ -450,14 +451,17 @@ public class ServiceTaskRelayFrontierTests
                 relay,
                 reader,
                 collection,
-                ServiceTaskRelay.DecideReply(
+                ServiceTaskRelay.Decide(
                     ServiceTaskReplyResult.AwaitNextReply(),
                     ServiceTaskType,
-                    Delivered(_archiveMailboxId, seq),
-                    carry,
-                    External(ArchiveIndex),
-                    ArchiveIndex,
-                    _pipeline
+                    ServiceTaskRelay.DeriveReply(
+                        ServiceTaskType,
+                        Delivered(_archiveMailboxId, seq),
+                        carry,
+                        External(ArchiveIndex),
+                        ArchiveIndex,
+                        _pipeline
+                    )
                 ),
                 running,
                 $"the archive's receiver at position {seq} settled"
@@ -469,14 +473,17 @@ public class ServiceTaskRelayFrontierTests
             relay,
             reader,
             collection,
-            ServiceTaskRelay.DecideReply(
+            ServiceTaskRelay.Decide(
                 ServiceTaskReplyResult.Completed(),
                 ServiceTaskType,
-                Delivered(_archiveMailboxId, 2),
-                carry,
-                External(ArchiveIndex),
-                ArchiveIndex,
-                _pipeline
+                ServiceTaskRelay.DeriveReply(
+                    ServiceTaskType,
+                    Delivered(_archiveMailboxId, 2),
+                    carry,
+                    External(ArchiveIndex),
+                    ArchiveIndex,
+                    _pipeline
+                )
             ),
             running,
             "the archive's last receiver settled"
@@ -492,13 +499,16 @@ public class ServiceTaskRelayFrontierTests
             relay,
             reader,
             collection,
-            ServiceTaskRelay.DecideSend(
+            ServiceTaskRelay.Decide(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                carry,
-                new CarriedMailbox { Id = _journalMailboxId, Deadline = _deadline },
-                External(JournalIndex),
-                JournalIndex
+                ServiceTaskRelay.DeriveSend(
+                    ServiceTaskType,
+                    carry,
+                    new CarriedMailbox { Id = _journalMailboxId, Deadline = _deadline },
+                    External(JournalIndex),
+                    JournalIndex
+                )
             ),
             running,
             "the journal's send settled"
@@ -509,14 +519,17 @@ public class ServiceTaskRelayFrontierTests
             relay,
             reader,
             collection,
-            ServiceTaskRelay.DecideReply(
+            ServiceTaskRelay.Decide(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                Closed(_journalMailboxId, 0),
-                carry,
-                External(JournalIndex),
-                JournalIndex,
-                _pipeline
+                ServiceTaskRelay.DeriveReply(
+                    ServiceTaskType,
+                    Closed(_journalMailboxId, 0),
+                    carry,
+                    External(JournalIndex),
+                    JournalIndex,
+                    _pipeline
+                )
             ),
             running,
             "the journal's receiver settled, ending the task"
@@ -542,13 +555,16 @@ public class ServiceTaskRelayFrontierTests
             relay,
             reader,
             collection,
-            ServiceTaskRelay.DecideSend(
+            ServiceTaskRelay.Decide(
                 ServiceTaskResult.EndTask("reject"),
                 ServiceTaskType,
-                carry,
-                new CarriedMailbox { Id = _archiveMailboxId, Deadline = _deadline },
-                External(ArchiveIndex),
-                ArchiveIndex
+                ServiceTaskRelay.DeriveSend(
+                    ServiceTaskType,
+                    carry,
+                    new CarriedMailbox { Id = _archiveMailboxId, Deadline = _deadline },
+                    External(ArchiveIndex),
+                    ArchiveIndex
+                )
             ),
             running,
             "the send that ended the task settled"
@@ -582,12 +598,10 @@ public class ServiceTaskRelayFrontierTests
                 relay,
                 reader,
                 collection,
-                ServiceTaskRelay.DecideStage(
+                ServiceTaskRelay.Decide(
                     ServiceTaskResult.Completed(),
                     ServiceTaskType,
-                    new WorkflowCallbackStateCarry(),
-                    stage,
-                    pipeline
+                    ServiceTaskRelay.DeriveStage(ServiceTaskType, new WorkflowCallbackStateCarry(), stage, pipeline)
                 ),
                 running,
                 $"the workflow of the stage at {stage} settled"

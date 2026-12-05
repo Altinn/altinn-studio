@@ -21,8 +21,8 @@ namespace Altinn.App.Integration.Tests.Scenarios.WorkflowEngineStepRerun;
 /// <summary>
 /// A task type whose start pipeline has two stages. "StoreFiles" saves two files and completes. "ReplaceAndRemove"
 /// reads both, replaces one and removes the other. The scenario loses the answer to that stage's first run after the
-/// app has saved, so the engine runs the stage again with the state its first run got, where Storage no longer has
-/// either file as that state lists it.
+/// app has saved, so the engine runs the step again with the state its first run got, where Storage no longer has
+/// either file as that state lists it. The app must find the committed save instead of running the stage again.
 /// </summary>
 public sealed class RerunAfterSaveTask : IProcessTask
 {

@@ -499,6 +499,186 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         );
     }
 
+    [Fact]
+    public async Task RunTheEngineDoesNotFlag_DoesNotAskStorageForACommittedSave()
+    {
+        var task = new ScriptedTask();
+        task.Replies("1", ServiceTaskReplyResult.AwaitNextReply());
+        task.Replies("2", ServiceTaskReplyResult.EndTask("confirm"));
+        await Start(task);
+
+        RunOutcome first = await RunStep(SendIndex);
+        RunOutcome second = await RunStep(SendIndex);
+
+        Assert.Equal(0, Services.GetRequiredService<ApiTestStorageMetadata>().CommittedMutationLookupCount);
+        await AssertAgreement(storedRun: "1", Receiver(), mailboxClosed: false, first, second);
+    }
+
+    [Fact]
+    public async Task FlaggedRunWithNothingCommitted_RunsItsHandlerAndSaves()
+    {
+        var task = new ScriptedTask();
+        task.Replies("1", ServiceTaskReplyResult.EndTask("confirm"));
+        await Start(task);
+
+        RunOutcome run = await RunStep(SendIndex, previousAttemptUnsettled: true);
+
+        var storage = Services.GetRequiredService<ApiTestStorageMetadata>();
+        Assert.Equal(1, storage.CommittedMutationLookupCount);
+        Assert.Equal(["""{"kind":"endTask","action":"confirm"}"""], storage.SentCallerResults);
+        await AssertAgreement(storedRun: "1", AfterWorkflow("confirm"), mailboxClosed: true, run);
+    }
+
+    public static TheoryData<string> StepsWhoseAnswerIsLost =>
+        [
+            "reply handler that waits",
+            "reply handler that ends the task",
+            "timeout handler",
+            "send",
+            "stage",
+            "stage that ends the task without a mailbox",
+        ];
+
+    /// <summary>
+    /// Each handler is scripted for one run only, so a second run of it fails the step: the flagged run must go on
+    /// from the committed save without running the handler, and without saving again.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(StepsWhoseAnswerIsLost))]
+    public async Task FlaggedRunAfterALostAnswer_GoesOnAsTheCommittedRunDidWithoutRunningItsHandler(string step)
+    {
+        (ScriptedTask task, int itemIndex, bool delivered, bool closed, EngineEntry expected, bool mailboxClosed) =
+            step switch
+            {
+                "reply handler that waits" => (
+                    Scripted(task => task.Replies("1", ServiceTaskReplyResult.AwaitNextReply())),
+                    SendIndex,
+                    true,
+                    false,
+                    Receiver(),
+                    false
+                ),
+                "reply handler that ends the task" => (
+                    Scripted(task => task.Replies("1", ServiceTaskReplyResult.EndTask("confirm"))),
+                    SendIndex,
+                    true,
+                    false,
+                    AfterWorkflow("confirm"),
+                    true
+                ),
+                "timeout handler" => (
+                    Scripted(task => task.Timeout.Enqueue(Decides("1", ServiceTaskResult.Completed()))),
+                    SendIndex,
+                    false,
+                    true,
+                    Continuation(MiddleIndex),
+                    true
+                ),
+                "send" => (
+                    Scripted(task => task.Sends("1", ServiceTaskResult.Completed())),
+                    SendIndex,
+                    false,
+                    false,
+                    FirstReceiver(),
+                    false
+                ),
+                "stage" => (
+                    Scripted(task => task.Stages("1", ServiceTaskResult.Completed())),
+                    MiddleIndex,
+                    false,
+                    false,
+                    Continuation(LastIndex),
+                    false
+                ),
+                "stage that ends the task without a mailbox" => (
+                    Scripted(task => task.Stages("1", ServiceTaskResult.EndTask("confirm")), Shape.SingleStage),
+                    SingleStageIndex,
+                    false,
+                    false,
+                    AfterTheTask("confirm"),
+                    false
+                ),
+                _ => throw new ArgumentOutOfRangeException(nameof(step), step, null),
+            };
+        await Start(task);
+        var storage = Services.GetRequiredService<ApiTestStorageMetadata>();
+
+        RunOutcome first = await RunStep(itemIndex, delivered, closed: closed);
+        RunOutcome flagged = await RunStep(itemIndex, delivered, closed: closed, previousAttemptUnsettled: true);
+
+        Assert.Equal(1, storage.AggregateMutationRequestCount);
+        Assert.Equal(1, storage.CommittedMutationLookupCount);
+        await AssertAgreement(storedRun: "1", expected, mailboxClosed, first, flagged);
+
+        static ScriptedTask Scripted(Action<ScriptedTask> script, Shape shape = Shape.External)
+        {
+            var task = new ScriptedTask(shape);
+            script(task);
+            return task;
+        }
+    }
+
+    [Fact]
+    public async Task FlaggedRunAfterTheEnqueueFailed_EnqueuesWhatTheCommittedRunDecidedWithoutRunningItsHandler()
+    {
+        var task = new ScriptedTask();
+        task.Replies("1", ServiceTaskReplyResult.AwaitNextReply());
+        await Start(task);
+        _engine.FailNextEnqueue = true;
+
+        // The test server hands the relay's exception to the client, where real hosting answers the engine a 500.
+        await Assert.ThrowsAsync<HttpRequestException>(() => RunStep(SendIndex));
+        RunOutcome flagged = await RunStep(SendIndex, previousAttemptUnsettled: true);
+
+        await AssertAgreement(storedRun: "1", Receiver(), mailboxClosed: false, flagged);
+    }
+
+    /// <summary>
+    /// What another run committed under the step's key, and how the save of a run that decided itself answers it.
+    /// The flagged run answers the same without running its handler.
+    /// </summary>
+    [Theory]
+    [InlineData(null, HttpStatusCode.UnprocessableEntity, "ServiceTaskCommittedResultMissing")]
+    [InlineData("""{"kind":"release"}""", HttpStatusCode.InternalServerError, "ServiceTaskCommittedResultUnreadable")]
+    [InlineData("""{"kind":"awaitNextReply"}""", HttpStatusCode.UnprocessableEntity, "ServiceTaskResultMismatch")]
+    public async Task FlaggedRun_WhenTheCommittedResultCannotBeFollowed_AnswersAsTheSaveDoesWithoutRunningItsHandler(
+        string? committedResult,
+        HttpStatusCode expectedStatus,
+        string expectedTitle
+    )
+    {
+        await Start(new ScriptedTask());
+        await CommitAsAnotherRun(committedResult);
+
+        RunOutcome run = await RunStep(MiddleIndex, delivered: false, previousAttemptUnsettled: true);
+
+        Assert.Equal(expectedStatus, run.Status);
+        Assert.Equal(expectedTitle, ProblemTitle(run));
+        Assert.Equal(1, Services.GetRequiredService<ApiTestStorageMetadata>().AggregateMutationRequestCount);
+        Assert.Empty(_engine.Entries);
+        Assert.Empty(_engine.Closed);
+    }
+
+    [Fact]
+    public async Task FlaggedRunAfterTheInstanceMovedOn_RunsItsHandlerAndIsRefusedAsStaleAtItsSave()
+    {
+        var task = new ScriptedTask();
+        task.Replies("1", ServiceTaskReplyResult.AwaitNextReply());
+        task.Replies("2", ServiceTaskReplyResult.EndTask("confirm"));
+        await Start(task);
+        RunOutcome first = await RunStep(SendIndex);
+        await CommitAsTheNextStep(first.Returned!);
+        IReadOnlyList<EngineEntry> beforeTheLateRun = _engine.Entries;
+
+        RunOutcome late = await RunStep(SendIndex, previousAttemptUnsettled: true);
+
+        Assert.Empty(task.Reply);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, late.Status);
+        Assert.Equal("StoragePreconditionFailedException", ProblemTitle(late));
+        Assert.Equal(beforeTheLateRun, _engine.Entries);
+        Assert.Equal("next", (await ReadStoredInstance()).DataValues?.GetValueOrDefault(RunKey));
+    }
+
     private static void WriteTheFileThroughACustomToken(StageContext context)
     {
         DataElement file = Assert.Single(context.InstanceDataMutator.Instance.Data);
@@ -883,7 +1063,8 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         int itemIndex,
         bool delivered = true,
         Guid? stepId = null,
-        bool closed = false
+        bool closed = false,
+        bool previousAttemptUnsettled = false
     )
     {
         var payload = new AppCallbackPayload
@@ -898,6 +1079,7 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
                 : null,
             Payload = CommandPayloadSerializer.Serialize(new ExecuteServiceTaskPayload(ServiceTaskType, itemIndex)),
             State = _incomingState,
+            PreviousAttemptUnsettled = previousAttemptUnsettled,
         };
 
         using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");

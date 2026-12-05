@@ -1394,6 +1394,97 @@ public sealed class InstanceDataUnitOfWorkTests
     }
 
     [Fact]
+    public async Task LookUpCommittedWorkflowOwnedAggregate_WithNothingCommitted_SendsTheSavesPreconditionsAndReadsNothingElse()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            "initial"u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1)
+        );
+        int requestsBefore = setup.Services.Storage.RequestsResponses.Count;
+
+        WorkflowAggregateSaveOutcome? committed = await setup.DataMutator.LookUpCommittedWorkflowOwnedAggregate(
+            "workflow-step-key",
+            CancellationToken.None
+        );
+
+        Assert.Null(committed);
+        Assert.Equal(requestsBefore + 1, setup.Services.Storage.RequestsResponses.Count);
+        RequestResponse lookup = Assert.Single(
+            setup.Services.Storage.RequestsResponses,
+            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        );
+        StorageInstanceMutationRequest mutation = DeserializeMutationRequest(lookup.RequestBody!);
+        Assert.Empty(mutation.UpdateDataElements);
+        Assert.Null(mutation.CallerResult);
+        Assert.Equal(
+            "workflow-step-key",
+            lookup.RequestHeaders.GetValues(StoragePreconditionHeaders.IdempotencyKeyHeaderName).Single()
+        );
+        Assert.Equal(
+            "7",
+            lookup.RequestHeaders.GetValues(StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName).Single()
+        );
+        Assert.Equal("3", lookup.RequestHeaders.GetValues("If-Process-State-Version-Match").Single());
+    }
+
+    [Fact]
+    public async Task LookUpCommittedWorkflowOwnedAggregate_AfterTheSaveCommitted_AnswersItsResultAndDropsWhatIsStaged()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            "initial"u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1)
+        );
+        await setup.DataMutator.SaveWorkflowOwnedAggregate(
+            setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
+            "workflow-step-key",
+            "first",
+            CancellationToken.None
+        );
+        setup.DataMutator.UpdateBinaryDataElement(
+            setup.DataElement,
+            setup.DataElement.ContentType!,
+            "staged"u8.ToArray()
+        );
+
+        WorkflowAggregateSaveOutcome? committed = await setup.DataMutator.LookUpCommittedWorkflowOwnedAggregate(
+            "workflow-step-key",
+            CancellationToken.None
+        );
+
+        Assert.Equal(new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, "first"), committed);
+        Assert.Empty(setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false).AllChanges);
+    }
+
+    [Fact]
+    public async Task LookUpCommittedWorkflowOwnedAggregate_WhenTheInstanceMovedOn_FindsNothing()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            "initial"u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1)
+        );
+        setup.Services.Storage.SetStorageVersions(
+            setup.InstanceOwnerPartyId,
+            setup.InstanceGuid,
+            instanceVersion: 8,
+            processStateVersion: 3
+        );
+
+        WorkflowAggregateSaveOutcome? committed = await setup.DataMutator.LookUpCommittedWorkflowOwnedAggregate(
+            "workflow-step-key",
+            CancellationToken.None
+        );
+
+        Assert.Null(committed);
+        Assert.Equal(7, setup.DataMutator.StorageVersions.InstanceVersion);
+    }
+
+    [Fact]
     public async Task SaveWorkflowOwnedAggregate_CommitsDataWithWorkflowPreconditions()
     {
         byte[] initialBytes = Encoding.UTF8.GetBytes("""{"status":"created"}""");

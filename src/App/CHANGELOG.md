@@ -17,10 +17,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Every stage, send and handler of a service task saves its result to Storage when it completes, also when it changed no data. This needs a Storage and LocalTest that keep a save's `callerResult`. With an older one, such a step fails. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 - Breaking: A service task step that the previous version saved, and that runs again after the upgrade, fails, also when resumed. To finish it, resume it on the previous version. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 - Breaking: A service task step that saves through `OverrideAuthenticationMethod`, with a token that does not carry the organization that owns the instance, now fails. Storage lets only that organization store a step's result. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
+- Breaking: A step that the workflow engine runs again after a failed, timed-out or interrupted attempt first asks Storage whether its save is committed. This needs a Storage and LocalTest that answer that question. With an older one, such a step fails. ([#22336](https://github.com/Altinn/altinn-studio/pull/22336))
 
 ### Fixed
 
 - A service task step that the workflow engine runs again, after a lost answer or while an earlier run is still going, now goes on as the run that saved first decided, also when its handler decides differently. Before, Storage could keep one run's data while the process went on from another run's result. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
+- A step whose save committed, but whose answer never reached the workflow engine, no longer runs its handler again when the engine retries it. It goes on as the run that saved, also when the handler would now fail or wait. ([#22336](https://github.com/Altinn/altinn-studio/pull/22336))
 
 ## [9.0.0-preview.17] - 2026-12-03
 

@@ -99,6 +99,15 @@ Storage replays a save with the same key and previous instance version without c
 produce different bytes. On a replay the app drops what the attempt staged and rebuilds its state from Storage, so the
 first committed attempt wins.
 
+The engine flags a callback with `previousAttemptUnsettled` when an earlier attempt of the step failed, timed out or
+was cut off, since that attempt may have saved. Before the command runs, a flagged callback asks Storage whether a save
+is committed under the step ID, with the key and versions its save would send. If one is, the handler does not run and
+nothing is saved again: the callback rebuilds its state from Storage, as on a replay, and goes on as the committed run
+did. A step's first attempt and its run after a deferral are not flagged, so they send no extra request. Storage
+answers 412 when the instance has moved past the callback's state, and then the step runs as an unflagged one: a step
+that saves nothing goes on, and one that saves is refused as stale at its save. Any other failure of the lookup is
+retryable.
+
 A step that runs a stage, a send or a reply or timeout handler of a service task can also decide differently when it
 runs again, because its handler may ask an external system. Every such step saves when it completes, also when it
 changed no data, so that it learns of an earlier run's save: its save carries the handler's result as `callerResult`,
@@ -108,12 +117,13 @@ mailbox the state still carries. Every run of the step therefore goes on the sam
 run saved, whether it runs after a lost answer, after a failed enqueue or alongside the first.
 `ServiceTaskVerdictFormat` names the stored results.
 
-- A failure or a deferral is not saved, so a retry or a `process/resume` decides again. A run that fails permanently
-  after another run committed a result fails the step, and a run that defers then waits. Neither reads the committed
-  result: the first later run whose handler completes goes on from it, whatever it decided itself.
-- A replay without a result fails the step permanently: an earlier version of the app, or a Storage that does not keep
-  results, committed the save, and no retry changes that. A result of a kind this version does not know fails it as
-  retryable, since a newer version of the app wrote it and a retry can reach one.
+- A failure or a deferral is not saved, so a retry or a `process/resume` decides again. A flagged run that finds a
+  committed result goes on from it without running its handler. A run that overlaps the one that commits finds nothing
+  yet: if it fails permanently the step fails, and if it defers it waits. The next flagged run, or the first later run
+  whose handler completes, goes on from the committed result.
+- A replay or lookup without a result fails the step permanently: an earlier version of the app, or a Storage that does
+  not keep results, committed the save, and no retry changes that. A result of a kind this version does not know fails
+  it as retryable, since a newer version of the app wrote it and a retry can reach one.
 - A Storage that does not keep results fails the step permanently at its first save: it commits a save that changed
   data without the result, and refuses a save of the result alone with 400.
 - Only the organization that owns the instance may store a result. If an authentication override sends a step's save
@@ -124,14 +134,15 @@ run saved, whether it runs after a lost answer, after a failed enqueue or alongs
 
 A callback of another command with nothing to save skips Storage.
 
-A callback reads a binary element by the blob version its state lists, which Storage serves to the service owner. A
-step that runs again after its save was committed gets the state its first attempt got. That state lists the data
-elements as they were before the save, so an element the step deleted or replaced is no longer in Storage as the state
-lists it. The step still reads what its first attempt read, and its save reaches the replay.
+A callback reads a binary element by the blob version its state lists, which Storage serves to the service owner. An
+attempt that runs while another attempt of the step saves does not find that save before its handler, and gets the
+state the other attempt got. That state lists the data elements as they were before the save, so an element the step
+deleted or replaced is no longer in Storage as the state lists it. The attempt still reads what the other one read,
+and its save reaches the replay.
 
-Every callback reads this way, not only a step that runs again. If something else replaced the element, the callback's
-save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or refuses to
-serve it, the callback reads the element as it is now and fails if its content has changed.
+Every callback reads this way, not only an attempt that overlaps another. If something else replaced the element, the
+callback's save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or
+refuses to serve it, the callback reads the element as it is now and fails if its content has changed.
 
 Storage keeps a deleted or replaced version for seven days, and the record it replays a committed save from for 48
 hours by default. The engine retries a step for a day by default, which is inside both limits.
@@ -339,12 +350,12 @@ app does not guard against it. Names would not help either, since a redeploy can
 
 ## Known gaps
 
-- A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on
-  Storage still having the version the state lists. See [saving to Storage](#saving-to-storage). Once Storage has
-  cleaned the version up, the read fails: a 409 for replaced content, and a 500 that the engine retries for a deleted
-  element. A workflow resumed more than seven days after the lost attempt meets this. One resumed more than 48 hours
-  after it reads the version, but Storage no longer replays the committed save and refuses the new one as stale, which
-  the callback answers with a 422.
+- An attempt that reads a binary data element after an earlier attempt of the step deleted or replaced it depends on
+  Storage still having the version the state lists. That happens only when the lookup does not find the earlier
+  attempt's save: the attempts overlap, or the step runs again more than 48 hours after the save, when Storage no
+  longer keeps its idempotency record. Storage keeps the version for seven days. After that the read fails: a 409 for
+  replaced content, and a 500 that the engine retries for a deleted element. A run between 48 hours and seven days
+  after the save reads the version, but its save is refused as stale, which the callback answers with a 422.
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
   after the commit of the final transition therefore shows only in the failure alert, and an operator resumes the
   workflow with the engine's [resume API](../../../Runtime/workflow-engine/docs/technical-guide.md#resume).
