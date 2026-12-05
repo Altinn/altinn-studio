@@ -19,6 +19,8 @@ import (
 	"altinn.studio/pdf3/internal/serviceowner"
 	"altinn.studio/pdf3/internal/telemetry/attr"
 	"altinn.studio/pdf3/internal/types"
+
+	sharedserviceowner "altinn.studio/common/serviceowner"
 )
 
 // stubGenerator returns a fixed PDF, or err when it is set.
@@ -94,7 +96,7 @@ func TestGeneratePdfHandlerLogsURLWithoutQueryOrFragment(t *testing.T) {
 type serviceOwnerGenerator struct {
 	stubGenerator
 
-	got *string
+	got *sharedserviceowner.Code
 }
 
 func (g serviceOwnerGenerator) Generate(ctx context.Context, req types.PdfRequest) (*types.PdfResult, *types.PDFError) {
@@ -108,7 +110,7 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 	const appPage = "https://ttd.apps.tt02.altinn.no/ttd/my-app/instance/512345/0fc98a23?pdf=1"
 	tests := []struct {
 		name             string
-		configured       string
+		configured       sharedserviceowner.Code
 		header           string
 		appHostname      string
 		url              string
@@ -117,7 +119,7 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 	}{
 		{
 			name:             "config wins over header",
-			configured:       "ttd",
+			configured:       sharedserviceowner.MustParse("ttd"),
 			header:           "ikta",
 			appHostname:      "tt02.altinn.no",
 			url:              appPage,
@@ -139,7 +141,12 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 			url:         appPage,
 			wantApp:     "my-app",
 		},
-		{name: "unknown app hostname records no app", configured: "ttd", url: appPage, wantServiceOwner: "ttd"},
+		{
+			name:             "unknown app hostname records no app",
+			configured:       sharedserviceowner.MustParse("ttd"),
+			url:              appPage,
+			wantServiceOwner: "ttd",
+		},
 		{name: "page that isn't an app's", appHostname: "tt02.altinn.no", url: "https://example.com/ttd/my-app/"},
 	}
 	for _, tt := range tests {
@@ -147,7 +154,7 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 			t.Parallel()
 
 			spans := tracetest.NewSpanRecorder()
-			var gotServiceOwner string
+			var gotServiceOwner sharedserviceowner.Code
 			cfg := &config.Config{ServiceOwner: tt.configured, AppHostname: tt.appHostname}
 			handler := otelhttp.NewHandler(
 				generatePdfHandler(slog.New(slog.DiscardHandler), serviceOwnerGenerator{got: &gotServiceOwner}, cfg),
@@ -166,7 +173,7 @@ func TestGeneratePdfHandler_ServiceOwnerAndApp(t *testing.T) {
 			if w.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200", w.Code)
 			}
-			if gotServiceOwner != tt.wantServiceOwner {
+			if gotServiceOwner.String() != tt.wantServiceOwner {
 				t.Errorf("generator got service owner %q, want %q", gotServiceOwner, tt.wantServiceOwner)
 			}
 			attrs := attribute.NewSet(spans.Ended()[0].Attributes()...)

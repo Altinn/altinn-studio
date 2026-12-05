@@ -20,6 +20,8 @@ import (
 	"altinn.studio/pdf3/internal/telemetry"
 	"altinn.studio/pdf3/internal/telemetry/attr"
 	"altinn.studio/pdf3/internal/types"
+
+	sharedserviceowner "altinn.studio/common/serviceowner"
 )
 
 func TestPostProcessPDFConvertsWhenPDFAIsEnabled(t *testing.T) {
@@ -67,7 +69,7 @@ func TestGenerateAppliesPDFAByServiceOwner(t *testing.T) {
 			data := telemetry.NewRequestAttributes()
 			ctx := telemetry.WithRequestAttributes(context.Background(), data)
 			if tc.serviceOwner != "" {
-				ctx = serviceowner.WithContext(ctx, tc.serviceOwner)
+				ctx = serviceowner.WithContext(ctx, sharedserviceowner.MustParse(tc.serviceOwner))
 			}
 
 			result, pdfErr := g.Generate(ctx, types.PdfRequest{URL: "https://example.com"})
@@ -94,7 +96,7 @@ func TestGenerateFallsBackToOriginalPDFWhenPDFAConversionFails(t *testing.T) {
 	input := []byte("not-a-pdf")
 	g := newTestGenerator("tt02", input)
 
-	ctx := serviceowner.WithContext(context.Background(), "ikta")
+	ctx := serviceowner.WithContext(context.Background(), sharedserviceowner.MustParse("ikta"))
 	result, pdfErr := g.Generate(ctx, types.PdfRequest{URL: "https://example.com"})
 	if pdfErr != nil {
 		t.Fatalf("Generate() error = %v", pdfErr)
