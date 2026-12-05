@@ -52,7 +52,6 @@ public class WorkflowEngineCallbackController : ControllerBase
     /// </summary>
     [HttpPost("{commandKey}")]
     [ProducesResponseType(typeof(AppCallbackResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
@@ -184,6 +183,11 @@ public class WorkflowEngineCallbackController : ControllerBase
             };
             result = committedRun is null ? await command.Execute(context) : await command.FollowCommittedRun(context);
         }
+        // Answered here rather than by the global conflict filter, whose 409 the engine would not retry.
+        catch (Exception) when (instanceDataUnitOfWork.StaleRead is { } escapedStaleRead)
+        {
+            return StaleReadProblem(command.GetKey(), instanceId, currentTaskId, escapedStaleRead, activity);
+        }
         // A command that lets a 403 escape, such as from app code it runs, gets the same diagnosis as one that
         // reports it. The exception still reaches the engine as a retryable 500, like any other a command throws.
         catch (Exception ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
@@ -196,6 +200,13 @@ public class WorkflowEngineCallbackController : ControllerBase
         if (result is DecidedWorkflowEngineCommandResult && payload.StepId == Guid.Empty)
         {
             result = StepIdMissing(command.GetKey());
+        }
+
+        // A stale read fails the step retryably whatever the handler returned, also after it caught the exception. The
+        // engine flags the retry, which goes on from the save of the attempt that changed the element.
+        if (instanceDataUnitOfWork.StaleRead is { } staleRead)
+        {
+            return StaleReadProblem(command.GetKey(), instanceId, currentTaskId, staleRead, activity);
         }
 
         if (committedRun is { } committed)
@@ -358,12 +369,6 @@ public class WorkflowEngineCallbackController : ControllerBase
                 );
 
             case FailedWorkflowEngineCommandResult failed:
-                if (failed.Exception is DataElementContentConflictException contentConflict)
-                {
-                    activity?.SetStatus(ActivityStatusCode.Error, "Data element content conflict");
-                    return Conflict(InstanceStateConflictResult.Create(contentConflict));
-                }
-
                 // The resolved command's own key, as in the deferral branch above.
                 _logger.LogError(
                     "Callback handler failed. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}, Error: {ErrorMessage}, ExceptionType: {ExceptionType}",
@@ -653,6 +658,29 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
 
         return derive(committed);
+    }
+
+    private ObjectResult StaleReadProblem(
+        string commandKey,
+        InstanceIdentifier instanceId,
+        string? currentTaskId,
+        DataElementIdentifier staleRead,
+        Activity? activity
+    )
+    {
+        _logger.LogWarning(
+            "Callback read data element {DataElementId}, which was replaced after the callback state was captured, so the step is retried. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+            staleRead.Id,
+            commandKey,
+            instanceId,
+            currentTaskId
+        );
+        activity?.SetStatus(ActivityStatusCode.Error, "Stale read");
+        return Problem(
+            title: "Stale Read",
+            detail: $"Data element {staleRead.Id} was replaced after the callback state was captured.",
+            statusCode: StatusCodes.Status500InternalServerError
+        );
     }
 
     private static FailedWorkflowEngineCommandResult CommittedVerdictFailure(

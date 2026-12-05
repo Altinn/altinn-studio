@@ -679,6 +679,58 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         Assert.Equal("next", (await ReadStoredInstance()).DataValues?.GetValueOrDefault(RunKey));
     }
 
+    /// <summary>
+    /// Through the whole request pipeline, where the global conflict filter would answer the escaping exception with
+    /// a 409 that the engine does not retry.
+    /// </summary>
+    [Fact]
+    public async Task StaleReadThatEscapesTheCommand_IsAnsweredAsAStaleRead()
+    {
+        await Start(new ScriptedTask(Shape.SingleStage), file: "v1"u8.ToArray());
+        DataElement file = Assert.Single(ReadState(_incomingState!).Instance.Data);
+        Services
+            .GetRequiredService<ApiTestStorageMetadata>()
+            .BumpDataElementBeforeNextContentRead(
+                new InstanceIdentifier(InstanceOwnerPartyId, _instanceGuid),
+                Guid.Parse(file.Id)
+            );
+
+        var payload = new AppCallbackPayload
+        {
+            CommandKey = UncaughtReadCommand.Key,
+            ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
+            WorkflowId = _workflowId,
+            StepId = _stepId,
+            State = _incomingState,
+        };
+        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await _client!.PostAsync(
+            $"{Org}/{App}/instances/{InstanceOwnerPartyId}/{_instanceGuid}/workflow-engine-callbacks/{UncaughtReadCommand.Key}",
+            content
+        );
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(
+            "Stale Read",
+            JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("title").GetString()
+        );
+        Assert.Equal(0, Services.GetRequiredService<ApiTestStorageMetadata>().AggregateMutationRequestCount);
+    }
+
+    /// <summary>Reads the instance's one file without catching what the read throws, as app code can.</summary>
+    private sealed class UncaughtReadCommand : IWorkflowEngineCommand
+    {
+        public const string Key = "ReadsTheFileWithoutCatching";
+
+        public string GetKey() => Key;
+
+        public async Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
+        {
+            await context.InstanceDataMutator.GetBinaryData(Assert.Single(context.InstanceDataMutator.Instance.Data));
+            return new SuccessfulWorkflowEngineCommandResult();
+        }
+    }
+
     private static void WriteTheFileThroughACustomToken(StageContext context)
     {
         DataElement file = Assert.Single(context.InstanceDataMutator.Instance.Data);
@@ -960,6 +1012,7 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
             configureServices: services =>
             {
                 services.AddSingleton<IServiceTask>(task);
+                services.AddSingleton<IWorkflowEngineCommand>(new UncaughtReadCommand());
                 services.AddSingleton<IWorkflowEngineClient>(_engine);
                 var processEngine = new Mock<IProcessEngine>();
                 processEngine
@@ -998,7 +1051,10 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         _client.DefaultRequestHeaders.Add("Collection-Key", $"{InstanceOwnerPartyId}/{_instanceGuid}");
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            Services.GenerateCallbackToken(_instanceGuid, commandKeys: [ExecuteServiceTask.Key])
+            Services.GenerateCallbackToken(
+                _instanceGuid,
+                commandKeys: [ExecuteServiceTask.Key, UncaughtReadCommand.Key]
+            )
         );
 
         var instance = new Instance

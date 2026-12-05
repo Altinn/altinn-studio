@@ -1,11 +1,13 @@
 using System;
 using System.Linq;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.Process.ProcessTasks;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -20,9 +22,9 @@ namespace Altinn.App.Integration.Tests.Scenarios.WorkflowEngineStepRerun;
 
 /// <summary>
 /// A task type whose start pipeline has two stages. "StoreFiles" saves two files and completes. "ReplaceAndRemove"
-/// reads both, replaces one and removes the other. The scenario loses the answer to that stage's first run after the
-/// app has saved, so the engine runs the step again with the state its first run got, where Storage no longer has
-/// either file as that state lists it. The app must find the committed save instead of running the stage again.
+/// reads both, replaces one and removes the other. After that stage's first run has saved, the scenario answers the
+/// engine with a deferral, as an attempt that overlapped the committed one would. The re-check after it is not flagged,
+/// runs the stage with the state the first run got, and meets files Storage no longer has as that state lists them.
 /// </summary>
 public sealed class RerunAfterSaveTask : IProcessTask
 {
@@ -56,6 +58,7 @@ public sealed class RerunAfterSaveTask : IProcessTask
     private static async Task<StageResult> ReplaceAndRemove(StageContext context)
     {
         int run = StepRerunState.NextReplaceAndRemoveRun();
+        SnapshotLogger.LogInfo($"StepRerun.ReplaceAndRemove.Run{run}.Started");
         IInstanceDataMutator data = context.InstanceDataMutator;
         DataElement replaced = data.Instance.Data.Single(element => element.Filename == ReplacedFilename);
         DataElement removed = data.Instance.Data.Single(element => element.Filename == RemovedFilename);
@@ -67,7 +70,7 @@ public sealed class RerunAfterSaveTask : IProcessTask
 
         if (run == 1)
         {
-            AnswerLoss.LoseThisAnswer();
+            AnswerReplacement.AnswerThisAsADeferral();
         }
 
         SnapshotLogger.LogInfo($"StepRerun.ReplaceAndRemove.Run{run}.Read:{replacedContent}+{removedContent}");
@@ -76,24 +79,53 @@ public sealed class RerunAfterSaveTask : IProcessTask
 }
 
 /// <summary>
-/// Answers the workflow engine with a 500 for a callback that asked for it, after the callback has saved to Storage
-/// and built its answer. That is what the engine sees when the answer is lost on the way.
+/// Replaces the answer of a callback that asked for it, after the callback has saved to Storage and built its answer:
+/// with a 500, which is what the engine sees when the answer is lost on the way, or with a deferral that echoes the
+/// incoming state, which is what the engine sees when an attempt that overlapped the committed one deferred.
 /// </summary>
-public sealed class LoseAnswerFilter : IAsyncActionFilter
+public sealed class ReplaceAnswerFilter : IAsyncActionFilter
 {
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
-        AnswerLoss.Marker marker = AnswerLoss.Begin();
+        AnswerReplacement.Marker marker = AnswerReplacement.Begin();
+        context.ActionArguments.TryGetValue("payload", out object? payload);
         ActionExecutedContext executed = await next();
-        if (marker.Lose && executed.Result is OkObjectResult)
+        if (executed.Result is not OkObjectResult)
+        {
+            return;
+        }
+
+        if (marker.Lose)
         {
             SnapshotLogger.LogInfo("StepRerun.AnswerLost");
             executed.Result = new StatusCodeResult(StatusCodes.Status500InternalServerError);
         }
+        else if (marker.AnswerAsADeferral && payload is AppCallbackPayload { State: { } incomingState })
+        {
+            SnapshotLogger.LogInfo("StepRerun.AnswerDeferred");
+            executed.Result = new JsonResult(
+                new DeferredAnswer(incomingState, new DeferredAnswer.Deferral(TimeSpan.FromSeconds(1), "overlap"))
+            );
+        }
+    }
+
+    /// <summary>
+    /// The deferral answer of a callback, with the wire names of the app's own response, which this app cannot
+    /// reference.
+    /// </summary>
+    private sealed record DeferredAnswer(
+        [property: JsonPropertyName("state")] string State,
+        [property: JsonPropertyName("defer")] DeferredAnswer.Deferral Defer
+    )
+    {
+        public sealed record Deferral(
+            [property: JsonPropertyName("delay")] TimeSpan Delay,
+            [property: JsonPropertyName("reason")] string Reason
+        );
     }
 }
 
-internal static class AnswerLoss
+internal static class AnswerReplacement
 {
     private static readonly AsyncLocal<Marker?> _current = new();
 
@@ -112,9 +144,19 @@ internal static class AnswerLoss
         }
     }
 
+    public static void AnswerThisAsADeferral()
+    {
+        if (_current.Value is { } marker)
+        {
+            marker.AnswerAsADeferral = true;
+        }
+    }
+
     internal sealed class Marker
     {
         public bool Lose { get; set; }
+
+        public bool AnswerAsADeferral { get; set; }
     }
 }
 
@@ -163,6 +205,6 @@ public static class ServiceRegistration
         services.AddTransient<IProcessTask, RerunAfterSaveTask>();
         services.AddTransient<IServiceTask, DecidesOnceServiceTask>();
         services.AddSingleton<IEndpointConfigurator, StepRerunEndpoints>();
-        services.Configure<MvcOptions>(options => options.Filters.Add(new LoseAnswerFilter()));
+        services.Configure<MvcOptions>(options => options.Filters.Add(new ReplaceAnswerFilter()));
     }
 }

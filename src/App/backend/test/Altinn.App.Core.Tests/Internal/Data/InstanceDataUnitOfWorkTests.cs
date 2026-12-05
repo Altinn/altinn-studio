@@ -226,7 +226,7 @@ public sealed class InstanceDataUnitOfWorkTests
     }
 
     [Fact]
-    public async Task GetPersistedBinaryData_WithSnapshotBlobVersionIdStorageRejects_SendsQuotedIfMatchAndSurfacesStorageError()
+    public async Task GetPersistedBinaryData_WithSnapshotBlobVersionIdStorageRejects_SendsQuotedIfMatchSurfacesStorageErrorAndRemembersNoStaleRead()
     {
         await using var setup = await BinaryDataUnitOfWorkSetup.Create(
             "content"u8.ToArray(),
@@ -238,6 +238,7 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.Response.StatusCode);
+        Assert.Null(setup.DataMutator.StaleRead);
         var request = Assert.Single(
             setup.Services.Storage.RequestsResponses,
             request => request.RequestMethod == HttpMethod.Get
@@ -246,7 +247,7 @@ public sealed class InstanceDataUnitOfWorkTests
     }
 
     [Fact]
-    public async Task GetPersistedBinaryData_WhenSnapshotBlobVersionIdIsStale_ThrowsTypedConflictAndKeepsBaseline()
+    public async Task GetPersistedBinaryData_WhenSnapshotBlobVersionIdIsStale_ThrowsTypedConflictRemembersTheStaleReadAndKeepsBaseline()
     {
         await using var setup = await BinaryDataUnitOfWorkSetup.Create(
             "content"u8.ToArray(),
@@ -262,57 +263,68 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.Equal(setup.DataMutator.Instance.Id, exception.InstanceId);
         Assert.Equal(Guid.Parse(setup.DataElement.Id), exception.DataElementId);
         Assert.IsType<PlatformHttpException>(exception.InnerException);
+        Assert.Equal(setup.DataElement.Id, setup.DataMutator.StaleRead?.Id);
         Assert.Equal(
             BlobVersion(1),
             Assert
                 .Single(setup.DataMutator.Instance.Data, dataElement => dataElement.Id == setup.DataElement.Id)
                 .BlobVersionId
         );
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.Contains("/versions/", StringComparison.Ordinal) == true
-        );
     }
 
     [Fact]
-    public async Task GetPersistedBinaryData_ReadingCapturedBlobVersions_WhenContentWasReplaced_ReturnsTheVersionItLists()
+    public async Task GetPersistedBinaryData_WhenTheElementWasDeleted_ThrowsTheNotFoundAndRemembersNoStaleRead()
     {
-        byte[] capturedBytes = "content"u8.ToArray();
         await using var setup = await BinaryDataUnitOfWorkSetup.Create(
-            capturedBytes,
-            blobVersionId: BlobVersion(1),
-            forWorkflowCallback: true
+            "content"u8.ToArray(),
+            blobVersionId: BlobVersion(1)
         );
-        setup.Services.Storage.AddDataRaw(Guid.Parse(setup.DataElement.Id), "replaced"u8.ToArray(), BlobVersion(2));
+        var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(
+            setup.InstanceOwnerPartyId,
+            setup.InstanceGuid
+        );
+        storedInstance.Data.RemoveAll(dataElement => dataElement.Id == setup.DataElement.Id);
 
-        ReadOnlyMemory<byte> bytes = await setup.DataMutator.GetPersistedBinaryData(setup.DataElement);
+        PlatformHttpException exception = await Assert.ThrowsAsync<PlatformHttpException>(() =>
+            setup.DataMutator.GetPersistedBinaryData(setup.DataElement)
+        );
 
-        Assert.True(bytes.Span.SequenceEqual(capturedBytes));
+        Assert.Equal(HttpStatusCode.NotFound, exception.Response.StatusCode);
+        Assert.Null(setup.DataMutator.StaleRead);
     }
 
     [Fact]
-    public async Task GetPersistedBinaryData_ReadingCapturedBlobVersions_ReadsByBlobVersionAlsoWhenContentIsUnchanged()
+    public async Task GetPersistedBinaryData_WhenStorageAnswersPreconditionFailedToAReadWithoutAPrecondition_RethrowsAndRemembersNoStaleRead()
     {
-        byte[] capturedBytes = "content"u8.ToArray();
-        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
-            capturedBytes,
-            blobVersionId: BlobVersion(1),
-            forWorkflowCallback: true
+        PlatformHttpException storageException = CreatePlatformException(HttpStatusCode.PreconditionFailed);
+        var dataClientMock = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
+        dataClientMock
+            .Setup(x =>
+                x.GetDataBytesWithExpectedBlobVersionId(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    null,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(storageException);
+        DataType dataType = CreateBinaryDataType("attachment");
+        var dataElement = new DataElement
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = dataType.Id,
+            ContentType = "application/octet-stream",
+        };
+        InstanceDataUnitOfWork unitOfWork = CreateStorageWriteUnitOfWork(dataClientMock, [dataElement], dataType);
+
+        PlatformHttpException actual = await Assert.ThrowsAsync<PlatformHttpException>(() =>
+            unitOfWork.GetPersistedBinaryData(dataElement)
         );
 
-        ReadOnlyMemory<byte> bytes = await setup.DataMutator.GetPersistedBinaryData(setup.DataElement);
-
-        Assert.True(bytes.Span.SequenceEqual(capturedBytes));
-        Assert.Contains(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Get
-                && request.RequestUrl?.AbsolutePath.Contains("/versions/", StringComparison.Ordinal) == true
-        );
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestMethod == HttpMethod.Get && request.RequestHeaders.IfMatch.Count > 0
-        );
+        Assert.Same(storageException, actual);
+        Assert.Null(unitOfWork.StaleRead);
     }
 
     [Fact]
@@ -4193,8 +4205,7 @@ public sealed class InstanceDataUnitOfWorkTests
             string? blobVersionId = null,
             bool lastBlobVersionIdEmpty = false,
             bool withoutBlobVersion = false,
-            Action<Instance>? configureInstance = null,
-            bool forWorkflowCallback = false
+            Action<Instance>? configureInstance = null
         )
         {
             var services = new MockedServiceCollection();
@@ -4297,11 +4308,8 @@ public sealed class InstanceDataUnitOfWorkTests
                 );
             }
             StorageVersionMetadata versions = storageVersionMetadata ?? StorageVersionMetadata.Empty;
-            InstanceDataUnitOfWork dataMutator = (
-                forWorkflowCallback
-                    ? initializer.InitForWorkflowCallback(instanceCopy, versions, taskId, language: null)
-                    : initializer.Init(instanceCopy, versions, taskId, language: null)
-            )
+            InstanceDataUnitOfWork dataMutator = initializer
+                .Init(instanceCopy, versions, taskId, language: null)
                 .GetAwaiter()
                 .GetResult();
 

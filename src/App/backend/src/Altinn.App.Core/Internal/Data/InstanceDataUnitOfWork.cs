@@ -81,10 +81,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     // Cache for the binary content of the file as currently in storage before changes in this unit of work.
     private readonly DataElementCache<ReadOnlyMemory<byte>> _binaryCache = new();
 
-    // True for the unit of work of a workflow callback. A binary element is then read by the blob version this unit of
-    // work lists for it, which Storage serves to the service owner also after it has deleted or replaced the element.
-    private readonly bool _readsCapturedBlobVersions;
-
     // Data elements to delete (eg RemoveDataElement(dataElementId)), but not yet deleted from instance or storage
     private readonly ConcurrentBag<DataElementChange> _changesForDeletion = [];
 
@@ -126,8 +122,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         IOptions<FrontEndSettings> frontEndSettings,
         string? taskId,
         string? language,
-        Telemetry? telemetry = null,
-        bool readsCapturedBlobVersions = false
+        Telemetry? telemetry = null
     )
     {
         if (instance.Id is not null)
@@ -153,7 +148,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         _appResources = appResources;
         _instanceClient = instanceClient;
         _telemetry = telemetry;
-        _readsCapturedBlobVersions = readsCapturedBlobVersions;
     }
 
     public Instance Instance => _instance;
@@ -634,6 +628,11 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     }
 
     private readonly List<ValidationIssue> _abandonIssues = [];
+
+    /// <summary>
+    /// A data element a read found replaced since the instance listed it, or null.
+    /// </summary>
+    internal DataElementIdentifier? StaleRead { get; private set; }
 
     internal IReadOnlyList<ValidationIssue> AbandonIssues
     {
@@ -1685,60 +1684,24 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private async Task<byte[]> GetDataBytes(DataElementIdentifier dataElementIdentifier)
     {
         string? expectedBlobVersionId = GetDataElementBlobVersionId(dataElementIdentifier);
-        StorageAuthenticationMethod authenticationMethod = GetAuthenticationMethod(dataElementIdentifier);
-        if (
-            _readsCapturedBlobVersions
-            && expectedBlobVersionId is not null
-            && await TryGetBlobVersionBytes(dataElementIdentifier, expectedBlobVersionId, authenticationMethod)
-                is { } capturedBytes
-        )
-        {
-            return capturedBytes;
-        }
-
         try
         {
             return await _dataClient.GetDataBytesWithExpectedBlobVersionId(
                 _instanceOwnerPartyId,
                 _instanceGuid,
                 dataElementIdentifier.Guid,
-                authenticationMethod: authenticationMethod,
+                authenticationMethod: GetAuthenticationMethod(dataElementIdentifier),
                 expectedBlobVersionId: expectedBlobVersionId
             );
         }
+        // Remembered as well as thrown, because the code that reads may catch the exception.
         catch (PlatformHttpException exception)
             when (expectedBlobVersionId is not null
                 && exception.Response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed
             )
         {
+            StaleRead = dataElementIdentifier;
             throw new DataElementContentConflictException(Instance.Id, dataElementIdentifier.Guid, exception);
-        }
-    }
-
-    /// <summary>
-    /// The captured version is a way to read the element as the state lists it, not the only one. When Storage refuses
-    /// to serve it, the element is read as it is now, which works for an element that has not changed and fails as
-    /// before for one that has.
-    /// </summary>
-    private async Task<byte[]?> TryGetBlobVersionBytes(
-        DataElementIdentifier dataElementIdentifier,
-        string blobVersionId,
-        StorageAuthenticationMethod authenticationMethod
-    )
-    {
-        try
-        {
-            return await _dataClient.GetBlobVersionBytes(
-                _instanceOwnerPartyId,
-                _instanceGuid,
-                dataElementIdentifier.Guid,
-                blobVersionId,
-                authenticationMethod
-            );
-        }
-        catch (PlatformHttpException)
-        {
-            return null;
         }
     }
 

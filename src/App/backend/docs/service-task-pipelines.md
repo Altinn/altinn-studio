@@ -112,9 +112,10 @@ yourself, is the durable guard for send-then-poll work: give the send its own st
 - When its save committed but the app's answer never reached the engine, the engine runs the step again.
   Within 48 hours of the save, the app finds it before the stage runs, so the stage does not run a second time
   and the step goes on from that save. Two attempts can still overlap, when the engine gives up on a slow
-  attempt that then saves: both run the stage from the state the first attempt received. Storage keeps the save that commits
-  first, which can be the retry's, and discards the other because the step id is the same. The stages after
-  it see what that save holds.
+  attempt that then saves: both run the stage from the state the first attempt received. Storage keeps the save
+  that commits first, which can be the retry's, and discards the other because the step id is the same. The
+  stages after it see what that save holds. An attempt that reads a file the other one already replaced fails
+  at the read and is retried, also when the stage catches the exception, and the retry goes on from the save.
 - An overlapping attempt may decide differently, for example because an external system answers differently
   the second time. Every stage, send and handler saves its result when it completes, also when it changed no
   data, so within 48 hours of the first committed save the step still goes on from the result the attempt
