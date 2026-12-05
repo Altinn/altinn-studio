@@ -118,6 +118,7 @@ public class WorkflowHandlerTests
             Namespace = "test-ns",
             Context = JsonSerializer.SerializeToElement(new { }),
             Status = PersistentItemStatus.Processing,
+            ClaimedFrom = PersistentItemStatus.Enqueued,
             Steps = [.. steps],
         };
 
@@ -129,6 +130,7 @@ public class WorkflowHandlerTests
             Namespace = "test-ns",
             Context = JsonSerializer.SerializeToElement(new { }),
             Status = PersistentItemStatus.Processing,
+            ClaimedFrom = PersistentItemStatus.Enqueued,
             Steps = [step],
             Dependencies =
             [
@@ -165,7 +167,9 @@ public class WorkflowHandlerTests
         var mock = new Mock<IWorkflowExecutor>();
         var callIndex = 0;
 
-        mock.Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+        mock.Setup(e =>
+                e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            )
             .ReturnsAsync(() =>
             {
                 var idx = callIndex++;
@@ -173,6 +177,46 @@ public class WorkflowHandlerTests
             });
 
         return mock;
+    }
+
+    [Theory]
+    [InlineData(PersistentItemStatus.Enqueued, 0, false, false)]
+    [InlineData(PersistentItemStatus.Enqueued, 1, false, true)]
+    [InlineData(PersistentItemStatus.Enqueued, 0, true, true)]
+    [InlineData(PersistentItemStatus.Requeued, 0, false, true)]
+    [InlineData(PersistentItemStatus.Waiting, 0, false, false)]
+    [InlineData(PersistentItemStatus.Waiting, 1, true, false)]
+    public async Task Handle_TellsOnlyTheFirstStepItRuns_WhetherAnEarlierAttemptIsUnsettled(
+        PersistentItemStatus claimedFrom,
+        int reclaimCount,
+        bool resumed,
+        bool expected
+    )
+    {
+        var flags = new List<bool>();
+        var executor = new Mock<IWorkflowExecutor>();
+        executor
+            .Setup(e =>
+                e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            )
+            .Callback<Workflow, Step, bool, CancellationToken>((_, _, flag, _) => flags.Add(flag))
+            .ReturnsAsync(ExecutionResult.Success());
+        var done = CreateStep("step-0", processingOrder: 0);
+        done.Status = PersistentItemStatus.Completed;
+        var workflow = CreateWorkflow(
+            done,
+            CreateStep("step-1", processingOrder: 1),
+            CreateStep("step-2", processingOrder: 2)
+        ) with
+        {
+            ClaimedFrom = claimedFrom,
+            ReclaimCount = reclaimCount,
+            ResumedAt = resumed ? _t0 : null,
+        };
+
+        await CreateHandler(executor.Object).Handle(workflow, CancellationToken.None);
+
+        Assert.Equal([expected, false], flags);
     }
 
     [Fact]
@@ -388,7 +432,7 @@ public class WorkflowHandlerTests
         Assert.Equal(PersistentItemStatus.DependencyFailed, workflow.Status);
         Assert.Equal(PersistentItemStatus.Enqueued, step.Status);
         executor.Verify(
-            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
     }
@@ -457,6 +501,7 @@ public class WorkflowHandlerTests
             Namespace = "test-ns",
             Context = JsonSerializer.SerializeToElement(new { }),
             Status = PersistentItemStatus.Processing,
+            ClaimedFrom = PersistentItemStatus.Enqueued,
             Steps = [step],
             Dependencies =
             [
@@ -477,7 +522,7 @@ public class WorkflowHandlerTests
         Assert.Equal(PersistentItemStatus.DependencyFailed, workflow.Status);
         Assert.Equal(PersistentItemStatus.Enqueued, step.Status);
         executor.Verify(
-            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
     }
@@ -495,6 +540,7 @@ public class WorkflowHandlerTests
             Namespace = "test-ns",
             Context = JsonSerializer.SerializeToElement(new { }),
             Status = PersistentItemStatus.Processing,
+            ClaimedFrom = PersistentItemStatus.Enqueued,
             Steps = [step],
             Dependencies =
             [
@@ -515,7 +561,7 @@ public class WorkflowHandlerTests
         Assert.Equal(PersistentItemStatus.DependencyFailed, workflow.Status);
         Assert.Equal(PersistentItemStatus.Enqueued, step.Status);
         executor.Verify(
-            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
     }
@@ -535,6 +581,7 @@ public class WorkflowHandlerTests
             Namespace = "test-ns",
             Context = JsonSerializer.SerializeToElement(new { }),
             Status = PersistentItemStatus.Processing,
+            ClaimedFrom = PersistentItemStatus.Enqueued,
             Steps = [step0, step1, step2],
             Dependencies =
             [
@@ -555,7 +602,7 @@ public class WorkflowHandlerTests
         Assert.Equal(PersistentItemStatus.DependencyFailed, workflow.Status);
         Assert.All(workflow.Steps, s => Assert.Equal(PersistentItemStatus.Enqueued, s.Status));
         executor.Verify(
-            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
     }
@@ -573,6 +620,7 @@ public class WorkflowHandlerTests
             Namespace = "test-ns",
             Context = JsonSerializer.SerializeToElement(new { }),
             Status = PersistentItemStatus.Processing,
+            ClaimedFrom = PersistentItemStatus.Enqueued,
             Steps = [step],
             Dependencies =
             [
@@ -602,7 +650,7 @@ public class WorkflowHandlerTests
         Assert.Equal(PersistentItemStatus.DependencyFailed, workflow.Status);
         Assert.Equal(PersistentItemStatus.Enqueued, step.Status);
         executor.Verify(
-            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
     }
@@ -658,7 +706,7 @@ public class WorkflowHandlerTests
         Assert.Equal(PersistentItemStatus.Completed, workflow.Status);
         // Only step-1 should have been executed
         executor.Verify(
-            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Once
         );
     }
@@ -1034,9 +1082,11 @@ public class WorkflowHandlerTests
         var verdictsSeenByExecutor = new List<bool>();
         var executor = new Mock<IWorkflowExecutor>();
         executor
-            .Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+            .Setup(e =>
+                e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            )
             .ReturnsAsync(
-                (Workflow _, Step executing, CancellationToken _) =>
+                (Workflow _, Step executing, bool _, CancellationToken _) =>
                 {
                     verdictsSeenByExecutor.Add(executing.IsFinalWaitCheck(settings));
                     time.Advance(TimeSpan.FromSeconds(2));
@@ -1126,7 +1176,9 @@ public class WorkflowHandlerTests
         var maxDuration = TimeSpan.FromHours(1);
         var executor = MockExecutor();
         executor
-            .Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+            .Setup(e =>
+                e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            )
             .ReturnsAsync(ExecutionResult.RetryableError("callback is down"));
 
         var settings = _defaultSettings with
@@ -1196,6 +1248,7 @@ public class WorkflowHandlerTests
             Namespace = "test-ns",
             Context = JsonSerializer.SerializeToElement(new { }),
             Status = PersistentItemStatus.Processing,
+            ClaimedFrom = PersistentItemStatus.Enqueued,
             Steps = [CreateStep()],
             CancellationRequestedAt = _t0,
             BackoffUntil = _t0.AddMinutes(10),
@@ -1321,6 +1374,7 @@ public class WorkflowHandlerTests
             Namespace = "test-ns",
             Context = JsonSerializer.SerializeToElement(new { }),
             Status = PersistentItemStatus.Processing,
+            ClaimedFrom = PersistentItemStatus.Enqueued,
             Steps = [previous, step],
             ResumedAt = resumed ? _t0 : null,
         };
@@ -1916,7 +1970,7 @@ public class WorkflowHandlerTests
 
         Assert.Equal(PersistentItemStatus.Canceled, workflow.Status);
         executor.Verify(
-            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
         AssertReportedInTheWorkflowTrace(logs, spans.Workflow, writeBackFailure);
@@ -1948,6 +2002,7 @@ public class WorkflowHandlerTests
             Namespace = "test-ns",
             Context = JsonSerializer.SerializeToElement(new { }),
             Status = PersistentItemStatus.Processing,
+            ClaimedFrom = PersistentItemStatus.Enqueued,
             Steps = [CreateStep()],
             Dependencies = [failedDependency],
         };
@@ -2144,9 +2199,11 @@ public class WorkflowHandlerTests
     )
     {
         var mock = new Mock<IWorkflowExecutor>();
-        mock.Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+        mock.Setup(e =>
+                e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            )
             .Returns(
-                (Workflow workflow, Step step, CancellationToken ct) =>
+                (Workflow workflow, Step step, bool _, CancellationToken ct) =>
                 {
                     spans.Workflow = workflow.EngineActivity;
                     spans.Step = step.EngineActivity;

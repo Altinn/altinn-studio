@@ -96,6 +96,29 @@ clock. Both reset when the step defers or is resumed.
 When a step exhausts its retries, the engine records the error in the step's `ErrorHistory`, marks the step and the
 workflow `Failed`, and marks the workflows that depend on it `DependencyFailed`.
 
+### An earlier attempt the engine did not settle
+
+A step can run again after an attempt whose outcome the engine never learned: the attempt timed out, the engine shut
+down mid-step, or its worker died and the workflow was [reclaimed](#heartbeat--stale-recovery). That attempt may still
+have done its work. `CommandExecutionContext.PreviousAttemptUnsettled` (`previousAttemptUnsettled` on the app callback)
+tells the command so. It is `true` when an earlier attempt of the step failed, timed out or was interrupted, and `false`
+on the step's first attempt and on a re-execution after a deferral. `RequeueCount` cannot say this, because a shutdown,
+a reclaim and a resume record no failure.
+
+The engine reads the flag off the status the claim moves the workflow out of, so it costs no column and no write. Only
+the first step a claim runs can have been sent before: an attempt that does not complete its step ends the claim, and a
+later step starts only after the earlier step's completion is written.
+
+- **`Waiting`**: the attempt before this one deferred, so `false`.
+- **`Requeued`**: a step failed, timed out or was cut off by a shutdown, so `true`.
+- **`Enqueued`**: `true` when the reclaim sweep, a [resume](#resume) or the dependency-recovery sweep put the workflow
+  back, which `ReclaimCount > 0` or a set `ResumedAt` shows. Otherwise the workflow is new, so `false`.
+
+So the flag is `false` only on a step's first attempt and when the attempt before it deferred. A `true` can be wrong,
+for an attempt that failed before it reached the command, and costs a careful command one check. A `false` can follow
+an attempt the engine gave up on: an attempt still running on a host that lost its lease is not seen, so if the next
+attempt defers, the run after that deferral gets `false` while the lost attempt may still save.
+
 ## Deferral (durable yield)
 
 Some work starts now and is confirmed later: an eFormidling shipment, a payment capture, a signing order. The step can
@@ -240,10 +263,17 @@ heartbeat, the reclaim count and `throttled_until`. An explicit resume wins over
 [namespace circuit breaker](#failure-storm-throttling). The processor picks the workflow up on its next cycle.
 
 A step's retry allowance is measured from no earlier than the resume, so a step that had used up its `MaxDuration`
-before it failed gets the whole allowance again.
+before it failed gets the whole allowance again. The same holds after the dependency-recovery sweep below.
 
 With `cascade=true`, the engine also resumes every workflow that transitively depends on it and is in
 `DependencyFailed`, so resuming the failed parent fixes the whole chain.
+
+Without the cascade, the dependency-recovery sweep puts a `DependencyFailed` workflow back to `Enqueued` once every
+dependency has completed. It resets the workflow as a resume does and sets `resumedAt`, so the retry allowance of its
+steps is measured from the recovery. Unlike a resume, it leaves the steps' retry and deferral counters as they are.
+Such a workflow can have run a step before a failed dependency condemned it: a dependency that was abandoned, then
+resumed, can fail again after its dependents have started. So `resumedAt` is set after every path back to `Enqueued`
+except the reclaim, which counts in `ReclaimCount` instead.
 
 `409 Conflict` means the workflow is not in a resumable state, such as `Completed` or `Processing`.
 
@@ -1026,6 +1056,9 @@ runs a step by calling back to the app.
 - **Validation**: the engine validates every context field at enqueue, so an invalid request never enters the queue.
 - **Mailbox**: on a receive workflow's first step, the callback carries the block that
   [what the app is handed](#what-the-app-is-handed) describes. It is `null` on every other callback.
+- **Unsettled attempts**: the callback carries `previousAttemptUnsettled`, `true` when an earlier attempt of the step
+  may have done its work without the engine knowing. See
+  [an earlier attempt the engine did not settle](#an-earlier-attempt-the-engine-did-not-settle).
 - **Telemetry**: the command names the app instance on the step's span and the workflow's entry span through
   [`GetTelemetryAttributes`](#domain-attributes-on-spans), so `{span.altinn.instance.guid="<guid>"}` in TraceQL finds
   the engine's work on an instance. Its `AppCommand.Execute` client span carries the command key. These keys are the

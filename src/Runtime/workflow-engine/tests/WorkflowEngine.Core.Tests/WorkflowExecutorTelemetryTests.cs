@@ -29,7 +29,7 @@ public sealed class WorkflowExecutorTelemetryTests
         step.EngineActivity = stepSpan;
 
         // Act
-        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        var result = await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         // Assert — from the deserialized data and context, on both spans
         Assert.Equal(ExecutionStatus.Success, result.Status);
@@ -54,7 +54,7 @@ public sealed class WorkflowExecutorTelemetryTests
         step.EngineActivity = stepSpan;
 
         // Act
-        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        var result = await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(1, command.DescribeCalls);
@@ -77,7 +77,7 @@ public sealed class WorkflowExecutorTelemetryTests
         step.EngineActivity = unrecorded;
 
         // Act
-        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        var result = await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ExecutionStatus.Success, result.Status);
@@ -116,7 +116,7 @@ public sealed class WorkflowExecutorTelemetryTests
         step.EngineActivity = stepSpan;
 
         // Act
-        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        var result = await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         // Assert — the exception reaches an ERROR log; the span keeps only its class
         Assert.Equal(ExecutionStatus.RetryableError, result.Status);

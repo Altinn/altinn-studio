@@ -32,6 +32,22 @@ public sealed class FetchAndLockTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Equal(0, dbWf.ReclaimCount);
     }
 
+    [Theory]
+    [InlineData(PersistentItemStatus.Enqueued)]
+    [InlineData(PersistentItemStatus.Requeued)]
+    [InlineData(PersistentItemStatus.Waiting)]
+    public async Task FetchAndLock_ReturnsTheStatusItClaimedTheWorkflowFrom(PersistentItemStatus status)
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+
+        await WorkflowTestHelper.InsertAndSetStatus(repo, context, status);
+
+        var workflows = await repo.FetchAndLockWorkflows(10, TestContext.Current.CancellationToken);
+
+        Assert.Equal(status, Assert.Single(workflows).ClaimedFrom);
+    }
+
     [Fact]
     public async Task FetchAndLock_WithZeroCount_ClaimsNothing()
     {

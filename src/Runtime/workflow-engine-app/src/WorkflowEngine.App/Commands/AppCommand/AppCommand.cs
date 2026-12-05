@@ -135,6 +135,7 @@ internal sealed class AppCommand : Command<AppCommandData, AppWorkflowContext>
             FirstDeferredAt = context.Step.FirstDeferredAt,
             WaitDeadline = context.WaitDeadline,
             IsFinalWaitCheck = context.IsFinalWaitCheck,
+            PreviousAttemptUnsettled = context.PreviousAttemptUnsettled,
         };
 
         var endpoint = commandData.CommandKey.ToUri(UriKind.Relative);

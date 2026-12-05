@@ -237,9 +237,9 @@ public sealed record CollectionHeadStatus
     public DateTimeOffset? CreatedAt { get; init; }
 
     /// <summary>
-    /// Gets when the head workflow was last resumed, if it has been. Resume reruns a workflow in
-    /// place and keeps <see cref="CreatedAt"/>, so a consumer measuring how long the current run has
-    /// taken starts from this instead when it is set.
+    /// Gets when the head workflow was last resumed, if it has been: by a caller, or by the dependency-recovery sweep
+    /// once its dependencies complete. Resume reruns a workflow in place and keeps <see cref="CreatedAt"/>, so a
+    /// consumer measuring how long the current run has taken starts from this instead when it is set.
     /// </summary>
     [JsonPropertyName("resumedAt")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
