@@ -18,6 +18,9 @@ import (
 	"time"
 
 	"software.sslmate.com/src/go-pkcs12"
+
+	"altinn.studio/common/app"
+	"altinn.studio/common/serviceowner"
 )
 
 func TestParsePKCS12(t *testing.T) {
@@ -67,11 +70,11 @@ func TestNewCredentialsRejectsMismatchedKey(t *testing.T) {
 }
 
 func TestTokenWithoutCredentials(t *testing.T) {
-	issuer := NewIssuer("ttd")
+	issuer := NewIssuer(ttd)
 	if issuer.Ready() || issuer.Valid() {
 		t.Error("Ready() or Valid() is true without credentials")
 	}
-	if _, err := issuer.Token(""); !errors.Is(err, ErrNoCredentials) {
+	if _, err := issuer.Token(app.Name{}); !errors.Is(err, ErrNoCredentials) {
 		t.Errorf("Token() error = %v, want ErrNoCredentials", err)
 	}
 }
@@ -80,11 +83,11 @@ func TestToken(t *testing.T) {
 	key, certificate := newCertificate(t)
 	credentials := mustCredentials(t, key, certificate)
 	now := time.Unix(1_800_000_000, 0)
-	issuer := NewIssuer("ttd")
+	issuer := NewIssuer(ttd)
 	issuer.now = func() time.Time { return now }
 	issuer.SetCredentials(credentials)
 
-	token, err := issuer.Token("")
+	token, err := issuer.Token(app.Name{})
 	if err != nil {
 		t.Fatalf("Token(): %v", err)
 	}
@@ -115,11 +118,11 @@ func TestToken(t *testing.T) {
 func TestTokenNamesTheApp(t *testing.T) {
 	key, certificate := newCertificate(t)
 	now := time.Unix(1_800_000_000, 0)
-	issuer := NewIssuer("ttd")
+	issuer := NewIssuer(ttd)
 	issuer.now = func() time.Time { return now }
 	issuer.SetCredentials(mustCredentials(t, key, certificate))
 
-	token, err := issuer.Token("my-app")
+	token, err := issuer.Token(mustName("my-app"))
 	if err != nil {
 		t.Fatalf("Token(): %v", err)
 	}
@@ -137,14 +140,14 @@ func TestTokenNamesTheApp(t *testing.T) {
 	}
 
 	// Each app has a token of its own.
-	other, err := issuer.Token("other-app")
+	other, err := issuer.Token(mustName("other-app"))
 	if err != nil {
 		t.Fatalf("Token(): %v", err)
 	}
 	if _, otherClaims := verify(t, other, &key.PublicKey); otherClaims.App != "other-app" {
 		t.Errorf("the other app's token names %q", otherClaims.App)
 	}
-	if again, err := issuer.Token("my-app"); err != nil || again != token {
+	if again, err := issuer.Token(mustName("my-app")); err != nil || again != token {
 		t.Error("the app's token was not reused")
 	}
 }
@@ -152,7 +155,7 @@ func TestTokenNamesTheApp(t *testing.T) {
 func TestTokenIsReusedUntilRenewal(t *testing.T) {
 	key, certificate := newCertificate(t)
 	now := time.Unix(1_800_000_000, 0)
-	issuer := NewIssuer("ttd")
+	issuer := NewIssuer(ttd)
 	issuer.now = func() time.Time { return now }
 	issuer.SetCredentials(mustCredentials(t, key, certificate))
 
@@ -170,7 +173,7 @@ func TestTokenIsReusedUntilRenewal(t *testing.T) {
 func TestSetCredentials(t *testing.T) {
 	key, certificate := newCertificate(t)
 	otherKey, otherCertificate := newCertificate(t)
-	issuer := NewIssuer("ttd")
+	issuer := NewIssuer(ttd)
 	issuer.SetCredentials(mustCredentials(t, key, certificate))
 	first := mustToken(t, issuer)
 
@@ -187,7 +190,7 @@ func TestSetCredentials(t *testing.T) {
 
 func TestSetCredentialsWaitsForAReplacementToBeValid(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	issuer := NewIssuer("ttd")
+	issuer := NewIssuer(ttd)
 	issuer.now = func() time.Time { return now }
 	currentKey, current := newCertificateValid(t, now.Add(-time.Hour), now.Add(time.Hour))
 	nextKey, next := newCertificateValid(t, now.Add(10*time.Minute), now.Add(24*time.Hour))
@@ -209,7 +212,7 @@ func TestSetCredentialsWaitsForAReplacementToBeValid(t *testing.T) {
 
 func TestSetCredentialsReplacesExpired(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	issuer := NewIssuer("ttd")
+	issuer := NewIssuer(ttd)
 	issuer.now = func() time.Time { return now }
 	expiredKey, expired := newCertificateValid(t, now.Add(-2*time.Hour), now.Add(-time.Hour))
 	nextKey, next := newCertificateValid(t, now.Add(10*time.Minute), now.Add(24*time.Hour))
@@ -274,7 +277,7 @@ func mustCredentials(t *testing.T, key *rsa.PrivateKey, certificate *x509.Certif
 
 func mustToken(t *testing.T, issuer *Issuer) string {
 	t.Helper()
-	token, err := issuer.Token("")
+	token, err := issuer.Token(app.Name{})
 	if err != nil {
 		t.Fatalf("Token(): %v", err)
 	}
@@ -314,4 +317,23 @@ func decodeSegment(t *testing.T, segment string, value any) {
 	if err := decoder.Decode(value); err != nil {
 		t.Fatalf("unmarshal segment %s: %v", data, err)
 	}
+}
+
+// ttd is the service owner the tests' tokens are for.
+var ttd = mustCode("ttd")
+
+func mustCode(value string) serviceowner.Code {
+	code, err := serviceowner.Parse(value)
+	if err != nil {
+		panic(err)
+	}
+	return code
+}
+
+func mustName(value string) app.Name {
+	name, err := app.ParseName(value)
+	if err != nil {
+		panic(err)
+	}
+	return name
 }

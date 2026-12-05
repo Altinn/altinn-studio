@@ -28,6 +28,7 @@ import (
 	"go.opentelemetry.io/otel/semconv/v1.43.0/httpconv"
 	"go.opentelemetry.io/otel/trace"
 
+	"altinn.studio/common/app"
 	commontelemetry "altinn.studio/common/telemetry"
 	"altinn.studio/platform-proxy/internal/accesstoken"
 	"altinn.studio/platform-proxy/internal/identity"
@@ -68,8 +69,8 @@ const warningInterval = time.Minute
 
 // TokenIssuer issues platform access tokens.
 type TokenIssuer interface {
-	// Token returns a token that names app, the app's name without the service owner.
-	Token(app string) (string, error)
+	// Token returns a token that names the app name.
+	Token(name app.Name) (string, error)
 }
 
 // Identifier tells which app sent a request.
@@ -80,9 +81,9 @@ type Identifier interface {
 
 // SubscriptionKeys holds the apps' subscription keys.
 type SubscriptionKeys interface {
-	// Key returns the subscription key of the app whose Helm release is release, subscriptionkey.ErrNoSecret
-	// when the app has none, or another error when its Secret is broken.
-	Key(release string) (string, error)
+	// Key returns the subscription key of the app id, subscriptionkey.ErrNoSecret when the app has none, or
+	// another error when its Secret is broken.
+	Key(id app.ID) (string, error)
 }
 
 // Proxy forwards requests to the platform.
@@ -286,7 +287,7 @@ func (p *Proxy) prepare(ctx context.Context, w http.ResponseWriter, r *http.Requ
 
 	// The token names the app the proxy identified. Any token the app sent is replaced, so that an app can't
 	// send a token that names another app through the proxy.
-	token, err := p.issuer.Token(req.caller.App)
+	token, err := p.issuer.Token(req.caller.App.Name)
 	if err != nil {
 		req.errorType, req.err = errorTokenUnavailable, err
 		p.logger.ErrorContext(ctx, "Failed to issue a platform access token", attr.Error, err)
@@ -317,7 +318,7 @@ func (p *Proxy) prepareSubscriptionKey(
 		return true
 	}
 	sent := hasValue(r.Header, SubscriptionKeyHeader)
-	key, err := p.keys.Key(req.caller.Release)
+	key, err := p.keys.Key(req.caller.App)
 	switch {
 	case err == nil:
 		req.subscriptionKey = key
@@ -362,7 +363,7 @@ func (p *Proxy) warnOnce(ctx context.Context, caller identity.Caller, message st
 	p.logger.WarnContext(ctx, message,
 		attr.CallerOutcome, string(caller.Outcome),
 		attr.CallerServiceAccount, caller.ServiceAccount,
-		attr.App, caller.App,
+		attr.App, caller.App.Name.String(),
 	)
 }
 
@@ -452,8 +453,8 @@ func (p *Proxy) record(ctx context.Context, span trace.Span, req *request, statu
 	span.SetAttributes(attributes...)
 	// The app and its service account only on the span: a cluster can run a thousand apps, too many for
 	// the histogram's series.
-	if req.caller.App != "" {
-		span.SetAttributes(attribute.String(attr.App, req.caller.App))
+	if req.caller.Outcome == identity.Identified {
+		span.SetAttributes(attribute.String(attr.App, req.caller.App.Name.String()))
 	}
 	if req.caller.ServiceAccount != "" {
 		span.SetAttributes(attribute.String(attr.CallerServiceAccount, req.caller.ServiceAccount))

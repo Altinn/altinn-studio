@@ -46,10 +46,10 @@ func TestParseUpstream(t *testing.T) {
 func TestReadConfigServiceOwner(t *testing.T) {
 	t.Setenv(upstreamURLEnv, "https://platform.altinn.no")
 	t.Setenv(namespaceEnv, "runtime-platform-proxy")
-	for value, ok := range map[string]bool{"ttd": true, "digdir": true, "skd-2": true, "": false, "TTD": false, "-ttd": false} {
+	for value, ok := range map[string]bool{"ttd": true, "digdir": true, "brg2": true, "": false, "TTD": false, "skd-2": false} {
 		t.Setenv(serviceOwnerEnv, value)
 		cfg, err := readConfig()
-		if ok && (err != nil || cfg.serviceOwner != value) {
+		if ok && (err != nil || cfg.serviceOwner.String() != value) {
 			t.Errorf("readConfig with service owner %q: %v", value, err)
 		}
 		if !ok && err == nil {

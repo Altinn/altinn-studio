@@ -2,15 +2,17 @@ package identity
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
-	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
+
+	"altinn.studio/common/app"
+	"altinn.studio/common/serviceowner"
 )
 
 func TestParseClientID(t *testing.T) {
@@ -42,92 +44,44 @@ func TestParseClientID(t *testing.T) {
 }
 
 func TestIdentify(t *testing.T) {
-	recreated := deployment("ttd-app-i-deployment-v2", "ttd-app-i", "ttd-app-i-deployment")
-	objects := workloads(
-		// An app on the chart's own service account.
-		deployment("ttd-app-a-deployment-v2", "ttd-app-a", "ttd-app-a-deployment"),
-		// An app that names an account of its own, as sfvt/dgm-gravferden does.
-		deployment("ttd-custom-deployment-v2", "ttd-custom", "custom-workload-identity"),
-		// Two apps on one account: one names the other's.
-		deployment("ttd-app-b-deployment-v2", "ttd-app-b", "ttd-app-b-deployment"),
-		deployment("ttd-app-c-deployment-v2", "ttd-app-c", "ttd-app-b-deployment"),
-		// Apps that are not redeployed yet run as default.
-		deployment("ttd-old-1-deployment-v2", "ttd-old-1", ""),
-		deployment("ttd-old-2-deployment-v2", "ttd-old-2", ""),
-		// One app with two Deployments, such as during a rename.
-		deployment("ttd-app-d-deployment", "ttd-app-d", "ttd-app-d-deployment"),
-		deployment("ttd-app-d-deployment-v2", "ttd-app-d", "ttd-app-d-deployment"),
-		// A Deployment that Helm doesn't manage.
-		deployment("kubernetes-wrapper", "", "kubernetes-wrapper"),
-		// An app that names the account of a Deployment Helm doesn't manage.
-		deployment("ttd-app-e-deployment-v2", "ttd-app-e", "wrapped"),
-		deployment("wrapper-2", "", "wrapped"),
+	longRelease := "ttd-" + strings.Repeat("a", 30)
+	apps := startApps(t,
+		// The app chart's account for each app.
+		chartAccount("ttd-app-a"),
+		chartAccount(longRelease),
+		// The namespace's own account, which apps that name no account run as.
+		account("default", nil, nil),
+		// An app's account that another chart, or a person, created: Helm's annotation without the chart's label.
+		account("ttd-app-b-deployment", map[string]string{releaseAnnotation: "ttd-app-b"}, nil),
+		// An account that claims another release than its name says.
+		account("ttd-app-c-deployment",
+			map[string]string{releaseAnnotation: "ttd-app-a"}, map[string]string{releaseLabel: "ttd-app-a"}),
 		// A Helm release that is not one of the service owner's apps.
-		deployment("tool", "other-tool", "tool"),
+		chartAccount("kubernetes-wrapper"),
+		chartAccount("ikta-app-d"),
+		// A release whose app name doesn't follow the rule for apps.
+		chartAccount("ttd-x"),
 		// In another namespace.
-		deploymentIn("runtime-gateway", "gateway", "gateway", "gateway"),
-		// Another workload in an app's chart, such as a Job, that runs as another app's account.
-		deployment("ttd-app-f-deployment-v2", "ttd-app-f", "ttd-app-f-deployment"),
-		podOwnedBy("intruder-job-x", "ttd-app-f-deployment", "Job", "intruder-job", "uid-job"),
-		// A bare pod on an app's account.
-		deployment("ttd-app-g-deployment-v2", "ttd-app-g", "ttd-app-g-deployment"),
-		podOwnedBy("bare", "ttd-app-g-deployment", "", "", ""),
-		// A pod that claims a ReplicaSet it does not belong to.
-		deployment("ttd-app-h-deployment-v2", "ttd-app-h", "ttd-app-h-deployment"),
-		podOwnedBy("claims-rs", "ttd-app-h-deployment", "ReplicaSet", "ttd-app-h-deployment-v2-rs", "not-the-uid"),
-		// A Deployment deleted without its pods, and another of the same name in its place.
-		recreated,
+		inNamespace(chartAccount("ttd-gateway"), "runtime-gateway"),
 	)
-	recreated.UID = "uid-recreated"
-	apps := startApps(t, objects...)
 
 	tests := []struct {
 		clientID string
 		want     Caller
 	}{
+		{id("ttd-app-a-deployment", "default"), identified("ttd-app-a-deployment", "ttd/app-a")},
+		{id(accountName(longRelease), "default"), identified(accountName(longRelease), "ttd/"+longRelease[4:])},
+		{id("default", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "default"}},
+		{id("ttd-app-b-deployment", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "ttd-app-b-deployment"}},
+		{id("ttd-app-c-deployment", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "ttd-app-c-deployment"}},
 		{
-			id("ttd-app-a-deployment", "default"),
-			Caller{Outcome: Identified, ServiceAccount: "ttd-app-a-deployment", Release: "ttd-app-a", App: "app-a"},
+			id("kubernetes-wrapper-deployment", "default"),
+			Caller{Outcome: NotAnApp, ServiceAccount: "kubernetes-wrapper-deployment"},
 		},
-		{
-			id("custom-workload-identity", "default"),
-			Caller{
-				Outcome:        Identified,
-				ServiceAccount: "custom-workload-identity",
-				Release:        "ttd-custom",
-				App:            "custom",
-			},
-		},
-		{
-			id("ttd-app-b-deployment", "default"),
-			Caller{Outcome: SharedServiceAccount, ServiceAccount: "ttd-app-b-deployment"},
-		},
-		{id("default", "default"), Caller{Outcome: SharedServiceAccount, ServiceAccount: "default"}},
-		{
-			id("ttd-app-d-deployment", "default"),
-			Caller{Outcome: Identified, ServiceAccount: "ttd-app-d-deployment", Release: "ttd-app-d", App: "app-d"},
-		},
-		{id("kubernetes-wrapper", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "kubernetes-wrapper"}},
-		{id("wrapped", "default"), Caller{Outcome: SharedServiceAccount, ServiceAccount: "wrapped"}},
-		{id("tool", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "tool"}},
+		{id("ikta-app-d-deployment", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "ikta-app-d-deployment"}},
+		{id("ttd-x-deployment", "default"), Caller{Outcome: NotAnApp, ServiceAccount: "ttd-x-deployment"}},
 		{id("nobody", "default"), Caller{Outcome: UnknownServiceAccount, ServiceAccount: "nobody"}},
-		{
-			id("ttd-app-f-deployment", "default"),
-			Caller{Outcome: SharedServiceAccount, ServiceAccount: "ttd-app-f-deployment"},
-		},
-		{
-			id("ttd-app-g-deployment", "default"),
-			Caller{Outcome: SharedServiceAccount, ServiceAccount: "ttd-app-g-deployment"},
-		},
-		{
-			id("ttd-app-h-deployment", "default"),
-			Caller{Outcome: SharedServiceAccount, ServiceAccount: "ttd-app-h-deployment"},
-		},
-		{
-			id("ttd-app-i-deployment", "default"),
-			Caller{Outcome: SharedServiceAccount, ServiceAccount: "ttd-app-i-deployment"},
-		},
-		{id("gateway", "runtime-gateway"), Caller{Outcome: OtherNamespace}},
+		{id("ttd-gateway-deployment", "runtime-gateway"), Caller{Outcome: OtherNamespace}},
 		{"", Caller{Outcome: NoIdentity}},
 		{"ttd-app-a-deployment", Caller{Outcome: NoIdentity}},
 	}
@@ -138,32 +92,40 @@ func TestIdentify(t *testing.T) {
 	}
 }
 
-// When an app starts running as another app's account, neither is identified, and when it stops, the other is
-// again.
-func TestIdentifyFollowsDeployments(t *testing.T) {
-	apps := startApps(t, workloads(deployment("ttd-app-a-deployment-v2", "ttd-app-a", "ttd-app-a-deployment"))...)
-	client := apps.client
-	clientID := id("ttd-app-a-deployment", "default")
+// The chart cuts a long release's account name at 63 characters, so the name alone can't say the release.
+func TestIdentifyAnAppWithALongRelease(t *testing.T) {
+	org, name := strings.Repeat("o", 40), "a"+strings.Repeat("b", 28)+"c"
+	release := org + "-" + name
+	apps := startAppsOf(t, org, chartAccount(release))
+	account := accountName(release)
+	if len(account) != maxNameLength {
+		t.Fatalf("accountName(%q) = %q, want it cut at %d characters", release, account, maxNameLength)
+	}
+	if got := apps.Identify(id(account, "default")); got != identified(account, org+"/"+name) {
+		t.Errorf("Identify(%q) = %+v", account, got)
+	}
+}
 
-	intruder := deployment("ttd-app-b-deployment-v2", "ttd-app-b", "ttd-app-a-deployment")
-	_, err := client.AppsV1().Deployments("default").Create(t.Context(), intruder, metav1.CreateOptions{})
+// An account the chart creates after the proxy started identifies its app, and one it deletes no longer does.
+func TestIdentifyFollowsServiceAccounts(t *testing.T) {
+	apps := startApps(t)
+	clientID := id("ttd-app-a-deployment", "default")
+	if got := apps.Identify(clientID).Outcome; got != UnknownServiceAccount {
+		t.Fatalf("Identify before the account exists = %s", got)
+	}
+
+	created := chartAccount("ttd-app-a")
+	_, err := apps.client.CoreV1().ServiceAccounts("default").Create(t.Context(), created, metav1.CreateOptions{})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	waitFor(t, func() bool { return apps.Identify(clientID).Outcome == SharedServiceAccount })
+	waitFor(t, func() bool { return apps.Identify(clientID).App.String() == "ttd/app-a" })
 
-	err = client.AppsV1().Deployments("default").Delete(t.Context(), intruder.Name, metav1.DeleteOptions{})
+	err = apps.client.CoreV1().ServiceAccounts("default").Delete(t.Context(), created.Name, metav1.DeleteOptions{})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	waitFor(t, func() bool { return apps.Identify(clientID).App == "app-a" })
-
-	// A pod of another workload, such as a Job, on the account.
-	job := podOwnedBy("job-pod", "ttd-app-a-deployment", "Job", "job", "uid-job")
-	if _, err := client.CoreV1().Pods("default").Create(t.Context(), job, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	waitFor(t, func() bool { return apps.Identify(clientID).Outcome == SharedServiceAccount })
+	waitFor(t, func() bool { return apps.Identify(clientID).Outcome == UnknownServiceAccount })
 }
 
 // testApps is an Apps on a fake API server.
@@ -175,8 +137,17 @@ type testApps struct {
 
 func startApps(t *testing.T, objects ...runtime.Object) testApps {
 	t.Helper()
+	return startAppsOf(t, "ttd", objects...)
+}
+
+func startAppsOf(t *testing.T, owner string, objects ...runtime.Object) testApps {
+	t.Helper()
 	client := fake.NewClientset(objects...)
-	apps, err := NewApps(client, "ttd")
+	code, err := serviceowner.Parse(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apps, err := NewApps(client, code)
 	if err != nil {
 		t.Fatalf("NewApps: %v", err)
 	}
@@ -184,7 +155,7 @@ func startApps(t *testing.T, objects ...runtime.Object) testApps {
 	t.Cleanup(cancel)
 	go apps.Run(ctx)
 	if !apps.WaitForSync(t.Context(), 5*time.Second) {
-		t.Fatal("the Deployments did not sync")
+		t.Fatal("the service accounts did not sync")
 	}
 	return testApps{Apps: apps, client: client}
 }
@@ -204,58 +175,36 @@ func id(serviceAccount, namespace string) string {
 	return serviceAccount + "." + namespace + identitySuffix
 }
 
-// workloads adds a ReplicaSet and a pod for each Deployment in objects, as the Deployment controller would.
-func workloads(objects ...runtime.Object) []runtime.Object {
-	all := []runtime.Object{}
-	for _, object := range objects {
-		all = append(all, object)
-		d, ok := object.(*appsv1.Deployment)
-		if !ok {
-			continue
-		}
-		isController := true
-		rs := &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{
-			Name:      d.Name + "-rs",
-			Namespace: d.Namespace,
-			UID:       types.UID("uid-" + d.Name + "-rs"),
-			OwnerReferences: []metav1.OwnerReference{
-				{Kind: "Deployment", Name: d.Name, UID: types.UID("uid-" + d.Name), Controller: &isController},
-			},
-		}}
-		pod := podOwnedBy(d.Name+"-pod", d.Spec.Template.Spec.ServiceAccountName, "ReplicaSet", rs.Name, string(rs.UID))
-		pod.Namespace = d.Namespace
-		all = append(all, rs, pod)
-	}
-	return all
+func identified(serviceAccount, appID string) Caller {
+	return Caller{Outcome: Identified, ServiceAccount: serviceAccount, App: mustApp(appID)}
 }
 
-// podOwnedBy returns a pod in the apps' namespace that runs as serviceAccount, with the controller kind and name,
-// or none when kind is empty.
-func podOwnedBy(name, serviceAccount, kind, owner, uid string) *corev1.Pod {
-	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: AppsNamespace}}
-	pod.Spec.ServiceAccountName = serviceAccount
-	if kind != "" {
-		isController := true
-		pod.OwnerReferences = []metav1.OwnerReference{
-			{Kind: kind, Name: owner, UID: types.UID(uid), Controller: &isController},
-		}
-	}
-	return pod
+// chartAccount is the service account the app chart creates for release, as Helm installs it.
+func chartAccount(release string) *corev1.ServiceAccount {
+	return account(accountName(release),
+		map[string]string{releaseAnnotation: release, "unrelated": "x"},
+		map[string]string{releaseLabel: release, "chart": "deployment-3.14.0"})
 }
 
-func deployment(name, release, serviceAccount string) *appsv1.Deployment {
-	return deploymentIn(AppsNamespace, name, release, serviceAccount)
+func account(name string, annotations, labels map[string]string) *corev1.ServiceAccount {
+	return &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
+		Name:        name,
+		Namespace:   AppsNamespace,
+		Annotations: annotations,
+		Labels:      labels,
+	}}
 }
 
-func deploymentIn(namespace, name, release, serviceAccount string) *appsv1.Deployment {
-	d := &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, UID: types.UID("uid-" + name)},
+func inNamespace(a *corev1.ServiceAccount, namespace string) *corev1.ServiceAccount {
+	a.Namespace = namespace
+	return a
+}
+
+// mustApp returns the app org/app.
+func mustApp(appID string) app.ID {
+	id, err := app.ParseRelease(strings.Replace(appID, "/", "-", 1))
+	if err != nil {
+		panic(err)
 	}
-	if release != "" {
-		d.Annotations = map[string]string{releaseAnnotation: release, "unrelated": "x"}
-		// Pod labels an app's values can set don't count.
-		d.Spec.Template.Labels = map[string]string{"release": "ttd-someone-else"}
-	}
-	d.Spec.Template.Spec.ServiceAccountName = serviceAccount
-	return d
+	return id
 }

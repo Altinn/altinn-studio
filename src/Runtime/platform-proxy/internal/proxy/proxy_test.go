@@ -26,6 +26,8 @@ import (
 	"altinn.studio/platform-proxy/internal/identity"
 	"altinn.studio/platform-proxy/internal/subscriptionkey"
 	"altinn.studio/platform-proxy/internal/telemetry/attr"
+
+	"altinn.studio/common/app"
 )
 
 // spans records the spans the proxy ends. A recording provider also gives the proxy a trace context to pass on.
@@ -43,9 +45,9 @@ type fakeIssuer struct {
 	calls int
 }
 
-func (f *fakeIssuer) Token(app string) (string, error) {
+func (f *fakeIssuer) Token(name app.Name) (string, error) {
 	f.calls++
-	f.apps = append(f.apps, app)
+	f.apps = append(f.apps, name.String())
 	return f.token, f.err
 }
 
@@ -65,8 +67,8 @@ func (f fakeCallers) Identify(clientID string) identity.Caller {
 // fakeKeys holds keys by release. An empty key stands for a Secret that holds no valid key.
 type fakeKeys map[string]string
 
-func (f fakeKeys) Key(release string) (string, error) {
-	key, ok := f[release]
+func (f fakeKeys) Key(id app.ID) (string, error) {
+	key, ok := f[id.Release()]
 	switch {
 	case !ok:
 		return "", subscriptionkey.ErrNoSecret
@@ -80,8 +82,7 @@ var (
 	defaultCallers = fakeCallers{appA: {
 		Outcome:        identity.Identified,
 		ServiceAccount: "ttd-app-a-deployment",
-		Release:        "ttd-app-a",
-		App:            "app-a",
+		App:            mustApp("ttd-app-a"),
 	}}
 	defaultKeys = fakeKeys{"ttd-app-a": keyA}
 )
@@ -201,7 +202,7 @@ func TestForwardsRequestWithToken(t *testing.T) {
 // appIssuer issues a token that says which app it names.
 type appIssuer struct{}
 
-func (appIssuer) Token(app string) (string, error) { return "token-for-" + app, nil }
+func (appIssuer) Token(name app.Name) (string, error) { return "token-for-" + name.String(), nil }
 
 // A token the app sent, such as one that claims another app, is replaced with one for the app the proxy
 // identified.
@@ -499,4 +500,12 @@ func serveRaw(t *testing.T, response string) string {
 		}
 	}()
 	return listener.Addr().String()
+}
+
+func mustApp(release string) app.ID {
+	id, err := app.ParseRelease(release)
+	if err != nil {
+		panic(err)
+	}
+	return id
 }

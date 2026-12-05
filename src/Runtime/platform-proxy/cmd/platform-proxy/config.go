@@ -26,7 +26,7 @@ var (
 
 type config struct {
 	upstream     *url.URL
-	serviceOwner string
+	serviceOwner serviceowner.Code
 	namespace    string
 }
 
@@ -35,9 +35,9 @@ func readConfig() (*config, error) {
 	if err != nil {
 		return nil, err
 	}
-	serviceOwner := os.Getenv(serviceOwnerEnv)
-	if !serviceowner.Valid(serviceOwner) {
-		return nil, fmt.Errorf("%w, got %q", errInvalidServiceOwner, serviceOwner)
+	serviceOwner, err := serviceowner.Parse(os.Getenv(serviceOwnerEnv))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidServiceOwner, err)
 	}
 	namespace := os.Getenv(namespaceEnv)
 	if namespace == "" {

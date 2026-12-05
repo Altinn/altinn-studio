@@ -1,7 +1,6 @@
 # The proxy signs platform access tokens with the certificate apps mount from the accesstoken Secret. A pod
 # can only mount Secrets from its own namespace, so the proxy reads this one through the Kubernetes API.
-# It identifies apps from the Deployments, ReplicaSets and Pods in the apps' namespace, and can read no other Secret
-# there.
+# It identifies apps by the service accounts the app chart creates, and can read no other Secret there.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -17,17 +16,9 @@ rules:
     verbs:
       - get
   - apiGroups:
-      - apps
-    resources:
-      - deployments
-      - replicasets
-    verbs:
-      - list
-      - watch
-  - apiGroups:
       - ""
     resources:
-      - pods
+      - serviceaccounts
     verbs:
       - list
       - watch
@@ -46,7 +37,7 @@ subjects:
     name: platform-proxy
     namespace: runtime-platform-proxy
 ---
-# The apps' subscription keys, one Secret per app in the proxy's own namespace (see the README).
+# The apps' subscription keys, one Secret per app in the proxy's own namespace, which the app chart writes.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

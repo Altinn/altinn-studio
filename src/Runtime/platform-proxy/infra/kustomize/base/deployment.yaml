@@ -131,7 +131,7 @@ spec:
             periodSeconds: 10
             failureThreshold: 3
             timeoutSeconds: 2
-          # The proxy keeps every app Deployment's name and service account, and every app's key, in memory.
+          # The proxy keeps every app's service account and key in memory.
           resources:
             requests:
               cpu: 20m

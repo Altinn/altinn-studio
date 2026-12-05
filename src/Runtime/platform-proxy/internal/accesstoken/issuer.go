@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"altinn.studio/common/app"
+	"altinn.studio/common/serviceowner"
 )
 
 // Header is the request header the platform's APIs read the token from.
@@ -48,8 +51,8 @@ type issuedToken struct {
 
 // NewIssuer returns an issuer of tokens for the service owner serviceOwner, such as ttd. It has no
 // credentials until SetCredentials is called.
-func NewIssuer(serviceOwner string) *Issuer {
-	return &Issuer{issuer: serviceOwner, now: time.Now, tokens: map[string]issuedToken{}}
+func NewIssuer(serviceOwner serviceowner.Code) *Issuer {
+	return &Issuer{issuer: serviceOwner.String(), now: time.Now, tokens: map[string]issuedToken{}}
 }
 
 // SetCredentials makes the issuer sign with credentials from now on, and reports whether it does. The
@@ -99,23 +102,24 @@ func (i *Issuer) Valid() bool {
 	return !now.Before(i.credentials.notBefore) && !now.After(i.credentials.notAfter)
 }
 
-// Token returns a valid token for app, the app's name without the service owner, such as my-app. The token
-// names the app in urn:altinn:app, as the app libraries' own tokens do. An empty app leaves the claim out.
-func (i *Issuer) Token(app string) (string, error) {
+// Token returns a valid token that names the app name, such as my-app, in urn:altinn:app, as the app libraries'
+// own tokens do. The zero Name leaves the claim out.
+func (i *Issuer) Token(name app.Name) (string, error) {
+	appName := name.String()
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.credentials == nil {
 		return "", ErrNoCredentials
 	}
 	now := i.now()
-	if token, ok := i.tokens[app]; ok && now.Before(token.renewAt) {
+	if token, ok := i.tokens[appName]; ok && now.Before(token.renewAt) {
 		return token.value, nil
 	}
-	token, err := i.sign(now, app)
+	token, err := i.sign(now, appName)
 	if err != nil {
 		return "", err
 	}
-	i.tokens[app] = issuedToken{value: token, renewAt: now.Add(renewAfter)}
+	i.tokens[appName] = issuedToken{value: token, renewAt: now.Add(renewAfter)}
 	return token, nil
 }
 
@@ -136,7 +140,7 @@ type claims struct {
 	IssuedAt  int64  `json:"iat"`
 }
 
-func (i *Issuer) sign(now time.Time, app string) (string, error) {
+func (i *Issuer) sign(now time.Time, appName string) (string, error) {
 	encodedHeader, err := encodeSegment(header{
 		Algorithm:  "RS256",
 		KeyID:      i.credentials.keyID,
@@ -147,7 +151,7 @@ func (i *Issuer) sign(now time.Time, app string) (string, error) {
 		return "", err
 	}
 	encodedClaims, err := encodeSegment(claims{
-		App:       app,
+		App:       appName,
 		Issuer:    i.issuer,
 		Audience:  audience,
 		NotBefore: now.Add(notBeforeAdjustment).Unix(),

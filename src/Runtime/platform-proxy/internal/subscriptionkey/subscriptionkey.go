@@ -1,9 +1,8 @@
 // Package subscriptionkey holds each app's APIM subscription key, which the proxy adds to the app's requests so
 // that APIM counts quotas per app.
 //
-// Each key is a Secret in the proxy's own namespace, named after the app's Helm release and labelled for the
-// proxy. The proxy does not care who writes it. The proxy can read only the Secrets in its own namespace, never
-// the apps' Secrets.
+// Each key is a Secret in the proxy's own namespace, named after the app's Helm release. The app chart writes it.
+// The proxy can read only the Secrets in its own namespace, never the apps' Secrets.
 package subscriptionkey
 
 import (
@@ -19,15 +18,13 @@ import (
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
+
+	"altinn.studio/common/app"
 )
 
 const (
-	// Label marks a Secret as a subscription key for the proxy, with the value LabelValue. The proxy watches
-	// only Secrets with it.
-	Label      = "altinn.studio/platform-proxy"
-	LabelValue = "subscription-key"
 	// DataKey is the key in the Secret's data that holds the subscription key.
-	DataKey = "subscription-key"
+	DataKey = "apim-subscription-key"
 	// resyncPeriod is 0: the informer's watch keeps the cache current.
 	resyncPeriod = 0
 )
@@ -45,15 +42,12 @@ type Keys struct {
 	namespace string
 }
 
-// New returns Keys that watches the labelled Secrets in namespace through client. Call Run to start watching.
+// New returns Keys that watches the Secrets in namespace through client. Call Run to start watching.
 func New(client kubernetes.Interface, namespace string) (*Keys, error) {
 	factory := informers.NewSharedInformerFactoryWithOptions(
 		client,
 		resyncPeriod,
 		informers.WithNamespace(namespace),
-		informers.WithTweakListOptions(func(options *metav1.ListOptions) {
-			options.LabelSelector = Label + "=" + LabelValue
-		}),
 	)
 	informer := factory.Core().V1().Secrets().Informer()
 	if err := informer.SetTransform(slimSecret); err != nil {
@@ -79,10 +73,11 @@ func (k *Keys) WaitForSync(ctx context.Context, timeout time.Duration) bool {
 	return cache.WaitForCacheSync(ctx.Done(), k.informer.HasSynced)
 }
 
-// Key returns the subscription key of the app whose Helm release is release, such as ttd-my-app. It returns
-// ErrNoSecret when the app has no Secret, and ErrInvalid when its Secret holds no key that can go in a header.
-func (k *Keys) Key(release string) (string, error) {
-	object, exists, err := k.informer.GetStore().GetByKey(k.namespace + "/" + release)
+// Key returns the subscription key of id, from the Secret named after its Helm release, such as ttd-my-app. It
+// returns ErrNoSecret when the app has no Secret, and ErrInvalid when its Secret holds no key that can go in a
+// header.
+func (k *Keys) Key(id app.ID) (string, error) {
+	object, exists, err := k.informer.GetStore().GetByKey(k.namespace + "/" + id.Release())
 	if err != nil || !exists {
 		return "", ErrNoSecret
 	}

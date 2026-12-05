@@ -220,7 +220,6 @@ func TestRefusesCallersItCannotIdentify(t *testing.T) {
 		identity.NoIdentity,
 		identity.OtherNamespace,
 		identity.UnknownServiceAccount,
-		identity.SharedServiceAccount,
 		identity.NotAnApp,
 	}
 	for _, outcome := range outcomes {

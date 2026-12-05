@@ -16,12 +16,15 @@ import (
 	"software.sslmate.com/src/go-pkcs12"
 
 	"altinn.studio/platform-proxy/internal/accesstoken"
+
+	"altinn.studio/common/app"
+	"altinn.studio/common/serviceowner"
 )
 
 func TestLoad(t *testing.T) {
 	pfx := newPFX(t)
 	clientset := fake.NewClientset(secret(map[string][]byte{Key: pfx}))
-	issuer := accesstoken.NewIssuer("ttd")
+	issuer := accesstoken.NewIssuer(ttd)
 
 	if err := newWatcher(clientset, issuer).Load(t.Context()); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -29,7 +32,7 @@ func TestLoad(t *testing.T) {
 	if !issuer.Ready() {
 		t.Fatal("the issuer has no credentials after Load")
 	}
-	if _, err := issuer.Token(""); err != nil {
+	if _, err := issuer.Token(app.Name{}); err != nil {
 		t.Errorf("Token(): %v", err)
 	}
 }
@@ -44,7 +47,7 @@ func TestLoadFailures(t *testing.T) {
 	}
 	for name, clientset := range tests {
 		t.Run(name, func(t *testing.T) {
-			issuer := accesstoken.NewIssuer("ttd")
+			issuer := accesstoken.NewIssuer(ttd)
 			if err := newWatcher(clientset, issuer).Load(t.Context()); err == nil {
 				t.Fatal("Load succeeded")
 			}
@@ -57,7 +60,7 @@ func TestLoadFailures(t *testing.T) {
 
 func TestLoadKeepsCredentialsOnFailure(t *testing.T) {
 	clientset := fake.NewClientset(secret(map[string][]byte{Key: newPFX(t)}))
-	issuer := accesstoken.NewIssuer("ttd")
+	issuer := accesstoken.NewIssuer(ttd)
 	watcher := newWatcher(clientset, issuer)
 	if err := watcher.Load(t.Context()); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -77,7 +80,7 @@ func TestLoadKeepsCredentialsOnFailure(t *testing.T) {
 
 func TestLoadPicksUpRotation(t *testing.T) {
 	clientset := fake.NewClientset(secret(map[string][]byte{Key: newPFX(t)}))
-	issuer := accesstoken.NewIssuer("ttd")
+	issuer := accesstoken.NewIssuer(ttd)
 	watcher := newWatcher(clientset, issuer)
 	if err := watcher.Load(t.Context()); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -143,4 +146,15 @@ func newPFX(t *testing.T) []byte {
 		t.Fatalf("encode PKCS #12: %v", err)
 	}
 	return pfx
+}
+
+// ttd is the service owner the tests' tokens are for.
+var ttd = mustCode("ttd")
+
+func mustCode(value string) serviceowner.Code {
+	code, err := serviceowner.Parse(value)
+	if err != nil {
+		panic(err)
+	}
+	return code
 }

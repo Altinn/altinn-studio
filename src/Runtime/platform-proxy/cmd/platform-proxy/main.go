@@ -164,7 +164,7 @@ func serve(logger *slog.Logger, cfg *config, c *components) error {
 	logger.Info(
 		"Forwarding requests to the platform",
 		attr.UpstreamAddress, cfg.upstream.String(),
-		attr.ServiceOwner, cfg.serviceOwner,
+		attr.ServiceOwner, cfg.serviceOwner.String(),
 	)
 	serveErr := make(chan error, 2)
 	go func() { serveErr <- server.Serve(listener) }()
