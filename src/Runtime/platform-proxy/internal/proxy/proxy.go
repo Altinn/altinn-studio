@@ -275,7 +275,7 @@ func (p *Proxy) prepare(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	}
 	if req.caller.Outcome != identity.Identified {
 		req.errorType = errorCallerNotIdentified
-		p.warnOnce(ctx, req.caller, "Refused a request from a caller that is not one app")
+		p.warnOnce(ctx, req.caller, "Refused a request from a caller that is not an app the proxy can identify")
 		writeProblem(ctx, p.logger, w, http.StatusForbidden,
 			"The platform proxy forwards only requests from apps it can identify")
 		return false
@@ -360,11 +360,11 @@ func (p *Proxy) warnOnce(ctx context.Context, caller identity.Caller, message st
 	if !due {
 		return
 	}
-	p.logger.WarnContext(ctx, message,
-		attr.CallerOutcome, string(caller.Outcome),
-		attr.CallerServiceAccount, caller.ServiceAccount,
-		attr.App, caller.App.Name.String(),
-	)
+	attributes := []any{attr.CallerOutcome, string(caller.Outcome), attr.CallerServiceAccount, caller.ServiceAccount}
+	if caller.Outcome == identity.Identified {
+		attributes = append(attributes, attr.App, caller.App.Name.String())
+	}
+	p.logger.WarnContext(ctx, message, attributes...)
 }
 
 // hasValue reports whether header has a value for name that is not empty.
