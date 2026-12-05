@@ -204,7 +204,8 @@ steps:
         # An image without it gets the setup v8 apps have.
         echo "${LABELS_JSON}" > image-labels.json
         CONTRACT_URL="https://raw.githubusercontent.com/Altinn/altinn-studio/${BUILD_SOURCEVERSION}/src/common/app-contract/app-contract.json"
-        RUNTIME_VERSION_LABEL=$(curl -fsSL "${CONTRACT_URL}" | jq -er '.imageLabels.runtimeVersion.name')
+        # Every deploy reads it, so a short outage of GitHub must not fail a deploy.
+        RUNTIME_VERSION_LABEL=$(curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "${CONTRACT_URL}" | jq -er '.imageLabels.runtimeVersion.name')
         RUNTIME_VERSION=$(echo "${LABELS_JSON}" | jq -r --arg label "${RUNTIME_VERSION_LABEL}" '(. // {})[$label] // ""')
         echo "Runtime version: ${RUNTIME_VERSION:-none}"
         echo "##vso[task.setvariable variable=RUNTIME_VERSION;]${RUNTIME_VERSION}"
