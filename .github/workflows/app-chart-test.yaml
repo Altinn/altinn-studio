@@ -7,6 +7,10 @@ on:
       - 'charts/app/**'
       - 'src/App/azure-pipelines/deploy-app.yaml'
       - 'src/App/azure-pipelines/deploy-app.test.mjs'
+      - 'src/Runtime/devenv/**'
+      - 'src/common/go/**'
+      - 'infra/runtime/syncroot/**'
+      - 'infra/runtime/apps-config/**'
       - '.github/workflows/app-chart-test.yaml'
       - '!**/README.md'
   workflow_dispatch:
@@ -17,14 +21,13 @@ concurrency:
 
 env:
   HELM_VERSION: v3.22.1
-  KUBECONFORM_VERSION: 0.6.7
 
 jobs:
   test:
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
-    name: Lint, render and validate
+    name: Lint, render and install
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     permissions:
       contents: read
     defaults:
@@ -35,6 +38,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go-cached
+        with:
+          module: charts/app/test
 
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -47,17 +55,29 @@ jobs:
         with:
           version: ${{ env.HELM_VERSION }}
 
-      - name: Install kubeconform
+      - name: Check formatting
+        working-directory: charts/app/test
         run: |
-          set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/kubeconform.tar.gz" \
-            "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
-          tar -xzf "$RUNNER_TEMP/kubeconform.tar.gz" -C "$RUNNER_TEMP" kubeconform
-          sudo install -m 0755 "$RUNNER_TEMP/kubeconform" /usr/local/bin/kubeconform
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go vet -tags e2e ./...
 
       - name: Lint
         run: make lint
 
-      # Renders the fixtures through deploy-app.yaml, compares them with the snapshots and validates them.
+      # Renders the fixtures through deploy-app.yaml and compares them with the snapshots.
       - name: Test
         run: make test
+
+      - name: Start devenv's cluster
+        id: fixture
+        run: make start
+
+      - name: Collect cluster diagnostics
+        if: ${{ failure() && steps.fixture.outcome == 'failure' }}
+        continue-on-error: true
+        run: make -C ../../src/Runtime/devenv diagnostics
+
+      # Installs and upgrades apps with the chart through Flux in the cluster.
+      - name: Test e2e
+        run: make test-e2e

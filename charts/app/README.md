@@ -22,8 +22,13 @@ To move a ring back, run the workflow with `chart-version` set to the version th
 
 ## Tests
 
-`make test` runs the [fixtures](test/fixtures) through the steps of `deploy-app.yaml`, renders them and compares them
-with the [snapshots](test/snapshots), so a pull request shows what apps get. `make update-snapshots` writes them.
+`make test` runs the [fixtures](test/fixtures) through the steps of `deploy-app.yaml`, as a deploy to each environment
+in their `case.yaml` would, renders them and compares them with [test/_snapshots](test/_snapshots), so a pull
+request shows what apps get. Outside CI it writes the snapshots, and in CI a different snapshot fails.
+
+`make test-e2e` installs and upgrades apps with the chart through Flux in [devenv](../../src/Runtime/devenv/README.md)'s
+cluster, as runtime clusters do, and the API server checks every object. devenv's cluster has no IPv6, so the apps'
+Services ask for IPv4 only. `make start` and `make stop` start and stop the cluster.
 
 The fixtures are made up. Before a change reaches every app, render the deployed apps with it:
 `make compare-fleet BASE=<chart>` compares it with another chart for every app in production and `tt02`. It needs the

@@ -84,6 +84,9 @@ src/AI/augmenter-agent/**/dockerfile*                                     @Erlin
 charts/altinn-loadbalancer-config/**/Chart.yaml                           @altinn/team-altinn-studio-kjoring
 charts/altinn-loadbalancer/**/Chart.yaml                                  @altinn/team-altinn-studio-kjoring
 charts/app/**/Chart.yaml                                                  @altinn/team-altinn-studio-kjoring
+charts/app/**/Dockerfile*                                                 @altinn/team-altinn-studio-kjoring
+charts/app/**/go.mod                                                      @altinn/team-altinn-studio-kjoring
+charts/app/**/go.sum                                                      @altinn/team-altinn-studio-kjoring
 charts/gitea-org-runner-config/**/Chart.yaml                              @altinn/team-altinn-studio-kjoring
 charts/gitea-org-runner/**/Chart.yaml                                     @altinn/team-altinn-studio-kjoring
 src/ci/**/Dockerfile*                                                     @altinn/team-altinn-studio-kjoring

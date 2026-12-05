@@ -23,3 +23,6 @@
 test/
 Makefile
 README.md
+.cache/
+.gitignore
+.altinn-studio-project-root

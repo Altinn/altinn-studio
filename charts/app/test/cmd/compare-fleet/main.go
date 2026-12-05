@@ -1,0 +1,207 @@
+// Command compare-fleet renders every app in a checkout of the deployed apps with two versions of the app chart, and
+// reports how the output differs, grouped by the change. The apps' source is private, so it runs locally, not in CI.
+//
+//	go run ./cmd/compare-fleet --apps <dir> --environment <env> --base <chart> [--head <chart>]
+//	  [--base-pipeline <deploy-app.yaml>] [--head-pipeline <deploy-app.yaml>] [--ignore-chart-label] [--out <dir>]
+//
+// --apps is a folder with apps/<org>/<app>/deployment, such as altinn-apps/prod, and --environment the deploy's
+// APP_ENVIRONMENT, such as production. --base and --head are chart folders or packages; --head defaults to
+// charts/app. Each pipeline defaults to src/App/azure-pipelines/deploy-app.yaml. --ignore-chart-label ignores the
+// chart's version in the chart label, which every release changes. --out writes each app's diff.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"altinn.studio/app-chart/test/deploy"
+)
+
+var chartLabel = regexp.MustCompile(`(?m)^(\s*chart: deployment-).*$`)
+
+type options struct {
+	apps, environment, base, head, basePipeline, headPipeline, out string
+	ignoreChartLabel                                               bool
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	root, err := deploy.RepositoryRoot()
+	if err != nil {
+		return err
+	}
+	pipelinePath := filepath.Join(root, "src/App/azure-pipelines/deploy-app.yaml")
+	var opts options
+	flag.StringVar(&opts.apps, "apps", "", "a folder with apps/<org>/<app>/deployment")
+	flag.StringVar(&opts.environment, "environment", "", "the APP_ENVIRONMENT the apps deploy to")
+	flag.StringVar(&opts.base, "base", "", "the chart to compare against")
+	flag.StringVar(&opts.head, "head", filepath.Join(root, "charts/app"), "the chart to compare")
+	flag.StringVar(&opts.basePipeline, "base-pipeline", pipelinePath, "the deploy-app.yaml that builds the base's values")
+	flag.StringVar(&opts.headPipeline, "head-pipeline", pipelinePath, "the deploy-app.yaml that builds the head's values")
+	flag.BoolVar(&opts.ignoreChartLabel, "ignore-chart-label", false, "ignore the chart version in the chart label")
+	flag.StringVar(&opts.out, "out", "", "a folder to write each app's diff into")
+	flag.Parse()
+	if opts.apps == "" || opts.environment == "" || opts.base == "" {
+		return errors.New("--apps, --environment and --base are required")
+	}
+	return compare(opts)
+}
+
+func compare(opts options) error {
+	basePipeline, err := deploy.LoadPipeline(opts.basePipeline)
+	if err != nil {
+		return err
+	}
+	headPipeline, err := deploy.LoadPipeline(opts.headPipeline)
+	if err != nil {
+		return err
+	}
+	appsRoot := filepath.Join(opts.apps, "apps")
+	orgs, err := os.ReadDir(appsRoot)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", appsRoot, err)
+	}
+
+	groups := map[string][]string{}
+	var failures []string
+	total, identical := 0, 0
+	for _, org := range orgs {
+		apps, err := os.ReadDir(filepath.Join(appsRoot, org.Name()))
+		if err != nil {
+			return fmt.Errorf("read %s: %w", org.Name(), err)
+		}
+		for _, app := range apps {
+			if !app.IsDir() {
+				continue
+			}
+			total++
+			name := org.Name() + "/" + app.Name()
+			target := deploy.App{
+				Dir: filepath.Join(appsRoot, org.Name(), app.Name()), Org: org.Name(), Name: app.Name(),
+				Environment: opts.environment,
+			}
+			base, baseErr := render(basePipeline, opts.base, target, opts.ignoreChartLabel)
+			head, headErr := render(headPipeline, opts.head, target, opts.ignoreChartLabel)
+			if baseErr != nil || headErr != nil {
+				failures = append(failures, fmt.Sprintf("%s\n  base: %v\n  head: %v", name, baseErr, headErr))
+				continue
+			}
+			if base == head {
+				identical++
+				continue
+			}
+			patch, err := diff(base, head)
+			if err != nil {
+				return err
+			}
+			if opts.out != "" {
+				if err := writeDiff(opts.out, org.Name(), app.Name(), patch); err != nil {
+					return err
+				}
+			}
+			key := signature(patch, org.Name(), app.Name())
+			groups[key] = append(groups[key], name)
+		}
+	}
+
+	fmt.Printf("%s: %d apps, %d render identically, %d differ, %d fail to render\n",
+		opts.environment, total, identical, total-identical-len(failures), len(failures))
+	for _, failure := range failures {
+		fmt.Printf("\nFails: %s\n", failure)
+	}
+	keys := make([]string, 0, len(groups))
+	for key := range groups {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool { return len(groups[keys[i]]) > len(groups[keys[j]]) })
+	for index, key := range keys {
+		apps := groups[key]
+		fmt.Printf("\nDifference %d: %d apps, such as %s\n%s\n", index+1, len(apps), strings.Join(apps[:min(3, len(apps))], ", "), key)
+	}
+	if len(failures) > 0 {
+		return errors.New("some apps fail to render")
+	}
+	return nil
+}
+
+func render(pipeline *deploy.Pipeline, chart string, app deploy.App, ignoreChartLabel bool) (string, error) {
+	helmRelease, err := pipeline.BuildHelmRelease(app)
+	if err != nil {
+		return "", err
+	}
+	manifests, err := deploy.Render(chart, helmRelease)
+	if err != nil {
+		return "", err
+	}
+	if ignoreChartLabel {
+		return chartLabel.ReplaceAllString(string(manifests), "${1}<version>"), nil
+	}
+	return string(manifests), nil
+}
+
+func diff(base, head string) (string, error) {
+	dir, err := os.MkdirTemp("", "app-chart-diff-")
+	if err != nil {
+		return "", fmt.Errorf("diff: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	for name, content := range map[string]string{"base.yaml": base, "head.yaml": head} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			return "", fmt.Errorf("diff: %w", err)
+		}
+	}
+	cmd := exec.Command("diff", "-u", "base.yaml", "head.yaml")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 1 {
+		return string(out), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("diff: %w", err)
+	}
+	return string(out), nil
+}
+
+func writeDiff(out, org, app, patch string) error {
+	if err := os.MkdirAll(filepath.Join(out, org), 0o750); err != nil {
+		return fmt.Errorf("write the diff: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(out, org, app+".diff"), []byte(patch), 0o600); err != nil {
+		return fmt.Errorf("write the diff: %w", err)
+	}
+	return nil
+}
+
+// signature is a diff with the app's own names replaced, so that apps with the same change fall into one group.
+func signature(patch, org, app string) string {
+	release := strings.ToLower(org + "-" + app)
+	word := func(name string) *regexp.Regexp {
+		return regexp.MustCompile(`(^|[^A-Za-z0-9])` + regexp.QuoteMeta(name) + `([^A-Za-z0-9]|$)`)
+	}
+	orgWord, appWord := word(org), word(app)
+	var lines []string
+	for _, line := range strings.Split(patch, "\n") {
+		if !strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "-") ||
+			strings.HasPrefix(line, "+++ ") || strings.HasPrefix(line, "--- ") {
+			continue
+		}
+		line = strings.ReplaceAll(line, release, "<release>")
+		line = orgWord.ReplaceAllString(line, "${1}<org>${2}")
+		line = appWord.ReplaceAllString(line, "${1}<app>${2}")
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
