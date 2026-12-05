@@ -38,16 +38,24 @@ func TestAddsTheAppsKeyAndATokenThatNamesIt(t *testing.T) {
 	assertSpanAttribute(t, attr.CallerOutcome, string(identity.Identified))
 }
 
+// A key the app sent, such as another app's, is replaced with the key of the app the proxy identified.
 func TestReplacesAKeyTheAppSent(t *testing.T) {
 	up := newUpstream(t)
 	p := newProxy(t, up.URL, &fakeIssuer{token: signedToken})
 
 	r := newRequest(t, http.MethodGet, "/register/api/v1/parties/1", nil)
-	r.Header.Add(SubscriptionKeyHeader, "another-apps-key")
+	r.Header.Add(SubscriptionKeyHeader, "key-of-app-b")
 	r.Header.Add(SubscriptionKeyHeader, "")
+	r.Header["ocp-apim-subscription-key"] = []string{"key-of-app-b"}
 	p.ServeHTTP(httptest.NewRecorder(), r)
 
-	if got := up.request.Header.Values(SubscriptionKeyHeader); strings.Join(got, "|") != keyA {
+	var got []string
+	for name, values := range up.request.Header {
+		if strings.EqualFold(name, SubscriptionKeyHeader) {
+			got = append(got, values...)
+		}
+	}
+	if strings.Join(got, "|") != keyA {
 		t.Errorf("upstream got %s %q, want the app's key only", SubscriptionKeyHeader, got)
 	}
 	assertSpanAttribute(t, attr.SubscriptionKey, attr.SubscriptionKeyReplaced)
@@ -170,21 +178,39 @@ func TestPassesOnAKeyToAnAPIThatGetsNone(t *testing.T) {
 	assertSpanAttribute(t, attr.SubscriptionKey, attr.SubscriptionKeyNotUsed)
 }
 
-func TestKeepsTheAppsIntegrationPointToken(t *testing.T) {
-	up := newUpstream(t)
-	issuer := &fakeIssuer{token: signedToken}
-	p := newProxy(t, up.URL, issuer)
-
-	r := newRequest(t, http.MethodPost, "/eformidling/api/messages/out", nil)
-	r.Header.Set(IntegrationPointTokenHeader, "apps-token") //nolint:canonicalheader // As the gateway names it.
-	p.ServeHTTP(httptest.NewRecorder(), r)
-
-	//nolint:canonicalheader // As the gateway names it.
-	if got := up.request.Header.Get(IntegrationPointTokenHeader); got != "apps-token" {
-		t.Errorf("upstream got %s %q, want the app's", IntegrationPointTokenHeader, got)
+// Whatever token headers the app sent, exactly one leaves the proxy: the API's, with the proxy's token for the
+// app it identified.
+func TestSendsOnlyItsOwnTokenInTheAPIsHeader(t *testing.T) {
+	tests := map[string]string{
+		"/eformidling/api/messages/out": IntegrationPointTokenHeader,
+		"/storage/api/v1/instances":     accesstoken.Header,
 	}
-	if issuer.calls != 0 {
-		t.Errorf("the proxy issued %d tokens for a request that had one", issuer.calls)
+	for path, want := range tests {
+		t.Run(path, func(t *testing.T) {
+			up := newUpstream(t)
+			p := newProxy(t, up.URL, appIssuer{})
+
+			r := newRequest(t, http.MethodPost, path, nil)
+			r.Header[IntegrationPointTokenHeader] = []string{"token-for-app-b"}
+			r.Header.Set(accesstoken.Header, "token-for-app-b")
+			p.ServeHTTP(httptest.NewRecorder(), r)
+
+			for _, header := range []string{accesstoken.Header, IntegrationPointTokenHeader} {
+				var got []string
+				for name, values := range up.request.Header {
+					if strings.EqualFold(name, header) {
+						got = append(got, values...)
+					}
+				}
+				wantValues := ""
+				if header == want {
+					wantValues = "token-for-app-a"
+				}
+				if strings.Join(got, "|") != wantValues {
+					t.Errorf("upstream got %s %q, want %q", header, got, wantValues)
+				}
+			}
+		})
 	}
 }
 

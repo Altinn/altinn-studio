@@ -126,10 +126,14 @@ func New(
 			// Sets the Host header to the platform's. ReverseProxy has already removed any X-Forwarded
 			// headers the app sent, and none are added: the platform has no use for pod addresses.
 			pr.SetURL(upstream)
-			// Linkerd's headers, such as the caller's identity, are for the proxy only.
+			// Linkerd's headers, such as the caller's identity, are for the proxy only. The tokens the app
+			// sent are replaced: exactly one token header leaves the proxy, since the platform rejects a
+			// request with more than one token. Compared in any case, as the map can hold a name as it was set.
 			for name := range pr.Out.Header {
-				if strings.HasPrefix(strings.ToLower(name), "l5d-") {
-					pr.Out.Header.Del(name)
+				lower := strings.ToLower(name)
+				if strings.HasPrefix(lower, "l5d-") || strings.EqualFold(name, accesstoken.Header) ||
+					strings.EqualFold(name, IntegrationPointTokenHeader) {
+					delete(pr.Out.Header, name)
 				}
 			}
 			// Set on the outgoing request, after ReverseProxy has removed the hop-by-hop headers, and
@@ -139,6 +143,11 @@ func New(
 				pr.Out.Header.Set(req.tokenHeader, req.token)
 			}
 			if req.subscriptionKey != "" {
+				for name := range pr.Out.Header {
+					if strings.EqualFold(name, SubscriptionKeyHeader) {
+						delete(pr.Out.Header, name)
+					}
+				}
 				pr.Out.Header.Set(SubscriptionKeyHeader, req.subscriptionKey)
 			}
 			// Only the trace context, so the platform's spans join the request's trace. Baggage is sent
@@ -185,8 +194,7 @@ type request struct {
 	// subscriptionKeyOutcome is one of the attr.SubscriptionKey* values, or empty if the proxy did not get
 	// that far.
 	subscriptionKeyOutcome string
-	// tokenHeader is the header the API reads the token from, and token the token the proxy adds there, if
-	// the app sent none.
+	// tokenHeader is the header the API reads the token from, and token the token the proxy puts there.
 	tokenHeader string
 	token       string
 	// subscriptionKey is the key the proxy sets, if any.
@@ -276,11 +284,8 @@ func (p *Proxy) prepare(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return false
 	}
 
-	// A token the app sent is passed on as it is, even with more than one value, which the platform rejects.
-	if hasValue(r.Header, target.tokenHeader) {
-		req.accessToken = attr.AccessTokenFromApp
-		return true
-	}
+	// The token names the app the proxy identified. Any token the app sent is replaced, so that an app can't
+	// send a token that names another app through the proxy.
 	token, err := p.issuer.Token(req.caller.App)
 	if err != nil {
 		req.errorType, req.err = errorTokenUnavailable, err
@@ -290,6 +295,9 @@ func (p *Proxy) prepare(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return false
 	}
 	req.token, req.accessToken = token, attr.AccessTokenAdded
+	if hasValue(r.Header, accesstoken.Header) || hasValue(r.Header, IntegrationPointTokenHeader) {
+		req.accessToken = attr.AccessTokenReplaced
+	}
 	return true
 }
 

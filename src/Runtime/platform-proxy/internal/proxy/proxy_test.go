@@ -25,6 +25,7 @@ import (
 	"altinn.studio/platform-proxy/internal/accesstoken"
 	"altinn.studio/platform-proxy/internal/identity"
 	"altinn.studio/platform-proxy/internal/subscriptionkey"
+	"altinn.studio/platform-proxy/internal/telemetry/attr"
 )
 
 // spans records the spans the proxy ends. A recording provider also gives the proxy a trace context to pass on.
@@ -197,21 +198,25 @@ func TestForwardsRequestWithToken(t *testing.T) {
 	}
 }
 
-func TestKeepsTheAppsToken(t *testing.T) {
+// appIssuer issues a token that says which app it names.
+type appIssuer struct{}
+
+func (appIssuer) Token(app string) (string, error) { return "token-for-" + app, nil }
+
+// A token the app sent, such as one that claims another app, is replaced with one for the app the proxy
+// identified.
+func TestReplacesATokenThatClaimsAnotherApp(t *testing.T) {
 	up := newUpstream(t)
-	issuer := &fakeIssuer{token: signedToken}
-	p := newProxy(t, up.URL, issuer)
+	p := newProxy(t, up.URL, appIssuer{})
 
 	r := newRequest(t, http.MethodGet, "/profile/api/v1/users/1", nil)
-	r.Header.Set(accesstoken.Header, "apps-token")
+	r.Header.Set(accesstoken.Header, "token-for-app-b")
 	p.ServeHTTP(httptest.NewRecorder(), r)
 
-	if values := up.request.Header.Values(accesstoken.Header); len(values) != 1 || values[0] != "apps-token" {
-		t.Errorf("upstream got %s %q, want the app's token only", accesstoken.Header, values)
+	if values := up.request.Header.Values(accesstoken.Header); len(values) != 1 || values[0] != "token-for-app-a" {
+		t.Errorf("upstream got %s %q, want only the token for app-a", accesstoken.Header, values)
 	}
-	if issuer.calls != 0 {
-		t.Errorf("the proxy issued %d tokens for a request that had one", issuer.calls)
-	}
+	assertSpanAttribute(t, attr.AccessToken, attr.AccessTokenReplaced)
 }
 
 func TestDoesNotForwardWithoutToken(t *testing.T) {
@@ -316,9 +321,9 @@ func TestTokenHeaderValues(t *testing.T) {
 	}{
 		"none":                {sent: nil, want: []string{signedToken}, wantIssue: true},
 		"empty":               {sent: []string{""}, want: []string{signedToken}, wantIssue: true},
-		"the app's":           {sent: []string{"apps-token"}, want: []string{"apps-token"}},
-		"empty and the app's": {sent: []string{"", "apps-token"}, want: []string{"", "apps-token"}},
-		"two of the app's":    {sent: []string{"a", "b"}, want: []string{"a", "b"}},
+		"the app's":           {sent: []string{"apps-token"}, want: []string{signedToken}, wantIssue: true},
+		"empty and the app's": {sent: []string{"", "apps-token"}, want: []string{signedToken}, wantIssue: true},
+		"two of the app's":    {sent: []string{"a", "b"}, want: []string{signedToken}, wantIssue: true},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

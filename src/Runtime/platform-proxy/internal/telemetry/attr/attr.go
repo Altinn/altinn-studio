@@ -52,8 +52,8 @@ const (
 const (
 	// AccessTokenAdded means the proxy added a token, since the request had none.
 	AccessTokenAdded = "added"
-	// AccessTokenFromApp means the app sent its own token, and the proxy passed it on.
-	AccessTokenFromApp = "from_app"
+	// AccessTokenReplaced means the proxy replaced a token the app sent with its own.
+	AccessTokenReplaced = "replaced"
 )
 
 // The values of SubscriptionKey.

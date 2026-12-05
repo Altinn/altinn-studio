@@ -1,12 +1,16 @@
 # Platform proxy
 
 The platform proxy forwards apps' requests to the Altinn Platform's APIs from each
-[runtime cluster](../../../docs/infrastructure/environments.md#runtime-clusters). It adds a platform access token
-that names the app to every request that has none, and the app's own APIM subscription key
+[runtime cluster](../../../docs/infrastructure/environments.md#runtime-clusters). It puts a platform access token that
+names the app on every request, and the app's own APIM subscription key
 ([altinn-studio#21747](https://github.com/Altinn/altinn-studio/issues/21747)). v9 apps send neither
 ([ADR #18309](https://github.com/Altinn/altinn-studio/pull/18309), decision 8), and reach the platform at
-`http://platform-proxy.runtime-platform-proxy.svc.cluster.local/<api>/`. The token goes on every request, so that any
-platform API can start requiring it without a change to the proxy.
+`http://platform-proxy.runtime-platform-proxy.svc.cluster.local/<api>/`.
+
+The token goes on every request, so that any platform API can start requiring it without a change to the proxy. It
+replaces any token the app sent, so a request through the proxy names the app that sent it. Until the proxy signs with
+a key apps can't reach ([altinn-studio#21527](https://github.com/Altinn/altinn-studio/pull/21527), step 2), an app
+that holds the service owner's certificate can still sign a token itself and go around the proxy.
 
 ## Which app sent a request
 
@@ -35,7 +39,8 @@ stringData:
   subscription-key: <the primary key of the APIM subscription ttd-my-app>
 ```
 
-An app without a Secret keeps the key it sent, as v8 apps send their own. A Secret without a valid key fails the
+The key in the Secret replaces any key the app sent. An app without a Secret keeps the key it sent, as v8 apps send
+their own. A Secret without a valid key fails the
 app's requests, rather than letting through a key the app sent.
 
 ## Development
