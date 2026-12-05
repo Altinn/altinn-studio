@@ -11,7 +11,7 @@ lint:
 # Renders the fixtures through deploy-app.yaml's steps and compares them with test/_snapshots, which it writes
 # outside CI. Also runs deploy-app.yaml's own tests.
 test:
-	cd test && go test ./...
+	cd test && go test -count=1 ./...
 	node --test ../../src/App/azure-pipelines/deploy-app.test.mjs
 
 # devenv's cluster for the e2e tests.
