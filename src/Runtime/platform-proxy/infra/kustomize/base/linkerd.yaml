@@ -1,9 +1,10 @@
 # Linkerd's proxy in front of the platform proxy sets l5d-client-id, the caller's identity, which the platform
-# proxy identifies apps by. It does so only for connections it handles as HTTP: without this Server, a connection it
-# cannot read as HTTP, such as one whose first packet is a few bytes, reaches the platform proxy unread, with whatever
-# l5d-client-id the client wrote, and gets another app's key. The Server declares the port as HTTP, and only its
-# HTTPRoute is authorized, so Linkerd refuses any connection to the port that it does not handle as HTTP, and any
-# request from outside the apps' namespace or without mTLS. See the README.
+# proxy identifies apps by. It does so only for connections it handles as HTTP. A connection it cannot read as HTTP,
+# such as one whose first packet is a few bytes, would reach the platform proxy unread, with whatever l5d-client-id
+# the client wrote, and get another app's key. The Server declares the port as HTTP, and only its HTTPRoute is
+# authorized, so Linkerd refuses any connection to the port that it does not handle as HTTP, and any request from
+# outside the apps' namespace or without mTLS. The pods deny any port without a Server (deployment.yaml). See the
+# README.
 apiVersion: policy.linkerd.io/v1beta3
 kind: Server
 metadata:
@@ -60,3 +61,82 @@ spec:
     - group: policy.linkerd.io
       kind: MeshTLSAuthentication
       name: apps
+---
+# The probes and the runtime gateway's health check. The port forwards nothing and doesn't read l5d-client-id, so
+# the Server itself is authorized. Linkerd authorizes the kubelet's probes on a Server without an HTTPRoute.
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: platform-proxy-health
+  namespace: runtime-platform-proxy
+spec:
+  podSelector:
+    matchLabels:
+      app: platform-proxy
+  port: 5041
+  proxyProtocol: HTTP/1
+---
+apiVersion: policy.linkerd.io/v1alpha1
+kind: MeshTLSAuthentication
+metadata:
+  name: runtime-gateway
+  namespace: runtime-platform-proxy
+spec:
+  identityRefs:
+    - kind: ServiceAccount
+      name: studio-gateway
+      namespace: runtime-gateway
+---
+apiVersion: policy.linkerd.io/v1alpha1
+kind: AuthorizationPolicy
+metadata:
+  name: platform-proxy-health-gateway
+  namespace: runtime-platform-proxy
+spec:
+  targetRef:
+    group: policy.linkerd.io
+    kind: Server
+    name: platform-proxy-health
+  requiredAuthenticationRefs:
+    - group: policy.linkerd.io
+      kind: MeshTLSAuthentication
+      name: runtime-gateway
+---
+# Linkerd's own metrics, which the Azure Monitor Agent scrapes. The NetworkPolicy decides who may connect, so Linkerd
+# authorizes any network.
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: linkerd-admin
+  namespace: runtime-platform-proxy
+spec:
+  podSelector:
+    matchLabels:
+      app: platform-proxy
+  port: 4191
+  proxyProtocol: HTTP/1
+---
+apiVersion: policy.linkerd.io/v1alpha1
+kind: NetworkAuthentication
+metadata:
+  name: any-network
+  namespace: runtime-platform-proxy
+spec:
+  networks:
+    - cidr: 0.0.0.0/0
+    - cidr: ::/0
+---
+apiVersion: policy.linkerd.io/v1alpha1
+kind: AuthorizationPolicy
+metadata:
+  name: linkerd-admin-any-network
+  namespace: runtime-platform-proxy
+spec:
+  targetRef:
+    group: policy.linkerd.io
+    kind: Server
+    name: linkerd-admin
+  requiredAuthenticationRefs:
+    - group: policy.linkerd.io
+      kind: NetworkAuthentication
+      name: any-network

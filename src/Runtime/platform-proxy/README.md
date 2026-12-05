@@ -1,11 +1,12 @@
 # Platform proxy
 
 The platform proxy forwards apps' requests to the Altinn Platform's APIs from each
-[runtime cluster](../../../docs/infrastructure/environments.md#runtime-clusters). It adds the app's own APIM
-subscription key and a platform access token that names the app
+[runtime cluster](../../../docs/infrastructure/environments.md#runtime-clusters). It adds a platform access token
+that names the app to every request that has none, and the app's own APIM subscription key
 ([altinn-studio#21747](https://github.com/Altinn/altinn-studio/issues/21747)). v9 apps send neither
-([ADR #18309](https://github.com/Altinn/altinn-studio/pull/18309), decision 8). They reach the platform at
-`http://platform-proxy.runtime-platform-proxy.svc.cluster.local/<api>/`.
+([ADR #18309](https://github.com/Altinn/altinn-studio/pull/18309), decision 8), and reach the platform at
+`http://platform-proxy.runtime-platform-proxy.svc.cluster.local/<api>/`. The token goes on every request, so that any
+platform API can start requiring it without a change to the proxy.
 
 ## Which app sent a request
 
@@ -14,7 +15,8 @@ app only when one app Deployment, and nothing else, runs as that service account
 service account makes the app unknown rather than getting its key. The proxy refuses any caller it doesn't know.
 
 Linkerd sets the identity only on connections it reads as HTTP. [linkerd.yaml](infra/kustomize/base/linkerd.yaml)
-makes Linkerd refuse any other connection to the port, since one app could otherwise send another's identity.
+makes Linkerd refuse any other connection to the port, since one app could otherwise send another's identity. The
+proxy's pods deny any port Linkerd has no policy for, so a missing policy closes the port rather than opening it.
 
 ## Subscription keys
 
@@ -33,7 +35,8 @@ stringData:
   subscription-key: <the primary key of the APIM subscription ttd-my-app>
 ```
 
-An app without a Secret keeps the key it sent, as v8 apps send their own.
+An app without a Secret keeps the key it sent, as v8 apps send their own. A Secret without a valid key fails the
+app's requests, rather than letting through a key the app sent.
 
 ## Development
 

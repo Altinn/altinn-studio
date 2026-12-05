@@ -27,18 +27,21 @@ spec:
         app: platform-proxy
       annotations:
         linkerd.io/inject: enabled
+        # Linkerd refuses a connection to any port without a Server that authorizes it (linkerd.yaml), so that
+        # removing a Server closes its port rather than opening it to anyone.
+        config.linkerd.io/default-inbound-policy: deny
         # Kubernetes stops the Linkerd proxy only after the platform proxy has exited.
         config.beta.linkerd.io/proxy-enable-native-sidecar: "true"
         config.linkerd.io/shutdown-grace-period: "5s"
         cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
     spec:
       topologySpreadConstraints:
-        # Spread across zones, so losing one leaves a pod running. ScheduleAnyway rather than DoNotSchedule: a
-        # strict spread would leave a new pod Pending while its zone is down, when the other zones have room.
-        # Honor leaves out nodes the pod cannot run on, such as those in a zone that is down.
+        # In different zones, so losing one leaves a pod running. A pod waits for room in another zone rather than
+        # join one in the same zone. Honor leaves out the nodes a pod can't run on, such as those of a zone that is
+        # down, so a zone that is down doesn't keep a pod waiting.
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule
           nodeTaintsPolicy: Honor
           labelSelector:
             matchLabels:
@@ -111,8 +114,8 @@ spec:
                 configMapKeyRef:
                   name: runtime-environment
                   key: serviceowner
-          # Ready once the proxy can sign tokens, has listed the apps and their keys, and reaches the platform, so
-          # a cluster without the accesstoken Secret gets no traffic through it. Liveness only reflects the process.
+          # Ready once the proxy has a valid signing certificate, has listed the apps and their keys, and reaches the
+          # platform, so a cluster without the accesstoken Secret gets no traffic through it. Liveness only reflects the process.
           readinessProbe:
             httpGet:
               path: /health/ready
