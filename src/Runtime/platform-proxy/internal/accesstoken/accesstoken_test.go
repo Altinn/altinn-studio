@@ -12,12 +12,16 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"math/big"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/cryptobyte"
+	cryptobyte_asn1 "golang.org/x/crypto/cryptobyte/asn1"
 	"software.sslmate.com/src/go-pkcs12"
 
 	"altinn.studio/common/app"
@@ -92,6 +96,7 @@ func TestParsePKCS12WithACriticalSubjectKeyIdentifier(t *testing.T) {
 		})
 	}
 
+	// ToPEM reads every certificate in the file. TestCredentialsFromBlocks picks the right one in any order.
 	t.Run("with a chain", func(t *testing.T) {
 		pfx, err := pkcs12.Modern2023.Encode(key, &x509.Certificate{Raw: der}, []*x509.Certificate{other}, "")
 		if err != nil {
@@ -101,6 +106,63 @@ func TestParsePKCS12WithACriticalSubjectKeyIdentifier(t *testing.T) {
 			t.Errorf("ParsePKCS12 = %v, want the key's certificate", err)
 		}
 	})
+}
+
+// The fallback picks the one key and the certificate that belongs to it, wherever it is in the file.
+func TestCredentialsFromBlocks(t *testing.T) {
+	key, der := newCertificateWithCriticalSubjectKeyID(t)
+	otherKey, other := newCertificate(t)
+	keyBlock := &pem.Block{Type: "PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}
+	otherKeyBlock := &pem.Block{Type: "PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(otherKey)}
+	certificate := &pem.Block{Type: "CERTIFICATE", Bytes: der}
+	otherCertificate := &pem.Block{Type: "CERTIFICATE", Bytes: other.Raw}
+	cutOff := &pem.Block{Type: "CERTIFICATE", Bytes: withoutSignature(t, der)}
+	sum := sha1.Sum(der)
+	wantKeyID := strings.ToUpper(hex.EncodeToString(sum[:]))
+
+	credentials, err := credentialsFromBlocks([]*pem.Block{otherCertificate, keyBlock, certificate})
+	if err != nil || credentials.KeyID() != wantKeyID {
+		t.Errorf("with another certificate first = %v, want the key's certificate", err)
+	}
+
+	failures := map[string]struct {
+		want   error
+		blocks []*pem.Block
+	}{
+		"two keys": {
+			want:   errMoreThanOneKey,
+			blocks: []*pem.Block{keyBlock, certificate, otherKeyBlock, otherCertificate},
+		},
+		"no key":                {want: errNoKey, blocks: []*pem.Block{certificate}},
+		"no certificate of key": {want: errNotTheKeys, blocks: []*pem.Block{keyBlock, otherCertificate}},
+		// The problem with the key's own certificate is reported, not only that none matched.
+		"cut-off certificate": {
+			want:   errMalformedCertificate,
+			blocks: []*pem.Block{keyBlock, otherCertificate, cutOff},
+		},
+	}
+	for name, tt := range failures {
+		t.Run(name, func(t *testing.T) {
+			if _, err := credentialsFromBlocks(tt.blocks); !errors.Is(err, tt.want) {
+				t.Errorf("credentialsFromBlocks = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+// A certificate without the signature that follows its TBSCertificate isn't read, since its thumbprint would not be
+// the one the platform knows.
+func TestParseCertificateRequiresTheSignature(t *testing.T) {
+	_, der := newCertificateWithCriticalSubjectKeyID(t)
+	if _, err := parseCertificate(der); err != nil {
+		t.Fatalf("parseCertificate: %v", err)
+	}
+	if _, err := parseCertificate(withoutSignature(t, der)); !errors.Is(err, errMalformedCertificate) {
+		t.Errorf("parseCertificate without the signature = %v, want errMalformedCertificate", err)
+	}
+	if _, err := parseCertificate(append(slices.Clip(der), 0)); !errors.Is(err, errMalformedCertificate) {
+		t.Errorf("parseCertificate with a trailing byte = %v, want errMalformedCertificate", err)
+	}
 }
 
 func TestParsePKCS12RejectsGarbage(t *testing.T) {
@@ -359,6 +421,20 @@ func newCertificateWithCriticalSubjectKeyID(t *testing.T) (*rsa.PrivateKey, []by
 		t.Fatalf("create certificate: %v", err)
 	}
 	return key, der
+}
+
+// withoutSignature returns der with only the TBSCertificate in its outer sequence.
+func withoutSignature(t *testing.T, der []byte) []byte {
+	t.Helper()
+	input := cryptobyte.String(der)
+	var certificate, tbs cryptobyte.String
+	if !input.ReadASN1(&certificate, cryptobyte_asn1.SEQUENCE) ||
+		!certificate.ReadASN1Element(&tbs, cryptobyte_asn1.SEQUENCE) {
+		t.Fatal("not a certificate")
+	}
+	var b cryptobyte.Builder
+	b.AddASN1(cryptobyte_asn1.SEQUENCE, func(child *cryptobyte.Builder) { child.AddBytes(tbs) })
+	return b.BytesOrPanic()
 }
 
 func mustCredentials(t *testing.T, key *rsa.PrivateKey, certificate *x509.Certificate) *Credentials {

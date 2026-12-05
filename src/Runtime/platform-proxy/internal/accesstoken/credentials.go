@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"strings"
@@ -25,7 +26,9 @@ import (
 var (
 	errNotRSA               = errors.New("the certificate's private key is not an RSA key")
 	errNoKey                = errors.New("the file holds no private key")
+	errMoreThanOneKey       = errors.New("the file holds more than one private key")
 	errKeyMismatch          = errors.New("the file holds no certificate that belongs to the private key")
+	errNotTheKeys           = errors.New("the certificate does not belong to the private key")
 	errMalformedCertificate = errors.New("malformed certificate")
 )
 
@@ -72,12 +75,23 @@ func parsePKCS12Leniently(pfx []byte) (*Credentials, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the file without parsing its certificate: %w", err)
 	}
+	return credentialsFromBlocks(blocks)
+}
+
+// credentialsFromBlocks returns the credentials in ToPEM's blocks: the one private key, and the certificate that
+// belongs to it. The file can hold a chain, but only one key, as DecodeChain requires, so that a file with an old
+// and a new key can't make the proxy sign with whichever comes last.
+func credentialsFromBlocks(blocks []*pem.Block) (*Credentials, error) {
 	var key *rsa.PrivateKey
 	var certificates [][]byte
 	for _, block := range blocks {
 		switch block.Type {
 		case "PRIVATE KEY":
+			if key != nil {
+				return nil, errMoreThanOneKey
+			}
 			// ToPEM writes an RSA key as PKCS #1, and any other key in another form.
+			var err error
 			if key, err = x509.ParsePKCS1PrivateKey(block.Bytes); err != nil {
 				return nil, errNotRSA
 			}
@@ -88,13 +102,15 @@ func parsePKCS12Leniently(pfx []byte) (*Credentials, error) {
 	if key == nil {
 		return nil, errNoKey
 	}
-	// The file can hold a chain. The certificate is the one that belongs to the key.
-	for _, certificate := range certificates {
-		if credentials, err := newCredentials(key, certificate); err == nil {
+	var problems []error
+	for i, certificate := range certificates {
+		credentials, err := newCredentials(key, certificate)
+		if err == nil {
 			return credentials, nil
 		}
+		problems = append(problems, fmt.Errorf("certificate %d: %w", i+1, err))
 	}
-	return nil, errKeyMismatch
+	return nil, fmt.Errorf("%w: %w", errKeyMismatch, errors.Join(problems...))
 }
 
 // newCredentials returns the credentials of key and its certificate, from the certificate's DER.
@@ -105,7 +121,7 @@ func newCredentials(key *rsa.PrivateKey, certificate []byte) (*Credentials, erro
 	}
 	publicKey, ok := fields.publicKey.(*rsa.PublicKey)
 	if !ok || !publicKey.Equal(&key.PublicKey) {
-		return nil, errKeyMismatch
+		return nil, errNotTheKeys
 	}
 	sum := sha1.Sum(certificate) //nolint:gosec // A thumbprint, see the import.
 	return &Credentials{
@@ -124,15 +140,29 @@ type certificateFields struct {
 	publicKey any
 }
 
-// parseCertificate reads the validity and public key of an X.509 certificate's DER, RFC 5280 section 4.1, and
-// nothing after them, such as the extensions.
+// parseCertificate reads the validity and public key of an X.509 certificate's DER, RFC 5280 section 4.1. It skips
+// what comes after them in the TBSCertificate, such as the extensions, and requires the signature algorithm and the
+// signature that follow it, without reading them, so that a cut-off certificate doesn't get a thumbprint the
+// platform doesn't know.
 func parseCertificate(der []byte) (certificateFields, error) {
 	input := cryptobyte.String(der)
-	var certificate, tbs, validity, publicKey cryptobyte.String
-	var fields certificateFields
+	var certificate, tbs cryptobyte.String
 	ok := input.ReadASN1(&certificate, cryptobyte_asn1.SEQUENCE) && input.Empty() &&
 		certificate.ReadASN1(&tbs, cryptobyte_asn1.SEQUENCE) &&
-		tbs.SkipOptionalASN1(cryptobyte_asn1.Tag(0).Constructed().ContextSpecific()) && // version
+		certificate.SkipASN1(cryptobyte_asn1.SEQUENCE) && // signatureAlgorithm
+		certificate.SkipASN1(cryptobyte_asn1.BIT_STRING) && // signatureValue
+		certificate.Empty()
+	if !ok {
+		return certificateFields{}, errMalformedCertificate
+	}
+	return parseTBSCertificate(tbs)
+}
+
+// parseTBSCertificate reads the validity and public key of a TBSCertificate's content.
+func parseTBSCertificate(tbs cryptobyte.String) (certificateFields, error) {
+	var validity, publicKey cryptobyte.String
+	var fields certificateFields
+	ok := tbs.SkipOptionalASN1(cryptobyte_asn1.Tag(0).Constructed().ContextSpecific()) && // version
 		tbs.SkipASN1(cryptobyte_asn1.INTEGER) && // serialNumber
 		tbs.SkipASN1(cryptobyte_asn1.SEQUENCE) && // signature
 		tbs.SkipASN1(cryptobyte_asn1.SEQUENCE) && // issuer
