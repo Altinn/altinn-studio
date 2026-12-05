@@ -2,12 +2,13 @@
 // that APIM counts quotas per app.
 //
 // Each key is a Secret in the proxy's own namespace, named after the app's Helm release and labelled for the
-// proxy. The proxy does not care who writes it: the deploy pipeline today, the runtime operator later. The proxy
-// can read only the Secrets in its own namespace, never the apps' Secrets.
+// proxy. The proxy does not care who writes it. The proxy can read only the Secrets in its own namespace, never
+// the apps' Secrets.
 package subscriptionkey
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -29,6 +30,13 @@ const (
 	DataKey = "subscription-key"
 	// resyncPeriod is 0: the informer's watch keeps the cache current.
 	resyncPeriod = 0
+)
+
+var (
+	// ErrNoSecret means the app has no Secret with a subscription key.
+	ErrNoSecret = errors.New("no subscription key Secret")
+	// ErrInvalid means the app's Secret has no subscription key that can go in a header.
+	ErrInvalid = errors.New("the subscription key Secret has no valid " + DataKey)
 )
 
 // Keys holds the subscription keys in the proxy's namespace.
@@ -71,18 +79,22 @@ func (k *Keys) WaitForSync(ctx context.Context, timeout time.Duration) bool {
 	return cache.WaitForCacheSync(ctx.Done(), k.informer.HasSynced)
 }
 
-// Key returns the subscription key of the app whose Helm release is release, such as ttd-my-app, if its
-// Secret exists and holds a key that can go in a header.
-func (k *Keys) Key(release string) (string, bool) {
+// Key returns the subscription key of the app whose Helm release is release, such as ttd-my-app. It returns
+// ErrNoSecret when the app has no Secret, and ErrInvalid when its Secret holds no key that can go in a header.
+func (k *Keys) Key(release string) (string, error) {
 	object, exists, err := k.informer.GetStore().GetByKey(k.namespace + "/" + release)
 	if err != nil || !exists {
-		return "", false
+		return "", ErrNoSecret
 	}
 	secret, ok := object.(*corev1.Secret)
 	if !ok {
-		return "", false
+		return "", ErrNoSecret
 	}
-	return Parse(secret.Data[DataKey])
+	key, ok := Parse(secret.Data[DataKey])
+	if !ok {
+		return "", ErrInvalid
+	}
+	return key, nil
 }
 
 // Parse returns the subscription key in value, the Secret's data. Surrounding whitespace, such as the newline

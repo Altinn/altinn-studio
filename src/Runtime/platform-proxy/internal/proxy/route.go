@@ -15,8 +15,9 @@ const (
 	IntegrationPointTokenHeader = "AltinnIntegrationPointToken"
 )
 
-// api is one of the platform's APIs, by the first segment of its path. Each adds what the app libraries add
-// to their requests to it, so an app gets the same response through the proxy as it did on its own.
+// api is one of the platform's APIs, by the first segment of its path. Every request to it that has no
+// platform access token gets one, so that any platform API can start requiring it without a change here
+// (ADR #18309, A6.2). Requests get the app's subscription key, except to the APIs and paths that take none.
 type api struct {
 	// tokenHeader is the header the platform access token goes in.
 	tokenHeader string

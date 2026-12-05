@@ -31,6 +31,7 @@ import (
 	commontelemetry "altinn.studio/common/telemetry"
 	"altinn.studio/platform-proxy/internal/accesstoken"
 	"altinn.studio/platform-proxy/internal/identity"
+	"altinn.studio/platform-proxy/internal/subscriptionkey"
 	"altinn.studio/platform-proxy/internal/telemetry"
 	"altinn.studio/platform-proxy/internal/telemetry/attr"
 )
@@ -44,6 +45,8 @@ const (
 	errorCallerNotIdentified = "caller_not_identified"
 	// errorSubscriptionKeyMissing means the proxy has no subscription key for the app, and the app sent none.
 	errorSubscriptionKeyMissing = "subscription_key_missing"
+	// errorSubscriptionKeyInvalid means the app's subscription key Secret holds no valid key.
+	errorSubscriptionKeyInvalid = "subscription_key_invalid"
 	errorHopByHopHeader         = "hop_by_hop_header"
 	// errorUpgrade means the request asked to switch protocols.
 	errorUpgrade         = "upgrade"
@@ -77,8 +80,9 @@ type Identifier interface {
 
 // SubscriptionKeys holds the apps' subscription keys.
 type SubscriptionKeys interface {
-	// Key returns the subscription key of the app whose Helm release is release.
-	Key(release string) (string, bool)
+	// Key returns the subscription key of the app whose Helm release is release, subscriptionkey.ErrNoSecret
+	// when the app has none, or another error when its Secret is broken.
+	Key(release string) (string, error)
 }
 
 // Proxy forwards requests to the platform.
@@ -291,7 +295,8 @@ func (p *Proxy) prepare(ctx context.Context, w http.ResponseWriter, r *http.Requ
 
 // prepareSubscriptionKey decides the subscription key the request carries, and reports whether to forward it.
 // The app's own key, from its Secret, replaces any the app sent, so APIM counts the request for the app the
-// proxy identified. Without a Secret, a key the app sent is passed on, as v8 apps send their own.
+// proxy identified. Without a Secret, a key the app sent is passed on, as v8 apps send their own. A Secret that
+// holds no valid key refuses the request, rather than letting a key the app sent count against its subscription.
 func (p *Proxy) prepareSubscriptionKey(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -304,15 +309,23 @@ func (p *Proxy) prepareSubscriptionKey(
 		return true
 	}
 	sent := hasValue(r.Header, SubscriptionKeyHeader)
-	if key, ok := p.keys.Key(req.caller.Release); ok {
+	key, err := p.keys.Key(req.caller.Release)
+	switch {
+	case err == nil:
 		req.subscriptionKey = key
 		req.subscriptionKeyOutcome = attr.SubscriptionKeyAdded
 		if sent {
 			req.subscriptionKeyOutcome = attr.SubscriptionKeyReplaced
 		}
 		return true
-	}
-	if sent {
+	case !errors.Is(err, subscriptionkey.ErrNoSecret):
+		req.subscriptionKeyOutcome = attr.SubscriptionKeyInvalid
+		req.errorType = errorSubscriptionKeyInvalid
+		p.warnOnce(ctx, req.caller, "Refused a request from an app whose subscription key Secret holds no valid key")
+		writeProblem(ctx, p.logger, w, http.StatusServiceUnavailable,
+			"The platform proxy has no valid subscription key for the app")
+		return false
+	case sent:
 		req.subscriptionKeyOutcome = attr.SubscriptionKeyFromApp
 		return true
 	}

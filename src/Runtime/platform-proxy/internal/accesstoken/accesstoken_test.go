@@ -68,8 +68,8 @@ func TestNewCredentialsRejectsMismatchedKey(t *testing.T) {
 
 func TestTokenWithoutCredentials(t *testing.T) {
 	issuer := NewIssuer("ttd")
-	if issuer.Ready() {
-		t.Error("Ready() = true without credentials")
+	if issuer.Ready() || issuer.Valid() {
+		t.Error("Ready() or Valid() is true without credentials")
 	}
 	if _, err := issuer.Token(""); !errors.Is(err, ErrNoCredentials) {
 		t.Errorf("Token() error = %v, want ErrNoCredentials", err)
@@ -215,10 +215,9 @@ func TestSetCredentialsReplacesExpired(t *testing.T) {
 	nextKey, next := newCertificateValid(t, now.Add(10*time.Minute), now.Add(24*time.Hour))
 	issuer.SetCredentials(mustCredentials(t, expiredKey, expired))
 
-	// Expired credentials still sign: the platform rejects the token either way, and the proxy stays ready
-	// for requests that carry the app's own.
-	if !issuer.Ready() {
-		t.Error("the issuer is not ready with expired credentials")
+	// Expired credentials still sign, but aren't valid.
+	if !issuer.Ready() || issuer.Valid() {
+		t.Errorf("with expired credentials, Ready() = %v and Valid() = %v", issuer.Ready(), issuer.Valid())
 	}
 	if notAfter, ok := issuer.NotAfter(); !ok || !notAfter.Equal(expired.NotAfter) {
 		t.Errorf("NotAfter() = %v, %v, want %v", notAfter, ok, expired.NotAfter)
@@ -226,6 +225,13 @@ func TestSetCredentialsReplacesExpired(t *testing.T) {
 
 	if !issuer.SetCredentials(mustCredentials(t, nextKey, next)) {
 		t.Error("credentials that are not valid yet did not replace expired ones")
+	}
+	if issuer.Valid() {
+		t.Error("credentials that are not valid yet are Valid")
+	}
+	now = now.Add(10 * time.Minute)
+	if !issuer.Valid() {
+		t.Error("credentials that have become valid are not Valid")
 	}
 }
 

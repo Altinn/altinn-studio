@@ -42,6 +42,7 @@ func TestParseClientID(t *testing.T) {
 }
 
 func TestIdentify(t *testing.T) {
+	recreated := deployment("ttd-app-i-deployment-v2", "ttd-app-i", "ttd-app-i-deployment")
 	objects := workloads(
 		// An app on the chart's own service account.
 		deployment("ttd-app-a-deployment-v2", "ttd-app-a", "ttd-app-a-deployment"),
@@ -74,7 +75,10 @@ func TestIdentify(t *testing.T) {
 		// A pod that claims a ReplicaSet it does not belong to.
 		deployment("ttd-app-h-deployment-v2", "ttd-app-h", "ttd-app-h-deployment"),
 		podOwnedBy("claims-rs", "ttd-app-h-deployment", "ReplicaSet", "ttd-app-h-deployment-v2-rs", "not-the-uid"),
+		// A Deployment deleted without its pods, and another of the same name in its place.
+		recreated,
 	)
+	recreated.UID = "uid-recreated"
 	apps := startApps(t, objects...)
 
 	tests := []struct {
@@ -118,6 +122,10 @@ func TestIdentify(t *testing.T) {
 		{
 			id("ttd-app-h-deployment", "default"),
 			Caller{Outcome: SharedServiceAccount, ServiceAccount: "ttd-app-h-deployment"},
+		},
+		{
+			id("ttd-app-i-deployment", "default"),
+			Caller{Outcome: SharedServiceAccount, ServiceAccount: "ttd-app-i-deployment"},
 		},
 		{id("gateway", "runtime-gateway"), Caller{Outcome: OtherNamespace}},
 		{"", Caller{Outcome: NoIdentity}},
@@ -240,7 +248,9 @@ func deployment(name, release, serviceAccount string) *appsv1.Deployment {
 }
 
 func deploymentIn(namespace, name, release, serviceAccount string) *appsv1.Deployment {
-	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
+	d := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, UID: types.UID("uid-" + name)},
+	}
 	if release != "" {
 		d.Annotations = map[string]string{releaseAnnotation: release, "unrelated": "x"}
 		// Pod labels an app's values can set don't count.

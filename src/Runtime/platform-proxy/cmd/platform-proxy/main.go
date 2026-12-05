@@ -133,10 +133,11 @@ func start(ctx context.Context, cfg *config, clientset kubernetes.Interface) (*c
 // serve answers apps' requests and the probes until the process is told to stop.
 func serve(logger *slog.Logger, cfg *config, c *components) error {
 	var shuttingDown atomic.Bool
-	// Ready once the proxy can sign tokens, identify apps and reach the platform, and no longer once it is
-	// stopping.
+	// Ready once the proxy can sign tokens the platform accepts, identify apps and reach the platform, and no
+	// longer once it is stopping. A certificate that is not valid yet or has expired makes it unready, so that
+	// during a rotation a new pod doesn't replace one that still signs with a valid certificate.
 	ready := func() bool {
-		return c.issuer.Ready() && c.apps.Synced() && c.keys.Synced() && c.upstream.Reachable() &&
+		return c.issuer.Valid() && c.apps.Synced() && c.keys.Synced() && c.upstream.Reachable() &&
 			!shuttingDown.Load()
 	}
 	server := &http.Server{

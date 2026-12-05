@@ -24,6 +24,7 @@ import (
 
 	"altinn.studio/platform-proxy/internal/accesstoken"
 	"altinn.studio/platform-proxy/internal/identity"
+	"altinn.studio/platform-proxy/internal/subscriptionkey"
 )
 
 // spans records the spans the proxy ends. A recording provider also gives the proxy a trace context to pass on.
@@ -60,11 +61,18 @@ func (f fakeCallers) Identify(clientID string) identity.Caller {
 	return identity.Caller{Outcome: identity.NoIdentity}
 }
 
+// fakeKeys holds keys by release. An empty key stands for a Secret that holds no valid key.
 type fakeKeys map[string]string
 
-func (f fakeKeys) Key(release string) (string, bool) {
+func (f fakeKeys) Key(release string) (string, error) {
 	key, ok := f[release]
-	return key, ok
+	switch {
+	case !ok:
+		return "", subscriptionkey.ErrNoSecret
+	case key == "":
+		return "", subscriptionkey.ErrInvalid
+	}
+	return key, nil
 }
 
 var (

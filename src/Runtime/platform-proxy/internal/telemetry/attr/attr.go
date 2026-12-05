@@ -66,6 +66,8 @@ const (
 	SubscriptionKeyFromApp = "from_app"
 	// SubscriptionKeyMissing means the proxy has no key for the app, and the app sent none.
 	SubscriptionKeyMissing = "missing"
+	// SubscriptionKeyInvalid means the app's Secret holds no valid key, and the proxy refused the request.
+	SubscriptionKeyInvalid = "invalid"
 	// SubscriptionKeyNotUsed means the API gets no key from the proxy. A key the app sent is passed on.
 	SubscriptionKeyNotUsed = "not_used"
 )

@@ -23,6 +23,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
@@ -180,14 +181,14 @@ func (a *Apps) Identify(clientID string) Caller {
 	// The owners of the Deployments: a Helm release, or the Deployment itself when no release manages it. An
 	// app's Deployments during a rename have one owner.
 	owners := map[string]bool{}
-	deploymentNames := map[string]bool{}
+	deploymentUIDs := map[string]types.UID{}
 	release := ""
 	for _, object := range deployments {
 		deployment, ok := object.(*appsv1.Deployment)
 		if !ok {
 			continue
 		}
-		deploymentNames[deployment.Name] = true
+		deploymentUIDs[deployment.Name] = deployment.UID
 		release = deployment.Annotations[releaseAnnotation]
 		if release == "" {
 			owners["deployment/"+deployment.Name] = true
@@ -195,7 +196,7 @@ func (a *Apps) Identify(clientID string) Caller {
 			owners[release] = true
 		}
 	}
-	if len(owners) > 1 || !a.podsBelongTo(serviceAccount, deploymentNames) {
+	if len(owners) > 1 || !a.podsBelongTo(serviceAccount, deploymentUIDs) {
 		caller.Outcome = SharedServiceAccount
 		return caller
 	}
@@ -209,9 +210,10 @@ func (a *Apps) Identify(clientID string) Caller {
 }
 
 // podsBelongTo reports whether every pod that runs as serviceAccount belongs, through its ReplicaSet, to one of
-// the Deployments named in deployments, and at least one pod does. A pod of another workload, such as a Job or a
-// StatefulSet that names the account, or a ReplicaSet the proxy has not seen yet, makes it false.
-func (a *Apps) podsBelongTo(serviceAccount string, deployments map[string]bool) bool {
+// deployments, by name and UID, and at least one pod does. A pod of another workload, such as a Job or a
+// StatefulSet that names the account, a ReplicaSet the proxy has not seen yet, or one left by a deleted
+// Deployment of the same name, makes it false.
+func (a *Apps) podsBelongTo(serviceAccount string, deployments map[string]types.UID) bool {
 	pods, err := a.pods.GetIndexer().ByIndex(serviceAccountIndex, serviceAccount)
 	if err != nil || len(pods) == 0 {
 		return false
@@ -235,7 +237,10 @@ func (a *Apps) podsBelongTo(serviceAccount string, deployments map[string]bool) 
 			return false
 		}
 		rsOwner := metav1.GetControllerOf(replicaSet)
-		if rsOwner == nil || rsOwner.Kind != kindDeployment || !deployments[rsOwner.Name] {
+		if rsOwner == nil || rsOwner.Kind != kindDeployment {
+			return false
+		}
+		if uid, ok := deployments[rsOwner.Name]; !ok || uid != rsOwner.UID {
 			return false
 		}
 	}

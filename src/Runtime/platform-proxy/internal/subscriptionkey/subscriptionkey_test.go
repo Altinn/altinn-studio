@@ -2,6 +2,7 @@ package subscriptionkey
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -24,18 +25,21 @@ func TestKey(t *testing.T) {
 		secret(namespace, "ttd-newline", true, "key\nwith a newline"),
 	)
 
-	tests := map[string]string{
-		"ttd-app-a":   "key-a",
-		"ttd-app-b":   "",
-		"ttd-app-c":   "",
-		"ttd-empty":   "",
-		"ttd-newline": "",
-		"ttd-missing": "",
+	tests := map[string]struct {
+		err error
+		key string
+	}{
+		"ttd-app-a":   {nil, "key-a"},
+		"ttd-app-b":   {ErrNoSecret, ""},
+		"ttd-app-c":   {ErrNoSecret, ""},
+		"ttd-empty":   {ErrInvalid, ""},
+		"ttd-newline": {ErrInvalid, ""},
+		"ttd-missing": {ErrNoSecret, ""},
 	}
 	for release, want := range tests {
-		key, ok := keys.Key(release)
-		if key != want || ok != (want != "") {
-			t.Errorf("Key(%q) = %q, %v, want %q", release, key, ok, want)
+		key, err := keys.Key(release)
+		if key != want.key || !errors.Is(err, want.err) {
+			t.Errorf("Key(%q) = %q, %v, want %q, %v", release, key, err, want.key, want.err)
 		}
 	}
 
@@ -76,7 +80,7 @@ func waitForKey(t *testing.T, keys *Keys, release, want string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if key, _ := keys.Key(release); key == want {
+		if key, err := keys.Key(release); key == want && (err == nil) == (want != "") {
 			return
 		}
 		if time.Now().After(deadline) {

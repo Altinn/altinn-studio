@@ -87,6 +87,18 @@ func (i *Issuer) Ready() bool {
 	return i.credentials != nil
 }
 
+// Valid reports whether the issuer has credentials whose certificate is valid now, so that the platform
+// accepts the tokens it signs.
+func (i *Issuer) Valid() bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.credentials == nil {
+		return false
+	}
+	now := i.now()
+	return !now.Before(i.credentials.notBefore) && !now.After(i.credentials.notAfter)
+}
+
 // Token returns a valid token for app, the app's name without the service owner, such as my-app. The token
 // names the app in urn:altinn:app, as the app libraries' own tokens do. An empty app leaves the claim out.
 func (i *Issuer) Token(app string) (string, error) {

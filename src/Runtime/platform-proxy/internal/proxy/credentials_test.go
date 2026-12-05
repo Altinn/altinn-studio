@@ -85,9 +85,26 @@ func TestWithoutAKeySecret(t *testing.T) {
 		}
 		assertSpanAttribute(t, attr.SubscriptionKey, attr.SubscriptionKeyMissing)
 	})
+
+	t.Run("refuses a request from an app whose Secret holds no valid key", func(t *testing.T) {
+		up := newUpstream(t)
+		p := newProxyWith(t, up.URL, &fakeIssuer{token: signedToken}, defaultCallers, fakeKeys{"ttd-app-a": ""})
+
+		r := newRequest(t, http.MethodGet, "/profile/api/v1/users/1", nil)
+		r.Header.Set(SubscriptionKeyHeader, "another-subscriptions-key")
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, r)
+
+		assertProblem(t, w, http.StatusServiceUnavailable)
+		if up.request != nil {
+			t.Error("the request was forwarded with the key the app sent")
+		}
+		assertSpanAttribute(t, attr.SubscriptionKey, attr.SubscriptionKeyInvalid)
+	})
 }
 
-// The proxy adds what the app libraries add to each API's requests, and no more.
+// Every API's requests get a token, in the header it reads, and the app's key unless the API or path takes
+// none.
 func TestCredentialsPerAPI(t *testing.T) {
 	tests := []struct {
 		path        string

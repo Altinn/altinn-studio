@@ -126,8 +126,7 @@ func (w *Watcher) Load(ctx context.Context) error {
 	return nil
 }
 
-// checkExpiry logs once when the issuer's certificate has expired. The proxy keeps signing with it: without a
-// token the platform rejects the request too, and requests that carry the app's own token still work.
+// checkExpiry logs once when the issuer's certificate has expired. The proxy is not ready until it has a valid one.
 func (w *Watcher) checkExpiry(ctx context.Context) {
 	notAfter, ok := w.issuer.NotAfter()
 	expired := ok && time.Now().After(notAfter)
