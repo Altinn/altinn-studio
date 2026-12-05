@@ -205,13 +205,11 @@ function getRunAttempt(run, jobs) {
   return Math.max(run.run_attempt ?? 1, ...jobs.map((job) => job.run_attempt ?? 1));
 }
 
-// Last attempt stored for the run. Runs stored before attempts were tracked count as attempt 1.
-function getStoredRunAttempt(runId) {
-  return stmts.getRunAttempt.get(runId)?.run_attempt ?? null;
-}
-
 function hasUnsyncedAttempt(run) {
-  return (run.run_attempt ?? 1) > (getStoredRunAttempt(run.id) ?? 1);
+  const stored = stmts.getRunAttempt.get(run.id);
+  const attempt = run.run_attempt ?? 1;
+  // Runs stored before attempts were tracked count as attempt 1.
+  return attempt > (stored?.run_attempt ?? 1) || (attempt === stored?.run_attempt && !!stored.needs_jobs);
 }
 
 function storeRunJobs(run, jobs, workflowOverride = null) {
@@ -221,7 +219,7 @@ function storeRunJobs(run, jobs, workflowOverride = null) {
 
   const normalizedJobs = normalizeRunJobsForService(service, jobs);
   const attempt = getRunAttempt(run, jobs);
-  const storedAttempt = getStoredRunAttempt(run.id);
+  const storedAttempt = stmts.getRunAttempt.get(run.id)?.run_attempt ?? null;
   // Jobs fetched before a re-run must not overwrite the newer attempt.
   if (storedAttempt !== null && attempt < storedAttempt) return normalizedJobs;
   // A newer (or untracked) attempt replaces all jobs stored for the run.
@@ -247,7 +245,9 @@ function storeRunJobs(run, jobs, workflowOverride = null) {
       prNumber,
     );
   }
-  stmts.setRunAttempt.run(run.id, attempt);
+  // A re-run can already be below the watermark before its matrix jobs appear.
+  const completed = run.status === 'completed' && (run.run_attempt ?? 1) === attempt;
+  stmts.setRunAttempt.run(run.id, attempt, Number(normalizedJobs.length === 0 && !completed));
   return normalizedJobs;
 }
 
@@ -450,7 +450,7 @@ async function syncWorkflowIncremental(service, stopAtRunId) {
     }
     if (newestWorkflowRunId === 0 && page === 1) newestWorkflowRunId = runs[0].id;
 
-    // Runs at or below the watermark are only re-processed when re-run since they were stored.
+    // Revisit re-runs below the watermark until their environment jobs appear or the attempt ends.
     // The rest of the page holding the watermark is scanned for these, at no extra API cost.
     const relevant = [];
     for (const run of runs) {
