@@ -427,3 +427,11 @@ func difference(before, after []string) (gone, added []string) {
 	}
 	return gone, added
 }
+
+func runtimeDefaultConverter(object *unstructured.Unstructured, into any) error {
+	data, err := json.Marshal(object.Object)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, into)
+}
