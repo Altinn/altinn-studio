@@ -505,12 +505,12 @@ func createJwk() {
 	notAfter := parseNotAfter(notAfterStr)
 
 	var certAlgo x509.SignatureAlgorithm
-	switch jose.SignatureAlgorithm(*alg) {
-	case jose.RS256:
+	switch *alg {
+	case string(jose.RS256):
 		certAlgo = x509.SHA256WithRSA
-	case jose.RS384:
+	case string(jose.RS384):
 		certAlgo = x509.SHA384WithRSA
-	case jose.RS512:
+	case string(jose.RS512):
 		certAlgo = x509.SHA512WithRSA
 	default:
 		fmt.Fprintf(os.Stderr, "Invalid -alg %q: expected RS256, RS384, or RS512\n", *alg)
