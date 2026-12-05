@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"regexp"
+
+	"altinn.studio/common/serviceowner"
 )
 
 const (
@@ -17,13 +18,9 @@ const (
 	namespaceEnv = "POD_NAMESPACE"
 )
 
-// serviceOwnerPattern is a service owner's short name, a lowercase DNS label as in the runtime cluster's
-// configuration.
-var serviceOwnerPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-
 var (
 	errInvalidUpstream     = errors.New(upstreamURLEnv + " must be an https origin, such as https://platform.altinn.no")
-	errInvalidServiceOwner = errors.New(serviceOwnerEnv + " must be the cluster's service owner, a lowercase DNS label")
+	errInvalidServiceOwner = errors.New(serviceOwnerEnv + " must be the cluster's service owner, such as ttd")
 	errInvalidNamespace    = errors.New(namespaceEnv + " must be the proxy's namespace")
 )
 
@@ -39,11 +36,11 @@ func readConfig() (*config, error) {
 		return nil, err
 	}
 	serviceOwner := os.Getenv(serviceOwnerEnv)
-	if !serviceOwnerPattern.MatchString(serviceOwner) {
+	if !serviceowner.Valid(serviceOwner) {
 		return nil, fmt.Errorf("%w, got %q", errInvalidServiceOwner, serviceOwner)
 	}
 	namespace := os.Getenv(namespaceEnv)
-	if !serviceOwnerPattern.MatchString(namespace) {
+	if namespace == "" {
 		return nil, fmt.Errorf("%w, got %q", errInvalidNamespace, namespace)
 	}
 	return &config{upstream: upstream, serviceOwner: serviceOwner, namespace: namespace}, nil
