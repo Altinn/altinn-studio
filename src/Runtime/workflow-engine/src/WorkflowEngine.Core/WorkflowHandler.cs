@@ -368,7 +368,8 @@ internal sealed class WorkflowHandler(
                     timeProvider.GetUtcNow(),
                     result.Message ?? "Unknown error",
                     result.HttpStatusCode,
-                    WasRetryable: false
+                    WasRetryable: false,
+                    ErrorTypeOf(result)
                 )
             );
             workflow.BackoffUntil = null;
@@ -400,7 +401,13 @@ internal sealed class WorkflowHandler(
             currentStep.RequeueCount++;
             currentStep.Status = PersistentItemStatus.Requeued;
             currentStep.ErrorHistory.Add(
-                new ErrorEntry(failedAt, result.Message ?? "Unknown error", result.HttpStatusCode, WasRetryable: true)
+                new ErrorEntry(
+                    failedAt,
+                    result.Message ?? "Unknown error",
+                    result.HttpStatusCode,
+                    WasRetryable: true,
+                    ErrorTypeOf(result)
+                )
             );
             workflow.BackoffUntil = GetExecutionRetryBackoff(currentStep, retryStrategy);
             ParkIfNamespaceThrottled(workflow, retryStrategy, initialStartTime);
@@ -418,13 +425,29 @@ internal sealed class WorkflowHandler(
                 timeProvider.GetUtcNow(),
                 result.Message ?? "Unknown error",
                 result.HttpStatusCode,
-                WasRetryable: false
+                WasRetryable: false,
+                ErrorTypeOf(result)
             )
         );
         workflow.BackoffUntil = null;
 
         Metrics.StepsFailed.Add(1, (TelemetryAttributes.Namespace, workflow.Namespace));
         logger.FailingStepRetries(currentStep, currentStep.RequeueCount);
+    }
+
+    /// <summary>
+    /// The command's name for the kind of failure, as the error history stores it: trimmed, cut to
+    /// <see cref="ErrorEntry.MaxErrorTypeLength"/>, and <c>null</c> when blank.
+    /// </summary>
+    private static string? ErrorTypeOf(ExecutionResult result)
+    {
+        var errorType = result.ErrorType?.Trim();
+        if (string.IsNullOrEmpty(errorType))
+            return null;
+
+        return errorType.Length > ErrorEntry.MaxErrorTypeLength
+            ? errorType[..ErrorEntry.MaxErrorTypeLength]
+            : errorType;
     }
 
     /// <summary>

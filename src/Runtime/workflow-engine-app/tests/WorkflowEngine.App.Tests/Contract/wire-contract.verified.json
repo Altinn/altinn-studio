@@ -344,6 +344,46 @@
       }
     ]
   },
+  "CollectionLatestFailure": {
+    "Name": "CollectionLatestFailure",
+    "Fields": [
+      {
+        "Name": "errorType",
+        "Kind": "string",
+        "Nullable": true
+      },
+      {
+        "Name": "failedAt",
+        "Kind": "datetimeoffset",
+        "Nullable": false
+      },
+      {
+        "Name": "httpStatusCode",
+        "Kind": "int",
+        "Nullable": true
+      },
+      {
+        "Name": "message",
+        "Kind": "string",
+        "Nullable": true
+      },
+      {
+        "Name": "stepLabels",
+        "Kind": "map<string,string>",
+        "Nullable": false
+      },
+      {
+        "Name": "stepOperationId",
+        "Kind": "string",
+        "Nullable": false
+      },
+      {
+        "Name": "workflowId",
+        "Kind": "guid",
+        "Nullable": false
+      }
+    ]
+  },
   "CollectionWorkflowCounts": {
     "Name": "CollectionWorkflowCounts",
     "Fields": [
@@ -402,6 +442,11 @@
   "ErrorEntry": {
     "Name": "ErrorEntry",
     "Fields": [
+      {
+        "Name": "errorType",
+        "Kind": "string",
+        "Nullable": true
+      },
       {
         "Name": "httpStatusCode",
         "Kind": "int",
@@ -901,6 +946,11 @@
         "Name": "key",
         "Kind": "string",
         "Nullable": false
+      },
+      {
+        "Name": "latestFailure",
+        "Kind": "object<CollectionLatestFailure>",
+        "Nullable": true
       },
       {
         "Name": "namespace",
