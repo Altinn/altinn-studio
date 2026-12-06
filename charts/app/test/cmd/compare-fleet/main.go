@@ -101,6 +101,11 @@ func compare(opts options) error {
 			}
 			if base == head {
 				identical++
+				if opts.out != "" {
+					if err := removeDiff(opts.out, org.Name(), app.Name()); err != nil {
+						return err
+					}
+				}
 				continue
 			}
 			patch, err := diff(base, head)
@@ -181,6 +186,15 @@ func writeDiff(out, org, app, patch string) error {
 	}
 	if err := os.WriteFile(filepath.Join(out, org, app+".diff"), []byte(patch), 0o600); err != nil {
 		return fmt.Errorf("write the diff: %w", err)
+	}
+	return nil
+}
+
+// removeDiff removes an app's diff from an earlier run, now that the app renders the same.
+func removeDiff(out, org, app string) error {
+	err := os.Remove(filepath.Join(out, org, app+".diff"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove the old diff: %w", err)
 	}
 	return nil
 }

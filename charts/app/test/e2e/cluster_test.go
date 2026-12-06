@@ -8,6 +8,8 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -95,8 +98,21 @@ func connect(t *testing.T) *cluster {
 	return &cluster{client: client, root: root, pipeline: pipeline, fixtures: byName, image: image}
 }
 
+// published is a chart the test pushed: the version it pushed it as, and the digest of its manifest.
+type published struct {
+	version string
+	digest  string
+}
+
+// installedVersion is the chart version a release of the published chart has. helm-controller replaces the build
+// metadata of a chart from an OCIRepository with the start of the artifact's digest.
+func (p published) installedVersion() string {
+	base, _, _ := strings.Cut(p.version, "+")
+	return base + "+" + strings.TrimPrefix(p.digest, "sha256:")[:12]
+}
+
 // publishChart pushes the chart as version and points each tag at it, as deploy-runtime-app-chart.yaml does.
-func (c *cluster) publishChart(t *testing.T, chart, version string, tags ...string) {
+func (c *cluster) publishChart(t *testing.T, chart, version string, tags ...string) published {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "deployment")
 	if err := os.CopyFS(dir, os.DirFS(chart)); err != nil {
@@ -113,30 +129,43 @@ func (c *cluster) publishChart(t *testing.T, chart, version string, tags ...stri
 	if err := helm.NewClient().PushChart(dir, "oci://"+pushRegistry+"/"+chartRepository); err != nil {
 		t.Fatalf("push the chart: %v", err)
 	}
+	source := strings.ReplaceAll(version, "+", "_")
+	manifest := readManifest(t, source)
 	for _, tag := range tags {
-		retag(t, strings.ReplaceAll(version, "+", "_"), tag)
+		writeManifest(t, tag, manifest)
 	}
+	sum := sha256.Sum256(manifest)
+	return published{version: version, digest: "sha256:" + hex.EncodeToString(sum[:])}
 }
 
-// retag points tag at the manifest under source, as flux tag artifact does.
-func retag(t *testing.T, source, tag string) {
+const manifestMediaType = "application/vnd.oci.image.manifest.v1+json"
+
+func manifestURL(reference string) string {
+	return "http://" + pushRegistry + "/v2/" + chartRepository + "/deployment/manifests/" + reference
+}
+
+func readManifest(t *testing.T, reference string) []byte {
 	t.Helper()
-	base := "http://" + pushRegistry + "/v2/" + chartRepository + "/deployment/manifests/"
-	const mediaType = "application/vnd.oci.image.manifest.v1+json"
-	request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, base+source, nil)
-	request.Header.Set("Accept", mediaType)
+	request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, manifestURL(reference), nil)
+	request.Header.Set("Accept", manifestMediaType)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		t.Fatalf("read the manifest %s: %v", source, err)
+		t.Fatalf("read the manifest %s: %v", reference, err)
 	}
 	manifest, err := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 	if err != nil || response.StatusCode != http.StatusOK {
-		t.Fatalf("read the manifest %s: %d %v", source, response.StatusCode, err)
+		t.Fatalf("read the manifest %s: %d %v", reference, response.StatusCode, err)
 	}
-	request, _ = http.NewRequestWithContext(t.Context(), http.MethodPut, base+tag, bytes.NewReader(manifest))
-	request.Header.Set("Content-Type", mediaType)
-	response, err = http.DefaultClient.Do(request)
+	return manifest
+}
+
+// writeManifest points tag at the manifest, as flux tag artifact does.
+func writeManifest(t *testing.T, tag string, manifest []byte) {
+	t.Helper()
+	request, _ := http.NewRequestWithContext(t.Context(), http.MethodPut, manifestURL(tag), bytes.NewReader(manifest))
+	request.Header.Set("Content-Type", manifestMediaType)
+	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatalf("tag %s: %v", tag, err)
 	}
@@ -146,8 +175,9 @@ func retag(t *testing.T, source, tag string) {
 	}
 }
 
-// followRing applies the syncroot's OCIRepository for the ring, pointed at devenv's registry.
-func (c *cluster) followRing(t *testing.T, ring string) {
+// followRing applies the syncroot's OCIRepository for the ring, pointed at devenv's registry, and waits until it has
+// the chart.
+func (c *cluster) followRing(t *testing.T, ring string, chart published) {
 	t.Helper()
 	object := c.syncrootObject(t, "app-chart.yaml", map[string]string{"${UPGRADE_CHANNEL}": ring})
 	spec := object.Object["spec"].(map[string]any)
@@ -156,6 +186,11 @@ func (c *cluster) followRing(t *testing.T, ring string) {
 	spec["insecure"] = true
 	c.apply(t, ociRepositories, object)
 	c.reconcile(t, ociRepositories, "app-chart")
+	c.waitFor(t, "the OCIRepository to have "+chart.version, func() (bool, error) {
+		object := c.get(t, ociRepositories, "app-chart")
+		revision, _, _ := unstructured.NestedString(object.Object, "status", "artifact", "revision")
+		return ready(object) && strings.HasSuffix(revision, "@"+chart.digest), nil
+	})
 }
 
 // legacySource applies the syncroot's HelmRepository, which today's releases install chart 3.13.0 from.
@@ -252,7 +287,7 @@ func (c *cluster) uninstall(t *testing.T, name string) {
 	}
 	c.waitFor(t, "the HelmRelease "+name+" to go", func() (bool, error) {
 		_, err := c.client.Resource(helmReleases).Namespace(namespace).Get(context.Background(), name, metav1.GetOptions{})
-		return err != nil, nil
+		return apierrors.IsNotFound(err), nil
 	})
 }
 
@@ -266,12 +301,12 @@ func (c *cluster) reconcile(t *testing.T, resource schema.GroupVersionResource, 
 	}
 }
 
-// waitForRelease waits until the HelmRelease is Ready with its latest generation, on a chart version with the prefix,
-// and returns its Helm history, newest first.
-func (c *cluster) waitForRelease(t *testing.T, name, chartVersionPrefix string) []map[string]any {
+// waitForRelease waits until the HelmRelease is Ready with its latest generation, on the chart version, and returns
+// its Helm history, newest first.
+func (c *cluster) waitForRelease(t *testing.T, name, chartVersion string) []map[string]any {
 	t.Helper()
 	var history []map[string]any
-	c.waitFor(t, "the HelmRelease "+name+" on chart "+chartVersionPrefix, func() (bool, error) {
+	c.waitFor(t, "the HelmRelease "+name+" on chart "+chartVersion, func() (bool, error) {
 		object := c.get(t, helmReleases, name)
 		observed, _, _ := unstructured.NestedInt64(object.Object, "status", "observedGeneration")
 		if observed != object.GetGeneration() || !ready(object) {
@@ -282,7 +317,7 @@ func (c *cluster) waitForRelease(t *testing.T, name, chartVersionPrefix string) 
 		for _, entry := range entries {
 			history = append(history, entry.(map[string]any))
 		}
-		return len(history) > 0 && strings.HasPrefix(fmt.Sprint(history[0]["chartVersion"]), chartVersionPrefix), nil
+		return len(history) > 0 && fmt.Sprint(history[0]["chartVersion"]) == chartVersion, nil
 	})
 	return history
 }

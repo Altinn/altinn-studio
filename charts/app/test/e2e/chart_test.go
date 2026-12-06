@@ -23,15 +23,15 @@ func version(t *testing.T, base string) string {
 // An app installs from the chart that its ring's tag points at.
 func TestInstallFromTheRingsChart(t *testing.T) {
 	c := connect(t)
-	c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.13.0"), "at_ring1")
-	c.followRing(t, "at_ring1")
+	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.13.0"), "at_ring1")
+	c.followRing(t, "at_ring1", chart)
 
 	helmRelease := c.helmRelease(t, "template", "at22")
 	fromRing(helmRelease)
 	c.apply(t, helmReleases, helmRelease)
 	t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
 
-	c.waitForRelease(t, helmRelease.GetName(), "3.13.0+")
+	c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
 	c.waitForPods(t, "ttd-template-app")
 }
 
@@ -40,8 +40,8 @@ func TestInstallFromTheRingsChart(t *testing.T) {
 func TestMoveToTheRingsChartInPlace(t *testing.T) {
 	c := connect(t)
 	c.legacySource(t)
-	c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.13.0"), "at_ring1")
-	c.followRing(t, "at_ring1")
+	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.13.0"), "at_ring1")
+	c.followRing(t, "at_ring1", chart)
 
 	helmRelease := c.helmRelease(t, "fixed-replicas", "at22")
 	fromLegacySource(helmRelease)
@@ -56,7 +56,7 @@ func TestMoveToTheRingsChartInPlace(t *testing.T) {
 
 	fromRing(helmRelease)
 	c.apply(t, helmReleases, helmRelease)
-	history := c.waitForRelease(t, helmRelease.GetName(), "3.13.0+")
+	history := c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
 	after := c.objects(t, "ttd-fixed-replicas")
 
 	if gone, added := difference(before, after); len(gone) > 0 || len(added) > 0 {

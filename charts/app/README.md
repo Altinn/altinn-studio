@@ -8,7 +8,7 @@ app's `HelmRelease`.
 - Apps set the values in `deployment/values*.yaml`, so a value keeps its meaning while any app sets it.
 - [deploy-runtime-app-chart.yaml](../../.github/workflows/deploy-runtime-app-chart.yaml) tags the chart per release
   ring, and apps follow their ring's tag through an [`OCIRepository`](../../infra/runtime/syncroot/base/app-chart.yaml).
-  A chart change reaches every app in the ring without a deploy. `chart-version` moves a ring back.
+  A chart change reaches every app in the ring without a deploy.
 
 ## Tests
 
