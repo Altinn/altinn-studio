@@ -487,7 +487,8 @@ internal sealed class FleetIndex : IDisposable
                     unknown.Reason switch
                     {
                         UnknownGenerationReason.VersionNotResolved => "version-not-resolved",
-                        UnknownGenerationReason.NoMajorVersion => "no-major-version",
+                        UnknownGenerationReason.VersionNotReadable => "version-not-readable",
+                        UnknownGenerationReason.ProjectsDisagree => "projects-disagree",
                         UnknownGenerationReason.NotReferencedByAppProject => "not-referenced-by-app-project",
                         UnknownGenerationReason.FrontendNotOfV8 => "frontend-not-of-v8",
                         _ => throw new InvalidOperationException($"Unknown reason {unknown.Reason}"),

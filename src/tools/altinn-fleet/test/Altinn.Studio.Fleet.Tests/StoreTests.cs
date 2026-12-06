@@ -269,7 +269,7 @@ public sealed class StoreTests
             "1",
             archive: new TarBuilder("ranged").File(
                 "App/App.csproj",
-                "<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"[8.0.0,9.0.0)\" /></ItemGroup></Project>"
+                "<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"[8.*,9.0.0)\" /></ItemGroup></Project>"
             )
         );
         context.Altinn.Deploy("prod", "ttd", "app-v9", "1", archive: TarBuilder.App("app-v9", "1", "9.0.0"));
@@ -339,11 +339,11 @@ public sealed class StoreTests
                     "ranged",
                     "forms-app",
                     "unknown",
-                    "no-major-version",
+                    "version-not-readable",
                     "absent",
                     "NULL",
                     "Altinn.App.Api",
-                    "[8.0.0,9.0.0)",
+                    "[8.*,9.0.0)",
                     "NULL",
                     "NULL",
                 ],

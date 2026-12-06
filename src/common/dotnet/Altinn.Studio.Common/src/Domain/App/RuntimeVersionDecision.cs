@@ -46,14 +46,18 @@ internal abstract record RuntimeVersionDecision
         // The contract's ranges are in order, and there is at least one, so the first range starts at the first version
         // that implements a runtime version.
         SemanticVersion first = contract.FormsAppRuntimeVersions[0].From;
-        bool beforeContract = package.SemanticVersion is { } exact
-            ? exact < first
-            : IsFloatingBelow(package.Version, first);
-        if (beforeContract)
+        switch (package.Versions.RelativeTo(first))
         {
-            return spec is null
-                ? new WithoutRuntimeVersion()
-                : new Refused(new RuntimeVersionRefusal.SpecFileBeforeRuntimeVersions(package, first));
+            case PackageVersionRange.Side.Below:
+                return spec is null
+                    ? new WithoutRuntimeVersion()
+                    : new Refused(new RuntimeVersionRefusal.SpecFileBeforeRuntimeVersions(package, first));
+
+            // The files cannot tell which side of the first version the app is on. Without deployment/app.yaml it
+            // gets the setup v8 apps have, as an app whose version cannot be read does, and the build checks the
+            // version NuGet gives it.
+            case PackageVersionRange.Side.Either when spec is null:
+                return new WithoutRuntimeVersion();
         }
 
         if (package.SemanticVersion is not { } version)
@@ -67,36 +71,6 @@ internal abstract record RuntimeVersionDecision
         }
 
         return new Refused(new RuntimeVersionRefusal.UnknownForLibrary(package));
-    }
-
-    // Whether every version a floating reference such as 8.* or 9.0.0-preview.* can resolve to comes before the first
-    // version that implements a runtime version. It says no when it cannot tell, such as for 9.* or 9.0.0-preview.1*.
-    private static bool IsFloatingBelow(string floating, SemanticVersion first)
-    {
-        int star = floating.AsSpan().IndexOf('*');
-        if (star <= 0 || floating[star - 1] is not ('.' or '-' or (>= 'a' and <= 'z') or (>= 'A' and <= 'Z')))
-        {
-            return false;
-        }
-
-        // Every version it resolves to starts with the text before the star. Unless the first version does too, the
-        // lowest of them shows on which side of the first version all of them are.
-        string prefix = floating.Substring(0, star);
-        if (first.Value.StartsWith(prefix, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        string lowest = prefix.TrimEnd('.', '-');
-        int dash = lowest.AsSpan().IndexOf('-');
-        string core = dash < 0 ? lowest : lowest.Substring(0, dash);
-        string preRelease = dash < 0 ? string.Empty : lowest.Substring(dash);
-        while (core.Count(c => c == '.') < 2)
-        {
-            core += ".0";
-        }
-
-        return SemanticVersion.TryParse(core + preRelease, out SemanticVersion? low) && low < first;
     }
 
     // An app without Altinn.App.

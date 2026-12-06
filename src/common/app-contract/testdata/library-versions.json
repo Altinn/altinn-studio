@@ -1,0 +1,25 @@
+{
+  "comparisons": [
+    { "left": "9.0.0-RC.1", "right": "9.0.0-rc.1", "order": 0 },
+    { "left": "8.11", "right": "8.11.0", "order": 0 },
+    { "left": "8", "right": "8.0.0", "order": 0 },
+    { "left": "8.11.1.0", "right": "8.11.1", "order": 0 },
+    { "left": "08.11.1", "right": "8.11.1", "order": 0 },
+    { "left": "9.0.0+build.1", "right": "9.0.0+build.2", "order": 0 },
+    { "left": "9.0.0+meta", "right": "9.0.0", "order": 0 },
+    { "left": "9.0.0-rc.1", "right": "9.0.0", "order": -1 },
+    { "left": "9.0.0-0", "right": "9.0.0-rc.1", "order": -1 },
+    { "left": "9.0.0-1", "right": "9.0.0-rc", "order": -1 },
+    { "left": "9.0.0-rc.2", "right": "9.0.0-rc.10", "order": -1 },
+    { "left": "9.0.0-rc", "right": "9.0.0-rc.1", "order": -1 },
+    { "left": "9.0.0-rc.1", "right": "9.0.0-rc.1.0", "order": -1 },
+    { "left": "9.0.0-alpha", "right": "9.0.0-Beta", "order": -1 },
+    { "left": "9.0.0-preview.17", "right": "9.0.0-rc.1", "order": -1 },
+    { "left": "9.0.0-pr.1973.name.hash", "right": "9.0.0-rc.1", "order": -1 },
+    { "left": "8.12.1", "right": "9.0.0-rc.1", "order": -1 },
+    { "left": "8.12.1", "right": "8.12.0", "order": 1 },
+    { "left": "8.9.0", "right": "8.10.0", "order": -1 },
+    { "left": "10.0.0-0", "right": "9.0.0", "order": 1 },
+    { "left": "9.0.1", "right": "9.0.0", "order": 1 }
+  ]
+}

@@ -100,7 +100,8 @@ public sealed record SemanticVersion : IComparable<SemanticVersion>
 
     /// <summary>
     /// Compares by precedence: the numbers first, then a version before the same version without a pre-release, then
-    /// the pre-release identifiers, where a number comes before a text. The build does not count.
+    /// the pre-release identifiers, where a number comes before a text, and texts are compared without regard to case,
+    /// as NuGet does. The build does not count.
     /// </summary>
     public int CompareTo(SemanticVersion? other) => Compare(this, other);
 
@@ -145,9 +146,10 @@ public sealed record SemanticVersion : IComparable<SemanticVersion>
             return leftIsNumber ? -1 : 1;
         }
 
+        // As NuGet does, which matters, since NuGet decides which version an app gets.
         if (!leftIsNumber)
         {
-            return Math.Sign(string.CompareOrdinal(left, right));
+            return Math.Sign(string.Compare(left, right, StringComparison.OrdinalIgnoreCase));
         }
 
         // Numbers of any length, compared without their leading zeros.

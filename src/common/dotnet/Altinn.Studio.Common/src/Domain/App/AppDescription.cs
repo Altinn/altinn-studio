@@ -279,8 +279,17 @@ public enum UnknownGenerationReason
     /// <summary>The version of the Altinn.App reference cannot be resolved.</summary>
     VersionNotResolved,
 
-    /// <summary>The version of the Altinn.App reference names no major version, as a range does not.</summary>
-    NoMajorVersion,
+    /// <summary>
+    /// The version of the Altinn.App reference is not one NuGet reads, or is a range with a floating bound, which this
+    /// does not read.
+    /// </summary>
+    VersionNotReadable,
+
+    /// <summary>
+    /// The app's project references no Altinn.App package itself, and the nearest projects it references that do
+    /// reference different versions. NuGet decides which one the app gets.
+    /// </summary>
+    ProjectsDisagree,
 
     /// <summary>
     /// A project references an Altinn.App package, but not the app's project or one that it references, or nothing
@@ -356,22 +365,23 @@ public abstract record ProjectDescription
 /// <summary>A NuGet package that a project references.</summary>
 /// <param name="Name">The package ID, as written in the project.</param>
 /// <param name="Version">
-/// The version asked for, with properties and central package management resolved and an exact pin such as
-/// <c>[8.0.0]</c> reduced to <c>8.0.0</c>, or <c>null</c> when it cannot be resolved. It is known only for a package
-/// that one element includes, without a condition. What an update, a removal, a second include or a condition
-/// leaves is for MSBuild and NuGet to say, so it is <c>null</c> here.
+/// The version asked for, as written, with properties and central package management resolved, or <c>null</c> when
+/// it cannot be resolved. It is known only for a package that one element includes, without a condition, and from a
+/// property or a central version only when no file it is read from imports another. What an update, a removal, a
+/// second include, a condition or an import leaves is for MSBuild and NuGet to say, so it is <c>null</c> here.
 /// </param>
 public sealed record PackageReference(string Name, string? Version);
 
-/// <summary>An Altinn.App package that a project references, with a version whose major is known.</summary>
+/// <summary>An Altinn.App package that a project references, with a version NuGet reads.</summary>
 public sealed record FormsAppLibrary
 {
-    private FormsAppLibrary(string name, string version, int major, SemanticVersion? semanticVersion)
+    private FormsAppLibrary(string name, string version, PackageVersionRange versions)
     {
         Name = name;
         Version = version;
-        Major = major;
-        SemanticVersion = semanticVersion;
+        Versions = versions;
+        SemanticVersion = versions.Exact;
+        Major = (versions.Exact ?? versions.Lowest)?.Major ?? 0;
     }
 
     /// <summary>The Altinn.App packages, in the order an app's package is chosen from.</summary>
@@ -431,37 +441,34 @@ public sealed record FormsAppLibrary
     /// <summary>The version, as <see cref="PackageReference.Version"/> gives it.</summary>
     public string Version { get; }
 
-    /// <summary>The major version, such as 8 for <c>8.5.0</c>.</summary>
+    /// <summary>
+    /// The major of the lowest version the reference can give, such as 8 for <c>8.5.0</c>, <c>8.*</c> or
+    /// <c>[8.0.0,10.0.0)</c>, and 0 for a range without a lowest version.
+    /// </summary>
     public int Major { get; }
 
     /// <summary>
-    /// <see cref="Version"/> as a semantic version, or <c>null</c> when it names no single version, as a floating
-    /// version such as <c>8.*</c> does.
+    /// The one version the reference gives, as NuGet writes it, such as <c>8.11.0</c> for <c>8.11</c> or
+    /// <c>[08.11.0.0]</c>, or <c>null</c> when it can give more, as <c>8.*</c> or <c>[8.0.0,9.0.0)</c> can.
     /// </summary>
     public SemanticVersion? SemanticVersion { get; }
 
+    /// <summary>The versions the reference can give.</summary>
+    internal PackageVersionRange Versions { get; }
+
     /// <summary>
-    /// Reads a reference to one of <see cref="PackageNames"/> whose version names a major version, also a floating
-    /// one, such as 8 from <c>8.5.0</c>, <c>8.0.0-preview.3</c> or <c>8.*</c>. A reference to any other package is
-    /// not an Altinn.App package, whatever its version.
+    /// Reads a reference to one of <see cref="PackageNames"/> whose version NuGet reads: an exact version, a range in
+    /// brackets or a floating version. A reference to any other package is not an Altinn.App package, whatever its
+    /// version.
     /// </summary>
     public static bool TryParse(PackageReference reference, [NotNullWhen(true)] out FormsAppLibrary? package)
     {
-        package = null;
-        if (FindName(reference.Name) is not { } name || reference.Version is not { } version)
-        {
-            return false;
-        }
-
-        if (SemanticVersion.TryParse(version, out SemanticVersion? semanticVersion))
-        {
-            package = new FormsAppLibrary(name, version, semanticVersion.Major, semanticVersion);
-        }
-        else if (ReadMajor(version) is int major)
-        {
-            package = new FormsAppLibrary(name, version, major, null);
-        }
-
+        package =
+            FindName(reference.Name) is { } name
+            && reference.Version is { } version
+            && PackageVersionRange.Read(version) is { } versions
+                ? new FormsAppLibrary(name, version, versions)
+                : null;
         return package is not null;
     }
 
@@ -497,81 +504,5 @@ public sealed record FormsAppLibrary
         }
 
         return null;
-    }
-
-    // The major of a version that is not a semantic version but still names one: a NuGet version of one to four
-    // numbers, such as 8 or 8.5, or a floating one, such as 8.* or 8.5.0-*. As in NuGet, a floating version has no
-    // build metadata, and one whose numbers float has no pre-release or the pre-release *.
-    private static int? ReadMajor(string version)
-    {
-        int plus = version.AsSpan().IndexOf('+');
-        string withoutBuild = plus < 0 ? version : version.Substring(0, plus);
-        int hyphen = withoutBuild.AsSpan().IndexOf('-');
-        string[] numbers = (hyphen < 0 ? withoutBuild : withoutBuild.Substring(0, hyphen)).Split('.');
-        string? preRelease = hyphen < 0 ? null : withoutBuild.Substring(hyphen + 1);
-        bool numbersFloat = numbers[numbers.Length - 1] == "*";
-        bool floats = withoutBuild.AsSpan().IndexOf('*') >= 0;
-        bool valid =
-            numbers.Length <= 4
-            && (plus < 0 || (!floats && AreIdentifiers(version.Substring(plus + 1), floating: false)))
-            && (preRelease is null || AreIdentifiers(preRelease, floating: true))
-            && (!numbersFloat || preRelease is null or "*");
-        for (int i = 0; valid && i < numbers.Length; i++)
-        {
-            valid = (numbersFloat && i > 0 && i == numbers.Length - 1) || IsNumber(numbers[i]);
-        }
-
-        return valid ? int.Parse(numbers[0], System.Globalization.CultureInfo.InvariantCulture) : null;
-    }
-
-    // At most six digits, which is more than any version has.
-    private static bool IsNumber(string text)
-    {
-        foreach (char c in text)
-        {
-            if (!AsciiText.IsDigit(c))
-            {
-                return false;
-            }
-        }
-
-        return text.Length is > 0 and <= 6;
-    }
-
-    // Identifiers of letters, digits and hyphens with dots between them. A floating version can end with *, alone
-    // or after identifiers, as in -*, -rc.* and -rc*.
-    private static bool AreIdentifiers(string identifiers, bool floating)
-    {
-        if (floating && identifiers.Length > 0 && identifiers[identifiers.Length - 1] == '*')
-        {
-            identifiers = identifiers.Substring(0, identifiers.Length - 1);
-            if (identifiers.Length == 0)
-            {
-                return true;
-            }
-
-            if (identifiers[identifiers.Length - 1] == '.')
-            {
-                identifiers = identifiers.Substring(0, identifiers.Length - 1);
-            }
-        }
-
-        foreach (string identifier in identifiers.Split('.'))
-        {
-            if (identifier.Length == 0)
-            {
-                return false;
-            }
-
-            foreach (char c in identifier)
-            {
-                if (!AsciiText.IsLetterOrDigit(c) && c != '-')
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
     }
 }

@@ -22,6 +22,8 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("9.0.0-rc.2")]
     [InlineData("9.0.0")]
     [InlineData("9.4.2")]
+    [InlineData("9.0.0-RC.1")]
+    [InlineData("[9.0.0]")]
     public void Accept_GivesAFormsAppTheRuntimeVersionItsLibraryImplies(string library)
     {
         Assert.Equal(_nine, OnRuntimeVersion(Accept(spec: null, FormsApp(library))).RuntimeVersion);
@@ -35,11 +37,54 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("9.0.0-preview.4")]
     [InlineData("9.0.0-preview.17")]
     [InlineData("9.0.0-pr.1973.branch.bffb1113")]
-    [InlineData("9.0.0-preview.*")]
-    [InlineData("9.0.0-pre*")]
+    [InlineData("8.12.0-*")]
+    [InlineData("[8.0.0,9.0.0-0)")]
     public void Accept_GivesNoRuntimeVersionToLibrariesFromBeforeTheFirstRuntimeVersion(string library)
     {
         AssertWithoutRuntimeVersion(Accept(spec: null, FormsApp(library)));
+    }
+
+    // NuGet reads all of these, so a v8 app that wrote its version so was accepted before, and still is.
+    [Theory]
+    [InlineData("8.11", "8.11.0")]
+    [InlineData("8", "8.0.0")]
+    [InlineData("8.11.1.0", "8.11.1")]
+    [InlineData("[8.11.1.0]", "8.11.1")]
+    [InlineData("08.11.1", "8.11.1")]
+    [InlineData(" [ 8.11.1 ] ", "8.11.1")]
+    public void Accept_GivesAV8LibraryWrittenAnyWayNuGetReadsItsVersion(string library, string recorded)
+    {
+        var release = Assert.IsType<AcceptedRelease.WithoutRuntimeVersion>(
+            Assert.IsType<ReleaseDecision.Accepted>(Accept(spec: null, FormsApp(library))).Release
+        );
+
+        Assert.Equal(recorded, release.LibraryVersion?.Value);
+    }
+
+    // These can give a version on either side of the first one. Without the file the app gets the setup v8 apps have,
+    // with no library version recorded, and the build checks which version NuGet gave it.
+    [Theory]
+    [InlineData("9.0.0-preview.*")]
+    [InlineData("9.0.0-pre*")]
+    [InlineData("9.0.0-*")]
+    [InlineData("9.0.0-r*")]
+    [InlineData("9.0.0-rc.*")]
+    [InlineData("[8.0.0,9.0.0)")]
+    [InlineData("[8.0.0,10.0.0)")]
+    [InlineData("[8.0.0,)")]
+    public void Accept_GivesNoRuntimeVersionWhenTheVersionCanBeOnEitherSideOfTheFirst(string library)
+    {
+        var release = Assert.IsType<AcceptedRelease.WithoutRuntimeVersion>(
+            Assert.IsType<ReleaseDecision.Accepted>(Accept(spec: null, FormsApp(library))).Release
+        );
+        Assert.Null(release.LibraryVersion);
+
+        Assert.Equal(
+            library,
+            Refused<RuntimeVersionRefusal.LibraryVersionNotExact>(
+                Accept(WithoutRuntimeVersion, FormsApp(library))
+            ).Library.Version
+        );
     }
 
     [Fact]
@@ -71,6 +116,26 @@ public sealed class RuntimeVersionDecisionTests
         Assert.Equal(library, refusal.Library.Version);
     }
 
+    // The page loads the script, whatever its meta tag says.
+    [Fact]
+    public void Accept_RefusesAV9LibraryWithAPageThatLoadsTheFrontendOfV8DespiteItsMetaTag()
+    {
+        var refusal = Refused<RuntimeVersionRefusal.LibraryAndFrontendDisagree>(
+            Accept(
+                spec: null,
+                FormsApp("9.0.0"),
+                (
+                    "App/views/Home/Index.cshtml",
+                    "<html><head><meta data-altinn-app-frontend-version=\"5\" /></head><body>"
+                        + "<script src=\"https://altinncdn.no/toolkits/altinn-app-frontend/4/altinn-app-frontend.js\"></script>"
+                        + "</body></html>"
+                )
+            )
+        );
+
+        Assert.Equal("4", refusal.Frontend.Value);
+    }
+
     [Theory]
     [InlineData("10.0.0-preview.1")]
     [InlineData("10.0.0")]
@@ -85,10 +150,10 @@ public sealed class RuntimeVersionDecisionTests
     [Theory]
     [InlineData("9.*")]
     [InlineData("9.0.*")]
-    [InlineData("9.0.0-*")]
-    [InlineData("9.0.0-r*")]
-    [InlineData("9.0.0-preview.1*")]
-    public void Accept_RefusesAFloatingVersionThatCanResolveToOneThatImplementsTheContract(string library)
+    [InlineData("9.0.0-rc.1*")]
+    [InlineData("[9.0.0,10.0.0)")]
+    [InlineData("[9.0.0,)")]
+    public void Accept_RefusesAVersionThatIsNotExactButAtOrAfterTheFirst(string library)
     {
         Assert.Equal(
             library,

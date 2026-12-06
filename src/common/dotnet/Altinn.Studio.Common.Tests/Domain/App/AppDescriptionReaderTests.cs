@@ -73,8 +73,10 @@ public sealed class AppDescriptionReaderTests
     }
 
     [Theory]
-    [InlineData("[8.0.0]", "8.0.0", 8)]
-    [InlineData(" [ 7.4.1 ] ", "7.4.1", 7)]
+    [InlineData("[8.0.0]", "[8.0.0]", 8)]
+    [InlineData(" [ 7.4.1 ] ", "[ 7.4.1 ]", 7)]
+    [InlineData("[8.0.0,9.0.0)", "[8.0.0,9.0.0)", 8)]
+    [InlineData("08.11.1", "08.11.1", 8)]
     [InlineData("8.*", "8.*", 8)]
     [InlineData("9.0.0-preview.10", "9.0.0-preview.10", 9)]
     [InlineData("10.0.0+meta", "10.0.0+meta", 10)]
@@ -88,12 +90,12 @@ public sealed class AppDescriptionReaderTests
     }
 
     [Theory]
-    [InlineData("[8.0.0,9.0.0)")]
+    [InlineData("[8.*,9.0.0)")]
     [InlineData("[]")]
     [InlineData("latest")]
     [InlineData("v8.0.0")]
-    [InlineData("1234567.0")]
-    public void Build_DoesNotGuessTheGenerationOfAVersionWithoutAMajor(string declared)
+    [InlineData("8.5.0.1")]
+    public void Build_DoesNotGuessTheGenerationOfAVersionItCannotRead(string declared)
     {
         var reader = new AppDescriptionReader();
         Read(reader, "App/App.csproj", Project("Altinn.App.Api", declared));
@@ -102,7 +104,7 @@ public sealed class AppDescriptionReaderTests
 
         Assert.Equal(new PackageReference("Altinn.App.Api", declared.Trim()), unknown.LibraryReference);
         Assert.Null(unknown.FrontendVersion);
-        Assert.Equal(UnknownGenerationReason.NoMajorVersion, unknown.Reason);
+        Assert.Equal(UnknownGenerationReason.VersionNotReadable, unknown.Reason);
         Assert.Equal("App/App.csproj", unknown.AppProject?.Path.Value);
     }
 
@@ -141,7 +143,7 @@ public sealed class AppDescriptionReaderTests
     // A reference that cannot be read may be to v9, and the page would then contradict it. So the page proves
     // nothing while a reference is there, also one of a project that the app's project does not reference.
     [Theory]
-    [InlineData("App/App.csproj", "[8.0.0,9.0.0)", UnknownGenerationReason.NoMajorVersion)]
+    [InlineData("App/App.csproj", "[8.*,9.0.0)", UnknownGenerationReason.VersionNotReadable)]
     [InlineData("App/App.csproj", "$(Unresolved)", UnknownGenerationReason.VersionNotResolved)]
     [InlineData("App.Tests/App.Tests.csproj", "8.0.0", UnknownGenerationReason.NotReferencedByAppProject)]
     public void Build_DoesNotTakeThePageForProofWhenAProjectReferencesAltinnApp(
@@ -605,6 +607,92 @@ public sealed class AppDescriptionReaderTests
         Assert.Null(description.TargetFramework);
     }
 
+    // NuGet takes the highest version the nearest projects ask for, and which one that is depends on which versions
+    // exist. A restore of these takes 9.0.0.
+    [Fact]
+    public void Build_DoesNotChooseBetweenNearestProjectsThatDisagree()
+    {
+        var reader = new AppDescriptionReader();
+        Read(
+            reader,
+            "App/App.csproj",
+            "<Project><ItemGroup><ProjectReference Include=\"..\\A\\A.csproj\" />"
+                + "<ProjectReference Include=\"..\\B\\B.csproj\" /></ItemGroup></Project>"
+        );
+        Read(reader, "A/A.csproj", Project("Altinn.App.Api", "8.11.1"));
+        Read(reader, "B/B.csproj", Project("Altinn.App.Api", "9.0.0"));
+
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
+
+        Assert.Equal(UnknownGenerationReason.ProjectsDisagree, unknown.Reason);
+        Assert.Equal(new PackageReference("Altinn.App.Api", "8.11.1"), unknown.LibraryReference);
+    }
+
+    [Fact]
+    public void Build_TakesTheAppProjectsOwnReferenceOverTheProjectsItReferences()
+    {
+        var reader = new AppDescriptionReader();
+        Read(
+            reader,
+            "App/App.csproj",
+            "<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.1\" />"
+                + "<ProjectReference Include=\"..\\A\\A.csproj\" /><ProjectReference Include=\"..\\B\\B.csproj\" />"
+                + "</ItemGroup></Project>"
+        );
+        Read(reader, "A/A.csproj", Project("Altinn.App.Api", "8.11.1"));
+        Read(reader, "B/B.csproj", Project("Altinn.App.Api", "8.12.0"));
+
+        Assert.Equal(("Altinn.App.Api", "8.11.1", 8), Package(reader.Build()));
+    }
+
+    // An imported file can set the property again, as a restore of this shows: it takes 9.0.0.
+    [Theory]
+    [InlineData("<Import Project=\"versions.props\" />")]
+    [InlineData("<ImportGroup><Import Project=\"versions.props\" /></ImportGroup>")]
+    public void Build_DoesNotResolveAVersionFromAPropertyWhenAFileIsImported(string import)
+    {
+        var reader = new AppDescriptionReader();
+        Read(
+            reader,
+            "App/App.csproj",
+            $"<Project><PropertyGroup><LibraryVersion>8.11.1</LibraryVersion></PropertyGroup>{import}"
+                + "<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"$(LibraryVersion)\" /></ItemGroup></Project>"
+        );
+
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
+
+        Assert.Equal(UnknownGenerationReason.VersionNotResolved, unknown.Reason);
+    }
+
+    [Fact]
+    public void Build_ResolvesAWrittenVersionAlsoWhenAFileIsImported()
+    {
+        var reader = new AppDescriptionReader();
+        Read(
+            reader,
+            "App/App.csproj",
+            "<Project><Import Project=\"versions.props\" />"
+                + "<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.1\" /></ItemGroup></Project>"
+        );
+
+        Assert.Equal(("Altinn.App.Api", "8.11.1", 8), Package(reader.Build()));
+    }
+
+    // MSBuild looks for Directory.Build.props by that name, and the build runs on Linux.
+    [Fact]
+    public void Build_ReadsADirectoryBuildPropsOnlyByItsExactName()
+    {
+        var reader = new AppDescriptionReader();
+        Read(
+            reader,
+            "App/App.csproj",
+            "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"
+        );
+        Assert.False(reader.Needs(TestAppSource.Path("directory.build.props")));
+
+        Assert.IsType<AppDescription.Unrecognized>(reader.Build());
+    }
+
     [Fact]
     public void Build_TakesTheAltinnPackageOfAProjectTheAppProjectReferences()
     {
@@ -831,11 +919,14 @@ public sealed class AppDescriptionReaderTests
     [InlineData("Altinn.App.Models", "8.0.0", null, 0)]
     [InlineData("Dibk.Ftpb.Common.AltinnApps", "8.0.0", null, 0)]
     [InlineData("Altinn.App.Api", null, null, 0)]
-    [InlineData("Altinn.App.Api", "[8.0.0,9.0.0)", null, 0)]
     // NuGet's versions of one to four numbers, and its floating versions.
     [InlineData("Altinn.App.Api", "8", "Altinn.App.Api", 8)]
     [InlineData("Altinn.App.Api", "8.5", "Altinn.App.Api", 8)]
-    [InlineData("Altinn.App.Api", "8.5.0.1", "Altinn.App.Api", 8)]
+    [InlineData("Altinn.App.Api", "8.5.0.0", "Altinn.App.Api", 8)]
+    [InlineData("Altinn.App.Api", "[8.0.0,9.0.0)", "Altinn.App.Api", 8)]
+    [InlineData("Altinn.App.Api", "(,9.0.0)", "Altinn.App.Api", 0)]
+    [InlineData("Altinn.App.Api", "*", "Altinn.App.Api", 0)]
+    [InlineData("Altinn.App.Api", "1234567.0", "Altinn.App.Api", 1234567)]
     [InlineData("Altinn.App.Api", "8.5.*", "Altinn.App.Api", 8)]
     [InlineData("Altinn.App.Api", "9.0.0-*", "Altinn.App.Api", 9)]
     [InlineData("Altinn.App.Api", "9.0.0-preview.*", "Altinn.App.Api", 9)]
@@ -850,16 +941,15 @@ public sealed class AppDescriptionReaderTests
     [InlineData("Altinn.App.Api", "9.0.0-", null, 0)]
     [InlineData("Altinn.App.Api", "9.0.0-.*", null, 0)]
     [InlineData("Altinn.App.Api", "9.*.0", null, 0)]
-    [InlineData("Altinn.App.Api", "*", null, 0)]
+    [InlineData("Altinn.App.Api", "8.5.0.1", null, 0)]
     [InlineData("Altinn.App.Api", "9.0.0.0.0", null, 0)]
     [InlineData("Altinn.App.Api", "9.0.0+build*", null, 0)]
     // NuGet has no floating version with build metadata, and none whose numbers float before a named pre-release.
     [InlineData("Altinn.App.Api", "9.*+build", null, 0)]
     [InlineData("Altinn.App.Api", "9.0.0-*+build", null, 0)]
     [InlineData("Altinn.App.Api", "9.0.*-rc", null, 0)]
-    [InlineData("Altinn.App.Api", "9.0.*-rc.*", null, 0)]
-    [InlineData("Altinn.App.Api", "1234567.0", null, 0)]
-    public void FormsAppLibrary_IsOnlyAReferenceToAFormsAppLibraryWithAMajorVersion(
+    [InlineData("Altinn.App.Api", "9.0.*-rc.*", "Altinn.App.Api", 9)]
+    public void FormsAppLibrary_IsOnlyAReferenceToAFormsAppLibraryWhoseVersionNuGetReads(
         string name,
         string? version,
         string? expectedName,
@@ -874,16 +964,22 @@ public sealed class AppDescriptionReaderTests
     }
 
     [Theory]
-    [InlineData("8.5.0", true)]
-    [InlineData("8.10.0-pr.4153.instance-contextual-layout-fetching.bffb1113", true)]
-    [InlineData("9.0.0-preview.10", true)]
-    [InlineData("8.*", false)]
-    [InlineData("8.5", false)]
-    public void FormsAppLibrary_HasASemanticVersionWhenItNamesOneVersion(string version, bool expected)
+    [InlineData("8.5.0", "8.5.0")]
+    [InlineData(
+        "8.10.0-pr.4153.instance-contextual-layout-fetching.bffb1113",
+        "8.10.0-pr.4153.instance-contextual-layout-fetching.bffb1113"
+    )]
+    [InlineData("9.0.0-preview.10", "9.0.0-preview.10")]
+    [InlineData("8.*", null)]
+    [InlineData("[8.5.0,9.0.0)", null)]
+    [InlineData("8.5", "8.5.0")]
+    [InlineData("08.5.0.0", "8.5.0")]
+    [InlineData("[8.5.0]", "8.5.0")]
+    public void FormsAppLibrary_HasASemanticVersionWhenItNamesOneVersion(string version, string? expected)
     {
         Assert.True(FormsAppLibrary.TryParse(new PackageReference("Altinn.App.Api", version), out var package));
 
-        Assert.Equal(expected ? version : null, package.SemanticVersion?.Value);
+        Assert.Equal(expected, package.SemanticVersion?.Value);
         Assert.Equal(8 + (version.StartsWith('9') ? 1 : 0), package.Major);
     }
 
@@ -1064,7 +1160,9 @@ public sealed class AppDescriptionReaderTests
     [InlineData("App/App.csproj", true)]
     [InlineData("src/Other.CSPROJ", true)]
     [InlineData("Directory.Build.props", true)]
-    [InlineData("App/directory.packages.props", true)]
+    [InlineData("App/Directory.Packages.props", true)]
+    [InlineData("App/directory.packages.props", false)]
+    [InlineData("directory.build.props", false)]
     [InlineData("App/views/Home/Index.cshtml", true)]
     [InlineData("App/ui/Task_1/Settings.json", true)]
     [InlineData("App/views/Home/Other.cshtml", false)]
