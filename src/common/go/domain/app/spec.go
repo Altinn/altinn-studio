@@ -96,7 +96,8 @@ type ComputeResources struct {
 	Memory string `json:"memory,omitempty"`
 }
 
-// Secrets says which of the service owner's secrets the app reads: the Names, none when Names is empty, or All.
+// Secrets says which of the service owner's shared secrets the app reads, besides its own, whose names start with its
+// prefix: the Names, none when Names is empty, or All.
 type Secrets struct {
 	Names []string `json:"names,omitempty"`
 	All   bool     `json:"all,omitempty"`

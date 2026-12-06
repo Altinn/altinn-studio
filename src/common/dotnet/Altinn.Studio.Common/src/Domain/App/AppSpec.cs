@@ -79,7 +79,7 @@ public sealed record AppSpec
 /// <summary>The settings in <c>deployment/app.yaml</c> that an environment can set differently.</summary>
 /// <param name="Scaling">How the app scales.</param>
 /// <param name="Secrets">
-/// Which of the service owner's secrets the app reads, or <c>null</c> for the runtime's default.
+/// Which of the service owner's shared secrets the app reads, or <c>null</c> for the runtime's default, which is none.
 /// </param>
 public sealed record DeploymentSettings(Scaling Scaling, SecretAccess? Secrets);
 
@@ -90,7 +90,7 @@ public sealed record DeploymentSettings(Scaling Scaling, SecretAccess? Secrets);
 /// <param name="Environment">The environment.</param>
 /// <param name="Horizontal">How many replicas the app has there.</param>
 /// <param name="Vertical">How much CPU and memory each replica has there.</param>
-/// <param name="Secrets">Which of the service owner's secrets the app reads there.</param>
+/// <param name="Secrets">Which of the service owner's shared secrets the app reads there.</param>
 public sealed record EnvironmentSettings(
     RuntimeEnvironment Environment,
     HorizontalScaling? Horizontal,
@@ -376,18 +376,21 @@ public sealed record MemoryQuantity
     public override string ToString() => Value;
 }
 
-/// <summary>Which of the service owner's secrets the app reads.</summary>
+/// <summary>
+/// Which of the service owner's shared secrets the app reads. It always reads its own, whose names start with its
+/// prefix.
+/// </summary>
 public abstract record SecretAccess
 {
     private SecretAccess() { }
 
-    /// <summary>No secret, as an empty list of names says.</summary>
+    /// <summary>No shared secret, as an empty list of names says.</summary>
     public sealed record None : SecretAccess
     {
         internal None() { }
     }
 
-    /// <summary>The secrets with these names.</summary>
+    /// <summary>The shared secrets with these names.</summary>
     public sealed record Named : SecretAccess
     {
         internal Named(string first, IEnumerable<string> rest)
