@@ -8,6 +8,7 @@
     "buildInputs": {
         "maskinportenScopes": []
     },
+    "appStatus": "Completed",
     "build": {
         "id": "84993",
         "status": "notStarted",
