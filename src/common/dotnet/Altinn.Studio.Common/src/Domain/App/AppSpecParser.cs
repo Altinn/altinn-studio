@@ -254,11 +254,7 @@ internal sealed class AppSpecParser
 
         if (fewest > most)
         {
-            Add(
-                variantPath,
-                AppSpecProblemKind.MinAboveMax,
-                $"min is {fewest}, which is more than max, {most}."
-            );
+            Add(variantPath, AppSpecProblemKind.MinAboveMax, $"min is {fewest}, which is more than max, {most}.");
             return null;
         }
 
@@ -296,7 +292,11 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        if (requests?.Cpu is { } cpuRequest && limits?.Cpu is { } cpuLimit && cpuRequest.Millicores > cpuLimit.Millicores)
+        if (
+            requests?.Cpu is { } cpuRequest
+            && limits?.Cpu is { } cpuLimit
+            && cpuRequest.Millicores > cpuLimit.Millicores
+        )
         {
             Add(
                 variantPath,
@@ -415,7 +415,11 @@ internal sealed class AppSpecParser
                 return new SecretAccess.All();
             }
 
-            Add(variantPath, AppSpecProblemKind.InvalidValue, "all can only be true. List the secrets in names instead.");
+            Add(
+                variantPath,
+                AppSpecProblemKind.InvalidValue,
+                "all can only be true. List the secrets in names instead."
+            );
             return null;
         }
 
@@ -725,12 +729,16 @@ internal sealed class AppSpecParser
 
     // A JSON pointer escapes ~ and / in a name.
     private static string Escape(string name) =>
-        string.Concat(name.Select(c => c switch
-        {
-            '~' => "~0",
-            '/' => "~1",
-            _ => c.ToString(),
-        }));
+        string.Concat(
+            name.Select(c =>
+                c switch
+                {
+                    '~' => "~0",
+                    '/' => "~1",
+                    _ => c.ToString(),
+                }
+            )
+        );
 
     private static string Join(string[] names) =>
         names.Length == 1 ? names[0] : string.Join(", ", names.Take(names.Length - 1)) + " and " + names[^1];

@@ -2,6 +2,8 @@
 # Keep the src/ build context limited to Kubernetes Wrapper and its shared dependency.
 **
 !common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj
+!common/app-contract/app-contract.json
+!common/app-contract/runtime-versions/**
 !common/dotnet/Altinn.Studio.Common/src/**
 !Runtime/kubernetes-wrapper/Directory.Build.props
 !Runtime/kubernetes-wrapper/Directory.Packages.props

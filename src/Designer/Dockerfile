@@ -70,6 +70,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute@sha256:667f3cee6f24afb202d3e32c7
 ARG DESIGNER_VERSION=''
 WORKDIR /build
 COPY src/common/dotnet/Altinn.Studio.Common ./src/common/dotnet/Altinn.Studio.Common
+COPY src/common/app-contract/app-contract.json ./src/common/app-contract/
+COPY src/common/app-contract/runtime-versions ./src/common/app-contract/runtime-versions
 COPY src/common/dotnet/Altinn.Studio.Common.Telemetry ./src/common/dotnet/Altinn.Studio.Common.Telemetry
 COPY src/cli/.editorconfig src/cli/Directory.Build.props src/cli/Directory.Packages.props ./src/cli/
 COPY src/cli/common/dotnet/Directory.Build.props ./src/cli/common/dotnet/

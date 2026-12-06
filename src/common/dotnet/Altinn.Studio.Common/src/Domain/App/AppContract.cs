@@ -49,7 +49,8 @@ public sealed record AppContract
     public ValueList<RuntimeVersionSetup> RuntimeVersions { get; }
 
     /// <summary>The setup of a runtime version, or <c>null</c> when this contract does not know the version.</summary>
-    public RuntimeVersionSetup? Find(RuntimeVersion version) => RuntimeVersions.FirstOrDefault(v => v.Version == version);
+    public RuntimeVersionSetup? Find(RuntimeVersion version) =>
+        RuntimeVersions.FirstOrDefault(v => v.Version == version);
 
     /// <summary>
     /// Reads a contract from <c>app-contract.json</c> and the files of <c>runtime-versions</c>, by their names, such as
