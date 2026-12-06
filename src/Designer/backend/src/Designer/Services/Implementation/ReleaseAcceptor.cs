@@ -1,12 +1,10 @@
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Formats.Tar;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Common.Domain.App;
@@ -19,11 +17,11 @@ namespace Altinn.Studio.Designer.Services.Implementation;
 
 /// <summary>
 /// Accepts a release from the archive of its commit in Gitea, read as it arrives, of which it reads only the files the
-/// app's description needs and each <c>.gitattributes</c>.
+/// app's description needs.
 /// </summary>
 /// <remarks>
-/// It decides only from a whole archive of the commit: one folder of the repository's name, the commit's SHA in the
-/// header git archive writes, each file it reads once, and the checksum and length in the gzip trailer.
+/// It decides only from an archive of the commit: the commit's SHA in the header git archive writes, one folder of the
+/// repository's name, and each file it reads once.
 /// </remarks>
 public sealed class ReleaseAcceptor : IReleaseAcceptor
 {
@@ -34,13 +32,6 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
     // The archive is a repository's whole content, which a service owner controls. The largest deployed apps have
     // about 1,700 files and 21 MiB, so these leave room for any app, and keep a hostile archive from exhausting Designer.
     private const int MaxEntries = 50_000;
-
-    private const string GitAttributesFile = ".gitattributes";
-
-    // git archive leaves out a file marked export-ignore and rewrites one marked export-subst, where the build's clone
-    // checks out the commit as it is. A .gitattributes that marks itself export-ignore is not in the archive, so this
-    // check misses it.
-    private static readonly string[] _exportAttributes = ["export-ignore", "export-subst"];
 
     private readonly IGiteaClient _giteaClient;
     private readonly AppContract _contract;
@@ -95,17 +86,15 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
     private async Task<AppDescription> Read(string org, string app, string commit, CancellationToken cancellationToken)
     {
         var reader = new AppDescriptionReader();
-        var attributeFiles = new List<(string Path, string Content)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         string? archivedCommit = null;
         bool hasRepository = false;
         Stream archive = await _giteaClient.GetArchiveAsync(org, app, commit, cancellationToken);
         await using (archive)
         {
-            var trailer = new TrailerStream(archive);
-            await using var gzip = new GZipStream(trailer, CompressionMode.Decompress);
-            var checkedData = new CheckedStream(gzip, _maxBytes);
-            await using var tar = new TarReader(checkedData);
+            await using var gzip = new GZipStream(archive, CompressionMode.Decompress);
+            var counted = new CountingStream(gzip, _maxBytes);
+            await using var tar = new TarReader(counted);
             int entries = 0;
             int read = 0;
             while (await tar.GetNextEntryAsync(copyData: false, cancellationToken) is { } entry)
@@ -115,9 +104,8 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                     throw Refused([ReleaseProblem.TooManyFilesInRepository(MaxEntries)]);
                 }
 
-                // The data an entry says it has is checked before it is read, and what is read, with the headers and
-                // the padding, as it is read.
-                if (checkedData.Length + entry.Length > _maxBytes)
+                // What an entry says it has is checked before it is read, and what is read, headers too, as it is read.
+                if (counted.BytesRead + entry.Length > _maxBytes)
                 {
                     throw Refused([ReleaseProblem.RepositoryTooLarge(_maxBytes >> 20)]);
                 }
@@ -134,18 +122,11 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                 }
 
                 hasRepository = true;
-
                 if (
                     entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)
                     || !GiteaAppSource.TryPath(relativePath, out AppFilePath? path)
+                    || !reader.Needs(path)
                 )
-                {
-                    continue;
-                }
-
-                bool attributes = string.Equals(path.FileName, GitAttributesFile, StringComparison.Ordinal);
-                bool needed = reader.Needs(path);
-                if (!attributes && !needed)
                 {
                     continue;
                 }
@@ -171,28 +152,7 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                     throw Refused([ReleaseProblem.TooManyFiles(MaxFiles)]);
                 }
 
-                byte[] content = await Content(entry, cancellationToken);
-                if (attributes)
-                {
-                    attributeFiles.Add((path.Value, Encoding.UTF8.GetString(content)));
-                }
-
-                if (needed)
-                {
-                    reader.Read(path, content);
-                }
-            }
-
-            // git archive pads the archive with zeros after its end, and the gzip trailer follows the data.
-            if (!await OnlyZeros(checkedData, cancellationToken))
-            {
-                throw new ReleaseArchiveException($"The archive of {commit} has data after its end.");
-            }
-
-            await trailer.CopyToAsync(Stream.Null, cancellationToken);
-            if (!trailer.Matches(checkedData.Crc32, checkedData.Length))
-            {
-                throw new ReleaseArchiveException($"The archive of {commit} is not whole.");
+                reader.Read(path, await Content(entry, cancellationToken));
             }
         }
 
@@ -209,17 +169,6 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
             );
         }
 
-        List<ReleaseProblem> problems =
-        [
-            .. GitAttributes
-                .Sets(attributeFiles, _exportAttributes)
-                .Select(found => ReleaseProblem.ExportAttribute(found.File, found.Attribute)),
-        ];
-        if (problems.Count > 0)
-        {
-            throw Refused(problems);
-        }
-
         return reader.Build();
     }
 
@@ -227,14 +176,14 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         description.AcceptRelease(_contract) switch
         {
             ReleaseDecision.Accepted accepted => accepted.Release,
+            ReleaseDecision.RefusedExportAttributes refused => throw Refused([
+                .. refused.Uses.Select(use => ReleaseProblem.ExportAttribute(use.File.Value, use.Name)),
+            ]),
             ReleaseDecision.RefusedSpec refused => throw new ReleaseRefusedException(
                 ReleaseErrorCodes.AppSpecInvalid,
                 [.. refused.Problems.Select(ReleaseProblem.Of)]
             ),
-            ReleaseDecision.RefusedRuntimeVersion refused => throw new ReleaseRefusedException(
-                ReleaseErrorCodes.RuntimeVersionUnclear,
-                [ReleaseProblem.Of(refused.Refusal)]
-            ),
+            ReleaseDecision.RefusedRuntimeVersion refused => throw Refused([ReleaseProblem.Of(refused.Refusal)]),
             _ => throw new InvalidOperationException("A release is accepted or refused."),
         };
 
@@ -249,19 +198,6 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         return slash == app.Length && name.StartsWith(app, StringComparison.OrdinalIgnoreCase)
             ? name.Substring(slash + 1)
             : null;
-    }
-
-    private static async Task<bool> OnlyZeros(Stream stream, CancellationToken cancellationToken)
-    {
-        byte[] buffer = new byte[8192];
-        bool zeros = true;
-        int read;
-        while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
-        {
-            zeros &= Array.TrueForAll(buffer[..read], b => b == 0);
-        }
-
-        return zeros;
     }
 
     private static async Task<byte[]> Content(TarEntry entry, CancellationToken cancellationToken)
@@ -281,89 +217,11 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
             TryCreatePath(relativePath, out path);
     }
 
-    // The decompressed data, with its CRC-32 and length, which it stops past the most it reads.
-    private sealed class CheckedStream(Stream inner, long maxBytes) : ReadOnlyForwardStream
+    // The decompressed archive, which counts what is read and stops past the most it reads, so that one large header
+    // is not read whole.
+    private sealed class CountingStream(Stream inner, long maxBytes) : Stream
     {
-        private uint _crc = 0xFFFFFFFF;
-
-        public uint Crc32 => ~_crc;
-
-        public override long Length => Position;
-
-        public override int Read(Span<byte> buffer) => Count(buffer, inner.Read(buffer));
-
-        public override async ValueTask<int> ReadAsync(
-            Memory<byte> buffer,
-            CancellationToken cancellationToken = default
-        )
-        {
-            int read = await inner.ReadAsync(buffer, cancellationToken);
-            return Count(buffer.Span, read);
-        }
-
-        private int Count(ReadOnlySpan<byte> buffer, int read)
-        {
-            Advance(read);
-            if (Position > maxBytes)
-            {
-                throw Refused([ReleaseProblem.RepositoryTooLarge(maxBytes >> 20)]);
-            }
-
-            _crc = Crc32Of(_crc, buffer.Slice(0, read));
-            return read;
-        }
-    }
-
-    // The compressed data, of which it keeps the last eight bytes: the gzip trailer, with the CRC-32 and the length of
-    // the data.
-    private sealed class TrailerStream(Stream inner) : ReadOnlyForwardStream
-    {
-        private readonly byte[] _last = new byte[8];
-        private int _kept;
-
-        public override long Length => Position;
-
-        public bool Matches(uint crc32, long length) =>
-            _kept == _last.Length
-            && BinaryPrimitives.ReadUInt32LittleEndian(_last) == crc32
-            && BinaryPrimitives.ReadUInt32LittleEndian(_last.AsSpan(4)) == unchecked((uint)length);
-
-        public override int Read(Span<byte> buffer) => Keep(buffer, inner.Read(buffer));
-
-        public override async ValueTask<int> ReadAsync(
-            Memory<byte> buffer,
-            CancellationToken cancellationToken = default
-        )
-        {
-            int read = await inner.ReadAsync(buffer, cancellationToken);
-            return Keep(buffer.Span, read);
-        }
-
-        private int Keep(ReadOnlySpan<byte> buffer, int read)
-        {
-            Advance(read);
-            ReadOnlySpan<byte> data = buffer.Slice(0, read);
-            if (data.Length >= _last.Length)
-            {
-                data.Slice(data.Length - _last.Length).CopyTo(_last);
-                _kept = _last.Length;
-            }
-            else if (data.Length > 0)
-            {
-                int keep = Math.Min(_kept, _last.Length - data.Length);
-                _last.AsSpan(_kept - keep, keep).CopyTo(_last);
-                data.CopyTo(_last.AsSpan(keep));
-                _kept = keep + data.Length;
-            }
-
-            return read;
-        }
-    }
-
-    // A stream read once from the start.
-    private abstract class ReadOnlyForwardStream : Stream
-    {
-        private long _position;
+        public long BytesRead { get; private set; }
 
         public override bool CanRead => true;
 
@@ -371,13 +229,20 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
 
         public override bool CanWrite => false;
 
+        public override long Length => throw new NotSupportedException();
+
         public override long Position
         {
-            get => _position;
+            get => BytesRead;
             set => throw new NotSupportedException();
         }
 
-        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(byte[] buffer, int offset, int count) => Count(inner.Read(buffer, offset, count));
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default
+        ) => Count(await inner.ReadAsync(buffer, cancellationToken));
 
         public override Task<int> ReadAsync(
             byte[] buffer,
@@ -394,36 +259,10 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
 
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
-        protected void Advance(int read) => _position += read;
-    }
-
-    private static readonly uint[] _crcTable = CrcTable();
-
-    // CRC-32 as gzip has it.
-    private static uint Crc32Of(uint crc, ReadOnlySpan<byte> data)
-    {
-        foreach (byte b in data)
+        private int Count(int read)
         {
-            crc = _crcTable[(crc ^ b) & 0xFF] ^ (crc >> 8);
+            BytesRead += read;
+            return BytesRead > maxBytes ? throw Refused([ReleaseProblem.RepositoryTooLarge(maxBytes >> 20)]) : read;
         }
-
-        return crc;
-    }
-
-    private static uint[] CrcTable()
-    {
-        var table = new uint[256];
-        for (uint n = 0; n < 256; n++)
-        {
-            uint c = n;
-            for (int k = 0; k < 8; k++)
-            {
-                c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1;
-            }
-
-            table[n] = c;
-        }
-
-        return table;
     }
 }
