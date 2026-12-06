@@ -35,6 +35,6 @@ jobs:
           node-version: '24'
           package-manager-cache: false
 
-      # ubuntu-latest has yq.
+      # ubuntu-latest has yq and jq.
       - name: Test
         run: node --test src/App/azure-pipelines/build-app.test.mjs

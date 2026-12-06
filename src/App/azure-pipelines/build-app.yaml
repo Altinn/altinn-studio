@@ -105,14 +105,27 @@ jobs:
           LABELS+=(--label "studio.altinn.forms-app.library.version=${APP_FORMS_APP_LIBRARY_VERSION}")
         fi
 
-        docker build \
-          "${LABELS[@]}" \
-          -t "$(APP_OWNER)altinnregistry01.azurecr.io/$(APP_OWNER)-$(APP_REPO):$(TAGNAME)" .
+        IMAGE="$(APP_OWNER)altinnregistry01.azurecr.io/$(APP_OWNER)-$(APP_REPO):$(TAGNAME)"
+        docker build "${LABELS[@]}" -t "$IMAGE" .
 
         if [ $? -ne 0 ]; then
           echo "Build failed."
           exit 1
         fi
+
+        # --label replaces a LABEL from the Dockerfile or the base image only when Studio gives a value, so the image
+        # must have exactly the labels Studio gave.
+        IMAGE_LABELS="$(docker image inspect --format '{{json .Config.Labels}}' "$IMAGE")" || exit 1
+        for LABEL in "studio.altinn.app-runtime.version APP_RUNTIME_VERSION" \
+          "studio.altinn.forms-app.library.version APP_FORMS_APP_LIBRARY_VERSION" "studio.altinn.app.spec APP_SPEC"; do
+          read -r NAME VARIABLE <<< "$LABEL"
+          if ! jq -e --arg name "$NAME" --arg value "${!VARIABLE:-}" \
+            '(. // {}) as $labels | if $value == "" then ($labels | has($name) | not) else $labels[$name] == $value end' \
+            <<< "$IMAGE_LABELS" > /dev/null; then
+            echo "##[error]The image's label $NAME is not the one Studio gave. It comes from the Dockerfile or the base image. Remove it there."
+            exit 1
+          fi
+        done
 
         echo "Build succeeded."
 
