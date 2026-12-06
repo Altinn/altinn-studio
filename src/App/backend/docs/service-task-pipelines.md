@@ -107,11 +107,25 @@ yourself, is the durable guard for send-then-poll work: give the send its own st
 - Stages share state through `StageContext.InstanceDataMutator` and nothing else: a completed
   stage's data changes are saved into the workflow state and visible to every stage after it.
 - A failed attempt saves nothing — the retry starts from exactly the state the attempt received. A stage
-  that must _record_ something records it and returns `Completed()` or `EndTask`.
-- A stage also runs again when its save committed but the app's answer never reached the engine. The retry
-  starts from the state the first attempt received, and Storage discards the retry's save because the step
-  id is the same. The stages after it see what the first attempt saved. Work outside Storage runs a second
-  time, which is why it must be idempotent.
+  that must _record_ something records it and returns `Completed()` or `EndTask`. A step can still save and
+  then fail, when what follows its result cannot be planned; a resume replays the save and fails the same way.
+- A stage also runs again when its save committed but the app's answer never reached the engine, and two
+  attempts can even overlap. The retry starts from the state the first attempt received. Storage keeps the
+  save that commits first, which can be the retry's when attempts overlap, and discards the other because the
+  step id is the same. The stages after it see what that save holds.
+- The retry may decide differently, for example because an external system answers differently the second
+  time. Every stage, send and handler saves its result when it completes, also when it changed no data,
+  so within 48 hours of the first committed save the step still goes on from the result the attempt that
+  saved first committed, with that attempt's data. A stage or reply handler may therefore decide from an
+  external answer.
+- A failure or deferral is not committed, so a retry after one decides again. A retry that fails permanently
+  fails the step even when an earlier attempt committed a result, and a retry that defers waits even when an
+  earlier attempt committed one; the next retry that completes goes on from that result. A handler that keys its external calls on
+  `StageContext.StepId` can avoid such a failure by returning what it returned the first time.
+- Storage takes a step's result only from the organization that owns the instance. If a step changes a data
+  type that `OverrideAuthenticationMethod` set to a token that does not carry the organization that owns the
+  instance, Storage refuses the save and the step fails permanently.
+- Work outside Storage runs a second time, which is why it must be idempotent.
 
 ## Results
 
