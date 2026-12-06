@@ -38,6 +38,20 @@ func TestParseContractReadsAValidContract(t *testing.T) {
 	}
 }
 
+// The model reads only some of the contract, and leaves the rest, such as localRun, to the .NET model.
+func TestParseContractReadsEveryPlaceholderAndSkipsWhatItDoesNotRead(t *testing.T) {
+	setup := strings.Replace(validSetup, `{"name": "A", "deployed": {"value": "x"}}`, `
+		{"name": "A", "deployed": {"format": "{org}/{app} {appVersion}"}, "localRun": {"Format": null}},
+		{"name": "B", "deployed": {"attributes": [
+			{"name": "a", "value": "{runtimeVersion}"},
+			{"name": "b", "value": "{environment}:{instanceId}"}
+		]}},
+		{"name": "C", "deployed": {"byEnvironment": {"values": {"production": "{x}"}, "otherwise": "y"}}}`, 1)
+	if _, err := ParseContract([]byte(validContract), map[string][]byte{"9.json": []byte(setup)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestParseContractRefusesAFileNotNamedForARuntimeVersion(t *testing.T) {
 	for _, name := range []string{"v9.json", "8.json", "-1.json", "09.json", "9", "10000.json"} {
 		t.Run(name, func(t *testing.T) {
@@ -86,6 +100,48 @@ func TestParseContractRefusesWhatItReadsWhenItIsMissingOrNotValid(t *testing.T) 
 		"a value without a name":   {setup: strings.Replace(validSetup, `"name": "A"`, `"name": ""`, 1)},
 		"a directory without name": {setup: strings.Replace(validSetup, `"name": "app-secrets"`, `"name": ""`, 1)},
 		"no runtime directory":     {setup: strings.Replace(validSetup, `"runtimeDirectory"`, `"other"`, 1)},
+		"no routes": {
+			setup: strings.Replace(validSetup, `"routes": [{"path": "/{org}/{app}/", "port": "http"}],`, ``, 1),
+		},
+		"no startup values": {
+			setup: strings.Replace(validSetup, `"startupValues": [{"name": "A", "deployed": {"value": "x"}}],`, ``, 1),
+		},
+		"a directory without files": {
+			setup: strings.Replace(validSetup, `{"name": "app-secrets", "files": []}`, `{"name": "app-secrets"}`, 1),
+		},
+		"by environment without otherwise": {
+			setup: strings.Replace(
+				validSetup,
+				`{"value": "x"}`,
+				`{"byEnvironment": {"values": {"production": "x"}}}`,
+				1,
+			),
+		},
+		"null routes": {setup: strings.Replace(validSetup, `"routes": [`, `"routes": null, "x": [`, 1)},
+		"a key in another case": {
+			setup: strings.Replace(validSetup, `"routes": [`, `"ROUTES": [], "routes": [`, 1),
+		},
+		"a key twice": {setup: strings.Replace(validSetup, `"routes": [`, `"routes": [], "routes": [`, 1)},
+		"a label twice": {
+			contract: strings.Replace(validContract, `"appSpec": "c"`, `"appSpec": "c", "appSpec": "d"`, 1),
+		},
+		"an empty range": {
+			contract: strings.Replace(validContract, `"before": "10.0.0"`, `"before": "9.0.0"`, 1),
+		},
+		"an unknown placeholder": {
+			setup: strings.Replace(validSetup, `{"value": "x"}`, `{"format": "{namespace}"}`, 1),
+		},
+		"a placeholder in another case": {
+			setup: strings.Replace(validSetup, `{"value": "x"}`, `{"format": "{App}"}`, 1),
+		},
+		"an unclosed placeholder": {
+			setup: strings.Replace(validSetup, `{"value": "x"}`, `{"format": "{app"}`, 1),
+		},
+		"an unknown placeholder in an attribute": {
+			setup: strings.Replace(
+				validSetup, `{"value": "x"}`, `{"attributes": [{"name": "a", "value": "{org}-{team}"}]}`, 1,
+			),
+		},
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {

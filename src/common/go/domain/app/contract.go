@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -25,6 +26,9 @@ var (
 
 	runtimeVersionFileName = regexp.MustCompile(`^([1-9][0-9]*)\.json$`)
 	portName               = regexp.MustCompile(`^[a-z][a-z0-9-]{0,14}$`)
+
+	// The placeholders a deploy fills in a template. Any other would reach the app as it is.
+	placeholders = []string{"{org}", "{app}", "{appVersion}", "{runtimeVersion}", "{environment}", "{instanceId}"}
 )
 
 // RuntimeVersion is a version of the contract between an app and the runtime, such as 9.
@@ -149,8 +153,12 @@ type RuntimeFile struct {
 }
 
 // ParseContract reads a contract from app-contract.json and the files of runtime-versions by their names, such as
-// 9.json. A host loads them, such as from altinn.studio/app-contract.
+// 9.json. A host loads them, such as from altinn.studio/app-contract. Every field this model reads has to be there, by
+// its name in the same case, once and not null, since the .NET model refuses a contract where it is not.
 func ParseContract(contract []byte, runtimeVersionFiles map[string][]byte) (Contract, error) {
+	if err := checkShape(contract, reflect.TypeFor[Contract](), false); err != nil {
+		return Contract{}, fmt.Errorf("read app-contract.json: %w", err)
+	}
 	var parsed Contract
 	if err := json.Unmarshal(contract, &parsed); err != nil {
 		return Contract{}, fmt.Errorf("read app-contract.json: %w", err)
@@ -201,6 +209,14 @@ func (c Contract) check() error {
 				supported.RuntimeVersion,
 			)
 		}
+		// A range that ends where it starts holds no version. The .NET model also checks that from comes before before.
+		if supported.LibraryVersions.From == supported.LibraryVersions.Before {
+			return fmt.Errorf(
+				"%w: the library versions of runtime version %d start where they end",
+				errInvalidContract,
+				supported.RuntimeVersion,
+			)
+		}
 		if _, ok := c.Find(supported.RuntimeVersion); !ok {
 			return fmt.Errorf(
 				"%w: runtime version %d has no %s/%d.json",
@@ -229,6 +245,9 @@ func parseRuntimeVersionSetup(name string, content []byte) (RuntimeVersionSetup,
 			runtimeVersionDirectory,
 			name,
 		)
+	}
+	if err := checkShape(content, reflect.TypeFor[RuntimeVersionSetup](), false); err != nil {
+		return RuntimeVersionSetup{}, fmt.Errorf("read %s/%s: %w", runtimeVersionDirectory, name, err)
 	}
 	var setup RuntimeVersionSetup
 	if err := json.Unmarshal(content, &setup); err != nil {
@@ -339,5 +358,45 @@ func (s ValueSource) check() error {
 	if set != 1 {
 		return fmt.Errorf("%w: a source sets one of value, byEnvironment, format and attributes", errInvalidContract)
 	}
+	templates := make([]string, 0, 1+len(s.Attributes))
+	if s.Format != nil {
+		templates = append(templates, *s.Format)
+	}
+	for _, attribute := range s.Attributes {
+		templates = append(templates, attribute.Value)
+	}
+	for _, template := range templates {
+		if err := checkTemplate(template); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// Each { starts one of the placeholders.
+func checkTemplate(template string) error {
+	rest := template
+	for {
+		start := strings.IndexByte(rest, '{')
+		if start < 0 {
+			return nil
+		}
+		rest = rest[start:]
+		length := 0
+		for _, placeholder := range placeholders {
+			if strings.HasPrefix(rest, placeholder) {
+				length = len(placeholder)
+				break
+			}
+		}
+		if length == 0 {
+			return fmt.Errorf(
+				"%w: %q has a placeholder that is not one of %s",
+				errInvalidContract,
+				template,
+				strings.Join(placeholders, ", "),
+			)
+		}
+		rest = rest[length:]
+	}
 }
