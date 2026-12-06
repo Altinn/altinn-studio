@@ -68,6 +68,8 @@ export interface DataFieldElement {
 }
 
 export interface DataTypeElement {
+  actionRequiredToRead?: string;
+  actionRequiredToWrite?: string;
   allowedContentTypes?: string[];
   allowedContributors?: string;
   appLogic?: App;

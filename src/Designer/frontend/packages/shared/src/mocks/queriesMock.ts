@@ -318,6 +318,8 @@ export const queriesMock: ServicesContextProps = {
 
   // Mutations
   addAppAttachmentMetadata: vi.fn().mockImplementation(() => Promise.resolve()),
+  addAppPolicyRule: vi.fn().mockImplementation(() => Promise.resolve()),
+  removeAppPolicyRule: vi.fn().mockImplementation(() => Promise.resolve()),
   addDataTypeToAppMetadata: vi.fn().mockImplementation(() => Promise.resolve()),
   addImage: vi.fn().mockImplementation(() => Promise.resolve()),
   addLayoutSet: vi.fn().mockImplementation(() => Promise.resolve()),

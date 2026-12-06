@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Authorization.ABAC.Xacml;
@@ -95,6 +96,80 @@ public class PolicyController : ControllerBase
 
         return Ok(applicationPolicy);
     }
+
+    /// <summary>
+    /// Adds a rule to the application policy, unless the policy already has a rule with the same id. Unlike saving the
+    /// whole policy, this keeps the other rules' effects and conditions.
+    /// </summary>
+    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
+    /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="rule">The rule to add</param>
+    [HttpPost]
+    [Authorize]
+    [ValidateAntiForgeryToken]
+    [Route("rules")]
+    public async Task<ActionResult> AddApplicationPolicyRule(string org, string app, [FromBody] PolicyRule rule)
+    {
+        if (!IsScopedToApp(rule, org, app))
+        {
+            return BadRequest(
+                "The rule needs an id, at least one subject and action, and resources that all name this app."
+            );
+        }
+
+        if (!System.IO.File.Exists(_repository.GetPolicyPath(org, app, null)))
+        {
+            return NotFound();
+        }
+
+        await _repository.AddPolicyRule(org, app, rule);
+        return Ok();
+    }
+
+    /// <summary>
+    /// Removes the Permit rules with the given id from the application policy. Deny rules are kept, since removing one
+    /// would grant more, and the other rules keep their effects and conditions.
+    /// </summary>
+    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
+    /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="ruleId">The id of the rule to remove</param>
+    [HttpDelete]
+    [Authorize]
+    [ValidateAntiForgeryToken]
+    [Route("rules")]
+    public async Task<ActionResult> RemoveApplicationPolicyRule(string org, string app, [FromQuery] string ruleId)
+    {
+        if (string.IsNullOrWhiteSpace(ruleId))
+        {
+            return BadRequest("The rule id is missing.");
+        }
+
+        if (!System.IO.File.Exists(_repository.GetPolicyPath(org, app, null)))
+        {
+            return NotFound();
+        }
+
+        await _repository.RemovePolicyRule(org, app, ruleId);
+        return Ok();
+    }
+
+    private static bool IsScopedToApp(PolicyRule rule, string org, string app) =>
+        !string.IsNullOrWhiteSpace(rule.RuleId)
+        && HasValues(rule.Subject)
+        && HasValues(rule.Actions)
+        && rule.Resources is { Count: > 0 }
+        && rule.Resources.TrueForAll(resource =>
+            resource is not null
+            && resource.Exists(value => NamesThis(value, "urn:altinn:org:", org, "[ORG]", "[org]"))
+            && resource.Exists(value => NamesThis(value, "urn:altinn:app:", app, "[APP]", "[app]"))
+        );
+
+    private static bool HasValues(List<string>? values) =>
+        values is { Count: > 0 } && values.TrueForAll(value => !string.IsNullOrWhiteSpace(value));
+
+    // Deploying the policy replaces these placeholders, and only these spellings, with the app's org and name.
+    private static bool NamesThis(string value, string prefix, params string[] names) =>
+        Array.Exists(names, name => value == prefix + name);
 
     /// <summary>
     /// Puts the resource policy, url PUT "/designer/api/org/app/apppolicy

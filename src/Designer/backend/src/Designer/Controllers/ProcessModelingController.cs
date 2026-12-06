@@ -165,7 +165,11 @@ public class ProcessModelingController : ControllerBase
         [FromQuery] string taskId,
         CancellationToken cancellationToken,
         [FromBody] List<string>? allowedContributors,
-        [FromQuery] List<string>? allowedContentTypes = null
+        [FromQuery] List<string>? allowedContentTypes = null,
+        [FromQuery] int? minCount = null,
+        [FromQuery] int? maxCount = null,
+        [FromQuery] string? actionRequiredToRead = null,
+        [FromQuery] string? actionRequiredToWrite = null
     )
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
@@ -176,6 +180,10 @@ public class ProcessModelingController : ControllerBase
             taskId,
             allowedContributors,
             allowedContentTypes,
+            minCount,
+            maxCount,
+            actionRequiredToRead,
+            actionRequiredToWrite,
             cancellationToken
         );
         return Ok();

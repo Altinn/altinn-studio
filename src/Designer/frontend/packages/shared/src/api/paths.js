@@ -183,6 +183,8 @@ export const userStarredRepoPath = (org, app) => `${apiBasePath}/user/starred/${
 
 // Policy Editor app
 export const appPolicyPath = (org, app) => `${apiBasePath}/${org}/${app}/policy`; // Get, Put
+export const appPolicyRulesPath = (org, app) => `${apiBasePath}/${org}/${app}/policy/rules`; // Post
+export const appPolicyRulePath = (org, app, ruleId) => `${appPolicyRulesPath(org, app)}?${s({ ruleId })}`; // Delete
 
 // Resourceadm
 export const resourcePolicyPath = (org, repo, id) => `${apiBasePath}/${org}/${repo}/policy/${id}`; // Get, Put
@@ -222,7 +224,7 @@ export const createInstancePath = (org, app, partyId, taskId) => `${instancesPat
 export const processEditorPath = (org, app) => `${apiBasePath}/${org}/${app}/process-modelling/process-definition`; // Get, Put
 export const processEditorDataTypesChangePath = (org, app) => `${apiBasePath}/${org}/${app}/process-modelling/data-types`; // Put
 export const processTaskTypePath = (org, app, taskId) => `${apiBasePath}/${org}/${app}/process-modelling/task-type/${taskId}`; // Get
-export const processEditorDataTypePath = (org, app, dataTypeId, taskId, allowedContentTypes) => `${apiBasePath}/${org}/${app}/process-modelling/data-type/${dataTypeId}?${s({ taskId, allowedContentTypes }, { arrayFormat: 'repeat' })}`; // Post, Delete
+export const processEditorDataTypePath = (org, app, dataTypeId, params) => `${apiBasePath}/${org}/${app}/process-modelling/data-type/${dataTypeId}?${s(params, { arrayFormat: 'repeat' })}`; // Post, Delete
 
 // Env
 export const envFilePath = () => `${basePath}/config/env.json`;

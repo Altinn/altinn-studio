@@ -174,6 +174,10 @@ public class ProcessModelingService : IProcessModelingService
         string taskId,
         List<string>? allowedContributors,
         List<string>? allowedContentTypes = null,
+        int? minCount = null,
+        int? maxCount = null,
+        string? actionRequiredToRead = null,
+        string? actionRequiredToWrite = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -194,7 +198,10 @@ public class ProcessModelingService : IProcessModelingService
                 Id = dataTypeId,
                 AllowedContentTypes =
                     allowedContentTypes?.Count > 0 ? allowedContentTypes : new List<string> { "application/json" },
-                MaxCount = 1,
+                MinCount = minCount ?? 0,
+                MaxCount = maxCount ?? 1,
+                ActionRequiredToRead = actionRequiredToRead,
+                ActionRequiredToWrite = actionRequiredToWrite,
             };
 
             bool isV9App = _appVersionService.IsV9App(altinnRepoEditingContext);

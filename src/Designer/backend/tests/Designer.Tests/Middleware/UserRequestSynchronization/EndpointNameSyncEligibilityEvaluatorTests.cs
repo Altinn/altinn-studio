@@ -41,6 +41,21 @@ public class EndpointNameSyncEligibilityEvaluatorTests
         Assert.True(isEligible);
     }
 
+    // Adding or removing a policy rule reads the policy file before it writes it, so every write to the file holds the
+    // same lock, on whichever instance handles it.
+    [Theory]
+    [InlineData(nameof(PolicyController.UpdateApplicationPolicy))]
+    [InlineData(nameof(PolicyController.AddApplicationPolicyRule))]
+    [InlineData(nameof(PolicyController.RemoveApplicationPolicyRule))]
+    public void IsEligibleForSynchronization_ApplicationPolicyWrite_ReturnsTrue(string actionName)
+    {
+        var evaluator = new EndpointNameSyncEligibilityEvaluator();
+
+        bool isEligible = evaluator.IsEligibleForSynchronization(CreateHttpContext("Policy", actionName));
+
+        Assert.True(isEligible);
+    }
+
     [Fact]
     public void IsEligibleForSynchronization_UnsupportedAction_ReturnsFalse()
     {
