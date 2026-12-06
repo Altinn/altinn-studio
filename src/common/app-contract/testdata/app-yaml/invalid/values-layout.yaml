@@ -1,4 +1,4 @@
-# deployment is not a field. The values.yaml layout is not app.yaml.
+# expect: /deployment UnknownField
 apiVersion: altinn.studio/v1
 kind: App
 deployment:

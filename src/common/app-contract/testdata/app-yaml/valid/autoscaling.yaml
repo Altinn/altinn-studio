@@ -1,8 +1,0 @@
-# The upgrade's file for most apps that set autoscaling in values.yaml.
-apiVersion: altinn.studio/v1
-kind: App
-spec:
-  scaling:
-    autoscaling:
-      min: 2
-      max: 10

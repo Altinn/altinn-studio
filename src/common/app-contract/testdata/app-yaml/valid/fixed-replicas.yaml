@@ -1,6 +1,0 @@
-# The upgrade's file for an app that turns autoscaling off.
-apiVersion: altinn.studio/v1
-kind: App
-spec:
-  scaling:
-    replicas: 1

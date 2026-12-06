@@ -1,4 +1,4 @@
-# the deploy sets the app's identity.
+# expect: /metadata UnknownField
 apiVersion: altinn.studio/v1
 kind: App
 metadata:

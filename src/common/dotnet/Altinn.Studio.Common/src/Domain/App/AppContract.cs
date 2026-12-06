@@ -1,0 +1,215 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+
+namespace Altinn.Studio.Common.Domain.App;
+
+/// <summary>
+/// The contract between an app and the runtime it runs in, from <c>src/common/app-contract</c>: the image labels that
+/// record a release's runtime version, which Altinn.App versions imply which runtime version, and what the runtime
+/// gives a deploy of each runtime version.
+/// </summary>
+/// <remarks>
+/// This assembly embeds the files it was built with. An older build of a component does not know a later runtime
+/// version, and says so through <see cref="RuntimeVersionStopReason.UnknownRuntimeVersion"/>.
+/// </remarks>
+public sealed record AppContract
+{
+    private const string ContractResource = "app-contract.json";
+    private const string RuntimeVersionResourcePrefix = "runtime-versions/";
+
+    private static readonly Lazy<AppContract> _embedded = new(ReadEmbedded);
+
+    internal AppContract(
+        ImageLabels imageLabels,
+        ValueList<RuntimeVersionSupport> formAppRuntimeVersions,
+        ValueList<RuntimeVersionSetup> runtimeVersions
+    )
+    {
+        ImageLabels = imageLabels;
+        FormAppRuntimeVersions = formAppRuntimeVersions;
+        RuntimeVersions = runtimeVersions;
+    }
+
+    /// <summary>The contract this assembly was built with.</summary>
+    public static AppContract Embedded => _embedded.Value;
+
+    /// <summary>The names of the labels that record a release on its image.</summary>
+    public ImageLabels ImageLabels { get; }
+
+    /// <summary>
+    /// The runtime version each range of Altinn.App versions implies, in order. The ranges do not overlap, so an
+    /// Altinn.App version implies at most one runtime version.
+    /// </summary>
+    public ValueList<RuntimeVersionSupport> FormAppRuntimeVersions { get; }
+
+    /// <summary>Each runtime version and what the runtime gives its deploys, in order.</summary>
+    public ValueList<RuntimeVersionSetup> RuntimeVersions { get; }
+
+    /// <summary>The setup of a runtime version, or <c>null</c> when this contract does not know the version.</summary>
+    public RuntimeVersionSetup? Find(RuntimeVersion version) => RuntimeVersions.FirstOrDefault(v => v.Version == version);
+
+    /// <summary>
+    /// Reads a contract from <c>app-contract.json</c> and the files of <c>runtime-versions</c>, by their names, such as
+    /// <c>9.json</c>.
+    /// </summary>
+    /// <exception cref="InvalidDataException">A file does not follow the contract's format.</exception>
+    public static AppContract Parse(string contract, IReadOnlyDictionary<string, string> runtimeVersionFiles) =>
+        AppContractParser.Parse(contract, runtimeVersionFiles);
+
+    private static AppContract ReadEmbedded()
+    {
+        Assembly assembly = typeof(AppContract).Assembly;
+        var versions = assembly
+            .GetManifestResourceNames()
+            .Where(name => name.StartsWith(RuntimeVersionResourcePrefix, StringComparison.Ordinal))
+            .ToDictionary(
+                name => name.Substring(RuntimeVersionResourcePrefix.Length),
+                name => Resource(assembly, name),
+                StringComparer.Ordinal
+            );
+        return Parse(Resource(assembly, ContractResource), versions);
+    }
+
+    private static string Resource(Assembly assembly, string name)
+    {
+        using Stream stream =
+            assembly.GetManifestResourceStream(name) ?? throw new InvalidOperationException($"{name} is not embedded.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+}
+
+/// <summary>The names of the labels that record a release on its image.</summary>
+/// <param name="RuntimeVersion">The runtime version. A release without it is legacy.</param>
+/// <param name="AltinnAppVersion">The exact Altinn.App version the app references, if it references one.</param>
+/// <param name="AppSpec">The <see cref="AppSpecJson"/> of a release with a runtime version.</param>
+public sealed record ImageLabels(string RuntimeVersion, string AltinnAppVersion, string AppSpec);
+
+/// <summary>What the runtime gives a deploy of a runtime version.</summary>
+/// <param name="Version">The runtime version.</param>
+/// <param name="Pod">What the app agrees with the pod around it on.</param>
+/// <param name="StartupValues">The environment variables, in the order a pod sets them.</param>
+/// <param name="RuntimeDirectory">The runtime directory's subdirectories.</param>
+/// <param name="ConfigurationOrder">The sources of the app's configuration, from the lowest to the highest.</param>
+public sealed record RuntimeVersionSetup(
+    RuntimeVersion Version,
+    PodSetup Pod,
+    ValueList<StartupValue> StartupValues,
+    RuntimeDirectory RuntimeDirectory,
+    ValueList<ConfigurationSource> ConfigurationOrder
+);
+
+/// <summary>What the app agrees with the pod around it on.</summary>
+/// <param name="Port">The port the app listens on.</param>
+/// <param name="BasePath">The path the app serves under, with <c>{org}</c> and <c>{app}</c> in it.</param>
+/// <param name="Probes">The path each probe calls.</param>
+public sealed record PodSetup(int Port, string BasePath, Probes Probes);
+
+/// <summary>The path each probe calls, under the base path.</summary>
+/// <param name="Startup">The startup probe's path.</param>
+/// <param name="Readiness">The readiness probe's path.</param>
+/// <param name="Liveness">The liveness probe's path.</param>
+public sealed record Probes(string Startup, string Readiness, string Liveness);
+
+/// <summary>An environment variable the runtime sets.</summary>
+/// <param name="Name">The variable's name.</param>
+/// <param name="Deployed">Its value in a deploy.</param>
+/// <param name="LocalRun">Its value in a local run, or <c>null</c> when a local run does not set it.</param>
+public sealed record StartupValue(string Name, StartupValueSource Deployed, StartupValueSource? LocalRun);
+
+/// <summary>
+/// Where a startup value comes from. A format has the placeholders <c>{org}</c>, <c>{app}</c>, <c>{appVersion}</c> and
+/// <c>{runtimeVersion}</c>, and in a deploy <c>$(NAME)</c> for a startup value set before it.
+/// </summary>
+public abstract record StartupValueSource
+{
+    private StartupValueSource() { }
+
+    /// <summary>The same value everywhere.</summary>
+    /// <param name="Value">The value.</param>
+    public sealed record Fixed(string Value) : StartupValueSource;
+
+    /// <summary>A value for each of some environments, and another for the rest.</summary>
+    /// <param name="Values">The environments with a value of their own.</param>
+    /// <param name="Otherwise">The value in every other environment.</param>
+    public sealed record ByEnvironment(ValueList<EnvironmentValue> Values, string Otherwise) : StartupValueSource;
+
+    /// <summary>A value made from the app's identity.</summary>
+    /// <param name="Template">The value, with placeholders.</param>
+    public sealed record Format(string Template) : StartupValueSource;
+
+    /// <summary>A field of the pod, which Kubernetes sets.</summary>
+    /// <param name="Path">The field's path, such as <c>metadata.uid</c>.</param>
+    public sealed record FieldRef(string Path) : StartupValueSource;
+
+    /// <summary>OpenTelemetry resource attributes, as <c>name=value</c> pairs joined by commas.</summary>
+    /// <param name="Values">The attributes, in order.</param>
+    public sealed record Attributes(ValueList<ResourceAttributeTemplate> Values) : StartupValueSource;
+
+    /// <summary>In a local run, a value studioctl chooses.</summary>
+    /// <param name="Optional">Whether studioctl may leave it unset.</param>
+    public sealed record Studioctl(bool Optional) : StartupValueSource;
+}
+
+/// <summary>A value for an environment.</summary>
+/// <param name="Environment">The environment.</param>
+/// <param name="Value">The value.</param>
+public sealed record EnvironmentValue(RuntimeEnvironment Environment, string Value);
+
+/// <summary>An OpenTelemetry resource attribute.</summary>
+/// <param name="Name">The attribute's name.</param>
+/// <param name="Template">Its value, with placeholders.</param>
+public sealed record ResourceAttributeTemplate(string Name, string Template);
+
+/// <summary>
+/// The runtime directory's subdirectories. The app loads <see cref="RuntimeConfiguration"/> and
+/// <see cref="AppSecrets"/> into its configuration, every JSON file in the order of their names, and each file of
+/// <see cref="ProvisionedSecrets"/> by its name.
+/// </summary>
+/// <param name="RuntimeConfiguration">Runtime configuration, the highest source of configuration.</param>
+/// <param name="AppSecrets">The secrets from the service owner's vault that the app may read.</param>
+/// <param name="ProvisionedSecrets">Secrets we provision for the app.</param>
+public sealed record RuntimeDirectory(
+    RuntimeSubdirectory RuntimeConfiguration,
+    RuntimeSubdirectory AppSecrets,
+    RuntimeSubdirectory ProvisionedSecrets
+);
+
+/// <summary>A subdirectory of the runtime directory.</summary>
+/// <param name="Name">Its name.</param>
+/// <param name="Files">The files the runtime writes into it.</param>
+public sealed record RuntimeSubdirectory(string Name, ValueList<RuntimeFile> Files);
+
+/// <summary>A file the runtime writes into the runtime directory.</summary>
+/// <param name="Name">Its name.</param>
+/// <param name="Section">The configuration section the app reads it as, for a provisioned secret.</param>
+/// <param name="Optional">Whether a deploy may lack it.</param>
+public sealed record RuntimeFile(string Name, string? Section, bool Optional);
+
+/// <summary>A source of the app's configuration.</summary>
+public enum ConfigurationSource
+{
+    /// <summary>Defaults in the app libraries.</summary>
+    LibraryDefaults,
+
+    /// <summary><c>appsettings.json</c>, then <c>appsettings.{environment}.json</c>.</summary>
+    AppSettings,
+
+    /// <summary>In development only: user secrets, then <c>appsettings.Local.json</c>.</summary>
+    DevelopmentSettings,
+
+    /// <summary>Environment variables.</summary>
+    EnvironmentVariables,
+
+    /// <summary>The command line.</summary>
+    CommandLine,
+
+    /// <summary>The app secrets in the runtime directory.</summary>
+    AppSecrets,
+
+    /// <summary>The runtime configuration in the runtime directory.</summary>
+    RuntimeConfiguration,
+}

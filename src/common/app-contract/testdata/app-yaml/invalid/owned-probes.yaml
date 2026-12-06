@@ -1,4 +1,4 @@
-# the probes are ours.
+# expect: /spec/readiness UnknownField
 apiVersion: altinn.studio/v1
 kind: App
 spec:

@@ -1,5 +1,3 @@
 apiVersion: altinn.studio/v1
 kind: App
-spec:
-  requests:
-    cpu: 250m
+spec: {}

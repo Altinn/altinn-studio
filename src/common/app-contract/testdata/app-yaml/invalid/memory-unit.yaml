@@ -1,7 +1,9 @@
-# memory in binary units.
+# expect: /spec/scaling/vertical/fixed/requests/memory InvalidValue
 apiVersion: altinn.studio/v1
 kind: App
 spec:
-  resources:
-    requests:
-      memory: 512MB
+  scaling:
+    vertical:
+      fixed:
+        requests:
+          memory: 512MB

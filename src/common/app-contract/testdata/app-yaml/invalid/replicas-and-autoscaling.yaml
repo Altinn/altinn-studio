@@ -1,9 +1,0 @@
-# scaling is one or the other, never both.
-apiVersion: altinn.studio/v1
-kind: App
-spec:
-  scaling:
-    replicas: 2
-    autoscaling:
-      min: 2
-      max: 10

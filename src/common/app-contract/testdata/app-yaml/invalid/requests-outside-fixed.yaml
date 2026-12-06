@@ -1,0 +1,9 @@
+# expect: /spec/scaling/vertical/requests UnknownField
+# expect: /spec/scaling/vertical NotOneVariant
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    vertical:
+      requests:
+        cpu: 250m

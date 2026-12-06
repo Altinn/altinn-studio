@@ -1,10 +1,7 @@
+# expect: /spec/resources UnknownField
 apiVersion: altinn.studio/v1
 kind: App
 spec:
   resources:
     requests:
       cpu: 250m
-      memory: 384Mi
-    limits:
-      cpu: "1"
-      memory: 1Gi

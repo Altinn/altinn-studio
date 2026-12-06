@@ -1,109 +1,63 @@
 package appcontract
 
 import (
-	"slices"
-	"strings"
 	"testing"
 )
 
-func TestContractFollowsItsSchema(t *testing.T) {
-	schema, err := compile(contractSchemaID, map[string][]byte{
-		contractSchemaID: contractSchemaJSON,
-		appSchemaID:      appSchemaJSON,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	document, err := decodeYAML(contractJSON)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := schema.Validate(document); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestLoadReadsEveryField(t *testing.T) {
-	if _, err := Load(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestRuntimeVersionsAreAscendingAndEachOnce(t *testing.T) {
+func TestLoadReadsTheContract(t *testing.T) {
 	contract := load(t)
-	for i := 1; i < len(contract.RuntimeVersions); i++ {
-		if contract.RuntimeVersions[i-1].Version >= contract.RuntimeVersions[i].Version {
+
+	if contract.ImageLabels.RuntimeVersion != "studio.altinn.app-runtime.version" ||
+		contract.ImageLabels.AltinnAppVersion != "studio.altinn.altinn-app.version" ||
+		contract.ImageLabels.AppSpec != "studio.altinn.app.spec" {
+		t.Errorf("the image labels are %+v", contract.ImageLabels)
+	}
+	for _, formApp := range contract.FormApp.RuntimeVersions {
+		if _, ok := contract.RuntimeVersion(formApp.RuntimeVersion); !ok {
 			t.Errorf(
-				"runtime version %d comes after %d",
-				contract.RuntimeVersions[i].Version,
-				contract.RuntimeVersions[i-1].Version,
+				"Altinn.App %s implies runtime version %d, which has no file",
+				formApp.AltinnAppVersions.From,
+				formApp.RuntimeVersion,
 			)
 		}
 	}
 }
 
-func TestSetupsGiveStartupValuesTheContractDefines(t *testing.T) {
-	contract := load(t)
-	for _, version := range contract.RuntimeVersions {
-		for _, name := range version.Setup.StartupValues {
-			if _, ok := contract.StartupValues[name]; !ok {
-				t.Errorf("runtime version %d gives %s, which startupValues does not define", version.Version, name)
-			}
-		}
-		values := version.Setup.StartupValues
-		if (len(version.Setup.RuntimeDirectory) > 0) != slices.Contains(values, "ALTINN_RUNTIME_DIRECTORY") {
-			t.Errorf(
-				"runtime version %d gives the runtime directory without ALTINN_RUNTIME_DIRECTORY, or the reverse",
-				version.Version,
-			)
-		}
-		if version.Setup.DataProtectionKeys != slices.Contains(values, "ALTINN_KEYS_DIRECTORY") {
-			t.Errorf(
-				"runtime version %d gives data protection keys without ALTINN_KEYS_DIRECTORY, or the reverse",
-				version.Version,
-			)
+func TestLoadReadsRuntimeVersionNine(t *testing.T) {
+	nine, ok := load(t).RuntimeVersion(9)
+	if !ok {
+		t.Fatal("runtime version 9 is missing")
+	}
+
+	if nine.Pod.Port != 5005 || nine.Pod.Probes.Readiness == "" {
+		t.Errorf("the pod is %+v", nine.Pod)
+	}
+	if nine.RuntimeDirectory.ProvisionedSecrets.Name != "provisioned-secrets" {
+		t.Errorf("the runtime directory is %+v", nine.RuntimeDirectory)
+	}
+	for _, value := range nine.StartupValues {
+		if value.Name == "" || !value.Deployed.isOne() {
+			t.Errorf("startup value %q does not have one source in a deploy: %+v", value.Name, value.Deployed)
 		}
 	}
 }
 
-func TestRuntimeDirectoryNamesAreDistinct(t *testing.T) {
-	directory := load(t).RuntimeDirectory
-	subdirectories := []Subdirectory{directory.RuntimeConfiguration, directory.AppSecrets, directory.ProvisionedSecrets}
-	seen := map[string]bool{}
-	for _, subdirectory := range subdirectories {
-		if seen[subdirectory.Name] {
-			t.Errorf("two subdirectories are named %s", subdirectory.Name)
-		}
-		seen[subdirectory.Name] = true
-		files := map[string]bool{}
-		for _, file := range subdirectory.Files {
-			if files[file.Name] || !strings.HasSuffix(file.Name, ".json") {
-				t.Errorf("%s/%s is there twice or is not JSON", subdirectory.Name, file.Name)
-			}
-			files[file.Name] = true
-		}
+func TestRuntimeVersionSaysWhenItDoesNotKnowAVersion(t *testing.T) {
+	if _, ok := load(t).RuntimeVersion(10); ok {
+		t.Error("runtime version 10 is not in the contract yet")
 	}
 }
 
-func TestConfigurationFilesAreListedInTheOrderTheyLoad(t *testing.T) {
-	directory := load(t).RuntimeDirectory
-	for _, subdirectory := range []Subdirectory{directory.RuntimeConfiguration, directory.AppSecrets} {
-		names := make([]string, 0, len(subdirectory.Files))
-		for _, file := range subdirectory.Files {
-			names = append(names, file.Name)
-		}
-		if !slices.IsSorted(names) {
-			t.Errorf("%s lists %v, which is not the order they load in", subdirectory.Name, names)
+func (v ValueSource) isOne() bool {
+	set := 0
+	for _, isSet := range []bool{
+		v.Value != nil, v.ByEnvironment != nil, v.Format != nil, v.FieldRef != nil, v.Attributes != nil,
+	} {
+		if isSet {
+			set++
 		}
 	}
-}
-
-func TestConfigurationOrderEndsWithAppSecretsThenRuntimeConfiguration(t *testing.T) {
-	order := load(t).ConfigurationOrder
-	if len(order) < 2 || order[len(order)-2].Source != "appSecrets" ||
-		order[len(order)-1].Source != "runtimeConfiguration" {
-		t.Errorf("the configuration order ends with %v", order)
-	}
+	return set == 1
 }
 
 func load(t *testing.T) Contract {

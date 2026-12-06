@@ -1,0 +1,203 @@
+package appcontract
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+)
+
+// The app spec's apiVersion and kind.
+const (
+	APIVersion = "altinn.studio/v1"
+	Kind       = "App"
+)
+
+var (
+	errNotOneVariant = errors.New("set exactly one of the choices")
+	errTrailingData  = errors.New("the spec has data after its object")
+	errOtherKind     = errors.New("the app spec is not " + APIVersion + " " + Kind)
+)
+
+// AppSpec is what an app needs from the runtime, as Designer records it on the release's image from the app's
+// deployment/app.yaml. Altinn.Studio.Common reads the file, and the fixtures in testdata/app-yaml show what it records.
+type AppSpec struct {
+	Spec       Spec   `json:"spec"`
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+}
+
+// Spec holds the settings for every environment, and what each environment sets differently.
+type Spec struct {
+	Settings
+
+	// RuntimeVersion is set only for an app without Altinn.App. The image label has the release's runtime version.
+	RuntimeVersion *int                `json:"runtimeVersion,omitempty"`
+	Environments   map[string]Settings `json:"environments,omitempty"`
+}
+
+// Settings are the settings an environment can set differently. A nil field gets the runtime's default.
+type Settings struct {
+	Scaling *Scaling `json:"scaling,omitempty"`
+	Secrets *Secrets `json:"secrets,omitempty"`
+}
+
+// Scaling is how the app scales. A nil direction gets the runtime's default.
+type Scaling struct {
+	Horizontal *HorizontalScaling `json:"horizontal,omitempty"`
+	Vertical   *VerticalScaling   `json:"vertical,omitempty"`
+}
+
+// HorizontalScaling is how many replicas the app has. One field is set.
+type HorizontalScaling struct {
+	Fixed       *FixedReplicas `json:"fixed,omitempty"`
+	Autoscaling *Autoscaling   `json:"autoscaling,omitempty"`
+}
+
+// FixedReplicas is the same number of replicas all the time.
+type FixedReplicas struct {
+	Replicas int `json:"replicas"`
+}
+
+// Autoscaling is between Min and Max replicas, by the app's CPU use in percent of the CPU it requests.
+type Autoscaling struct {
+	CPUUtilization *int `json:"cpuUtilization,omitempty"`
+	Min            int  `json:"min"`
+	Max            int  `json:"max"`
+}
+
+// VerticalScaling is how much CPU and memory each replica has. One field is set.
+type VerticalScaling struct {
+	Fixed *FixedResources `json:"fixed,omitempty"`
+}
+
+// FixedResources are the same requests and limits all the time. A nil field gets the runtime's default.
+type FixedResources struct {
+	Requests *ComputeResources `json:"requests,omitempty"`
+	Limits   *ComputeResources `json:"limits,omitempty"`
+}
+
+// ComputeResources are Kubernetes quantities, such as 250m and 512Mi. An empty field gets the runtime's default.
+type ComputeResources struct {
+	CPU    string `json:"cpu,omitempty"`
+	Memory string `json:"memory,omitempty"`
+}
+
+// Secrets says which of the service owner's secrets the app reads: the Names, or All. A non-nil empty Names is none.
+type Secrets struct {
+	Names []string `json:"names,omitempty"`
+	All   bool     `json:"all,omitempty"`
+}
+
+// ParseAppSpec reads the app spec from its image label. It refuses fields it does not know, so a spec from a later
+// Designer is never half read.
+func ParseAppSpec(label string) (AppSpec, error) {
+	var spec AppSpec
+	if err := decodeStrict([]byte(label), &spec); err != nil {
+		return AppSpec{}, fmt.Errorf("read the app spec: %w", err)
+	}
+	if spec.APIVersion != APIVersion || spec.Kind != Kind {
+		return AppSpec{}, fmt.Errorf("%w: it is %s %s", errOtherKind, spec.APIVersion, spec.Kind)
+	}
+	return spec, nil
+}
+
+// ForEnvironment returns the settings in an environment, by the name Designer uses, such as production or tt02. A
+// setting the environment has replaces the same setting as a whole: horizontal, vertical or secrets.
+func (s Spec) ForEnvironment(environment string) Settings {
+	settings := s.Settings
+	override, ok := s.Environments[environment]
+	if !ok {
+		return settings
+	}
+	if override.Scaling != nil {
+		scaling := Scaling{}
+		if settings.Scaling != nil {
+			scaling = *settings.Scaling
+		}
+		if override.Scaling.Horizontal != nil {
+			scaling.Horizontal = override.Scaling.Horizontal
+		}
+		if override.Scaling.Vertical != nil {
+			scaling.Vertical = override.Scaling.Vertical
+		}
+		settings.Scaling = &scaling
+	}
+	if override.Secrets != nil {
+		settings.Secrets = override.Secrets
+	}
+	return settings
+}
+
+// UnmarshalJSON reads one of fixed and autoscaling.
+func (h *HorizontalScaling) UnmarshalJSON(data []byte) error {
+	type plain HorizontalScaling
+	var value plain
+	if err := decodeStrict(data, &value); err != nil {
+		return err
+	}
+	if (value.Fixed == nil) == (value.Autoscaling == nil) {
+		return fmt.Errorf("horizontal: %w", errNotOneVariant)
+	}
+	*h = HorizontalScaling(value)
+	return nil
+}
+
+// UnmarshalJSON reads fixed.
+func (v *VerticalScaling) UnmarshalJSON(data []byte) error {
+	type plain VerticalScaling
+	var value plain
+	if err := decodeStrict(data, &value); err != nil {
+		return err
+	}
+	if value.Fixed == nil {
+		return fmt.Errorf("vertical: %w", errNotOneVariant)
+	}
+	*v = VerticalScaling(value)
+	return nil
+}
+
+// UnmarshalJSON reads one of names and all.
+func (s *Secrets) UnmarshalJSON(data []byte) error {
+	type plain Secrets
+	var value plain
+	if err := decodeStrict(data, &value); err != nil {
+		return err
+	}
+	if (value.Names == nil) == !value.All {
+		return fmt.Errorf("secrets: %w", errNotOneVariant)
+	}
+	*s = Secrets(value)
+	return nil
+}
+
+// MarshalJSON writes names when they are set, also when there are none.
+func (s Secrets) MarshalJSON() ([]byte, error) {
+	if s.All {
+		return []byte(`{"all":true}`), nil
+	}
+	names := s.Names
+	if names == nil {
+		names = []string{}
+	}
+	encoded, err := json.Marshal(struct {
+		Names []string `json:"names"`
+	}{names})
+	if err != nil {
+		return nil, fmt.Errorf("write secrets: %w", err)
+	}
+	return encoded, nil
+}
+
+func decodeStrict(data []byte, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return fmt.Errorf("decode: %w", err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errTrailingData
+	}
+	return nil
+}

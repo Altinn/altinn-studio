@@ -1,8 +1,8 @@
-# production is named production, as in values.production.yaml.
+# expect: /spec/environments/prod InvalidValue
 apiVersion: altinn.studio/v1
 kind: App
 spec:
   environments:
     prod:
-      scaling:
-        replicas: 2
+      secrets:
+        all: true
