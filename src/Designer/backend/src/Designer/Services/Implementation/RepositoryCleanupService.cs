@@ -113,7 +113,7 @@ internal sealed class RepositoryCleanupService : IRepositoryCleanupService
         {
             // Only deletions count toward the limit, so that folders that can't be deleted don't hold the others
             // back night after night. The job's timeout bounds a run in which every deletion fails. Past the limit,
-            // the rest are only counted, which reads folder names and no files, to show how many are left.
+            // the rest are only counted, which opens no repository, to show how many are left.
             foreach (
                 RepositoryCleanupLeftover leftover in _candidateSource.FindLeftovers(
                     scheduledForDeleteCutoff,

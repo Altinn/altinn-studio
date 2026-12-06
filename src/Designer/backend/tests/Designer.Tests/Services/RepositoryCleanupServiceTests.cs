@@ -29,7 +29,7 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
     private readonly DateTimeOffset _now = new(2026, 8, 11, 8, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task DeleteInactiveRepositoriesAsync_UsesLatestFileModification()
+    public async Task DeleteInactiveRepositoriesAsync_KeepsRepositoriesWithARecentFile()
     {
         var timeProvider = new FakeTimeProvider(_now);
         SchedulingSettings settings = CreateSettings();
@@ -568,6 +568,61 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         Assert.Empty(sourceLogger.Entries);
     }
 
+    [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_KeepsRepositoriesModifiedExactlyAtTheCutoff()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        string repositoryPath = CreateRepository("edge-app", _now.AddDays(-settings.RepositoryCleanup.RetentionDays));
+        RepositoryCleanupService service = CreateCleanupService(settings, timeProvider, CreateDirectoryCleaner());
+
+        RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
+
+        Assert.True(Directory.Exists(repositoryPath));
+        Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 0, 0), result);
+    }
+
+    [SkipOnOsPlatformsFact("WINDOWS")]
+    public async Task DeleteInactiveRepositoriesAsync_StopsReadingARepositoryAtItsFirstRecentFile()
+    {
+        // The scan reads a folder's files before its subfolders, so it meets the recent file in the repository's
+        // root before the subfolder it can't read. The root user is never denied, so the test has nothing to check
+        // as root.
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root")
+        {
+            return;
+        }
+
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        string repositoryPath = CreateRepository("active-app", _now.AddDays(-1));
+        string unreadableFolder = Path.Combine(repositoryPath, "unreadable");
+        Directory.CreateDirectory(unreadableFolder);
+        var scannerLogger = new CapturingLogger<RepositoryFileTimestampScanner>();
+        RepositoryCleanupService service = CreateCleanupService(
+            settings,
+            timeProvider,
+            CreateDirectoryCleaner(),
+            scannerLogger: scannerLogger
+        );
+        File.SetUnixFileMode(unreadableFolder, UnixFileMode.None);
+        try
+        {
+            RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
+
+            Assert.True(Directory.Exists(repositoryPath));
+            Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 0, 0), result);
+            Assert.Empty(scannerLogger.Entries);
+        }
+        finally
+        {
+            File.SetUnixFileMode(
+                unreadableFolder,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            );
+        }
+    }
+
     [SkipOnOsPlatformsFact("WINDOWS")]
     public async Task DeleteInactiveRepositoriesAsync_SkipsFoldersItCannotInspectAndContinues()
     {
@@ -639,7 +694,8 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         ILockService lockService = null,
         ILogger<RepositoryCleanupCandidateSource> sourceLogger = null,
         ILogger<RepositoryCleanupService> serviceLogger = null,
-        CustomTemplateSettings templateSettings = null
+        CustomTemplateSettings templateSettings = null,
+        ILogger<RepositoryFileTimestampScanner> scannerLogger = null
     )
     {
         if (lockService is null)
@@ -650,7 +706,9 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
             lockService = new LockService(lockProvider);
         }
 
-        var timestampScanner = new RepositoryFileTimestampScanner(NullLogger<RepositoryFileTimestampScanner>.Instance);
+        var timestampScanner = new RepositoryFileTimestampScanner(
+            scannerLogger ?? NullLogger<RepositoryFileTimestampScanner>.Instance
+        );
         var candidateSource = new RepositoryCleanupCandidateSource(
             new ServiceRepositorySettings { RepositoryLocation = _rootDirectory },
             templateSettings ?? new CustomTemplateSettings(),
