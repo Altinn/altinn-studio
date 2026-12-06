@@ -119,7 +119,7 @@ public class CreateTests
         _releaseServiceMock
             .Setup(rs => rs.CreateAsync(It.IsAny<ReleaseEntity>()))
             .ThrowsAsync(
-                new ReleaseAppException(
+                new ReleaseRefusedException(
                     ReleaseErrorCodes.AppSpecInvalid,
                     "deployment/app.yaml is not valid.",
                     ["/spec/x: is not a field"]
