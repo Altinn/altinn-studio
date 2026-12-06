@@ -27,6 +27,26 @@ describe('canUsersPayInTask', () => {
     expect(canUsersPayInTask([createRule({})], scope)).toBe(true);
   });
 
+  it('returns false when a rule grants only pay', () => {
+    expect(canUsersPayInTask([createRule({ actions: ['pay'] })], scope)).toBe(false);
+  });
+
+  it('returns true when the four actions are spread over two rules', () => {
+    const rules = [
+      createRule({ actions: ['read'], resources: [appResources] }),
+      createRule({ subject: ['urn:altinn:rolecode:priv'], actions: ['pay', 'confirm', 'reject'] }),
+    ];
+    expect(canUsersPayInTask(rules, scope)).toBe(true);
+  });
+
+  it('returns false when one of the four actions is granted only to the service owner', () => {
+    const { rules: serviceOwnerRules } = new PaymentPolicyBuilder(org, app).getDefaultPaymentPolicy(
+      taskId,
+    );
+    const rules = [...serviceOwnerRules, createRule({ actions: ['read', 'pay', 'reject'] })];
+    expect(canUsersPayInTask(rules, scope)).toBe(false);
+  });
+
   it('returns true when a rule grants pay in the whole app', () => {
     expect(canUsersPayInTask([createRule({ resources: [appResources] })], scope)).toBe(true);
   });

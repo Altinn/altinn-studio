@@ -2,17 +2,21 @@ import type { PolicyRule } from 'app-shared/types/Policy';
 
 type TaskScope = { org: string; app: string; taskId: string };
 
+// The payment component reads the task, confirms after the payment and rejects when the user goes back.
+const paymentActions = ['read', 'pay', 'confirm', 'reject'];
+
 /**
- * Whether the policy lets anyone other than the service owner pay in the task. It reads what the rules grant, not
- * their ids, since the developer may have written or renamed the rule in the policy editor.
+ * Whether the policy grants every action the payment component uses in the task to someone other than the service
+ * owner. The actions may come from different rules, such as read from an app-wide rule and the rest from a task rule.
+ * It reads what the rules grant, not their ids, since the developer may have written or renamed the rules in the policy
+ * editor.
  */
-export const canUsersPayInTask = (rules: PolicyRule[], scope: TaskScope): boolean =>
-  rules.some(
-    (rule) =>
-      rule.actions.includes('pay') &&
-      appliesToTask(rule, scope) &&
-      hasSubjectOtherThanServiceOwner(rule, scope.org),
+export const canUsersPayInTask = (rules: PolicyRule[], scope: TaskScope): boolean => {
+  const userRules = rules.filter(
+    (rule) => appliesToTask(rule, scope) && hasSubjectOtherThanServiceOwner(rule, scope.org),
   );
+  return paymentActions.every((action) => userRules.some((rule) => rule.actions.includes(action)));
+};
 
 // A resource list that names only this app covers the whole app. One that names anything else, such as another app,
 // another task or an end event, does not cover this task. Deploying the policy replaces the placeholders.
