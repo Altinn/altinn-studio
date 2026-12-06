@@ -26,9 +26,12 @@ public sealed class AppContractTests
           "runtimeDirectory": {
             "runtimeConfiguration": { "name": "runtime-config", "files": [] },
             "appSecrets": { "name": "app-secrets", "files": [] },
-            "provisionedSecrets": { "name": "provisioned-secrets", "files": [] }
+            "provisionedSecrets": { "name": "provisioned-secrets", "files": [ { "name": "app-codes.json" } ] }
           },
-          "configurationOrder": [ "appSettings", "runtimeConfiguration" ]
+          "formsApp": {
+            "configurationOrder": [ "appSettings", "runtimeConfiguration" ],
+            "provisionedSecrets": { "app-codes.json": { "section": "AppCodes" } }
+          }
         }
         """;
 
@@ -53,7 +56,7 @@ public sealed class AppContractTests
             new StartupValueSource.FieldRef("metadata.uid"),
             setup.StartupValues.Single(v => v.Name == "POD_UID").Deployed
         );
-        Assert.Equal(ConfigurationSource.RuntimeConfiguration, setup.ConfigurationOrder[^1]);
+        Assert.Equal(ConfigurationSource.RuntimeConfiguration, setup.FormsApp.ConfigurationOrder[^1]);
     }
 
     [Fact]
@@ -88,7 +91,7 @@ public sealed class AppContractTests
         {
             Assert.Equal(
                 [ConfigurationSource.AppSecrets, ConfigurationSource.RuntimeConfiguration],
-                setup.ConfigurationOrder.Skip(setup.ConfigurationOrder.Count - 2)
+                setup.FormsApp.ConfigurationOrder.Skip(setup.FormsApp.ConfigurationOrder.Count - 2)
             );
         }
     }
@@ -178,6 +181,17 @@ public sealed class AppContractTests
             .Replace("\"port\": 5005", "\"port\": 5005, \"port\": 5006", System.StringComparison.Ordinal);
 
         Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+    }
+
+    [Fact]
+    public void Parse_RefusesASectionForAFileTheRuntimeDirectoryDoesNotHave()
+    {
+        string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""")
+            .Replace("\"app-codes.json\": {", "\"other.json\": {", System.StringComparison.Ordinal);
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+
+        Assert.Contains("other.json", exception.Message, System.StringComparison.Ordinal);
     }
 
     [Fact]

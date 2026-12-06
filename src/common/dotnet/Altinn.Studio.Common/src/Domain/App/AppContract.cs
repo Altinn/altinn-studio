@@ -63,14 +63,27 @@ public sealed record ImageLabels(string RuntimeVersion, string FormsAppLibraryVe
 /// <param name="Pod">What the app agrees with the pod around it on.</param>
 /// <param name="StartupValues">The environment variables, in the order a pod sets them.</param>
 /// <param name="RuntimeDirectory">The runtime directory's subdirectories.</param>
-/// <param name="ConfigurationOrder">The sources of the app's configuration, from the lowest to the highest.</param>
+/// <param name="FormsApp">What is there for the forms app library, which other apps can leave alone.</param>
 public sealed record RuntimeVersionSetup(
     RuntimeVersion Version,
     PodSetup Pod,
     ValueList<StartupValue> StartupValues,
     RuntimeDirectory RuntimeDirectory,
-    ValueList<ConfigurationSource> ConfigurationOrder
+    FormsAppSetup FormsApp
 );
+
+/// <summary>What a runtime version has for the forms app library.</summary>
+/// <param name="ConfigurationOrder">The sources of the app's configuration, from the lowest to the highest.</param>
+/// <param name="ProvisionedSecretSections">The configuration section the library reads each provisioned secret as.</param>
+public sealed record FormsAppSetup(
+    ValueList<ConfigurationSource> ConfigurationOrder,
+    ValueList<ProvisionedSecretSection> ProvisionedSecretSections
+);
+
+/// <summary>The configuration section the forms app library reads a provisioned secret as.</summary>
+/// <param name="FileName">The file in the runtime directory's provisioned secrets.</param>
+/// <param name="Section">The configuration section, such as <c>MaskinportenSettings</c>.</param>
+public sealed record ProvisionedSecretSection(string FileName, string Section);
 
 /// <summary>What the app agrees with the pod around it on.</summary>
 /// <param name="Port">The port the app listens on.</param>
@@ -135,9 +148,9 @@ public sealed record EnvironmentValue(RuntimeEnvironment Environment, string Val
 public sealed record ResourceAttributeTemplate(string Name, string Template);
 
 /// <summary>
-/// The runtime directory's subdirectories. The app loads <see cref="RuntimeConfiguration"/> and
-/// <see cref="AppSecrets"/> into its configuration, every JSON file in the order of their names, and each file of
-/// <see cref="ProvisionedSecrets"/> by its name.
+/// The runtime directory's subdirectories, which the runtime writes for every app. The forms app library loads
+/// <see cref="RuntimeConfiguration"/> and <see cref="AppSecrets"/> into its configuration, every JSON file in the order
+/// of their names, and each file of <see cref="ProvisionedSecrets"/> by its name.
 /// </summary>
 /// <param name="RuntimeConfiguration">Runtime configuration, the highest source of configuration.</param>
 /// <param name="AppSecrets">The secrets from the service owner's vault that the app may read.</param>
@@ -155,9 +168,8 @@ public sealed record RuntimeSubdirectory(string Name, ValueList<RuntimeFile> Fil
 
 /// <summary>A file the runtime writes into the runtime directory.</summary>
 /// <param name="Name">Its name.</param>
-/// <param name="Section">The configuration section the app reads it as, for a provisioned secret.</param>
 /// <param name="Optional">Whether a deploy may lack it.</param>
-public sealed record RuntimeFile(string Name, string? Section, bool Optional);
+public sealed record RuntimeFile(string Name, bool Optional);
 
 /// <summary>A source of the app's configuration.</summary>
 public enum ConfigurationSource

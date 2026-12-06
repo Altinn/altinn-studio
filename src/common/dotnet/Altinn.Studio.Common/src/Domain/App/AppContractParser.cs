@@ -98,14 +98,33 @@ internal static class AppContractParser
 
         using JsonDocument document = Document(file.Value, name);
         var root = new Json(document.RootElement, name);
-        root.Only("pod", "startupValues", "runtimeDirectory", "configurationOrder");
+        root.Only("pod", "startupValues", "runtimeDirectory", "formsApp");
+        RuntimeDirectory directory = Directory(root.Required("runtimeDirectory"));
         return new RuntimeVersionSetup(
             version,
             Pod(root.Required("pod")),
             StartupValues(root.Required("startupValues")),
-            Directory(root.Required("runtimeDirectory")),
-            ConfigurationOrder(root.Required("configurationOrder"))
+            directory,
+            FormsApp(root.Required("formsApp"), directory)
         );
+    }
+
+    private static FormsAppSetup FormsApp(Json formsApp, RuntimeDirectory directory)
+    {
+        formsApp.Only("configurationOrder", "provisionedSecrets");
+        var sections = new List<ProvisionedSecretSection>();
+        foreach ((string fileName, Json file) in formsApp.Required("provisionedSecrets").Properties())
+        {
+            file.Only("section");
+            if (!directory.ProvisionedSecrets.Files.Any(f => f.Name == fileName))
+            {
+                throw file.Error($"{fileName} is not a file of the runtime directory's provisioned secrets.");
+            }
+
+            sections.Add(new ProvisionedSecretSection(fileName, file.Required("section").String()));
+        }
+
+        return new FormsAppSetup(ConfigurationOrder(formsApp.Required("configurationOrder")), [.. sections]);
     }
 
     private static PodSetup Pod(Json pod)
@@ -265,14 +284,8 @@ internal static class AppContractParser
         var files = new List<RuntimeFile>();
         foreach (Json file in subdirectory.Required("files").Items())
         {
-            file.Only("name", "section", "optional");
-            files.Add(
-                new RuntimeFile(
-                    file.Required("name").String(),
-                    file.Optional("section")?.String(),
-                    file.Optional("optional")?.Boolean() ?? false
-                )
-            );
+            file.Only("name", "optional");
+            files.Add(new RuntimeFile(file.Required("name").String(), file.Optional("optional")?.Boolean() ?? false));
         }
 
         return new RuntimeSubdirectory(subdirectory.Required("name").String(), [.. files]);

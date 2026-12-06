@@ -4,8 +4,9 @@ The contract between an app and the runtime it runs in: what the runtime gives e
 for in `deployment/app.yaml`.
 
 [app-contract.json](app-contract.json) has what is read before a release's runtime version is known. Each file in
-[runtime-versions](runtime-versions) has what the runtime gives a deploy of that version. A released version's file
-only gains entries, since a change that breaks apps makes a new version.
+[runtime-versions](runtime-versions) has what the runtime gives a deploy of that version: what every app gets, and in
+its own section what is there for the forms app library, which apps of other kinds can leave alone. A released
+version's file only gains entries, since a change that breaks apps makes a new version.
 
 The domain model reads the files, but loads none: a host passes them in.
 

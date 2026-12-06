@@ -109,7 +109,6 @@ type Subdirectory struct {
 // RuntimeFile is a file the runtime writes into a subdirectory.
 type RuntimeFile struct {
 	Name     string `json:"name"`
-	Section  string `json:"section,omitempty"`
 	Optional bool   `json:"optional,omitempty"`
 }
 
