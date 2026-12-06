@@ -51,6 +51,23 @@ public static class AppSpecJson
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
+    /// <summary>
+    /// Writes the settings in one environment, as <see cref="AppSpec.ForEnvironment"/> gives them, in the form the
+    /// spec has them.
+    /// </summary>
+    public static string WriteSettings(DeploymentSettings settings)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            Settings(writer, settings);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
     private static void Settings(Utf8JsonWriter writer, DeploymentSettings settings)
     {
         if (settings.Scaling is { Horizontal: not null } or { Vertical: not null })

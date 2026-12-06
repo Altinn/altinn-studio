@@ -2,40 +2,16 @@ package serviceowner
 
 import (
 	"errors"
-	"strings"
 	"testing"
 )
 
-func TestParse(t *testing.T) {
-	for value, want := range map[string]bool{
-		"ttd":                      true,
-		"ikta":                     true,
-		"a":                        true,
-		"brg2":                     true,
-		strings.Repeat("a", 40):    true,
-		"":                         false,
-		strings.Repeat("a", 41):    false,
-		"digdir-test":              false,
-		"TTD":                      false,
-		"t_d":                      false,
-		"ttd.apps":                 false,
-		" ttd":                     false,
-		"ttd\n":                    false,
-		"ttå":                      false,
-		"ttd,ikta":                 false,
-		"ttd; DROP TABLE apps; --": false,
-	} {
-		code, err := Parse(value)
-		if (err == nil) != want {
-			t.Errorf("Parse(%q) error = %v, want valid: %v", value, err, want)
-			continue
-		}
-		if want && code.String() != value {
-			t.Errorf("Parse(%q) = %q", value, code)
-		}
-		if !want && (!errors.Is(err, ErrInvalidCode) || !code.IsZero()) {
-			t.Errorf("Parse(%q) = %q, %v, want the zero Code and ErrInvalidCode", value, code, err)
-		}
+// The cases of the rule itself are in src/common/domain-tests, which checks the .NET model against them too.
+func TestParseRefusesWithErrInvalidCodeAndTheZeroCode(t *testing.T) {
+	if code, err := Parse("TTD"); !errors.Is(err, ErrInvalidCode) || !code.IsZero() {
+		t.Errorf("Parse(TTD) = %q, %v, want the zero Code and ErrInvalidCode", code, err)
+	}
+	if code, err := Parse("ttd"); err != nil || code.String() != "ttd" {
+		t.Errorf("Parse(ttd) = %q, %v", code, err)
 	}
 }
 

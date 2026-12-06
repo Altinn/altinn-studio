@@ -13,8 +13,18 @@ internal static class AppContractParser
 {
     private const string FileExtension = ".json";
     private const int MaxPort = 65535;
+    private const int MaxPortName = 15;
 
-    private static readonly string[] _placeholders = ["{org}", "{app}", "{appVersion}", "{runtimeVersion}"];
+    private const string EnvironmentPlaceholder = "{environment}";
+
+    private static readonly string[] _placeholders =
+    [
+        "{org}",
+        "{app}",
+        "{appVersion}",
+        "{runtimeVersion}",
+        EnvironmentPlaceholder,
+    ];
 
     public static AppContract Parse(string contract, IReadOnlyDictionary<string, string> runtimeVersionFiles)
     {
@@ -44,7 +54,7 @@ internal static class AppContractParser
             if (!setups.Any(s => s.Version == range.Version))
             {
                 throw new InvalidDataException(
-                    $"app-contract.json gives Altinn.App {range.From.Value} runtime version {range.Version}, which "
+                    $"app-contract.json gives the forms app library {range.From.Value} runtime version {range.Version}, which "
                         + $"has no runtime-versions/{range.Version}{FileExtension}."
                 );
             }
@@ -56,7 +66,7 @@ internal static class AppContractParser
             if (ordered[i].From < ordered[i - 1].Before)
             {
                 throw new InvalidDataException(
-                    $"app-contract.json has overlapping Altinn.App versions for runtime versions "
+                    $"app-contract.json has overlapping library versions for runtime versions "
                         + $"{ordered[i - 1].Version} and {ordered[i].Version}."
                 );
             }
@@ -98,31 +108,193 @@ internal static class AppContractParser
 
         using JsonDocument document = Document(file.Value, name);
         var root = new Json(document.RootElement, name);
-        root.Only("pod", "startupValues", "runtimeDirectory", "configurationOrder");
+        root.Only("ports", "routes", "health", "startupValues", "runtimeDirectory", "runtimeConfiguration", "formsApp");
+        RuntimeDirectory directory = Directory(root.Required("runtimeDirectory"));
+        ValueList<Port> ports = Ports(root.Required("ports"));
         return new RuntimeVersionSetup(
             version,
-            Pod(root.Required("pod")),
+            ports,
+            [.. root.Required("routes").Items().Select(route => Route(route, ports))],
+            Health(root.Required("health"), ports),
             StartupValues(root.Required("startupValues")),
-            Directory(root.Required("runtimeDirectory")),
-            ConfigurationOrder(root.Required("configurationOrder"))
+            directory,
+            Keys(root.Required("runtimeConfiguration"), []),
+            FormsApp(root.Required("formsApp"), directory)
         );
     }
 
-    private static PodSetup Pod(Json pod)
+    private static FormsAppSetup FormsApp(Json formsApp, RuntimeDirectory directory)
     {
-        pod.Only("port", "basePath", "probes");
-        Json probes = pod.Required("probes");
-        probes.Only("startup", "readiness", "liveness");
-        Json port = pod.Required("port");
-        return new PodSetup(
-            port.Integer() is >= 1 and <= MaxPort ? port.Integer() : throw port.Error("This is not a TCP port."),
-            pod.Required("basePath").String(),
-            new Probes(
-                probes.Required("startup").String(),
-                probes.Required("readiness").String(),
-                probes.Required("liveness").String()
-            )
+        formsApp.Only("configurationOrder", "provisionedSecrets", "features", "runtimeConfiguration");
+        var sections = new List<ProvisionedSecretSection>();
+        foreach ((string fileName, Json file) in formsApp.Required("provisionedSecrets").Properties())
+        {
+            file.Only("section");
+            if (!directory.ProvisionedSecrets.Files.Any(f => f.Name == fileName))
+            {
+                throw file.Error($"{fileName} is not a file of the runtime directory's provisioned secrets.");
+            }
+
+            sections.Add(new ProvisionedSecretSection(fileName, file.Required("section").String()));
+        }
+
+        ValueList<Feature> features = Features(formsApp.Required("features"));
+        return new FormsAppSetup(
+            ConfigurationOrder(formsApp.Required("configurationOrder")),
+            [.. sections],
+            features,
+            Keys(formsApp.Required("runtimeConfiguration"), features)
         );
+    }
+
+    private static ValueList<Feature> Features(Json features) =>
+        [
+            .. features
+                .Properties()
+                .Select(feature =>
+                {
+                    feature.Value.Only("onlyIn");
+                    return new Feature(feature.Name, Environments(feature.Value.Optional("onlyIn")));
+                }),
+        ];
+
+    private static ValueList<RuntimeConfigurationKey> Keys(Json keys, ValueList<Feature> features)
+    {
+        var result = new List<RuntimeConfigurationKey>();
+        foreach ((string name, Json key) in keys.Properties())
+        {
+            key.Only("required", "appliesWhileRunning", "deployed", "localRun", "unavailableIn");
+            result.Add(
+                new RuntimeConfigurationKey(
+                    name,
+                    Requirement(key.Required("required"), features),
+                    key.Required("appliesWhileRunning").Boolean(),
+                    key.Optional("deployed") is { } deployed ? Enum<RuntimeConfigurationFile>(deployed) : null,
+                    key.Required("localRun").Boolean(),
+                    Environments(key.Optional("unavailableIn"))
+                )
+            );
+        }
+
+        return [.. result];
+    }
+
+    private static KeyRequirement Requirement(Json required, ValueList<Feature> features)
+    {
+        if (required.IsString)
+        {
+            return required.String() switch
+            {
+                "always" => new KeyRequirement.Always(),
+                "optional" => new KeyRequirement.NotRequired(),
+                string other => throw required.Error($"{other} is not always, optional or a feature."),
+            };
+        }
+
+        // Only the forms app library has features, so a key every app gets cannot depend on one.
+        required.Only("feature");
+        string feature = required.Required("feature").String();
+        return features.Any(f => f.Name == feature)
+            ? new KeyRequirement.ForFeature(feature)
+            : throw required.Error($"{feature} is not one of the forms app library's features.");
+    }
+
+    private static ValueList<RuntimeEnvironment> Environments(Json? list)
+    {
+        var environments = new List<RuntimeEnvironment>();
+        foreach (Json item in list?.Items() ?? [])
+        {
+            string name = item.String();
+            if (name == "prod" || !RuntimeEnvironment.TryParse(name, out RuntimeEnvironment environment))
+            {
+                throw item.Error($"{name} is not an environment's name, such as production or tt02.");
+            }
+
+            environments.Add(environment);
+        }
+
+        return [.. environments];
+    }
+
+    // The file names a value in camel case, such as appSecrets for AppSecrets.
+    private static T Enum<T>(Json value)
+        where T : struct
+    {
+        string name = value.String();
+        T known = default;
+        // Only a name of one value: Enum.TryParse also takes numbers and lists such as "a, b".
+        bool parsed =
+            AsciiText.IsLower(name[0])
+            && name.All(AsciiText.IsLetter)
+            && System.Enum.TryParse(char.ToUpperInvariant(name[0]) + name.Substring(1), out known);
+        return parsed ? known : throw value.Error($"{name} is not a {typeof(T).Name}.");
+    }
+
+    private static ValueList<Port> Ports(Json list)
+    {
+        var ports = new List<Port>();
+        foreach (Json item in list.Items())
+        {
+            item.Only("name", "port");
+            string name = item.Required("name").String();
+            Json number = item.Required("port");
+            if (
+                name.Length > MaxPortName
+                || !AsciiText.IsLower(name[0])
+                || !name.All(c => AsciiText.IsLower(c) || AsciiText.IsDigit(c) || c == '-')
+            )
+            {
+                throw item.Error($"{name} is not a port's name: lowercase letters, digits and hyphens, up to 15.");
+            }
+
+            if (number.Integer() is < 1 or > MaxPort)
+            {
+                throw number.Error("This is not a TCP port.");
+            }
+
+            if (ports.Any(p => p.Name == name || p.Number == number.Integer()))
+            {
+                throw item.Error($"{name} or its number is there twice.");
+            }
+
+            ports.Add(new Port(name, number.Integer()));
+        }
+
+        return ports.Count > 0 ? [.. ports] : throw list.Error("The app listens on at least one port.");
+    }
+
+    private static Route Route(Json route, ValueList<Port> ports)
+    {
+        route.Only("path", "port");
+        return new Route(Path(route.Required("path")), PortName(route.Required("port"), ports));
+    }
+
+    private static HealthChecks Health(Json health, ValueList<Port> ports)
+    {
+        health.Only("startup", "readiness", "liveness");
+        return new HealthChecks(
+            Check(health.Required("startup"), ports),
+            Check(health.Required("readiness"), ports),
+            Check(health.Required("liveness"), ports)
+        );
+
+        static HealthCheck Check(Json check, ValueList<Port> ports)
+        {
+            check.Only("port", "path");
+            return new HealthCheck(PortName(check.Required("port"), ports), Path(check.Required("path")));
+        }
+    }
+
+    private static string PortName(Json value, ValueList<Port> ports)
+    {
+        string name = value.String();
+        return ports.Any(p => p.Name == name) ? name : throw value.Error($"No port is named {name}.");
+    }
+
+    private static string Path(Json value)
+    {
+        string path = value.String();
+        return path[0] == '/' ? path : throw value.Error($"{path} does not start with /.");
     }
 
     private static ValueList<StartupValue> StartupValues(Json list)
@@ -224,6 +396,14 @@ internal static class AppContractParser
                     );
                 }
 
+                // A local run is in no environment.
+                if (placeholder == EnvironmentPlaceholder && !deployed)
+                {
+                    throw value.Error(
+                        $"'{template}' has {EnvironmentPlaceholder}, which a local run has no value for."
+                    );
+                }
+
                 i += placeholder.Length;
             }
             else if (template[i] == '$' && i + 1 < template.Length && template[i + 1] == '(')
@@ -265,14 +445,8 @@ internal static class AppContractParser
         var files = new List<RuntimeFile>();
         foreach (Json file in subdirectory.Required("files").Items())
         {
-            file.Only("name", "section", "optional");
-            files.Add(
-                new RuntimeFile(
-                    file.Required("name").String(),
-                    file.Optional("section")?.String(),
-                    file.Optional("optional")?.Boolean() ?? false
-                )
-            );
+            file.Only("name", "optional");
+            files.Add(new RuntimeFile(file.Required("name").String(), file.Optional("optional")?.Boolean() ?? false));
         }
 
         return new RuntimeSubdirectory(subdirectory.Required("name").String(), [.. files]);
@@ -283,17 +457,10 @@ internal static class AppContractParser
         var sources = new List<ConfigurationSource>();
         foreach (Json item in list.Items())
         {
-            string name = item.String();
-            // The file names a source in camel case, such as appSecrets for AppSecrets.
-            // Only a name of one source: Enum.TryParse also takes numbers and lists such as "a, b".
-            ConfigurationSource known = default;
-            bool parsed =
-                AsciiText.IsLower(name[0])
-                && name.All(AsciiText.IsLetter)
-                && Enum.TryParse(char.ToUpperInvariant(name[0]) + name.Substring(1), out known);
-            if (!parsed || sources.Contains(known))
+            ConfigurationSource known = Enum<ConfigurationSource>(item);
+            if (sources.Contains(known))
             {
-                throw item.Error($"{name} is not a source of configuration, or is there twice.");
+                throw item.Error($"{known} is there twice.");
             }
 
             sources.Add(known);
@@ -389,6 +556,8 @@ internal static class AppContractParser
             element.ValueKind is JsonValueKind.True or JsonValueKind.False
                 ? element.GetBoolean()
                 : throw Error("This is not true or false.");
+
+        public bool IsString => element.ValueKind == JsonValueKind.String;
 
         public InvalidDataException Error(string message) => new($"{Path}: {message}");
 

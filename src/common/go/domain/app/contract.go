@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -9,6 +10,8 @@ import (
 )
 
 const runtimeVersionDirectory = "runtime-versions"
+
+var errUnknownPort = errors.New("no port has the name")
 
 // Contract is the contract between an app and the runtime: app-contract.json and the files of runtime-versions in
 // src/common/app-contract. It has the parts that Go components use. Altinn.Studio.Common reads all of it and refuses
@@ -46,33 +49,50 @@ type VersionRange struct {
 // RuntimeVersion is what the runtime gives a deploy of a runtime version.
 type RuntimeVersion struct {
 	RuntimeDirectory RuntimeDirectory `json:"runtimeDirectory"`
-	Pod              Pod              `json:"pod"`
+	Health           HealthChecks     `json:"health"`
+	Ports            []Port           `json:"ports"`
+	Routes           []Route          `json:"routes"`
 	StartupValues    []StartupValue   `json:"startupValues"`
 	Version          int              `json:"-"`
 }
 
-// Pod is what the app agrees with the pod around it on.
-type Pod struct {
-	BasePath string `json:"basePath"`
-	Probes   Probes `json:"probes"`
-	Port     int    `json:"port"`
+// Port is a port the app listens on. Only apps and services in the runtime reach it, unless a Route leads to it: a
+// port is public only through a route.
+type Port struct {
+	Name   string `json:"name"`
+	Number int    `json:"port"`
 }
 
-// Probes holds the path each probe calls.
-type Probes struct {
-	Startup   string `json:"startup"`
-	Readiness string `json:"readiness"`
-	Liveness  string `json:"liveness"`
+// Route is a public path, with {org} and {app} in it, that leads to the port with the name Port. The app gets the
+// requests with the path as it is.
+type Route struct {
+	Path string `json:"path"`
+	Port string `json:"port"`
 }
 
-// StartupValue is an environment variable the runtime sets, in the order a pod sets them.
+// HealthChecks is how the runtime checks the app's health. It waits for Startup to pass before it starts the other
+// checks, sends the app traffic only while Readiness passes, and restarts the app when Liveness fails.
+type HealthChecks struct {
+	Startup   HealthCheck `json:"startup"`
+	Readiness HealthCheck `json:"readiness"`
+	Liveness  HealthCheck `json:"liveness"`
+}
+
+// HealthCheck is a request to Path on the port with the name Port, which passes when the app answers with success.
+type HealthCheck struct {
+	Port string `json:"port"`
+	Path string `json:"path"`
+}
+
+// StartupValue is an environment variable the runtime sets, in the order the runtime sets them.
 type StartupValue struct {
 	Name     string      `json:"name"`
 	Deployed ValueSource `json:"deployed"`
 }
 
 // ValueSource is where a startup value comes from in a deploy. One field is set. A template has the placeholders
-// {org}, {app}, {appVersion} and {runtimeVersion}, and $(NAME) for a startup value set before it.
+// {org}, {app}, {appVersion}, {runtimeVersion}, {environment} for the environment's name as deployment/app.yaml names
+// it, such as production or tt02, and $(NAME) for a startup value set before it.
 type ValueSource struct {
 	Value         *string        `json:"value,omitempty"`
 	ByEnvironment *ByEnvironment `json:"byEnvironment,omitempty"`
@@ -109,7 +129,6 @@ type Subdirectory struct {
 // RuntimeFile is a file the runtime writes into a subdirectory.
 type RuntimeFile struct {
 	Name     string `json:"name"`
-	Section  string `json:"section,omitempty"`
 	Optional bool   `json:"optional,omitempty"`
 }
 
@@ -156,5 +175,27 @@ func parseRuntimeVersion(name string, content []byte) (RuntimeVersion, error) {
 		return RuntimeVersion{}, fmt.Errorf("read %s/%s: %w", runtimeVersionDirectory, name, err)
 	}
 	version.Version = number
+	if err := version.checkPortNames(); err != nil {
+		return RuntimeVersion{}, fmt.Errorf("read %s/%s: %w", runtimeVersionDirectory, name, err)
+	}
 	return version, nil
+}
+
+// A route or a health check that names no port would lead nowhere.
+func (v RuntimeVersion) checkPortNames() error {
+	names := map[string]bool{}
+	for _, port := range v.Ports {
+		names[port.Name] = true
+	}
+	used := make([]string, 0, 3+len(v.Routes))
+	used = append(used, v.Health.Startup.Port, v.Health.Readiness.Port, v.Health.Liveness.Port)
+	for _, route := range v.Routes {
+		used = append(used, route.Port)
+	}
+	for _, name := range used {
+		if !names[name] {
+			return fmt.Errorf("%w: %q", errUnknownPort, name)
+		}
+	}
+	return nil
 }

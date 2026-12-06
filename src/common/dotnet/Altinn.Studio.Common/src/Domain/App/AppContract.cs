@@ -60,29 +60,64 @@ public sealed record ImageLabels(string RuntimeVersion, string FormsAppLibraryVe
 
 /// <summary>What the runtime gives a deploy of a runtime version.</summary>
 /// <param name="Version">The runtime version.</param>
-/// <param name="Pod">What the app agrees with the pod around it on.</param>
-/// <param name="StartupValues">The environment variables, in the order a pod sets them.</param>
+/// <param name="Ports">The ports the app listens on.</param>
+/// <param name="Routes">The public paths that lead to the app's ports.</param>
+/// <param name="Health">How the runtime checks the app's health.</param>
+/// <param name="StartupValues">The environment variables, in the order the runtime sets them.</param>
 /// <param name="RuntimeDirectory">The runtime directory's subdirectories.</param>
-/// <param name="ConfigurationOrder">The sources of the app's configuration, from the lowest to the highest.</param>
+/// <param name="RuntimeConfiguration">The keys of runtime configuration that every app gets, in the file's order.</param>
+/// <param name="FormsApp">What is there for the forms app library, which other apps can leave alone.</param>
 public sealed record RuntimeVersionSetup(
     RuntimeVersion Version,
-    PodSetup Pod,
+    ValueList<Port> Ports,
+    ValueList<Route> Routes,
+    HealthChecks Health,
     ValueList<StartupValue> StartupValues,
     RuntimeDirectory RuntimeDirectory,
-    ValueList<ConfigurationSource> ConfigurationOrder
+    ValueList<RuntimeConfigurationKey> RuntimeConfiguration,
+    FormsAppSetup FormsApp
 );
 
-/// <summary>What the app agrees with the pod around it on.</summary>
-/// <param name="Port">The port the app listens on.</param>
-/// <param name="BasePath">The path the app serves under, with <c>{org}</c> and <c>{app}</c> in it.</param>
-/// <param name="Probes">The path each probe calls.</param>
-public sealed record PodSetup(int Port, string BasePath, Probes Probes);
+/// <summary>What a runtime version has for the forms app library.</summary>
+/// <param name="ConfigurationOrder">The sources of the app's configuration, from the lowest to the highest.</param>
+/// <param name="ProvisionedSecretSections">The configuration section the library reads each provisioned secret as.</param>
+/// <param name="Features">What an app can turn on that needs runtime configuration, in the file's order.</param>
+/// <param name="RuntimeConfiguration">The keys of runtime configuration that only the library reads.</param>
+public sealed record FormsAppSetup(
+    ValueList<ConfigurationSource> ConfigurationOrder,
+    ValueList<ProvisionedSecretSection> ProvisionedSecretSections,
+    ValueList<Feature> Features,
+    ValueList<RuntimeConfigurationKey> RuntimeConfiguration
+);
 
-/// <summary>The path each probe calls, under the base path.</summary>
-/// <param name="Startup">The startup probe's path.</param>
-/// <param name="Readiness">The readiness probe's path.</param>
-/// <param name="Liveness">The liveness probe's path.</param>
-public sealed record Probes(string Startup, string Readiness, string Liveness);
+/// <summary>The configuration section the forms app library reads a provisioned secret as.</summary>
+/// <param name="FileName">The file in the runtime directory's provisioned secrets.</param>
+/// <param name="Section">The configuration section, such as <c>MaskinportenSettings</c>.</param>
+public sealed record ProvisionedSecretSection(string FileName, string Section);
+
+/// <summary>
+/// A port the app listens on. Only apps and services in the runtime reach it, unless a <see cref="Route"/> leads to
+/// it: a port is public only through a route.
+/// </summary>
+/// <param name="Name">The name that routes and health checks refer to it by, such as <c>http</c>.</param>
+/// <param name="Number">The port number.</param>
+public sealed record Port(string Name, int Number);
+
+/// <summary>A public path that leads to one of the app's ports. The app gets the requests with the path as it is.</summary>
+/// <param name="Path">The path, with <c>{org}</c> and <c>{app}</c> in it.</param>
+/// <param name="Port">The name of the port.</param>
+public sealed record Route(string Path, string Port);
+
+/// <summary>How the runtime checks the app's health.</summary>
+/// <param name="Startup">The runtime waits for it to pass before it starts the other checks.</param>
+/// <param name="Readiness">The runtime sends the app traffic only while it passes.</param>
+/// <param name="Liveness">The runtime restarts the app when it fails.</param>
+public sealed record HealthChecks(HealthCheck Startup, HealthCheck Readiness, HealthCheck Liveness);
+
+/// <summary>A request the runtime sends to check the app's health, which passes when the app answers with success.</summary>
+/// <param name="Port">The name of the port.</param>
+/// <param name="Path">The path on the port, not under a route.</param>
+public sealed record HealthCheck(string Port, string Path);
 
 /// <summary>An environment variable the runtime sets.</summary>
 /// <param name="Name">The variable's name.</param>
@@ -92,7 +127,9 @@ public sealed record StartupValue(string Name, StartupValueSource Deployed, Star
 
 /// <summary>
 /// Where a startup value comes from. A format has the placeholders <c>{org}</c>, <c>{app}</c>, <c>{appVersion}</c> and
-/// <c>{runtimeVersion}</c>, and in a deploy <c>$(NAME)</c> for a startup value set before it.
+/// <c>{runtimeVersion}</c>. In a deploy it also has <c>{environment}</c>, the environment's name as
+/// <c>deployment/app.yaml</c> names it, such as <c>production</c> or <c>tt02</c>, and <c>$(NAME)</c> for a startup value
+/// set before it.
 /// </summary>
 public abstract record StartupValueSource
 {
@@ -135,9 +172,9 @@ public sealed record EnvironmentValue(RuntimeEnvironment Environment, string Val
 public sealed record ResourceAttributeTemplate(string Name, string Template);
 
 /// <summary>
-/// The runtime directory's subdirectories. The app loads <see cref="RuntimeConfiguration"/> and
-/// <see cref="AppSecrets"/> into its configuration, every JSON file in the order of their names, and each file of
-/// <see cref="ProvisionedSecrets"/> by its name.
+/// The runtime directory's subdirectories, which the runtime writes for every app. The forms app library loads
+/// <see cref="RuntimeConfiguration"/> and <see cref="AppSecrets"/> into its configuration, every JSON file in the order
+/// of their names, and each file of <see cref="ProvisionedSecrets"/> by its name.
 /// </summary>
 /// <param name="RuntimeConfiguration">Runtime configuration, the highest source of configuration.</param>
 /// <param name="AppSecrets">The secrets from the service owner's vault that the app may read.</param>
@@ -155,9 +192,60 @@ public sealed record RuntimeSubdirectory(string Name, ValueList<RuntimeFile> Fil
 
 /// <summary>A file the runtime writes into the runtime directory.</summary>
 /// <param name="Name">Its name.</param>
-/// <param name="Section">The configuration section the app reads it as, for a provisioned secret.</param>
 /// <param name="Optional">Whether a deploy may lack it.</param>
-public sealed record RuntimeFile(string Name, string? Section, bool Optional);
+public sealed record RuntimeFile(string Name, bool Optional);
+
+/// <summary>
+/// Something an app turns on in its own files, such as eFormidling, which needs runtime configuration only when it is on.
+/// </summary>
+/// <param name="Name">The feature's name, such as <c>eFormidling</c>.</param>
+/// <param name="OnlyIn">
+/// The only environments that supply its configuration, or empty when every environment and a local run do. An app
+/// that turns it on elsewhere fails its startup check.
+/// </param>
+public sealed record Feature(string Name, ValueList<RuntimeEnvironment> OnlyIn);
+
+/// <summary>A key of runtime configuration, which the runtime supplies and the app does not.</summary>
+/// <param name="Name">The configuration key, such as <c>PlatformSettings:ApiStorageEndpoint</c>.</param>
+/// <param name="Required">When the app's startup check requires it.</param>
+/// <param name="AppliesWhileRunning">Whether a change reaches a running app without a restart.</param>
+/// <param name="Deployed">The file of <c>runtime-config</c> that supplies it in a deploy, or <c>null</c> for none.</param>
+/// <param name="LocalRun">Whether studioctl supplies it in a local run.</param>
+/// <param name="UnavailableIn">The environments that do not supply it.</param>
+public sealed record RuntimeConfigurationKey(
+    string Name,
+    KeyRequirement Required,
+    bool AppliesWhileRunning,
+    RuntimeConfigurationFile? Deployed,
+    bool LocalRun,
+    ValueList<RuntimeEnvironment> UnavailableIn
+);
+
+/// <summary>When the startup check requires a key.</summary>
+public abstract record KeyRequirement
+{
+    private KeyRequirement() { }
+
+    /// <summary>Always.</summary>
+    public sealed record Always : KeyRequirement;
+
+    /// <summary>Never: the app works without it.</summary>
+    public sealed record NotRequired : KeyRequirement;
+
+    /// <summary>When the app has turned a feature on.</summary>
+    /// <param name="Feature">The feature's name.</param>
+    public sealed record ForFeature(string Feature) : KeyRequirement;
+}
+
+/// <summary>A file of <c>runtime-config</c> that the deploy writes.</summary>
+public enum RuntimeConfigurationFile
+{
+    /// <summary><c>10-common.json</c>, the same in every environment.</summary>
+    Common,
+
+    /// <summary><c>20-environment.json</c>, for the environment.</summary>
+    Environment,
+}
 
 /// <summary>A source of the app's configuration.</summary>
 public enum ConfigurationSource

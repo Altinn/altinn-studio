@@ -13,7 +13,7 @@ namespace Altinn.Studio.Common.Domain.App;
 /// could say more.
 /// A project gets the properties and package references of the nearest <c>Directory.Build.props</c> and the
 /// central package versions of the nearest <c>Directory.Packages.props</c>, as MSBuild imports them. The app's
-/// Altinn.App package is the first of <see cref="FormsAppLibrary.PackageNames"/> that
+/// library is the first of <see cref="FormsAppLibrary.PackageNames"/> that
 /// <see cref="AppDescription.AppProject"/> references, or else the first that a project it references does, since
 /// the app's project may get it through a library project of its own. A project that the app's project does not
 /// reference, such as its tests, says that the app is a forms app but not which contract it is on.

@@ -21,14 +21,30 @@ public sealed class AppContractTests
 
     private const string Setup = """
         {
-          "pod": { "port": 5005, "basePath": "/{org}/{app}/", "probes": { "startup": "/s", "readiness": "/r", "liveness": "/l" } },
+          "ports": [ { "name": "http", "port": 5005 } ],
+          "routes": [ { "path": "/{org}/{app}/", "port": "http" } ],
+          "health": {
+            "startup": { "port": "http", "path": "/s" },
+            "readiness": { "port": "http", "path": "/r" },
+            "liveness": { "port": "http", "path": "/l" }
+          },
           "startupValues": [ STARTUP ],
           "runtimeDirectory": {
             "runtimeConfiguration": { "name": "runtime-config", "files": [] },
             "appSecrets": { "name": "app-secrets", "files": [] },
-            "provisionedSecrets": { "name": "provisioned-secrets", "files": [] }
+            "provisionedSecrets": { "name": "provisioned-secrets", "files": [ { "name": "app-codes.json" } ] }
           },
-          "configurationOrder": [ "appSettings", "runtimeConfiguration" ]
+          "runtimeConfiguration": {
+            "C:D": { "required": "always", "appliesWhileRunning": false, "deployed": "common", "localRun": true }
+          },
+          "formsApp": {
+            "configurationOrder": [ "appSettings", "runtimeConfiguration" ],
+            "provisionedSecrets": { "app-codes.json": { "section": "AppCodes" } },
+            "features": { "eFormidling": { "onlyIn": [ "tt02", "production" ] } },
+            "runtimeConfiguration": {
+              "A:B": { "required": { "feature": "eFormidling" }, "appliesWhileRunning": true, "deployed": "environment", "localRun": false }
+            }
+          }
         }
         """;
 
@@ -48,12 +64,22 @@ public sealed class AppContractTests
         RuntimeVersionSupport nine = Assert.Single(contract.FormsAppRuntimeVersions);
         Assert.Equal(9, nine.Version.Number);
         RuntimeVersionSetup setup = Assert.IsType<RuntimeVersionSetup>(contract.Find(nine.Version));
-        Assert.Equal(5005, setup.Pod.Port);
+        Assert.Equal([new Port("http", 5005)], setup.Ports);
+        Assert.Equal([new Route("/{org}/{app}/", "http")], setup.Routes);
+        Assert.Equal(new HealthCheck("http", "/health"), setup.Health.Liveness);
         Assert.Equal(
             new StartupValueSource.FieldRef("metadata.uid"),
             setup.StartupValues.Single(v => v.Name == "POD_UID").Deployed
         );
-        Assert.Equal(ConfigurationSource.RuntimeConfiguration, setup.ConfigurationOrder[^1]);
+        Assert.Equal(
+            new StartupValue(
+                "ALTINN_ENVIRONMENT",
+                new StartupValueSource.Format("{environment}"),
+                new StartupValueSource.Fixed("local")
+            ),
+            setup.StartupValues.Single(v => v.Name == "ALTINN_ENVIRONMENT")
+        );
+        Assert.Equal(ConfigurationSource.RuntimeConfiguration, setup.FormsApp.ConfigurationOrder[^1]);
     }
 
     [Fact]
@@ -88,9 +114,70 @@ public sealed class AppContractTests
         {
             Assert.Equal(
                 [ConfigurationSource.AppSecrets, ConfigurationSource.RuntimeConfiguration],
-                setup.ConfigurationOrder.Skip(setup.ConfigurationOrder.Count - 2)
+                setup.FormsApp.ConfigurationOrder.Skip(setup.FormsApp.ConfigurationOrder.Count - 2)
             );
         }
+    }
+
+    [Fact]
+    public void Contract_RequiredKeysReachEveryRun()
+    {
+        foreach (RuntimeVersionSetup setup in TestContract.Value.RuntimeVersions)
+        {
+            Assert.All(
+                AllKeys(setup).Where(k => k.Required is KeyRequirement.Always),
+                k => Assert.True(k.Deployed is not null && k.LocalRun && k.UnavailableIn.Count == 0, k.Name)
+            );
+        }
+    }
+
+    [Fact]
+    public void Contract_FeatureKeysLeaveOutOnlyWhereTheFeatureIsUnavailable()
+    {
+        foreach (RuntimeVersionSetup setup in TestContract.Value.RuntimeVersions)
+        {
+            foreach (RuntimeConfigurationKey key in setup.FormsApp.RuntimeConfiguration)
+            {
+                if (key.Required is KeyRequirement.ForFeature { Feature: var name })
+                {
+                    Feature feature = setup.FormsApp.Features.Single(f => f.Name == name);
+                    Assert.True(key.LocalRun || feature.OnlyIn.Count > 0, key.Name);
+                    Assert.True(key.UnavailableIn.All(e => !feature.OnlyIn.Contains(e)), key.Name);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void Contract_NoKeyIsAStartupValueOrInBothParts()
+    {
+        foreach (RuntimeVersionSetup setup in TestContract.Value.RuntimeVersions)
+        {
+            Assert.DoesNotContain(
+                AllKeys(setup),
+                k => setup.StartupValues.Any(v => v.Name == k.Name.Replace(":", "__", System.StringComparison.Ordinal))
+            );
+            Assert.Equal(AllKeys(setup).Count(), AllKeys(setup).Select(k => k.Name).Distinct().Count());
+        }
+    }
+
+    [Fact]
+    public void Contract_ReadsTheKeysAndFeatures()
+    {
+        RuntimeVersionSetup nine = TestContract.Value.RuntimeVersions[0];
+
+        Assert.Equal(
+            ["GeneralSettings:HostName", "GeneralSettings:ExternalAppBaseUrl"],
+            nine.RuntimeConfiguration.Select(k => k.Name)
+        );
+        Assert.Equal(33, nine.FormsApp.RuntimeConfiguration.Count);
+        Assert.Equal(
+            [RuntimeEnvironment.TT02, RuntimeEnvironment.Production],
+            nine.FormsApp.Features.Single(f => f.Name == "eFormidling").OnlyIn
+        );
+        Assert.Null(
+            nine.FormsApp.RuntimeConfiguration.Single(k => k.Name == "AppSettings:AppFrontendAssetBaseUrl").Deployed
+        );
     }
 
     [Fact]
@@ -113,6 +200,10 @@ public sealed class AppContractTests
     [InlineData("""{ "name": "A", "deployed": { "value": "x" }, "description": "prose" }""", "description")]
     [InlineData("""{ "name": "A", "deployed": { "value": "x", "format": "{app}" } }""", "Set one of")]
     [InlineData("""{ "name": "A", "deployed": { "format": "{namespace}" } }""", "placeholder")]
+    [InlineData(
+        """{ "name": "A", "deployed": { "value": "x" }, "localRun": { "format": "{environment}" } }""",
+        "local run"
+    )]
     [InlineData(
         """{ "name": "A", "deployed": { "format": "$(B)" } }, { "name": "B", "deployed": { "value": "x" } }""",
         "has not set before it"
@@ -181,6 +272,78 @@ public sealed class AppContractTests
     }
 
     [Fact]
+    public void Parse_RefusesASectionForAFileTheRuntimeDirectoryDoesNotHave()
+    {
+        string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""")
+            .Replace("\"app-codes.json\": {", "\"other.json\": {", System.StringComparison.Ordinal);
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+
+        Assert.Contains("other.json", exception.Message, System.StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(
+        "\"path\": \"/{org}/{app}/\", \"port\": \"http\"",
+        "\"path\": \"/{org}/{app}/\", \"port\": \"web\"",
+        "No port"
+    )]
+    [InlineData("\"startup\": { \"port\": \"http\"", "\"startup\": { \"port\": \"web\"", "No port")]
+    [InlineData(
+        "{ \"name\": \"http\", \"port\": 5005 }",
+        "{ \"name\": \"http\", \"port\": 5005 }, { \"name\": \"http\", \"port\": 5006 }",
+        "twice"
+    )]
+    [InlineData(
+        "{ \"name\": \"http\", \"port\": 5005 }",
+        "{ \"name\": \"http\", \"port\": 5005 }, { \"name\": \"metrics\", \"port\": 5005 }",
+        "twice"
+    )]
+    [InlineData(
+        "{ \"name\": \"http\", \"port\": 5005 }",
+        "{ \"name\": \"Http\", \"port\": 5005 }",
+        "not a port's name"
+    )]
+    [InlineData("\"path\": \"/r\"", "\"path\": \"r\"", "does not start with /")]
+    public void Parse_RefusesPortsRoutesAndHealthChecksThatDoNotFit(string from, string to, string error)
+    {
+        string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""")
+            .Replace(from, to, System.StringComparison.Ordinal);
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+
+        Assert.Contains(error, exception.Message, System.StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{ \"feature\": \"events\" }", "not one of the forms app library's features")]
+    [InlineData("\"sometimes\"", "not always")]
+    public void Parse_RefusesARequirementTheStartupCheckCannotApply(string required, string error)
+    {
+        string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""")
+            .Replace("""{ "feature": "eFormidling" }""", required, System.StringComparison.Ordinal);
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+
+        Assert.Contains(error, exception.Message, System.StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Parse_RefusesAKeyEveryAppGetsThatDependsOnAFeature()
+    {
+        string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""")
+            .Replace(
+                "\"C:D\": { \"required\": \"always\",",
+                "\"C:D\": { \"required\": { \"feature\": \"eFormidling\" },",
+                System.StringComparison.Ordinal
+            );
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+
+        Assert.Contains("features", exception.Message, System.StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Parse_RefusesARangeForARuntimeVersionWithoutAFile()
     {
         Assert.Throws<InvalidDataException>(() => AppContract.Parse(Contract, new Dictionary<string, string>()));
@@ -224,4 +387,7 @@ public sealed class AppContractTests
 
     private static string StartupValues(string values) =>
         Setup.Replace("STARTUP", values, System.StringComparison.Ordinal);
+
+    private static IEnumerable<RuntimeConfigurationKey> AllKeys(RuntimeVersionSetup setup) =>
+        setup.RuntimeConfiguration.Concat(setup.FormsApp.RuntimeConfiguration);
 }

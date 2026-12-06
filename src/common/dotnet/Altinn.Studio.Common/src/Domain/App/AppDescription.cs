@@ -45,7 +45,7 @@ public abstract record AppDescription
             : null;
 
     /// <summary>
-    /// A forms app: an app built on the Altinn.App libraries, with or without a user interface. It is the kind of app
+    /// A forms app: an app built on the forms app library, with or without a user interface. It is the kind of app
     /// that Altinn Studio has. The files show one by a project that references an Altinn.App package, or by an index
     /// page that loads the app frontend.
     /// </summary>
@@ -86,7 +86,7 @@ public abstract record AppDescription
         public AppFrontendVersion? FrontendVersion { get; }
 
         /// <summary>
-        /// A forms app on the contract of Altinn.App v8 and earlier. The package proves it. When no project in the
+        /// A forms app on the contract of v8 and earlier of the library. The package proves it. When no project in the
         /// repository references an Altinn.App package, the index page does, by loading an app frontend of version
         /// <see cref="LastV8FrontendMajor"/> or lower.
         /// </summary>
@@ -112,7 +112,7 @@ public abstract record AppDescription
         }
 
         /// <summary>
-        /// A forms app on the contract of Altinn.App v9 and later, which the package proves and no index page
+        /// A forms app on the contract of v9 and later of the library, which the package proves and no index page
         /// contradicts.
         /// </summary>
         public sealed record V9OrLater : FormsApp

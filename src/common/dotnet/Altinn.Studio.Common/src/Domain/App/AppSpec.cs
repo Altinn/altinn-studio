@@ -5,7 +5,7 @@ namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
 /// What an app needs from the runtime, as it says in <c>deployment/app.yaml</c>: its scaling, which shared secrets it
-/// reads, and for an app without Altinn.App its runtime version.
+/// reads, and for an app that is not a forms app its runtime version.
 /// </summary>
 /// <remarks>
 /// Only <see cref="AppSpecReader"/> creates one, so every value in it is one the runtime can give. Designer records it
@@ -37,7 +37,8 @@ public sealed record AppSpec
     public static AppSpec Default { get; } = new(null, new DeploymentSettings(new Scaling(null, null), null), []);
 
     /// <summary>
-    /// The runtime version the file sets. Only an app without Altinn.App may set it, since Altinn.App implies its own.
+    /// The runtime version the file sets. Only an app that is not a forms app may set it, since the version of a forms
+    /// app's library implies its own.
     /// </summary>
     public RuntimeVersion? RuntimeVersion { get; }
 

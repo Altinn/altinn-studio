@@ -1,0 +1,125 @@
+package appcontract_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"altinn.studio/common/domain/app"
+)
+
+const (
+	validDirectory     = "testdata/app-yaml/valid"
+	environmentsSuffix = ".environments.json"
+)
+
+// Each valid deployment/app.yaml in testdata has beside it the JSON Altinn.Studio.Common records for it.
+func TestParseAppSpecReadsWhatDesignerRecords(t *testing.T) {
+	files := validFixtures(t, "*.json")
+	for _, file := range files {
+		if strings.HasSuffix(file, environmentsSuffix) {
+			continue
+		}
+		t.Run(file, func(t *testing.T) {
+			content, err := os.ReadFile(path.Join(validDirectory, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var compact bytes.Buffer
+			if compactErr := json.Compact(&compact, content); compactErr != nil {
+				t.Fatal(compactErr)
+			}
+
+			spec, err := app.ParseAppSpec(compact.String())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			assertSameJSON(t, content, spec)
+		})
+	}
+}
+
+// Beside a valid file with environments is the settings each environment gets, and one the file doesn't name.
+func TestForEnvironmentGivesTheSettingsInTheFixture(t *testing.T) {
+	for _, file := range validFixtures(t, "*"+environmentsSuffix) {
+		t.Run(file, func(t *testing.T) {
+			spec := parseFixture(t, strings.TrimSuffix(file, environmentsSuffix)+".json")
+			before, err := json.Marshal(spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			content, err := os.ReadFile(path.Join(validDirectory, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var expected map[string]json.RawMessage
+			if err = json.Unmarshal(content, &expected); err != nil {
+				t.Fatal(err)
+			}
+			for environment, settings := range expected {
+				assertSameJSON(t, settings, spec.Spec.ForEnvironment(environment))
+			}
+			after, err := json.Marshal(spec)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Errorf("ForEnvironment changed the spec: %v", err)
+			}
+		})
+	}
+}
+
+func validFixtures(t *testing.T, pattern string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(validDirectory, pattern))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no fixtures: %v", err)
+	}
+	for i, file := range files {
+		files[i] = filepath.Base(file)
+	}
+	return files
+}
+
+func parseFixture(t *testing.T, name string) app.Spec {
+	t.Helper()
+	content, err := os.ReadFile(path.Join(validDirectory, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, err := app.ParseAppSpec(strings.TrimSpace(string(content)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return spec
+}
+
+// Writing the value back gives the same JSON as expected, so the types hold every field.
+func assertSameJSON(t *testing.T, expected []byte, value any) {
+	t.Helper()
+	written, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got any
+	if err = json.Unmarshal(expected, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(written, &got); err != nil {
+		t.Fatal(err)
+	}
+	wantJSON, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotJSON, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(wantJSON, gotJSON) {
+		t.Errorf("the spec is written back as\n%s\nnot\n%s", gotJSON, wantJSON)
+	}
+}
