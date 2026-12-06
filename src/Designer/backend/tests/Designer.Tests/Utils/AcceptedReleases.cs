@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using Altinn.Studio.Common;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Services.Implementation;
@@ -12,13 +13,18 @@ internal static class AcceptedReleases
     public static AppContract Contract { get; } = AppContractResources.Read(typeof(ReleaseAcceptor).Assembly);
 
     /// <summary>The accepted release of a forms app on a version of the library.</summary>
-    public static AcceptedRelease Of(string libraryVersion)
+    public static AcceptedRelease Of(string libraryVersion, bool includeUtf8Bom = false)
     {
-        var files = new ReleaseFiles();
-        files.Read(
-            Files.Path("App/App.csproj"),
+        byte[] project = Encoding.UTF8.GetBytes(
             $"<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{libraryVersion}\" /></ItemGroup></Project>"
         );
+        if (includeUtf8Bom)
+        {
+            project = [.. Encoding.UTF8.GetPreamble(), .. project];
+        }
+
+        var files = new ReleaseFiles();
+        files.Read(Files.Path("App/App.csproj"), project);
         return ReleaseDecision.Accept(files, Contract) is ReleaseDecision.Accepted accepted
             ? accepted.Release
             : throw new InvalidOperationException($"A release on {libraryVersion} is refused.");

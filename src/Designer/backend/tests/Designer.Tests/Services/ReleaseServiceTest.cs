@@ -41,13 +41,11 @@ public class ReleaseServiceTest
     private readonly Mock<IHttpContextAccessor> _httpContextAccessor;
     private readonly Mock<IReleaseRepository> _releaseRepository;
     private readonly Mock<IAppScopesService> _appScopesService;
-    private readonly Mock<IGiteaClient> _giteaClient;
     private const string Spec = """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}""";
 
     private readonly Mock<IReleaseAcceptor> _releaseAcceptor = new();
     private readonly Mock<IAzureDevOpsBuildClient> _azureDevOpsBuildClient;
     private readonly Mock<IApiKeyService> _apiKeyService;
-    private readonly Mock<ILogger<ReleaseService>> _logger;
     private readonly GeneralSettings _generalSettings;
     private readonly FakeTimeProvider _fakeTimeProvider = new();
     private readonly string _org = "udi";
@@ -66,23 +64,10 @@ public class ReleaseServiceTest
         _httpContextAccessor = AuthenticationUtil.GetAuthenticatedHttpContextAccessor();
         _releaseRepository = new Mock<IReleaseRepository>();
         _appScopesService = new Mock<IAppScopesService>();
-        _giteaClient = new Mock<IGiteaClient>();
         _azureDevOpsBuildClient = new Mock<IAzureDevOpsBuildClient>();
         _apiKeyService = new Mock<IApiKeyService>();
-        _logger = new Mock<ILogger<ReleaseService>>();
         _generalSettings = new GeneralSettings();
 
-        _giteaClient
-            .Setup(c =>
-                c.GetFileAsync(
-                    It.IsAny<string>(),
-                    It.IsAny<string>(),
-                    It.IsAny<string>(),
-                    It.IsAny<string>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync((FileSystemObject)null);
         _releaseAcceptor
             .Setup(r =>
                 r.Accept(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())
@@ -431,50 +416,22 @@ public class ReleaseServiceTest
             _azureDevOpsBuildClient.Object,
             _releaseRepository.Object,
             _appScopesService.Object,
-            _giteaClient.Object,
             _releaseAcceptor.Object,
             AcceptedReleases.Contract,
             GetAzureDevOpsSettings(),
             _generalSettings,
             _apiKeyService.Object,
-            _fakeTimeProvider,
-            _logger.Object
+            _fakeTimeProvider
         );
     }
 
     private void SetupAppLibVersion(string version, bool includeUtf8Bom = false)
     {
-        string csprojContent = $"""
-            <Project Sdk="Microsoft.NET.Sdk.Web">
-              <ItemGroup>
-                <PackageReference Include="Altinn.App.Api" Version="{version}" />
-              </ItemGroup>
-            </Project>
-            """;
-        byte[] csprojBytes = Encoding.UTF8.GetBytes(csprojContent);
-        if (includeUtf8Bom)
-        {
-            csprojBytes = [.. Encoding.UTF8.GetPreamble(), .. csprojBytes];
-        }
-
-        _giteaClient
-            .Setup(c => c.GetFileAsync(_org, _app, "App/App.csproj", It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FileSystemObject { Content = Convert.ToBase64String(csprojBytes) });
-    }
-
-    private void VerifyWarningLog()
-    {
-        _logger.Verify(
-            l =>
-                l.Log(
-                    LogLevel.Warning,
-                    It.IsAny<EventId>(),
-                    It.Is<It.IsAnyType>((_, _) => true),
-                    It.IsAny<Exception>(),
-                    It.IsAny<Func<It.IsAnyType, Exception, string>>()
-                ),
-            Times.Once
-        );
+        _releaseAcceptor
+            .Setup(r =>
+                r.Accept(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(AcceptedReleases.Of(version, includeUtf8Bom));
     }
 
     [Fact]
@@ -926,7 +883,7 @@ public class ReleaseServiceTest
     }
 
     [Fact]
-    public async Task CreateAsync_WhenFetchingAppCsprojFails_PassesEmptyArray()
+    public async Task CreateAsync_WithoutAnExactAppLibVersionAndNullAppScopes_PassesEmptyArray()
     {
         // Arrange
         ReleaseEntity releaseEntity = new()
@@ -958,9 +915,7 @@ public class ReleaseServiceTest
                 r.GetAppScopesAsync(It.IsAny<AltinnRepoContext>(), It.IsAny<System.Threading.CancellationToken>())
             )
             .ReturnsAsync((AppScopesEntity)null);
-        _giteaClient
-            .Setup(c => c.GetFileAsync(_org, _app, "App/App.csproj", It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new IOException("Could not read file."));
+        SetupAppLibVersion("8.*");
         _azureDevOpsBuildClient
             .Setup(b => b.QueueAsync(It.IsAny<QueueBuildParameters>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GetBuild());
@@ -988,7 +943,6 @@ public class ReleaseServiceTest
                 ),
             Times.Once
         );
-        VerifyWarningLog();
     }
 
     [Fact]
