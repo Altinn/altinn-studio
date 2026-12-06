@@ -30,7 +30,26 @@ var (
 // runtimeHelmRelease is the HelmRelease the renderer writes for a release of the fixture with a runtime version.
 func (c *cluster) runtimeHelmRelease(t *testing.T, fixture, environment string) *unstructured.Unstructured {
 	t.Helper()
-	object, err := deploy.BuildRuntimeHelmRelease(c.fixtures[fixture].In(environment))
+	return c.renderedHelmRelease(t, c.fixtures[fixture].In(environment))
+}
+
+// singleInstanceHelmRelease is the HelmRelease of a release of the fixture whose image has runtime version 9 and an
+// app spec that asks for a single instance.
+func (c *cluster) singleInstanceHelmRelease(t *testing.T, fixture, environment string) *unstructured.Unstructured {
+	t.Helper()
+	app := c.fixtures[fixture].In(environment)
+	app.ImageLabels = map[string]string{
+		"studio.altinn.app-runtime.version":       "9",
+		"studio.altinn.forms-app.library.version": "9.0.0",
+		"studio.altinn.app.spec": `{"apiVersion":"altinn.studio/v1","kind":"App",` +
+			`"spec":{"scaling":{"horizontal":{"single":{}}}}}`,
+	}
+	return c.renderedHelmRelease(t, app)
+}
+
+func (c *cluster) renderedHelmRelease(t *testing.T, app deploy.App) *unstructured.Unstructured {
+	t.Helper()
+	object, err := deploy.BuildRuntimeHelmRelease(app)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,8 +217,15 @@ func inPlace(t *testing.T, move string, before, after []string) {
 // waitForRevision waits until the HelmRelease is Ready on Helm revision revision.
 func (c *cluster) waitForRevision(t *testing.T, name string, revision int64) {
 	t.Helper()
+	var conditions []any
+	defer func() {
+		if t.Failed() {
+			t.Logf("the HelmRelease %s: %v", name, conditions)
+		}
+	}()
 	c.waitFor(t, fmt.Sprintf("the HelmRelease %s on revision %d", name, revision), func() (bool, error) {
 		object := c.get(t, helmReleases, name)
+		conditions, _, _ = unstructured.NestedSlice(object.Object, "status", "conditions")
 		observed, _, _ := unstructured.NestedInt64(object.Object, "status", "observedGeneration")
 		history, _, _ := unstructured.NestedSlice(object.Object, "status", "history")
 		if observed != object.GetGeneration() || !ready(object) || len(history) == 0 {
@@ -215,12 +241,23 @@ var (
 	pods        = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
 )
 
-// singleInstance stands in for the renderer until it reads horizontal scaling's single from the app spec.
-func singleInstance(helmRelease *unstructured.Unstructured, deploymentID string) *unstructured.Unstructured {
+// withDeploymentID gives the HelmRelease another deploy, which rolls the pods.
+func withDeploymentID(helmRelease *unstructured.Unstructured, deploymentID string) *unstructured.Unstructured {
 	values := helmRelease.Object["spec"].(map[string]any)["values"].(map[string]any)
-	values["singleInstance"] = true
 	values["podAnnotations"].(map[string]any)["altinn.studio/deployment-id"] = deploymentID
 	return helmRelease
+}
+
+// isSingleInstance fails the test unless the release's Deployment runs one replica, and stops it before it starts
+// another.
+func (c *cluster) isSingleInstance(t *testing.T, release string) {
+	t.Helper()
+	deployment := c.get(t, deployments, release+"-deployment-v2")
+	strategy, _, _ := unstructured.NestedString(deployment.Object, "spec", "strategy", "type")
+	replicas, _, _ := unstructured.NestedInt64(deployment.Object, "spec", "replicas")
+	if strategy != "Recreate" || replicas != 1 {
+		t.Errorf("a single instance's Deployment has the strategy %s and %d replicas", strategy, replicas)
+	}
 }
 
 // podCount counts the release's pods, those shutting down included.
@@ -252,19 +289,14 @@ func TestMoveBetweenScalingsInPlace(t *testing.T) {
 	c.waitForPods(t, release)
 	before := c.objects(t, release)
 
-	c.apply(t, helmReleases, singleInstance(c.runtimeHelmRelease(t, "runtime-version-9", "tt02"), "single-1"))
+	c.apply(t, helmReleases, c.singleInstanceHelmRelease(t, "runtime-version-9", "tt02"))
 	c.waitForRevision(t, fixed.GetName(), 2)
 	c.waitForPods(t, release)
 	inPlace(t, "fixed to single", before, c.objects(t, release))
-	deployment := c.get(t, deployments, release+"-deployment-v2")
-	strategy, _, _ := unstructured.NestedString(deployment.Object, "spec", "strategy", "type")
-	replicas, _, _ := unstructured.NestedInt64(deployment.Object, "spec", "replicas")
-	if strategy != "Recreate" || replicas != 1 {
-		t.Errorf("a single instance's Deployment has the strategy %s and %d replicas", strategy, replicas)
-	}
+	c.isSingleInstance(t, release)
 
 	// A deploy of a single instance stops the running pod before it starts the new one.
-	c.apply(t, helmReleases, singleInstance(c.runtimeHelmRelease(t, "runtime-version-9", "tt02"), "single-2"))
+	c.apply(t, helmReleases, withDeploymentID(c.singleInstanceHelmRelease(t, "runtime-version-9", "tt02"), "single-2"))
 	most := 0
 	c.waitFor(t, "the single instance's deploy", func() (bool, error) {
 		most = max(most, c.podCount(t, release))

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	appcontract "altinn.studio/app-contract"
+	"altinn.studio/common/domain/app"
 	"sigs.k8s.io/yaml"
 
 	"altinn.studio/app-chart/test/deploy"
@@ -67,7 +68,7 @@ func TestBothSetupsWriteTheSameHelmRelease(t *testing.T) {
 // runtime syncroot's ConfigMap, the runtime directory with its subdirectories, and the pod's port and probes.
 func TestRuntimeVersion9MatchesTheContract(t *testing.T) {
 	chart, _, fixtures := setup(t)
-	contract, err := appcontract.Load()
+	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +266,7 @@ func TestRuntimeVersion9MatchesTheContract(t *testing.T) {
 		}
 	}
 	var files []string
-	for _, directory := range []appcontract.Subdirectory{
+	for _, directory := range []app.Subdirectory{
 		version.RuntimeDirectory.RuntimeConfiguration,
 		version.RuntimeDirectory.AppSecrets,
 		version.RuntimeDirectory.ProvisionedSecrets,

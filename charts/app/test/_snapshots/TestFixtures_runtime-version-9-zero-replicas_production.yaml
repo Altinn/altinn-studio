@@ -76,7 +76,7 @@ metadata:
     heritage: Helm
 spec:
   replicas: 0
-  # The API server's defaults, set by the chart, so that server-side apply can remove them for a single instance.
+  # The API server's defaults. The chart sets them so that a release can become a single instance in place.
   strategy:
     type: RollingUpdate
     rollingUpdate:

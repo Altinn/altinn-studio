@@ -1,7 +1,7 @@
 replicaCount: 2
 
-# The app runs as one instance, and never two at once, also during a deploy. It overrides replicaCount and
-# autoscaling, and the app gets no PodDisruptionBudget. Version 9's setup sets it for an app that asks for it.
+# The app runs as one instance, and never two at once, also during a deploy. The renderer sets it for an app whose
+# app spec asks for it.
 singleInstance: false
 
 autoscaling:

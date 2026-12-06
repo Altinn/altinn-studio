@@ -63,6 +63,12 @@ metadata:
     heritage: Helm
 spec:
   replicas: 1
+  # The API server's defaults. The chart sets them so that a release can become a single instance in place.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
   selector:
     matchLabels:
       app: ttd-environment-values-deployment

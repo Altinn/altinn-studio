@@ -29,9 +29,6 @@ func TestRenderAgainFromAnnotation(t *testing.T) {
 		}
 		cases[filepath.Base(file)] = compact.Bytes()
 	}
-	cases["zero replicas"] = json.RawMessage(
-		`{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":0}}}}}`,
-	)
 
 	for name, declared := range cases {
 		for _, environment := range []string{"tt02", "production", "at22"} {
@@ -47,9 +44,9 @@ func TestRenderAgainFromAnnotation(t *testing.T) {
 						BuildID:      "8",
 						Traceparent:  "00-10a70559e28baab53a656c63e8527b66-c800de00e6d2fbbd-01",
 					},
-					RuntimeVersion:   9,
-					AltinnAppVersion: "9.0.0",
-					Declared:         declared,
+					RuntimeVersion:         9,
+					FormsAppLibraryVersion: "9.0.0",
+					Declared:               declared,
 				}
 				first, err := Render(spec, "key")
 				if err != nil {
@@ -92,5 +89,57 @@ func TestReadAppSpecRejectsUnknownVersions(t *testing.T) {
 	delete(helmRelease.Annotations, AppSpecAnnotation)
 	if _, err := ReadAppSpec(helmRelease); err == nil {
 		t.Error("a HelmRelease without the annotation is read")
+	}
+}
+
+// Each kind of horizontal scaling sets the chart's values for it, and only those.
+func TestRenderHorizontalScaling(t *testing.T) {
+	cases := map[string]struct {
+		want       map[string]any
+		horizontal string
+	}{
+		"single": {
+			horizontal: `{"single":{}}`,
+			want:       map[string]any{"singleInstance": true},
+		},
+		"no replicas": {
+			horizontal: `{"fixed":{"replicas":0}}`,
+			want:       map[string]any{"autoscaling": map[string]any{"enabled": false}, "replicaCount": float64(0)},
+		},
+		"autoscaling": {
+			horizontal: `{"autoscaling":{"min":2,"max":4}}`,
+			want: map[string]any{"autoscaling": map[string]any{
+				"enabled": true, "replicas": map[string]any{"min": float64(2), "max": float64(4)},
+			}},
+		},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			helmRelease, err := Render(AppSpec{
+				Org: "ttd", App: "some-app", Environment: "tt02", StudioEnvironment: "prod",
+				Image:          Image{Repository: "r", Tag: "v1"},
+				Deploy:         Deploy{DeploymentID: "1", BuildID: "2"},
+				RuntimeVersion: 9,
+				Declared: json.RawMessage(
+					`{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":` + test.horizontal + `}}}`,
+				),
+			}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var values map[string]any
+			if err := json.Unmarshal(helmRelease.Spec.Values.Raw, &values); err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]any{}
+			for _, key := range []string{"singleInstance", "autoscaling", "replicaCount"} {
+				if value, ok := values[key]; ok {
+					got[key] = value
+				}
+			}
+			if !reflect.DeepEqual(got, test.want) {
+				t.Errorf("values %v, want %v", got, test.want)
+			}
+		})
 	}
 }

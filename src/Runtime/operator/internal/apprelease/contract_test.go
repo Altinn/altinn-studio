@@ -4,15 +4,16 @@ import (
 	"testing"
 
 	appcontract "altinn.studio/app-contract"
+	"altinn.studio/common/domain/app"
 )
 
 func TestFromImageLabels(t *testing.T) {
-	contract, err := appcontract.Load()
+	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
 	if err != nil {
 		t.Fatal(err)
 	}
 	runtimeLabel := contract.ImageLabels.RuntimeVersion
-	versionLabel := contract.ImageLabels.AltinnAppVersion
+	versionLabel := contract.ImageLabels.FormsAppLibraryVersion
 	specLabel := contract.ImageLabels.AppSpec
 	const spec = `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}`
 
@@ -21,7 +22,7 @@ func TestFromImageLabels(t *testing.T) {
 		versionLabel: "9.0.0",
 		specLabel:    "{\n  \"apiVersion\": \"altinn.studio/v1\", \"kind\": \"App\", \"spec\": {}\n}",
 	})
-	if err != nil || release.RuntimeVersion != 9 || release.AltinnAppVersion != "9.0.0" ||
+	if err != nil || release.RuntimeVersion != 9 || release.FormsAppLibraryVersion != "9.0.0" ||
 		string(release.AppSpec) != spec {
 		t.Errorf("labelled image: %+v, %v", release, err)
 	}

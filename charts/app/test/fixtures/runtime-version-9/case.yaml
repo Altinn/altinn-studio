@@ -5,5 +5,5 @@ app: runtime-version-9
 environments: [tt02, production]
 imageLabels:
   studio.altinn.app-runtime.version: "9"
-  studio.altinn.altinn-app.version: 9.0.0
+  studio.altinn.forms-app.library.version: 9.0.0
   studio.altinn.app.spec: '{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"autoscaling":{"min":2,"max":8,"cpuUtilization":70}},"vertical":{"fixed":{"requests":{"cpu":"100m"}}}},"secrets":{"names":["shared-api-key"]},"environments":{"tt02":{"scaling":{"horizontal":{"fixed":{"replicas":1}}}}}}}'

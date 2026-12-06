@@ -80,6 +80,12 @@ metadata:
     release: ttd-autoscaling
     heritage: Helm
 spec:
+  # The API server's defaults. The chart sets them so that a release can become a single instance in place.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
   selector:
     matchLabels:
       app: ttd-autoscaling-deployment

@@ -17,6 +17,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	appcontract "altinn.studio/app-contract"
+	"altinn.studio/common/domain/app"
 
 	"altinn.studio/operator/internal/apprelease"
 )
@@ -59,7 +60,7 @@ func render(args []string) error {
 		return fmt.Errorf("render: %w", err)
 	}
 
-	contract, err := appcontract.Load()
+	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
 	if err != nil {
 		return fmt.Errorf("render: %w", err)
 	}
@@ -79,10 +80,10 @@ func render(args []string) error {
 	if release.RuntimeVersion == 0 {
 		return fmt.Errorf("render: %w", errLegacy)
 	}
-	fmt.Fprintf(os.Stderr, "Runtime version %d, Altinn.App %s, app spec %s\n",
-		release.RuntimeVersion, release.AltinnAppVersion, release.AppSpec)
+	fmt.Fprintf(os.Stderr, "Runtime version %d, forms app library %s, app spec %s\n",
+		release.RuntimeVersion, release.FormsAppLibraryVersion, release.AppSpec)
 	spec.RuntimeVersion = release.RuntimeVersion
-	spec.AltinnAppVersion = release.AltinnAppVersion
+	spec.FormsAppLibraryVersion = release.FormsAppLibraryVersion
 	spec.Declared = release.AppSpec
 
 	helmRelease, err := apprelease.Render(spec, os.Getenv("SUBSCRIPTION_KEY"))

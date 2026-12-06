@@ -10,14 +10,15 @@ import (
 	"fmt"
 	"strconv"
 
-	appcontract "altinn.studio/app-contract"
+	"altinn.studio/common/domain/app"
 )
 
 var errInvalidRelease = errors.New("invalid release")
 
 // ImageRelease is what Designer recorded on the release's image.
 type ImageRelease struct {
-	AltinnAppVersion string
+	// FormsAppLibraryVersion is the version of the forms app library that the app references, if any.
+	FormsAppLibraryVersion string
 	// AppSpec is the image's app spec label, compacted. It is set exactly when RuntimeVersion is.
 	AppSpec json.RawMessage
 	// RuntimeVersion is 0 for an image without the label, which gets the legacy setup.
@@ -27,8 +28,8 @@ type ImageRelease struct {
 // FromImageLabels reads the release from an image's labels. It fails for a runtime version this build of the contract
 // does not know, and for a runtime version without a valid app spec, rather than give the app a setup it was not built
 // for.
-func FromImageLabels(contract appcontract.Contract, labels map[string]string) (ImageRelease, error) {
-	release := ImageRelease{AltinnAppVersion: labels[contract.ImageLabels.AltinnAppVersion]}
+func FromImageLabels(contract app.Contract, labels map[string]string) (ImageRelease, error) {
+	release := ImageRelease{FormsAppLibraryVersion: labels[contract.ImageLabels.FormsAppLibraryVersion]}
 	value := labels[contract.ImageLabels.RuntimeVersion]
 	if value == "" {
 		return release, nil
@@ -55,7 +56,7 @@ func FromImageLabels(contract appcontract.Contract, labels map[string]string) (I
 			contract.ImageLabels.AppSpec,
 		)
 	}
-	spec, err := appcontract.ParseAppSpec(label)
+	spec, err := app.ParseAppSpec(label)
 	if err != nil {
 		return release, fmt.Errorf("%w: label %s: %w", errInvalidRelease, contract.ImageLabels.AppSpec, err)
 	}

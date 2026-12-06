@@ -12,9 +12,8 @@ metadata:
 spec:
 {{- if .Values.singleInstance }}
   replicas: 1
-  # A deploy stops the running instance before it starts the new one. Recreate refuses rollingUpdate, which the
-  # release had: the null removes it for a release that Helm applies client-side, and server-side apply removes it
-  # when the release set it before.
+  # A deploy stops the running instance before it starts the new one. Recreate refuses rollingUpdate. Helm removes it
+  # for the null when it applies client-side, and server-side apply removes it because the chart set it before.
   strategy:
     type: Recreate
     rollingUpdate: null
@@ -22,14 +21,12 @@ spec:
 {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
 {{- end }}
-{{- if $v9 }}
-  # The API server's defaults, set by the chart, so that server-side apply can remove them for a single instance.
+  # The API server's defaults. The chart sets them so that a release can become a single instance in place.
   strategy:
     type: RollingUpdate
     rollingUpdate:
       maxSurge: 25%
       maxUnavailable: 25%
-{{- end }}
 {{- end }}
   selector:
     matchLabels:

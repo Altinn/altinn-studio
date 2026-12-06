@@ -11,7 +11,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	appcontract "altinn.studio/app-contract"
+	"altinn.studio/common/domain/app"
 )
 
 // AppSpecAnnotation holds the App spec on the HelmRelease, as JSON in an AppSpecDocument. The runtime operator reads
@@ -49,7 +49,8 @@ type AppSpec struct {
 	Environment string `json:"environment"`
 	// StudioEnvironment is the Studio environment that deploys the app: dev, staging or prod.
 	StudioEnvironment string `json:"studioEnvironment"`
-	AltinnAppVersion  string `json:"altinnAppVersion,omitempty"`
+	// FormsAppLibraryVersion is the version of the forms app library that the app references, if any.
+	FormsAppLibraryVersion string `json:"formsAppLibraryVersion,omitempty"`
 	// Declared is the image's app spec label as Designer recorded it, compacted: what the app asks of the runtime in
 	// every environment. The rest of AppSpec is what the deploy adds to it.
 	Declared       json.RawMessage `json:"appSpec"`
@@ -116,7 +117,7 @@ func Render(spec AppSpec, subscriptionKey string) (*helmv2.HelmRelease, error) {
 	if err := spec.validate(); err != nil {
 		return nil, err
 	}
-	appSpec, err := appcontract.ParseAppSpec(string(spec.Declared))
+	appSpec, err := app.ParseAppSpec(string(spec.Declared))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidSpec, err)
 	}
@@ -185,7 +186,7 @@ func hostName(environment string) string {
 	}
 }
 
-func values(spec AppSpec, settings appcontract.Settings, subscriptionKey string) map[string]any {
+func values(spec AppSpec, settings app.Settings, subscriptionKey string) map[string]any {
 	release := spec.ReleaseName()
 	host := fmt.Sprintf("%s.apps.%s", spec.Org, hostName(spec.Environment))
 	match := fmt.Sprintf(
@@ -225,6 +226,8 @@ func values(spec AppSpec, settings appcontract.Settings, subscriptionKey string)
 	}
 	switch horizontal := settings.Scaling.Horizontal; {
 	case horizontal == nil:
+	case horizontal.Single != nil:
+		result["singleInstance"] = true
 	case horizontal.Fixed != nil:
 		result["autoscaling"] = map[string]any{"enabled": false}
 		result["replicaCount"] = horizontal.Fixed.Replicas
@@ -240,7 +243,7 @@ func values(spec AppSpec, settings appcontract.Settings, subscriptionKey string)
 	}
 	if vertical := settings.Scaling.Vertical; vertical != nil && vertical.Fixed != nil {
 		resources := map[string]any{}
-		for name, amounts := range map[string]*appcontract.ComputeResources{
+		for name, amounts := range map[string]*app.ComputeResources{
 			"requests": vertical.Fixed.Requests, "limits": vertical.Fixed.Limits,
 		} {
 			if amounts == nil {
