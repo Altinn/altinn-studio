@@ -113,6 +113,7 @@ public static class ServiceRegistration
         services.AddScoped<ICanUseFeatureEvaluator, CanUseAiAssistantEvaluator>();
         services.AddScoped<ICanUseAiAssistantEvaluator, CanUseAiAssistantEvaluator>();
         services.AddTransient<IReleaseService, ReleaseService>();
+        services.AddTransient<IReleaseAppReader, ReleaseAppReader>();
         services.AddTransient<IDeploymentService, DeploymentService>();
         services.AddTransient<AppRuntime>();
         services.AddTransient<IAppScopesService, AppScopesService>();

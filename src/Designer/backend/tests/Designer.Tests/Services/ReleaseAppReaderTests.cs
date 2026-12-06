@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Altinn.Studio.Designer.Clients.Interfaces;
+using Altinn.Studio.Designer.Filters.Deployments;
+using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.RepositoryClient.Model;
+using Altinn.Studio.Designer.Services.Implementation;
+using Altinn.Studio.Designer.Services.Models;
+using Moq;
+using Xunit;
+
+namespace Designer.Tests.Services;
+
+public class ReleaseAppReaderTests
+{
+    private const string Org = "ttd";
+    private const string App = "app";
+    private const string Commit = "0123456789abcdef0123456789abcdef01234567";
+    private const string DeploymentHeader = "apiVersion: altinn.studio/v1\nkind: App\n";
+    private readonly Dictionary<string, long> _sizes = new(StringComparer.Ordinal);
+
+    private readonly Mock<IGiteaClient> _gitea = new();
+    private readonly Dictionary<string, string> _files = new(StringComparer.Ordinal);
+
+    public ReleaseAppReaderTests()
+    {
+        _gitea
+            .Setup(g => g.GetTreeAsync(Org, App, Commit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+                [
+                    .. _files.Keys.Select(path => new GiteaTreeEntry
+                    {
+                        Path = path,
+                        Type = "blob",
+                        Size = _sizes.GetValueOrDefault(path, 100),
+                    }),
+                ]
+            );
+        _gitea
+            .Setup(g => g.GetFileAsync(Org, App, It.IsAny<string>(), Commit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                (string _, string _, string path, string _, CancellationToken _) =>
+                    new FileSystemObject
+                    {
+                        Content = Convert.ToBase64String(Encoding.UTF8.GetBytes(_files[Uri.UnescapeDataString(path)])),
+                    }
+            );
+    }
+
+    [Theory]
+    [InlineData("8.11.0")]
+    [InlineData("9.0.0-preview.17")]
+    public async Task ReadAsync_GivesAnAppFromBeforeTheContractNoRuntimeVersion(string altinnApp)
+    {
+        _files["App/App.csproj"] = Project(altinnApp);
+
+        ReleaseApp version = await Read();
+
+        Assert.Null(version.RuntimeVersion);
+        Assert.Equal(altinnApp, version.AltinnAppVersion);
+        Assert.Null(version.AppSpec);
+    }
+
+    [Theory]
+    [InlineData("9.0.0")]
+    [InlineData("9.0.0-rc.1")]
+    public async Task ReadAsync_GivesAV9AppRuntimeVersion9(string altinnApp)
+    {
+        _files["App/App.csproj"] = Project(altinnApp);
+
+        ReleaseApp version = await Read();
+
+        Assert.Equal(9, version.RuntimeVersion?.Number);
+        Assert.Equal(altinnApp, version.AltinnAppVersion);
+        Assert.Equal("""{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}""", version.AppSpec);
+    }
+
+    [Fact]
+    public async Task ReadAsync_RecordsTheSpecOfAV9App()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _files["deployment/app.yaml"] =
+            DeploymentHeader + "spec:\n  scaling:\n    horizontal:\n      fixed:\n        replicas: 2\n";
+
+        ReleaseApp version = await Read();
+
+        Assert.Equal(
+            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":2}}}}}""",
+            version.AppSpec
+        );
+    }
+
+    [Fact]
+    public async Task ReadAsync_GivesAnAppOfAnotherKindTheRuntimeVersionItSets()
+    {
+        _files["Dockerfile"] = "FROM scratch";
+        _files["deployment/app.yaml"] = DeploymentHeader + "spec:\n  runtimeVersion: 9\n";
+
+        ReleaseApp version = await Read();
+
+        Assert.Equal(9, version.RuntimeVersion?.Number);
+        Assert.Null(version.AltinnAppVersion);
+        Assert.Equal("""{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"runtimeVersion":9}}""", version.AppSpec);
+    }
+
+    [Fact]
+    public async Task ReadAsync_ReadsOnlyTheFilesTheAppModelNeeds()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _files["App/models/model.cs"] = "class Model {}";
+
+        await Read();
+
+        _gitea.Verify(
+            g => g.GetFileAsync(Org, App, "App/models/model.cs", Commit, It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task ReadAsync_StopsForAnInvalidDeploymentFile()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _files["deployment/app.yaml"] = DeploymentHeader + "spec:\n  replicaCount: 2\n";
+
+        var ex = await Assert.ThrowsAsync<ReleaseAppException>(Read);
+
+        Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
+        Assert.StartsWith("/spec/replicaCount: ", Assert.Single(ex.Details));
+    }
+
+    [Fact]
+    public async Task ReadAsync_StopsWhenAFormAppSetsARuntimeVersion()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _files["deployment/app.yaml"] = DeploymentHeader + "spec:\n  runtimeVersion: 9\n";
+
+        var ex = await Assert.ThrowsAsync<ReleaseAppException>(Read);
+
+        Assert.Equal(ReleaseErrorCodes.RuntimeVersionUnclear, ex.Code);
+        Assert.Contains("Remove spec.runtimeVersion", ex.Message);
+    }
+
+    [Fact]
+    public async Task ReadAsync_RefusesADeploymentFileTooLargeToRead()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _files["deployment/app.yaml"] = DeploymentHeader;
+        _sizes["deployment/app.yaml"] = 5 << 20;
+
+        var ex = await Assert.ThrowsAsync<ReleaseAppException>(Read);
+
+        Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
+        Assert.Contains("larger than 4 MiB", ex.Message);
+    }
+
+    [Fact]
+    public async Task ReadAsync_SkipsLargeFilesTheAppModelDoesNotNeed()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _files["App/wwwroot/video.mp4"] = string.Empty;
+        _sizes["App/wwwroot/video.mp4"] = 50 << 20;
+
+        ReleaseApp version = await Read();
+
+        Assert.Equal(9, version.RuntimeVersion?.Number);
+    }
+
+    [Fact]
+    public async Task ReadAsync_EscapesThePathOfEachFileItReads()
+    {
+        _files["App/App#1.csproj"] = Project("9.0.0");
+
+        ReleaseApp version = await Read();
+
+        Assert.Equal(9, version.RuntimeVersion?.Number);
+        _gitea.Verify(g => g.GetFileAsync(Org, App, "App/App%231.csproj", Commit, It.IsAny<CancellationToken>()));
+    }
+
+    private Task<ReleaseApp> Read() =>
+        new ReleaseAppReader(_gitea.Object).ReadAsync(Org, App, Commit, CancellationToken.None);
+
+    private static string Project(string altinnApp) =>
+        $"<Project Sdk=\"Microsoft.NET.Sdk.Web\"><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{altinnApp}\" /></ItemGroup></Project>";
+}

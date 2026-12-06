@@ -95,6 +95,24 @@ public class QueueBuildParameters
     public string AppMaskinportenScopes { get; set; }
 
     /// <summary>
+    /// The app's runtime version, such as 9, or empty for a legacy app
+    /// </summary>
+    [JsonPropertyName("APP_RUNTIME_VERSION")]
+    public string AppRuntimeVersion { get; set; }
+
+    /// <summary>
+    /// The exact Altinn.App version the app references, or empty
+    /// </summary>
+    [JsonPropertyName("APP_ALTINN_APP_VERSION")]
+    public string AppAltinnAppVersion { get; set; }
+
+    /// <summary>
+    /// The app spec as JSON, for a release with a runtime version, or empty
+    /// </summary>
+    [JsonPropertyName("APP_SPEC")]
+    public string AppSpec { get; set; }
+
+    /// <summary>
     /// W3C traceparent propagated from the request that queued the deployment.
     /// </summary>
     [JsonPropertyName("TRACEPARENT")]

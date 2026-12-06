@@ -3,9 +3,11 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
+using Altinn.Studio.Designer.Filters.Deployments;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.RepositoryClient.Model;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Designer.Tests.Controllers.ApiTests;
 using Designer.Tests.Fixtures;
@@ -109,6 +111,27 @@ public class CreateTests
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         _releaseServiceMock.Verify(rs => rs.CreateAsync(It.IsAny<ReleaseEntity>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Create_WhenTheAppSpecIsInvalid_ReturnsBadRequestWithTheProblems()
+    {
+        _releaseServiceMock
+            .Setup(rs => rs.CreateAsync(It.IsAny<ReleaseEntity>()))
+            .ThrowsAsync(
+                new ReleaseAppException(
+                    ReleaseErrorCodes.AppSpecInvalid,
+                    "deployment/app.yaml is not valid.",
+                    ["/spec/x: is not a field"]
+                )
+            );
+
+        using HttpResponseMessage response = await PostRelease(CreateValidRequest(null));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        string body = await response.Content.ReadAsStringAsync();
+        Assert.Contains(ReleaseErrorCodes.AppSpecInvalid, body);
+        Assert.Contains("/spec/x: is not a field", body);
     }
 
     private async Task<HttpResponseMessage> PostRelease(CreateReleaseRequestViewModel createRelease)
