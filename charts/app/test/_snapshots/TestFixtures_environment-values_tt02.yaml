@@ -1,4 +1,15 @@
 ---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-environment-values-deployment
+  labels:
+    app: ttd-environment-values-deployment
+    chart: deployment-3.14.0
+    release: ttd-environment-values
+    heritage: Helm
+---
 # Source: deployment/templates/secret.yaml
 apiVersion: v1
 kind: Secret
@@ -8,7 +19,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-environment-values
     heritage: Helm
 type: Opaque
@@ -21,7 +32,7 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-environment-values
     heritage: Helm
 spec:
@@ -47,7 +58,7 @@ metadata:
   name: ttd-environment-values-deployment-v2
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-environment-values
     heritage: Helm
 spec:
@@ -146,6 +157,8 @@ spec:
             failureThreshold: 3
             periodSeconds: 10
             timeoutSeconds: 30
+      serviceAccountName: ttd-environment-values-deployment
+      automountServiceAccountToken: false
       volumes:
         - name: datakeys
           persistentVolumeClaim:
@@ -195,7 +208,7 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-environment-values
     heritage: Helm
 spec:
@@ -213,7 +226,7 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.13.0
+    chart: deployment-3.14.0
     release: ttd-environment-values
     heritage: Helm
 spec:

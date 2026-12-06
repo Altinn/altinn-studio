@@ -38,6 +38,7 @@ func TestFixtures(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				fixture.WithSetupValues(helmRelease)
 				manifests, err := deploy.Render(chart, helmRelease)
 				if err != nil {
 					t.Fatal(err)
