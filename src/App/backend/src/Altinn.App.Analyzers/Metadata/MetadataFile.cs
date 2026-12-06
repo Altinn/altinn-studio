@@ -105,8 +105,36 @@ internal static class MetadataFile
             ReadStringList(dataType.GetPropertyIgnoreCase("allowedContentTypes")),
             allowedContributors,
             taskId,
-            ReadTaskIds(dataType.GetPropertyIgnoreCase("taskIds"))
+            ReadTaskIds(dataType.GetPropertyIgnoreCase("taskIds")),
+            ReadMinCount(dataType.GetPropertyIgnoreCase("minCount")),
+            NamesAnAction(dataType.GetPropertyIgnoreCase("actionRequiredToRead")),
+            NamesAnAction(dataType.GetPropertyIgnoreCase("actionRequiredToWrite"))
         );
+    }
+
+    /// <summary>Whether Storage requires an action: it skips the check for a value that is null or blank.</summary>
+    private static bool NamesAnAction(JsonValue? value) =>
+        value is { Type: JsonType.String } && !string.IsNullOrWhiteSpace(value.GetString());
+
+    /// <summary>
+    /// <c>minCount</c> as the runtime's <c>int</c> holds it: 0 when it is absent, and null for a value the analyzers
+    /// cannot tell the count from.
+    /// </summary>
+    private static int? ReadMinCount(JsonValue? value)
+    {
+        if (value is null)
+        {
+            return 0;
+        }
+
+        if (value.Type != JsonType.Number)
+        {
+            return null;
+        }
+
+        var number = value.GetNumber();
+        var isWhole = number >= int.MinValue && number <= int.MaxValue && Math.Floor(number) >= number;
+        return isWhole ? (int)number : null;
     }
 
     /// <summary>
@@ -194,13 +222,21 @@ internal sealed record MetadataDataTypes(List<MetadataDataType> All)
 /// The string and null entries of <c>taskIds</c>, or null when it is absent or not an array. Null or empty binds the
 /// data type to no task.
 /// </param>
+/// <param name="MinCount">
+/// <c>minCount</c>: 0 when it is absent, and null when it is not a whole number.
+/// </param>
+/// <param name="RequiresActionToRead">Whether <c>actionRequiredToRead</c> names an action.</param>
+/// <param name="RequiresActionToWrite">Whether <c>actionRequiredToWrite</c> names an action.</param>
 internal sealed record MetadataDataType(
     string Id,
     bool HasClassRef,
     List<string?>? AllowedContentTypes,
     List<string?>? AllowedContributors,
     MetadataTaskId? TaskId,
-    List<MetadataTaskId>? TaskIds
+    List<MetadataTaskId>? TaskIds,
+    int? MinCount,
+    bool RequiresActionToRead,
+    bool RequiresActionToWrite
 );
 
 /// <summary>

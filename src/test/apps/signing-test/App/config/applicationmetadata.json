@@ -44,6 +44,8 @@
     },
     {
       "id": "signature1",
+      "actionRequiredToRead": "signature-access",
+      "actionRequiredToWrite": "signature-access",
       "allowedContentTypes": [
         "application/json"
       ],
@@ -61,6 +63,8 @@
     },
     {
       "id": "signature2",
+      "actionRequiredToRead": "signature-access",
+      "actionRequiredToWrite": "signature-access",
       "allowedContentTypes": [
         "application/json"
       ],
