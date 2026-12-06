@@ -19,7 +19,7 @@ func TestParseContractReadsTheContract(t *testing.T) {
 	for _, formsApp := range contract.FormsApp.RuntimeVersions {
 		if _, ok := contract.RuntimeVersion(formsApp.RuntimeVersion); !ok {
 			t.Errorf(
-				"Altinn.App %s implies runtime version %d, which has no file",
+				"library %s implies runtime version %d, which has no file",
 				formsApp.LibraryVersions.From,
 				formsApp.RuntimeVersion,
 			)

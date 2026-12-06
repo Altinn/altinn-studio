@@ -7,8 +7,8 @@ namespace Altinn.Studio.Common.Domain.App;
 /// The runtime version of a release of an app, which Studio decides once and records on the app's image.
 /// </summary>
 /// <remarks>
-/// A forms app gets the runtime version its Altinn.App version implies, since the libraries are what talk to the
-/// runtime, and cannot set another. An app without Altinn.App sets it in <c>deployment/app.yaml</c>. The runtime never
+/// A forms app gets the runtime version the version of its library implies, since the library is what talks to the
+/// runtime, and cannot set another. An app that is not a forms app sets it in <c>deployment/app.yaml</c>. The runtime never
 /// infers the version again, so anything unclear stops the release.
 /// </remarks>
 public abstract record RuntimeVersionDecision
@@ -188,27 +188,27 @@ public enum DecidedBy
     /// <summary><c>spec.runtimeVersion</c> in <c>deployment/app.yaml</c>, for an app without Altinn.App.</summary>
     DeploymentFile,
 
-    /// <summary>The version of the Altinn.App package that the app's project references.</summary>
+    /// <summary>The version of the forms app library that the app's project references.</summary>
     FormsAppLibraryVersion,
 }
 
 /// <summary>Why the runtime version is not clear.</summary>
 public enum RuntimeVersionStopReason
 {
-    /// <summary>A forms app sets <c>spec.runtimeVersion</c>, which its Altinn.App version decides.</summary>
+    /// <summary>A forms app sets <c>spec.runtimeVersion</c>, which the version of its library decides.</summary>
     RuntimeVersionInFormsApp,
 
-    /// <summary>The Altinn.App reference is not one exact version, or cannot be read.</summary>
+    /// <summary>The reference to the library is not one exact version, or cannot be read.</summary>
     FormsAppLibraryVersionNotExact,
 
-    /// <summary>An app on Altinn.App from before the first runtime version has <c>deployment/app.yaml</c>.</summary>
+    /// <summary>A forms app on a library from before the first runtime version has <c>deployment/app.yaml</c>.</summary>
     DeploymentFileInLegacyApp,
 
-    /// <summary>An app without Altinn.App does not set <c>spec.runtimeVersion</c>.</summary>
+    /// <summary>An app that is not a forms app does not set <c>spec.runtimeVersion</c>.</summary>
     RuntimeVersionMissing,
 
     /// <summary>
-    /// The app's Altinn.App package implies a runtime version, but its index page loads an app frontend that goes with
+    /// The version of the app's library implies a runtime version, but its index page loads an app frontend that goes with
     /// v8.
     /// </summary>
     InconsistentApp,

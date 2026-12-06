@@ -449,7 +449,7 @@ internal sealed class FleetIndex : IDisposable
 
         public void ClearFailure(AppIdentifier app) => Run(_clearFailure, app);
 
-        // The Altinn.App package of a forms app, its contract and, when that is unknown, why.
+        // The library of a forms app, its contract and, when that is unknown, why.
         private static (PackageReference? Reference, int? Major, string? Contract, string? Unknown) Contract(
             AppDescription description
         ) =>
