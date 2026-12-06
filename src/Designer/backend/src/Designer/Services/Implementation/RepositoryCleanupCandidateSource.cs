@@ -201,12 +201,8 @@ internal sealed class RepositoryCleanupCandidateSource
     }
 
     private bool IsInactive(string repositoryPath, DateTimeOffset cutoff, CancellationToken cancellationToken) =>
-        _timestampScanner.TryGetLatestModification(
-            repositoryPath,
-            cancellationToken,
-            out DateTimeOffset latestModification
-        )
-        && latestModification < cutoff;
+        _timestampScanner.TryFindModificationSince(repositoryPath, cutoff, cancellationToken, out bool modified)
+        && !modified;
 
     private string[] GetDirectories(string path)
     {
