@@ -9,7 +9,7 @@ import (
 )
 
 func TestParseName(t *testing.T) {
-	cases := sharedCases(t, "app-names.json")
+	cases := readCases(t, "app-names.json")
 	for _, value := range cases.Valid {
 		name, err := ParseName(value)
 		if err != nil || name.String() != value {
@@ -21,23 +21,6 @@ func TestParseName(t *testing.T) {
 			t.Errorf("ParseName(%q) error = %v, want ErrInvalidName", value, err)
 		}
 	}
-}
-
-// sharedCases reads cases that the .NET domain model's tests read too.
-func sharedCases(t *testing.T, name string) sharedNames {
-	t.Helper()
-	content, err := os.ReadFile(filepath.Join("..", "..", "..", "domain-tests", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cases sharedNames
-	if err := json.Unmarshal(content, &cases); err != nil {
-		t.Fatal(err)
-	}
-	if len(cases.Valid) == 0 || len(cases.Invalid) == 0 {
-		t.Fatalf("%s has no cases", name)
-	}
-	return cases
 }
 
 func TestParseRelease(t *testing.T) {
@@ -78,8 +61,22 @@ func TestMustParse(t *testing.T) {
 	}
 }
 
-// sharedNames is a file of cases in src/common/domain-tests.
-type sharedNames struct {
+// readCases reads cases that the .NET domain model's tests read too, so the two can't drift apart.
+func readCases(t *testing.T, name string) cases {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read cases
+	if err := json.Unmarshal(content, &read); err != nil || len(read.Valid) == 0 || len(read.Invalid) == 0 {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return read
+}
+
+// cases are values a rule accepts and values it refuses.
+type cases struct {
 	Valid   []string `json:"valid"`
 	Invalid []string `json:"invalid"`
 }
