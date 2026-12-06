@@ -109,6 +109,7 @@ webauthn
 webhook
 webhooks
 xml
+yaml        # deployment/app.yaml
 yml
 
 # Identifiers and placeholders quoted verbatim in UI text
