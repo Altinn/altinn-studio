@@ -131,6 +131,7 @@ const RUNTIME_SERVICE_DEFS = [
   ['deploy-runtime-workflow-engine-app.yaml', RUNTIME_ENVS],
   ['deploy-runtime-apps-config.yaml', RUNTIME_ENVS],
   ['deploy-runtime-platform-proxy.yaml', RUNTIME_ENVS],
+  ['deploy-runtime-app-chart.yaml', RUNTIME_ENVS],
 ];
 
 const SERVICES = [
