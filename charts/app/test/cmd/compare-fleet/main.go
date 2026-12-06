@@ -1,5 +1,6 @@
-// Command compare-fleet renders every app in a checkout of the deployed apps with two versions of the app chart, and
-// reports how the output differs, grouped by the change. The apps' source is private, so it runs locally, not in CI.
+// Command compare-fleet builds every app's HelmRelease in a checkout of the deployed apps with two versions of the
+// deploy pipeline and the app chart, and reports how the HelmRelease and the chart's output differ, grouped by the
+// change. The apps' source is private, so it runs locally, not in CI.
 //
 //	go run ./cmd/compare-fleet --apps <dir> --environment <env> --base <chart> [--head <chart>]
 //	  [--base-pipeline <deploy-app.yaml>] [--head-pipeline <deploy-app.yaml>] [--ignore-chart-label] [--out <dir>]
@@ -20,6 +21,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"sigs.k8s.io/yaml"
 
 	"altinn.studio/app-chart/test/deploy"
 )
@@ -147,14 +150,19 @@ func render(pipeline *deploy.Pipeline, chart string, app deploy.App, ignoreChart
 	if err != nil {
 		return "", err
 	}
+	document, err := yaml.Marshal(helmRelease)
+	if err != nil {
+		return "", fmt.Errorf("encode the HelmRelease: %w", err)
+	}
 	manifests, err := deploy.Render(chart, helmRelease)
 	if err != nil {
 		return "", err
 	}
+	output := "# HelmRelease\n" + string(document) + "---\n" + string(manifests)
 	if ignoreChartLabel {
-		return chartLabel.ReplaceAllString(string(manifests), "${1}<version>"), nil
+		return chartLabel.ReplaceAllString(output, "${1}<version>"), nil
 	}
-	return string(manifests), nil
+	return output, nil
 }
 
 func diff(base, head string) (string, error) {
