@@ -18,7 +18,6 @@ const (
 	environmentsSuffix = ".environments.json"
 )
 
-// Each valid deployment/app.yaml in testdata has beside it the JSON Altinn.Studio.Common records for it.
 // Each valid deployment/app.yaml has its record beside it. Reading the record gives it back, the runtime version it
 // sets, and the settings an environment it doesn't name gets, so the Go types hold every field.
 func TestReadRecordReadsEachRecord(t *testing.T) {
@@ -53,7 +52,7 @@ func TestReadRecordReadsEachRecord(t *testing.T) {
 			}
 			version, ok := spec.RuntimeVersion()
 			if declared, has := document.Spec["runtimeVersion"]; has != ok ||
-				(ok && string(declared) != strconv.Itoa(version)) {
+				(ok && string(declared) != strconv.Itoa(int(version))) {
 				t.Errorf("RuntimeVersion() is %d, %v", version, ok)
 			}
 			delete(document.Spec, "runtimeVersion")

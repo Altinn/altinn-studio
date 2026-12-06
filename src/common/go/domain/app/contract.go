@@ -4,22 +4,39 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 )
 
-const runtimeVersionDirectory = "runtime-versions"
+const (
+	runtimeVersionDirectory = "runtime-versions"
+	maxPort                 = 65535
 
-var errUnknownPort = errors.New("no port has the name")
+	// FirstRuntimeVersion is the first runtime version.
+	FirstRuntimeVersion RuntimeVersion = 9
+	lastRuntimeVersion  RuntimeVersion = 9999
+)
+
+var (
+	errUnknownPort     = errors.New("no port has the name")
+	errInvalidContract = errors.New("not a valid contract")
+
+	runtimeVersionFileName = regexp.MustCompile(`^([1-9][0-9]*)\.json$`)
+	portName               = regexp.MustCompile(`^[a-z][a-z0-9-]{0,14}$`)
+)
+
+// RuntimeVersion is a version of the contract between an app and the runtime, such as 9.
+type RuntimeVersion int
 
 // Contract is the contract between an app and the runtime: app-contract.json and the files of runtime-versions in
-// src/common/app-contract. It has the parts that Go components use. Altinn.Studio.Common reads all of it and refuses
-// what it does not know, so its tests check the files.
+// src/common/app-contract. This model reads the parts that its readers use, and refuses a contract where one of them
+// is missing or not valid. The .NET model reads all of it and refuses what it does not know.
 type Contract struct {
-	ImageLabels     ImageLabels      `json:"imageLabels"`
-	FormsApp        FormsApp         `json:"formsApp"`
-	RuntimeVersions []RuntimeVersion `json:"-"`
+	ImageLabels     ImageLabels           `json:"imageLabels"`
+	FormsApp        FormsApp              `json:"formsApp"`
+	RuntimeVersions []RuntimeVersionSetup `json:"-"`
 }
 
 // ImageLabels names the labels that record a release on its image.
@@ -36,8 +53,8 @@ type FormsApp struct {
 
 // FormsAppRuntimeVersion is the runtime version that a range of versions of the forms app library implies.
 type FormsAppRuntimeVersion struct {
-	LibraryVersions VersionRange `json:"libraryVersions"`
-	RuntimeVersion  int          `json:"runtimeVersion"`
+	LibraryVersions VersionRange   `json:"libraryVersions"`
+	RuntimeVersion  RuntimeVersion `json:"runtimeVersion"`
 }
 
 // VersionRange is the versions from From, inclusive, to Before, exclusive.
@@ -46,14 +63,14 @@ type VersionRange struct {
 	Before string `json:"before"`
 }
 
-// RuntimeVersion is what the runtime gives a deploy of a runtime version.
-type RuntimeVersion struct {
+// RuntimeVersionSetup is what the runtime gives a deploy of a runtime version.
+type RuntimeVersionSetup struct {
 	RuntimeDirectory RuntimeDirectory `json:"runtimeDirectory"`
 	Health           HealthChecks     `json:"health"`
 	Ports            []Port           `json:"ports"`
 	Routes           []Route          `json:"routes"`
 	StartupValues    []StartupValue   `json:"startupValues"`
-	Version          int              `json:"-"`
+	Version          RuntimeVersion   `json:"-"`
 }
 
 // Port is a port the app listens on. Only apps and services in the runtime reach it, unless a Route leads to it: a
@@ -139,49 +156,154 @@ func ParseContract(contract []byte, runtimeVersionFiles map[string][]byte) (Cont
 		return Contract{}, fmt.Errorf("read app-contract.json: %w", err)
 	}
 	for name, content := range runtimeVersionFiles {
-		version, err := parseRuntimeVersion(name, content)
+		setup, err := parseRuntimeVersionSetup(name, content)
 		if err != nil {
 			return Contract{}, err
 		}
-		parsed.RuntimeVersions = append(parsed.RuntimeVersions, version)
+		parsed.RuntimeVersions = append(parsed.RuntimeVersions, setup)
 	}
 	sort.Slice(parsed.RuntimeVersions, func(i, j int) bool {
 		return parsed.RuntimeVersions[i].Version < parsed.RuntimeVersions[j].Version
 	})
+	if err := parsed.check(); err != nil {
+		return Contract{}, fmt.Errorf("read app-contract.json: %w", err)
+	}
 	return parsed, nil
 }
 
-// RuntimeVersion returns the runtime version with the number. An older build does not know a later version, and
-// returns false.
-func (c Contract) RuntimeVersion(number int) (RuntimeVersion, bool) {
-	for _, version := range c.RuntimeVersions {
-		if version.Version == number {
-			return version, true
+// Find returns the setup of a runtime version. An older build does not know a later version, and returns false.
+func (c Contract) Find(version RuntimeVersion) (RuntimeVersionSetup, bool) {
+	for _, setup := range c.RuntimeVersions {
+		if setup.Version == version {
+			return setup, true
 		}
 	}
-	return RuntimeVersion{}, false
+	return RuntimeVersionSetup{}, false
 }
 
-func parseRuntimeVersion(name string, content []byte) (RuntimeVersion, error) {
-	number, err := strconv.Atoi(strings.TrimSuffix(name, ".json"))
-	if err != nil {
-		return RuntimeVersion{}, fmt.Errorf(
-			"%s/%s is not named for a runtime version: %w", runtimeVersionDirectory, name, err,
+func (c Contract) check() error {
+	labels := []string{c.ImageLabels.RuntimeVersion, c.ImageLabels.FormsAppLibraryVersion, c.ImageLabels.AppSpec}
+	seen := map[string]bool{}
+	for _, label := range labels {
+		if label == "" || seen[label] {
+			return fmt.Errorf("%w: imageLabels names three different labels", errInvalidContract)
+		}
+		seen[label] = true
+	}
+	if len(c.FormsApp.RuntimeVersions) == 0 {
+		return fmt.Errorf("%w: formsApp gives the forms app library no runtime version", errInvalidContract)
+	}
+	for _, supported := range c.FormsApp.RuntimeVersions {
+		if supported.LibraryVersions.From == "" || supported.LibraryVersions.Before == "" {
+			return fmt.Errorf(
+				"%w: runtime version %d has no library versions",
+				errInvalidContract,
+				supported.RuntimeVersion,
+			)
+		}
+		if _, ok := c.Find(supported.RuntimeVersion); !ok {
+			return fmt.Errorf(
+				"%w: runtime version %d has no %s/%d.json",
+				errInvalidContract,
+				supported.RuntimeVersion,
+				runtimeVersionDirectory,
+				supported.RuntimeVersion,
+			)
+		}
+	}
+	return nil
+}
+
+func parseRuntimeVersionSetup(name string, content []byte) (RuntimeVersionSetup, error) {
+	number := 0
+	if match := runtimeVersionFileName.FindStringSubmatch(name); match != nil {
+		if parsed, err := strconv.Atoi(match[1]); err == nil {
+			number = parsed
+		}
+	}
+	version := RuntimeVersion(number)
+	if version < FirstRuntimeVersion || version > lastRuntimeVersion {
+		return RuntimeVersionSetup{}, fmt.Errorf(
+			"%w: %s/%s is not named for a runtime version, such as 9.json",
+			errInvalidContract,
+			runtimeVersionDirectory,
+			name,
 		)
 	}
-	var version RuntimeVersion
-	if err := json.Unmarshal(content, &version); err != nil {
-		return RuntimeVersion{}, fmt.Errorf("read %s/%s: %w", runtimeVersionDirectory, name, err)
+	var setup RuntimeVersionSetup
+	if err := json.Unmarshal(content, &setup); err != nil {
+		return RuntimeVersionSetup{}, fmt.Errorf("read %s/%s: %w", runtimeVersionDirectory, name, err)
 	}
-	version.Version = number
-	if err := version.checkPortNames(); err != nil {
-		return RuntimeVersion{}, fmt.Errorf("read %s/%s: %w", runtimeVersionDirectory, name, err)
+	setup.Version = version
+	if err := setup.check(); err != nil {
+		return RuntimeVersionSetup{}, fmt.Errorf("read %s/%s: %w", runtimeVersionDirectory, name, err)
 	}
-	return version, nil
+	return setup, nil
+}
+
+func (v RuntimeVersionSetup) check() error {
+	if err := v.checkPorts(); err != nil {
+		return err
+	}
+	if err := v.checkPortNames(); err != nil {
+		return err
+	}
+	paths := make([]string, 0, 3+len(v.Routes))
+	paths = append(paths, v.Health.Startup.Path, v.Health.Readiness.Path, v.Health.Liveness.Path)
+	for _, route := range v.Routes {
+		paths = append(paths, route.Path)
+	}
+	for _, path := range paths {
+		if !strings.HasPrefix(path, "/") {
+			return fmt.Errorf("%w: the path %q does not start with /", errInvalidContract, path)
+		}
+	}
+	names := map[string]bool{}
+	for _, value := range v.StartupValues {
+		if value.Name == "" || names[value.Name] {
+			return fmt.Errorf("%w: a startup value has no name, or one that is there twice", errInvalidContract)
+		}
+		names[value.Name] = true
+		if err := value.Deployed.check(); err != nil {
+			return fmt.Errorf("startup value %s: %w", value.Name, err)
+		}
+	}
+	for _, directory := range []Subdirectory{
+		v.RuntimeDirectory.RuntimeConfiguration, v.RuntimeDirectory.AppSecrets, v.RuntimeDirectory.ProvisionedSecrets,
+	} {
+		if directory.Name == "" {
+			return fmt.Errorf("%w: a subdirectory of the runtime directory has no name", errInvalidContract)
+		}
+		for _, file := range directory.Files {
+			if file.Name == "" {
+				return fmt.Errorf("%w: a file in %s has no name", errInvalidContract, directory.Name)
+			}
+		}
+	}
+	return nil
+}
+
+func (v RuntimeVersionSetup) checkPorts() error {
+	if len(v.Ports) == 0 {
+		return fmt.Errorf("%w: the app listens on no port", errInvalidContract)
+	}
+	names := map[string]bool{}
+	numbers := map[int]bool{}
+	for _, port := range v.Ports {
+		if !portName.MatchString(port.Name) || port.Number < 1 || port.Number > maxPort {
+			return fmt.Errorf("%w: port %q, %d", errInvalidContract, port.Name, port.Number)
+		}
+		if names[port.Name] || numbers[port.Number] {
+			return fmt.Errorf("%w: port %q or its number is there twice", errInvalidContract, port.Name)
+		}
+		names[port.Name] = true
+		numbers[port.Number] = true
+	}
+	return nil
 }
 
 // A route or a health check that names no port would lead nowhere.
-func (v RuntimeVersion) checkPortNames() error {
+func (v RuntimeVersionSetup) checkPortNames() error {
 	names := map[string]bool{}
 	for _, port := range v.Ports {
 		names[port.Name] = true
@@ -195,6 +317,27 @@ func (v RuntimeVersion) checkPortNames() error {
 		if !names[name] {
 			return fmt.Errorf("%w: %q", errUnknownPort, name)
 		}
+	}
+	return nil
+}
+
+// One field is set.
+func (s ValueSource) check() error {
+	set := 0
+	if s.Value != nil {
+		set++
+	}
+	if s.ByEnvironment != nil {
+		set++
+	}
+	if s.Format != nil {
+		set++
+	}
+	if s.Attributes != nil {
+		set++
+	}
+	if set != 1 {
+		return fmt.Errorf("%w: a source sets one of value, byEnvironment, format and attributes", errInvalidContract)
 	}
 	return nil
 }

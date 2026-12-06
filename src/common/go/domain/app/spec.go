@@ -18,6 +18,7 @@ var (
 	errNotOneVariant = errors.New("set exactly one of the choices")
 	errTrailingData  = errors.New("the spec has data after its object")
 	errOtherKind     = errors.New("the app spec is not " + APIVersion + " " + Kind)
+	errNoRecord      = errors.New("the app spec was not read from a record")
 )
 
 // Spec is an app spec Designer accepted: what an app needs from the runtime, from its deployment/app.yaml. Only
@@ -37,11 +38,12 @@ type specDocument struct {
 type specBody struct {
 	Settings
 
-	RuntimeVersion *int                `json:"runtimeVersion,omitempty"`
+	RuntimeVersion *RuntimeVersion     `json:"runtimeVersion,omitempty"`
 	Environments   map[string]Settings `json:"environments,omitempty"`
 }
 
-// Settings are the settings an environment can set differently. A nil field gets the runtime's default.
+// Settings are the settings an environment can set differently. In the spec, a nil field gets the runtime's default.
+// In an environment, a nil field keeps the spec's setting.
 type Settings struct {
 	Scaling *Scaling `json:"scaling,omitempty"`
 	Secrets *Secrets `json:"secrets,omitempty"`
@@ -87,13 +89,14 @@ type FixedResources struct {
 	Limits   *ComputeResources `json:"limits,omitempty"`
 }
 
-// ComputeResources are Kubernetes quantities, such as 250m and 512Mi. An empty field gets the runtime's default.
+// ComputeResources are an amount of CPU, in millicores such as 250m or in cores such as 0.5, and of memory, in Mi or
+// Gi such as 512Mi. An empty field gets the runtime's default.
 type ComputeResources struct {
 	CPU    string `json:"cpu,omitempty"`
 	Memory string `json:"memory,omitempty"`
 }
 
-// Secrets says which of the service owner's secrets the app reads: the Names, or All. A non-nil empty Names is none.
+// Secrets says which of the service owner's secrets the app reads: the Names, none when Names is empty, or All.
 type Secrets struct {
 	Names []string `json:"names,omitempty"`
 	All   bool     `json:"all,omitempty"`
@@ -115,8 +118,14 @@ func ReadRecord(record string) (Spec, error) {
 // Record returns the record the spec was read from.
 func (s Spec) Record() string { return s.record }
 
-// MarshalJSON writes the record, so that a spec can be part of other JSON.
-func (s Spec) MarshalJSON() ([]byte, error) { return []byte(s.record), nil }
+// MarshalJSON writes the record, so that a spec can be part of other JSON. A Spec that no reader made has no record,
+// and is an error.
+func (s Spec) MarshalJSON() ([]byte, error) {
+	if s.record == "" {
+		return nil, errNoRecord
+	}
+	return []byte(s.record), nil
+}
 
 // UnmarshalJSON reads a record as ReadRecord does.
 func (s *Spec) UnmarshalJSON(data []byte) error {
@@ -130,7 +139,7 @@ func (s *Spec) UnmarshalJSON(data []byte) error {
 
 // RuntimeVersion returns the runtime version the spec sets, which only an app that is not a forms app does. The image's
 // label has the release's runtime version.
-func (s Spec) RuntimeVersion() (int, bool) {
+func (s Spec) RuntimeVersion() (RuntimeVersion, bool) {
 	if s.body.RuntimeVersion == nil {
 		return 0, false
 	}

@@ -13,8 +13,8 @@ import (
 
 const releaseRecordDirectory = "testdata/release-record"
 
-// Each valid case has the labels that Altinn.Studio.Common writes when it accepts the case's files, and its name starts
-// with the kind of release. Reading the labels gives back that kind, with what the labels say.
+// Each valid case has the labels that Designer writes when it accepts the case's files, and its name starts with the
+// kind of release. Reading the labels gives back that kind, with what the labels say.
 func TestReadReleaseRecordReadsWhatDesignerWrites(t *testing.T) {
 	contract := load(t)
 	for _, name := range releaseCases(t, "valid", "*") {
@@ -33,10 +33,10 @@ func TestReadReleaseRecordReadsWhatDesignerWrites(t *testing.T) {
 				}
 			case app.ReleaseOnRuntimeVersion:
 				if !strings.HasPrefix(name, "on-runtime-version-") {
-					t.Errorf("ReadReleaseRecord gives runtime version %d", release.RuntimeVersion().Version)
+					t.Errorf("ReadReleaseRecord gives runtime version %d", release.RuntimeVersion())
 				}
 				if version := strconv.Itoa(
-					release.RuntimeVersion().Version,
+					int(release.RuntimeVersion()),
 				); version != labels[contract.ImageLabels.RuntimeVersion] {
 					t.Errorf("RuntimeVersion() is %s", version)
 				}

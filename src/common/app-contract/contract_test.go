@@ -17,7 +17,7 @@ func TestParseContractReadsTheContract(t *testing.T) {
 		t.Errorf("the image labels are %+v", contract.ImageLabels)
 	}
 	for _, formsApp := range contract.FormsApp.RuntimeVersions {
-		if _, ok := contract.RuntimeVersion(formsApp.RuntimeVersion); !ok {
+		if _, ok := contract.Find(formsApp.RuntimeVersion); !ok {
 			t.Errorf(
 				"library %s implies runtime version %d, which has no file",
 				formsApp.LibraryVersions.From,
@@ -28,7 +28,7 @@ func TestParseContractReadsTheContract(t *testing.T) {
 }
 
 func TestParseContractReadsRuntimeVersionNine(t *testing.T) {
-	nine, ok := load(t).RuntimeVersion(9)
+	nine, ok := load(t).Find(9)
 	if !ok {
 		t.Fatal("runtime version 9 is missing")
 	}
@@ -49,8 +49,8 @@ func TestParseContractReadsRuntimeVersionNine(t *testing.T) {
 	}
 }
 
-func TestRuntimeVersionSaysWhenItDoesNotKnowAVersion(t *testing.T) {
-	if _, ok := load(t).RuntimeVersion(10); ok {
+func TestFindSaysWhenItDoesNotKnowAVersion(t *testing.T) {
+	if _, ok := load(t).Find(10); ok {
 		t.Error("runtime version 10 is not in the contract yet")
 	}
 }

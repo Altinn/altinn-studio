@@ -30,10 +30,11 @@ type ReleaseWithoutRuntimeVersion interface {
 	withoutRuntimeVersion()
 }
 
-// ReleaseOnRuntimeVersion is a release on a runtime version, with its app spec.
+// ReleaseOnRuntimeVersion is a release on a runtime version, with its app spec and the setup the runtime gives it.
 type ReleaseOnRuntimeVersion interface {
 	ReleaseRecord
 	RuntimeVersion() RuntimeVersion
+	Setup() RuntimeVersionSetup
 	Spec() Spec
 }
 
@@ -44,12 +45,14 @@ type releaseWithoutRuntimeVersion struct {
 type releaseOnRuntimeVersion struct {
 	spec           Spec
 	libraryVersion string
-	runtimeVersion RuntimeVersion
+	setup          RuntimeVersionSetup
 }
 
 // ReadReleaseRecord reads the record of a release from its image's labels, by the contract's names for them. It refuses
 // a record that Designer never writes: a spec without a runtime version or the other way around, a runtime version
-// this contract does not know, a spec that sets another runtime version, or a label of the wrong form.
+// this contract does not know, a spec that sets another runtime version, or a label of the wrong form. A release on a
+// runtime version gets it from the forms app library or from its spec, so it has the library's label or a spec that
+// sets the runtime version, and never both or neither.
 //
 //nolint:ireturn // A ReleaseRecord is one of two kinds, which a caller tells apart with a type switch.
 func ReadReleaseRecord(labels map[string]string, contract Contract) (ReleaseRecord, error) {
@@ -79,7 +82,7 @@ func ReadReleaseRecord(labels map[string]string, contract Contract) (ReleaseReco
 	if err != nil {
 		return nil, labelError(contract.ImageLabels.RuntimeVersion, value)
 	}
-	version, ok := contract.RuntimeVersion(number)
+	setup, ok := contract.Find(RuntimeVersion(number))
 	if !ok {
 		return nil, fmt.Errorf(
 			"%w: runtime version %d is one this build of the contract does not know", errInvalidReleaseRecord, number,
@@ -94,13 +97,22 @@ func ReadReleaseRecord(labels map[string]string, contract Contract) (ReleaseReco
 			err,
 		)
 	}
-	if declared, set := spec.RuntimeVersion(); set && declared != number {
+	declared, set := spec.RuntimeVersion()
+	if set && declared != setup.Version {
 		return nil, fmt.Errorf(
 			"%w: the app spec sets runtime version %d, and the label %d", errInvalidReleaseRecord, declared, number,
 		)
 	}
+	if set == (library != "") {
+		return nil, fmt.Errorf(
+			"%w: a release on a runtime version has the label %s or a spec that sets the runtime version, not both or "+
+				"neither",
+			errInvalidReleaseRecord,
+			contract.ImageLabels.FormsAppLibraryVersion,
+		)
+	}
 
-	return releaseOnRuntimeVersion{spec: spec, libraryVersion: library, runtimeVersion: version}, nil
+	return releaseOnRuntimeVersion{spec: spec, libraryVersion: library, setup: setup}, nil
 }
 
 func (r releaseWithoutRuntimeVersion) LibraryVersion() (string, bool) {
@@ -118,7 +130,11 @@ func (r releaseOnRuntimeVersion) LibraryVersion() (string, bool) {
 func (releaseOnRuntimeVersion) releaseRecord() {}
 
 func (r releaseOnRuntimeVersion) RuntimeVersion() RuntimeVersion {
-	return r.runtimeVersion
+	return r.setup.Version
+}
+
+func (r releaseOnRuntimeVersion) Setup() RuntimeVersionSetup {
+	return r.setup
 }
 
 func (r releaseOnRuntimeVersion) Spec() Spec {
