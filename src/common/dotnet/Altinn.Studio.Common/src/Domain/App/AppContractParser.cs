@@ -15,16 +15,18 @@ internal static class AppContractParser
     private const int MaxPort = 65535;
     private const int MaxPortName = 15;
 
-    private const string EnvironmentPlaceholder = "{environment}";
-
     private static readonly string[] _placeholders =
     [
         "{org}",
         "{app}",
         "{appVersion}",
         "{runtimeVersion}",
-        EnvironmentPlaceholder,
+        "{environment}",
+        "{instanceId}",
     ];
+
+    // A local run is in no environment, and is no instance the runtime runs.
+    private static readonly string[] _deployOnlyPlaceholders = ["{environment}", "{instanceId}"];
 
     public static AppContract Parse(string contract, IReadOnlyDictionary<string, string> runtimeVersionFiles)
     {
@@ -219,9 +221,9 @@ internal static class AppContractParser
                 throw item.Error($"{name} is there twice.");
             }
 
-            StartupValueSource deployed = Source(item.Required("deployed"), values, deployed: true);
+            StartupValueSource deployed = Source(item.Required("deployed"), deployed: true);
             StartupValueSource? localRun = item.Optional("localRun") is { } local
-                ? Source(local, values, deployed: false)
+                ? Source(local, deployed: false)
                 : null;
             values.Add(new StartupValue(name, deployed, localRun));
         }
@@ -229,37 +231,27 @@ internal static class AppContractParser
         return [.. values];
     }
 
-    private static StartupValueSource Source(Json source, List<StartupValue> before, bool deployed)
+    private static StartupValueSource Source(Json source, bool deployed)
     {
-        (string variant, Json value) = source.Variant(
-            "value",
-            "byEnvironment",
-            "format",
-            "fieldRef",
-            "attributes",
-            "studioctl"
-        );
+        (string variant, Json value) = source.Variant("value", "byEnvironment", "format", "attributes", "studioctl");
         StartupValueSource result = variant switch
         {
             "value" => new StartupValueSource.Fixed(value.String()),
             "byEnvironment" => ByEnvironment(value),
-            "format" => new StartupValueSource.Format(Template(value, before, deployed)),
-            "fieldRef" when deployed => new StartupValueSource.FieldRef(value.String()),
-            "attributes" => new StartupValueSource.Attributes([
-                .. value.Items().Select(a => Attribute(a, before, deployed)),
-            ]),
+            "format" => new StartupValueSource.Format(Template(value, deployed)),
+            "attributes" => new StartupValueSource.Attributes([.. value.Items().Select(a => Attribute(a, deployed))]),
             "studioctl" when !deployed => Studioctl(value),
             _ => throw source.Error($"{variant} is not a source {(deployed ? "a deploy" : "a local run")} has."),
         };
         return result;
     }
 
-    private static ResourceAttributeTemplate Attribute(Json attribute, List<StartupValue> before, bool deployed)
+    private static ResourceAttributeTemplate Attribute(Json attribute, bool deployed)
     {
         attribute.Only("name", "value");
         return new ResourceAttributeTemplate(
             attribute.Required("name").String(),
-            Template(attribute.Required("value"), before, deployed)
+            Template(attribute.Required("value"), deployed)
         );
     }
 
@@ -286,9 +278,8 @@ internal static class AppContractParser
         return new StartupValueSource.Studioctl(value.Required("optional").Boolean());
     }
 
-    // A placeholder the runtime does not fill, or a value that a variable set later would give, would reach the app
-    // as it is.
-    private static string Template(Json value, List<StartupValue> before, bool deployed)
+    // A placeholder the runtime does not fill would reach the app as it is.
+    private static string Template(Json value, bool deployed)
     {
         string template = value.String();
         int i = 0;
@@ -306,29 +297,12 @@ internal static class AppContractParser
                     );
                 }
 
-                // A local run is in no environment.
-                if (placeholder == EnvironmentPlaceholder && !deployed)
+                if (!deployed && _deployOnlyPlaceholders.Contains(placeholder))
                 {
-                    throw value.Error(
-                        $"'{template}' has {EnvironmentPlaceholder}, which a local run has no value for."
-                    );
+                    throw value.Error($"'{template}' has {placeholder}, which a local run has no value for.");
                 }
 
                 i += placeholder.Length;
-            }
-            else if (template[i] == '$' && i + 1 < template.Length && template[i + 1] == '(')
-            {
-                int end = template.AsSpan(i).IndexOf(')');
-                int close = end < 0 ? -1 : i + end;
-                string name = close < 0 ? string.Empty : template.Substring(i + 2, close - i - 2);
-                if (!deployed || !before.Any(v => v.Name == name))
-                {
-                    throw value.Error(
-                        $"'{template}' refers to a startup value that a {(deployed ? "deploy" : "local run")} has not set before it."
-                    );
-                }
-
-                i = close + 1;
             }
             else
             {

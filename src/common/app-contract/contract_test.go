@@ -58,7 +58,7 @@ func TestRuntimeVersionSaysWhenItDoesNotKnowAVersion(t *testing.T) {
 func isOne(v app.ValueSource) bool {
 	set := 0
 	for _, isSet := range []bool{
-		v.Value != nil, v.ByEnvironment != nil, v.Format != nil, v.FieldRef != nil, v.Attributes != nil,
+		v.Value != nil, v.ByEnvironment != nil, v.Format != nil, v.Attributes != nil,
 	} {
 		if isSet {
 			set++

@@ -50,14 +50,10 @@
       "localRun": { "format": "{app}" }
     },
     {
-      "name": "POD_UID",
-      "deployed": { "fieldRef": "metadata.uid" }
-    },
-    {
       "name": "OTEL_RESOURCE_ATTRIBUTES",
       "deployed": {
         "attributes": [
-          { "name": "k8s.pod.uid", "value": "$(POD_UID)" },
+          { "name": "k8s.pod.uid", "value": "{instanceId}" },
           { "name": "altinn.service_owner", "value": "{org}" },
           { "name": "altinn.app", "value": "{app}" },
           { "name": "service.version", "value": "{appVersion}" },
