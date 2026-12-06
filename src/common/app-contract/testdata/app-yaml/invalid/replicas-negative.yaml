@@ -5,4 +5,4 @@ spec:
   scaling:
     horizontal:
       fixed:
-        replicas: 0
+        replicas: -1

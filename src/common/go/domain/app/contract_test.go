@@ -1,29 +1,34 @@
-package appcontract
+package app
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
-func TestLoadReadsTheContract(t *testing.T) {
+// The contract files, which a host loads and passes in.
+const contractDirectory = "../../../app-contract"
+
+func TestParseContractReadsTheContract(t *testing.T) {
 	contract := load(t)
 
 	if contract.ImageLabels.RuntimeVersion != "studio.altinn.app-runtime.version" ||
-		contract.ImageLabels.AltinnAppVersion != "studio.altinn.altinn-app.version" ||
+		contract.ImageLabels.FormsAppLibraryVersion != "studio.altinn.forms-app.library.version" ||
 		contract.ImageLabels.AppSpec != "studio.altinn.app.spec" {
 		t.Errorf("the image labels are %+v", contract.ImageLabels)
 	}
-	for _, formApp := range contract.FormApp.RuntimeVersions {
-		if _, ok := contract.RuntimeVersion(formApp.RuntimeVersion); !ok {
+	for _, formsApp := range contract.FormsApp.RuntimeVersions {
+		if _, ok := contract.RuntimeVersion(formsApp.RuntimeVersion); !ok {
 			t.Errorf(
 				"Altinn.App %s implies runtime version %d, which has no file",
-				formApp.AltinnAppVersions.From,
-				formApp.RuntimeVersion,
+				formsApp.LibraryVersions.From,
+				formsApp.RuntimeVersion,
 			)
 		}
 	}
 }
 
-func TestLoadReadsRuntimeVersionNine(t *testing.T) {
+func TestParseContractReadsRuntimeVersionNine(t *testing.T) {
 	nine, ok := load(t).RuntimeVersion(9)
 	if !ok {
 		t.Fatal("runtime version 9 is missing")
@@ -60,11 +65,34 @@ func (v ValueSource) isOne() bool {
 	return set == 1
 }
 
+func TestParseContractRefusesAFileNotNamedForARuntimeVersion(t *testing.T) {
+	_, err := ParseContract([]byte("{}"), map[string][]byte{"v9.json": []byte("{}")})
+	if err == nil {
+		t.Error("ParseContract reads v9.json")
+	}
+}
+
 func load(t *testing.T) Contract {
 	t.Helper()
-	contract, err := Load()
+	contract, err := os.ReadFile(filepath.Join(contractDirectory, "app-contract.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return contract
+	files, err := filepath.Glob(filepath.Join(contractDirectory, "runtime-versions", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtimeVersions := map[string][]byte{}
+	for _, file := range files {
+		content, readErr := os.ReadFile(file)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		runtimeVersions[filepath.Base(file)] = content
+	}
+	parsed, err := ParseContract(contract, runtimeVersions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed
 }

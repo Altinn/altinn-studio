@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"altinn.studio/common/app"
+	"altinn.studio/common/domain/app"
 	"altinn.studio/common/serviceowner"
 )
 

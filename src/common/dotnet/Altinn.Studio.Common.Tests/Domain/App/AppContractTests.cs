@@ -14,8 +14,8 @@ public sealed class AppContractTests
 {
     private const string Contract = """
         {
-          "imageLabels": { "runtimeVersion": "a", "altinnAppVersion": "b", "appSpec": "c" },
-          "formApp": { "runtimeVersions": [ { "runtimeVersion": 9, "altinnAppVersions": { "from": "9.0.0-0", "before": "10.0.0-0" } } ] }
+          "imageLabels": { "runtimeVersion": "a", "formsAppLibraryVersion": "b", "appSpec": "c" },
+          "formsApp": { "runtimeVersions": [ { "runtimeVersion": 9, "libraryVersions": { "from": "9.0.0-0", "before": "10.0.0-0" } } ] }
         }
         """;
 
@@ -33,19 +33,19 @@ public sealed class AppContractTests
         """;
 
     [Fact]
-    public void Embedded_ReadsTheContractFiles()
+    public void Contract_ReadsTheContractFiles()
     {
-        AppContract contract = AppContract.Embedded;
+        AppContract contract = TestContract.Value;
 
         Assert.Equal(
             new ImageLabels(
                 "studio.altinn.app-runtime.version",
-                "studio.altinn.altinn-app.version",
+                "studio.altinn.forms-app.library.version",
                 "studio.altinn.app.spec"
             ),
             contract.ImageLabels
         );
-        RuntimeVersionSupport nine = Assert.Single(contract.FormAppRuntimeVersions);
+        RuntimeVersionSupport nine = Assert.Single(contract.FormsAppRuntimeVersions);
         Assert.Equal(9, nine.Version.Number);
         RuntimeVersionSetup setup = Assert.IsType<RuntimeVersionSetup>(contract.Find(nine.Version));
         Assert.Equal(5005, setup.Pod.Port);
@@ -57,9 +57,9 @@ public sealed class AppContractTests
     }
 
     [Fact]
-    public void Embedded_RuntimeDirectoryHasDistinctNamesInTheOrderTheyLoad()
+    public void Contract_RuntimeDirectoryHasDistinctNamesInTheOrderTheyLoad()
     {
-        foreach (RuntimeVersionSetup setup in AppContract.Embedded.RuntimeVersions)
+        foreach (RuntimeVersionSetup setup in TestContract.Value.RuntimeVersions)
         {
             RuntimeDirectory directory = setup.RuntimeDirectory;
             RuntimeSubdirectory[] subdirectories =
@@ -82,9 +82,9 @@ public sealed class AppContractTests
     }
 
     [Fact]
-    public void Embedded_ConfigurationEndsWithTheRuntimeDirectory()
+    public void Contract_ConfigurationEndsWithTheRuntimeDirectory()
     {
-        foreach (RuntimeVersionSetup setup in AppContract.Embedded.RuntimeVersions)
+        foreach (RuntimeVersionSetup setup in TestContract.Value.RuntimeVersions)
         {
             Assert.Equal(
                 [ConfigurationSource.AppSecrets, ConfigurationSource.RuntimeConfiguration],
@@ -98,7 +98,7 @@ public sealed class AppContractTests
     {
         Assert.True(RuntimeVersion.TryCreate(10, out RuntimeVersion ten));
 
-        Assert.Null(AppContract.Embedded.Find(ten));
+        Assert.Null(TestContract.Value.Find(ten));
     }
 
     [Fact]
@@ -190,10 +190,10 @@ public sealed class AppContractTests
     public void Parse_RefusesOverlappingRanges()
     {
         string contract = Contract.Replace(
-            """{ "runtimeVersion": 9, "altinnAppVersions": { "from": "9.0.0-0", "before": "10.0.0-0" } }""",
+            """{ "runtimeVersion": 9, "libraryVersions": { "from": "9.0.0-0", "before": "10.0.0-0" } }""",
             """
-            { "runtimeVersion": 9, "altinnAppVersions": { "from": "9.0.0-0", "before": "11.0.0-0" } },
-            { "runtimeVersion": 10, "altinnAppVersions": { "from": "10.0.0-0", "before": "12.0.0-0" } }
+            { "runtimeVersion": 9, "libraryVersions": { "from": "9.0.0-0", "before": "11.0.0-0" } },
+            { "runtimeVersion": 10, "libraryVersions": { "from": "10.0.0-0", "before": "12.0.0-0" } }
             """,
             System.StringComparison.Ordinal
         );

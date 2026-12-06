@@ -17,7 +17,7 @@ import (
 
 	"altinn.studio/platform-proxy/internal/accesstoken"
 
-	"altinn.studio/common/app"
+	"altinn.studio/common/domain/app"
 	"altinn.studio/common/serviceowner"
 )
 

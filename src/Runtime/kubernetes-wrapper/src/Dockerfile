@@ -15,8 +15,6 @@ RUN dotnet restore ./Runtime/kubernetes-wrapper/src/Altinn.Studio.KubernetesWrap
 # Copy everything else and build
 COPY Runtime/kubernetes-wrapper/src/. ./Runtime/kubernetes-wrapper/src/
 COPY common/dotnet/Altinn.Studio.Common/src/. ./common/dotnet/Altinn.Studio.Common/src/
-COPY common/app-contract/app-contract.json ./common/app-contract/
-COPY common/app-contract/runtime-versions/ ./common/app-contract/runtime-versions/
 RUN dotnet publish ./Runtime/kubernetes-wrapper/src/Altinn.Studio.KubernetesWrapper.csproj -c Release -o /app/out --no-restore /p:CSharpier_Bypass=true /p:RunAnalyzers=false /p:TreatWarningsAsErrors=false
 
 # Build runtime image

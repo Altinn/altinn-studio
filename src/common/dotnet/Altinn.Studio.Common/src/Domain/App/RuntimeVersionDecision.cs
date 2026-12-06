@@ -7,7 +7,7 @@ namespace Altinn.Studio.Common.Domain.App;
 /// The runtime version of a release of an app, which Studio decides once and records on the app's image.
 /// </summary>
 /// <remarks>
-/// A form app gets the runtime version its Altinn.App version implies, since the libraries are what talk to the
+/// A forms app gets the runtime version its Altinn.App version implies, since the libraries are what talk to the
 /// runtime, and cannot set another. An app without Altinn.App sets it in <c>deployment/app.yaml</c>. The runtime never
 /// infers the version again, so anything unclear stops the release.
 /// </remarks>
@@ -26,10 +26,10 @@ public abstract record RuntimeVersionDecision
             return DecideOther(app, spec, contract);
         }
 
-        RuntimeVersionDecision decision = DecideFormApp(package, spec, contract);
+        RuntimeVersionDecision decision = DecideFormsApp(package, spec, contract);
 
         // A v9 backend with the frontend of v8 is on no runtime version, and would not work on any.
-        return decision is Decided && app is AppDescription.FormApp.Inconsistent inconsistent
+        return decision is Decided && app is AppDescription.FormsApp.Inconsistent inconsistent
             ? new Stopped(
                 RuntimeVersionStopReason.InconsistentApp,
                 $"The app references {package.Name} {package.Version}, but {AppFrontendVersionReader.IndexPath} "
@@ -39,12 +39,12 @@ public abstract record RuntimeVersionDecision
             : decision;
     }
 
-    private static RuntimeVersionDecision DecideFormApp(AltinnAppPackage package, AppSpec? spec, AppContract contract)
+    private static RuntimeVersionDecision DecideFormsApp(FormsAppLibrary package, AppSpec? spec, AppContract contract)
     {
         if (spec?.RuntimeVersion is { } declared)
         {
             return new Stopped(
-                RuntimeVersionStopReason.RuntimeVersionInFormApp,
+                RuntimeVersionStopReason.RuntimeVersionInFormsApp,
                 $"deployment/app.yaml sets spec.runtimeVersion to {declared}, but {package.Name} decides the runtime "
                     + "version of the app. Remove spec.runtimeVersion."
             );
@@ -52,7 +52,7 @@ public abstract record RuntimeVersionDecision
 
         // The contract's ranges are in order, so the first range starts at the first version that implements one.
         SemanticVersion? first =
-            contract.FormAppRuntimeVersions.Count > 0 ? contract.FormAppRuntimeVersions[0].From : null;
+            contract.FormsAppRuntimeVersions.Count > 0 ? contract.FormsAppRuntimeVersions[0].From : null;
         bool beforeContract = package.SemanticVersion is { } exact
             ? first is null || exact < first
             : IsFloatingBelow(package.Version, first);
@@ -70,15 +70,15 @@ public abstract record RuntimeVersionDecision
         if (package.SemanticVersion is not { } version)
         {
             return new Stopped(
-                RuntimeVersionStopReason.AltinnAppVersionNotExact,
+                RuntimeVersionStopReason.FormsAppLibraryVersionNotExact,
                 $"The app references {package.Name} {package.Version}, which is not one exact version, so Studio "
                     + "cannot tell which runtime version the app is on. Reference an exact version."
             );
         }
 
-        if (contract.FormAppRuntimeVersions.FirstOrDefault(r => r.IsImplementedBy(version)) is { } range)
+        if (contract.FormsAppRuntimeVersions.FirstOrDefault(r => r.IsImplementedBy(version)) is { } range)
         {
-            return new Decided(range.Version, DecidedBy.AltinnAppVersion);
+            return new Decided(range.Version, DecidedBy.FormsAppLibraryVersion);
         }
 
         return new Stopped(
@@ -131,10 +131,10 @@ public abstract record RuntimeVersionDecision
             return new Legacy();
         }
 
-        if (app is AppDescription.FormApp)
+        if (app is AppDescription.FormsApp)
         {
             return new Stopped(
-                RuntimeVersionStopReason.AltinnAppVersionNotExact,
+                RuntimeVersionStopReason.FormsAppLibraryVersionNotExact,
                 "The app has deployment/app.yaml, but Studio cannot read which version of Altinn.App the app's "
                     + "project references. Reference Altinn.App.Api with an exact version in App/App.csproj."
             );
@@ -157,14 +157,14 @@ public abstract record RuntimeVersionDecision
             : new Decided(declared, DecidedBy.DeploymentFile);
     }
 
-    // A v8 app that gets the libraries through a package of its own has none, and neither has a form app whose
+    // A v8 app that gets the libraries through a package of its own has none, and neither has a forms app whose
     // project could not be read.
-    private static AltinnAppPackage? Package(AppDescription app) =>
+    private static FormsAppLibrary? Package(AppDescription app) =>
         app switch
         {
-            AppDescription.FormApp.V8OrEarlier v8 => v8.AltinnApp,
-            AppDescription.FormApp.V9OrLater v9 => v9.AltinnApp,
-            AppDescription.FormApp.Inconsistent inconsistent => inconsistent.AltinnApp,
+            AppDescription.FormsApp.V8OrEarlier v8 => v8.Library,
+            AppDescription.FormsApp.V9OrLater v9 => v9.Library,
+            AppDescription.FormsApp.Inconsistent inconsistent => inconsistent.Library,
             _ => null,
         };
 
@@ -189,17 +189,17 @@ public enum DecidedBy
     DeploymentFile,
 
     /// <summary>The version of the Altinn.App package that the app's project references.</summary>
-    AltinnAppVersion,
+    FormsAppLibraryVersion,
 }
 
 /// <summary>Why the runtime version is not clear.</summary>
 public enum RuntimeVersionStopReason
 {
-    /// <summary>A form app sets <c>spec.runtimeVersion</c>, which its Altinn.App version decides.</summary>
-    RuntimeVersionInFormApp,
+    /// <summary>A forms app sets <c>spec.runtimeVersion</c>, which its Altinn.App version decides.</summary>
+    RuntimeVersionInFormsApp,
 
     /// <summary>The Altinn.App reference is not one exact version, or cannot be read.</summary>
-    AltinnAppVersionNotExact,
+    FormsAppLibraryVersionNotExact,
 
     /// <summary>An app on Altinn.App from before the first runtime version has <c>deployment/app.yaml</c>.</summary>
     DeploymentFileInLegacyApp,
