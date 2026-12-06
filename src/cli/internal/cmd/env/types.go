@@ -30,6 +30,11 @@ type Resetter interface {
 
 // UpOptions configures environment startup.
 type UpOptions struct {
+	// Started, when set, is called once the environment runs, before a foreground env up streams its logs.
+	Started func()
+	// GuardStop, when set, decides whether a foreground env up that is interrupted stops the environment: it calls
+	// stop, or leaves the environment running.
+	GuardStop         func(ctx context.Context, stop func(context.Context) error) error
 	Detach            bool
 	DevWorkflowEngine bool
 	Monitoring        bool
