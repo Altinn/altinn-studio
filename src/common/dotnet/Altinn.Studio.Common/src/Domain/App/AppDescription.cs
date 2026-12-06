@@ -51,6 +51,26 @@ public abstract record AppDescription
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
     public ReleaseDecision AcceptRelease(AppContract contract) => ReleaseDecision.Accept(this, contract);
 
+    // What the app has at deployment/app.yaml, or null for an app that cannot have the file.
+    internal AppSpecFile? SpecFileOfApp =>
+        this switch
+        {
+            FormsApp formsApp => formsApp.SpecFile,
+            CustomApp customApp => customApp.SpecFile,
+            _ => null,
+        };
+
+    // The Altinn.App package of a forms app whose files show one. A v8 app that gets the libraries through a package of
+    // its own has none, and neither has a forms app whose generation the files do not show.
+    internal FormsAppLibrary? LibraryOfApp =>
+        this switch
+        {
+            FormsApp.LibraryV8OrEarlier v8 => v8.Library,
+            FormsApp.LibraryV9OrLater v9 => v9.Library,
+            FormsApp.Inconsistent inconsistent => inconsistent.Library,
+            _ => null,
+        };
+
     /// <summary>
     /// A forms app: an app built on the forms app library, with or without a user interface. It is the kind of app
     /// that Altinn Studio has. The files show one by a project that references an Altinn.App package, or by an index
@@ -67,32 +87,24 @@ public abstract record AppDescription
         /// </summary>
         public const int LastV8FrontendMajor = 4;
 
-        private FormsApp(
-            ProjectDescription? appProject,
-            ValueList<ProjectDescription> projects,
-            PackageReference? libraryReference,
-            AppFrontendVersion? frontendVersion,
-            AppSpecFile specFile
-        )
+        private FormsApp(ProjectDescription? appProject, ValueList<ProjectDescription> projects, AppSpecFile specFile)
             : base(appProject, projects)
         {
-            LibraryReference = libraryReference;
-            FrontendVersion = frontendVersion;
             SpecFile = specFile;
         }
 
         /// <summary>
         /// The reference to an Altinn.App package that <see cref="AppDescription.AppProject"/> has, itself or
         /// through a project it references, or <c>null</c> when it has none. Its version is <c>null</c> when it
-        /// cannot be resolved.
+        /// cannot be resolved. A case that always has one says so in its type.
         /// </summary>
-        public PackageReference? LibraryReference { get; }
+        public abstract PackageReference? LibraryReference { get; }
 
         /// <summary>
         /// The app frontend version that the index page loads, or <c>null</c> when the app has no such page or the
-        /// page names none.
+        /// page names none. A case that always has one says so in its type.
         /// </summary>
-        public AppFrontendVersion? FrontendVersion { get; }
+        public abstract AppFrontendVersion? FrontendVersion { get; }
 
         /// <summary>What the app has at <c>deployment/app.yaml</c>.</summary>
         public AppSpecFile SpecFile { get; }
@@ -112,10 +124,18 @@ public abstract record AppDescription
                 AppSpecFile specFile,
                 FormsAppLibrary? library
             )
-                : base(appProject, projects, libraryReference, frontendVersion, specFile)
+                : base(appProject, projects, specFile)
             {
+                LibraryReference = libraryReference;
+                FrontendVersion = frontendVersion;
                 Library = library;
             }
+
+            /// <inheritdoc />
+            public override PackageReference? LibraryReference { get; }
+
+            /// <inheritdoc />
+            public override AppFrontendVersion? FrontendVersion { get; }
 
             /// <summary>
             /// The Altinn.App package, or <c>null</c> when the index page is the proof: the app then gets
@@ -138,11 +158,19 @@ public abstract record AppDescription
                 FormsAppLibrary library,
                 V9Description v9
             )
-                : base(appProject, projects, libraryReference, frontendVersion, specFile)
+                : base(appProject, projects, specFile)
             {
+                LibraryReference = libraryReference;
+                FrontendVersion = frontendVersion;
                 Library = library;
                 V9 = v9;
             }
+
+            /// <summary>The reference to the Altinn.App package.</summary>
+            public override PackageReference LibraryReference { get; }
+
+            /// <inheritdoc />
+            public override AppFrontendVersion? FrontendVersion { get; }
 
             /// <summary>The Altinn.App package.</summary>
             public FormsAppLibrary Library { get; }
@@ -154,8 +182,7 @@ public abstract record AppDescription
         /// <summary>
         /// A forms app whose files contradict each other, so that it is of no generation: the package is of v9 or
         /// later, and the index page loads an app frontend that goes with v8. An upgrade to v9 that kept a
-        /// customized index page leaves an app like this. It always has an <see cref="FormsApp.LibraryReference"/>
-        /// and a <see cref="FormsApp.FrontendVersion"/>, which are what contradict each other.
+        /// customized index page leaves an app like this.
         /// </summary>
         public sealed record Inconsistent : FormsApp
         {
@@ -167,10 +194,18 @@ public abstract record AppDescription
                 AppSpecFile specFile,
                 FormsAppLibrary library
             )
-                : base(appProject, projects, libraryReference, frontendVersion, specFile)
+                : base(appProject, projects, specFile)
             {
+                LibraryReference = libraryReference;
+                FrontendVersion = frontendVersion;
                 Library = library;
             }
+
+            /// <summary>The reference to the Altinn.App package, of v9 or later.</summary>
+            public override PackageReference LibraryReference { get; }
+
+            /// <summary>The app frontend the index page loads, which goes with v8.</summary>
+            public override AppFrontendVersion FrontendVersion { get; }
 
             /// <summary>The Altinn.App package, of v9 or later.</summary>
             public FormsAppLibrary Library { get; }
@@ -189,10 +224,18 @@ public abstract record AppDescription
                 AppSpecFile specFile,
                 UnknownGenerationReason reason
             )
-                : base(appProject, projects, libraryReference, frontendVersion, specFile)
+                : base(appProject, projects, specFile)
             {
+                LibraryReference = libraryReference;
+                FrontendVersion = frontendVersion;
                 Reason = reason;
             }
+
+            /// <inheritdoc />
+            public override PackageReference? LibraryReference { get; }
+
+            /// <inheritdoc />
+            public override AppFrontendVersion? FrontendVersion { get; }
 
             /// <summary>Why the files do not show the generation.</summary>
             public UnknownGenerationReason Reason { get; }

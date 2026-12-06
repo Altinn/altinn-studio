@@ -12,43 +12,22 @@ public abstract record ReleaseDecision
     // is not clear. Nothing else that the description holds refuses one.
     internal static ReleaseDecision Accept(AppDescription app, AppContract contract)
     {
-        AppSpecFile? file = app switch
-        {
-            AppDescription.FormsApp formsApp => formsApp.SpecFile,
-            AppDescription.CustomApp customApp => customApp.SpecFile,
-            _ => null,
-        };
-        if (file is AppSpecFile.Present.Invalid invalid)
+        if (app.SpecFileOfApp is AppSpecFile.Present.Invalid invalid)
         {
             return new RefusedSpec(invalid.Problems);
         }
 
-        AppSpec? spec = file is AppSpecFile.Present.Valid valid ? valid.Spec : null;
-        SemanticVersion? library = LibraryVersion(app);
-        return RuntimeVersionDecision.Decide(app, spec, contract) switch
+        // A floating version says nothing about what the image holds.
+        SemanticVersion? library = app.LibraryOfApp?.SemanticVersion;
+        return RuntimeVersionDecision.Decide(app, contract) switch
         {
-            RuntimeVersionDecision.Stopped stopped => new RefusedRuntimeVersion(stopped.Refusal),
-            RuntimeVersionDecision.Decided decided => new Accepted(
-                new AcceptedRelease.OnRuntimeVersion(
-                    contract.ImageLabels,
-                    decided.Version,
-                    spec ?? AppSpec.Default,
-                    library
-                )
+            RuntimeVersionDecision.Refused refused => new RefusedRuntimeVersion(refused.Refusal),
+            RuntimeVersionDecision.OnRuntimeVersion decided => new Accepted(
+                new AcceptedRelease.OnRuntimeVersion(contract.ImageLabels, decided.Version, decided.Spec, library)
             ),
             _ => new Accepted(new AcceptedRelease.WithoutRuntimeVersion(contract.ImageLabels, library)),
         };
     }
-
-    // A floating version says nothing about what the image holds.
-    private static SemanticVersion? LibraryVersion(AppDescription app) =>
-        app switch
-        {
-            AppDescription.FormsApp.LibraryV8OrEarlier { Library.SemanticVersion: { } version } => version,
-            AppDescription.FormsApp.LibraryV9OrLater { Library.SemanticVersion: { } version } => version,
-            AppDescription.FormsApp.Inconsistent { Library.SemanticVersion: { } version } => version,
-            _ => null,
-        };
 
     /// <summary>The release is accepted.</summary>
     /// <param name="Release">What was accepted.</param>

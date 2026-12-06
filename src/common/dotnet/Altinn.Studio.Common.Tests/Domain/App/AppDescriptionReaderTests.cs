@@ -213,7 +213,7 @@ public sealed class AppDescriptionReaderTests
     }
 
     [Fact]
-    public void Build_KnowsAFormAppByItsPageAlsoWhenThePageProvesNoGeneration()
+    public void Build_KnowsAFormsAppByItsPageAlsoWhenThePageProvesNoGeneration()
     {
         var reader = new AppDescriptionReader();
         Read(reader, "App/App.csproj", Project("Dibk.Ftpb.Common.AltinnApps", "1.7.5"));
@@ -681,11 +681,10 @@ public sealed class AppDescriptionReaderTests
         Assert.Equal(content is null, unknown.AppProject is null);
     }
 
-    // Only the reader creates a description, so that a case cannot hold what contradicts it.
     private const string SpecFile = "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  runtimeVersion: 9\n";
 
     [Fact]
-    public void Build_DescribesAnAppWithOnlyADeploymentFileAsACustomApp()
+    public void Build_DescribesAnAppWithOnlyASpecFileAsACustomApp()
     {
         var reader = new AppDescriptionReader();
         Assert.False(reader.Needs(TestAppSource.Path("Dockerfile")));
@@ -697,7 +696,7 @@ public sealed class AppDescriptionReaderTests
     }
 
     [Fact]
-    public void Build_DescribesACustomAppWithAnInvalidDeploymentFile()
+    public void Build_DescribesACustomAppWithAnInvalidSpecFile()
     {
         var reader = new AppDescriptionReader();
         Read(reader, AppSpec.FilePath, "kind: App\n");
@@ -722,7 +721,7 @@ public sealed class AppDescriptionReaderTests
     [InlineData("9.0.0", null)]
     [InlineData("9.0.0", SpecFile)]
     [InlineData("9.0.0", "kind: App\n")]
-    public void Build_GivesAFormsAppWhatItHasAtTheDeploymentFile(string library, string? spec)
+    public void Build_GivesAFormsAppWhatItHasAtTheSpecFile(string library, string? spec)
     {
         var reader = new AppDescriptionReader();
         Read(reader, "App/App.csproj", Project("Altinn.App.Api", library));
@@ -769,6 +768,7 @@ public sealed class AppDescriptionReaderTests
         );
     }
 
+    // Only the reader creates a description, so that a case cannot hold what contradicts it.
     [Fact]
     public void Descriptions_HaveNoPublicConstructors()
     {

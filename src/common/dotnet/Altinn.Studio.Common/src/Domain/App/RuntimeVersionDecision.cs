@@ -4,24 +4,26 @@ using System.Linq;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// The runtime version of a release of an app, which Studio decides once and records on the app's image.
+/// The runtime version of a release of an app, which accepting the release gives it and records on the app's image.
 /// </summary>
 /// <remarks>
 /// A forms app gets the runtime version the version of its library implies, since the library is what talks to the
 /// runtime, and cannot set another. An app that is not a forms app sets it in <c>deployment/app.yaml</c>. The runtime never
-/// infers the version again, so anything unclear stops the release.
+/// infers the version again, so a runtime version that is not clear refuses the release.
 /// </remarks>
 internal abstract record RuntimeVersionDecision
 {
     private RuntimeVersionDecision() { }
 
-    /// <summary>Decides the runtime version of a release.</summary>
-    /// <param name="app">What the app's files say about it.</param>
-    /// <param name="spec">The app's <c>deployment/app.yaml</c>, or <c>null</c> when it has none.</param>
+    /// <summary>
+    /// Decides the runtime version of a release of an app whose <c>deployment/app.yaml</c> is not invalid.
+    /// </summary>
+    /// <param name="app">The app.</param>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
-    public static RuntimeVersionDecision Decide(AppDescription app, AppSpec? spec, AppContract contract)
+    public static RuntimeVersionDecision Decide(AppDescription app, AppContract contract)
     {
-        if (Package(app) is not { } package)
+        AppSpec? spec = app.SpecFileOfApp is AppSpecFile.Present.Valid valid ? valid.Spec : null;
+        if (app.LibraryOfApp is not { } package)
         {
             return DecideOther(app, spec, contract);
         }
@@ -29,8 +31,8 @@ internal abstract record RuntimeVersionDecision
         RuntimeVersionDecision decision = DecideFormsApp(package, spec, contract);
 
         // A v9 backend with the frontend of v8 is on no runtime version, and would not work on any.
-        return decision is Decided && app is AppDescription.FormsApp.Inconsistent { FrontendVersion: { } frontend }
-            ? new Stopped(new RuntimeVersionRefusal.LibraryAndFrontendDisagree(package, frontend))
+        return decision is OnRuntimeVersion && app is AppDescription.FormsApp.Inconsistent inconsistent
+            ? new Refused(new RuntimeVersionRefusal.LibraryAndFrontendDisagree(package, inconsistent.FrontendVersion))
             : decision;
     }
 
@@ -38,7 +40,7 @@ internal abstract record RuntimeVersionDecision
     {
         if (spec?.RuntimeVersion is { } declared)
         {
-            return new Stopped(new RuntimeVersionRefusal.SetByFormsApp(package, declared));
+            return new Refused(new RuntimeVersionRefusal.SetByFormsApp(package, declared));
         }
 
         // The contract's ranges are in order, and there is at least one, so the first range starts at the first version
@@ -51,20 +53,20 @@ internal abstract record RuntimeVersionDecision
         {
             return spec is null
                 ? new WithoutRuntimeVersion()
-                : new Stopped(new RuntimeVersionRefusal.SpecFileBeforeRuntimeVersions(package, first));
+                : new Refused(new RuntimeVersionRefusal.SpecFileBeforeRuntimeVersions(package, first));
         }
 
         if (package.SemanticVersion is not { } version)
         {
-            return new Stopped(new RuntimeVersionRefusal.LibraryVersionNotExact(package));
+            return new Refused(new RuntimeVersionRefusal.LibraryVersionNotExact(package));
         }
 
         if (contract.FormsAppRuntimeVersions.FirstOrDefault(r => r.IsImplementedBy(version)) is { } range)
         {
-            return new Decided(range.Version);
+            return new OnRuntimeVersion(range.Version, spec ?? AppSpec.Default);
         }
 
-        return new Stopped(new RuntimeVersionRefusal.UnknownForLibrary(package));
+        return new Refused(new RuntimeVersionRefusal.UnknownForLibrary(package));
     }
 
     // Whether every version a floating reference such as 8.* or 9.0.0-preview.* can resolve to comes before the first
@@ -107,40 +109,30 @@ internal abstract record RuntimeVersionDecision
 
         if (app is AppDescription.FormsApp formsApp)
         {
-            return new Stopped(new RuntimeVersionRefusal.LibraryVersionUnknown(formsApp.LibraryReference));
+            return new Refused(new RuntimeVersionRefusal.LibraryVersionUnknown(formsApp.LibraryReference));
         }
 
         if (spec.RuntimeVersion is not { } declared)
         {
-            return new Stopped(new RuntimeVersionRefusal.MissingInSpecFile());
+            return new Refused(new RuntimeVersionRefusal.MissingInSpecFile());
         }
 
         return contract.Find(declared) is null
-            ? new Stopped(new RuntimeVersionRefusal.UnknownInSpecFile(declared))
-            : new Decided(declared);
+            ? new Refused(new RuntimeVersionRefusal.UnknownInSpecFile(declared))
+            : new OnRuntimeVersion(declared, spec);
     }
-
-    // A v8 app that gets the libraries through a package of its own has none, and neither has a forms app whose
-    // project could not be read.
-    private static FormsAppLibrary? Package(AppDescription app) =>
-        app switch
-        {
-            AppDescription.FormsApp.LibraryV8OrEarlier v8 => v8.Library,
-            AppDescription.FormsApp.LibraryV9OrLater v9 => v9.Library,
-            AppDescription.FormsApp.Inconsistent inconsistent => inconsistent.Library,
-            _ => null,
-        };
 
     /// <summary>The release has a runtime version, and gets its setup.</summary>
     /// <param name="Version">The runtime version.</param>
-    public sealed record Decided(RuntimeVersion Version) : RuntimeVersionDecision;
+    /// <param name="Spec">The app spec, which is <see cref="AppSpec.Default"/> for an app without the file.</param>
+    public sealed record OnRuntimeVersion(RuntimeVersion Version, AppSpec Spec) : RuntimeVersionDecision;
 
     /// <summary>The release has no runtime version, and gets the setup v8 apps have.</summary>
     public sealed record WithoutRuntimeVersion : RuntimeVersionDecision;
 
-    /// <summary>The release stops, since the runtime version is not clear.</summary>
+    /// <summary>The release is refused, since the runtime version is not clear.</summary>
     /// <param name="Refusal">Why.</param>
-    public sealed record Stopped(RuntimeVersionRefusal Refusal) : RuntimeVersionDecision;
+    public sealed record Refused(RuntimeVersionRefusal Refusal) : RuntimeVersionDecision;
 }
 
 /// <summary>

@@ -13,7 +13,7 @@ public readonly record struct RuntimeVersion : IComparable<RuntimeVersion>
     /// <summary>The first runtime version.</summary>
     public const int First = 9;
 
-    // Keeps a label from parsing to a number out of range.
+    // Keeps a name from parsing to a number out of range.
     private const int MaxDigits = 4;
 
     private readonly int _number;
@@ -36,8 +36,8 @@ public readonly record struct RuntimeVersion : IComparable<RuntimeVersion>
     }
 
     /// <summary>
-    /// Parses a runtime version as an image label holds it: the number in decimal digits, without a sign, spaces or
-    /// leading zeros.
+    /// Parses a runtime version as the name of its contract file has it, such as 9 in <c>9.json</c>: the number in
+    /// decimal digits, without a sign, spaces or leading zeros.
     /// </summary>
     public static bool TryParse(string? value, out RuntimeVersion version)
     {

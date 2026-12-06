@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -8,8 +9,9 @@ namespace Altinn.Studio.Common.Domain.App;
 /// reads, and for an app that is not a forms app its runtime version.
 /// </summary>
 /// <remarks>
-/// Only <see cref="AppDescriptionReader"/> creates one, from a valid file, so every value in it is one the runtime can
-/// give. Designer writes its <see cref="Record"/> on the release's image, and the deploy reads the record from there.
+/// <see cref="AppDescriptionReader"/> creates one from a valid file, and <see cref="Default"/> is the spec of an app
+/// without the file, so every value in it is one the runtime can give. Designer writes its <see cref="Record"/> on the
+/// release's image, and the deploy reads the record from there.
 /// </remarks>
 public sealed record AppSpec
 {
@@ -67,26 +69,34 @@ public sealed record AppSpec
             return Settings;
         }
 
-        DeploymentSettings own = match.Settings;
         return new DeploymentSettings(
-            new Scaling(
-                own.Scaling.Horizontal ?? Settings.Scaling.Horizontal,
-                own.Scaling.Vertical ?? Settings.Scaling.Vertical
-            ),
-            own.Secrets ?? Settings.Secrets
+            new Scaling(match.Horizontal ?? Settings.Scaling.Horizontal, match.Vertical ?? Settings.Scaling.Vertical),
+            match.Secrets ?? Settings.Secrets
         );
     }
 }
 
 /// <summary>The settings in <c>deployment/app.yaml</c> that an environment can set differently.</summary>
 /// <param name="Scaling">How the app scales.</param>
-/// <param name="Secrets">Which of the service owner's secrets the app reads, or <c>null</c> for none.</param>
+/// <param name="Secrets">
+/// Which of the service owner's secrets the app reads, or <c>null</c> for the runtime's default.
+/// </param>
 public sealed record DeploymentSettings(Scaling Scaling, SecretAccess? Secrets);
 
-/// <summary>What an environment sets differently.</summary>
+/// <summary>
+/// What an environment sets differently. Each setting it leaves out, as <c>null</c>, keeps the one of
+/// <see cref="AppSpec.Settings"/>, and one it has replaces it as a whole.
+/// </summary>
 /// <param name="Environment">The environment.</param>
-/// <param name="Settings">What it sets. A setting it leaves out comes from <see cref="AppSpec.Settings"/>.</param>
-public sealed record EnvironmentSettings(RuntimeEnvironment Environment, DeploymentSettings Settings);
+/// <param name="Horizontal">How many replicas the app has there.</param>
+/// <param name="Vertical">How much CPU and memory each replica has there.</param>
+/// <param name="Secrets">Which of the service owner's secrets the app reads there.</param>
+public sealed record EnvironmentSettings(
+    RuntimeEnvironment Environment,
+    HorizontalScaling? Horizontal,
+    VerticalScaling? Vertical,
+    SecretAccess? Secrets
+);
 
 /// <summary>How the app scales. A direction left out gets the runtime's default.</summary>
 /// <param name="Horizontal">How many replicas the app has.</param>
@@ -173,20 +183,72 @@ public abstract record VerticalScaling
     }
 }
 
-/// <summary>An amount of CPU and of memory. At least one is set.</summary>
-public sealed record ComputeResources
+/// <summary>An amount of CPU, of memory, or of both.</summary>
+public abstract record ComputeResources
 {
-    internal ComputeResources(CpuQuantity? cpu, MemoryQuantity? memory)
-    {
-        Cpu = cpu;
-        Memory = memory;
-    }
+    private ComputeResources() { }
 
     /// <summary>The CPU, or <c>null</c> for the runtime's default.</summary>
-    public CpuQuantity? Cpu { get; }
+    public abstract CpuQuantity? Cpu { get; }
 
     /// <summary>The memory, or <c>null</c> for the runtime's default.</summary>
-    public MemoryQuantity? Memory { get; }
+    public abstract MemoryQuantity? Memory { get; }
+
+    // The resources with these amounts, or null when there are none.
+    internal static ComputeResources? Of(CpuQuantity? cpu, MemoryQuantity? memory) =>
+        (cpu, memory) switch
+        {
+            ({ } c, { } m) => new CpuAndMemory(c, m),
+            ({ } c, null) => new CpuOnly(c),
+            (null, { } m) => new MemoryOnly(m),
+            _ => null,
+        };
+
+    /// <summary>An amount of CPU, and the runtime's default memory.</summary>
+    public sealed record CpuOnly : ComputeResources
+    {
+        internal CpuOnly(CpuQuantity cpu)
+        {
+            Cpu = cpu;
+        }
+
+        /// <inheritdoc />
+        public override CpuQuantity Cpu { get; }
+
+        /// <inheritdoc />
+        public override MemoryQuantity? Memory => null;
+    }
+
+    /// <summary>An amount of memory, and the runtime's default CPU.</summary>
+    public sealed record MemoryOnly : ComputeResources
+    {
+        internal MemoryOnly(MemoryQuantity memory)
+        {
+            Memory = memory;
+        }
+
+        /// <inheritdoc />
+        public override CpuQuantity? Cpu => null;
+
+        /// <inheritdoc />
+        public override MemoryQuantity Memory { get; }
+    }
+
+    /// <summary>An amount of CPU and of memory.</summary>
+    public sealed record CpuAndMemory : ComputeResources
+    {
+        internal CpuAndMemory(CpuQuantity cpu, MemoryQuantity memory)
+        {
+            Cpu = cpu;
+            Memory = memory;
+        }
+
+        /// <inheritdoc />
+        public override CpuQuantity Cpu { get; }
+
+        /// <inheritdoc />
+        public override MemoryQuantity Memory { get; }
+    }
 }
 
 /// <summary>An amount of CPU, in whole cores such as <c>1</c> or <c>0.5</c>, or in millicores such as <c>250m</c>.</summary>
@@ -201,7 +263,7 @@ public sealed record CpuQuantity
         Millicores = millicores;
     }
 
-    /// <summary>The quantity as Kubernetes writes it, such as <c>250m</c> or <c>1</c>.</summary>
+    /// <summary>The quantity as written, such as <c>250m</c> or <c>1</c>.</summary>
     public string Value { get; }
 
     /// <summary>The quantity in thousandths of a core.</summary>
@@ -278,7 +340,7 @@ public sealed record MemoryQuantity
         Mebibytes = mebibytes;
     }
 
-    /// <summary>The quantity as Kubernetes writes it, such as <c>512Mi</c>.</summary>
+    /// <summary>The quantity as written, such as <c>512Mi</c>.</summary>
     public string Value { get; }
 
     /// <summary>The quantity in mebibytes.</summary>
@@ -319,15 +381,21 @@ public abstract record SecretAccess
 {
     private SecretAccess() { }
 
+    /// <summary>No secret, as an empty list of names says.</summary>
+    public sealed record None : SecretAccess
+    {
+        internal None() { }
+    }
+
     /// <summary>The secrets with these names.</summary>
     public sealed record Named : SecretAccess
     {
-        internal Named(ValueList<string> names)
+        internal Named(string first, IEnumerable<string> rest)
         {
-            Names = names;
+            Names = [first, .. rest];
         }
 
-        /// <summary>The names, each once, in the order the file lists them.</summary>
+        /// <summary>The names, each once, in the order the file lists them. There is at least one.</summary>
         public ValueList<string> Names { get; }
     }
 

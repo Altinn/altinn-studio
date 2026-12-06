@@ -1,9 +1,11 @@
+using System.Collections.Generic;
+
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>What an app has at <c>deployment/app.yaml</c>: no file, or a file that is valid or not.</summary>
 /// <remarks>
-/// The file is YAML 1.2, so <c>yes</c> is a string, as it is for Go's YAML parser and unlike in YAML 1.1. Anchors,
-/// aliases and tags make it invalid, since no setting needs them.
+/// The file is YAML 1.2, so <c>yes</c> is a string, unlike in YAML 1.1. Anchors, aliases and tags make it invalid,
+/// since no setting needs them.
 /// </remarks>
 public abstract record AppSpecFile
 {
@@ -35,15 +37,15 @@ public abstract record AppSpecFile
         /// <summary>The file is not valid.</summary>
         public sealed record Invalid : Present
         {
-            internal Invalid(ValueList<AppSpecProblem> problems)
+            internal Invalid(AppSpecProblem first, IEnumerable<AppSpecProblem> rest)
             {
-                Problems = problems;
+                Problems = [first, .. rest];
             }
 
             /// <summary>Each problem, in the order of the file. There is at least one.</summary>
             public ValueList<AppSpecProblem> Problems { get; }
 
-            internal static Invalid Of(AppSpecProblem problem) => new([problem]);
+            internal static Invalid Of(AppSpecProblem problem) => new(problem, []);
         }
     }
 }

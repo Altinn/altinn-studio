@@ -50,9 +50,14 @@ internal sealed class AppSpecParser
     {
         var parser = new AppSpecParser();
         AppSpec? spec = parser.Document(text);
-        return parser._problems.Count == 0 && spec is not null
+        if (parser._problems.Count > 0)
+        {
+            return new AppSpecFile.Present.Invalid(parser._problems[0], parser._problems.Skip(1));
+        }
+
+        return spec is not null
             ? new AppSpecFile.Present.Valid(spec)
-            : new AppSpecFile.Present.Invalid([.. parser._problems]);
+            : throw new InvalidOperationException("The parser gave neither a spec nor a problem.");
     }
 
     private AppSpec? Document(string text)
@@ -176,7 +181,14 @@ internal sealed class AppSpecParser
                 continue;
             }
 
-            environments.Add(new EnvironmentSettings(environment, settings));
+            environments.Add(
+                new EnvironmentSettings(
+                    environment,
+                    settings.Scaling.Horizontal,
+                    settings.Scaling.Vertical,
+                    settings.Secrets
+                )
+            );
         }
 
         return valid ? environments : null;
@@ -354,7 +366,7 @@ internal sealed class AppSpecParser
         CpuQuantity? cpu = null;
         if (fields.TryGetValue("cpu", out YamlNode? cpuNode))
         {
-            // Kubernetes takes a CPU quantity as a number too, such as 0.5.
+            // An amount of CPU can be a number too, such as 0.5.
             string cpuPath = $"{path}/cpu";
             if (Scalar(cpuNode, cpuPath) is { } scalar)
             {
@@ -392,7 +404,7 @@ internal sealed class AppSpecParser
             }
         }
 
-        return new ComputeResources(cpu, memory);
+        return ComputeResources.Of(cpu, memory);
     }
 
     private SecretAccess? Secrets(YamlNode node, string path)
@@ -456,7 +468,12 @@ internal sealed class AppSpecParser
             }
         }
 
-        return valid ? new SecretAccess.Named([.. names]) : null;
+        if (!valid)
+        {
+            return null;
+        }
+
+        return names.Count == 0 ? new SecretAccess.None() : new SecretAccess.Named(names[0], names.Skip(1));
     }
 
     // A choice between variants that the name of its one field picks, such as fixed or autoscaling.

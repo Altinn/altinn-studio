@@ -23,14 +23,14 @@ internal static class AppSpecRecord
                 writer.WriteNumber("runtimeVersion", version.Number);
             }
 
-            Settings(writer, spec.Settings);
+            Settings(writer, spec.Settings.Scaling.Horizontal, spec.Settings.Scaling.Vertical, spec.Settings.Secrets);
             if (spec.Environments.Count > 0)
             {
                 writer.WriteStartObject("environments");
                 foreach (EnvironmentSettings environment in spec.Environments)
                 {
                     writer.WriteStartObject(environment.Environment.RegistryName);
-                    Settings(writer, environment.Settings);
+                    Settings(writer, environment.Horizontal, environment.Vertical, environment.Secrets);
                     writer.WriteEndObject();
                 }
 
@@ -52,25 +52,36 @@ internal static class AppSpecRecord
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
-            Settings(writer, settings);
+            Settings(writer, settings.Scaling.Horizontal, settings.Scaling.Vertical, settings.Secrets);
             writer.WriteEndObject();
         }
 
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
-    private static void Settings(Utf8JsonWriter writer, DeploymentSettings settings)
+    private static void Settings(
+        Utf8JsonWriter writer,
+        HorizontalScaling? horizontal,
+        VerticalScaling? vertical,
+        SecretAccess? secrets
+    )
     {
-        if (settings.Scaling is { Horizontal: not null } or { Vertical: not null })
+        if (horizontal is not null || vertical is not null)
         {
             writer.WriteStartObject("scaling");
-            Horizontal(writer, settings.Scaling.Horizontal);
-            Vertical(writer, settings.Scaling.Vertical);
+            Horizontal(writer, horizontal);
+            Vertical(writer, vertical);
             writer.WriteEndObject();
         }
 
-        switch (settings.Secrets)
+        switch (secrets)
         {
+            case SecretAccess.None:
+                writer.WriteStartObject("secrets");
+                writer.WriteStartArray("names");
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+                break;
             case SecretAccess.Named named:
                 writer.WriteStartObject("secrets");
                 writer.WriteStartArray("names");

@@ -18,7 +18,6 @@ namespace Altinn.Studio.Common.Domain.App;
 /// <see cref="AppDescription.AppProject"/> references, or else the first that a project it references does, since
 /// the app's project may get it through a library project of its own. A project that the app's project does not
 /// reference, such as its tests, says that the app is a forms app but not which generation it is written for.
-/// Designer takes every app it cannot prove to be on v9 for one on v8, which is a decision for a caller to make.
 /// </remarks>
 public sealed class AppDescriptionReader : IAppSourceReader
 {
@@ -176,7 +175,7 @@ public sealed class AppDescriptionReader : IAppSourceReader
             );
         }
 
-        if (AnyReferencesAltinnApp(projects))
+        if (AnyReferencesTheLibrary(projects))
         {
             return Unknown(UnknownGenerationReason.NotReferencedByAppProject);
         }
@@ -585,7 +584,7 @@ public sealed class AppDescriptionReader : IAppSourceReader
         return null;
     }
 
-    private static bool AnyReferencesAltinnApp(ProjectDescription[] projects)
+    private static bool AnyReferencesTheLibrary(ProjectDescription[] projects)
     {
         foreach (ProjectDescription project in projects)
         {

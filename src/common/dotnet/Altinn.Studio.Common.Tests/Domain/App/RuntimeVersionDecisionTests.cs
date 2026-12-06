@@ -22,7 +22,7 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("9.0.0-rc.2")]
     [InlineData("9.0.0")]
     [InlineData("9.4.2")]
-    public void Accept_GivesAFormAppTheRuntimeVersionItsLibrariesImply(string library)
+    public void Accept_GivesAFormsAppTheRuntimeVersionItsLibraryImplies(string library)
     {
         Assert.Equal(_nine, OnRuntimeVersion(Accept(spec: null, FormsApp(library))).RuntimeVersion);
         Assert.Equal(_nine, OnRuntimeVersion(Accept(WithoutRuntimeVersion, FormsApp(library))).RuntimeVersion);
@@ -55,7 +55,7 @@ public sealed class RuntimeVersionDecisionTests
     }
 
     [Fact]
-    public void Accept_GivesNoRuntimeVersionToAnAppOfAnotherKindWithoutADeploymentFile()
+    public void Accept_GivesNoRuntimeVersionToAnAppThatIsNotAFormsAppWithoutASpecFile()
     {
         AssertWithoutRuntimeVersion(Accept(spec: null, OtherApp()));
     }
@@ -63,7 +63,7 @@ public sealed class RuntimeVersionDecisionTests
     [Theory]
     [InlineData("9.0.0")]
     [InlineData("8.11.0")]
-    public void Accept_StopsWhenAFormAppSetsARuntimeVersion(string library)
+    public void Accept_RefusesAFormsAppThatSetsARuntimeVersion(string library)
     {
         var refusal = Refused<RuntimeVersionRefusal.SetByFormsApp>(Accept(WithRuntimeVersion, FormsApp(library)));
 
@@ -74,7 +74,7 @@ public sealed class RuntimeVersionDecisionTests
     [Theory]
     [InlineData("10.0.0-preview.1")]
     [InlineData("10.0.0")]
-    public void Accept_StopsForLibrariesNewerThanTheContract(string library)
+    public void Accept_RefusesLibrariesNewerThanTheContract(string library)
     {
         Assert.Equal(
             library,
@@ -88,7 +88,7 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("9.0.0-*")]
     [InlineData("9.0.0-r*")]
     [InlineData("9.0.0-preview.1*")]
-    public void Accept_StopsForAFloatingVersionThatCanResolveToOneThatImplementsTheContract(string library)
+    public void Accept_RefusesAFloatingVersionThatCanResolveToOneThatImplementsTheContract(string library)
     {
         Assert.Equal(
             library,
@@ -99,7 +99,7 @@ public sealed class RuntimeVersionDecisionTests
     [Theory]
     [InlineData("8.11.0")]
     [InlineData("9.0.0-preview.17")]
-    public void Accept_StopsForADeploymentFileBeforeRuntimeVersionsAndNamesTheFirstVersionThatHasOne(string library)
+    public void Accept_RefusesASpecFileBeforeRuntimeVersionsAndNamesTheFirstVersionThatHasOne(string library)
     {
         var refusal = Refused<RuntimeVersionRefusal.SpecFileBeforeRuntimeVersions>(
             Accept(WithoutRuntimeVersion, FormsApp(library))
@@ -110,7 +110,7 @@ public sealed class RuntimeVersionDecisionTests
     }
 
     [Fact]
-    public void Accept_StopsForADeploymentFileWhenTheLibrariesCannotBeRead()
+    public void Accept_RefusesASpecFileWhenTheLibraryCannotBeRead()
     {
         var refusal = Refused<RuntimeVersionRefusal.LibraryVersionUnknown>(
             Accept(WithoutRuntimeVersion, ("App/App.csproj", Project("Altinn.App.Api", "$(AltinnVersion)")))
@@ -120,7 +120,7 @@ public sealed class RuntimeVersionDecisionTests
     }
 
     [Fact]
-    public void Accept_StopsForAV9AppWhoseIndexPageLoadsTheFrontendOfV8()
+    public void Accept_RefusesAV9AppWhoseIndexPageLoadsTheFrontendOfV8()
     {
         var refusal = Refused<RuntimeVersionRefusal.LibraryAndFrontendDisagree>(
             Accept(
@@ -147,19 +147,19 @@ public sealed class RuntimeVersionDecisionTests
     }
 
     [Fact]
-    public void Accept_TakesTheRuntimeVersionAnAppOfAnotherKindSets()
+    public void Accept_TakesTheRuntimeVersionACustomAppSets()
     {
         Assert.Equal(_nine, OnRuntimeVersion(Accept(WithRuntimeVersion, OtherApp())).RuntimeVersion);
     }
 
     [Fact]
-    public void Accept_StopsWhenAnAppOfAnotherKindSetsNoRuntimeVersion()
+    public void Accept_RefusesACustomAppThatSetsNoRuntimeVersion()
     {
         Refused<RuntimeVersionRefusal.MissingInSpecFile>(Accept(WithoutRuntimeVersion, OtherApp()));
     }
 
     [Fact]
-    public void Accept_StopsWhenAnAppOfAnotherKindSetsARuntimeVersionTheContractDoesNotKnow()
+    public void Accept_RefusesACustomAppThatSetsARuntimeVersionTheContractDoesNotKnow()
     {
         Assert.Equal(
             10,
@@ -173,11 +173,11 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("9", 9)]
     [InlineData("10", 10)]
     [InlineData("9999", 9999)]
-    public void RuntimeVersion_ParsesALabel(string label, int number)
+    public void RuntimeVersion_ParsesTheNumberInTheNameOfAContractFile(string name, int number)
     {
-        Assert.True(RuntimeVersion.TryParse(label, out RuntimeVersion version));
+        Assert.True(RuntimeVersion.TryParse(name, out RuntimeVersion version));
         Assert.Equal(number, version.Number);
-        Assert.Equal(label, version.ToString());
+        Assert.Equal(name, version.ToString());
     }
 
     [Theory]
@@ -189,9 +189,9 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData(" 9")]
     [InlineData("9.0")]
     [InlineData("10000")]
-    public void RuntimeVersion_RefusesAnythingElse(string? label)
+    public void RuntimeVersion_RefusesAnythingElse(string? name)
     {
-        Assert.False(RuntimeVersion.TryParse(label, out RuntimeVersion version));
+        Assert.False(RuntimeVersion.TryParse(name, out RuntimeVersion version));
         Assert.Throws<InvalidOperationException>(() => version.Number);
     }
 

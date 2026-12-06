@@ -16,10 +16,10 @@ The domain model reads the files, but loads none: a host passes them in.
 - A Go host passes the files from the module in this folder to the [model in the common module](../go/domain/app).
 
 Designer accepts a release when it creates it, and writes the record of `deployment/app.yaml` on the release's image as
-JSON. Go code reads the record from there, so neither the deploy nor the runtime reads the file. Image labels use
+JSON. The deploy reads the record from there, so neither it nor the runtime reads the file. Image labels use
 reverse domain order, as `studio.altinn.maskinporten.scopes` does, where Kubernetes keys use `altinn.studio/`.
 
 [testdata/app-yaml](testdata/app-yaml) is the specification of `deployment/app.yaml`. A valid file has beside it the
 record that Designer writes, and the settings each environment gets when the file sets environments. An invalid file
-lists its problems in `# expect:` lines. The .NET and Go tests both check against these files, so the two models can't
-drift apart.
+lists its problems in `# expect:` lines. The .NET tests read every file, and the Go tests read every record, so the two
+models can't drift apart.

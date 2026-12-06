@@ -1,7 +1,7 @@
 .PHONY: help fmt lint test tidy check golangci-lint
 .DEFAULT_GOAL := help
 
-# The shared Go code's linter configuration, so the two modules follow the same rules.
+# The shared Go code's linter configuration, so the three modules follow the same rules.
 GOLANGCI_CONFIG = ../go/.golangci.yml
 
 help: ## Show this help message
