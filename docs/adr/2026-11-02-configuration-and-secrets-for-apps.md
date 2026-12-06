@@ -296,8 +296,13 @@ configuration in a library that does not know it.
 - Altinn Platform endpoints, such as `PlatformSettings:ApiStorageEndpoint` and `EFormidlingClientSettings:BaseUrl`,
   are runtime configuration, and the app libraries read them through `IOptionsMonitor`. The `Altinn.Common.PEP`
   package reads the same values.
-- In runtime version 9, every Altinn Platform endpoint the app libraries call points at the egress proxy in the
-  runtime cluster ([#21747](https://github.com/Altinn/altinn-studio/issues/21747)).
+- In runtime version 9, the endpoints of the Altinn Platform APIs that take the app's credentials point at the
+  egress proxy in the runtime cluster ([#21747](https://github.com/Altinn/altinn-studio/issues/21747)). The OpenID
+  configuration is public, and the app libraries read it from the platform directly.
+- An endpoint that points at the proxy is only for calls the app itself makes. An address the user's browser opens,
+  such as the login page, has a key of its own, and the app libraries never build one from such an endpoint. Where
+  the platform answers with the address of a next request, the app libraries keep its path and query and send it to
+  the endpoint they were given.
 - The egress proxy adds what the platform requires of a request from an app: the app's own APIM subscription key
   while APIM requires one, and a platform access token with the service owner as issuer and the app as its app claim.
   It replaces any token or key the request carries, so what reaches the platform says which app sent it, whatever
@@ -453,7 +458,8 @@ configuration in a library that does not know it.
   its runtime version, not for each app, so a rolling update and a redeploy of an older v8 release both work.
 - Moving an app from v8 to v9, or back, updates the running app in place. It is never uninstalled and installed
   again.
-- The environment variables for v8 apps and the files for v9 apps come from one source, so the two cannot disagree.
+- A test compares the environment variables for v8 apps with the files for v9 apps, so the two cannot disagree. Only
+  the endpoints the egress proxy serves differ.
   Where a value differs between runtime versions, such as the Altinn Platform endpoints, the source says so for each
   runtime version.
   v9 apps never get the v8 environment variables, which would hide a value missing from the files.
