@@ -67,10 +67,10 @@ public sealed class AppContractTests
         Assert.Equal([new Port("http", 5005)], setup.Ports);
         Assert.Equal([new Route("/{org}/{app}/", "http")], setup.Routes);
         Assert.Equal(new HealthCheck("http", "/health"), setup.Health.Liveness);
-        Assert.Equal(
-            new StartupValueSource.FieldRef("metadata.uid"),
-            setup.StartupValues.Single(v => v.Name == "POD_UID").Deployed
+        StartupValueSource.Attributes attributes = Assert.IsType<StartupValueSource.Attributes>(
+            setup.StartupValues.Single(v => v.Name == "OTEL_RESOURCE_ATTRIBUTES").Deployed
         );
+        Assert.Contains(new ResourceAttributeTemplate("k8s.pod.uid", "{instanceId}"), attributes.Values);
         Assert.Equal(
             new StartupValue(
                 "ALTINN_ENVIRONMENT",
@@ -205,13 +205,10 @@ public sealed class AppContractTests
         "local run"
     )]
     [InlineData(
-        """{ "name": "A", "deployed": { "format": "$(B)" } }, { "name": "B", "deployed": { "value": "x" } }""",
-        "has not set before it"
+        """{ "name": "A", "deployed": { "value": "x" }, "localRun": { "format": "{instanceId}" } }""",
+        "local run"
     )]
-    [InlineData(
-        """{ "name": "A", "deployed": { "value": "x" }, "localRun": { "fieldRef": "metadata.uid" } }""",
-        "fieldRef"
-    )]
+    [InlineData("""{ "name": "A", "deployed": { "fieldRef": "metadata.uid" } }""", "fieldRef")]
     [InlineData("""{ "name": "A", "deployed": { "studioctl": { "optional": true } } }""", "studioctl")]
     [InlineData(
         """{ "name": "A", "deployed": { "value": "x" } }, { "name": "A", "deployed": { "value": "y" } }""",

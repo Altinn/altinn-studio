@@ -128,8 +128,8 @@ public sealed record StartupValue(string Name, StartupValueSource Deployed, Star
 /// <summary>
 /// Where a startup value comes from. A format has the placeholders <c>{org}</c>, <c>{app}</c>, <c>{appVersion}</c> and
 /// <c>{runtimeVersion}</c>. In a deploy it also has <c>{environment}</c>, the environment's name as
-/// <c>deployment/app.yaml</c> names it, such as <c>production</c> or <c>tt02</c>, and <c>$(NAME)</c> for a startup value
-/// set before it.
+/// <c>deployment/app.yaml</c> names it, such as <c>production</c> or <c>tt02</c>, and <c>{instanceId}</c>, the id of the
+/// running instance of the app, which differs between its instances.
 /// </summary>
 public abstract record StartupValueSource
 {
@@ -147,10 +147,6 @@ public abstract record StartupValueSource
     /// <summary>A value made from the app's identity.</summary>
     /// <param name="Template">The value, with placeholders.</param>
     public sealed record Format(string Template) : StartupValueSource;
-
-    /// <summary>A field of the pod, which Kubernetes sets.</summary>
-    /// <param name="Path">The field's path, such as <c>metadata.uid</c>.</param>
-    public sealed record FieldRef(string Path) : StartupValueSource;
 
     /// <summary>OpenTelemetry resource attributes, as <c>name=value</c> pairs joined by commas.</summary>
     /// <param name="Values">The attributes, in order.</param>
