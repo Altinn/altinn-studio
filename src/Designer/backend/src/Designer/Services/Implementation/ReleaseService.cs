@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Helpers;
@@ -17,6 +18,7 @@ using Altinn.Studio.Designer.Repository;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Repository.Models.AppScope;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Enums;
@@ -40,6 +42,8 @@ public class ReleaseService : IReleaseService
     private readonly IReleaseRepository _releaseRepository;
     private readonly IAppScopesService _appScopesService;
     private readonly IGiteaClient _giteaClient;
+    private readonly IReleaseAcceptor _releaseAcceptor;
+    private readonly AppContract _contract;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly GeneralSettings _generalSettings;
     private readonly IApiKeyService _apiKeyService;
@@ -55,6 +59,8 @@ public class ReleaseService : IReleaseService
         IReleaseRepository releaseRepository,
         IAppScopesService appScopesService,
         IGiteaClient giteaClient,
+        IReleaseAcceptor releaseAcceptor,
+        AppContract contract,
         AzureDevOpsSettings azureDevOpsOptions,
         GeneralSettings generalSettings,
         IApiKeyService apiKeyService,
@@ -67,6 +73,8 @@ public class ReleaseService : IReleaseService
         _releaseRepository = releaseRepository;
         _appScopesService = appScopesService;
         _giteaClient = giteaClient;
+        _releaseAcceptor = releaseAcceptor;
+        _contract = contract;
         _httpContextAccessor = httpContextAccessor;
         _generalSettings = generalSettings;
         _apiKeyService = apiKeyService;
@@ -83,6 +91,13 @@ public class ReleaseService : IReleaseService
         release.PopulateBaseProperties(release.Org, release.App, httpContext);
 
         await ValidateUniquenessOfRelease(release, cancellationToken);
+        AcceptedRelease accepted = await _releaseAcceptor.Accept(
+            release.Org,
+            release.App,
+            release.TargetCommitish,
+            cancellationToken
+        );
+        IReadOnlyDictionary<string, string> record = accepted.Record();
 
         var (deployToken, authHeaderName) = await GetDeployTokenAsync(httpContext);
         string developer = AuthenticationHelper.GetDeveloperUserName(httpContext);
@@ -92,7 +107,11 @@ public class ReleaseService : IReleaseService
             cancellationToken
         );
         List<string> appMaskinportenScopes = GetMaskinportenScopes(appScopes);
-        release.BuildInputs = new ReleaseBuildInputsEntity { MaskinportenScopes = appMaskinportenScopes };
+        release.BuildInputs = new ReleaseBuildInputsEntity
+        {
+            MaskinportenScopes = appMaskinportenScopes,
+            ReleaseRecord = new Dictionary<string, string>(record),
+        };
 
         QueueBuildParameters queueBuildParameters = new()
         {
@@ -105,6 +124,9 @@ public class ReleaseService : IReleaseService
             AppAuthHeaderName = authHeaderName,
             AltinnStudioHostname = _generalSettings.HostName,
             AppMaskinportenScopes = SerializeAppScopes(appMaskinportenScopes),
+            AppRuntimeVersion = Label(record, _contract.ImageLabels.RuntimeVersion),
+            AppFormsAppLibraryVersion = Label(record, _contract.ImageLabels.FormsAppLibraryVersion),
+            AppSpec = Label(record, _contract.ImageLabels.AppSpec),
         };
 
         // NOTE: these codepaths are sensitive to leaving partial state/progress if the user/caller
@@ -229,6 +251,10 @@ public class ReleaseService : IReleaseService
     }
 
     private static string SerializeAppScopes(List<string> scopes) => JsonSerializer.Serialize(scopes);
+
+    // The build leaves out a label whose value is empty.
+    private static string Label(IReadOnlyDictionary<string, string> record, string name) =>
+        record.TryGetValue(name, out string value) ? value : string.Empty;
 
     private async Task<bool> ShouldAddDefaultMaskinportenScopes(
         ReleaseEntity release,
