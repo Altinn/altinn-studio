@@ -1,5 +1,7 @@
 # Build context: src/
 **
+!common/app-contract/app-contract.json
+!common/app-contract/runtime-versions/**
 !common/dotnet/Altinn.Studio.Common/**
 !common/dotnet/Altinn.Studio.Common.Telemetry/**
 !Runtime/workflow-engine/**
