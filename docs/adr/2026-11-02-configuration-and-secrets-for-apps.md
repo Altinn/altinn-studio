@@ -372,7 +372,7 @@ configuration in a library that does not know it.
     CPU use it aims for. The app model accepts one or the other, never both.
   - `scaling.vertical`: `fixed` requests and limits
   - `environments`: the same fields for one environment, in place of `values.<environment>.yaml`
-  - `secrets`: `names` and `all`, as [App secrets](#app-secrets) describes
+  - `secrets`: either `names` or `all`, as [App secrets](#app-secrets) describes
 - An environment that sets `scaling.horizontal` or `scaling.vertical` replaces it for that environment as a whole.
   An environment can then switch between a fixed number and autoscaling, and does not inherit half of a block of
   requests and limits.
