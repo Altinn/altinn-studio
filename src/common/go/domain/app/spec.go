@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 )
 
 // The app spec's apiVersion and kind.
@@ -104,8 +105,12 @@ type Secrets struct {
 }
 
 // ReadRecord reads the record of an accepted spec, such as the image's label. It refuses fields it does not know, so a
-// record from a later version of Designer is never half read.
+// record from a later version of Designer is never half read. It also refuses a record without a field Designer
+// always writes, with a null, with a key twice in one object, or with a key in another case than Designer writes it.
 func ReadRecord(record string) (Spec, error) {
+	if err := checkShape([]byte(record), reflect.TypeFor[specDocument](), true); err != nil {
+		return Spec{}, fmt.Errorf("read the app spec: %w", err)
+	}
 	var document specDocument
 	if err := decodeStrict([]byte(record), &document); err != nil {
 		return Spec{}, fmt.Errorf("read the app spec: %w", err)
