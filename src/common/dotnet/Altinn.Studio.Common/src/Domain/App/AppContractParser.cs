@@ -13,6 +13,7 @@ internal static class AppContractParser
 {
     private const string FileExtension = ".json";
     private const int MaxPort = 65535;
+    private const int MaxPortName = 15;
 
     private const string EnvironmentPlaceholder = "{environment}";
 
@@ -107,11 +108,14 @@ internal static class AppContractParser
 
         using JsonDocument document = Document(file.Value, name);
         var root = new Json(document.RootElement, name);
-        root.Only("pod", "startupValues", "runtimeDirectory", "formsApp");
+        root.Only("ports", "routes", "health", "startupValues", "runtimeDirectory", "formsApp");
         RuntimeDirectory directory = Directory(root.Required("runtimeDirectory"));
+        ValueList<Port> ports = Ports(root.Required("ports"));
         return new RuntimeVersionSetup(
             version,
-            Pod(root.Required("pod")),
+            ports,
+            [.. root.Required("routes").Items().Select(route => Route(route, ports))],
+            Health(root.Required("health"), ports),
             StartupValues(root.Required("startupValues")),
             directory,
             FormsApp(root.Required("formsApp"), directory)
@@ -136,21 +140,71 @@ internal static class AppContractParser
         return new FormsAppSetup(ConfigurationOrder(formsApp.Required("configurationOrder")), [.. sections]);
     }
 
-    private static PodSetup Pod(Json pod)
+    private static ValueList<Port> Ports(Json list)
     {
-        pod.Only("port", "basePath", "probes");
-        Json probes = pod.Required("probes");
-        probes.Only("startup", "readiness", "liveness");
-        Json port = pod.Required("port");
-        return new PodSetup(
-            port.Integer() is >= 1 and <= MaxPort ? port.Integer() : throw port.Error("This is not a TCP port."),
-            pod.Required("basePath").String(),
-            new Probes(
-                probes.Required("startup").String(),
-                probes.Required("readiness").String(),
-                probes.Required("liveness").String()
+        var ports = new List<Port>();
+        foreach (Json item in list.Items())
+        {
+            item.Only("name", "port");
+            string name = item.Required("name").String();
+            Json number = item.Required("port");
+            if (
+                name.Length > MaxPortName
+                || !AsciiText.IsLower(name[0])
+                || !name.All(c => AsciiText.IsLower(c) || AsciiText.IsDigit(c) || c == '-')
             )
+            {
+                throw item.Error($"{name} is not a port's name: lowercase letters, digits and hyphens, up to 15.");
+            }
+
+            if (number.Integer() is < 1 or > MaxPort)
+            {
+                throw number.Error("This is not a TCP port.");
+            }
+
+            if (ports.Any(p => p.Name == name || p.Number == number.Integer()))
+            {
+                throw item.Error($"{name} or its number is there twice.");
+            }
+
+            ports.Add(new Port(name, number.Integer()));
+        }
+
+        return ports.Count > 0 ? [.. ports] : throw list.Error("The app listens on at least one port.");
+    }
+
+    private static Route Route(Json route, ValueList<Port> ports)
+    {
+        route.Only("path", "port");
+        return new Route(Path(route.Required("path")), PortName(route.Required("port"), ports));
+    }
+
+    private static HealthChecks Health(Json health, ValueList<Port> ports)
+    {
+        health.Only("startup", "readiness", "liveness");
+        return new HealthChecks(
+            Check(health.Required("startup"), ports),
+            Check(health.Required("readiness"), ports),
+            Check(health.Required("liveness"), ports)
         );
+
+        static HealthCheck Check(Json check, ValueList<Port> ports)
+        {
+            check.Only("port", "path");
+            return new HealthCheck(PortName(check.Required("port"), ports), Path(check.Required("path")));
+        }
+    }
+
+    private static string PortName(Json value, ValueList<Port> ports)
+    {
+        string name = value.String();
+        return ports.Any(p => p.Name == name) ? name : throw value.Error($"No port is named {name}.");
+    }
+
+    private static string Path(Json value)
+    {
+        string path = value.String();
+        return path[0] == '/' ? path : throw value.Error($"{path} does not start with /.");
     }
 
     private static ValueList<StartupValue> StartupValues(Json list)

@@ -60,13 +60,17 @@ public sealed record ImageLabels(string RuntimeVersion, string FormsAppLibraryVe
 
 /// <summary>What the runtime gives a deploy of a runtime version.</summary>
 /// <param name="Version">The runtime version.</param>
-/// <param name="Pod">What the app agrees with the pod around it on.</param>
-/// <param name="StartupValues">The environment variables, in the order a pod sets them.</param>
+/// <param name="Ports">The ports the app listens on.</param>
+/// <param name="Routes">The public paths that lead to the app's ports.</param>
+/// <param name="Health">How the runtime checks the app's health.</param>
+/// <param name="StartupValues">The environment variables, in the order the runtime sets them.</param>
 /// <param name="RuntimeDirectory">The runtime directory's subdirectories.</param>
 /// <param name="FormsApp">What is there for the forms app library, which other apps can leave alone.</param>
 public sealed record RuntimeVersionSetup(
     RuntimeVersion Version,
-    PodSetup Pod,
+    ValueList<Port> Ports,
+    ValueList<Route> Routes,
+    HealthChecks Health,
     ValueList<StartupValue> StartupValues,
     RuntimeDirectory RuntimeDirectory,
     FormsAppSetup FormsApp
@@ -85,17 +89,29 @@ public sealed record FormsAppSetup(
 /// <param name="Section">The configuration section, such as <c>MaskinportenSettings</c>.</param>
 public sealed record ProvisionedSecretSection(string FileName, string Section);
 
-/// <summary>What the app agrees with the pod around it on.</summary>
-/// <param name="Port">The port the app listens on.</param>
-/// <param name="BasePath">The path the app serves under, with <c>{org}</c> and <c>{app}</c> in it.</param>
-/// <param name="Probes">The path each probe calls.</param>
-public sealed record PodSetup(int Port, string BasePath, Probes Probes);
+/// <summary>
+/// A port the app listens on. Only apps and services in the runtime reach it, unless a <see cref="Route"/> leads to
+/// it: a port is public only through a route.
+/// </summary>
+/// <param name="Name">The name that routes and health checks refer to it by, such as <c>http</c>.</param>
+/// <param name="Number">The port number.</param>
+public sealed record Port(string Name, int Number);
 
-/// <summary>The path each probe calls, under the base path.</summary>
-/// <param name="Startup">The startup probe's path.</param>
-/// <param name="Readiness">The readiness probe's path.</param>
-/// <param name="Liveness">The liveness probe's path.</param>
-public sealed record Probes(string Startup, string Readiness, string Liveness);
+/// <summary>A public path that leads to one of the app's ports. The app gets the requests with the path as it is.</summary>
+/// <param name="Path">The path, with <c>{org}</c> and <c>{app}</c> in it.</param>
+/// <param name="Port">The name of the port.</param>
+public sealed record Route(string Path, string Port);
+
+/// <summary>How the runtime checks the app's health.</summary>
+/// <param name="Startup">The runtime waits for it to pass before it starts the other checks.</param>
+/// <param name="Readiness">The runtime sends the app traffic only while it passes.</param>
+/// <param name="Liveness">The runtime restarts the app when it fails.</param>
+public sealed record HealthChecks(HealthCheck Startup, HealthCheck Readiness, HealthCheck Liveness);
+
+/// <summary>A request the runtime sends to check the app's health, which passes when the app answers with success.</summary>
+/// <param name="Port">The name of the port.</param>
+/// <param name="Path">The path on the port, not under a route.</param>
+public sealed record HealthCheck(string Port, string Path);
 
 /// <summary>An environment variable the runtime sets.</summary>
 /// <param name="Name">The variable's name.</param>

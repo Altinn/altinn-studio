@@ -21,7 +21,13 @@ public sealed class AppContractTests
 
     private const string Setup = """
         {
-          "pod": { "port": 5005, "basePath": "/{org}/{app}/", "probes": { "startup": "/s", "readiness": "/r", "liveness": "/l" } },
+          "ports": [ { "name": "http", "port": 5005 } ],
+          "routes": [ { "path": "/{org}/{app}/", "port": "http" } ],
+          "health": {
+            "startup": { "port": "http", "path": "/s" },
+            "readiness": { "port": "http", "path": "/r" },
+            "liveness": { "port": "http", "path": "/l" }
+          },
           "startupValues": [ STARTUP ],
           "runtimeDirectory": {
             "runtimeConfiguration": { "name": "runtime-config", "files": [] },
@@ -51,7 +57,9 @@ public sealed class AppContractTests
         RuntimeVersionSupport nine = Assert.Single(contract.FormsAppRuntimeVersions);
         Assert.Equal(9, nine.Version.Number);
         RuntimeVersionSetup setup = Assert.IsType<RuntimeVersionSetup>(contract.Find(nine.Version));
-        Assert.Equal(5005, setup.Pod.Port);
+        Assert.Equal([new Port("http", 5005)], setup.Ports);
+        Assert.Equal([new Route("/{org}/{app}/", "http")], setup.Routes);
+        Assert.Equal(new HealthCheck("http", "/health"), setup.Health.Liveness);
         Assert.Equal(
             new StartupValueSource.FieldRef("metadata.uid"),
             setup.StartupValues.Single(v => v.Name == "POD_UID").Deployed
@@ -204,6 +212,39 @@ public sealed class AppContractTests
         InvalidDataException exception = Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
 
         Assert.Contains("other.json", exception.Message, System.StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(
+        "\"path\": \"/{org}/{app}/\", \"port\": \"http\"",
+        "\"path\": \"/{org}/{app}/\", \"port\": \"web\"",
+        "No port"
+    )]
+    [InlineData("\"startup\": { \"port\": \"http\"", "\"startup\": { \"port\": \"web\"", "No port")]
+    [InlineData(
+        "{ \"name\": \"http\", \"port\": 5005 }",
+        "{ \"name\": \"http\", \"port\": 5005 }, { \"name\": \"http\", \"port\": 5006 }",
+        "twice"
+    )]
+    [InlineData(
+        "{ \"name\": \"http\", \"port\": 5005 }",
+        "{ \"name\": \"http\", \"port\": 5005 }, { \"name\": \"metrics\", \"port\": 5005 }",
+        "twice"
+    )]
+    [InlineData(
+        "{ \"name\": \"http\", \"port\": 5005 }",
+        "{ \"name\": \"Http\", \"port\": 5005 }",
+        "not a port's name"
+    )]
+    [InlineData("\"path\": \"/r\"", "\"path\": \"r\"", "does not start with /")]
+    public void Parse_RefusesPortsRoutesAndHealthChecksThatDoNotFit(string from, string to, string error)
+    {
+        string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""")
+            .Replace(from, to, System.StringComparison.Ordinal);
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+
+        Assert.Contains(error, exception.Message, System.StringComparison.Ordinal);
     }
 
     [Fact]
