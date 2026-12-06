@@ -60,6 +60,16 @@ describe('canUsersPayInTask', () => {
     expect(canUsersPayInTask([createRule({ resources: [resources] })], scope)).toBe(true);
   });
 
+  it('returns true when the rule names the app with lower-case placeholders', () => {
+    const resources = ['urn:altinn:org:[org]', 'urn:altinn:app:[app]', `urn:altinn:task:${taskId}`];
+    expect(canUsersPayInTask([createRule({ resources: [resources] })], scope)).toBe(true);
+  });
+
+  it('returns false when the rule names the org in another case, since the policy compares it exactly', () => {
+    const resources = ['urn:altinn:org:TESTORG', 'urn:altinn:app:testApp'];
+    expect(canUsersPayInTask([createRule({ resources: [resources] })], scope)).toBe(false);
+  });
+
   it('returns true when a rule grants pay to an access package', () => {
     const rule = createRule({ subject: [], accessPackages: ['urn:altinn:accesspackage:skatt'] });
     expect(canUsersPayInTask([rule], scope)).toBe(true);

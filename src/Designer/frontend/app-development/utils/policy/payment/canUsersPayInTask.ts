@@ -19,19 +19,16 @@ export const canUsersPayInTask = (rules: PolicyRule[], scope: TaskScope): boolea
 };
 
 // A resource list that names only this app covers the whole app. One that names anything else, such as another app,
-// another task or an end event, does not cover this task. Deploying the policy replaces the placeholders.
+// another task or an end event, does not cover this task. The policy compares resources exactly, after deploying has
+// replaced the [ORG], [org], [APP] and [app] placeholders.
 const appliesToTask = (rule: PolicyRule, { org, app, taskId }: TaskScope): boolean => {
-  const appResources = [
-    `urn:altinn:org:${org}`,
-    'urn:altinn:org:[org]',
-    `urn:altinn:app:${app}`,
-    'urn:altinn:app:[app]',
-  ].map((resource) => resource.toLowerCase());
+  const ownResources = [
+    ...['[ORG]', '[org]', org].map((value) => `urn:altinn:org:${value}`),
+    ...['[APP]', '[app]', app].map((value) => `urn:altinn:app:${value}`),
+    `urn:altinn:task:${taskId}`,
+  ];
   return rule.resources.some((resources) =>
-    resources.every(
-      (resource) =>
-        appResources.includes(resource.toLowerCase()) || resource === `urn:altinn:task:${taskId}`,
-    ),
+    resources.every((resource) => ownResources.includes(resource)),
   );
 };
 
