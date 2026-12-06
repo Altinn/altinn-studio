@@ -150,6 +150,7 @@ internal static class GitAttributes
     }
 
     // The attributes a line sets, or null when git discards the line for a name it does not allow.
+    // An attribute named twice on a line has the state of the last, as in git.
     private static List<string>? SetAttributes(string attributes)
     {
         var set = new List<string>();
@@ -164,6 +165,7 @@ internal static class GitAttributes
                 return null;
             }
 
+            set.Remove(name);
             if (!unsets && equals < 0)
             {
                 set.Add(name);

@@ -19,6 +19,7 @@ public class GitAttributesTests
     [InlineData("[attr]hidden export-ignore\nApp/App.csproj hidden", "export-ignore")]
     [InlineData("[attr]outer hidden\n[attr]hidden export-subst\n*.yaml outer", "export-subst")]
     [InlineData("App/App.csproj export-ignore\r", "export-ignore")]
+    [InlineData("README.md -export-ignore export-ignore", "export-ignore")]
     [InlineData("﻿App/App.csproj export-ignore", "export-ignore")]
     public void Sets_FindsAnAttributeThatIsSet(string content, string attribute)
     {
@@ -44,6 +45,9 @@ public class GitAttributesTests
     [InlineData("[attr]hidden export-ignore\nApp/App.csproj hidden=1")]
     [InlineData("App/App.csproj export-ignore # release notes")]
     [InlineData("!App/App.csproj export-ignore")]
+    [InlineData("README.md export-ignore -export-ignore")]
+    [InlineData("README.md export-ignore !export-ignore")]
+    [InlineData("README.md export-ignore export-ignore=1")]
     public void Sets_FindsNothingWhenNoneIsSet(string content)
     {
         Assert.Empty(GitAttributes.Sets(content, _export));

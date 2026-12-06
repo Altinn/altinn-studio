@@ -85,7 +85,8 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         {
             throw new ReleaseArchiveException($"Gitea sent no whole archive of {commit} within {_archiveTimeout}.", e);
         }
-        catch (Exception e) when (e is EndOfStreamException or InvalidDataException or FormatException)
+        catch (Exception e)
+            when (e is EndOfStreamException or InvalidDataException or FormatException or NotSupportedException)
         {
             throw new ReleaseArchiveException($"Gitea's archive of {commit} cannot be read.", e);
         }
@@ -97,6 +98,7 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         var attributeFiles = new List<(string Path, string Content)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         string? archivedCommit = null;
+        bool hasRepository = false;
         Stream archive = await _giteaClient.GetArchiveAsync(org, app, commit, cancellationToken);
         await using (archive)
         {
@@ -130,6 +132,8 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                 {
                     throw new ReleaseArchiveException($"The archive of {commit} has {entry.Name} outside {app}/.");
                 }
+
+                hasRepository = true;
 
                 if (
                     entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)
@@ -179,8 +183,12 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                 }
             }
 
-            // git archive pads the archive after its end, and the gzip trailer follows the data.
-            await checkedData.CopyToAsync(Stream.Null, cancellationToken);
+            // git archive pads the archive with zeros after its end, and the gzip trailer follows the data.
+            if (!await OnlyZeros(checkedData, cancellationToken))
+            {
+                throw new ReleaseArchiveException($"The archive of {commit} has data after its end.");
+            }
+
             await trailer.CopyToAsync(Stream.Null, cancellationToken);
             if (!trailer.Matches(checkedData.Crc32, checkedData.Length))
             {
@@ -188,7 +196,12 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
             }
         }
 
-        // An empty archive has no header either.
+        // An empty archive has no header either, and git archive puts the repository's folder after the header.
+        if (!hasRepository)
+        {
+            throw new ReleaseArchiveException($"The archive of {commit} has no {app}/.");
+        }
+
         if (!string.Equals(archivedCommit, commit, StringComparison.OrdinalIgnoreCase))
         {
             throw new ReleaseArchiveException(
@@ -236,6 +249,19 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         return slash == app.Length && name.StartsWith(app, StringComparison.OrdinalIgnoreCase)
             ? name.Substring(slash + 1)
             : null;
+    }
+
+    private static async Task<bool> OnlyZeros(Stream stream, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[8192];
+        bool zeros = true;
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            zeros &= Array.TrueForAll(buffer[..read], b => b == 0);
+        }
+
+        return zeros;
     }
 
     private static async Task<byte[]> Content(TarEntry entry, CancellationToken cancellationToken)

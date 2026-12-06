@@ -153,6 +153,9 @@ public class ReleaseAcceptorTests
     [InlineData("data after the trailer")]
     [InlineData("a changed byte")]
     [InlineData("a tar cut short")]
+    [InlineData("data after the end of the tar")]
+    [InlineData("only the header")]
+    [InlineData("a sparse file")]
     public async Task Accept_FailsForAnArchiveThatIsNotWhole(string damage)
     {
         _files["App/App.csproj"] = Project("9.0.0");
@@ -167,6 +170,9 @@ public class ReleaseAcceptorTests
             "data after the trailer" => [.. whole, 0],
             "a changed byte" => Flip(Gzip(Tar(), CompressionLevel.NoCompression).ToArray(), 2048),
             "a tar cut short" => Gzip(Tar()[..1536]).ToArray(),
+            "data after the end of the tar" => Gzip([.. Tar(), 1, 2, 3]).ToArray(),
+            "only the header" => Gzip(HeaderOnly()).ToArray(),
+            "a sparse file" => Gzip(WithSparseFile()).ToArray(),
             _ => throw new ArgumentException(damage),
         };
         _gitea
@@ -174,6 +180,30 @@ public class ReleaseAcceptorTests
             .ReturnsAsync(() => new MemoryStream(damaged));
 
         await Assert.ThrowsAsync<ReleaseArchiveException>(Accept);
+    }
+
+    // Gitea makes SHA-256 repositories when asked to.
+    [Fact]
+    public async Task Accept_AcceptsACommitOfASha256Repository()
+    {
+        const string Sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        _files["App/App.csproj"] = Project("9.0.0");
+        _archivedCommit = Sha256;
+        _gitea
+            .Setup(g => g.GetLatestCommitOnBranch(Org, App, "main", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Sha256);
+        _gitea
+            .Setup(g => g.GetArchiveAsync(Org, App, Sha256, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => Archive());
+
+        AcceptedCommit accepted = await new ReleaseAcceptor(_gitea.Object, Contract).Accept(
+            Org,
+            App,
+            "main",
+            CancellationToken.None
+        );
+
+        Assert.Equal(Sha256, accepted.Commit);
     }
 
     [Fact]
@@ -485,6 +515,50 @@ public class ReleaseAcceptorTests
         }
 
         return tar.ToArray();
+    }
+
+    // git archive's header with the commit, and nothing after it.
+    private static byte[] HeaderOnly()
+    {
+        using var tar = new MemoryStream();
+        using (var writer = new TarWriter(tar, TarEntryFormat.Pax, leaveOpen: true))
+        {
+            writer.WriteEntry(
+                new PaxGlobalExtendedAttributesTarEntry(new Dictionary<string, string> { ["comment"] = Commit })
+            );
+        }
+
+        return tar.ToArray();
+    }
+
+    // The header and the repository's folder, then a GNU sparse file, which the tar reader does not read.
+    private static byte[] WithSparseFile()
+    {
+        using var tar = new MemoryStream();
+        var writer = new TarWriter(tar, TarEntryFormat.Pax, leaveOpen: true);
+        writer.WriteEntry(
+            new PaxGlobalExtendedAttributesTarEntry(new Dictionary<string, string> { ["comment"] = Commit })
+        );
+        writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, "app/"));
+        byte[] start = tar.ToArray();
+
+        using var sparse = new MemoryStream();
+        using (var gnu = new TarWriter(sparse, TarEntryFormat.Gnu, leaveOpen: true))
+        {
+            gnu.WriteEntry(new GnuTarEntry(TarEntryType.RegularFile, "app/sparse.bin"));
+        }
+
+        byte[] header = sparse.ToArray()[..512];
+        header[156] = (byte)'S';
+        "        "u8.CopyTo(header.AsSpan(148));
+        int checksum = 0;
+        foreach (byte b in header)
+        {
+            checksum += b;
+        }
+
+        Encoding.ASCII.GetBytes(Convert.ToString(checksum, 8).PadLeft(6, '0') + "\0 ").CopyTo(header, 148);
+        return [.. start, .. header, .. new byte[1024]];
     }
 
     private static byte[] Flip(byte[] data, int index)
