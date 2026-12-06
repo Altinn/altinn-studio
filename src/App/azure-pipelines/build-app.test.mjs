@@ -56,7 +56,7 @@ function run(t, variables) {
   return { status: 0, labels };
 }
 
-test('a legacy app gets no runtime version label', (t) => {
+test('a release without a runtime version gets no runtime version label', (t) => {
   const result = run(t, { APP_FORMS_APP_LIBRARY_VERSION: '8.11.0' });
 
   assert.deepEqual(result.labels, {
@@ -88,7 +88,7 @@ test('the build stops for an app spec without a runtime version', (t) => {
   const result = run(t, { APP_SPEC: spec });
 
   assert.equal(result.status, 1);
-  assert.match(result.output, /##\[error\]A legacy release has no app spec/);
+  assert.match(result.output, /##\[error\]A release without a runtime version has no app spec/);
 });
 
 test('a build from an older Studio, without the variables, gets only the scopes', (t) => {

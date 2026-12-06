@@ -59,11 +59,11 @@ public class ReleaseAcceptorTests
     [Theory]
     [InlineData("8.11.0")]
     [InlineData("9.0.0-preview.17")]
-    public async Task Accept_GivesAnAppFromBeforeTheContractALegacyRelease(string libraryVersion)
+    public async Task Accept_GivesAnAppFromBeforeTheContractAReleaseWithoutRuntimeVersion(string libraryVersion)
     {
         _files["App/App.csproj"] = Project(libraryVersion);
 
-        var version = Assert.IsType<AcceptedRelease.Legacy>(await Accept());
+        var version = Assert.IsType<AcceptedRelease.WithoutRuntimeVersion>(await Accept());
 
         Assert.Equal(libraryVersion, version.LibraryVersion?.Value);
     }

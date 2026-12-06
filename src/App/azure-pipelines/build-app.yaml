@@ -6,7 +6,7 @@
   # APP_AUTH_HEADER_NAME: '' # Optional header name for token auth (e.g. "X-Api-Key"). When set, uses header instead of URL-embedded token.
   # APP_ENVIRONMENT: ''
   # APP_MASKINPORTEN_SCOPES: ''
-  # APP_RUNTIME_VERSION: '' # Empty for a legacy app
+  # APP_RUNTIME_VERSION: '' # Empty for a release without a runtime version
   # APP_FORMS_APP_LIBRARY_VERSION: ''
   # APP_SPEC: '' # The app spec as JSON, with a runtime version
   # APP_OWNER: ''
@@ -94,7 +94,7 @@ jobs:
           fi
           LABELS+=(--label "studio.altinn.app.spec=${APP_SPEC}")
         elif [ -n "${APP_SPEC:-}" ]; then
-          echo "##[error]A legacy release has no app spec."
+          echo "##[error]A release without a runtime version has no app spec."
           exit 1
         fi
         if [ -n "${APP_FORMS_APP_LIBRARY_VERSION:-}" ]; then

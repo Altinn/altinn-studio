@@ -6,7 +6,7 @@ using Altinn.Studio.Designer.Services.Implementation;
 
 namespace Designer.Tests.Utils;
 
-/// <summary>Releases the control plane accepted, which only accepting a release's files gives.</summary>
+/// <summary>Releases Designer accepted, which only accepting a release's files gives.</summary>
 internal static class AcceptedReleases
 {
     /// <summary>The contract Designer reads.</summary>
@@ -23,9 +23,9 @@ internal static class AcceptedReleases
             project = [.. Encoding.UTF8.GetPreamble(), .. project];
         }
 
-        var files = new ReleaseFiles();
-        files.Read(Files.Path("App/App.csproj"), project);
-        return ReleaseDecision.Accept(files, Contract) is ReleaseDecision.Accepted accepted
+        var reader = new AppDescriptionReader();
+        reader.Read(Files.Path("App/App.csproj"), project);
+        return reader.Build().AcceptRelease(Contract) is ReleaseDecision.Accepted accepted
             ? accepted.Release
             : throw new InvalidOperationException($"A release on {libraryVersion} is refused.");
     }

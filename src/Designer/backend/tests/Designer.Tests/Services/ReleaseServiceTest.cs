@@ -135,7 +135,7 @@ public class ReleaseServiceTest
     }
 
     [Fact]
-    public async Task CreateAsync_PassesALegacyReleaseToTheBuildWithoutRuntimeVersionAndSpec()
+    public async Task CreateAsync_PassesAReleaseWithoutRuntimeVersionToTheBuildWithoutSpec()
     {
         ReleaseEntity releaseEntity = new()
         {

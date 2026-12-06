@@ -14,7 +14,7 @@ using Altinn.Studio.Designer.Services.Models;
 namespace Altinn.Studio.Designer.Services.Implementation;
 
 /// <summary>
-/// Accepts a release from the files at its commit in Gitea, of which it fetches only those that accepting reads.
+/// Accepts a release from the files at its commit in Gitea, of which it fetches only those the app's description needs.
 /// </summary>
 public sealed class ReleaseAcceptor(IGiteaClient giteaClient, AppContract contract) : IReleaseAcceptor
 {
@@ -30,14 +30,14 @@ public sealed class ReleaseAcceptor(IGiteaClient giteaClient, AppContract contra
         CancellationToken cancellationToken
     )
     {
-        var files = new ReleaseFiles();
+        var reader = new AppDescriptionReader();
         int read = 0;
         foreach (GiteaTreeEntry entry in await giteaClient.GetTreeAsync(org, app, commit, cancellationToken))
         {
             if (
                 entry.Type != "blob"
                 || !GiteaAppSource.TryPath(entry.Path, out AppFilePath? path)
-                || !files.Accepts(path)
+                || !reader.Needs(path)
             )
             {
                 continue;
@@ -47,7 +47,7 @@ public sealed class ReleaseAcceptor(IGiteaClient giteaClient, AppContract contra
             if (entry.Size > MaxFileSize)
             {
                 throw new ReleaseRefusedException(
-                    ReleaseFiles.IsSpec(path)
+                    string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal)
                         ? ReleaseErrorCodes.AppSpecInvalid
                         : ReleaseErrorCodes.RuntimeVersionUnclear,
                     $"{path.Value} is larger than {MaxFileSize >> 20} MiB.",
@@ -64,10 +64,10 @@ public sealed class ReleaseAcceptor(IGiteaClient giteaClient, AppContract contra
                 );
             }
 
-            files.Read(path, await ReadFile(org, app, path.Value, commit, cancellationToken));
+            reader.Read(path, await ReadFile(org, app, path.Value, commit, cancellationToken));
         }
 
-        return ReleaseDecision.Accept(files, contract) switch
+        return reader.Build().AcceptRelease(contract) switch
         {
             ReleaseDecision.Accepted accepted => accepted.Release,
             ReleaseDecision.RefusedSpec refused => throw new ReleaseRefusedException(

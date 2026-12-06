@@ -95,7 +95,7 @@ public class QueueBuildParameters
     public string AppMaskinportenScopes { get; set; }
 
     /// <summary>
-    /// The app's runtime version, such as 9, or empty for a legacy app
+    /// The app's runtime version, such as 9, or empty for a release without a runtime version
     /// </summary>
     [JsonPropertyName("APP_RUNTIME_VERSION")]
     public string AppRuntimeVersion { get; set; }
