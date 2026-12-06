@@ -108,7 +108,7 @@ internal static class AppContractParser
 
         using JsonDocument document = Document(file.Value, name);
         var root = new Json(document.RootElement, name);
-        root.Only("ports", "routes", "health", "startupValues", "runtimeDirectory", "formsApp");
+        root.Only("ports", "routes", "health", "startupValues", "runtimeDirectory", "runtimeConfiguration", "formsApp");
         RuntimeDirectory directory = Directory(root.Required("runtimeDirectory"));
         ValueList<Port> ports = Ports(root.Required("ports"));
         return new RuntimeVersionSetup(
@@ -118,13 +118,14 @@ internal static class AppContractParser
             Health(root.Required("health"), ports),
             StartupValues(root.Required("startupValues")),
             directory,
+            Keys(root.Required("runtimeConfiguration"), []),
             FormsApp(root.Required("formsApp"), directory)
         );
     }
 
     private static FormsAppSetup FormsApp(Json formsApp, RuntimeDirectory directory)
     {
-        formsApp.Only("configurationOrder", "provisionedSecrets");
+        formsApp.Only("configurationOrder", "provisionedSecrets", "features", "runtimeConfiguration");
         var sections = new List<ProvisionedSecretSection>();
         foreach ((string fileName, Json file) in formsApp.Required("provisionedSecrets").Properties())
         {
@@ -137,7 +138,96 @@ internal static class AppContractParser
             sections.Add(new ProvisionedSecretSection(fileName, file.Required("section").String()));
         }
 
-        return new FormsAppSetup(ConfigurationOrder(formsApp.Required("configurationOrder")), [.. sections]);
+        ValueList<Feature> features = Features(formsApp.Required("features"));
+        return new FormsAppSetup(
+            ConfigurationOrder(formsApp.Required("configurationOrder")),
+            [.. sections],
+            features,
+            Keys(formsApp.Required("runtimeConfiguration"), features)
+        );
+    }
+
+    private static ValueList<Feature> Features(Json features) =>
+        [
+            .. features
+                .Properties()
+                .Select(feature =>
+                {
+                    feature.Value.Only("onlyIn");
+                    return new Feature(feature.Name, Environments(feature.Value.Optional("onlyIn")));
+                }),
+        ];
+
+    private static ValueList<RuntimeConfigurationKey> Keys(Json keys, ValueList<Feature> features)
+    {
+        var result = new List<RuntimeConfigurationKey>();
+        foreach ((string name, Json key) in keys.Properties())
+        {
+            key.Only("required", "appliesWhileRunning", "deployed", "localRun", "unavailableIn");
+            result.Add(
+                new RuntimeConfigurationKey(
+                    name,
+                    Requirement(key.Required("required"), features),
+                    key.Required("appliesWhileRunning").Boolean(),
+                    key.Optional("deployed") is { } deployed ? Enum<RuntimeConfigurationFile>(deployed) : null,
+                    key.Required("localRun").Boolean(),
+                    Environments(key.Optional("unavailableIn"))
+                )
+            );
+        }
+
+        return [.. result];
+    }
+
+    private static KeyRequirement Requirement(Json required, ValueList<Feature> features)
+    {
+        if (required.IsString)
+        {
+            return required.String() switch
+            {
+                "always" => new KeyRequirement.Always(),
+                "optional" => new KeyRequirement.NotRequired(),
+                string other => throw required.Error($"{other} is not always, optional or a feature."),
+            };
+        }
+
+        // Only the forms app library has features, so a key every app gets cannot depend on one.
+        required.Only("feature");
+        string feature = required.Required("feature").String();
+        return features.Any(f => f.Name == feature)
+            ? new KeyRequirement.ForFeature(feature)
+            : throw required.Error($"{feature} is not one of the forms app library's features.");
+    }
+
+    private static ValueList<RuntimeEnvironment> Environments(Json? list)
+    {
+        var environments = new List<RuntimeEnvironment>();
+        foreach (Json item in list?.Items() ?? [])
+        {
+            string name = item.String();
+            if (name == "prod" || !RuntimeEnvironment.TryParse(name, out RuntimeEnvironment environment))
+            {
+                throw item.Error($"{name} is not an environment's name, such as production or tt02.");
+            }
+
+            environments.Add(environment);
+        }
+
+        return [.. environments];
+    }
+
+    // The file names a value in camel case, such as appSecrets for AppSecrets.
+    private static T Enum<T>(Json value)
+        where T : struct
+    {
+        string name = value.String();
+        T known = default;
+        // Only a name of one value: Enum.TryParse also takes numbers and lists such as "a, b".
+        bool parsed =
+            AsciiText.IsLower(name[0])
+            && name.All(AsciiText.IsLetter)
+            && System.Enum.TryParse(char.ToUpperInvariant(name[0]) + name.Substring(1), out known);
+        return parsed ? known : throw value.Error($"{name} is not a {typeof(T).Name}.");
     }
 
     private static ValueList<Port> Ports(Json list)
@@ -367,17 +457,10 @@ internal static class AppContractParser
         var sources = new List<ConfigurationSource>();
         foreach (Json item in list.Items())
         {
-            string name = item.String();
-            // The file names a source in camel case, such as appSecrets for AppSecrets.
-            // Only a name of one source: Enum.TryParse also takes numbers and lists such as "a, b".
-            ConfigurationSource known = default;
-            bool parsed =
-                AsciiText.IsLower(name[0])
-                && name.All(AsciiText.IsLetter)
-                && Enum.TryParse(char.ToUpperInvariant(name[0]) + name.Substring(1), out known);
-            if (!parsed || sources.Contains(known))
+            ConfigurationSource known = Enum<ConfigurationSource>(item);
+            if (sources.Contains(known))
             {
-                throw item.Error($"{name} is not a source of configuration, or is there twice.");
+                throw item.Error($"{known} is there twice.");
             }
 
             sources.Add(known);
@@ -473,6 +556,8 @@ internal static class AppContractParser
             element.ValueKind is JsonValueKind.True or JsonValueKind.False
                 ? element.GetBoolean()
                 : throw Error("This is not true or false.");
+
+        public bool IsString => element.ValueKind == JsonValueKind.String;
 
         public InvalidDataException Error(string message) => new($"{Path}: {message}");
 
