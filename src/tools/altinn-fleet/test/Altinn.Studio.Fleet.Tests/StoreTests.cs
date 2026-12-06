@@ -238,7 +238,7 @@ public sealed class StoreTests
             [
                 ["1", "8", "NULL"],
             ],
-            context.Query("SELECT version, altinn_app_major, generation_unknown FROM apps")
+            context.Query("SELECT version, library_major, generation_unknown FROM apps")
         );
     }
 
@@ -276,9 +276,9 @@ public sealed class StoreTests
         context.Altinn.Deploy(
             "prod",
             "ttd",
-            "not-a-form-app",
+            "not-a-forms-app",
             "1",
-            archive: new TarBuilder("not-a-form-app").File("Dockerfile", "FROM scratch")
+            archive: new TarBuilder("not-a-forms-app").File("Dockerfile", "FROM scratch")
         );
         context.Altinn.Deploy(
             "prod",
@@ -334,7 +334,7 @@ public sealed class StoreTests
                     "4",
                 ],
                 ["known", "forms-app", "v8", "NULL", "absent", "NULL", "Altinn.App.Api", "8.5.0", "8", "4"],
-                ["not-a-form-app", "unrecognized", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL"],
+                ["not-a-forms-app", "unrecognized", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL"],
                 [
                     "ranged",
                     "forms-app",
@@ -362,8 +362,8 @@ public sealed class StoreTests
                 ["wrapped", "forms-app", "v8", "NULL", "absent", "NULL", "NULL", "NULL", "NULL", "4"],
             ],
             context.Query(
-                "SELECT app, kind, generation, generation_unknown, spec_file, spec, altinn_app_package, "
-                    + "altinn_app_version, altinn_app_major, frontend_version FROM apps ORDER BY app"
+                "SELECT app, kind, generation, generation_unknown, spec_file, spec, library_package, "
+                    + "library_version, library_major, frontend_version FROM apps ORDER BY app"
             )
         );
     }
@@ -418,7 +418,7 @@ public sealed class StoreTests
         string before = Folder.Fingerprint(context.Root);
 
         List<string[]> joined = context.Query(
-            "SELECT p.app, p.altinn_app_major, t.altinn_app_major FROM prod.apps p JOIN tt02.apps t USING (org, app)"
+            "SELECT p.app, p.library_major, t.library_major FROM prod.apps p JOIN tt02.apps t USING (org, app)"
         );
         List<string[]> unqualified = context.Query("SELECT count(*) FROM apps");
         List<string[]> fromTt02 = context.Query("SELECT count(*) FROM tt02.apps");

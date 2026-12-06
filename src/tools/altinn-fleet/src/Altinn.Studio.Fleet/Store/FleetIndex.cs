@@ -65,9 +65,10 @@ internal sealed class FleetIndex : IDisposable
             spec_file TEXT,
             -- The record of a valid deployment/app.yaml, as Designer writes it on a release's image.
             spec TEXT,
-            altinn_app_package TEXT,
-            altinn_app_version TEXT,
-            altinn_app_major INTEGER,
+            -- The forms app library's package, the version its project asks for, and that version's major.
+            library_package TEXT,
+            library_version TEXT,
+            library_major INTEGER,
             frontend_version TEXT,
             target_framework TEXT,
             file_count INTEGER NOT NULL,
@@ -410,7 +411,7 @@ internal sealed class FleetIndex : IDisposable
                 transaction,
                 """
                 INSERT INTO apps (org, app, version, commit_sha, studio_host, released_at, fetched_at, kind, generation,
-                    generation_unknown, spec_file, spec, altinn_app_package, altinn_app_version, altinn_app_major,
+                    generation_unknown, spec_file, spec, library_package, library_version, library_major,
                     frontend_version, target_framework, file_count, bytes)
                 VALUES ($org, $app, $version, $commit, $host, $released, $fetched, $kind, $generation, $unknown,
                     $specFile, $spec, $package, $packageVersion, $major, $frontend, $framework, $fileCount, $bytes)
@@ -456,22 +457,31 @@ internal sealed class FleetIndex : IDisposable
 
         public void ClearFailure(AppIdentifier app) => Run(_clearFailure, app);
 
-        // The library of a forms app, its generation and, when that is unknown, why.
-        private static (PackageReference? Reference, int? Major, string? Generation, string? Unknown) Generation(
-            AppDescription description
-        ) =>
+        // What the index has of an app's description: its kind, its deployment/app.yaml, and for a forms app its
+        // library, its generation and, when that is unknown, why.
+        private sealed record DescriptionColumns(
+            string Kind,
+            AppSpecFile? SpecFile,
+            PackageReference? LibraryReference,
+            AppFrontendVersion? FrontendVersion,
+            int? Major,
+            string? Generation,
+            string? Unknown
+        );
+
+        private static DescriptionColumns Columns(AppDescription description) =>
             description switch
             {
-                AppDescription.FormsApp.LibraryV8OrEarlier v8 => (v8.LibraryReference, v8.Library?.Major, "v8", null),
-                AppDescription.FormsApp.LibraryV9OrLater v9 => (v9.LibraryReference, v9.Library.Major, "v9", null),
-                AppDescription.FormsApp.Inconsistent inconsistent => (
-                    inconsistent.LibraryReference,
+                AppDescription.FormsApp.LibraryV8OrEarlier v8 => FormsApp(v8, v8.Library?.Major, "v8", null),
+                AppDescription.FormsApp.LibraryV9OrLater v9 => FormsApp(v9, v9.Library.Major, "v9", null),
+                AppDescription.FormsApp.Inconsistent inconsistent => FormsApp(
+                    inconsistent,
                     inconsistent.Library.Major,
                     "inconsistent",
                     null
                 ),
-                AppDescription.FormsApp.UnknownGeneration unknown => (
-                    unknown.LibraryReference,
+                AppDescription.FormsApp.UnknownGeneration unknown => FormsApp(
+                    unknown,
                     null,
                     "unknown",
                     unknown.Reason switch
@@ -484,32 +494,34 @@ internal sealed class FleetIndex : IDisposable
                     }
                 ),
                 AppDescription.FormsApp form => throw new InvalidOperationException($"Unknown forms app {form}"),
-                _ => (null, null, null, null),
-            };
-
-        private static string Kind(AppDescription description) =>
-            description switch
-            {
-                AppDescription.FormsApp => "forms-app",
-                AppDescription.CustomApp => "custom",
-                AppDescription.Unrecognized => "unrecognized",
+                AppDescription.CustomApp custom => new("custom", custom.SpecFile, null, null, null, null, null),
+                AppDescription.Unrecognized => new("unrecognized", null, null, null, null, null, null),
                 _ => throw new InvalidOperationException($"Unknown kind of app {description}"),
             };
+
+        private static DescriptionColumns FormsApp(
+            AppDescription.FormsApp formsApp,
+            int? major,
+            string generation,
+            string? unknown
+        ) =>
+            new(
+                "forms-app",
+                formsApp.SpecFile,
+                formsApp.LibraryReference,
+                formsApp.FrontendVersion,
+                major,
+                generation,
+                unknown
+            );
 
         public void Put(IndexedAppContent content)
         {
             IndexedApp app = content.App;
             StoredRelease? release = app.Release;
             Remove(app.App, includingFailure: true);
-            (PackageReference? libraryReference, int? major, string? generation, string? unknown) = Generation(
-                content.Description
-            );
-            AppSpecFile? specFile = content.Description switch
-            {
-                AppDescription.FormsApp formsApp => formsApp.SpecFile,
-                AppDescription.CustomApp customApp => customApp.SpecFile,
-                _ => null,
-            };
+            DescriptionColumns columns = Columns(content.Description);
+            AppSpecFile? specFile = columns.SpecFile;
             Run(
                 _putApp,
                 app.App,
@@ -518,8 +530,8 @@ internal sealed class FleetIndex : IDisposable
                 ("$host", release?.StudioHost.Value),
                 ("$released", release is null ? null : FormatTime(release.ReleasedAt)),
                 ("$fetched", release is null ? null : FormatTime(release.FetchedAt)),
-                ("$kind", Kind(content.Description)),
-                ("$generation", generation),
+                ("$kind", columns.Kind),
+                ("$generation", columns.Generation),
                 (
                     "$specFile",
                     specFile switch
@@ -532,11 +544,11 @@ internal sealed class FleetIndex : IDisposable
                     }
                 ),
                 ("$spec", (specFile as AppSpecFile.Present.Valid)?.Spec.Record()),
-                ("$package", libraryReference?.Name),
-                ("$packageVersion", libraryReference?.Version),
-                ("$major", major),
-                ("$unknown", unknown),
-                ("$frontend", (content.Description as AppDescription.FormsApp)?.FrontendVersion?.Value),
+                ("$package", columns.LibraryReference?.Name),
+                ("$packageVersion", columns.LibraryReference?.Version),
+                ("$major", columns.Major),
+                ("$unknown", columns.Unknown),
+                ("$frontend", columns.FrontendVersion?.Value),
                 ("$framework", content.Description.TargetFramework),
                 ("$fileCount", content.Files.Files.Count),
                 ("$bytes", content.Files.Bytes)
