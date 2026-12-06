@@ -210,6 +210,7 @@ internal sealed class WorkflowHandler(
     private async Task ProcessSteps(Workflow workflow, CancellationToken ct)
     {
         var queueAnchor = workflow.ExecutionStartedAt ?? throw new UnreachableException();
+        var firstStepOfClaim = true;
 
         for (int i = 0; i < workflow.Steps.Count; i++)
         {
@@ -222,7 +223,12 @@ internal sealed class WorkflowHandler(
                 continue;
             }
 
-            await ProcessStep(workflow, step, previous, queueAnchor, ct);
+            // Only the first step a claim runs can have been sent before: an attempt that does not complete its
+            // step ends the claim.
+            var previousAttemptUnsettled = firstStepOfClaim && PreviousAttemptUnsettled(workflow);
+            firstStepOfClaim = false;
+
+            await ProcessStep(workflow, step, previous, previousAttemptUnsettled, queueAnchor, ct);
 
             queueAnchor = step.UpdatedAt ?? throw new UnreachableException();
 
@@ -256,6 +262,7 @@ internal sealed class WorkflowHandler(
         Workflow workflow,
         Step step,
         Step? previous,
+        bool previousAttemptUnsettled,
         DateTimeOffset queueAnchor,
         CancellationToken ct
     )
@@ -279,7 +286,7 @@ internal sealed class WorkflowHandler(
             ExecutionResult result;
             try
             {
-                result = await executor.Execute(workflow, step, ct);
+                result = await executor.Execute(workflow, step, previousAttemptUnsettled, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -330,6 +337,23 @@ internal sealed class WorkflowHandler(
             StopActivity(step);
         }
     }
+
+    /// <summary>
+    /// Whether an earlier attempt of the first step this claim runs may have done its work without the engine
+    /// recording it, read from the status the claim moved the workflow out of.
+    /// </summary>
+    /// <remarks>
+    /// <c>Waiting</c>: the attempt before this one deferred. <c>Requeued</c>: it failed or a shutdown cut it off.
+    /// <c>Enqueued</c>: new, unless the reclaim sweep, a resume or the dependency-recovery sweep put it back.
+    /// </remarks>
+    private static bool PreviousAttemptUnsettled(Workflow workflow) =>
+        workflow.ClaimedFrom switch
+        {
+            PersistentItemStatus.Waiting => false,
+            PersistentItemStatus.Requeued => true,
+            PersistentItemStatus.Enqueued => workflow.ReclaimCount > 0 || workflow.ResumedAt is not null,
+            var other => throw new UnreachableException($"Workflow {workflow.DatabaseId} was claimed from {other}"),
+        };
 
     /// <summary>
     /// Determines the outcome of a step execution and applies retry/backoff if appropriate.

@@ -79,7 +79,7 @@ public class WorkflowExecutorMailboxTests
         var step = CreateStep(0);
         var workflow = CreateWorkflow(mailboxId: null, step);
 
-        Assert.True((await executor.Execute(workflow, step, TestContext.Current.CancellationToken)).IsSuccess());
+        Assert.True((await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken)).IsSuccess());
 
         fixture.RepositoryMock.Verify(
             r => r.ReadMailboxReceipt(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
@@ -100,7 +100,7 @@ public class WorkflowExecutorMailboxTests
         var receipt = Delivered;
         SetupReceipt(fixture, workflow.DatabaseId, new MailboxReceiptResult.Resolved(receipt));
 
-        Assert.True((await executor.Execute(workflow, step, TestContext.Current.CancellationToken)).IsSuccess());
+        Assert.True((await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken)).IsSuccess());
 
         Assert.Same(receipt, Assert.Single(command.Captured));
     }
@@ -115,7 +115,9 @@ public class WorkflowExecutorMailboxTests
         var second = CreateStep(1);
         var workflow = CreateWorkflow(_mailboxId, CreateStep(0), second);
 
-        Assert.True((await executor.Execute(workflow, second, TestContext.Current.CancellationToken)).IsSuccess());
+        Assert.True(
+            (await executor.Execute(workflow, second, false, TestContext.Current.CancellationToken)).IsSuccess()
+        );
 
         fixture.RepositoryMock.Verify(
             r => r.ReadMailboxReceipt(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
@@ -135,9 +137,9 @@ public class WorkflowExecutorMailboxTests
         var workflow = CreateWorkflow(_mailboxId, step);
         SetupReceipt(fixture, workflow.DatabaseId, new MailboxReceiptResult.Resolved(Delivered));
 
-        await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
-        await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
-        await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
+        await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
+        await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         fixture.RepositoryMock.Verify(
             r => r.ReadMailboxReceipt(workflow.DatabaseId, It.IsAny<CancellationToken>()),
@@ -159,7 +161,7 @@ public class WorkflowExecutorMailboxTests
         var workflow = CreateWorkflow(_mailboxId, step);
         SetupReceipt(fixture, workflow.DatabaseId, new MailboxReceiptResult.Unregistered());
 
-        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        var result = await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsCriticalError());
         Assert.Contains("holds no position", result.Message, StringComparison.Ordinal);
@@ -177,7 +179,7 @@ public class WorkflowExecutorMailboxTests
         var workflow = CreateWorkflow(_mailboxId, step);
         SetupReceipt(fixture, workflow.DatabaseId, new MailboxReceiptResult.Undecided(_mailboxId, 3));
 
-        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        var result = await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsCriticalError());
         Assert.Contains("with no message there", result.Message, StringComparison.Ordinal);
@@ -197,7 +199,7 @@ public class WorkflowExecutorMailboxTests
             .RepositoryMock.Setup(r => r.ReadMailboxReceipt(workflow.DatabaseId, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database down"));
 
-        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+        var result = await executor.Execute(workflow, step, false, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsRetryableError());
         Assert.Empty(command.Captured);
@@ -225,7 +227,7 @@ public class WorkflowExecutorMailboxTests
         using var collector = new MeterCollector();
 
         foreach (var workflow in new[] { unregistered, undecided, closed, ordinary })
-            await executor.Execute(workflow, workflow.Steps[0], TestContext.Current.CancellationToken);
+            await executor.Execute(workflow, workflow.Steps[0], false, TestContext.Current.CancellationToken);
 
         Assert.Equal(
             new Dictionary<string, long>(StringComparer.Ordinal) { ["unregistered"] = 1, ["undecided"] = 1 },

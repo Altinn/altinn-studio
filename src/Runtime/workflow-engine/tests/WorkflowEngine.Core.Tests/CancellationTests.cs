@@ -73,6 +73,7 @@ public class CancellationTests
             Namespace = "test-ns",
             Context = JsonSerializer.SerializeToElement(new { }),
             Status = PersistentItemStatus.Processing,
+            ClaimedFrom = PersistentItemStatus.Enqueued,
             Steps = [.. steps],
         };
 
@@ -89,7 +90,9 @@ public class CancellationTests
         var mock = new Mock<IWorkflowExecutor>();
         var callIndex = 0;
 
-        mock.Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+        mock.Setup(e =>
+                e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            )
             .ReturnsAsync(() =>
             {
                 var idx = callIndex++;
@@ -115,9 +118,11 @@ public class CancellationTests
         var mock = new Mock<IWorkflowExecutor>();
         var callIndex = 0;
 
-        mock.Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
-            .Returns<Workflow, Step, CancellationToken>(
-                async (_, _, ct) =>
+        mock.Setup(e =>
+                e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            )
+            .Returns<Workflow, Step, bool, CancellationToken>(
+                async (_, _, _, ct) =>
                 {
                     var idx = callIndex++;
                     if (idx == cancelAtStepIndex)
@@ -156,7 +161,7 @@ public class CancellationTests
         Assert.Equal(PersistentItemStatus.Canceled, workflow.Status);
         // Steps should not have been executed
         executor.Verify(
-            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
     }

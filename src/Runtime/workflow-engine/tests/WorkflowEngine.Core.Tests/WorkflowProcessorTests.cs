@@ -87,9 +87,11 @@ public sealed class WorkflowProcessorTests
         var executing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var executor = new Mock<IWorkflowExecutor>();
         executor
-            .Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+            .Setup(e =>
+                e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+            )
             .Returns(
-                async (Workflow _, Step _, CancellationToken ct) =>
+                async (Workflow _, Step _, bool _, CancellationToken ct) =>
                 {
                     executing.TrySetResult();
                     await Task.Delay(Timeout.InfiniteTimeSpan, ct);
@@ -165,6 +167,7 @@ public sealed class WorkflowProcessorTests
                 Namespace = "test-ns",
                 Context = JsonSerializer.SerializeToElement(new { }),
                 Status = PersistentItemStatus.Processing,
+                ClaimedFrom = PersistentItemStatus.Enqueued,
                 Steps =
                 [
                     new Step
@@ -186,7 +189,9 @@ public sealed class WorkflowProcessorTests
 
             var executor = new Mock<IWorkflowExecutor>();
             executor
-                .Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+                .Setup(e =>
+                    e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+                )
                 .ReturnsAsync(ExecutionResult.Success());
 
             var services = new ServiceCollection();

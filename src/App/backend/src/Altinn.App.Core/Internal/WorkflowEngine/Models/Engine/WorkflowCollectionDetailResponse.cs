@@ -99,8 +99,9 @@ internal sealed record CollectionHeadStatus
     public DateTimeOffset? CreatedAt { get; init; }
 
     /// <summary>
-    /// Gets when the head workflow was last resumed. Resume reruns the workflow in place and keeps
-    /// <see cref="CreatedAt"/>. Null when it was never resumed or the engine predates the field.
+    /// Gets when the head workflow was last resumed, by a caller or by the engine's dependency recovery. Resume reruns
+    /// the workflow in place and keeps <see cref="CreatedAt"/>. Null when it was never resumed or the engine predates
+    /// the field.
     /// </summary>
     [JsonPropertyName("resumedAt")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

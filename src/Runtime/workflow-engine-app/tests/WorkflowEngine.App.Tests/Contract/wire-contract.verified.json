@@ -178,6 +178,11 @@
         "Nullable": true
       },
       {
+        "Name": "previousAttemptUnsettled",
+        "Kind": "bool",
+        "Nullable": false
+      },
+      {
         "Name": "retryCount",
         "Kind": "int",
         "Nullable": false
