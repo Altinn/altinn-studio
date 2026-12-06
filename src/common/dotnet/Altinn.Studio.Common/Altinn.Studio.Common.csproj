@@ -18,7 +18,7 @@
 
   <!-- No central package management reaches this directory, so the versions are pinned here. -->
   <ItemGroup>
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
   </ItemGroup>
 
   <!-- AppContract reads the contract files it was built with. -->
