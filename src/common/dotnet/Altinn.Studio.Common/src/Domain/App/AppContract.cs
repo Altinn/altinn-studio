@@ -66,6 +66,7 @@ public sealed record ImageLabels(string RuntimeVersion, string FormsAppLibraryVe
 /// <param name="Health">How the runtime checks the app's health.</param>
 /// <param name="StartupValues">The environment variables, in the order the runtime sets them.</param>
 /// <param name="RuntimeDirectory">The runtime directory's subdirectories.</param>
+/// <param name="RuntimeConfiguration">The keys of runtime configuration that every app gets, in the file's order.</param>
 /// <param name="FormsApp">What is there for the forms app library, which other apps can leave alone.</param>
 public sealed record RuntimeVersionSetup(
     RuntimeVersion Version,
@@ -74,15 +75,20 @@ public sealed record RuntimeVersionSetup(
     HealthChecks Health,
     ValueList<StartupValue> StartupValues,
     RuntimeDirectory RuntimeDirectory,
+    ValueList<RuntimeConfigurationKey> RuntimeConfiguration,
     FormsAppSetup FormsApp
 );
 
 /// <summary>What a runtime version has for the forms app library.</summary>
 /// <param name="ConfigurationOrder">The sources of the app's configuration, from the lowest to the highest.</param>
 /// <param name="ProvisionedSecretSections">The configuration section the library reads each provisioned secret as.</param>
+/// <param name="Features">What an app can turn on that needs runtime configuration, in the file's order.</param>
+/// <param name="RuntimeConfiguration">The keys of runtime configuration that only the library reads.</param>
 public sealed record FormsAppSetup(
     ValueList<ConfigurationSource> ConfigurationOrder,
-    ValueList<ProvisionedSecretSection> ProvisionedSecretSections
+    ValueList<ProvisionedSecretSection> ProvisionedSecretSections,
+    ValueList<Feature> Features,
+    ValueList<RuntimeConfigurationKey> RuntimeConfiguration
 );
 
 /// <summary>The configuration section the forms app library reads a provisioned secret as.</summary>
@@ -185,6 +191,58 @@ public sealed record RuntimeSubdirectory(string Name, ValueList<RuntimeFile> Fil
 /// <param name="Name">Its name.</param>
 /// <param name="Optional">Whether a deploy may lack it.</param>
 public sealed record RuntimeFile(string Name, bool Optional);
+
+/// <summary>
+/// Something an app turns on in its own files, such as eFormidling, which needs runtime configuration only when it is on.
+/// </summary>
+/// <param name="Name">The feature's name, such as <c>eFormidling</c>.</param>
+/// <param name="OnlyIn">
+/// The only environments that supply its configuration, or empty when every environment and a local run do. An app
+/// that turns it on elsewhere fails its startup check.
+/// </param>
+public sealed record Feature(string Name, ValueList<RuntimeEnvironment> OnlyIn);
+
+/// <summary>A key of runtime configuration, which the runtime supplies and the app does not.</summary>
+/// <param name="Name">The configuration key, such as <c>PlatformSettings:ApiStorageEndpoint</c>.</param>
+/// <param name="Required">When the app's startup check requires it.</param>
+/// <param name="AppliesWhileRunning">Whether a change reaches a running app without a restart.</param>
+/// <param name="Deployed">The file of <c>runtime-config</c> that supplies it in a deploy, or <c>null</c> for none.</param>
+/// <param name="LocalRun">Whether studioctl supplies it in a local run.</param>
+/// <param name="UnavailableIn">The environments that do not supply it.</param>
+public sealed record RuntimeConfigurationKey(
+    string Name,
+    KeyRequirement Required,
+    bool AppliesWhileRunning,
+    RuntimeConfigurationFile? Deployed,
+    bool LocalRun,
+    ValueList<RuntimeEnvironment> UnavailableIn
+);
+
+/// <summary>When the startup check requires a key.</summary>
+public abstract record KeyRequirement
+{
+    private KeyRequirement() { }
+
+    /// <summary>Always.</summary>
+    public sealed record Always : KeyRequirement;
+
+    /// <summary>Never: the app works without it.</summary>
+    public sealed record NotRequired : KeyRequirement;
+
+    /// <summary>When the app has turned a feature on.</summary>
+    /// <param name="Feature">The feature's name.</param>
+    public sealed record ForFeature(string Feature) : KeyRequirement;
+}
+
+/// <summary>A file of <c>runtime-config</c> that the deploy writes.</summary>
+public enum RuntimeConfigurationFile
+{
+    /// <summary><c>10-common.json</c>, the same in every environment.</summary>
+    Common,
+
+    /// <summary><c>20-environment.json</c>, for the environment.</summary>
+    Environment,
+}
 
 /// <summary>A source of the app's configuration.</summary>
 public enum ConfigurationSource
