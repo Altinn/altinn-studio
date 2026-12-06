@@ -559,7 +559,7 @@ public sealed partial class AppFixture : IAsyncDisposable
         var scenarioDirectory = GetScenarioDir(name, scenario);
         var appDirectory = Path.Join(generatedDirectory, "App");
 
-        // The app reads its config and model files once at startup, so the scenario's must be in place before the
+        // The app reads its config, model and ui files once at startup, so the scenario's must be in place before the
         // app process starts. The services are compiled by the app itself when it registers its services.
         var configDirectory = Path.Join(scenarioDirectory, "config");
         if (Directory.Exists(configDirectory))
@@ -568,6 +568,10 @@ public sealed partial class AppFixture : IAsyncDisposable
         var modelsDirectory = Path.Join(scenarioDirectory, "models");
         if (Directory.Exists(modelsDirectory))
             CopyDirectory(modelsDirectory, Path.Join(appDirectory, "models"), static _ => false);
+
+        var uiDirectory = Path.Join(scenarioDirectory, "ui");
+        if (Directory.Exists(uiDirectory))
+            CopyDirectory(uiDirectory, Path.Join(appDirectory, "ui"), static _ => false);
 
         var servicesDirectory = Path.Join(scenarioDirectory, "services");
         if (Directory.Exists(servicesDirectory))

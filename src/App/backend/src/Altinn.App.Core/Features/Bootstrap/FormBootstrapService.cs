@@ -39,6 +39,7 @@ internal sealed class FormBootstrapService
     private readonly IAppModel _appModel;
     private readonly IPrefill _prefillService;
     private readonly IAuthenticationContext _authenticationContext;
+    private readonly IDataElementAccessChecker _dataElementAccessChecker;
     private readonly ILogger<FormBootstrapService> _logger;
 
     /// <summary>
@@ -62,6 +63,7 @@ internal sealed class FormBootstrapService
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _validationService = serviceProvider.GetRequiredService<IValidationService>();
         _formDataReader = serviceProvider.GetRequiredService<IFormDataReader>();
+        _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
         _appModel = appModel;
         _prefillService = prefillService;
         _authenticationContext = authenticationContext;
@@ -230,6 +232,14 @@ internal sealed class FormBootstrapService
             if (dataTypeDef?.AppLogic?.ClassRef is null)
             {
                 _logger.LogWarning("Data type {DataType} missing AppLogic.ClassRef, skipping", dataType);
+                return (dataType, null);
+            }
+
+            // Read with the caller's token, which Storage lets past the required action when it is the service
+            // owner's, so the app checks the caller against the policy itself
+            if (await _dataElementAccessChecker.CanRead(dataAccessor.Instance, dataTypeDef) is false)
+            {
+                _logger.LogDebug("Caller may not read data type {DataType}, skipping", dataType);
                 return (dataType, null);
             }
 

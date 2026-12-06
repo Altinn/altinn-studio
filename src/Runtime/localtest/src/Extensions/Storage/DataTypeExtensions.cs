@@ -17,7 +17,10 @@ public static class DataTypeExtensions
         string task = null
     )
     {
-        if (string.IsNullOrWhiteSpace(dataType.ActionRequiredToRead))
+        if (
+            string.IsNullOrWhiteSpace(dataType.ActionRequiredToRead)
+            || authorizationService.IsCalledByApp(instance)
+        )
         {
             return true;
         }
@@ -38,7 +41,10 @@ public static class DataTypeExtensions
         string task = null
     )
     {
-        if (string.IsNullOrWhiteSpace(dataType.ActionRequiredToWrite))
+        if (
+            string.IsNullOrWhiteSpace(dataType.ActionRequiredToWrite)
+            || authorizationService.IsCalledByApp(instance)
+        )
         {
             return true;
         }

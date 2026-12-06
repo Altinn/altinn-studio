@@ -51,12 +51,14 @@ public class FormBootstrapServiceTests
     private readonly Mock<IPrefill> _prefillService = new();
     private readonly Mock<IAuthenticationContext> _authenticationContext = new();
     private readonly Mock<ILogger<FormBootstrapService>> _logger = new();
+    private readonly Mock<IDataElementAccessChecker> _dataElementAccessChecker = new();
 
     public FormBootstrapServiceTests()
     {
         _metadataDataClient = _dataClient.As<IDataClientWithStorageMetadata>();
         _mutationClient = _dataClient.As<IInstanceMutationClient>();
         _metadataInstanceClient = _instanceClient.As<IInstanceClientWithStorageMetadata>();
+        _dataElementAccessChecker.Setup(x => x.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>())).ReturnsAsync(true);
     }
 
     private FormBootstrapService CreateService(IAppModel? appModel = null) =>
@@ -102,6 +104,7 @@ public class FormBootstrapServiceTests
         services.AddSingleton(_formDataReader.Object);
         services.AddSingleton(_appOptionsFileHandler.Object);
         services.AddSingleton(_dataProcessor.Object);
+        services.AddSingleton(_dataElementAccessChecker.Object);
         services.AddAppImplementationFactory();
         return services.BuildServiceProvider();
     }
@@ -305,6 +308,40 @@ public class FormBootstrapServiceTests
         Assert.Equal(2, result.DataModels.Count);
         Assert.NotNull(result.DataModels["model"].CalculationConfig);
         Assert.NotNull(result.DataModels["submodel"].CalculationConfig);
+    }
+
+    [Fact]
+    public async Task GetInstanceFormBootstrap_LeavesOutDataTheCallerMayNotRead()
+    {
+        SetupMocks(CreateAppMetadata("model", "submodel"));
+        _appResources
+            .Setup(x => x.GetCalculationConfig("model"))
+            .Returns(
+                ParseCalculationConfig(
+                    """{ "calculations": [{ "field": "value", "expression": ["dataModel", "value", "submodel"] }] }"""
+                )
+            );
+        _dataElementAccessChecker
+            .Setup(x => x.CanRead(It.IsAny<Instance>(), It.Is<DataType>(dataType => dataType.Id == "submodel")))
+            .ReturnsAsync(false);
+
+        var service = CreateService();
+        var result = await service.GetInstanceFormBootstrap(CreateTestInstance("Task_1"), "Task_1", null, false, "nb");
+
+        Assert.Equal(["model"], result.DataModels.Keys);
+        // Only the readable model is fetched from Storage
+        _metadataDataClient.Verify(
+            x =>
+                x.GetDataBytesWithExpectedBlobVersionId(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<StorageAuthenticationMethod>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
     }
 
     [Fact]

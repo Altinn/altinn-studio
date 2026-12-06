@@ -445,6 +445,8 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
             httpContext.Request.Headers[name] = value;
         }
 
+        Mock.Get(authorization).SetupIsCalledByApp(httpContext.User);
+
         return new InstanceMutationsController(
             storage.DataRepository,
             Mock.Of<IBlobRepository>(),
@@ -458,9 +460,6 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
             Mock.Of<IAuthorizationService>(),
             new ProcessAuthorizer(
                 authorization,
-                Mock.Of<IClaimsPrincipalProvider>(provider =>
-                    provider.GetUser() == httpContext.User
-                ),
                 settings
             )
         )
