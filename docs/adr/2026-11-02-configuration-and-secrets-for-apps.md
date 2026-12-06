@@ -108,9 +108,9 @@ The runtime gives a deploy of runtime version 9:
   runtime version get them. A change to them reaches apps when their pods restart, without a redeploy.
 - `ALTINN_ENVIRONMENT`, with the name of the app's environment, such as `tt02` or `production`. A local run gets
   `local`.
-- the startup values for the app itself: `OTEL_SERVICE_NAME`, and `OTEL_RESOURCE_ATTRIBUTES` with the id of the
-  running instance, `altinn.service_owner`, `altinn.app`, `service.version` and `altinn.app_runtime.version`. The
-  app gets the instance's id only there, as `k8s.pod.uid`, which the collectors use to find it.
+- the startup values for the app itself, which say which app, version and running instance the telemetry comes
+  from, as [Telemetry](#telemetry) lists. The app gets the instance's id only there, as `k8s.pod.uid`, which the
+  collectors use to find it.
 - the runtime directory, as one volume that holds all three subdirectories:
   - `runtime-config/`: the files from `infra/runtime/apps-config` and from the runtime cluster
   - `app-secrets/`: the Secret the runtime operator writes. The volume is not optional, so a new app's pods start
