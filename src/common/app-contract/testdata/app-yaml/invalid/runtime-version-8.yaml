@@ -1,4 +1,4 @@
-# runtime versions start at 9.
+# expect: /spec/runtimeVersion InvalidValue
 apiVersion: altinn.studio/v1
 kind: App
 spec:

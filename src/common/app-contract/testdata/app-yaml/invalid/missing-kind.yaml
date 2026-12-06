@@ -1,1 +1,2 @@
+# expect: /kind MissingField
 apiVersion: altinn.studio/v1

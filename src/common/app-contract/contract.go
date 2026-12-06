@@ -1,52 +1,53 @@
-// Package appcontract reads the contract between an app and the runtime, from the files beside it.
+// Package appcontract reads the contract between an app and the runtime, from the files beside it, and the app spec
+// that Designer records on a release's image.
+//
+// It reads the parts that Go components use. Altinn.Studio.Common reads all of it and refuses what it does not know,
+// so its tests check the files.
 package appcontract
 
 import (
-	"bytes"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
 )
 
 var (
 	//go:embed app-contract.json
 	contractJSON []byte
 
-	//go:embed app-contract.schema.json
-	contractSchemaJSON []byte
-
-	//go:embed app.schema.json
-	appSchemaJSON []byte
+	//go:embed runtime-versions/*.json
+	runtimeVersionFiles embed.FS
 )
 
-// Contract is app-contract.json.
+const runtimeVersionDirectory = "runtime-versions"
+
+// Contract is app-contract.json and the files of runtime-versions.
 type Contract struct {
-	StartupValues      map[string]StartupValue `json:"startupValues"`
-	Schema             string                  `json:"$schema"`
-	ImageLabels        ImageLabels             `json:"imageLabels"`
-	RuntimeVersions    []RuntimeVersion        `json:"runtimeVersions"`
-	RuntimeDirectory   RuntimeDirectory        `json:"runtimeDirectory"`
-	ConfigurationOrder []ConfigurationSource   `json:"configurationOrder"`
+	ImageLabels     ImageLabels      `json:"imageLabels"`
+	FormApp         FormApp          `json:"formApp"`
+	RuntimeVersions []RuntimeVersion `json:"-"`
 }
 
-// ImageLabels names the labels the build writes on an app's image.
+// ImageLabels names the labels that record a release on its image.
 type ImageLabels struct {
-	RuntimeVersion   Label `json:"runtimeVersion"`
-	AltinnAppVersion Label `json:"altinnAppVersion"`
+	RuntimeVersion   string `json:"runtimeVersion"`
+	AltinnAppVersion string `json:"altinnAppVersion"`
+	AppSpec          string `json:"appSpec"`
 }
 
-// Label is an image label.
-type Label struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+// FormApp is what the contract says about apps on Altinn.App.
+type FormApp struct {
+	RuntimeVersions []FormAppRuntimeVersion `json:"runtimeVersions"`
 }
 
-// RuntimeVersion is a runtime version and the setup the runtime gives its deploys.
-type RuntimeVersion struct {
+// FormAppRuntimeVersion is the runtime version that a range of Altinn.App versions implies.
+type FormAppRuntimeVersion struct {
 	AltinnAppVersions VersionRange `json:"altinnAppVersions"`
-	Pod               Pod          `json:"pod"`
-	Setup             Setup        `json:"setup"`
-	Version           int          `json:"version"`
+	RuntimeVersion    int          `json:"runtimeVersion"`
 }
 
 // VersionRange is the Altinn.App versions from From, inclusive, to Before, exclusive.
@@ -55,7 +56,15 @@ type VersionRange struct {
 	Before string `json:"before"`
 }
 
-// Pod is what the app has to agree with in the pod around it.
+// RuntimeVersion is what the runtime gives a deploy of a runtime version.
+type RuntimeVersion struct {
+	RuntimeDirectory RuntimeDirectory `json:"runtimeDirectory"`
+	Pod              Pod              `json:"pod"`
+	StartupValues    []StartupValue   `json:"startupValues"`
+	Version          int              `json:"-"`
+}
+
+// Pod is what the app agrees with the pod around it on.
 type Pod struct {
 	BasePath string `json:"basePath"`
 	Probes   Probes `json:"probes"`
@@ -69,38 +78,32 @@ type Probes struct {
 	Liveness  string `json:"liveness"`
 }
 
-// Setup is what the runtime gives a deploy of a runtime version.
-type Setup struct {
-	DeploymentFile     string     `json:"deploymentFile"`
-	StartupValues      []string   `json:"startupValues"`
-	RuntimeDirectory   []string   `json:"runtimeDirectory"`
-	Withheld           []Withheld `json:"withheld"`
-	DataProtectionKeys bool       `json:"dataProtectionKeys"`
-}
-
-// Withheld is something legacy apps get that a setup does not.
-type Withheld struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
-
-// StartupValue is an environment variable the runtime may set.
+// StartupValue is an environment variable the runtime sets, in the order a pod sets them.
 type StartupValue struct {
-	Description string      `json:"description"`
-	Deployed    ValueSource `json:"deployed"`
-	LocalRun    ValueSource `json:"localRun"`
-	PerApp      bool        `json:"perApp"`
+	Name     string      `json:"name"`
+	Deployed ValueSource `json:"deployed"`
 }
 
-// ValueSource says what a startup value is. One of Value, ByEnvironment, Format, Attributes or Description is set.
+// ValueSource is where a startup value comes from in a deploy. One field is set. A template has the placeholders
+// {org}, {app}, {appVersion} and {runtimeVersion}, and $(NAME) for a startup value set before it.
 type ValueSource struct {
-	ByEnvironment map[string]string `json:"byEnvironment,omitempty"`
-	Attributes    map[string]string `json:"attributes,omitempty"`
-	Value         string            `json:"value,omitempty"`
-	Otherwise     string            `json:"otherwise,omitempty"`
-	Format        string            `json:"format,omitempty"`
-	Description   string            `json:"description,omitempty"`
-	Optional      bool              `json:"optional,omitempty"`
+	Value         *string        `json:"value,omitempty"`
+	ByEnvironment *ByEnvironment `json:"byEnvironment,omitempty"`
+	Format        *string        `json:"format,omitempty"`
+	FieldRef      *string        `json:"fieldRef,omitempty"`
+	Attributes    []Attribute    `json:"attributes,omitempty"`
+}
+
+// ByEnvironment is a value for each of some environments, by the names Designer uses, and Otherwise for the rest.
+type ByEnvironment struct {
+	Values    map[string]string `json:"values"`
+	Otherwise string            `json:"otherwise"`
+}
+
+// Attribute is an OpenTelemetry resource attribute, whose value is a template.
+type Attribute struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // RuntimeDirectory is the runtime directory's subdirectories.
@@ -112,38 +115,42 @@ type RuntimeDirectory struct {
 
 // Subdirectory is a subdirectory of the runtime directory.
 type Subdirectory struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Loading     string `json:"loading"`
-	Files       []File `json:"files"`
+	Name  string `json:"name"`
+	Files []File `json:"files"`
 }
 
 // File is a file the runtime writes into a subdirectory.
 type File struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Section     string `json:"section,omitempty"`
-	Optional    bool   `json:"optional"`
-}
-
-// ConfigurationSource is a source of the app's configuration.
-type ConfigurationSource struct {
-	Source      string `json:"source"`
-	Description string `json:"description"`
+	Name     string `json:"name"`
+	Section  string `json:"section,omitempty"`
+	Optional bool   `json:"optional,omitempty"`
 }
 
 // Load reads the contract this package was built with.
 func Load() (Contract, error) {
 	var contract Contract
-	decoder := json.NewDecoder(bytes.NewReader(contractJSON))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&contract); err != nil {
+	if err := json.Unmarshal(contractJSON, &contract); err != nil {
 		return Contract{}, fmt.Errorf("read app-contract.json: %w", err)
 	}
+	entries, err := runtimeVersionFiles.ReadDir(runtimeVersionDirectory)
+	if err != nil {
+		return Contract{}, fmt.Errorf("list %s: %w", runtimeVersionDirectory, err)
+	}
+	for _, entry := range entries {
+		version, err := readRuntimeVersion(entry.Name())
+		if err != nil {
+			return Contract{}, err
+		}
+		contract.RuntimeVersions = append(contract.RuntimeVersions, version)
+	}
+	sort.Slice(contract.RuntimeVersions, func(i, j int) bool {
+		return contract.RuntimeVersions[i].Version < contract.RuntimeVersions[j].Version
+	})
 	return contract, nil
 }
 
-// RuntimeVersion returns the runtime version with the number, if the contract has it.
+// RuntimeVersion returns the runtime version with the number. An older build does not know a later version, and
+// returns false.
 func (c Contract) RuntimeVersion(number int) (RuntimeVersion, bool) {
 	for _, version := range c.RuntimeVersions {
 		if version.Version == number {
@@ -151,4 +158,26 @@ func (c Contract) RuntimeVersion(number int) (RuntimeVersion, bool) {
 		}
 	}
 	return RuntimeVersion{}, false
+}
+
+func readRuntimeVersion(name string) (RuntimeVersion, error) {
+	number, err := strconv.Atoi(strings.TrimSuffix(name, ".json"))
+	if err != nil {
+		return RuntimeVersion{}, fmt.Errorf(
+			"%s/%s is not named for a runtime version: %w",
+			runtimeVersionDirectory,
+			name,
+			err,
+		)
+	}
+	content, err := runtimeVersionFiles.ReadFile(path.Join(runtimeVersionDirectory, name))
+	if err != nil {
+		return RuntimeVersion{}, fmt.Errorf("read %s/%s: %w", runtimeVersionDirectory, name, err)
+	}
+	var version RuntimeVersion
+	if err := json.Unmarshal(content, &version); err != nil {
+		return RuntimeVersion{}, fmt.Errorf("read %s/%s: %w", runtimeVersionDirectory, name, err)
+	}
+	version.Version = number
+	return version, nil
 }

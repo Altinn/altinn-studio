@@ -1,8 +1,6 @@
-# volumes are ours.
+# expect: /spec/volumes UnknownField
 apiVersion: altinn.studio/v1
 kind: App
 spec:
   volumes:
     - name: altinn-appsettings-secret
-      secret:
-        secretName: altinn-appsettings-secret

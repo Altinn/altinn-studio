@@ -11,39 +11,35 @@ using Assert = Xunit.Assert;
 
 public sealed class RuntimeVersionDecisionTests
 {
-    private static readonly RuntimeVersion _nine = Version(9);
-    private static readonly RuntimeVersion _ten = Version(10);
+    private const string WithoutRuntimeVersion = "apiVersion: altinn.studio/v1\nkind: App\n";
+    private const string WithRuntimeVersion = WithoutRuntimeVersion + "spec:\n  runtimeVersion: 9\n";
 
-    private static readonly RuntimeVersionSupport[] _contract = [Support(9, "9.0.0-0", "10.0.0-0")];
+    private static readonly RuntimeVersion _nine = Version(9);
 
     [Theory]
     [InlineData("9.0.0")]
     [InlineData("9.0.0-preview.4")]
     [InlineData("9.0.0-pr.1973.branch.bffb1113")]
     [InlineData("9.4.2")]
-    public void Decide_GivesTheRuntimeVersionTheLibrariesImplement(string altinnApp)
+    public void Decide_GivesAFormAppTheRuntimeVersionItsLibrariesImply(string altinnApp)
     {
-        RuntimeVersionDecision decision = Decide(FormApp(altinnApp), hasDeploymentFile: false, declared: null);
-
-        Assert.Equal(new RuntimeVersionDecision.Decided(_nine, DecidedBy.AltinnAppVersion), decision);
+        Assert.Equal(
+            new RuntimeVersionDecision.Decided(_nine, DecidedBy.AltinnAppVersion),
+            Decide(FormApp(altinnApp), spec: null)
+        );
+        Assert.Equal(
+            new RuntimeVersionDecision.Decided(_nine, DecidedBy.AltinnAppVersion),
+            Decide(FormApp(altinnApp), WithoutRuntimeVersion)
+        );
     }
 
     [Theory]
     [InlineData("8.11.0")]
     [InlineData("7.15.2")]
+    [InlineData("8.*")]
     public void Decide_GivesLegacyToLibrariesFromBeforeTheFirstRuntimeVersion(string altinnApp)
     {
-        RuntimeVersionDecision decision = Decide(FormApp(altinnApp), hasDeploymentFile: false, declared: null);
-
-        Assert.IsType<RuntimeVersionDecision.Legacy>(decision);
-    }
-
-    [Fact]
-    public void Decide_GivesLegacyToAFloatingVersionOfV8()
-    {
-        RuntimeVersionDecision decision = Decide(FormApp("8.*"), hasDeploymentFile: false, declared: null);
-
-        Assert.IsType<RuntimeVersionDecision.Legacy>(decision);
+        Assert.IsType<RuntimeVersionDecision.Legacy>(Decide(FormApp(altinnApp), spec: null));
     }
 
     [Fact]
@@ -54,134 +50,76 @@ public sealed class RuntimeVersionDecisionTests
             ("App/views/Home/Index.cshtml", Index("4.37.0"))
         );
 
-        Assert.IsType<RuntimeVersionDecision.Legacy>(Decide(app, hasDeploymentFile: false, declared: null));
+        Assert.IsType<RuntimeVersionDecision.Legacy>(Decide(app, spec: null));
     }
 
     [Fact]
     public void Decide_GivesLegacyToAnAppOfAnotherKindWithoutADeploymentFile()
     {
-        AppDescription app = Describe(("Dockerfile", "FROM scratch"));
-
-        Assert.IsType<RuntimeVersionDecision.Legacy>(Decide(app, hasDeploymentFile: false, declared: null));
+        Assert.IsType<RuntimeVersionDecision.Legacy>(Decide(OtherApp(), spec: null));
     }
 
-    [Fact]
-    public void Decide_StopsForLibrariesNewerThanTheContract()
+    [Theory]
+    [InlineData("9.0.0")]
+    [InlineData("8.11.0")]
+    public void Decide_StopsWhenAFormAppSetsARuntimeVersion(string altinnApp)
     {
-        var stopped = Assert.IsType<RuntimeVersionDecision.Stopped>(
-            Decide(FormApp("10.0.0-preview.1"), hasDeploymentFile: false, declared: null)
-        );
+        AssertStopped(RuntimeVersionStopReason.RuntimeVersionInFormApp, Decide(FormApp(altinnApp), WithRuntimeVersion));
+    }
 
-        Assert.Contains(
-            "Altinn.App.Api 10.0.0-preview.1 implements no runtime version",
-            stopped.Reason,
-            StringComparison.Ordinal
-        );
+    [Theory]
+    [InlineData("10.0.0-preview.1")]
+    [InlineData("10.0.0")]
+    public void Decide_StopsForLibrariesNewerThanTheContract(string altinnApp)
+    {
+        AssertStopped(RuntimeVersionStopReason.UnknownRuntimeVersion, Decide(FormApp(altinnApp), spec: null));
     }
 
     [Fact]
     public void Decide_StopsForAFloatingVersionOfV9()
     {
-        var stopped = Assert.IsType<RuntimeVersionDecision.Stopped>(
-            Decide(FormApp("9.*"), hasDeploymentFile: false, declared: null)
-        );
-
-        Assert.Contains("not one exact version", stopped.Reason, StringComparison.Ordinal);
+        AssertStopped(RuntimeVersionStopReason.AltinnAppVersionNotExact, Decide(FormApp("9.*"), spec: null));
     }
 
     [Fact]
-    public void Decide_StopsWhenTheLibrariesImplementMoreThanOneAndTheAppSetsNone()
+    public void Decide_StopsForADeploymentFileInALegacyApp()
     {
-        RuntimeVersionSupport[] contract = [Support(9, "9.0.0", "11.0.0"), Support(10, "10.0.0", "12.0.0")];
-
-        var stopped = Assert.IsType<RuntimeVersionDecision.Stopped>(
-            RuntimeVersionDecision.Decide(FormApp("10.1.0"), hasDeploymentFile: true, declared: null, contract)
+        AssertStopped(
+            RuntimeVersionStopReason.DeploymentFileInLegacyApp,
+            Decide(FormApp("8.11.0"), WithoutRuntimeVersion)
         );
-
-        Assert.Contains("implements runtime versions 9 and 10", stopped.Reason, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Decide_TakesTheOneTheAppSetsOfThoseItsLibrariesImplement()
-    {
-        RuntimeVersionSupport[] contract = [Support(9, "9.0.0", "11.0.0"), Support(10, "10.0.0", "12.0.0")];
-
-        RuntimeVersionDecision decision = RuntimeVersionDecision.Decide(
-            FormApp("10.1.0"),
-            hasDeploymentFile: true,
-            declared: _nine,
-            contract
-        );
-
-        Assert.Equal(new RuntimeVersionDecision.Decided(_nine, DecidedBy.DeploymentFile), decision);
-    }
-
-    [Fact]
-    public void Decide_TakesTheRuntimeVersionTheAppSetsWhenItsLibrariesImplementIt()
-    {
-        RuntimeVersionDecision decision = Decide(FormApp("9.1.0"), hasDeploymentFile: true, declared: _nine);
-
-        Assert.Equal(new RuntimeVersionDecision.Decided(_nine, DecidedBy.DeploymentFile), decision);
-    }
-
-    [Theory]
-    [InlineData("8.11.0", "implements no runtime version")]
-    [InlineData("7.15.2", "implements no runtime version")]
-    public void Decide_StopsWhenTheAppSetsARuntimeVersionItsLibrariesDoNotImplement(string altinnApp, string reason)
-    {
-        var stopped = Assert.IsType<RuntimeVersionDecision.Stopped>(
-            Decide(FormApp(altinnApp), hasDeploymentFile: true, declared: _nine)
-        );
-
-        Assert.Contains(reason, stopped.Reason, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Decide_StopsWhenTheAppSetsARuntimeVersionThatDoesNotExist()
-    {
-        var stopped = Assert.IsType<RuntimeVersionDecision.Stopped>(
-            Decide(FormApp("9.0.0"), hasDeploymentFile: true, declared: _ten)
-        );
-
-        Assert.Contains("not a runtime version. The runtime versions are 9.", stopped.Reason, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Decide_StopsWhenAFormAppSetsARuntimeVersionAndItsLibrariesCannotBeRead()
+    public void Decide_StopsForADeploymentFileWhenTheLibrariesCannotBeRead()
     {
         AppDescription app = Describe(("App/App.csproj", Project("Altinn.App.Api", "$(AltinnVersion)")));
 
-        Assert.IsType<RuntimeVersionDecision.Stopped>(Decide(app, hasDeploymentFile: true, declared: _nine));
+        AssertStopped(RuntimeVersionStopReason.AltinnAppVersionNotExact, Decide(app, WithoutRuntimeVersion));
     }
 
     [Fact]
     public void Decide_TakesTheRuntimeVersionAnAppOfAnotherKindSets()
     {
-        AppDescription app = Describe(("Dockerfile", "FROM scratch"));
-
-        RuntimeVersionDecision decision = Decide(app, hasDeploymentFile: true, declared: _nine);
-
-        Assert.Equal(new RuntimeVersionDecision.Decided(_nine, DecidedBy.DeploymentFile), decision);
-    }
-
-    [Theory]
-    [InlineData("8.11.0")]
-    [InlineData(null)]
-    public void Decide_StopsForADeploymentFileWithoutARuntimeVersion(string? altinnApp)
-    {
-        AppDescription app = altinnApp is null ? Describe(("Dockerfile", "FROM scratch")) : FormApp(altinnApp);
-
-        var stopped = Assert.IsType<RuntimeVersionDecision.Stopped>(
-            Decide(app, hasDeploymentFile: true, declared: null)
+        Assert.Equal(
+            new RuntimeVersionDecision.Decided(_nine, DecidedBy.DeploymentFile),
+            Decide(OtherApp(), WithRuntimeVersion)
         );
-
-        Assert.Contains("does not set spec.runtimeVersion", stopped.Reason, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Decide_RefusesARuntimeVersionWithoutADeploymentFile()
+    public void Decide_StopsWhenAnAppOfAnotherKindSetsNoRuntimeVersion()
     {
-        Assert.Throws<ArgumentException>(() => Decide(FormApp("9.0.0"), hasDeploymentFile: false, declared: _nine));
+        AssertStopped(RuntimeVersionStopReason.RuntimeVersionMissing, Decide(OtherApp(), WithoutRuntimeVersion));
+    }
+
+    [Fact]
+    public void Decide_StopsWhenAnAppOfAnotherKindSetsARuntimeVersionTheContractDoesNotKnow()
+    {
+        AssertStopped(
+            RuntimeVersionStopReason.UnknownRuntimeVersion,
+            Decide(OtherApp(), WithoutRuntimeVersion + "spec:\n  runtimeVersion: 10\n")
+        );
     }
 
     [Theory]
@@ -213,23 +151,31 @@ public sealed class RuntimeVersionDecisionTests
     [Fact]
     public void RuntimeVersionSupport_RefusesAnEmptyRange()
     {
-        Assert.Throws<ArgumentException>(() => Support(9, "10.0.0", "10.0.0"));
+        Assert.Throws<ArgumentException>(() =>
+            RuntimeVersionSupport.Create(_nine, Semantic("10.0.0"), Semantic("10.0.0"))
+        );
     }
 
-    private static RuntimeVersionDecision Decide(
-        AppDescription app,
-        bool hasDeploymentFile,
-        RuntimeVersion? declared
-    ) => RuntimeVersionDecision.Decide(app, hasDeploymentFile, declared, _contract);
+    private static void AssertStopped(RuntimeVersionStopReason reason, RuntimeVersionDecision decision) =>
+        Assert.Equal(reason, Assert.IsType<RuntimeVersionDecision.Stopped>(decision).Reason);
+
+    private static RuntimeVersionDecision Decide(AppDescription app, string? spec) =>
+        RuntimeVersionDecision.Decide(app, spec is null ? null : Spec(spec), AppContract.Embedded);
+
+    private static AppSpec Spec(string yaml)
+    {
+        var reader = new AppSpecReader();
+        reader.Read(TestAppSource.Path(AppSpec.FilePath), yaml);
+        return Assert.IsType<AppSpecReading.Read>(reader.Build()).Spec;
+    }
 
     private static RuntimeVersion Version(int number) =>
         RuntimeVersion.TryCreate(number, out RuntimeVersion version) ? version : throw new ArgumentException(null);
 
-    private static RuntimeVersionSupport Support(int version, string from, string before) =>
-        RuntimeVersionSupport.Create(Version(version), Semantic(from), Semantic(before));
-
     private static SemanticVersion Semantic(string value) =>
         SemanticVersion.TryParse(value, out SemanticVersion? version) ? version : throw new ArgumentException(value);
+
+    private static AppDescription OtherApp() => Describe(("Dockerfile", "FROM scratch"));
 
     private static AppDescription FormApp(string altinnApp) =>
         Describe(("App/App.csproj", Project("Altinn.App.Api", altinnApp)));

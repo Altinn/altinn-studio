@@ -1,7 +1,8 @@
+# expect: / Syntax
 apiVersion: altinn.studio/v1
 kind: App
 spec:
-  scaling:
-    replicas: 2
-  scaling:
-    replicas: 3
+  secrets:
+    all: true
+  secrets:
+    all: true

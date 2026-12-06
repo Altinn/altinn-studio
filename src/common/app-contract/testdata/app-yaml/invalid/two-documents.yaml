@@ -1,3 +1,4 @@
+# expect: / SeveralDocuments
 apiVersion: altinn.studio/v1
 kind: App
 ---

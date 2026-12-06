@@ -1,4 +1,4 @@
-# /spec/replicaCount is not a field
+# expect: /spec/replicaCount UnknownField
 apiVersion: altinn.studio/v1
 kind: App
 spec:

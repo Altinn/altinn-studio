@@ -2,4 +2,6 @@ apiVersion: altinn.studio/v1
 kind: App
 spec:
   scaling:
-    replicas: 0
+    horizontal:
+      fixed:
+        replicas: 1

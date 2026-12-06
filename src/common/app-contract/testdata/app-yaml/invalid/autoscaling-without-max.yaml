@@ -1,6 +1,8 @@
+# expect: /spec/scaling/horizontal/autoscaling/max MissingField
 apiVersion: altinn.studio/v1
 kind: App
 spec:
   scaling:
-    autoscaling:
-      min: 2
+    horizontal:
+      autoscaling:
+        min: 2
