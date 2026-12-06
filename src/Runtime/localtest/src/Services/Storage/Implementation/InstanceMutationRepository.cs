@@ -42,8 +42,6 @@ public sealed class InstanceMutationRepository(
     public async Task<InstanceMutationApplyResult> TryReplayAdmission(
         Guid instanceGuid,
         int expectedInstanceVersion,
-        int currentInstanceVersion,
-        int currentProcessStateVersion,
         string idempotencyKey,
         CancellationToken cancellationToken = default
     )
@@ -125,13 +123,23 @@ public sealed class InstanceMutationRepository(
                 idempotencyRecordPath = inserted ? path : null;
                 if (!inserted)
                 {
-                    return await TryReplayIdempotentMutation(
+                    InstanceMutationApplyResult replay = await TryReplayIdempotentMutation(
                         instanceGuid,
                         currentVersions,
                         previousInstanceVersion,
                         mutation.IdempotencyKey,
                         cancellationToken
                     );
+                    if (replay is null)
+                    {
+                        await ThrowIfInstanceNotFound(instanceGuid, cancellationToken);
+                        throw new InstanceVersionMismatchException(
+                            currentVersions.InstanceVersion,
+                            currentVersions.ProcessStateVersion
+                        );
+                    }
+
+                    return replay;
                 }
             }
 
@@ -795,11 +803,7 @@ public sealed class InstanceMutationRepository(
         );
         if (record is null)
         {
-            await ThrowIfInstanceNotFound(instanceGuid, cancellationToken);
-            throw new InstanceVersionMismatchException(
-                currentVersions.InstanceVersion,
-                currentVersions.ProcessStateVersion
-            );
+            return null;
         }
 
         if (record.InstanceGuid != instanceGuid)
