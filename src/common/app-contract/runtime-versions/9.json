@@ -1,12 +1,10 @@
 {
-  "pod": {
-    "port": 5005,
-    "basePath": "/{org}/{app}/",
-    "probes": {
-      "startup": "/health",
-      "readiness": "/health",
-      "liveness": "/health"
-    }
+  "ports": [{ "name": "http", "port": 5005 }],
+  "routes": [{ "path": "/{org}/{app}/", "port": "http" }],
+  "health": {
+    "startup": { "port": "http", "path": "/health" },
+    "readiness": { "port": "http", "path": "/health" },
+    "liveness": { "port": "http", "path": "/health" }
   },
   "startupValues": [
     {

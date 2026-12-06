@@ -33,8 +33,11 @@ func TestParseContractReadsRuntimeVersionNine(t *testing.T) {
 		t.Fatal("runtime version 9 is missing")
 	}
 
-	if nine.Pod.Port != 5005 || nine.Pod.Probes.Readiness == "" {
-		t.Errorf("the pod is %+v", nine.Pod)
+	if len(nine.Ports) != 1 || nine.Ports[0] != (app.Port{Name: "http", Number: 5005}) {
+		t.Errorf("the ports are %+v", nine.Ports)
+	}
+	if nine.Health.Readiness != (app.HealthCheck{Port: "http", Path: "/health"}) {
+		t.Errorf("the health checks are %+v", nine.Health)
 	}
 	if nine.RuntimeDirectory.ProvisionedSecrets.Name != "provisioned-secrets" {
 		t.Errorf("the runtime directory is %+v", nine.RuntimeDirectory)
