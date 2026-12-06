@@ -56,6 +56,14 @@ public sealed class AppContractTests
             new StartupValueSource.FieldRef("metadata.uid"),
             setup.StartupValues.Single(v => v.Name == "POD_UID").Deployed
         );
+        Assert.Equal(
+            new StartupValue(
+                "ALTINN_ENVIRONMENT",
+                new StartupValueSource.Format("{environment}"),
+                new StartupValueSource.Fixed("local")
+            ),
+            setup.StartupValues.Single(v => v.Name == "ALTINN_ENVIRONMENT")
+        );
         Assert.Equal(ConfigurationSource.RuntimeConfiguration, setup.FormsApp.ConfigurationOrder[^1]);
     }
 
@@ -116,6 +124,10 @@ public sealed class AppContractTests
     [InlineData("""{ "name": "A", "deployed": { "value": "x" }, "description": "prose" }""", "description")]
     [InlineData("""{ "name": "A", "deployed": { "value": "x", "format": "{app}" } }""", "Set one of")]
     [InlineData("""{ "name": "A", "deployed": { "format": "{namespace}" } }""", "placeholder")]
+    [InlineData(
+        """{ "name": "A", "deployed": { "value": "x" }, "localRun": { "format": "{environment}" } }""",
+        "local run"
+    )]
     [InlineData(
         """{ "name": "A", "deployed": { "format": "$(B)" } }, { "name": "B", "deployed": { "value": "x" } }""",
         "has not set before it"

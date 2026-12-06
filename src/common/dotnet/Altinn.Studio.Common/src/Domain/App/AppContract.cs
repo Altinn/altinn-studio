@@ -105,7 +105,9 @@ public sealed record StartupValue(string Name, StartupValueSource Deployed, Star
 
 /// <summary>
 /// Where a startup value comes from. A format has the placeholders <c>{org}</c>, <c>{app}</c>, <c>{appVersion}</c> and
-/// <c>{runtimeVersion}</c>, and in a deploy <c>$(NAME)</c> for a startup value set before it.
+/// <c>{runtimeVersion}</c>. In a deploy it also has <c>{environment}</c>, the environment's name as
+/// <c>deployment/app.yaml</c> names it, such as <c>production</c> or <c>tt02</c>, and <c>$(NAME)</c> for a startup value
+/// set before it.
 /// </summary>
 public abstract record StartupValueSource
 {

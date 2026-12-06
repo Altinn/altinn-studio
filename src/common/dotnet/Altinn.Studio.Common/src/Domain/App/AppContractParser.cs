@@ -14,7 +14,16 @@ internal static class AppContractParser
     private const string FileExtension = ".json";
     private const int MaxPort = 65535;
 
-    private static readonly string[] _placeholders = ["{org}", "{app}", "{appVersion}", "{runtimeVersion}"];
+    private const string EnvironmentPlaceholder = "{environment}";
+
+    private static readonly string[] _placeholders =
+    [
+        "{org}",
+        "{app}",
+        "{appVersion}",
+        "{runtimeVersion}",
+        EnvironmentPlaceholder,
+    ];
 
     public static AppContract Parse(string contract, IReadOnlyDictionary<string, string> runtimeVersionFiles)
     {
@@ -240,6 +249,14 @@ internal static class AppContractParser
                 {
                     throw value.Error(
                         $"'{template}' has a placeholder that is not one of {string.Join(", ", _placeholders)}."
+                    );
+                }
+
+                // A local run is in no environment.
+                if (placeholder == EnvironmentPlaceholder && !deployed)
+                {
+                    throw value.Error(
+                        $"'{template}' has {EnvironmentPlaceholder}, which a local run has no value for."
                     );
                 }
 

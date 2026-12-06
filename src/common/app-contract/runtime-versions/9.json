@@ -17,6 +17,11 @@
       "localRun": { "value": "Development" }
     },
     {
+      "name": "ALTINN_ENVIRONMENT",
+      "deployed": { "format": "{environment}" },
+      "localRun": { "value": "local" }
+    },
+    {
       "name": "ALTINN_RUNTIME_DIRECTORY",
       "deployed": { "value": "/mnt/altinn-runtime" },
       "localRun": { "studioctl": { "optional": false } }
