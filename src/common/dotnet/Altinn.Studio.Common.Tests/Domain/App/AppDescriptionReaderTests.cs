@@ -628,6 +628,37 @@ public sealed class AppDescriptionReaderTests
         Assert.Equal(new PackageReference("Altinn.App.Api", "8.11.1"), unknown.LibraryReference);
     }
 
+    // A restore of these gives one 9.0.0, however each project writes it.
+    [Theory]
+    [InlineData("9.0", "[9.0.0]")]
+    [InlineData("9.0.0-RC.1", "[9.0.0-rc.1]")]
+    public void Build_TakesNearestProjectsThatAgreeOnTheVersionHoweverTheyWriteIt(string a, string b)
+    {
+        var reader = new AppDescriptionReader();
+        Read(
+            reader,
+            "App/App.csproj",
+            "<Project><ItemGroup><ProjectReference Include=\"..\\A\\A.csproj\" />"
+                + "<ProjectReference Include=\"..\\B\\B.csproj\" /></ItemGroup></Project>"
+        );
+        Read(reader, "A/A.csproj", Project("Altinn.App.Api", a));
+        Read(reader, "B/B.csproj", Project("Altinn.App.Api", b));
+
+        Assert.Equal(("Altinn.App.Api", a, 9), Package(reader.Build()));
+    }
+
+    [Theory]
+    [InlineData("2147483647.*")]
+    [InlineData("9.2147483647.*")]
+    [InlineData("9.0.2147483647.*")]
+    public void Build_ReadsAVersionAtTheLargestNumberWithoutThrowing(string version)
+    {
+        var reader = new AppDescriptionReader();
+        Read(reader, "App/App.csproj", Project("Altinn.App.Api", version));
+
+        Assert.IsAssignableFrom<AppDescription.FormsApp>(reader.Build());
+    }
+
     [Fact]
     public void Build_TakesTheAppProjectsOwnReferenceOverTheProjectsItReferences()
     {

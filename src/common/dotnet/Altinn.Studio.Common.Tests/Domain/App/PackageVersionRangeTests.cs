@@ -51,6 +51,13 @@ public sealed class PackageVersionRangeTests
         "9.0.0-preview*",
         "9.0.0-rc1*",
         "1234567.0",
+        "00000000008.11.1",
+        "2147483647.*",
+        "9.2147483647.*",
+        "9.0.2147483647.*",
+        "[9.0,9.0.0]",
+        "[9.0.0-rc.1,9.0.0-RC.1]",
+        "9.0.0-rc.-1",
         // NuGet reads none of these.
         "9.0.0-.*",
         "9.*.0",
@@ -224,6 +231,45 @@ public sealed class PackageVersionRangeTests
         PackageVersionRange read = Assert.IsType<PackageVersionRange>(PackageVersionRange.Read(text));
 
         Assert.Equal(side, read.RelativeTo(SemanticVersion.Parse("9.0.0-rc.1")).ToString());
+    }
+
+    [Theory]
+    [InlineData("[9.0,9.0.0]", "9.0")]
+    [InlineData("[9.0.0-rc.1,9.0.0-RC.1]", "9.0.0-rc.1")]
+    [InlineData("[ 9.0.0 ]", "09.0.0.0")]
+    public void IsSameAs_ComparesWhatTheyGiveNotHowTheyAreWritten(string left, string right)
+    {
+        PackageVersionRange l = Assert.IsType<PackageVersionRange>(PackageVersionRange.Read(left));
+        PackageVersionRange r = Assert.IsType<PackageVersionRange>(PackageVersionRange.Read(right));
+
+        Assert.True(l.IsSameAs(r));
+        Assert.NotNull(l.Exact);
+        Assert.False(l.IsSameAs(Assert.IsType<PackageVersionRange>(PackageVersionRange.Read("9.0.1"))));
+    }
+
+    // Reading never throws on an app's files, whatever the version says.
+    [Fact]
+    public void Read_NeverThrows()
+    {
+        const string Alphabet = "0123456789.*-+[](), rRcC";
+        string[] edges = ["2147483647", "2147483648", "99999999999", "0000000000000001", "-1"];
+        var random = new Random(9);
+        for (int i = 0; i < 50_000; i++)
+        {
+            var text = new System.Text.StringBuilder();
+            int length = random.Next(1, 16);
+            while (text.Length < length)
+            {
+                text.Append(
+                    random.Next(6) == 0 ? edges[random.Next(edges.Length)] : Alphabet[random.Next(Alphabet.Length)]
+                );
+            }
+
+            string version = text.ToString();
+            PackageVersionRange? read = PackageVersionRange.Read(version);
+            _ = read?.Exact;
+            _ = read?.RelativeTo(SemanticVersion.Parse("9.0.0-rc.1"));
+        }
     }
 
     private static string? Normalized(NuGetVersion? version) => version?.ToNormalizedString();

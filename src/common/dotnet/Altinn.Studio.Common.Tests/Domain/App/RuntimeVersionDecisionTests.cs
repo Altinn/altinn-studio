@@ -24,6 +24,8 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("9.4.2")]
     [InlineData("9.0.0-RC.1")]
     [InlineData("[9.0.0]")]
+    [InlineData("[9.0.0-rc.1,9.0.0-RC.1]")]
+    [InlineData("[9.0,9.0.0]")]
     public void Accept_GivesAFormsAppTheRuntimeVersionItsLibraryImplies(string library)
     {
         Assert.Equal(_nine, OnRuntimeVersion(Accept(spec: null, FormsApp(library))).RuntimeVersion);
@@ -38,6 +40,8 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("9.0.0-preview.17")]
     [InlineData("9.0.0-pr.1973.branch.bffb1113")]
     [InlineData("8.12.0-*")]
+    [InlineData("9.0.0-rc.-1")]
+    [InlineData("9.0.0-rc.0")]
     [InlineData("[8.0.0,9.0.0-0)")]
     public void Accept_GivesNoRuntimeVersionToLibrariesFromBeforeTheFirstRuntimeVersion(string library)
     {
@@ -52,6 +56,7 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("[8.11.1.0]", "8.11.1")]
     [InlineData("08.11.1", "8.11.1")]
     [InlineData(" [ 8.11.1 ] ", "8.11.1")]
+    [InlineData("00000000008.11.1", "8.11.1")]
     public void Accept_GivesAV8LibraryWrittenAnyWayNuGetReadsItsVersion(string library, string recorded)
     {
         var release = Assert.IsType<AcceptedRelease.WithoutRuntimeVersion>(
@@ -72,6 +77,7 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("[8.0.0,9.0.0)")]
     [InlineData("[8.0.0,10.0.0)")]
     [InlineData("[8.0.0,)")]
+    [InlineData("8.2147483647.*")]
     public void Accept_GivesNoRuntimeVersionWhenTheVersionCanBeOnEitherSideOfTheFirst(string library)
     {
         var release = Assert.IsType<AcceptedRelease.WithoutRuntimeVersion>(

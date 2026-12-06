@@ -560,7 +560,7 @@ public sealed class AppDescriptionReader : IAppSourceReader
     }
 
     // The Altinn.App reference of the app's project, or else of the nearest projects it references, also through
-    // other projects. Nearest projects that reference different versions disagree: NuGet takes the highest of them,
+    // other projects. Nearest projects whose versions give different versions disagree: NuGet takes the highest of them,
     // and which one that is depends on which versions exist.
     private static (PackageReference? Reference, bool Disagree) FindLibraryReference(
         ProjectDescription? appProject,
@@ -602,7 +602,7 @@ public sealed class AppDescriptionReader : IAppSourceReader
             if (found.Count > 0)
             {
                 string? version = found[0].Version;
-                return (found[0], found.Exists(r => !string.Equals(r.Version, version, StringComparison.Ordinal)));
+                return (found[0], found.Exists(r => !SameVersions(r.Version, version)));
             }
 
             level = next;
@@ -610,6 +610,11 @@ public sealed class AppDescriptionReader : IAppSourceReader
 
         return (null, false);
     }
+
+    // Whether two versions give the same versions, however they are written, as 9.0 and [9.0.0] do.
+    private static bool SameVersions(string? left, string? right) =>
+        string.Equals(left, right, StringComparison.Ordinal)
+        || (PackageVersionRange.Read(left) is { } l && PackageVersionRange.Read(right) is { } r && l.IsSameAs(r));
 
     private static bool AnyReferencesTheLibrary(ProjectDescription[] projects)
     {
