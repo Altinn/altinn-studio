@@ -109,6 +109,14 @@ public class AppSettings
     public bool XsdValidation { get; set; }
 
     /// <summary>
+    /// Whether the state the app hands the workflow engine carries the instance's data models. When off, each
+    /// workflow callback reads them from Storage instead, at the blob versions the instance metadata in the state
+    /// lists. Off keeps the data models out of the engine's database at the cost of Storage reads per callback.
+    /// When not set, it is off in production and on in every other environment.
+    /// </summary>
+    public bool? CacheFormDataInWorkflowState { get; set; }
+
+    /// <summary>
     /// Enables OpenTelemetry as a substitute for Application Insights SDK
     /// Improves instrumentation throughout the Altinn app libraries.
     /// </summary>

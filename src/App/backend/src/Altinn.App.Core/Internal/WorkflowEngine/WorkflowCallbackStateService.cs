@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Altinn.App.Core.Configuration;
+using Altinn.App.Core.Constants;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
@@ -7,6 +9,8 @@ using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine;
 
@@ -20,13 +24,16 @@ internal sealed class WorkflowCallbackStateService
     private readonly IAppMetadata _appMetadata;
     private readonly IAppModel _appModel;
     private readonly WorkflowStateSigner _stateSigner;
+    private readonly bool _cacheFormData;
 
     public WorkflowCallbackStateService(
         InstanceDataUnitOfWorkInitializer unitOfWorkInitializer,
         ModelSerializationService modelSerializationService,
         IAppMetadata appMetadata,
         IAppModel appModel,
-        WorkflowStateSigner stateSigner
+        WorkflowStateSigner stateSigner,
+        IOptions<AppSettings> appSettings,
+        IHostEnvironment hostEnvironment
     )
     {
         _unitOfWorkInitializer = unitOfWorkInitializer;
@@ -34,6 +41,9 @@ internal sealed class WorkflowCallbackStateService
         _appMetadata = appMetadata;
         _appModel = appModel;
         _stateSigner = stateSigner;
+        _cacheFormData =
+            appSettings.Value.CacheFormDataInWorkflowState
+            ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment) != HostingEnvironment.Production;
     }
 
     /// <summary>
@@ -57,8 +67,16 @@ internal sealed class WorkflowCallbackStateService
             );
         }
 
-        var rawFormData = await unitOfWork.CaptureFormData(_modelSerializationService);
-        var formData = rawFormData
+        // Without cached form data, the next callback reads each data model from Storage at the blob version the
+        // instance metadata in this blob lists, so it sees the same data either way. A data model without a blob
+        // version has no version to read, and a retry after a committed save would see what that save wrote, so
+        // it stays in the blob.
+        List<FormDataEntry> formData = (
+            await unitOfWork.CaptureFormData(
+                _modelSerializationService,
+                _cacheFormData ? null : dataElement => string.IsNullOrEmpty(dataElement.BlobVersionId)
+            )
+        )
             .Select(x => new FormDataEntry
             {
                 Id = x.Id,

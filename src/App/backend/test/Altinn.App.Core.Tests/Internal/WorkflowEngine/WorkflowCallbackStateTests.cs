@@ -21,6 +21,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -54,7 +55,9 @@ public class WorkflowCallbackStateTests
             new ModelSerializationService(null!),
             null!,
             null!,
-            stateSigner
+            stateSigner,
+            Options.Create(new AppSettings()),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
 
         string state = await service.CaptureState(unitOfWork);
@@ -98,7 +101,9 @@ public class WorkflowCallbackStateTests
             new ModelSerializationService(null!),
             appMetadata.Object,
             Mock.Of<IAppModel>(),
-            stateSigner
+            stateSigner,
+            Options.Create(new AppSettings()),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
         string captured = await service.CaptureState(CreateUnitOfWork(instance, versions));
         (InstanceDataUnitOfWork restored, _) = await service.RestoreState(
@@ -149,7 +154,9 @@ public class WorkflowCallbackStateTests
             new ModelSerializationService(null!),
             null!,
             null!,
-            new WorkflowStateSigner(secretProviderMock.Object)
+            new WorkflowStateSigner(secretProviderMock.Object),
+            Options.Create(new AppSettings()),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
 
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -205,7 +212,9 @@ public class WorkflowCallbackStateTests
             new ModelSerializationService(null!),
             appMetadataMock.Object,
             Mock.Of<IAppModel>(),
-            stateSigner
+            stateSigner,
+            Options.Create(new AppSettings()),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
 
         (InstanceDataUnitOfWork unitOfWork, _) = await service.RestoreState(
@@ -281,7 +290,15 @@ public class WorkflowCallbackStateTests
                 throw new ArgumentOutOfRangeException(nameof(malformedValue), malformedValue, null);
         }
         string state = stateSigner.Sign(payload.ToJsonString(), SigningDomain.CallbackState);
-        var service = new WorkflowCallbackStateService(null!, null!, null!, null!, stateSigner);
+        var service = new WorkflowCallbackStateService(
+            null!,
+            null!,
+            null!,
+            null!,
+            stateSigner,
+            Options.Create(new AppSettings()),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
+        );
 
         WorkflowCallbackStateException exception = await Assert.ThrowsAsync<WorkflowCallbackStateException>(() =>
             service.RestoreState(new InstanceIdentifier(1337, instanceGuid), state, "nb")
@@ -395,7 +412,9 @@ public class WorkflowCallbackStateTests
             modelSerializationService,
             appMetadataMock.Object,
             appModelMock.Object,
-            stateSigner
+            stateSigner,
+            Options.Create(new AppSettings()),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
 
         (InstanceDataUnitOfWork unitOfWork, _) = await service.RestoreState(
@@ -537,6 +556,292 @@ public class WorkflowCallbackStateTests
     }
 
     [Theory]
+    [InlineData(null, "Development", true)]
+    [InlineData(null, "Staging", true)]
+    [InlineData(null, "Production", false)]
+    [InlineData(false, "Development", false)]
+    [InlineData(true, "Production", true)]
+    public async Task CaptureState_CarriesDataModelsUnlessTheSettingOrProductionLeavesThemOut(
+        bool? setting,
+        string environmentName,
+        bool expectDataModels
+    )
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        var formDataType = new DataType
+        {
+            Id = "model",
+            AllowedContentTypes = ["application/json"],
+            AppLogic = new ApplicationLogic { ClassRef = typeof(CallbackForm).FullName },
+        };
+        var formDataElement = new DataElement
+        {
+            Id = Guid.NewGuid().ToString(),
+            InstanceGuid = instanceGuid.ToString(),
+            DataType = formDataType.Id,
+            ContentType = "application/json",
+            BlobVersionId = "blob-version-form",
+        };
+        var instance = new Instance
+        {
+            Id = $"1337/{instanceGuid}",
+            Org = "ttd",
+            AppId = "ttd/test-app",
+            InstanceOwner = new InstanceOwner { PartyId = "1337" },
+            Data = [formDataElement],
+        };
+        var dataClientMock = new Mock<IDataClient>(MockBehavior.Strict);
+        Mock<IDataClientWithStorageMetadata> metadataClientMock = dataClientMock.As<IDataClientWithStorageMetadata>();
+        Mock<IInstanceMutationClient> mutationClientMock = dataClientMock.As<IInstanceMutationClient>();
+        InstanceDataUnitOfWork unitOfWork = new(
+            instance,
+            new StorageVersionMetadata(InstanceVersion: 3, ProcessStateVersion: 2),
+            metadataClientMock.Object,
+            mutationClientMock.Object,
+            Mock.Of<IInstanceClientWithStorageMetadata>(),
+            new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] },
+            Mock.Of<ITranslationService>(),
+            new ModelSerializationService(null!),
+            Mock.Of<IAppResources>(),
+            Options.Create(new FrontEndSettings()),
+            taskId: null,
+            language: null
+        );
+        unitOfWork.PreloadFormData(
+            formDataElement,
+            FormDataWrapperFactory.Create(
+                new CallbackForm { Status = "cached", Amount = 3 },
+                formDataType,
+                formDataElement
+            )
+        );
+        WorkflowStateSigner stateSigner = CreateStateSigner();
+        var service = new WorkflowCallbackStateService(
+            null!,
+            new ModelSerializationService(null!),
+            null!,
+            null!,
+            stateSigner,
+            Options.Create(new AppSettings { CacheFormDataInWorkflowState = setting }),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == environmentName)
+        );
+
+        string state = await service.CaptureState(unitOfWork);
+        WorkflowCallbackState? deserialized = JsonSerializer.Deserialize<WorkflowCallbackState>(
+            stateSigner.Verify(state, SigningDomain.CallbackState)
+        );
+
+        Assert.NotNull(deserialized);
+        Assert.Equal("blob-version-form", Assert.Single(deserialized.Instance.Data).BlobVersionId);
+        if (expectDataModels)
+        {
+            FormDataEntry entry = Assert.Single(deserialized.FormData);
+            Assert.Equal("cached", entry.Data.GetProperty("status").GetString());
+        }
+        else
+        {
+            Assert.Empty(deserialized.FormData);
+        }
+    }
+
+    [Fact]
+    public async Task CaptureState_WithoutCachedFormData_KeepsADataModelThatHasNoBlobVersion()
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        var formDataType = new DataType
+        {
+            Id = "model",
+            AllowedContentTypes = ["application/json"],
+            AppLogic = new ApplicationLogic { ClassRef = typeof(CallbackForm).FullName },
+        };
+        var versioned = new DataElement
+        {
+            Id = Guid.NewGuid().ToString(),
+            InstanceGuid = instanceGuid.ToString(),
+            DataType = formDataType.Id,
+            ContentType = "application/json",
+            BlobVersionId = "blob-version-form",
+        };
+        var versionless = new DataElement
+        {
+            Id = Guid.NewGuid().ToString(),
+            InstanceGuid = instanceGuid.ToString(),
+            DataType = formDataType.Id,
+            ContentType = "application/json",
+        };
+        var instance = new Instance
+        {
+            Id = $"1337/{instanceGuid}",
+            Org = "ttd",
+            AppId = "ttd/test-app",
+            InstanceOwner = new InstanceOwner { PartyId = "1337" },
+            Data = [versioned, versionless],
+        };
+        var dataClientMock = new Mock<IDataClient>(MockBehavior.Strict);
+        Mock<IDataClientWithStorageMetadata> metadataClientMock = dataClientMock.As<IDataClientWithStorageMetadata>();
+        Mock<IInstanceMutationClient> mutationClientMock = dataClientMock.As<IInstanceMutationClient>();
+        InstanceDataUnitOfWork unitOfWork = new(
+            instance,
+            new StorageVersionMetadata(InstanceVersion: 3, ProcessStateVersion: 2),
+            metadataClientMock.Object,
+            mutationClientMock.Object,
+            Mock.Of<IInstanceClientWithStorageMetadata>(),
+            new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] },
+            Mock.Of<ITranslationService>(),
+            new ModelSerializationService(null!),
+            Mock.Of<IAppResources>(),
+            Options.Create(new FrontEndSettings()),
+            taskId: null,
+            language: null
+        );
+        unitOfWork.PreloadFormData(
+            versionless,
+            FormDataWrapperFactory.Create(
+                new CallbackForm { Status = "versionless", Amount = 1 },
+                formDataType,
+                versionless
+            )
+        );
+        WorkflowStateSigner stateSigner = CreateStateSigner();
+        var service = new WorkflowCallbackStateService(
+            null!,
+            new ModelSerializationService(null!),
+            null!,
+            null!,
+            stateSigner,
+            Options.Create(new AppSettings { CacheFormDataInWorkflowState = false }),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
+        );
+
+        string state = await service.CaptureState(unitOfWork);
+        WorkflowCallbackState? deserialized = JsonSerializer.Deserialize<WorkflowCallbackState>(
+            stateSigner.Verify(state, SigningDomain.CallbackState)
+        );
+
+        Assert.NotNull(deserialized);
+        FormDataEntry entry = Assert.Single(deserialized.FormData);
+        Assert.Equal(versionless.Id, entry.Id);
+        Assert.Equal("versionless", entry.Data.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task RestoreState_WithoutCachedFormData_ReadsTheDataModelAtTheBlobVersionTheStateLists()
+    {
+        (InstanceDataUnitOfWork unitOfWork, DataElement formDataElement) = await RestoreStateWithoutCachedFormData(
+            JsonSerializer.SerializeToUtf8Bytes(new CallbackForm { Status = "stored", Amount = 7 })
+        );
+
+        var formData = Assert.IsType<CallbackForm>(await unitOfWork.GetFormData(formDataElement));
+        Assert.Equal("stored", formData.Status);
+        Assert.Equal(7, formData.Amount);
+    }
+
+    [Fact]
+    public async Task RestoreState_WithoutCachedFormData_ADataModelStoredInAnotherFormatIsNotChangedByReadingIt()
+    {
+        (InstanceDataUnitOfWork unitOfWork, DataElement formDataElement) = await RestoreStateWithoutCachedFormData(
+            JsonSerializer.SerializeToUtf8Bytes(
+                new CallbackForm { Status = "stored", Amount = 7 },
+                new JsonSerializerOptions { WriteIndented = true }
+            )
+        );
+
+        var formData = Assert.IsType<CallbackForm>(await unitOfWork.GetFormData(formDataElement));
+
+        Assert.Empty(unitOfWork.GetDataElementChanges(false).AllChanges);
+
+        formData.Amount = 8;
+
+        Assert.Single(unitOfWork.GetDataElementChanges(false).FormDataChanges);
+    }
+
+    private static async Task<(
+        InstanceDataUnitOfWork UnitOfWork,
+        DataElement FormDataElement
+    )> RestoreStateWithoutCachedFormData(byte[] storedBytes)
+    {
+        const int instanceOwnerPartyId = 1337;
+        Guid instanceGuid = Guid.NewGuid();
+        Guid formDataGuid = Guid.NewGuid();
+        var formDataType = new DataType
+        {
+            Id = "model",
+            AllowedContentTypes = ["application/json"],
+            AppLogic = new ApplicationLogic { ClassRef = typeof(CallbackForm).FullName },
+        };
+        var formDataElement = new DataElement
+        {
+            Id = formDataGuid.ToString(),
+            InstanceGuid = instanceGuid.ToString(),
+            DataType = formDataType.Id,
+            ContentType = "application/json",
+            BlobVersionId = "blob-version-form",
+        };
+        var instance = new Instance
+        {
+            Id = $"{instanceOwnerPartyId}/{instanceGuid}",
+            Org = "ttd",
+            AppId = "ttd/test-app",
+            InstanceOwner = new InstanceOwner { PartyId = instanceOwnerPartyId.ToString() },
+            Process = new ProcessState
+            {
+                CurrentTask = new ProcessElementInfo { ElementId = "Task_1", AltinnTaskType = "data" },
+            },
+            Data = [formDataElement],
+        };
+        WorkflowStateSigner stateSigner = CreateStateSigner();
+        string state = stateSigner.Sign(
+            JsonSerializer.Serialize(
+                new WorkflowCallbackState
+                {
+                    Instance = instance,
+                    InstanceVersion = 5,
+                    ProcessStateVersion = 4,
+                    FormData = [],
+                }
+            ),
+            SigningDomain.CallbackState
+        );
+        var appMetadataMock = new Mock<IAppMetadata>(MockBehavior.Strict);
+        appMetadataMock
+            .Setup(x => x.ApplicationMetadata)
+            .Returns(new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] });
+        var appModelMock = new Mock<IAppModel>(MockBehavior.Strict);
+        appModelMock.Setup(x => x.GetModelType(typeof(CallbackForm).FullName!)).Returns(typeof(CallbackForm));
+        var dataClientMock = new Mock<IDataClient>(MockBehavior.Strict);
+        Mock<IDataClientWithStorageMetadata> metadataClientMock = dataClientMock.As<IDataClientWithStorageMetadata>();
+        metadataClientMock
+            .Setup(x =>
+                x.GetBlobVersionBytes(
+                    instanceOwnerPartyId,
+                    instanceGuid,
+                    formDataGuid,
+                    "blob-version-form",
+                    StorageAuthenticationMethod.ServiceOwner(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(storedBytes);
+        var service = new WorkflowCallbackStateService(
+            CreateUnitOfWorkInitializer(appMetadataMock.Object, dataClientMock, appModelMock.Object),
+            new ModelSerializationService(appModelMock.Object),
+            appMetadataMock.Object,
+            appModelMock.Object,
+            stateSigner,
+            Options.Create(new AppSettings { CacheFormDataInWorkflowState = false }),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
+        );
+
+        (InstanceDataUnitOfWork unitOfWork, _) = await service.RestoreState(
+            new InstanceIdentifier(instanceOwnerPartyId, instanceGuid),
+            state,
+            "nb"
+        );
+
+        return (unitOfWork, formDataElement);
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.InternalServerError)]
     public async Task RestoreState_WhenStorageRefusesTheBlobVersion_ReadsTheElementAsItIsNow(
@@ -672,7 +977,9 @@ public class WorkflowCallbackStateTests
             new ModelSerializationService(Mock.Of<IAppModel>()),
             appMetadataMock.Object,
             Mock.Of<IAppModel>(),
-            stateSigner
+            stateSigner,
+            Options.Create(new AppSettings()),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
 
         (InstanceDataUnitOfWork unitOfWork, _) = await service.RestoreState(
@@ -977,7 +1284,8 @@ public class WorkflowCallbackStateTests
 
     private static InstanceDataUnitOfWorkInitializer CreateUnitOfWorkInitializer(
         IAppMetadata appMetadata,
-        Mock<IDataClient>? dataClient = null
+        Mock<IDataClient>? dataClient = null,
+        IAppModel? appModel = null
     )
     {
         dataClient ??= new Mock<IDataClient>();
@@ -989,7 +1297,7 @@ public class WorkflowCallbackStateTests
             Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
-            new ModelSerializationService(null!),
+            new ModelSerializationService(appModel ?? Mock.Of<IAppModel>()),
             Mock.Of<IAppResources>(),
             Options.Create(new FrontEndSettings())
         );
