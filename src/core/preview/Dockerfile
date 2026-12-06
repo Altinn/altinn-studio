@@ -10,8 +10,6 @@ COPY core/preview/src/Altinn.Studio.Preview/Altinn.Studio.Preview.csproj core/pr
 RUN dotnet restore core/preview/src/Altinn.Studio.Preview/Altinn.Studio.Preview.csproj
 
 COPY common/dotnet/Altinn.Studio.Common/src/ common/dotnet/Altinn.Studio.Common/src/
-COPY common/app-contract/app-contract.json common/app-contract/
-COPY common/app-contract/runtime-versions/ common/app-contract/runtime-versions/
 COPY common/dotnet/Altinn.Studio.Common.Telemetry/src/ common/dotnet/Altinn.Studio.Common.Telemetry/src/
 COPY core/preview/src/Altinn.Studio.Preview/ core/preview/src/Altinn.Studio.Preview/
 

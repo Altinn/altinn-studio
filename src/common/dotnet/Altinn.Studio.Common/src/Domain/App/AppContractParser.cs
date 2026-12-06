@@ -20,25 +20,25 @@ internal static class AppContractParser
     {
         using JsonDocument document = Document(contract, "app-contract.json");
         var root = new Json(document.RootElement, "app-contract.json");
-        root.Only("imageLabels", "formApp");
+        root.Only("imageLabels", "formsApp");
 
         Json labels = root.Required("imageLabels");
-        labels.Only("runtimeVersion", "altinnAppVersion", "appSpec");
+        labels.Only("runtimeVersion", "formsAppLibraryVersion", "appSpec");
         var imageLabels = new ImageLabels(
             labels.Required("runtimeVersion").String(),
-            labels.Required("altinnAppVersion").String(),
+            labels.Required("formsAppLibraryVersion").String(),
             labels.Required("appSpec").String()
         );
-        string[] labelNames = [imageLabels.RuntimeVersion, imageLabels.AltinnAppVersion, imageLabels.AppSpec];
+        string[] labelNames = [imageLabels.RuntimeVersion, imageLabels.FormsAppLibraryVersion, imageLabels.AppSpec];
         if (labelNames.Distinct(StringComparer.Ordinal).Count() != labelNames.Length)
         {
             throw labels.Error("Each image label needs a name of its own.");
         }
 
         List<RuntimeVersionSetup> setups = [.. runtimeVersionFiles.Select(Setup).OrderBy(s => s.Version)];
-        Json formApp = root.Required("formApp");
-        formApp.Only("runtimeVersions");
-        List<RuntimeVersionSupport> ranges = [.. formApp.Required("runtimeVersions").Items().Select(Range)];
+        Json formsApp = root.Required("formsApp");
+        formsApp.Only("runtimeVersions");
+        List<RuntimeVersionSupport> ranges = [.. formsApp.Required("runtimeVersions").Items().Select(Range)];
         foreach (RuntimeVersionSupport range in ranges)
         {
             if (!setups.Any(s => s.Version == range.Version))
@@ -67,9 +67,9 @@ internal static class AppContractParser
 
     private static RuntimeVersionSupport Range(Json entry)
     {
-        entry.Only("runtimeVersion", "altinnAppVersions");
+        entry.Only("runtimeVersion", "libraryVersions");
         RuntimeVersion version = Version(entry.Required("runtimeVersion"));
-        Json versions = entry.Required("altinnAppVersions");
+        Json versions = entry.Required("libraryVersions");
         versions.Only("from", "before");
         try
         {

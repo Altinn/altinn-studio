@@ -24,7 +24,7 @@ import (
 	cryptobyte_asn1 "golang.org/x/crypto/cryptobyte/asn1"
 	"software.sslmate.com/src/go-pkcs12"
 
-	"altinn.studio/common/app"
+	"altinn.studio/common/domain/app"
 	"altinn.studio/common/serviceowner"
 )
 

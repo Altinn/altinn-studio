@@ -54,7 +54,7 @@ internal sealed class FleetIndex : IDisposable
             released_at TEXT,
             fetched_at TEXT,
             -- The version contract the files prove: v8 (or earlier), v9 (or later), inconsistent (an Altinn.App
-            -- package of v9 with a v8 app frontend) or unknown. NULL when the app is not a form app.
+            -- package of v9 with a v8 app frontend) or unknown. NULL when the app is not a forms app.
             contract TEXT,
             -- Why the contract is unknown, when it is.
             altinn_app_unknown TEXT,
@@ -449,22 +449,22 @@ internal sealed class FleetIndex : IDisposable
 
         public void ClearFailure(AppIdentifier app) => Run(_clearFailure, app);
 
-        // The Altinn.App package of a form app, its contract and, when that is unknown, why.
+        // The Altinn.App package of a forms app, its contract and, when that is unknown, why.
         private static (PackageReference? Reference, int? Major, string? Contract, string? Unknown) Contract(
             AppDescription description
         ) =>
             description switch
             {
-                AppDescription.FormApp.V8OrEarlier v8 => (v8.AltinnAppReference, v8.AltinnApp?.Major, "v8", null),
-                AppDescription.FormApp.V9OrLater v9 => (v9.AltinnAppReference, v9.AltinnApp.Major, "v9", null),
-                AppDescription.FormApp.Inconsistent inconsistent => (
-                    inconsistent.AltinnAppReference,
-                    inconsistent.AltinnApp.Major,
+                AppDescription.FormsApp.V8OrEarlier v8 => (v8.LibraryReference, v8.Library?.Major, "v8", null),
+                AppDescription.FormsApp.V9OrLater v9 => (v9.LibraryReference, v9.Library.Major, "v9", null),
+                AppDescription.FormsApp.Inconsistent inconsistent => (
+                    inconsistent.LibraryReference,
+                    inconsistent.Library.Major,
                     "inconsistent",
                     null
                 ),
-                AppDescription.FormApp.UnknownContract unknown => (
-                    unknown.AltinnAppReference,
+                AppDescription.FormsApp.UnknownContract unknown => (
+                    unknown.LibraryReference,
                     null,
                     "unknown",
                     unknown.Reason switch
@@ -476,7 +476,7 @@ internal sealed class FleetIndex : IDisposable
                         _ => throw new InvalidOperationException($"Unknown reason {unknown.Reason}"),
                     }
                 ),
-                AppDescription.FormApp form => throw new InvalidOperationException($"Unknown form app {form}"),
+                AppDescription.FormsApp form => throw new InvalidOperationException($"Unknown forms app {form}"),
                 _ => (null, null, null, null),
             };
 
@@ -485,7 +485,7 @@ internal sealed class FleetIndex : IDisposable
             IndexedApp app = content.App;
             StoredRelease? release = app.Release;
             Remove(app.App, includingFailure: true);
-            (PackageReference? altinnAppReference, int? major, string? contract, string? unknown) = Contract(
+            (PackageReference? libraryReference, int? major, string? contract, string? unknown) = Contract(
                 content.Description
             );
             Run(
@@ -497,11 +497,11 @@ internal sealed class FleetIndex : IDisposable
                 ("$released", release is null ? null : FormatTime(release.ReleasedAt)),
                 ("$fetched", release is null ? null : FormatTime(release.FetchedAt)),
                 ("$contract", contract),
-                ("$package", altinnAppReference?.Name),
-                ("$packageVersion", altinnAppReference?.Version),
+                ("$package", libraryReference?.Name),
+                ("$packageVersion", libraryReference?.Version),
                 ("$major", major),
                 ("$unknown", unknown),
-                ("$frontend", (content.Description as AppDescription.FormApp)?.FrontendVersion?.Value),
+                ("$frontend", (content.Description as AppDescription.FormsApp)?.FrontendVersion?.Value),
                 ("$framework", content.Description.TargetFramework),
                 ("$fileCount", content.Files.Files.Count),
                 ("$bytes", content.Files.Bytes)

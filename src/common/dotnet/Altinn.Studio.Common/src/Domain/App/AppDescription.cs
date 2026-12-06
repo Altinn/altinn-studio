@@ -5,7 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// What an app's source files say about it: which kind of app it is, and for a form app which contract it is on for
+/// What an app's source files say about it: which kind of app it is, and for a forms app which contract it is on for
 /// the files that make it up. A case says only what the files prove.
 /// </summary>
 /// <remarks>
@@ -45,14 +45,14 @@ public abstract record AppDescription
             : null;
 
     /// <summary>
-    /// A form app: an app built on the Altinn.App libraries, with or without a user interface. It is the kind of app
+    /// A forms app: an app built on the Altinn.App libraries, with or without a user interface. It is the kind of app
     /// that Altinn Studio has. The files show one by a project that references an Altinn.App package, or by an index
     /// page that loads the app frontend.
     /// </summary>
     /// <remarks>
     /// It has what the files say, and each case adds what that proves.
     /// </remarks>
-    public abstract record FormApp : AppDescription
+    public abstract record FormsApp : AppDescription
     {
         /// <summary>
         /// The last major version of the app frontend that an app loads from the CDN, which goes with Altinn.App v8.
@@ -60,15 +60,15 @@ public abstract record AppDescription
         /// </summary>
         public const int LastV8FrontendMajor = 4;
 
-        private FormApp(
+        private FormsApp(
             ProjectDescription? appProject,
             ValueList<ProjectDescription> projects,
-            PackageReference? altinnAppReference,
+            PackageReference? libraryReference,
             AppFrontendVersion? frontendVersion
         )
             : base(appProject, projects)
         {
-            AltinnAppReference = altinnAppReference;
+            LibraryReference = libraryReference;
             FrontendVersion = frontendVersion;
         }
 
@@ -77,7 +77,7 @@ public abstract record AppDescription
         /// through a project it references, or <c>null</c> when it has none. Its version is <c>null</c> when it
         /// cannot be resolved.
         /// </summary>
-        public PackageReference? AltinnAppReference { get; }
+        public PackageReference? LibraryReference { get; }
 
         /// <summary>
         /// The app frontend version that the index page loads, or <c>null</c> when the app has no such page or the
@@ -86,95 +86,95 @@ public abstract record AppDescription
         public AppFrontendVersion? FrontendVersion { get; }
 
         /// <summary>
-        /// A form app on the contract of Altinn.App v8 and earlier. The package proves it. When no project in the
+        /// A forms app on the contract of Altinn.App v8 and earlier. The package proves it. When no project in the
         /// repository references an Altinn.App package, the index page does, by loading an app frontend of version
         /// <see cref="LastV8FrontendMajor"/> or lower.
         /// </summary>
-        public sealed record V8OrEarlier : FormApp
+        public sealed record V8OrEarlier : FormsApp
         {
             internal V8OrEarlier(
                 ProjectDescription? appProject,
                 ValueList<ProjectDescription> projects,
-                PackageReference? altinnAppReference,
+                PackageReference? libraryReference,
                 AppFrontendVersion? frontendVersion,
-                AltinnAppPackage? altinnApp
+                FormsAppLibrary? library
             )
-                : base(appProject, projects, altinnAppReference, frontendVersion)
+                : base(appProject, projects, libraryReference, frontendVersion)
             {
-                AltinnApp = altinnApp;
+                Library = library;
             }
 
             /// <summary>
             /// The Altinn.App package, or <c>null</c> when the index page is the proof: the app then gets
             /// Altinn.App through a package of its own.
             /// </summary>
-            public AltinnAppPackage? AltinnApp { get; }
+            public FormsAppLibrary? Library { get; }
         }
 
         /// <summary>
-        /// A form app on the contract of Altinn.App v9 and later, which the package proves and no index page
+        /// A forms app on the contract of Altinn.App v9 and later, which the package proves and no index page
         /// contradicts.
         /// </summary>
-        public sealed record V9OrLater : FormApp
+        public sealed record V9OrLater : FormsApp
         {
             internal V9OrLater(
                 ProjectDescription? appProject,
                 ValueList<ProjectDescription> projects,
-                PackageReference altinnAppReference,
+                PackageReference libraryReference,
                 AppFrontendVersion? frontendVersion,
-                AltinnAppPackage altinnApp,
+                FormsAppLibrary library,
                 V9Description v9
             )
-                : base(appProject, projects, altinnAppReference, frontendVersion)
+                : base(appProject, projects, libraryReference, frontendVersion)
             {
-                AltinnApp = altinnApp;
+                Library = library;
                 V9 = v9;
             }
 
             /// <summary>The Altinn.App package.</summary>
-            public AltinnAppPackage AltinnApp { get; }
+            public FormsAppLibrary Library { get; }
 
             /// <summary>What only this contract has.</summary>
             public V9Description V9 { get; }
         }
 
         /// <summary>
-        /// A form app whose files contradict each other, so that it is on no contract: the package is of v9 or
+        /// A forms app whose files contradict each other, so that it is on no contract: the package is of v9 or
         /// later, and the index page loads an app frontend that goes with v8. An upgrade to v9 that kept a
-        /// customized index page leaves an app like this. It always has an <see cref="FormApp.AltinnAppReference"/>
-        /// and a <see cref="FormApp.FrontendVersion"/>, which are what contradict each other.
+        /// customized index page leaves an app like this. It always has an <see cref="FormsApp.LibraryReference"/>
+        /// and a <see cref="FormsApp.FrontendVersion"/>, which are what contradict each other.
         /// </summary>
-        public sealed record Inconsistent : FormApp
+        public sealed record Inconsistent : FormsApp
         {
             internal Inconsistent(
                 ProjectDescription? appProject,
                 ValueList<ProjectDescription> projects,
-                PackageReference altinnAppReference,
+                PackageReference libraryReference,
                 AppFrontendVersion frontendVersion,
-                AltinnAppPackage altinnApp
+                FormsAppLibrary library
             )
-                : base(appProject, projects, altinnAppReference, frontendVersion)
+                : base(appProject, projects, libraryReference, frontendVersion)
             {
-                AltinnApp = altinnApp;
+                Library = library;
             }
 
             /// <summary>The Altinn.App package, of v9 or later.</summary>
-            public AltinnAppPackage AltinnApp { get; }
+            public FormsAppLibrary Library { get; }
         }
 
         /// <summary>
-        /// A form app whose contract the files do not show. <see cref="Reason"/> says why.
+        /// A forms app whose contract the files do not show. <see cref="Reason"/> says why.
         /// </summary>
-        public sealed record UnknownContract : FormApp
+        public sealed record UnknownContract : FormsApp
         {
             internal UnknownContract(
                 ProjectDescription? appProject,
                 ValueList<ProjectDescription> projects,
-                PackageReference? altinnAppReference,
+                PackageReference? libraryReference,
                 AppFrontendVersion? frontendVersion,
                 UnknownContractReason reason
             )
-                : base(appProject, projects, altinnAppReference, frontendVersion)
+                : base(appProject, projects, libraryReference, frontendVersion)
             {
                 Reason = reason;
             }
@@ -195,7 +195,7 @@ public abstract record AppDescription
     }
 }
 
-/// <summary>Why an app's files do not show which contract a form app is on.</summary>
+/// <summary>Why an app's files do not show which contract a forms app is on.</summary>
 public enum UnknownContractReason
 {
     /// <summary>The version of the Altinn.App reference cannot be resolved.</summary>
@@ -212,7 +212,7 @@ public enum UnknownContractReason
 
     /// <summary>
     /// No project references an Altinn.App package, and the index page loads an app frontend later than
-    /// <see cref="AppDescription.FormApp.LastV8FrontendMajor"/>.
+    /// <see cref="AppDescription.FormsApp.LastV8FrontendMajor"/>.
     /// </summary>
     FrontendNotOfV8,
 }
@@ -286,9 +286,9 @@ public abstract record ProjectDescription
 public sealed record PackageReference(string Name, string? Version);
 
 /// <summary>An Altinn.App package that a project references, with a version whose major is known.</summary>
-public sealed record AltinnAppPackage
+public sealed record FormsAppLibrary
 {
-    private AltinnAppPackage(string name, string version, int major, SemanticVersion? semanticVersion)
+    private FormsAppLibrary(string name, string version, int major, SemanticVersion? semanticVersion)
     {
         Name = name;
         Version = version;
@@ -367,7 +367,7 @@ public sealed record AltinnAppPackage
     /// one, such as 8 from <c>8.5.0</c>, <c>8.0.0-preview.3</c> or <c>8.*</c>. A reference to any other package is
     /// not an Altinn.App package, whatever its version.
     /// </summary>
-    public static bool TryParse(PackageReference reference, [NotNullWhen(true)] out AltinnAppPackage? package)
+    public static bool TryParse(PackageReference reference, [NotNullWhen(true)] out FormsAppLibrary? package)
     {
         package = null;
         if (FindName(reference.Name) is not { } name || reference.Version is not { } version)
@@ -377,11 +377,11 @@ public sealed record AltinnAppPackage
 
         if (SemanticVersion.TryParse(version, out SemanticVersion? semanticVersion))
         {
-            package = new AltinnAppPackage(name, version, semanticVersion.Major, semanticVersion);
+            package = new FormsAppLibrary(name, version, semanticVersion.Major, semanticVersion);
         }
         else if (ReadMajor(version) is int major)
         {
-            package = new AltinnAppPackage(name, version, major, null);
+            package = new FormsAppLibrary(name, version, major, null);
         }
 
         return package is not null;

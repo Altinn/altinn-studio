@@ -93,6 +93,12 @@ public static class AppSpecJson
                 writer.WriteEndObject();
                 writer.WriteEndObject();
                 break;
+            case HorizontalScaling.SingleInstance:
+                writer.WriteStartObject("horizontal");
+                writer.WriteStartObject("single");
+                writer.WriteEndObject();
+                writer.WriteEndObject();
+                break;
             case HorizontalScaling.Autoscaling autoscaling:
                 writer.WriteStartObject("horizontal");
                 writer.WriteStartObject("autoscaling");

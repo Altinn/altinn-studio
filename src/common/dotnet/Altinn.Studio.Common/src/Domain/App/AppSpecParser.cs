@@ -14,6 +14,7 @@ internal sealed class AppSpecParser
 {
     private const string Fixed = "fixed";
     private const string Autoscaling = "autoscaling";
+    private const string Single = "single";
     private const string Horizontal = "horizontal";
     private const string Vertical = "vertical";
     private const string ScalingField = "scaling";
@@ -223,7 +224,7 @@ internal sealed class AppSpecParser
 
     private HorizontalScaling? HorizontalOf(YamlNode node, string path)
     {
-        if (Variant(node, path, Fixed, Autoscaling) is not var (name, value))
+        if (Variant(node, path, Fixed, Autoscaling, Single) is not var (name, value))
         {
             return null;
         }
@@ -237,8 +238,20 @@ internal sealed class AppSpecParser
         if (name == Fixed)
         {
             Dictionary<string, YamlNode> fixedFields = Fields(mapping, variantPath, "replicas");
-            int? replicas = Required(fixedFields, variantPath, "replicas", 1, HorizontalScaling.MaxReplicas);
+            int? replicas = Required(fixedFields, variantPath, "replicas", 0, HorizontalScaling.MaxReplicas);
             return replicas is { } count ? new HorizontalScaling.Fixed(count) : null;
+        }
+
+        if (name == Single)
+        {
+            // It has no fields yet, so each one is a field it does not know.
+            if (mapping.Children.Count == 0)
+            {
+                return new HorizontalScaling.SingleInstance();
+            }
+
+            Fields(mapping, variantPath);
+            return null;
         }
 
         Dictionary<string, YamlNode> fields = Fields(mapping, variantPath, "min", "max", "cpuUtilization");
@@ -504,7 +517,9 @@ internal sealed class AppSpecParser
                 Add(
                     $"{path}/{Escape(name)}",
                     AppSpecProblemKind.UnknownField,
-                    $"{name} is not a field at {at}. The fields there are {Join(known)}."
+                    known.Length == 0
+                        ? $"{name} is not a field at {at}, which has none."
+                        : $"{name} is not a field at {at}. The fields there are {Join(known)}."
                 );
                 continue;
             }
