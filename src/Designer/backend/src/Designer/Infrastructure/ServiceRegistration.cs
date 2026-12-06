@@ -2,6 +2,7 @@
 using System.Net.Http;
 using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Studio.AppDist;
+using Altinn.Studio.Common;
 using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.DataModeling.Converter.Interfaces;
 using Altinn.Studio.DataModeling.Converter.Json;
@@ -113,6 +114,8 @@ public static class ServiceRegistration
         services.AddScoped<ICanUseFeatureEvaluator, CanUseAiAssistantEvaluator>();
         services.AddScoped<ICanUseAiAssistantEvaluator, CanUseAiAssistantEvaluator>();
         services.AddTransient<IReleaseService, ReleaseService>();
+        // Designer embeds the contract files it was built with, through src/common/app-contract/app-contract.props.
+        services.AddSingleton(_ => AppContractResources.Read(typeof(ReleaseAppReader).Assembly));
         services.AddTransient<IReleaseAppReader, ReleaseAppReader>();
         services.AddTransient<IDeploymentService, DeploymentService>();
         services.AddTransient<AppRuntime>();

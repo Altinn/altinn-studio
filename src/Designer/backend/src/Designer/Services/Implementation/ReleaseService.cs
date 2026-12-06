@@ -106,7 +106,7 @@ public class ReleaseService : IReleaseService
         {
             MaskinportenScopes = appMaskinportenScopes,
             RuntimeVersion = releaseApp.RuntimeVersion?.Number,
-            AltinnAppVersion = releaseApp.AltinnAppVersion,
+            FormsAppLibraryVersion = releaseApp.FormsAppLibraryVersion,
             AppSpec = releaseApp.AppSpec,
         };
 
@@ -122,7 +122,7 @@ public class ReleaseService : IReleaseService
             AltinnStudioHostname = _generalSettings.HostName,
             AppMaskinportenScopes = SerializeAppScopes(appMaskinportenScopes),
             AppRuntimeVersion = releaseApp.RuntimeVersion?.ToString() ?? string.Empty,
-            AppAltinnAppVersion = releaseApp.AltinnAppVersion ?? string.Empty,
+            AppFormsAppLibraryVersion = releaseApp.FormsAppLibraryVersion ?? string.Empty,
             AppSpec = releaseApp.AppSpec ?? string.Empty,
         };
 

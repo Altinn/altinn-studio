@@ -7,7 +7,7 @@
   # APP_ENVIRONMENT: ''
   # APP_MASKINPORTEN_SCOPES: ''
   # APP_RUNTIME_VERSION: '' # Empty for a legacy app
-  # APP_ALTINN_APP_VERSION: ''
+  # APP_FORMS_APP_LIBRARY_VERSION: ''
   # APP_SPEC: '' # The app spec as JSON, with a runtime version
   # APP_OWNER: ''
   # APP_REPO: ''
@@ -97,12 +97,12 @@ jobs:
           echo "##[error]A legacy release has no app spec."
           exit 1
         fi
-        if [ -n "${APP_ALTINN_APP_VERSION:-}" ]; then
-          if [[ ! "${APP_ALTINN_APP_VERSION}" =~ ^[0-9A-Za-z.+-]+$ ]]; then
-            echo "##[error]Invalid Altinn.App version: ${APP_ALTINN_APP_VERSION}"
+        if [ -n "${APP_FORMS_APP_LIBRARY_VERSION:-}" ]; then
+          if [[ ! "${APP_FORMS_APP_LIBRARY_VERSION}" =~ ^[0-9A-Za-z.+-]+$ ]]; then
+            echo "##[error]Invalid forms app library version: ${APP_FORMS_APP_LIBRARY_VERSION}"
             exit 1
           fi
-          LABELS+=(--label "studio.altinn.altinn-app.version=${APP_ALTINN_APP_VERSION}")
+          LABELS+=(--label "studio.altinn.forms-app.library.version=${APP_FORMS_APP_LIBRARY_VERSION}")
         fi
 
         docker build \

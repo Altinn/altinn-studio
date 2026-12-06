@@ -101,10 +101,10 @@ public class QueueBuildParameters
     public string AppRuntimeVersion { get; set; }
 
     /// <summary>
-    /// The exact Altinn.App version the app references, or empty
+    /// The exact version of the forms app library, for a forms app, or empty
     /// </summary>
-    [JsonPropertyName("APP_ALTINN_APP_VERSION")]
-    public string AppAltinnAppVersion { get; set; }
+    [JsonPropertyName("APP_FORMS_APP_LIBRARY_VERSION")]
+    public string AppFormsAppLibraryVersion { get; set; }
 
     /// <summary>
     /// The app spec as JSON, for a release with a runtime version, or empty
