@@ -44,7 +44,7 @@ internal static class AppContractParser
             if (!setups.Any(s => s.Version == range.Version))
             {
                 throw new InvalidDataException(
-                    $"app-contract.json gives Altinn.App {range.From.Value} runtime version {range.Version}, which "
+                    $"app-contract.json gives the forms app library {range.From.Value} runtime version {range.Version}, which "
                         + $"has no runtime-versions/{range.Version}{FileExtension}."
                 );
             }
@@ -56,7 +56,7 @@ internal static class AppContractParser
             if (ordered[i].From < ordered[i - 1].Before)
             {
                 throw new InvalidDataException(
-                    $"app-contract.json has overlapping Altinn.App versions for runtime versions "
+                    $"app-contract.json has overlapping library versions for runtime versions "
                         + $"{ordered[i - 1].Version} and {ordered[i].Version}."
                 );
             }
