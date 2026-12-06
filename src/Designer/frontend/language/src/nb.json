@@ -253,7 +253,7 @@
   "api_errors.SessionExpired": "Du blir logget ut fordi økten din har utløpt. Logg inn på nytt.",
   "api_errors.Unauthorized": "Handlingen du prøver å utføre krever rettigheter du ikke har. Du blir nå logget ut.",
   "api_errors.UploadedImageNotValid": "Det opplastede bildet er ikke en gyldig filtype",
-  "api_errors.problems.AllIsFalse": "all kan bare være true. Fjern all, og list opp hemmelighetene appen bruker under names.",
+  "api_errors.problems.AllIsFalse": "all kan bare være true. Fjern all, og list opp de delte hemmelighetene appen bruker under names.",
   "api_errors.problems.AnchorOrAlias": "Du kan ikke bruke ankre eller alias (& og *) i filen. Skriv verdien helt ut.",
   "api_errors.problems.CpuRequestAboveLimit": "CPU i requests ({{request}}) er mer enn i limits ({{limit}}). Senk requests, eller øk limits.",
   "api_errors.problems.DuplicateSecretName": "{{name}} står to ganger i listen. Fjern den ene.",
