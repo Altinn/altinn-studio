@@ -531,32 +531,28 @@ public class GiteaClient(
     }
 
     /// <inheritdoc/>
-    public async Task<List<GiteaTreeEntry>> GetTreeAsync(
+    public async Task<Stream> GetArchiveAsync(
         string org,
         string repository,
         string commit,
         CancellationToken cancellationToken = default
     )
     {
-        const int PageSize = 1000;
-        List<GiteaTreeEntry> entries = [];
-        for (int page = 1; ; page++)
+        string url = $"repos/{org}/{repository}/archive/{Uri.EscapeDataString(commit)}.tar.gz";
+        HttpResponseMessage response = await httpClient.GetAsync(
+            url,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken
+        );
+        try
         {
-            string url =
-                $"repos/{org}/{repository}/git/trees/{Uri.EscapeDataString(commit)}?recursive=true&page={page}&per_page={PageSize}";
-            using HttpResponseMessage response = await httpClient.GetAsync(url, cancellationToken);
             response.EnsureSuccessStatusCode();
-            GiteaTree tree = await response.Content.ReadFromJsonAsync<GiteaTree>(s_jsonOptions, cancellationToken);
-            if (tree?.Tree is not { Count: > 0 } pageEntries)
-            {
-                return entries;
-            }
-
-            entries.AddRange(pageEntries);
-            if (entries.Count >= tree.TotalCount)
-            {
-                return entries;
-            }
+            return new ResponseStream(response, await response.Content.ReadAsStreamAsync(cancellationToken));
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
         }
     }
 

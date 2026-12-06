@@ -22,6 +22,9 @@ public class ReleaseProblemTests
             .. typeof(RuntimeVersionRefusal).GetNestedTypes().Select(t => t.Name),
             nameof(ReleaseProblem.FileTooLarge),
             nameof(ReleaseProblem.TooManyFiles),
+            nameof(ReleaseProblem.TooManyFilesInRepository),
+            nameof(ReleaseProblem.RepositoryTooLarge),
+            nameof(ReleaseProblem.ExportAttribute),
         ];
 
         Assert.Equal(kinds.Length, kinds.Distinct(StringComparer.Ordinal).Count());

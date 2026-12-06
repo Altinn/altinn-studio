@@ -22,6 +22,20 @@ public sealed record ReleaseProblem(string Kind, string? Path, IReadOnlyDictiona
     /// <summary>The app has more files that accepting the release needs than Studio reads.</summary>
     public static ReleaseProblem TooManyFiles(int max) => new(nameof(TooManyFiles), null, ValuesOf(("max", max)));
 
+    /// <summary>The commit's archive has more entries than Studio reads.</summary>
+    public static ReleaseProblem TooManyFilesInRepository(int max) =>
+        new(nameof(TooManyFilesInRepository), null, ValuesOf(("max", max)));
+
+    /// <summary>The commit's archive holds more bytes than Studio reads.</summary>
+    public static ReleaseProblem RepositoryTooLarge(long maxMebibytes) =>
+        new(nameof(RepositoryTooLarge), null, ValuesOf(("maxMebibytes", maxMebibytes)));
+
+    /// <summary>
+    /// A <c>.gitattributes</c> sets an attribute that makes the commit's archive differ from what the build checks out.
+    /// </summary>
+    public static ReleaseProblem ExportAttribute(string file, string attribute) =>
+        new(nameof(ExportAttribute), null, ValuesOf(("file", file), ("attribute", attribute)));
+
     /// <summary>The problem in <c>deployment/app.yaml</c>.</summary>
     public static ReleaseProblem Of(AppSpecProblem problem) =>
         problem switch

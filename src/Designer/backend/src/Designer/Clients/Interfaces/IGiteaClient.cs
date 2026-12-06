@@ -1,5 +1,6 @@
 #nullable disable
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -123,13 +124,16 @@ public interface IGiteaClient
         CancellationToken cancellationToken = default
     );
 
-    /// <summary>Lists every file and directory in a repository at a commit.</summary>
+    /// <summary>
+    /// Opens the archive of a repository at a commit, as gzipped tar, to be read as Gitea sends it. The caller disposes
+    /// the stream.
+    /// </summary>
     /// <param name="org">The repository's owner.</param>
     /// <param name="repository">The repository.</param>
     /// <param name="commit">The commit's SHA.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <exception cref="HttpRequestException">Gitea did not list the tree.</exception>
-    Task<List<GiteaTreeEntry>> GetTreeAsync(
+    /// <exception cref="HttpRequestException">Gitea did not send the archive.</exception>
+    Task<Stream> GetArchiveAsync(
         string org,
         string repository,
         string commit,
