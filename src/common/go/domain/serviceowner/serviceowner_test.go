@@ -9,15 +9,7 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	content, err := os.ReadFile(filepath.Join("..", "..", "..", "domain-tests", "service-owner-codes.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The .NET domain model's tests read the same cases.
-	var cases sharedNames
-	if err := json.Unmarshal(content, &cases); err != nil || len(cases.Valid) == 0 || len(cases.Invalid) == 0 {
-		t.Fatalf("read the cases: %v", err)
-	}
+	cases := readCases(t, "service-owner-codes.json")
 	for _, value := range cases.Valid {
 		code, err := Parse(value)
 		if err != nil || code.String() != value {
@@ -50,8 +42,22 @@ func TestMustParse(t *testing.T) {
 	MustParse("TTD")
 }
 
-// sharedNames is a file of cases in src/common/domain-tests.
-type sharedNames struct {
+// readCases reads cases that the .NET domain model's tests read too, so the two can't drift apart.
+func readCases(t *testing.T, name string) cases {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read cases
+	if err := json.Unmarshal(content, &read); err != nil || len(read.Valid) == 0 || len(read.Invalid) == 0 {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return read
+}
+
+// cases are values a rule accepts and values it refuses.
+type cases struct {
 	Valid   []string `json:"valid"`
 	Invalid []string `json:"invalid"`
 }
