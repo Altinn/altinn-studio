@@ -1,25 +1,17 @@
 package app
 
 import (
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 )
 
-func TestParseName(t *testing.T) {
-	cases := readCases(t, "app-names.json")
-	for _, value := range cases.Valid {
-		name, err := ParseName(value)
-		if err != nil || name.String() != value {
-			t.Errorf("ParseName(%q) = %q, %v, want it valid", value, name, err)
-		}
+// The cases of the rule itself are in src/common/domain-tests, which checks the .NET model against them too.
+func TestParseNameRefusesWithErrInvalidName(t *testing.T) {
+	if _, err := ParseName("App"); !errors.Is(err, ErrInvalidName) {
+		t.Errorf("ParseName(App) error = %v, want ErrInvalidName", err)
 	}
-	for _, value := range cases.Invalid {
-		if _, err := ParseName(value); !errors.Is(err, ErrInvalidName) {
-			t.Errorf("ParseName(%q) error = %v, want ErrInvalidName", value, err)
-		}
+	if name, err := ParseName("apps-test"); err != nil || name.String() != "apps-test" {
+		t.Errorf("ParseName(apps-test) = %q, %v", name, err)
 	}
 }
 
@@ -59,24 +51,4 @@ func TestMustParse(t *testing.T) {
 			parse()
 		}()
 	}
-}
-
-// readCases reads cases that the .NET domain model's tests read too, so the two can't drift apart.
-func readCases(t *testing.T, name string) cases {
-	t.Helper()
-	content, err := os.ReadFile(filepath.Join("testdata", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var read cases
-	if err := json.Unmarshal(content, &read); err != nil || len(read.Valid) == 0 || len(read.Invalid) == 0 {
-		t.Fatalf("read %s: %v", name, err)
-	}
-	return read
-}
-
-// cases are values a rule accepts and values it refuses.
-type cases struct {
-	Valid   []string `json:"valid"`
-	Invalid []string `json:"invalid"`
 }

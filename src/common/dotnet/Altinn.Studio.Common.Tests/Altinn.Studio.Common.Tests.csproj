@@ -27,8 +27,7 @@
 
   <ItemGroup>
     <Content Include="../../app-contract/testdata/**" LinkBase="AppContract" CopyToOutputDirectory="PreserveNewest" />
-    <!-- The Go domain model's tests read the same cases. -->
-    <Content Include="../../go/domain/*/testdata/*.json" Link="DomainTests/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../domain-tests/*.json" LinkBase="DomainTests" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../../app-contract/app-contract.props" />
 </Project>

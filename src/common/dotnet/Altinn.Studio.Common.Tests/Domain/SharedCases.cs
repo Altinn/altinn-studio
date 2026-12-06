@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Altinn.Studio.Common.Tests.Domain;
 
-/// <summary>Cases in the testdata of the Go domain model's packages, which its tests read too.</summary>
+/// <summary>Cases in src/common/domain-tests, which the Go domain model is checked against too.</summary>
 internal static class SharedCases
 {
     public static TheoryData<string, bool> Read(string name)

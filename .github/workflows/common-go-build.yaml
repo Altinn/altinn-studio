@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/common/go/**'
       - 'src/common/app-contract/**'
+      - 'src/common/domain-tests/**'
       - '.github/workflows/common-go-build.yaml'
       - '!**/AGENTS.md'
       - '!**/README.md'
@@ -23,7 +24,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       matrix:
-        module: [src/common/go, src/common/app-contract]
+        module: [src/common/go, src/common/app-contract, src/common/domain-tests]
     defaults:
       run:
         working-directory: ${{ matrix.module }}

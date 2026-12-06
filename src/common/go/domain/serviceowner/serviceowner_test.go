@@ -1,25 +1,17 @@
 package serviceowner
 
 import (
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 )
 
-func TestParse(t *testing.T) {
-	cases := readCases(t, "service-owner-codes.json")
-	for _, value := range cases.Valid {
-		code, err := Parse(value)
-		if err != nil || code.String() != value {
-			t.Errorf("Parse(%q) = %q, %v, want it valid", value, code, err)
-		}
+// The cases of the rule itself are in src/common/domain-tests, which checks the .NET model against them too.
+func TestParseRefusesWithErrInvalidCodeAndTheZeroCode(t *testing.T) {
+	if code, err := Parse("TTD"); !errors.Is(err, ErrInvalidCode) || !code.IsZero() {
+		t.Errorf("Parse(TTD) = %q, %v, want the zero Code and ErrInvalidCode", code, err)
 	}
-	for _, value := range cases.Invalid {
-		if code, err := Parse(value); !errors.Is(err, ErrInvalidCode) || !code.IsZero() {
-			t.Errorf("Parse(%q) = %q, %v, want the zero Code and ErrInvalidCode", value, code, err)
-		}
+	if code, err := Parse("ttd"); err != nil || code.String() != "ttd" {
+		t.Errorf("Parse(ttd) = %q, %v", code, err)
 	}
 }
 
@@ -40,24 +32,4 @@ func TestMustParse(t *testing.T) {
 		}
 	}()
 	MustParse("TTD")
-}
-
-// readCases reads cases that the .NET domain model's tests read too, so the two can't drift apart.
-func readCases(t *testing.T, name string) cases {
-	t.Helper()
-	content, err := os.ReadFile(filepath.Join("testdata", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var read cases
-	if err := json.Unmarshal(content, &read); err != nil || len(read.Valid) == 0 || len(read.Invalid) == 0 {
-		t.Fatalf("read %s: %v", name, err)
-	}
-	return read
-}
-
-// cases are values a rule accepts and values it refuses.
-type cases struct {
-	Valid   []string `json:"valid"`
-	Invalid []string `json:"invalid"`
 }

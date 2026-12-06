@@ -6,7 +6,7 @@ on:
     paths:
       - 'src/common/dotnet/**'
       - 'src/common/app-contract/**'
-      - 'src/common/go/domain/**/testdata/**'
+      - 'src/common/domain-tests/**'
       - '.github/workflows/common-dotnet-build-test.yaml'
       - '!**/AGENTS.md'
       - '!**/README.md'
