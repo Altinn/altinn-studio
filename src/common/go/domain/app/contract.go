@@ -209,19 +209,11 @@ func (c Contract) check() error {
 				supported.RuntimeVersion,
 			)
 		}
-		from, fromOK := parseLibraryVersion(supported.LibraryVersions.From)
-		before, beforeOK := parseLibraryVersion(supported.LibraryVersions.Before)
-		if !fromOK || !beforeOK {
+		// Go decides nothing from the range. The .NET model, which does, also checks that from comes before before.
+		if !libraryVersionFormat.MatchString(supported.LibraryVersions.From) ||
+			!libraryVersionFormat.MatchString(supported.LibraryVersions.Before) {
 			return fmt.Errorf(
 				"%w: the library versions of runtime version %d are not semantic versions",
-				errInvalidContract,
-				supported.RuntimeVersion,
-			)
-		}
-		// A range that ends where it starts, or before, holds no version.
-		if from.compare(before) >= 0 {
-			return fmt.Errorf(
-				"%w: the library versions of runtime version %d do not start before they end",
 				errInvalidContract,
 				supported.RuntimeVersion,
 			)

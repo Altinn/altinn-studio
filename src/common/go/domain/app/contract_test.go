@@ -38,6 +38,14 @@ func TestParseContractReadsAValidContract(t *testing.T) {
 	}
 }
 
+// Go decides nothing from the library versions, so the order of the range is the .NET model's to check.
+func TestParseContractLeavesTheOrderOfTheRangeToTheDotNetModel(t *testing.T) {
+	contract := strings.Replace(validContract, `"before": "10.0.0"`, `"before": "8.11.0"`, 1)
+	if _, err := ParseContract([]byte(contract), map[string][]byte{"9.json": []byte(validSetup)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The model reads only some of the contract, and leaves the rest, such as localRun, to the .NET model.
 func TestParseContractReadsEveryPlaceholderAndSkipsWhatItDoesNotRead(t *testing.T) {
 	setup := strings.Replace(validSetup, `{"name": "A", "deployed": {"value": "x"}}`, `
@@ -124,33 +132,6 @@ func TestParseContractRefusesWhatItReadsWhenItIsMissingOrNotValid(t *testing.T) 
 		"a key twice": {setup: strings.Replace(validSetup, `"routes": [`, `"routes": [], "routes": [`, 1)},
 		"a label twice": {
 			contract: strings.Replace(validContract, `"appSpec": "c"`, `"appSpec": "c", "appSpec": "d"`, 1),
-		},
-		"an empty range": {
-			contract: strings.Replace(validContract, `"before": "10.0.0"`, `"before": "9.0.0"`, 1),
-		},
-		"a range that ends at its start in another case": {
-			contract: strings.Replace(
-				strings.Replace(validContract, `"from": "9.0.0"`, `"from": "9.0.0-rc.1"`, 1),
-				`"before": "10.0.0"`,
-				`"before": "9.0.0-RC.1"`,
-				1,
-			),
-		},
-		"a range that ends at its start with another build": {
-			contract: strings.Replace(
-				strings.Replace(validContract, `"from": "9.0.0"`, `"from": "9.0.0-rc.1"`, 1),
-				`"before": "10.0.0"`,
-				`"before": "9.0.0-rc.1+other"`,
-				1,
-			),
-		},
-		"a range that ends before its start": {
-			contract: strings.Replace(
-				strings.Replace(validContract, `"from": "9.0.0"`, `"from": "9.0.0-rc.1"`, 1),
-				`"before": "10.0.0"`,
-				`"before": "8.11.0"`,
-				1,
-			),
 		},
 		"a range that ends at no version": {
 			contract: strings.Replace(validContract, `"before": "10.0.0"`, `"before": "nine"`, 1),
