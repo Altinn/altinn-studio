@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -69,6 +70,54 @@ func TestParseContractRefusesAFileNotNamedForARuntimeVersion(t *testing.T) {
 	_, err := ParseContract([]byte("{}"), map[string][]byte{"v9.json": []byte("{}")})
 	if err == nil {
 		t.Error("ParseContract reads v9.json")
+	}
+}
+
+// Go reads only the parts of the contract it uses, and ignores keys it doesn't know. A key the files rename would leave
+// its field empty everywhere, so each field must be set somewhere in the files. A field that is zero in some places,
+// such as optional, is still set in others.
+func TestEveryFieldOfTheContractIsSetInTheFiles(t *testing.T) {
+	fields := map[string]bool{}
+	visit(reflect.ValueOf(load(t)), fields)
+	if len(fields) == 0 {
+		t.Fatal("the walk found no fields")
+	}
+	for field, set := range fields {
+		if !set {
+			t.Errorf("%s is empty everywhere in the contract files. Is its key renamed?", field)
+		}
+	}
+}
+
+// visit records each exported field of the structs it reaches, and whether any of them sets it.
+func visit(value reflect.Value, fields map[string]bool) {
+	kind := value.Kind()
+	if kind == reflect.Pointer && !value.IsNil() {
+		visit(value.Elem(), fields)
+		return
+	}
+	if kind == reflect.Struct {
+		for i := range value.NumField() {
+			field := value.Type().Field(i)
+			if !field.IsExported() {
+				continue
+			}
+			name := value.Type().Name() + "." + field.Name
+			fields[name] = fields[name] || !value.Field(i).IsZero()
+			visit(value.Field(i), fields)
+		}
+		return
+	}
+	if kind == reflect.Slice || kind == reflect.Array {
+		for i := range value.Len() {
+			visit(value.Index(i), fields)
+		}
+		return
+	}
+	if kind == reflect.Map {
+		for _, key := range value.MapKeys() {
+			visit(value.MapIndex(key), fields)
+		}
 	}
 }
 

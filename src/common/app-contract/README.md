@@ -19,5 +19,6 @@ as JSON. Go code reads it from there, so neither the deploy nor the runtime read
 domain order, as `studio.altinn.maskinporten.scopes` does, where Kubernetes keys use `altinn.studio/`.
 
 [testdata/app-yaml](testdata/app-yaml) is the specification of `deployment/app.yaml`. A valid file has beside it the
-JSON that Designer records, and an invalid file lists its problems in `# expect:` lines. The .NET tests read every file,
-and the Go tests decode every JSON file.
+JSON that Designer records, and the settings each environment gets when the file sets environments. An invalid file
+lists its problems in `# expect:` lines. The .NET and Go tests both check against these files, so the two models can't
+drift apart.

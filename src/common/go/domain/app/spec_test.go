@@ -10,12 +10,17 @@ import (
 )
 
 // Each valid deployment/app.yaml in testdata has beside it the JSON Altinn.Studio.Common records for it.
+const environmentsSuffix = ".environments.json"
+
 func TestParseAppSpecReadsWhatDesignerRecords(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(contractDirectory, "testdata", "app-yaml", "valid", "*.json"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no fixtures: %v", err)
 	}
 	for _, file := range files {
+		if strings.HasSuffix(file, environmentsSuffix) {
+			continue
+		}
 		t.Run(filepath.Base(file), func(t *testing.T) {
 			content, err := os.ReadFile(file)
 			if err != nil {
@@ -60,27 +65,37 @@ func TestParseAppSpecRefusesWhatDesignerDoesNotRecord(t *testing.T) {
 	}
 }
 
-func TestForEnvironmentReplacesEachSettingTheEnvironmentHas(t *testing.T) {
-	spec := parseFixture(t, "environments.json").Spec
-
-	production := spec.ForEnvironment("production")
-	tt02 := spec.ForEnvironment("tt02")
-	at22 := spec.ForEnvironment("at22")
-
-	if production.Scaling.Horizontal.Fixed.Replicas != 3 || production.Scaling.Vertical != spec.Scaling.Vertical {
-		t.Errorf("production scales as %+v", production.Scaling)
+// Beside a valid file with environments is the settings each environment gets, and one the file doesn't name.
+func TestForEnvironmentGivesTheSettingsInTheFixture(t *testing.T) {
+	files, err := filepath.Glob(
+		filepath.Join(contractDirectory, "testdata", "app-yaml", "valid", "*"+environmentsSuffix),
+	)
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no fixtures: %v", err)
 	}
-	if production.Secrets.Names == nil || len(production.Secrets.Names) != 0 {
-		t.Errorf("production reads the secrets %+v", production.Secrets)
-	}
-	if *tt02.Scaling.Horizontal.Autoscaling.CPUUtilization != 375 || tt02.Secrets != spec.Secrets {
-		t.Errorf("tt02 has %+v", tt02)
-	}
-	if at22 != spec.Settings {
-		t.Errorf("at22 has %+v", at22)
-	}
-	if spec.Scaling.Horizontal.Autoscaling == nil {
-		t.Error("ForEnvironment changed the spec")
+	for _, file := range files {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			spec := parseFixture(t, strings.TrimSuffix(filepath.Base(file), environmentsSuffix)+".json")
+			before, err := json.Marshal(spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			content, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var expected map[string]json.RawMessage
+			if err = json.Unmarshal(content, &expected); err != nil {
+				t.Fatal(err)
+			}
+			for environment, settings := range expected {
+				assertSameJSON(t, settings, spec.Spec.ForEnvironment(environment))
+			}
+			after, err := json.Marshal(spec)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Errorf("ForEnvironment changed the spec: %v", err)
+			}
+		})
 	}
 }
 
@@ -97,10 +112,10 @@ func parseFixture(t *testing.T, name string) Spec {
 	return spec
 }
 
-// Writing the spec back gives the same JSON, so the types hold every field.
-func assertSameJSON(t *testing.T, expected []byte, spec Spec) {
+// Writing the value back gives the same JSON as expected, so the types hold every field.
+func assertSameJSON(t *testing.T, expected []byte, value any) {
 	t.Helper()
-	written, err := json.Marshal(spec)
+	written, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}

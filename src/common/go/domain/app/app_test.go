@@ -1,39 +1,43 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
-	"strings"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
 func TestParseName(t *testing.T) {
-	for value, want := range map[string]bool{
-		"apps-test":                   true,
-		"abc":                         true,
-		"a1-b2":                       true,
-		"a" + strings.Repeat("b", 29): true,
-		"ab":                          false,
-		"a" + strings.Repeat("b", 30): false,
-		"datamodels":                  false,
-		"1app":                        false,
-		"-app":                        false,
-		"app-":                        false,
-		"App":                         false,
-		"ap_p":                        false,
-		"app.x":                       false,
-		"":                            false,
-	} {
+	cases := sharedCases(t, "app-names.json")
+	for _, value := range cases.Valid {
 		name, err := ParseName(value)
-		if (err == nil) != want {
-			t.Errorf("ParseName(%q) error = %v, want valid: %v", value, err, want)
+		if err != nil || name.String() != value {
+			t.Errorf("ParseName(%q) = %q, %v, want it valid", value, name, err)
 		}
-		if want && name.String() != value {
-			t.Errorf("ParseName(%q) = %q", value, name)
-		}
-		if !want && !errors.Is(err, ErrInvalidName) {
+	}
+	for _, value := range cases.Invalid {
+		if _, err := ParseName(value); !errors.Is(err, ErrInvalidName) {
 			t.Errorf("ParseName(%q) error = %v, want ErrInvalidName", value, err)
 		}
 	}
+}
+
+// sharedCases reads cases that the .NET domain model's tests read too.
+func sharedCases(t *testing.T, name string) sharedNames {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join("..", "..", "..", "domain-tests", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases sharedNames
+	if err := json.Unmarshal(content, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases.Valid) == 0 || len(cases.Invalid) == 0 {
+		t.Fatalf("%s has no cases", name)
+	}
+	return cases
 }
 
 func TestParseRelease(t *testing.T) {
@@ -72,4 +76,10 @@ func TestMustParse(t *testing.T) {
 			parse()
 		}()
 	}
+}
+
+// sharedNames is a file of cases in src/common/domain-tests.
+type sharedNames struct {
+	Valid   []string `json:"valid"`
+	Invalid []string `json:"invalid"`
 }
