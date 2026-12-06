@@ -1,0 +1,15 @@
+{
+  "imageLabels": {
+    "runtimeVersion": "studio.altinn.app-runtime.version",
+    "altinnAppVersion": "studio.altinn.altinn-app.version",
+    "appSpec": "studio.altinn.app.spec"
+  },
+  "formApp": {
+    "runtimeVersions": [
+      {
+        "runtimeVersion": 9,
+        "altinnAppVersions": { "from": "9.0.0-0", "before": "10.0.0-0" }
+      }
+    ]
+  }
+}

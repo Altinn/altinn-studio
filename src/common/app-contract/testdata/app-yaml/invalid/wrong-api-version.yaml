@@ -1,0 +1,3 @@
+# expect: /apiVersion InvalidValue
+apiVersion: resources.altinn.studio/v1alpha1
+kind: App

@@ -19,9 +19,17 @@
   <ItemGroup>
     <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" />
     <PackageReference Include="System.Memory" Version="4.6.3" />
+    <PackageReference Include="System.Text.Json" Version="10.0.0" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="../Altinn.Studio.Common/src/Domain/**/*.cs" LinkBase="Domain" />
+  </ItemGroup>
+
+  <!-- AppContract reads the contract files it was built with. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../app-contract/app-contract.json" LogicalName="app-contract.json" />
+    <EmbeddedResource Include="../../app-contract/runtime-versions/*.json" LogicalName="runtime-versions/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

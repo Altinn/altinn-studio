@@ -1,0 +1,159 @@
+using System.Linq;
+
+namespace Altinn.Studio.Common.Domain.App;
+
+/// <summary>
+/// The runtime version of a release of an app, which Studio decides once and records on the app's image.
+/// </summary>
+/// <remarks>
+/// A form app gets the runtime version its Altinn.App version implies, since the libraries are what talk to the
+/// runtime, and cannot set another. An app without Altinn.App sets it in <c>deployment/app.yaml</c>. The runtime never
+/// infers the version again, so anything unclear stops the release.
+/// </remarks>
+public abstract record RuntimeVersionDecision
+{
+    private RuntimeVersionDecision() { }
+
+    /// <summary>Decides the runtime version of a release.</summary>
+    /// <param name="app">What the app's files say about it.</param>
+    /// <param name="spec">The app's <c>deployment/app.yaml</c>, or <c>null</c> when it has none.</param>
+    /// <param name="contract">The contract, with the runtime versions this build knows.</param>
+    public static RuntimeVersionDecision Decide(AppDescription app, AppSpec? spec, AppContract contract) =>
+        Package(app) is { } package
+            ? DecideFormApp(package, spec, contract)
+            : DecideOther(app, spec, contract);
+
+    private static RuntimeVersionDecision DecideFormApp(AltinnAppPackage package, AppSpec? spec, AppContract contract)
+    {
+        if (spec?.RuntimeVersion is { } declared)
+        {
+            return new Stopped(
+                RuntimeVersionStopReason.RuntimeVersionInFormApp,
+                $"deployment/app.yaml sets spec.runtimeVersion to {declared}, but {package.Name} decides the runtime "
+                    + "version of the app. Remove spec.runtimeVersion."
+            );
+        }
+
+        if (package.SemanticVersion is not { } version)
+        {
+            return package.Major < RuntimeVersion.First && spec is null
+                ? new Legacy()
+                : new Stopped(
+                    RuntimeVersionStopReason.AltinnAppVersionNotExact,
+                    $"The app references {package.Name} {package.Version}, which is not one exact version, so Studio "
+                        + "cannot tell which runtime version the app is on. Reference an exact version."
+                );
+        }
+
+        if (contract.FormAppRuntimeVersions.FirstOrDefault(r => r.IsImplementedBy(version)) is { } range)
+        {
+            return new Decided(range.Version, DecidedBy.AltinnAppVersion);
+        }
+
+        if (contract.FormAppRuntimeVersions.All(r => version < r.From))
+        {
+            return spec is null
+                ? new Legacy()
+                : new Stopped(
+                    RuntimeVersionStopReason.DeploymentFileInLegacyApp,
+                    $"The app has deployment/app.yaml, but {package.Name} {package.Version} is from before the "
+                        + "first runtime version. Upgrade the app to v9, or remove deployment/app.yaml."
+                );
+        }
+
+        return new Stopped(
+            RuntimeVersionStopReason.UnknownRuntimeVersion,
+            $"{package.Name} {package.Version} implies no runtime version that this version of Studio knows. Update "
+                + "the tool, or use a released version of the libraries."
+        );
+    }
+
+    // An app without Altinn.App.
+    private static RuntimeVersionDecision DecideOther(AppDescription app, AppSpec? spec, AppContract contract)
+    {
+        if (spec is null)
+        {
+            return new Legacy();
+        }
+
+        if (app is AppDescription.FormApp)
+        {
+            return new Stopped(
+                RuntimeVersionStopReason.AltinnAppVersionNotExact,
+                "The app has deployment/app.yaml, but Studio cannot read which version of Altinn.App the app's "
+                    + "project references. Reference Altinn.App.Api with an exact version in App/App.csproj."
+            );
+        }
+
+        if (spec.RuntimeVersion is not { } declared)
+        {
+            return new Stopped(
+                RuntimeVersionStopReason.RuntimeVersionMissing,
+                "deployment/app.yaml has no spec.runtimeVersion, which an app without Altinn.App has to set."
+            );
+        }
+
+        return contract.Find(declared) is null
+            ? new Stopped(
+                RuntimeVersionStopReason.UnknownRuntimeVersion,
+                $"deployment/app.yaml sets spec.runtimeVersion to {declared}, which this version of Studio does not "
+                    + "know. Update the tool, or set a runtime version it knows."
+            )
+            : new Decided(declared, DecidedBy.DeploymentFile);
+    }
+
+    // A v8 app that gets the libraries through a package of its own has none, and neither has a form app whose
+    // project could not be read.
+    private static AltinnAppPackage? Package(AppDescription app) =>
+        app switch
+        {
+            AppDescription.FormApp.V8OrEarlier v8 => v8.AltinnApp,
+            AppDescription.FormApp.V9OrLater v9 => v9.AltinnApp,
+            AppDescription.FormApp.Inconsistent inconsistent => inconsistent.AltinnApp,
+            _ => null,
+        };
+
+    /// <summary>The release has a runtime version, and gets its setup.</summary>
+    /// <param name="Version">The runtime version.</param>
+    /// <param name="By">What decided it.</param>
+    public sealed record Decided(RuntimeVersion Version, DecidedBy By) : RuntimeVersionDecision;
+
+    /// <summary>The release is legacy: it has no runtime version, and gets the setup v8 apps have.</summary>
+    public sealed record Legacy : RuntimeVersionDecision;
+
+    /// <summary>The release stops, since the runtime version is not clear.</summary>
+    /// <param name="Reason">Why.</param>
+    /// <param name="Message">What is wrong, and what the app developer can do.</param>
+    public sealed record Stopped(RuntimeVersionStopReason Reason, string Message) : RuntimeVersionDecision;
+}
+
+/// <summary>What decided a runtime version.</summary>
+public enum DecidedBy
+{
+    /// <summary><c>spec.runtimeVersion</c> in <c>deployment/app.yaml</c>, for an app without Altinn.App.</summary>
+    DeploymentFile,
+
+    /// <summary>The version of the Altinn.App package that the app's project references.</summary>
+    AltinnAppVersion,
+}
+
+/// <summary>Why the runtime version is not clear.</summary>
+public enum RuntimeVersionStopReason
+{
+    /// <summary>A form app sets <c>spec.runtimeVersion</c>, which its Altinn.App version decides.</summary>
+    RuntimeVersionInFormApp,
+
+    /// <summary>The Altinn.App reference is not one exact version, or cannot be read.</summary>
+    AltinnAppVersionNotExact,
+
+    /// <summary>An app on Altinn.App from before the first runtime version has <c>deployment/app.yaml</c>.</summary>
+    DeploymentFileInLegacyApp,
+
+    /// <summary>An app without Altinn.App does not set <c>spec.runtimeVersion</c>.</summary>
+    RuntimeVersionMissing,
+
+    /// <summary>
+    /// The app is on a runtime version this build does not know, so an older tool can tell its user to update.
+    /// </summary>
+    UnknownRuntimeVersion,
+}
