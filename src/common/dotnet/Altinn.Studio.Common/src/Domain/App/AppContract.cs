@@ -55,7 +55,7 @@ public sealed record AppContract
 /// <summary>The names of the labels that record a release on its image.</summary>
 /// <param name="RuntimeVersion">The runtime version. A release without it is legacy.</param>
 /// <param name="FormsAppLibraryVersion">The exact version of the forms app library, for a forms app.</param>
-/// <param name="AppSpec">The <see cref="AppSpecJson"/> of a release with a runtime version.</param>
+/// <param name="AppSpec">The <see cref="AppSpec.Record"/> of a release with a runtime version.</param>
 public sealed record ImageLabels(string RuntimeVersion, string FormsAppLibraryVersion, string AppSpec);
 
 /// <summary>What the runtime gives a deploy of a runtime version.</summary>

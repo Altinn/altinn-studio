@@ -20,20 +20,23 @@ var (
 	errOtherKind     = errors.New("the app spec is not " + APIVersion + " " + Kind)
 )
 
-// Spec is what an app needs from the runtime, as Designer records it on the release's image from the app's
-// deployment/app.yaml. Altinn.Studio.Common reads the file, and the fixtures in src/common/app-contract/testdata/app-yaml
-// show what it records.
+// Spec is an app spec the control plane accepted: what an app needs from the runtime, from its deployment/app.yaml.
+// Only ReadRecord and UnmarshalJSON make one, from the record the control plane wrote on the release's image. The
+// fixtures in src/common/app-contract/testdata/app-yaml show the record of each example.
 type Spec struct {
-	Spec       SpecBody `json:"spec"`
+	body   specBody
+	record string
+}
+
+type specDocument struct {
+	Spec       specBody `json:"spec"`
 	APIVersion string   `json:"apiVersion"`
 	Kind       string   `json:"kind"`
 }
 
-// SpecBody holds the settings for every environment, and what each environment sets differently.
-type SpecBody struct {
+type specBody struct {
 	Settings
 
-	// RuntimeVersion is set only for an app that is not a forms app. The image label has the release's runtime version.
 	RuntimeVersion *int                `json:"runtimeVersion,omitempty"`
 	Environments   map[string]Settings `json:"environments,omitempty"`
 }
@@ -96,22 +99,52 @@ type Secrets struct {
 	All   bool     `json:"all,omitempty"`
 }
 
-// ParseAppSpec reads the app spec from its image label. It refuses fields it does not know, so a spec from a later
-// Designer is never half read.
-func ParseAppSpec(label string) (Spec, error) {
-	var spec Spec
-	if err := decodeStrict([]byte(label), &spec); err != nil {
+// ReadRecord reads the record of an accepted spec, such as the image's label. It refuses fields it does not know, so a
+// record from a later control plane is never half read.
+func ReadRecord(record string) (Spec, error) {
+	var document specDocument
+	if err := decodeStrict([]byte(record), &document); err != nil {
 		return Spec{}, fmt.Errorf("read the app spec: %w", err)
 	}
-	if spec.APIVersion != APIVersion || spec.Kind != Kind {
-		return Spec{}, fmt.Errorf("%w: it is %s %s", errOtherKind, spec.APIVersion, spec.Kind)
+	if document.APIVersion != APIVersion || document.Kind != Kind {
+		return Spec{}, fmt.Errorf("%w: it is %s %s", errOtherKind, document.APIVersion, document.Kind)
 	}
-	return spec, nil
+	return Spec{record: record, body: document.Spec}, nil
+}
+
+// Record returns the record the spec was read from.
+func (s Spec) Record() string { return s.record }
+
+// MarshalJSON writes the record, so that a spec can be part of other JSON.
+func (s Spec) MarshalJSON() ([]byte, error) { return []byte(s.record), nil }
+
+// UnmarshalJSON reads a record as ReadRecord does.
+func (s *Spec) UnmarshalJSON(data []byte) error {
+	spec, err := ReadRecord(string(data))
+	if err != nil {
+		return err
+	}
+	*s = spec
+	return nil
+}
+
+// RuntimeVersion returns the runtime version the spec sets, which only an app that is not a forms app does. The image's
+// label has the release's runtime version.
+func (s Spec) RuntimeVersion() (int, bool) {
+	if s.body.RuntimeVersion == nil {
+		return 0, false
+	}
+	return *s.body.RuntimeVersion, true
 }
 
 // ForEnvironment returns the settings in an environment, by the name Designer uses, such as production or tt02. A
-// setting the environment has replaces the same setting as a whole: horizontal, vertical or secrets.
-func (s SpecBody) ForEnvironment(environment string) Settings {
+// setting the environment has replaces the same setting as a whole: horizontal, vertical or secrets. The settings are a
+// copy, so changing them does not change the spec.
+func (s Spec) ForEnvironment(environment string) Settings {
+	return copySettings(s.body.forEnvironment(environment))
+}
+
+func (s specBody) forEnvironment(environment string) Settings {
 	settings := s.Settings
 	override, ok := s.Environments[environment]
 	if !ok {
@@ -212,4 +245,17 @@ func decodeStrict(data []byte, target any) error {
 		return errTrailingData
 	}
 	return nil
+}
+
+// copySettings copies through JSON, which the types already read and write without loss.
+func copySettings(settings Settings) Settings {
+	encoded, err := json.Marshal(settings)
+	if err != nil {
+		panic(err)
+	}
+	var copied Settings
+	if err := json.Unmarshal(encoded, &copied); err != nil {
+		panic(err)
+	}
+	return copied
 }

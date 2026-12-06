@@ -12,14 +12,14 @@ The domain model reads the files, but loads none: a host passes them in.
 
 - A .NET host embeds the files by importing [app-contract.props](app-contract.props), and passes them to the
   [model in Altinn.Studio.Common](../dotnet/Altinn.Studio.Common/src/Domain/App). The model refuses what it doesn't
-  know, so its tests check the files. It reads `deployment/app.yaml` too.
+  know, so its tests check the files. It accepts `deployment/app.yaml` too.
 - A Go host passes the files from the module in this folder to the [model in the common module](../go/domain/app).
 
-Designer reads `deployment/app.yaml` when it creates a release, and records what the file says on the release's image
-as JSON. Go code reads it from there, so neither the deploy nor the runtime reads the file. Image labels use reverse
-domain order, as `studio.altinn.maskinporten.scopes` does, where Kubernetes keys use `altinn.studio/`.
+Designer accepts `deployment/app.yaml` when it creates a release, and writes the spec's record on the release's image as
+JSON. Go code reads the record from there, so neither the deploy nor the runtime reads the file. Image labels use
+reverse domain order, as `studio.altinn.maskinporten.scopes` does, where Kubernetes keys use `altinn.studio/`.
 
 [testdata/app-yaml](testdata/app-yaml) is the specification of `deployment/app.yaml`. A valid file has beside it the
-JSON that Designer records, and the settings each environment gets when the file sets environments. An invalid file
+record that Designer writes, and the settings each environment gets when the file sets environments. An invalid file
 lists its problems in `# expect:` lines. The .NET and Go tests both check against these files, so the two models can't
 drift apart.
