@@ -434,7 +434,8 @@ public static class Diagnostics
                 + "to read and to write keeps that data to the app. Set actionRequiredToRead and "
                 + "actionRequiredToWrite on the data type to an action, such as 'signature-access', and grant that "
                 + "action to the service owner only in config/authorization/policy.xml. The app reads and writes "
-                + "the data as the service owner."
+                + "the data as the service owner. The data holds national identity numbers. If users are to read "
+                + "it, set actionRequiredToRead to another action and grant that one to them and the service owner."
         );
     }
 

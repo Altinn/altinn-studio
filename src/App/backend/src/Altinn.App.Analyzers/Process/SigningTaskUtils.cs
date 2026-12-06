@@ -22,10 +22,12 @@ namespace Altinn.App.Analyzers.Process;
 /// Both count every signature in the data type, whichever task it was made in.
 /// </para>
 /// <para>
-/// And only the app may read and write the signatures and signee states. A data type's
-/// <c>actionRequiredToRead</c> and <c>actionRequiredToWrite</c> restrict both, when the policy grants the action to
-/// the service owner only. The app reads and writes a data type that has one as the service owner
-/// (SigningInstanceDataAccessorExtensions). This holds for the signatures of every task that has a signature
+/// And only the app may write the signatures and signee states. Reading them is for the app too, unless the
+/// service owner lets users read. A data type's <c>actionRequiredToRead</c> and <c>actionRequiredToWrite</c>
+/// restrict each to those the policy grants the action. The app reads and writes a data type that has one as the
+/// service owner (SigningInstanceDataAccessorExtensions), and tells users who has signed through its own API
+/// (SigningController). Users need a read action only for the stored data, which holds national identity
+/// numbers. This holds for the signatures of every task that has a signature
 /// configuration: the sign action stores a signature there whatever the task's type and the actions it lists
 /// (SigningUserAction). Only a signing task stores signee states.
 /// </para>

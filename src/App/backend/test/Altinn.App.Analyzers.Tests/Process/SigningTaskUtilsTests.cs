@@ -378,7 +378,9 @@ public class SigningTaskUtilsTests
             d =>
                 Assert.EndsWith(
                     "grant that action to the service owner only in config/authorization/policy.xml. The app reads "
-                        + "and writes the data as the service owner.",
+                        + "and writes the data as the service owner. The data holds national identity numbers. If "
+                        + "users are to read it, set actionRequiredToRead to another action and grant that one to "
+                        + "them and the service owner.",
                     d.GetMessage()
                 )
         );
