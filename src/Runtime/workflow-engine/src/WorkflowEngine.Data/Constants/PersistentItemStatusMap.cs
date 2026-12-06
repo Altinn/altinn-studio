@@ -88,6 +88,20 @@ internal static class PersistentItemStatusMap
     public const string RequeuedSqlLiteral = "2";
 
     /// <summary>
+    /// <see cref="PersistentItemStatus.Enqueued"/> as an integer literal, for interpolation
+    /// into compile-time-constant SQL. Same constancy contract as <see cref="FinishedSqlList"/>.
+    /// </summary>
+    public const string EnqueuedSqlLiteral = "0";
+
+    /// <summary>
+    /// <see cref="PersistentItemStatus.Failed"/> alone as an integer literal, unlike <see cref="FailedSqlList"/>,
+    /// which is the set of unsuccessful terminal states. A literal rather than a parameter, so the planner can
+    /// prove that the failure grouping and selection fit the partial index over that set.
+    /// Same constancy contract as <see cref="FinishedSqlList"/>.
+    /// </summary>
+    public const string FailedSqlLiteral = "4";
+
+    /// <summary>
     /// Renders a status set as a comma-separated list of integer literals, in ascending order
     /// (e.g. <c>"3, 4, 5, 6, 7"</c>). Raw SQL interpolates the <c>*SqlList</c> constants above
     /// (which tests pin to this rendering) so the sets cannot drift apart when a status is added.

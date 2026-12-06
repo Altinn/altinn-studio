@@ -72,6 +72,34 @@ public class WorkflowCollectionResponseTests
     }
 
     [Fact]
+    public void LatestFailure_IsOmittedWhenNull_AndLeavesOutWhatTheErrorDidNotCarry()
+    {
+        var healthy = JsonSerializer.Serialize(CreateResponse(counts: null), _options);
+        var failing = JsonSerializer.Serialize(
+            CreateResponse(counts: null) with
+            {
+                LatestFailure = new CollectionLatestFailure
+                {
+                    WorkflowId = Guid.NewGuid(),
+                    FailedAt = DateTimeOffset.UtcNow,
+                    StepOperationId = "SavePdf",
+                    StepLabels = new Dictionary<string, string>(),
+                    HttpStatusCode = 503,
+                },
+            },
+            _options
+        );
+
+        Assert.DoesNotContain("latestFailure", healthy, StringComparison.Ordinal);
+        var failure = JsonDocument.Parse(failing).RootElement.GetProperty("latestFailure");
+        Assert.Equal("SavePdf", failure.GetProperty("stepOperationId").GetString());
+        Assert.Equal(503, failure.GetProperty("httpStatusCode").GetInt32());
+        Assert.Equal(JsonValueKind.Object, failure.GetProperty("stepLabels").ValueKind);
+        Assert.False(failure.TryGetProperty("errorType", out _));
+        Assert.False(failure.TryGetProperty("message", out _));
+    }
+
+    [Fact]
     public void ListResponse_UnmatchedKeys_IsOmittedWhenNullAndExplicitWhenEmpty()
     {
         // unmatchedKeys is an annotate-mode concept: absent (null) outside annotate mode, but an
