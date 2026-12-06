@@ -72,7 +72,8 @@ type StartupValue struct {
 }
 
 // ValueSource is where a startup value comes from in a deploy. One field is set. A template has the placeholders
-// {org}, {app}, {appVersion} and {runtimeVersion}, and $(NAME) for a startup value set before it.
+// {org}, {app}, {appVersion}, {runtimeVersion}, {environment} for the environment's name as deployment/app.yaml names
+// it, such as production or tt02, and $(NAME) for a startup value set before it.
 type ValueSource struct {
 	Value         *string        `json:"value,omitempty"`
 	ByEnvironment *ByEnvironment `json:"byEnvironment,omitempty"`
