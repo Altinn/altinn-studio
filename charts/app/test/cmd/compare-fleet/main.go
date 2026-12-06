@@ -1,6 +1,7 @@
 // Command compare-fleet builds every app's HelmRelease in a checkout of the deployed apps with two versions of the
 // deploy pipeline and the app chart, and reports how the HelmRelease and the chart's output differ, grouped by the
-// change. The apps' source is private, so it runs locally, not in CI.
+// change. The head deploys an app with the image labels Designer would give its release: an app whose Altinn.App
+// version the contract gives a runtime version gets that version's setup. The apps' source is private, so it runs locally, not in CI.
 //
 //	go run ./cmd/compare-fleet --apps <dir> --environment <env> --base <chart> [--head <chart>]
 //	  [--base-pipeline <deploy-app.yaml>] [--head-pipeline <deploy-app.yaml>] [--ignore-chart-label] [--out <dir>]
@@ -20,14 +21,25 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
+	"golang.org/x/mod/semver"
 	"sigs.k8s.io/yaml"
+
+	appcontract "altinn.studio/app-contract"
 
 	"altinn.studio/app-chart/test/deploy"
 )
 
-var chartLabel = regexp.MustCompile(`(?m)^(\s*chart: deployment-).*$`)
+var (
+	chartLabel = regexp.MustCompile(`(?m)^(\s*chart: deployment-).*$`)
+	// The exact Altinn.App.Api version App/App.csproj references, as Designer reads it.
+	altinnAppReference = regexp.MustCompile(`<PackageReference\s+Include="Altinn\.App\.Api"\s+Version="([^"*\[\]()]+)"`)
+)
+
+// defaultAppSpec is what Designer records for an app without deployment/app.yaml.
+const defaultAppSpec = `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}`
 
 type options struct {
 	apps, environment, base, head, basePipeline, headPipeline, out string
@@ -72,6 +84,10 @@ func compare(opts options) error {
 	if err != nil {
 		return err
 	}
+	contract, err := appcontract.Load()
+	if err != nil {
+		return fmt.Errorf("read the contract: %w", err)
+	}
 	appsRoot := filepath.Join(opts.apps, "apps")
 	orgs, err := os.ReadDir(appsRoot)
 	if err != nil {
@@ -80,7 +96,7 @@ func compare(opts options) error {
 
 	groups := map[string][]string{}
 	var failures []string
-	total, identical := 0, 0
+	total, identical, onAltinnApp9, withRuntimeVersion := 0, 0, 0, 0
 	for _, org := range orgs {
 		apps, err := os.ReadDir(filepath.Join(appsRoot, org.Name()))
 		if err != nil {
@@ -96,8 +112,23 @@ func compare(opts options) error {
 				Dir: filepath.Join(appsRoot, org.Name(), app.Name()), Org: org.Name(), Name: app.Name(),
 				Environment: opts.environment,
 			}
-			base, baseErr := render(basePipeline, opts.base, target, opts.ignoreChartLabel)
-			head, headErr := render(headPipeline, opts.head, target, opts.ignoreChartLabel)
+			headTarget := target
+			altinnAppVersion, err := altinnAppVersionOf(target.Dir)
+			if err != nil {
+				return err
+			}
+			if semver.Major("v"+altinnAppVersion) == "v9" {
+				onAltinnApp9++
+			}
+			headTarget.ImageLabels, err = imageLabels(contract, target.Dir, altinnAppVersion)
+			if headTarget.ImageLabels[contract.ImageLabels.RuntimeVersion] != "" {
+				withRuntimeVersion++
+			}
+			base, baseErr := render(basePipeline, opts.base, target, contract.ImageLabels.RuntimeVersion, opts.ignoreChartLabel)
+			head, headErr := render(headPipeline, opts.head, headTarget, contract.ImageLabels.RuntimeVersion, opts.ignoreChartLabel)
+			if err != nil {
+				headErr = err
+			}
 			if baseErr != nil || headErr != nil {
 				failures = append(failures, fmt.Sprintf("%s\n  base: %v\n  head: %v", name, baseErr, headErr))
 				continue
@@ -127,6 +158,8 @@ func compare(opts options) error {
 
 	fmt.Printf("%s: %d apps, %d render identically, %d differ, %d fail to render\n",
 		opts.environment, total, identical, total-identical-len(failures), len(failures))
+	fmt.Printf("%d apps on Altinn.App 9, of which the contract gives %d a runtime version\n",
+		onAltinnApp9, withRuntimeVersion)
 	for _, failure := range failures {
 		fmt.Printf("\nFails: %s\n", failure)
 	}
@@ -145,8 +178,54 @@ func compare(opts options) error {
 	return nil
 }
 
-func render(pipeline *deploy.Pipeline, chart string, app deploy.App, ignoreChartLabel bool) (string, error) {
-	helmRelease, err := pipeline.BuildHelmRelease(app)
+// altinnAppVersionOf returns the exact Altinn.App version the app references, or "" for none.
+func altinnAppVersionOf(dir string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "App", "App.csproj"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the app project: %w", err)
+	}
+	if match := altinnAppReference.FindSubmatch(data); match != nil {
+		return string(match[1]), nil
+	}
+	return "", nil
+}
+
+// imageLabels are the labels Designer gives a release of the app: the runtime version the contract gives its
+// Altinn.App version, if any, and then the app spec. Only Designer reads deployment/app.yaml, so an app with one fails.
+func imageLabels(contract appcontract.Contract, dir, altinnAppVersion string) (map[string]string, error) {
+	if altinnAppVersion == "" {
+		return nil, nil
+	}
+	labels := map[string]string{contract.ImageLabels.AltinnAppVersion: altinnAppVersion}
+	for _, versions := range contract.FormApp.RuntimeVersions {
+		version := "v" + altinnAppVersion
+		if semver.Compare(version, "v"+versions.AltinnAppVersions.From) < 0 ||
+			semver.Compare(version, "v"+versions.AltinnAppVersions.Before) >= 0 {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, "deployment", "app.yaml")); err == nil {
+			return nil, errors.New("the app has deployment/app.yaml, which only Designer reads")
+		}
+		labels[contract.ImageLabels.RuntimeVersion] = strconv.Itoa(versions.RuntimeVersion)
+		labels[contract.ImageLabels.AppSpec] = defaultAppSpec
+	}
+	return labels, nil
+}
+
+// render builds the app's HelmRelease, through the renderer for a release with a runtime version, and renders it.
+func render(
+	pipeline *deploy.Pipeline, chart string, app deploy.App, runtimeVersionLabel string, ignoreChartLabel bool,
+) (string, error) {
+	var helmRelease map[string]any
+	var err error
+	if app.ImageLabels[runtimeVersionLabel] != "" {
+		helmRelease, err = deploy.BuildRuntimeHelmRelease(app)
+	} else {
+		helmRelease, err = pipeline.BuildHelmRelease(app)
+	}
 	if err != nil {
 		return "", err
 	}

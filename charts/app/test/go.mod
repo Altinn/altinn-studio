@@ -11,6 +11,7 @@ require (
 	altinn.studio/app-contract v0.0.0
 	altinn.studio/common v0.0.0
 	altinn.studio/devenv v0.0.0
+	golang.org/x/mod v0.38.0
 	k8s.io/api v0.35.7
 	k8s.io/apimachinery v0.35.7
 	k8s.io/client-go v0.35.7
