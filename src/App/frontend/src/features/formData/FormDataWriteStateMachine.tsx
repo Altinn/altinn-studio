@@ -12,6 +12,7 @@ import { createPatch } from 'src/features/formData/jsonPatch/createPatch';
 import { DEFAULT_DEBOUNCE_TIMEOUT } from 'src/features/formData/types';
 import { getFeature } from 'src/features/toggles';
 import {
+  hasSavedValueChanged,
   mapBackendIssuesToFieldValidations,
   moveIssueWithItsRows,
 } from 'src/features/validation/backendValidation/backendValidationUtils';
@@ -319,12 +320,15 @@ function makeActions(
         state.validation.backendIssues,
         updateBackendValidations(state),
         state.validation.state.task,
-        (issue) =>
-          moveIssueWithItsRows(
-            issue,
-            issue.dataElementId ? lastSavedBefore[issue.dataElementId] : undefined,
-            issue.dataElementId ? lastSavedAfter[issue.dataElementId] : undefined,
-          ),
+        (issue) => {
+          const before = issue.dataElementId ? lastSavedBefore[issue.dataElementId] : undefined;
+          const after = issue.dataElementId ? lastSavedAfter[issue.dataElementId] : undefined;
+          const moved = moveIssueWithItsRows(issue, before, after);
+          // A validator that does not run on save can't tell whether its issue applies to the new value, so the issue
+          // is hidden until the next submit runs the validator again
+          const outdated = moved && issue.noIncrementalUpdates && hasSavedValueChanged(issue, moved, before, after);
+          return outdated ? undefined : moved;
+        },
       );
     }
     if (hasBackendChanges) {

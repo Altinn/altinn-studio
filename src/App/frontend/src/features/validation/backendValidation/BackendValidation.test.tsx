@@ -316,6 +316,53 @@ describe('BackendValidation', () => {
       expect(screen.queryByText('Fast task error')).not.toBeInTheDocument();
     });
 
+    async function savePhoneNumber(
+      user: Awaited<ReturnType<typeof renderAndSubmit>>['user'],
+      mutations: Awaited<ReturnType<typeof renderAndSubmit>>['mutations'],
+      savedData: object,
+    ) {
+      await user.type(screen.getByRole('textbox', { name: 'Phone number' }), '1');
+      await user.tab();
+      await waitFor(() => expect(mutations.doPatchMultipleFormData.mock).toHaveBeenCalledTimes(1));
+      // The error stays while the value is not saved yet
+      expect(screen.getAllByText(/^Slow/).length).toBeGreaterThan(0);
+      mutations.doPatchMultipleFormData.resolve(httpResponse(makeSaveResponse(savedData, [])));
+    }
+
+    it('hides an error from a validator that does not run on save when a save changes its field', async () => {
+      const { user, mutations } = await renderAndSubmit([...slowIssues, fastTaskIssue]);
+
+      await savePhoneNumber(user, mutations, { PhoneNumber: '1' });
+
+      await waitFor(() => expect(screen.queryByText('Slow field error')).not.toBeInTheDocument());
+      // Not bound to a field, so nothing tells whether the save changed what it is about
+      expect(screen.getAllByText('Slow component error').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Slow task error').length).toBeGreaterThan(0);
+      expect(markedInErrorReport()).toHaveLength(2);
+    });
+
+    it('hides an error on a field that the backend changes on save, such as a calculated sum', async () => {
+      const { user, mutations } = await renderAndSubmit([
+        { ...makeIssue('Email', 'Slow sum error', 'SlowValidator'), noIncrementalUpdates: true },
+        fastTaskIssue,
+      ]);
+
+      await savePhoneNumber(user, mutations, { PhoneNumber: '1', Email: 'calculated' });
+
+      await waitFor(() => expect(screen.queryByText('Slow sum error')).not.toBeInTheDocument());
+    });
+
+    it('shows a hidden error again when the next submit reports it', async () => {
+      const { user, mutations } = await renderAndSubmit([...slowIssues, fastTaskIssue]);
+      await savePhoneNumber(user, mutations, { PhoneNumber: '1' });
+      await waitFor(() => expect(screen.queryByText('Slow field error')).not.toBeInTheDocument());
+
+      rejectProcessNext([...slowIssues, fastTaskIssue]);
+      await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+      await screen.findAllByText('Slow field error');
+    });
+
     it('removes the errors that the next submit no longer reports', async () => {
       const { user } = await renderAndSubmit([...slowIssues, fastTaskIssue]);
 
