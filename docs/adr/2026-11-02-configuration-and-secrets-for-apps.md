@@ -26,7 +26,7 @@ The decisions:
    How it turns a deploy into a running app, such as through the `App` resource in
    [#21792](https://github.com/Altinn/altinn-studio/issues/21792), is not decided here.
 7. The runtime contract has a version of its own, starting at 9. It is independent of the app libraries' version and
-   of the schema version of `deployment/app.yaml`. A form app gets it only from its app libraries. An app without
+   of the schema version of `deployment/app.yaml`. A forms app gets it only from its app libraries. An app without
    them sets it in `deployment/app.yaml`.
 8. Credentials for Altinn Platform (A6.2): v9 apps send neither an APIM subscription key nor a platform access
    token. Their calls to Altinn Platform go through the egress proxy in the runtime cluster, which adds what the
@@ -54,26 +54,27 @@ Every value a v9 app reads belongs to one of these kinds, and each kind has one 
   without a runtime version gets the setup v8 apps have today.
 - Studio decides an app's runtime version once, when it creates a release. Each app has one source for it, so the
   two cannot drift apart:
-  - A form app gets it from the version of its Altinn.App libraries. The contract file maps each range of
-    Altinn.App versions to the runtime version it implements, so the v9 libraries give runtime version 9. A form app
-    moves to a new runtime version when it upgrades its libraries, and cannot set `runtimeVersion`.
-  - An app without the Altinn.App libraries sets `runtimeVersion` in `deployment/app.yaml`.
-- A form app on libraries that implement no runtime version, such as v8 or a v9 preview, gets none. Studio refuses
-  a release when it cannot tell the runtime version, such as for an Altinn.App version the contract file does not
-  place, or a form app that sets `runtimeVersion`, and says why.
+  - A forms app gets it from the version of its libraries, the Altinn.App packages. The contract file maps each
+    range of library versions to the runtime version it implements, so the v9 libraries give runtime version 9. A
+    forms app moves to a new runtime version when it upgrades its libraries, and cannot set `runtimeVersion`.
+  - An app of another kind sets `runtimeVersion` in `deployment/app.yaml`.
+- A forms app on libraries that implement no runtime version, such as v8 or a v9 preview, gets none. Studio refuses
+  a release when it cannot tell the runtime version, such as for a library version the contract file does not
+  place, or a forms app that sets `runtimeVersion`, and says why.
 - The runtime version is independent of the app libraries' major version, and of the schema version of
   `deployment/app.yaml` in its `apiVersion` and `kind`. The libraries can change their public API, and the file can
   gain fields, without a new runtime version.
 - A new kind of app, such as one from an empty template with only a Dockerfile and `deployment/app.yaml`, must set
-  `runtimeVersion`, and gets the same contract as a form app.
+  `runtimeVersion`, and gets the same contract as a forms app.
 - An addition keeps the runtime version, such as a new key, a new file or a new optional field. Only a change that
   breaks apps on a runtime version gives a new one. The runtime keeps serving every runtime version that a deployed
   release declares.
 - Studio reads the app with the app model in [`src/common`](../../src/common/README.md), the same code studioctl uses
-  for a local run. It records on the release the runtime version, the Altinn.App version and the app's spec, which
-  is `deployment/app.yaml` as the app model read it. The build writes the three as labels on the image, under names
-  in the contract file. The deploy and the runtime read them from there, and never read the app's repository or
-  infer them again. Studio refuses a release whose `deployment/app.yaml` it cannot read, and names the problems.
+  for a local run. It records on the release the runtime version, the library version of a forms app and the app's
+  spec, which is `deployment/app.yaml` as the app model read it. The build writes the three as labels on the image,
+  under names in the contract file. The deploy and the runtime read them from there, and never read the app's
+  repository or infer them again. Studio refuses a release whose `deployment/app.yaml` it cannot read, and names the
+  problems.
 - An image without the labels gets the v8 setup.
 
 ### The pod around the app
@@ -202,7 +203,7 @@ The app's configuration is layered from lowest to highest:
   `src/common/app-contract/`, since the app libraries, studioctl, the runtime operator and the deploy pipeline all
   use it.
 - It is JSON, and data only, with no prose. One file holds what a reader needs before it knows the runtime version:
-  the image label names, and the range of Altinn.App versions for each runtime version. One file per runtime version
+  the image label names, and the range of library versions for each runtime version. One file per runtime version
   holds what that version gives. Each user reads the files when it is built or run, and keeps no copy of its own.
 - Every reader parses the files strictly, and fails on a field it does not know. A released runtime version's file
   only gains entries, and a test checks that.
@@ -210,13 +211,13 @@ The app's configuration is layered from lowest to highest:
   - the startup values
   - the runtime directory's subdirectories, the runtime configuration files' names and order, and the provisioned
     secret files with the section each holds
-  - the runtime versions, the range of Altinn.App versions that implements each, and the port, the path and the
-    probe paths for the pod around the app
-  - the names of the image labels that record the runtime version, the Altinn.App version and the app's spec
+  - the runtime versions, the range of forms app library versions that implements each, and the port, the path
+    and the probe paths for the pod around the app
+  - the names of the image labels that record the runtime version, a forms app's library version and the app's spec
   - what the setup of each runtime version gives
   - every runtime configuration key, whether it is required always or for a feature, whether a change applies while
     the app runs, and who supplies it, including the keys that only a deployed app or only a local run has
-  - which keys every app gets, such as the host name, and which only the Altinn.App libraries
+  - which keys every app gets, such as the host name, and which only a forms app's libraries
     read, such as Altinn Platform endpoints, cookie names and the app frontend's links. The runtime gives every app
     the same files, and an app of another kind reads only what it needs.
   - the features, and where a supplier cannot provide one
@@ -347,7 +348,7 @@ configuration in a library that does not know it.
   of app:
   - traffic, errors and latency from `http.server.request.duration`, which any SDK's HTTP instrumentation emits
   - starts, restarts and deploys from `altinn.workload.start_time`, which every process reports, as our services do
-- What a kind of app's libraries know beyond that, such as a form app's instances and processes, they report under
+- What a kind of app's libraries know beyond that, such as a forms app's instances and processes, they report under
   fixed meter and activity source names of their own, such as `Altinn.App`, never the app's name. The collectors tell
   them apart from the service owner's own telemetry by those names. The meter and activity source the v9 libraries
   offer app code stay named after the app, as in v8, where 33 apps in production create metrics of their own. The
@@ -363,13 +364,19 @@ configuration in a library that does not know it.
   it in Studio, when it creates a release, and in studioctl. It rejects an unknown field or a field we own, and names
   the field. The deploy reads the app's spec from the image, not from the file.
 - Its `apiVersion` and `kind` give the version of the file's schema. `spec.runtimeVersion` sets the
-  [runtime version](#the-runtime-version) of an app without the Altinn.App libraries. A form app cannot set it.
+  [runtime version](#the-runtime-version) of an app that is not a forms app. A forms app cannot set it.
 - Each choice in the file is a variant with a name of its own, such as `fixed` or `autoscaling`, so a new variant,
   such as vertical autoscaling, is an addition.
 - The fields the upgrade writes have to be right when v9 is stable. They carry over what apps set in
   `deployment/values*.yaml` today:
-  - `scaling.horizontal`: either `fixed`, a number of replicas, or `autoscaling`, with a minimum, a maximum and the
-    CPU use it aims for. The app model accepts one or the other, never both.
+  - `scaling.horizontal`: one of three, and the app model accepts exactly one:
+    - `fixed`: a number of replicas. Zero means the app is deployed but not running.
+    - `autoscaling`: a minimum, a maximum and the CPU use it aims for.
+    - `single`: the app runs as one instance, and the runtime never starts a second while one runs. A deploy stops
+      the running instance before it starts the new one, so the app is down for a moment during deploys and node
+      maintenance. With `fixed` and one replica, the old and the new instance run side by side for a moment instead.
+      This holds in normal operation. An instance on a node that has lost contact can outlive the start of its
+      replacement.
   - `scaling.vertical`: `fixed` requests and limits
   - `environments`: the same fields for one environment, in place of `values.<environment>.yaml`
   - `secrets`: either `names` or `all`, as [App secrets](#app-secrets) describes
@@ -792,9 +799,9 @@ Credentials for Altinn Platform (A6.2):
 
 The runtime version:
 
-- The runtime contract lasts longer than a major version of the app libraries, and covers apps that have no
-  Altinn.App libraries at all. A version of its own lets a new kind of app use the contract as it is.
-- A form app's libraries implement one runtime version, so the version follows from them, and the app's files do not
+- The runtime contract lasts longer than a major version of the app libraries, and covers apps that are not forms
+  apps. A version of its own lets a new kind of app use the contract as it is.
+- A forms app's libraries implement one runtime version, so the version follows from them, and the app's files do not
   repeat it. Studio decides it once per release and records it, so the runtime never infers it from a package.
 - Starting at 9 places the first runtime version next to the libraries that implement it.
 - The OTLP exporter's settings are environment variables, because that is how OpenTelemetry SDKs in every language
