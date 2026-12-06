@@ -124,10 +124,10 @@ appSecrets:
   # Example:
   # additionalSources:
   #   - configMap:
-  #       name: my-app-settings
+  #       name: apps-runtime-common-config
   #       items:
-  #         - key: settings.json
-  #           path: settings.json
+  #         - key: runtime-common.json
+  #           path: runtime-common.json
   #   - secret:
   #       name: apps-runtime-common-secrets
   #       optional: true

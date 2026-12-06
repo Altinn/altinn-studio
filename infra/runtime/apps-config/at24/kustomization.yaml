@@ -32,6 +32,41 @@ patches:
         ASPNETCORE_ENVIRONMENT: Staging
   - target:
       kind: ConfigMap
+      name: apps-runtime-common-config
+    patch: |-
+      - op: add
+        path: /data/runtime-overrides.json
+        value: |-
+          {
+            "PlatformSettings": {
+              "ApiStorageEndpoint": "https://platform.at24.altinn.cloud/storage/api/v1/",
+              "ApiRegisterEndpoint": "https://platform.at24.altinn.cloud/register/api/v1/",
+              "ApiProfileEndpoint": "https://platform.at24.altinn.cloud/profile/api/v1/",
+              "ApiAuthenticationEndpoint": "https://platform.at24.altinn.cloud/authentication/api/v1/",
+              "ApiAuthorizationEndpoint": "https://platform.at24.altinn.cloud/authorization/api/v1/",
+              "ApiEventsEndpoint": "https://platform.at24.altinn.cloud/events/api/v1/",
+              "ApiNotificationEndpoint": "https://platform.at24.altinn.cloud/notifications/api/v1/",
+              "ApiAccessManagementEndpoint": "https://platform.at24.altinn.cloud/accessmanagement/api/v1/",
+              "ApiCorrespondenceEndpoint": "https://platform.at24.altinn.cloud/correspondence/api/v1/"
+            },
+            "GeneralSettings": {
+              "HostName": "at24.altinn.cloud"
+            },
+            "PlatformFrontendSettings": {
+              "AllFormsUrl": "https://at24.altinn.cloud/skjemaoversikt",
+              "LogoutUrl": "https://platform.at24.altinn.cloud/authentication/api/v1/logout",
+              "LoginUrl": "https://platform.at24.altinn.cloud/authentication/api/v1/authentication?goto={goTo}",
+              "UpgradeAuthenticationLevelUrl": "https://platform.at24.altinn.cloud/authentication/api/v1/authentication?goTo={goTo}&acr_values=idporten-loa-high",
+              "AccessManagementUrl": "https://am.ui.at24.altinn.cloud/accessmanagement/ui",
+              "RolesAndRightsHelpUrl": "https://at24.altinn.cloud/hjelp/profil/enkelttjenester-og-roller/"
+            },
+            "AppSettings": {
+              "OpenIdWellKnownEndpoint": "https://platform.at24.altinn.cloud/authentication/api/v1/openid/"
+            },
+            "ASPNETCORE_ENVIRONMENT": "Staging"
+          }
+  - target:
+      kind: ConfigMap
       name: app-runtime-9-config
     patch: |-
       - op: add

@@ -141,30 +141,47 @@ func TestRuntimeConfigurationHasWhatTheContractSays(t *testing.T) {
 	}
 }
 
-// A value both setups have is the same in both, except that runtime version 9 calls the platform's APIs through the
-// platform proxy. So a value can't differ between the setups by accident. Which values runtime version 9 has is the
-// contract's, which TestRuntimeConfigurationHasWhatTheContractSays checks. v8 apps get nothing for OpenTelemetry,
-// which the app libraries would read.
+// A value runtime version 9 shares with the configuration that exists for v8 apps is the same in both, except that
+// runtime version 9 calls the platform's APIs through the platform proxy. That configuration is the environment
+// variables in apps-runtime-common-config-env, and the JSON in apps-runtime-common-config that apps can mount. So a
+// value can't differ between them by accident. Which values runtime version 9 has is the contract's, which
+// TestRuntimeConfigurationHasWhatTheContractSays checks. v8 apps get nothing for OpenTelemetry, which the app
+// libraries would read.
 func TestRuntimeConfigurationMatchesTheV8Setup(t *testing.T) {
 	for environment, overlay := range environments(t) {
 		t.Run(environment, func(t *testing.T) {
 			configMaps := renderConfigMaps(t, overlay)
-			v8 := configMaps["apps-runtime-common-config-env"]
 			v9, _ := runtimeConfiguration(t, configMaps["app-runtime-9-config"], "__")
-
-			for name, value := range v8 {
-				if strings.HasPrefix(name, "OTEL_") {
-					t.Errorf("v8 apps get %s", name)
+			variables := configMaps["apps-runtime-common-config-env"]
+			mountable := map[string]string{}
+			for _, file := range []string{"runtime-common.json", "runtime-overrides.json"} {
+				var document map[string]any
+				if err := json.Unmarshal([]byte(configMaps["apps-runtime-common-config"][file]), &document); err != nil {
+					t.Fatalf("apps-runtime-common-config %s: %v", file, err)
 				}
-				got, ok := v9[name]
-				switch {
-				case !ok:
-				case throughProxy(name, value):
-					if want := platformProxy + pathOf(t, value); got != want {
-						t.Errorf("%s is %s, not the platform proxy's %s", name, got, want)
+				flatten(document, "", "__", mountable)
+			}
+			if len(variables) == 0 || len(mountable) == 0 {
+				t.Fatal("the overlay has no configuration for v8 apps")
+			}
+
+			for source, v8 := range map[string]map[string]string{
+				"apps-runtime-common-config-env": variables, "apps-runtime-common-config": mountable,
+			} {
+				for name, value := range v8 {
+					if strings.HasPrefix(name, "OTEL_") {
+						t.Errorf("%s gives v8 apps %s", source, name)
 					}
-				case got != value:
-					t.Errorf("%s is %s in runtime version 9 and %s in v8", name, got, value)
+					got, ok := v9[name]
+					switch {
+					case !ok:
+					case throughProxy(name, value):
+						if want := platformProxy + pathOf(t, value); got != want {
+							t.Errorf("%s is %s, not the platform proxy's %s", name, got, want)
+						}
+					case got != value:
+						t.Errorf("%s is %s in runtime version 9 and %s in %s", name, got, value, source)
+					}
 				}
 			}
 		})

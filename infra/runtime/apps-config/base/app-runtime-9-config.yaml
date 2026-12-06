@@ -1,8 +1,8 @@
-# Runtime version 9's runtime configuration, which the app chart mounts in the runtime directory. The values the
-# v8 setup also has are the same as in apps-runtime-common-config-env, which charts/app/test checks. The platform's
-# APIs go through the platform proxy (src/Runtime/platform-proxy), which adds the app's subscription key and access
-# token, so the app sends neither. An environment's overlay adds 20-environment.json, with the values that
-# runtime-versions/9.json in src/common/app-contract says are the environment's.
+# Runtime version 9's runtime configuration, which the app chart mounts in the runtime directory. A value it shares
+# with apps-runtime-common-config-env or apps-runtime-common-config is the same there, which charts/app/test checks.
+# The platform's APIs go through the platform proxy (src/Runtime/platform-proxy), which adds the app's subscription
+# key and access token, so the app sends neither. An environment's overlay adds 20-environment.json, with the values
+# that runtime-versions/9.json in src/common/app-contract says are the environment's.
 apiVersion: v1
 kind: ConfigMap
 metadata:

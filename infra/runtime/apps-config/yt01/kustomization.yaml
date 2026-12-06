@@ -37,6 +37,46 @@ patches:
         ASPNETCORE_ENVIRONMENT: Staging
   - target:
       kind: ConfigMap
+      name: apps-runtime-common-config
+    patch: |-
+      - op: add
+        path: /data/runtime-overrides.json
+        value: |-
+          {
+            "PlatformSettings": {
+              "ApiStorageEndpoint": "https://platform.yt01.altinn.cloud/storage/api/v1/",
+              "ApiRegisterEndpoint": "https://platform.yt01.altinn.cloud/register/api/v1/",
+              "ApiProfileEndpoint": "https://platform.yt01.altinn.cloud/profile/api/v1/",
+              "ApiAuthenticationEndpoint": "https://platform.yt01.altinn.cloud/authentication/api/v1/",
+              "ApiAuthorizationEndpoint": "https://platform.yt01.altinn.cloud/authorization/api/v1/",
+              "ApiEventsEndpoint": "https://platform.yt01.altinn.cloud/events/api/v1/",
+              "ApiNotificationEndpoint": "https://platform.yt01.altinn.cloud/notifications/api/v1/",
+              "ApiAccessManagementEndpoint": "https://platform.yt01.altinn.cloud/accessmanagement/api/v1/",
+              "ApiCorrespondenceEndpoint": "https://platform.yt01.altinn.cloud/correspondence/api/v1/"
+            },
+            "GeneralSettings": {
+              "HostName": "yt01.altinn.cloud"
+            },
+            "PlatformFrontendSettings": {
+              "AllFormsUrl": "https://yt01.altinn.cloud/skjemaoversikt",
+              "LogoutUrl": "https://platform.yt01.altinn.cloud/authentication/api/v1/logout",
+              "LoginUrl": "https://platform.yt01.altinn.cloud/authentication/api/v1/authentication?goto={goTo}",
+              "UpgradeAuthenticationLevelUrl": "https://platform.yt01.altinn.cloud/authentication/api/v1/authentication?goTo={goTo}&acr_values=idporten-loa-high",
+              "ArbeidsflateInboxUrl": "https://af.yt01.altinn.cloud/",
+              "ArbeidsflateDialogUrl": "https://af.yt01.altinn.cloud/inbox/{dialogId}",
+              "ArbeidsflateProfileUrl": "https://af.yt01.altinn.cloud/profile",
+              "AccessManagementChangeAndRedirectUrl": "https://am.ui.yt01.altinn.cloud/accessmanagement/api/v1/reportee/changeandredirect?partyId={partyId}&goTo={goTo}",
+              "AccessManagementUrl": "https://am.ui.yt01.altinn.cloud/accessmanagement/ui",
+              "RolesAndRightsHelpUrl": "https://yt01.altinn.cloud/hjelp/profil/enkelttjenester-og-roller/",
+              "ArbeidsflatePartiesUrl": "https://af.yt01.altinn.cloud/profile/parties"
+            },
+            "AppSettings": {
+              "OpenIdWellKnownEndpoint": "https://platform.yt01.altinn.cloud/authentication/api/v1/openid/"
+            },
+            "ASPNETCORE_ENVIRONMENT": "Staging"
+          }
+  - target:
+      kind: ConfigMap
       name: app-runtime-9-config
     patch: |-
       - op: add
