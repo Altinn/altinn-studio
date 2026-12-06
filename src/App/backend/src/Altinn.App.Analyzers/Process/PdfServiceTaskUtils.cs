@@ -22,7 +22,7 @@ internal static class PdfServiceTaskUtils
     private const string UiFolder = "ui/";
     private const string UiFolderSettingsSuffix = "/Settings.json";
     private const string PdfTaskType = "pdf";
-    private const string SubformPdfTaskType = "subformPdf";
+    internal const string SubformPdfTaskType = "subformPdf";
 
     /// <summary>
     /// Appends a diagnostic for every <c>pdf</c> service task that does not say what to render as its PDF or names a
@@ -218,7 +218,7 @@ internal static class PdfServiceTaskUtils
     }
 
     /// <summary>The app folder (with a trailing slash) that the process file sits in.</summary>
-    private static string AppRoot(AdditionalText processFile)
+    internal static string AppRoot(AdditionalText processFile)
     {
         var path = ProcessFile.NormalizedPath(processFile);
         return path.Substring(0, path.Length - ProcessFile.RelativePath.Length);
@@ -229,7 +229,7 @@ internal static class PdfServiceTaskUtils
     /// subfolders of <c>ui/</c> with a <c>Settings.json</c> count; <c>ui/Settings.json</c> itself holds the
     /// global settings.
     /// </summary>
-    private static Dictionary<string, AdditionalText> FindUiFolders(
+    internal static Dictionary<string, AdditionalText> FindUiFolders(
         ImmutableArray<AdditionalText> additionalFiles,
         string appRoot
     )
@@ -260,7 +260,7 @@ internal static class PdfServiceTaskUtils
         return folders;
     }
 
-    private static IEnumerable<PdfServiceTask> FindPdfServiceTasks(XDocument document)
+    internal static IEnumerable<PdfServiceTask> FindPdfServiceTasks(XDocument document)
     {
         foreach (var taskType in document.Descendants(ProcessFile.Altinn + "taskType"))
         {
@@ -324,7 +324,7 @@ internal static class PdfServiceTaskUtils
     /// backend, which hands the result to the frontend. Empty when it is missing or not a string, and null when the
     /// file cannot be read.
     /// </summary>
-    private static string? ReadSettingsString(
+    internal static string? ReadSettingsString(
         AdditionalText? settingsFile,
         CancellationToken token,
         params string[] path
@@ -364,7 +364,7 @@ internal static class PdfServiceTaskUtils
     /// </param>
     /// <param name="AutoPdfTaskIds">The non-blank <c>autoPdfTaskIds</c> entries.</param>
     /// <param name="HasBlankAutoPdfTaskId">Whether <c>autoPdfTaskIds</c> has a blank entry as well.</param>
-    private sealed record PdfServiceTask(
+    internal sealed record PdfServiceTask(
         string Id,
         XElement Element,
         List<string> AutoPdfTaskIds,

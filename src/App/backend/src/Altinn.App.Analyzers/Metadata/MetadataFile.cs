@@ -105,7 +105,12 @@ internal static class MetadataFile
             ReadStringList(dataType.GetPropertyIgnoreCase("allowedContentTypes")),
             allowedContributors,
             taskId,
-            ReadTaskIds(dataType.GetPropertyIgnoreCase("taskIds"))
+            ReadTaskIds(dataType.GetPropertyIgnoreCase("taskIds")),
+            dataType.GetPropertyIgnoreCase("actionRequiredToRead") is { Type: JsonType.String } action
+            && !string.IsNullOrWhiteSpace(action.GetString())
+                ? action.GetString()
+                : null,
+            appLogic?.Type == JsonType.Object
         );
     }
 
@@ -194,13 +199,19 @@ internal sealed record MetadataDataTypes(List<MetadataDataType> All)
 /// The string and null entries of <c>taskIds</c>, or null when it is absent or not an array. Null or empty binds the
 /// data type to no task.
 /// </param>
+/// <param name="ActionRequiredToRead">
+/// <c>actionRequiredToRead</c>, or null when it is absent, blank or not a string.
+/// </param>
+/// <param name="HasAppLogic">Whether <c>appLogic</c> is an object, with or without a <c>classRef</c>.</param>
 internal sealed record MetadataDataType(
     string Id,
     bool HasClassRef,
     List<string?>? AllowedContentTypes,
     List<string?>? AllowedContributors,
     MetadataTaskId? TaskId,
-    List<MetadataTaskId>? TaskIds
+    List<MetadataTaskId>? TaskIds,
+    string? ActionRequiredToRead,
+    bool HasAppLogic
 );
 
 /// <summary>
