@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -32,15 +33,30 @@ public abstract record RuntimeVersionDecision
             );
         }
 
-        if (package.SemanticVersion is not { } version)
+        // The contract's ranges are in order, so the first range starts at the first version that implements one.
+        SemanticVersion? first =
+            contract.FormAppRuntimeVersions.Count > 0 ? contract.FormAppRuntimeVersions[0].From : null;
+        bool beforeContract = package.SemanticVersion is { } exact
+            ? first is null || exact < first
+            : IsFloatingBelow(package.Version, first);
+        if (beforeContract)
         {
-            return package.Major < RuntimeVersion.First && spec is null
+            return spec is null
                 ? new Legacy()
                 : new Stopped(
-                    RuntimeVersionStopReason.AltinnAppVersionNotExact,
-                    $"The app references {package.Name} {package.Version}, which is not one exact version, so Studio "
-                        + "cannot tell which runtime version the app is on. Reference an exact version."
+                    RuntimeVersionStopReason.DeploymentFileInLegacyApp,
+                    $"The app has deployment/app.yaml, but {package.Name} {package.Version} implements no runtime "
+                        + $"version. Upgrade to {package.Name} {first?.Value} or later, or remove deployment/app.yaml."
                 );
+        }
+
+        if (package.SemanticVersion is not { } version)
+        {
+            return new Stopped(
+                RuntimeVersionStopReason.AltinnAppVersionNotExact,
+                $"The app references {package.Name} {package.Version}, which is not one exact version, so Studio "
+                    + "cannot tell which runtime version the app is on. Reference an exact version."
+            );
         }
 
         if (contract.FormAppRuntimeVersions.FirstOrDefault(r => r.IsImplementedBy(version)) is { } range)
@@ -48,22 +64,46 @@ public abstract record RuntimeVersionDecision
             return new Decided(range.Version, DecidedBy.AltinnAppVersion);
         }
 
-        if (contract.FormAppRuntimeVersions.All(r => version < r.From))
-        {
-            return spec is null
-                ? new Legacy()
-                : new Stopped(
-                    RuntimeVersionStopReason.DeploymentFileInLegacyApp,
-                    $"The app has deployment/app.yaml, but {package.Name} {package.Version} is from before the "
-                        + "first runtime version. Upgrade the app to v9, or remove deployment/app.yaml."
-                );
-        }
-
         return new Stopped(
             RuntimeVersionStopReason.UnknownRuntimeVersion,
             $"{package.Name} {package.Version} implies no runtime version that this version of Studio knows. Update "
                 + "the tool, or use a released version of the libraries."
         );
+    }
+
+    // Whether every version a floating reference such as 8.* or 9.0.0-preview.* can resolve to comes before the first
+    // version that implements a runtime version. It says no when it cannot tell, such as for 9.* or 9.0.0-preview.1*.
+    private static bool IsFloatingBelow(string floating, SemanticVersion? first)
+    {
+        if (first is null)
+        {
+            return true;
+        }
+
+        int star = floating.AsSpan().IndexOf('*');
+        if (star <= 0 || floating[star - 1] is not ('.' or '-' or (>= 'a' and <= 'z') or (>= 'A' and <= 'Z')))
+        {
+            return false;
+        }
+
+        // Every version it resolves to starts with the text before the star. Unless the first version does too, the
+        // lowest of them shows on which side of the first version all of them are.
+        string prefix = floating.Substring(0, star);
+        if (first.Value.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string lowest = prefix.TrimEnd('.', '-');
+        int dash = lowest.AsSpan().IndexOf('-');
+        string core = dash < 0 ? lowest : lowest.Substring(0, dash);
+        string preRelease = dash < 0 ? string.Empty : lowest.Substring(dash);
+        while (core.Count(c => c == '.') < 2)
+        {
+            core += ".0";
+        }
+
+        return SemanticVersion.TryParse(core + preRelease, out SemanticVersion? low) && low < first;
     }
 
     // An app without Altinn.App.

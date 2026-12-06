@@ -17,9 +17,9 @@ public sealed class RuntimeVersionDecisionTests
     private static readonly RuntimeVersion _nine = Version(9);
 
     [Theory]
+    [InlineData("9.0.0-rc.1")]
+    [InlineData("9.0.0-rc.2")]
     [InlineData("9.0.0")]
-    [InlineData("9.0.0-preview.4")]
-    [InlineData("9.0.0-pr.1973.branch.bffb1113")]
     [InlineData("9.4.2")]
     public void Decide_GivesAFormAppTheRuntimeVersionItsLibrariesImply(string altinnApp)
     {
@@ -37,6 +37,11 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("8.11.0")]
     [InlineData("7.15.2")]
     [InlineData("8.*")]
+    [InlineData("9.0.0-preview.4")]
+    [InlineData("9.0.0-preview.17")]
+    [InlineData("9.0.0-pr.1973.branch.bffb1113")]
+    [InlineData("9.0.0-preview.*")]
+    [InlineData("9.0.0-pre*")]
     public void Decide_GivesLegacyToLibrariesFromBeforeTheFirstRuntimeVersion(string altinnApp)
     {
         Assert.IsType<RuntimeVersionDecision.Legacy>(Decide(FormApp(altinnApp), spec: null));
@@ -75,18 +80,29 @@ public sealed class RuntimeVersionDecisionTests
         AssertStopped(RuntimeVersionStopReason.UnknownRuntimeVersion, Decide(FormApp(altinnApp), spec: null));
     }
 
-    [Fact]
-    public void Decide_StopsForAFloatingVersionOfV9()
+    [Theory]
+    [InlineData("9.*")]
+    [InlineData("9.0.*")]
+    [InlineData("9.0.0-*")]
+    [InlineData("9.0.0-r*")]
+    [InlineData("9.0.0-preview.1*")]
+    public void Decide_StopsForAFloatingVersionThatCanResolveToOneThatImplementsTheContract(string altinnApp)
     {
-        AssertStopped(RuntimeVersionStopReason.AltinnAppVersionNotExact, Decide(FormApp("9.*"), spec: null));
+        AssertStopped(RuntimeVersionStopReason.AltinnAppVersionNotExact, Decide(FormApp(altinnApp), spec: null));
     }
 
-    [Fact]
-    public void Decide_StopsForADeploymentFileInALegacyApp()
+    [Theory]
+    [InlineData("8.11.0")]
+    [InlineData("9.0.0-preview.17")]
+    public void Decide_StopsForADeploymentFileInALegacyAppAndNamesTheFirstVersionToUpgradeTo(string altinnApp)
     {
-        AssertStopped(
-            RuntimeVersionStopReason.DeploymentFileInLegacyApp,
-            Decide(FormApp("8.11.0"), WithoutRuntimeVersion)
+        RuntimeVersionDecision decision = Decide(FormApp(altinnApp), WithoutRuntimeVersion);
+
+        AssertStopped(RuntimeVersionStopReason.DeploymentFileInLegacyApp, decision);
+        Assert.Contains(
+            "Upgrade to Altinn.App.Api 9.0.0-rc.1 or later",
+            ((RuntimeVersionDecision.Stopped)decision).Message,
+            StringComparison.Ordinal
         );
     }
 
