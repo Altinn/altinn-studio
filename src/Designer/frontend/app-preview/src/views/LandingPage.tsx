@@ -20,6 +20,7 @@ import { useSelectedTaskId } from 'app-shared/hooks/useSelectedTaskId';
 import { useLayoutSetsQuery } from 'app-shared/hooks/queries/useLayoutSetsQuery';
 import { usePreviewSessionQuery } from 'app-shared/hooks/queries/usePreviewSessionQuery';
 import { usePreviewSessionInstanceQuery } from 'app-shared/hooks/queries/usePreviewSessionInstanceQuery';
+import { usePreviewShowsForm } from 'app-shared/hooks/usePreviewParty';
 import {
   StudioAlert,
   StudioCenter,
@@ -127,6 +128,7 @@ const PreviewFrame = ({ taskId, selectedFormLayoutName, viewSize, pageUrl }: Pre
   const { org, app } = useStudioEnvironmentParams();
   const { t } = useTranslation();
   const { data: session, isError: isSessionError } = usePreviewSessionQuery(org, app);
+  const showsForm = usePreviewShowsForm(org, app);
   const { data: instance, isError: isInstanceError } = usePreviewSessionInstanceQuery(
     org,
     app,
@@ -142,7 +144,7 @@ const PreviewFrame = ({ taskId, selectedFormLayoutName, viewSize, pageUrl }: Pre
     );
   }
 
-  if (!session || !instance) {
+  if (!session || showsForm === undefined || (showsForm && !instance)) {
     return (
       <StudioCenter>
         <StudioSpinner aria-hidden spinnerTitle={t('preview.loading_preview_controller')} />
@@ -153,7 +155,12 @@ const PreviewFrame = ({ taskId, selectedFormLayoutName, viewSize, pageUrl }: Pre
   return (
     <iframe
       title={t('preview.title')}
-      src={pageUrl(session.url, instance.instanceId, taskId, selectedFormLayoutName)}
+      // A party the app doesn't let start it gets the app's start page, which says so, as in a running app.
+      src={
+        showsForm && instance
+          ? pageUrl(session.url, instance.instanceId, taskId, selectedFormLayoutName)
+          : session.url
+      }
       className={viewSize === 'desktop' ? classes.iframeDesktop : classes.iframeMobile}
     />
   );
