@@ -16,7 +16,7 @@ using Xunit;
 
 namespace Designer.Tests.Services;
 
-public class ReleaseAppReaderTests
+public class ReleaseAcceptorTests
 {
     private const string Org = "ttd";
     private const string App = "app";
@@ -25,13 +25,13 @@ public class ReleaseAppReaderTests
     private readonly Dictionary<string, long> _sizes = new(StringComparer.Ordinal);
 
     private static readonly AppContract Contract = Altinn.Studio.Common.AppContractResources.Read(
-        typeof(ReleaseAppReader).Assembly
+        typeof(ReleaseAcceptor).Assembly
     );
 
     private readonly Mock<IGiteaClient> _gitea = new();
     private readonly Dictionary<string, string> _files = new(StringComparer.Ordinal);
 
-    public ReleaseAppReaderTests()
+    public ReleaseAcceptorTests()
     {
         _gitea
             .Setup(g => g.GetTreeAsync(Org, App, Commit, It.IsAny<CancellationToken>()))
@@ -59,66 +59,69 @@ public class ReleaseAppReaderTests
     [Theory]
     [InlineData("8.11.0")]
     [InlineData("9.0.0-preview.17")]
-    public async Task ReadAsync_GivesAnAppFromBeforeTheContractNoRuntimeVersion(string libraryVersion)
+    public async Task Accept_GivesAnAppFromBeforeTheContractNoRuntimeVersion(string libraryVersion)
     {
         _files["App/App.csproj"] = Project(libraryVersion);
 
-        ReleaseApp version = await Read();
+        AcceptedRelease version = await Accept();
 
         Assert.Null(version.RuntimeVersion);
-        Assert.Equal(libraryVersion, version.FormsAppLibraryVersion);
-        Assert.Null(version.AppSpec);
+        Assert.Equal(libraryVersion, version.LibraryVersion?.Value);
+        Assert.Null(version.Spec?.Record());
     }
 
     [Theory]
     [InlineData("9.0.0")]
     [InlineData("9.0.0-rc.1")]
-    public async Task ReadAsync_GivesAV9AppRuntimeVersion9(string libraryVersion)
+    public async Task Accept_GivesAV9AppRuntimeVersion9(string libraryVersion)
     {
         _files["App/App.csproj"] = Project(libraryVersion);
 
-        ReleaseApp version = await Read();
+        AcceptedRelease version = await Accept();
 
         Assert.Equal(9, version.RuntimeVersion?.Number);
-        Assert.Equal(libraryVersion, version.FormsAppLibraryVersion);
-        Assert.Equal("""{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}""", version.AppSpec);
+        Assert.Equal(libraryVersion, version.LibraryVersion?.Value);
+        Assert.Equal("""{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}""", version.Spec?.Record());
     }
 
     [Fact]
-    public async Task ReadAsync_RecordsTheSpecOfAV9App()
+    public async Task Accept_RecordsTheSpecOfAV9App()
     {
         _files["App/App.csproj"] = Project("9.0.0");
         _files["deployment/app.yaml"] =
             DeploymentHeader + "spec:\n  scaling:\n    horizontal:\n      fixed:\n        replicas: 2\n";
 
-        ReleaseApp version = await Read();
+        AcceptedRelease version = await Accept();
 
         Assert.Equal(
             """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":2}}}}}""",
-            version.AppSpec
+            version.Spec?.Record()
         );
     }
 
     [Fact]
-    public async Task ReadAsync_GivesAnAppOfAnotherKindTheRuntimeVersionItSets()
+    public async Task Accept_GivesAnAppOfAnotherKindTheRuntimeVersionItSets()
     {
         _files["Dockerfile"] = "FROM scratch";
         _files["deployment/app.yaml"] = DeploymentHeader + "spec:\n  runtimeVersion: 9\n";
 
-        ReleaseApp version = await Read();
+        AcceptedRelease version = await Accept();
 
         Assert.Equal(9, version.RuntimeVersion?.Number);
-        Assert.Null(version.FormsAppLibraryVersion);
-        Assert.Equal("""{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"runtimeVersion":9}}""", version.AppSpec);
+        Assert.Null(version.LibraryVersion?.Value);
+        Assert.Equal(
+            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"runtimeVersion":9}}""",
+            version.Spec?.Record()
+        );
     }
 
     [Fact]
-    public async Task ReadAsync_ReadsOnlyTheFilesTheAppModelNeeds()
+    public async Task Accept_ReadsOnlyTheFilesTheAppModelNeeds()
     {
         _files["App/App.csproj"] = Project("9.0.0");
         _files["App/models/model.cs"] = "class Model {}";
 
-        await Read();
+        await Accept();
 
         _gitea.Verify(
             g => g.GetFileAsync(Org, App, "App/models/model.cs", Commit, It.IsAny<CancellationToken>()),
@@ -127,67 +130,67 @@ public class ReleaseAppReaderTests
     }
 
     [Fact]
-    public async Task ReadAsync_StopsForAnInvalidDeploymentFile()
+    public async Task Accept_StopsForAnInvalidDeploymentFile()
     {
         _files["App/App.csproj"] = Project("9.0.0");
         _files["deployment/app.yaml"] = DeploymentHeader + "spec:\n  replicaCount: 2\n";
 
-        var ex = await Assert.ThrowsAsync<ReleaseAppException>(Read);
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
 
         Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
         Assert.StartsWith("/spec/replicaCount: ", Assert.Single(ex.Details));
     }
 
     [Fact]
-    public async Task ReadAsync_StopsWhenAFormAppSetsARuntimeVersion()
+    public async Task Accept_StopsWhenAFormAppSetsARuntimeVersion()
     {
         _files["App/App.csproj"] = Project("9.0.0");
         _files["deployment/app.yaml"] = DeploymentHeader + "spec:\n  runtimeVersion: 9\n";
 
-        var ex = await Assert.ThrowsAsync<ReleaseAppException>(Read);
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
 
         Assert.Equal(ReleaseErrorCodes.RuntimeVersionUnclear, ex.Code);
         Assert.Contains("Remove spec.runtimeVersion", ex.Message);
     }
 
     [Fact]
-    public async Task ReadAsync_RefusesADeploymentFileTooLargeToRead()
+    public async Task Accept_RefusesADeploymentFileTooLargeToRead()
     {
         _files["App/App.csproj"] = Project("9.0.0");
         _files["deployment/app.yaml"] = DeploymentHeader;
         _sizes["deployment/app.yaml"] = 5 << 20;
 
-        var ex = await Assert.ThrowsAsync<ReleaseAppException>(Read);
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
 
         Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
         Assert.Contains("larger than 4 MiB", ex.Message);
     }
 
     [Fact]
-    public async Task ReadAsync_SkipsLargeFilesTheAppModelDoesNotNeed()
+    public async Task Accept_SkipsLargeFilesTheAppModelDoesNotNeed()
     {
         _files["App/App.csproj"] = Project("9.0.0");
         _files["App/wwwroot/video.mp4"] = string.Empty;
         _sizes["App/wwwroot/video.mp4"] = 50 << 20;
 
-        ReleaseApp version = await Read();
+        AcceptedRelease version = await Accept();
 
         Assert.Equal(9, version.RuntimeVersion?.Number);
     }
 
     [Fact]
-    public async Task ReadAsync_EscapesThePathOfEachFileItReads()
+    public async Task Accept_EscapesThePathOfEachFileItReads()
     {
         _files["App/App#1.csproj"] = Project("9.0.0");
 
-        ReleaseApp version = await Read();
+        AcceptedRelease version = await Accept();
 
         Assert.Equal(9, version.RuntimeVersion?.Number);
         _gitea.Verify(g => g.GetFileAsync(Org, App, "App/App%231.csproj", Commit, It.IsAny<CancellationToken>()));
     }
 
-    private Task<ReleaseApp> Read() =>
-        new ReleaseAppReader(_gitea.Object, Contract).ReadAsync(Org, App, Commit, CancellationToken.None);
+    private Task<AcceptedRelease> Accept() =>
+        new ReleaseAcceptor(_gitea.Object, Contract).Accept(Org, App, Commit, CancellationToken.None);
 
     private static string Project(string libraryVersion) =>
         $"<Project Sdk=\"Microsoft.NET.Sdk.Web\"><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{libraryVersion}\" /></ItemGroup></Project>";

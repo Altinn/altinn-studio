@@ -94,7 +94,7 @@ public class ReleasesController : ControllerBase
         {
             return Created(string.Empty, await _releaseService.CreateAsync(release));
         }
-        catch (ReleaseAppException ex)
+        catch (ReleaseRefusedException ex)
         {
             return BadRequest(
                 ProblemDetailsUtils.GenerateProblemDetails(ex, ex.Code, HttpStatusCode.BadRequest, [.. ex.Details])

@@ -44,7 +44,7 @@ public class ReleaseServiceTest
     private readonly Mock<IGiteaClient> _giteaClient;
     private const string Spec = """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}""";
 
-    private readonly Mock<IReleaseAppReader> _releaseAppReader = new();
+    private readonly Mock<IReleaseAcceptor> _releaseAcceptor = new();
     private readonly Mock<IAzureDevOpsBuildClient> _azureDevOpsBuildClient;
     private readonly Mock<IApiKeyService> _apiKeyService;
     private readonly Mock<ILogger<ReleaseService>> _logger;
@@ -83,11 +83,11 @@ public class ReleaseServiceTest
                 )
             )
             .ReturnsAsync((FileSystemObject)null);
-        _releaseAppReader
+        _releaseAcceptor
             .Setup(r =>
-                r.ReadAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())
+                r.Accept(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())
             )
-            .ReturnsAsync(new ReleaseApp(null, null, null));
+            .ReturnsAsync(AcceptedReleases.Of("8.11.0"));
     }
 
     [Fact]
@@ -102,10 +102,9 @@ public class ReleaseServiceTest
             Org = _org,
             App = _app,
         };
-        RuntimeVersion.TryCreate(9, out RuntimeVersion nine);
-        _releaseAppReader
-            .Setup(r => r.ReadAsync(_org, _app, releaseEntity.TargetCommitish, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ReleaseApp(nine, "9.0.0", Spec));
+        _releaseAcceptor
+            .Setup(r => r.Accept(_org, _app, releaseEntity.TargetCommitish, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AcceptedReleases.Of("9.0.0"));
         _releaseRepository
             .Setup(r =>
                 r.Get(
@@ -161,9 +160,9 @@ public class ReleaseServiceTest
             Org = _org,
             App = _app,
         };
-        _releaseAppReader
-            .Setup(r => r.ReadAsync(_org, _app, releaseEntity.TargetCommitish, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ReleaseAppException(ReleaseErrorCodes.RuntimeVersionUnclear, "unclear", []));
+        _releaseAcceptor
+            .Setup(r => r.Accept(_org, _app, releaseEntity.TargetCommitish, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ReleaseRefusedException(ReleaseErrorCodes.RuntimeVersionUnclear, "unclear", []));
         _releaseRepository
             .Setup(r =>
                 r.Get(
@@ -176,7 +175,7 @@ public class ReleaseServiceTest
             )
             .ReturnsAsync(new List<ReleaseEntity>());
 
-        await Assert.ThrowsAsync<ReleaseAppException>(() => CreateReleaseService().CreateAsync(releaseEntity));
+        await Assert.ThrowsAsync<ReleaseRefusedException>(() => CreateReleaseService().CreateAsync(releaseEntity));
 
         _azureDevOpsBuildClient.Verify(
             b => b.QueueAsync(It.IsAny<QueueBuildParameters>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
@@ -377,7 +376,7 @@ public class ReleaseServiceTest
             _releaseRepository.Object,
             _appScopesService.Object,
             _giteaClient.Object,
-            _releaseAppReader.Object,
+            _releaseAcceptor.Object,
             GetAzureDevOpsSettings(),
             _generalSettings,
             _apiKeyService.Object,
