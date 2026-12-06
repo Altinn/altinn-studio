@@ -25,6 +25,7 @@
     <ProjectReference Include="../../src/WorkflowEngine.Data/WorkflowEngine.Data.csproj" />
     <ProjectReference Include="../../src/WorkflowEngine.Models/WorkflowEngine.Models.csproj" />
     <ProjectReference Include="../../src/WorkflowEngine.Resilience/WorkflowEngine.Resilience.csproj" />
+    <ProjectReference Include="../WorkflowEngine.TestKit/WorkflowEngine.TestKit.csproj" />
   </ItemGroup>
 
   <ItemGroup>

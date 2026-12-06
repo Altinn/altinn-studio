@@ -5,6 +5,7 @@ using WorkflowEngine.Data.Context;
 using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests;
 
@@ -124,6 +125,7 @@ public sealed class WorkflowFailTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Equal(isHead, result.IsHead);
     }
 
+    [BreaksEngineInvariants("Sets a workflow Held without a mailbox.")]
     [Theory]
     [InlineData(PersistentItemStatus.Enqueued)]
     [InlineData(PersistentItemStatus.Processing)]

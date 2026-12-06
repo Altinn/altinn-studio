@@ -59,6 +59,44 @@ internal sealed class InFlightTracker(TimeProvider timeProvider)
         }
     }
 
+    /// <summary>
+    /// Cancels the in-flight workflows whose lease the database no longer shows, so this host stops running a
+    /// workflow another worker may hold. Returns how many it canceled.
+    /// </summary>
+    /// <remarks>
+    /// A workflow counts only if it is still tracked under the same lease and is still <c>Processing</c> in memory.
+    /// The handler sets a new status in memory before the write-back that clears its own lease, so a workflow this
+    /// host has just finished is never taken for one it lost. A workflow tracked again under a new lease is left
+    /// alone too.
+    /// </remarks>
+    public int CancelLostLeases(IEnumerable<(Guid WorkflowId, Guid LeaseToken)> lost)
+    {
+        var canceled = 0;
+        foreach (var (workflowId, leaseToken) in lost)
+        {
+            if (!_workflows.TryGetValue(workflowId, out var entry))
+                continue;
+
+            var workflow = entry.Workflow;
+            if (workflow.LeaseToken != leaseToken || workflow.Status != PersistentItemStatus.Processing)
+                continue;
+
+            workflow.LeaseLost = true;
+            try
+            {
+                entry.Cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // CTS was already disposed by the worker finishing — benign race
+            }
+
+            canceled++;
+        }
+
+        return canceled;
+    }
+
     public IReadOnlyList<Guid> GetSnapshotIds() => [.. _workflows.Keys];
 
     /// <summary>

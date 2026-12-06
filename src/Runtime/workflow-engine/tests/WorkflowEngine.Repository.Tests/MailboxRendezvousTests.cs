@@ -10,6 +10,7 @@ using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
 using WorkflowEngine.Telemetry;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests;
 
@@ -267,6 +268,7 @@ public sealed class MailboxRendezvousTests(PostgresFixture fixture) : IAsyncLife
         Assert.Equal(PersistentItemStatus.Enqueued, await StatusOf(parked));
     }
 
+    [BreaksEngineInvariants("Clears a release stamp to isolate the close's other guard.")]
     [Fact]
     public async Task Close_LeavesARunningReceiverAloneEvenWithNoReleaseStampToExcludeIt()
     {

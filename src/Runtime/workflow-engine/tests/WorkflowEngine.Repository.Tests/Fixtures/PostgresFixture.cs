@@ -10,10 +10,11 @@ using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Data.Services;
 using WorkflowEngine.Models;
 using WorkflowEngine.Resilience;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests.Fixtures;
 
-public sealed class PostgresFixture : IAsyncLifetime
+public sealed class PostgresFixture : IAsyncLifetime, IEngineDatabaseFixture
 {
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18").Build();
     private readonly ConcurrencyLimiter _limiter = new(50, 50, 5);
@@ -46,6 +47,8 @@ public sealed class PostgresFixture : IAsyncLifetime
     );
 
     public string ConnectionString => _container.GetConnectionString();
+
+    public string EngineConnectionString => ConnectionString;
 
     internal EngineSettings Settings => _settings.Value;
 
