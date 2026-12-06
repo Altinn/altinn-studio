@@ -10,9 +10,10 @@ using WorkflowActivityStatus = Altinn.App.Core.Internal.Process.Elements.Workflo
 namespace Altinn.App.Integration.Tests.WorkflowEngine;
 
 /// <summary>
-/// A step whose answer is lost after its save, through a real engine and Storage. The scenario answers the engine
-/// with a 500 for the step's first run, after the save. The engine runs the step again and flags it, so the app finds
-/// the committed save and goes on from it without running the step's handler a second time.
+/// A step run again after its save, through a real engine and Storage. A run the engine flags, after a lost answer or a
+/// failure, finds the committed save and goes on from it without running the step's handler. A run it does not flag
+/// reads files as they are now, so it fails retryably on a file the committed run changed, and the flagged retry goes
+/// on from the save.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection(WorkflowEngineTestCollection.Name)]
@@ -22,7 +23,7 @@ public class WorkflowEngineStepRerunTests(ITestOutputHelper output, AppFixtureCl
     private const string Scenario = "workflow-engine-step-rerun";
 
     [Fact]
-    public async Task ProcessNext_StageWhoseAnswerIsLostAfterItsSave_RunsItsHandlerOnceAndCompletes()
+    public async Task ProcessNext_StageThatChangedFiles_AnUnflaggedReCheckFailsAtTheReadAndTheFlaggedRetryFollowsTheSave()
     {
         await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, scenario: Scenario);
         var fixture = fixtureScope.Fixture;
@@ -47,10 +48,12 @@ public class WorkflowEngineStepRerunTests(ITestOutputHelper output, AppFixtureCl
             logs,
             "StepRerun.StoreFiles.Run1.Completed",
             "StepRerun.ReplaceAndRemove.Run1.Read:replaced-v1+removed-v1",
-            "StepRerun.AnswerLost"
+            "StepRerun.AnswerDeferred",
+            "StepRerun.ReplaceAndRemove.Run2.Started"
         );
         Assert.DoesNotContain("StepRerun.StoreFiles.Run2", logs);
-        Assert.DoesNotContain("StepRerun.ReplaceAndRemove.Run2", logs);
+        Assert.DoesNotContain("StepRerun.ReplaceAndRemove.Run2.Read", logs);
+        Assert.DoesNotContain("StepRerun.ReplaceAndRemove.Run3", logs);
 
         using var download = await fixture.Instances.Download(token, instance);
         Assert.Equal("Task_2", download.Instance.Data.Model!.Process.CurrentTask!.ElementId);

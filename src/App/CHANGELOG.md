@@ -18,6 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: A service task step that the previous version saved, and that runs again after the upgrade, fails, also when resumed. To finish it, resume it on the previous version. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 - Breaking: A service task step that saves through `OverrideAuthenticationMethod`, with a token that does not carry the organization that owns the instance, now fails. Storage lets only that organization store a step's result. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 - Breaking: A step that the workflow engine runs again after a failed, timed-out or interrupted attempt first asks Storage whether its save is committed. This needs a Storage and LocalTest that answer that question. With an older one, such a step fails. ([#22336](https://github.com/Altinn/altinn-studio/pull/22336))
+- A workflow step no longer reads old content of a file that an overlapping attempt of the same step replaced or deleted. It fails and is retried, and the retry goes on from that attempt's save, so payments are not terminated twice and signees not notified twice. Catching a replaced file's read exception no longer lets the step go on. ([#22339](https://github.com/Altinn/altinn-studio/pull/22339))
 
 ### Fixed
 

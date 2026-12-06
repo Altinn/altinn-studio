@@ -1074,15 +1074,11 @@ public class WorkflowEngineCallbackControllerTests
     }
 
     [Fact]
-    public async Task ExecuteCommand_WhenLazyReadFindsReplacedContent_ReadsTheBlobVersionTheStateCaptured()
+    public async Task ExecuteCommand_WhenAFileWasReplacedSinceTheState_FailsRetryablyAtTheReadAndSavesNothing()
     {
         var serviceTask = new LazyReadServiceTask(Guid.NewGuid());
         await using ControllerSetup setup = CreateLazyReadSetup(serviceTask, "captured"u8.ToArray());
-        setup.Services.Storage.AddDataRaw(
-            serviceTask.DataElementId,
-            "replaced"u8.ToArray(),
-            StorageClientInterceptor.CreateBlobVersionId(2)
-        );
+        ReplaceTheFileInStorage(setup, serviceTask.DataElementId);
 
         IActionResult result = await setup.Execute(
             ExecuteServiceTask.Key,
@@ -1091,45 +1087,10 @@ public class WorkflowEngineCallbackControllerTests
             collectionKey: "service-task-chain"
         );
 
-        Assert.IsType<OkObjectResult>(result);
-        Assert.Equal("captured"u8.ToArray(), serviceTask.ReadData);
-        // A read changes nothing, so the step's save carries its result alone.
-        StorageInstanceMutationRequest mutation = DeserializeMutationRequest(
-            Assert.Single(GetMutationRequests(setup.Services)).RequestBody!
-        );
-        Assert.Equal("""{"kind":"completed"}""", mutation.CallerResult);
-        Assert.Empty(mutation.UpdateDataElements);
-    }
-
-    [Fact]
-    public async Task ExecuteCommand_WhenLazyReadFindsReplacedContentAndStorageNoLongerKeepsTheCapturedVersion_ReturnsConflict()
-    {
-        var serviceTask = new LazyReadServiceTask(Guid.NewGuid());
-        await using ControllerSetup setup = CreateLazyReadSetup(serviceTask, "captured"u8.ToArray());
-        setup.Services.Storage.AddDataRaw(
-            serviceTask.DataElementId,
-            "replaced"u8.ToArray(),
-            StorageClientInterceptor.CreateBlobVersionId(2)
-        );
-        setup.Services.Storage.CleanUpDetachedBlobVersions();
-
-        IActionResult result = await setup.Execute(
-            ExecuteServiceTask.Key,
-            stepId: Guid.NewGuid(),
-            LazyReadServiceTask.CommandPayload
-        );
-
-        var conflict = Assert.IsType<ConflictObjectResult>(result);
-        Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
-        var problem = Assert.IsType<ProblemDetails>(conflict.Value);
-        Assert.Equal("Data element content conflict", problem.Title);
-        Assert.Contains("Reload the instance data and retry the request.", problem.Detail, StringComparison.Ordinal);
-        Assert.Contains(serviceTask.DataElementId.ToString(), problem.Detail, StringComparison.Ordinal);
+        AssertStaleRead(result);
         var contentRequest = Assert.Single(
             setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Get
-                && request.RequestUrl?.AbsolutePath.Contains("/versions/", StringComparison.Ordinal) != true
+            request => request.RequestMethod == HttpMethod.Get && request.RequestUrl!.AbsolutePath.Contains("/data/")
         );
         Assert.Equal(
             StorageClientInterceptor.CreateDataETag(1),
@@ -1138,22 +1099,22 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Empty(GetMutationRequests(setup.Services));
     }
 
-    [Fact]
-    public async Task ExecuteCommand_WhenSaveBuildsOnACapturedVersionSomethingElseReplaced_FailsAsStaleAndKeepsTheOtherChange()
+    public static TheoryData<string> ResultsAfterACaughtStaleRead => ["completed", "defer", "permanent failure"];
+
+    [Theory]
+    [MemberData(nameof(ResultsAfterACaughtStaleRead))]
+    public async Task ExecuteCommand_WhenTheHandlerCatchesAStaleRead_FailsRetryablyWhateverItReturns(string returned)
     {
-        var serviceTask = new LazyReadServiceTask(Guid.NewGuid(), contentToSave: "from the callback"u8.ToArray());
+        ServiceTaskResult afterTheCatch = returned switch
+        {
+            "completed" => ServiceTaskResult.Completed(),
+            "defer" => ServiceTaskResult.Defer(TimeSpan.FromMinutes(1)),
+            "permanent failure" => ServiceTaskResult.FailedPermanent("the file is not as expected"),
+            _ => throw new ArgumentOutOfRangeException(nameof(returned), returned, null),
+        };
+        var serviceTask = new LazyReadServiceTask(Guid.NewGuid(), resultAfterAFailedRead: afterTheCatch);
         await using ControllerSetup setup = CreateLazyReadSetup(serviceTask, "captured"u8.ToArray());
-        setup.Services.Storage.AddDataRaw(
-            serviceTask.DataElementId,
-            "replaced"u8.ToArray(),
-            StorageClientInterceptor.CreateBlobVersionId(2)
-        );
-        setup.Services.Storage.SetStorageVersions(
-            InstanceOwnerPartyId,
-            setup.InstanceGuid,
-            instanceVersion: 2,
-            processStateVersion: 1
-        );
+        ReplaceTheFileInStorage(setup, serviceTask.DataElementId);
 
         IActionResult result = await setup.Execute(
             ExecuteServiceTask.Key,
@@ -1162,60 +1123,72 @@ public class WorkflowEngineCallbackControllerTests
             collectionKey: "service-task-chain"
         );
 
-        Assert.Equal("captured"u8.ToArray(), serviceTask.ReadData);
-        var objectResult = Assert.IsType<ObjectResult>(result);
-        Assert.Equal(StatusCodes.Status422UnprocessableEntity, objectResult.StatusCode);
-        Assert.Equal("StoragePreconditionFailedException", Assert.IsType<ProblemDetails>(objectResult.Value).Title);
-        StorageClientInterceptor.RequestResponse mutationRequest = Assert.Single(GetMutationRequests(setup.Services));
-        Assert.Equal(
-            "1",
-            mutationRequest
-                .RequestHeaders.GetValues(StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName)
-                .Single()
-        );
-        StorageInstanceMutationUpdateDataElement update = Assert.Single(
-            DeserializeMutationRequest(mutationRequest.RequestBody!).UpdateDataElements
-        );
-        Assert.Equal(StorageClientInterceptor.CreateBlobVersionId(1), update.ExpectedCurrentBlobVersion);
-        var (_, storedData) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
-        Assert.Equal("replaced"u8.ToArray(), storedData[serviceTask.DataElementId.ToString()]);
+        AssertStaleRead(result);
+        Assert.Empty(GetMutationRequests(setup.Services));
     }
 
+    /// <summary>
+    /// An attempt that overlaps the one that committed reads the file that attempt replaced, so it fails retryably. The
+    /// engine flags the retry, which goes on from the committed save without running the handler again.
+    /// </summary>
     [Fact]
-    public async Task ExecuteCommand_StepThatReplacedAFileRunAgainAfterItsSaveWasCommitted_Completes()
+    public async Task ExecuteCommand_StepThatReplacedAFile_AnOverlappingRunFailsRetryablyAndTheFlaggedRetryFollowsTheSave()
     {
         var serviceTask = new LazyReadServiceTask(Guid.NewGuid(), contentToSave: "rewritten"u8.ToArray());
         await using ControllerSetup setup = CreateLazyReadSetup(serviceTask, "captured"u8.ToArray());
         Guid stepId = Guid.NewGuid();
 
-        IActionResult lostAnswer = await setup.Execute(
+        IActionResult committed = await setup.Execute(
             ExecuteServiceTask.Key,
             stepId,
             LazyReadServiceTask.CommandPayload,
             collectionKey: "service-task-chain"
         );
-        IActionResult retry = await setup.Execute(
+        IActionResult overlapping = await setup.Execute(
             ExecuteServiceTask.Key,
             stepId,
             LazyReadServiceTask.CommandPayload,
             collectionKey: "service-task-chain"
+        );
+        IActionResult flagged = await setup.Execute(
+            ExecuteServiceTask.Key,
+            stepId,
+            LazyReadServiceTask.CommandPayload,
+            collectionKey: "service-task-chain",
+            previousAttemptUnsettled: true
         );
 
-        WorkflowCallbackState savedState = setup.DeserializeState(
-            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(lostAnswer).Value).State!
+        WorkflowCallbackState committedState = setup.DeserializeState(
+            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(committed).Value).State!
         );
-        WorkflowCallbackState retriedState = setup.DeserializeState(
-            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(retry).Value).State!
+        AssertStaleRead(overlapping);
+        WorkflowCallbackState followedState = setup.DeserializeState(
+            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(flagged).Value).State!
         );
-        Assert.Equal("captured"u8.ToArray(), serviceTask.ReadData);
-        Assert.Equal(savedState.InstanceVersion, retriedState.InstanceVersion);
+        Assert.Equal(2, serviceTask.Runs);
+        Assert.Equal(committedState.InstanceVersion, followedState.InstanceVersion);
         Assert.Equal(
-            Assert.Single(savedState.Instance.Data).BlobVersionId,
-            Assert.Single(retriedState.Instance.Data).BlobVersionId
+            Assert.Single(committedState.Instance.Data).BlobVersionId,
+            Assert.Single(followedState.Instance.Data).BlobVersionId
         );
         var (_, storedData) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
         Assert.Equal("rewritten"u8.ToArray(), storedData[serviceTask.DataElementId.ToString()]);
-        Assert.Equal(2, GetMutationRequests(setup.Services).Count);
+    }
+
+    private static void ReplaceTheFileInStorage(ControllerSetup setup, Guid dataElementId) =>
+        setup.Services.Storage.AddDataRaw(
+            dataElementId,
+            "replaced"u8.ToArray(),
+            StorageClientInterceptor.CreateBlobVersionId(2)
+        );
+
+    private static void AssertStaleRead(IActionResult result)
+    {
+        var objectResult = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status500InternalServerError, objectResult.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(objectResult.Value);
+        Assert.Equal("Stale Read", problem.Title);
+        Assert.False(problem.Extensions.ContainsKey("nonRetryable"));
     }
 
     private static ControllerSetup CreateLazyReadSetup(LazyReadServiceTask serviceTask, byte[] capturedContent) =>
@@ -1253,7 +1226,9 @@ public class WorkflowEngineCallbackControllerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ExecuteCommand_PaymentCleanupRunAgainAfterItsSaveWasCommitted_Completes(bool abandon)
+    public async Task ExecuteCommand_PaymentCleanup_AnOverlappingRunFailsRetryablyAndTheFlaggedRetryFollowsTheSave(
+        bool abandon
+    )
     {
         Guid paymentDataElementId = Guid.NewGuid();
         var paymentProcessor = new Mock<IPaymentProcessor>(MockBehavior.Strict);
@@ -1350,30 +1325,34 @@ public class WorkflowEngineCallbackControllerTests
         string commandPayload = CommandPayloadSerializer.Serialize(new ProcessTaskStagePayload(StageIndex: 0))!;
         Guid stepId = Guid.NewGuid();
 
-        IActionResult lostAnswer = await setup.Execute(commandKey, stepId, commandPayload);
-        IActionResult retry = await setup.Execute(commandKey, stepId, commandPayload);
+        IActionResult committed = await setup.Execute(commandKey, stepId, commandPayload);
+        IActionResult overlapping = await setup.Execute(commandKey, stepId, commandPayload);
+        IActionResult flagged = await setup.Execute(commandKey, stepId, commandPayload, previousAttemptUnsettled: true);
 
-        WorkflowCallbackState savedState = setup.DeserializeState(
-            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(lostAnswer).Value).State!
+        WorkflowCallbackState committedState = setup.DeserializeState(
+            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(committed).Value).State!
         );
-        WorkflowCallbackState retriedState = setup.DeserializeState(
-            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(retry).Value).State!
+        var overlappingFailure = Assert.IsType<ObjectResult>(overlapping);
+        Assert.Equal(StatusCodes.Status500InternalServerError, overlappingFailure.StatusCode);
+        Assert.False(Assert.IsType<ProblemDetails>(overlappingFailure.Value).Extensions.ContainsKey("nonRetryable"));
+        WorkflowCallbackState followedState = setup.DeserializeState(
+            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(flagged).Value).State!
         );
-        Assert.Empty(savedState.Instance.Data);
-        Assert.Empty(retriedState.Instance.Data);
-        Assert.Equal(savedState.InstanceVersion, retriedState.InstanceVersion);
-        Assert.Equal(savedState.ProcessStateVersion, retriedState.ProcessStateVersion);
+        Assert.Empty(committedState.Instance.Data);
+        Assert.Empty(followedState.Instance.Data);
+        Assert.Equal(committedState.InstanceVersion, followedState.InstanceVersion);
+        Assert.Equal(committedState.ProcessStateVersion, followedState.ProcessStateVersion);
         var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
         Assert.Empty(storedInstance.Data);
-        Assert.All(
-            GetMutationRequests(setup.Services),
-            request =>
-                Assert.Equal(
-                    stepId.ToString(),
-                    request.RequestHeaders.GetValues(StoragePreconditionHeaders.IdempotencyKeyHeaderName).Single()
-                )
+        paymentProcessor.Verify(
+            processor =>
+                processor.TerminatePayment(
+                    It.IsAny<Instance>(),
+                    It.IsAny<PaymentInformation>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
         );
-        Assert.Equal(2, GetMutationRequests(setup.Services).Count);
     }
 
     [Fact]
@@ -1936,7 +1915,11 @@ public class WorkflowEngineCallbackControllerTests
         }
     }
 
-    private sealed class LazyReadServiceTask(Guid dataElementId, byte[]? contentToSave = null) : IServiceTask
+    private sealed class LazyReadServiceTask(
+        Guid dataElementId,
+        byte[]? contentToSave = null,
+        ServiceTaskResult? resultAfterAFailedRead = null
+    ) : IServiceTask
     {
         public const string ServiceTaskType = "LazyReadForCallbackTest";
 
@@ -1945,7 +1928,7 @@ public class WorkflowEngineCallbackControllerTests
 
         public Guid DataElementId => dataElementId;
 
-        public byte[]? ReadData { get; private set; }
+        public int Runs { get; private set; }
 
         public string Type => ServiceTaskType;
 
@@ -1953,9 +1936,16 @@ public class WorkflowEngineCallbackControllerTests
 
         public async Task<ServiceTaskResult> Execute(StageContext context)
         {
-            ReadData = (
-                await context.InstanceDataMutator.GetBinaryData(new DataElementIdentifier(dataElementId))
-            ).ToArray();
+            Runs++;
+            try
+            {
+                await context.InstanceDataMutator.GetBinaryData(new DataElementIdentifier(dataElementId));
+            }
+            catch (Exception) when (resultAfterAFailedRead is not null)
+            {
+                return resultAfterAFailedRead;
+            }
+
             if (contentToSave is not null)
             {
                 context.InstanceDataMutator.UpdateBinaryDataElement(

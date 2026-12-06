@@ -43,7 +43,7 @@ public sealed class DecidesOnceServiceTask : IServiceTask
 
         if (run == 1)
         {
-            AnswerLoss.LoseThisAnswer();
+            AnswerReplacement.LoseThisAnswer();
             SnapshotLogger.LogInfo("StepRerun.Decide.Run1.EndedTheTask");
             return Task.FromResult(ServiceTaskResult.EndTask());
         }

@@ -56,9 +56,8 @@ and returns the re-signed state.
 | 200 with a `defer` part | The step waits. The engine parks the workflow and runs the step again later.                  |
 | 401                     | The callback token is missing, invalid or expired, or does not cover the instance or command. |
 | 404                     | No command has the key. The problem details carry the `nonRetryable` marker.                  |
-| 409                     | A binary element changed and its captured version is gone. See [known gaps](#known-gaps).     |
 | 422                     | A permanent failure, such as invalid state or a stale save.                                   |
-| 500                     | A retryable failure, including an exception that a command throws.                            |
+| 500                     | A retryable failure, including an exception that a command throws and a stale read.           |
 
 - The 404 and 422 answers set `nonRetryable: true` in their problem details. The engine fails the step on a 4xx other
   than 408, 418 and 429, but retries a 404 without the marker, since that means no route matched: a pod on an app
@@ -134,18 +133,21 @@ run saved, whether it runs after a lost answer, after a failed enqueue or alongs
 
 A callback of another command with nothing to save skips Storage.
 
-A callback reads a binary element by the blob version its state lists, which Storage serves to the service owner. An
-attempt that runs while another attempt of the step saves does not find that save before its handler, and gets the
-state the other attempt got. That state lists the data elements as they were before the save, so an element the step
-deleted or replaced is no longer in Storage as the state lists it. The attempt still reads what the other one read,
-and its save reaches the replay.
+A callback reads a binary element as it is now, with the blob version its state lists as the precondition. When the
+element was replaced after the state was captured, the read is stale: it throws, and the callback fails retryably
+whatever the handler does with the exception. The step can only go on from the save of the attempt that replaced the
+element, and the engine flags the retry, which finds that save before its handler runs. Going on with the old content
+would repeat what the other attempt did with it, such as a second delegation and notification of signees. A deleted
+element is read without that rule: its 404 fails the step retryably unless the handler catches it, because Storage also
+answers 404 for an element that has not changed, such as one whose blob is lost.
 
-Every callback reads this way, not only an attempt that overlaps another. If something else replaced the element, the
-callback's save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or
-refuses to serve it, the callback reads the element as it is now and fails if its content has changed.
+While the instance is processing, Storage refuses every write of a binary element except the workflow's own saves, and
+the steps that run after the release read no files. So only another attempt of the same step changed the element: one
+that overlapped this attempt, or one more than 48 hours earlier, as the [known gaps](#known-gaps) describe. A re-check
+after a deferral is not flagged, so it meets an overlapping attempt's change at the read.
 
-Storage keeps a deleted or replaced version for seven days, and the record it replays a committed save from for 48
-hours by default. The engine retries a step for a day by default, which is inside both limits.
+Storage keeps the record it replays a committed save from for 48 hours by default. The engine retries a step for a
+day by default, which is inside that limit.
 
 - Storage allows standalone data value patches and read status updates while the instance is processing, without
   changing its versions. A patch changes only the keys it sends, so writers that need more than last-writer-wins own
@@ -350,12 +352,10 @@ app does not guard against it. Names would not help either, since a redeploy can
 
 ## Known gaps
 
-- An attempt that reads a binary data element after an earlier attempt of the step deleted or replaced it depends on
-  Storage still having the version the state lists. That happens only when the lookup does not find the earlier
-  attempt's save: the attempts overlap, or the step runs again more than 48 hours after the save, when Storage no
-  longer keeps its idempotency record. Storage keeps the version for seven days. After that the read fails: a 409 for
-  replaced content, and a 500 that the engine retries for a deleted element. A run between 48 hours and seven days
-  after the save reads the version, but its save is refused as stale, which the callback answers with a 422.
+- A step that runs again more than 48 hours after a save that deleted or replaced a file the step reads does not go
+  on. Storage no longer keeps the save's idempotency record, so the lookup does not find the save, and the read fails
+  retryably on every attempt until the engine gives up. For a replaced file, that is a day of retries where the step's
+  save would have been refused as stale at once.
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
   after the commit of the final transition therefore shows only in the failure alert, and an operator resumes the
   workflow with the engine's [resume API](../../../Runtime/workflow-engine/docs/technical-guide.md#resume).
