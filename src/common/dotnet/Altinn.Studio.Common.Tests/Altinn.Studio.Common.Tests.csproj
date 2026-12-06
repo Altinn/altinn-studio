@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <Content Include="../../app-contract/testdata/**" LinkBase="AppContract" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../domain-tests/*.json" LinkBase="DomainTests" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../../app-contract/app-contract.props" />
 </Project>

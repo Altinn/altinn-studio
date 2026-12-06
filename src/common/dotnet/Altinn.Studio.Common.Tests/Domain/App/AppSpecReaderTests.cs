@@ -18,6 +18,7 @@ using Assert = Xunit.Assert;
 public sealed class AppSpecReaderTests
 {
     private const string ExpectPrefix = "# expect: ";
+    private const string EnvironmentsSuffix = ".environments.json";
 
     private static readonly string _fixtures = Path.Combine(AppContext.BaseDirectory, "AppContract", "app-yaml");
 
@@ -93,21 +94,31 @@ public sealed class AppSpecReaderTests
         Assert.Equal(AppSpecProblemKind.Syntax, Assert.Single(invalid.Problems).Kind);
     }
 
-    [Fact]
-    public void ForEnvironment_ReplacesEachSettingTheEnvironmentHas()
+    public static TheoryData<string> FilesWithEnvironments() =>
+        [
+            .. Directory
+                .GetFiles(Path.Combine(_fixtures, "valid"), "*" + EnvironmentsSuffix)
+                .Select(Path.GetFileName)
+                .OfType<string>()
+                .Order(StringComparer.Ordinal),
+        ];
+
+    // Beside a file with environments is the settings each environment gets, and one the file doesn't name.
+    [Theory]
+    [MemberData(nameof(FilesWithEnvironments))]
+    public void ForEnvironment_GivesTheSettingsInTheFixture(string name)
     {
-        AppSpec spec = Spec("environments.yaml");
+        AppSpec spec = Spec(name.Replace(EnvironmentsSuffix, ".yaml", StringComparison.Ordinal));
+        JsonObject expected = JsonNode.Parse(File.ReadAllText(Path.Combine(_fixtures, "valid", name)))!.AsObject();
 
-        DeploymentSettings production = spec.ForEnvironment(RuntimeEnvironment.Production);
-        DeploymentSettings tt02 = spec.ForEnvironment(RuntimeEnvironment.TT02);
-        DeploymentSettings at22 = spec.ForEnvironment(RuntimeEnvironment.Parse("at22"));
-
-        Assert.Equal(3, Assert.IsType<HorizontalScaling.Fixed>(production.Scaling.Horizontal).Replicas);
-        Assert.Equal(spec.Settings.Scaling.Vertical, production.Scaling.Vertical);
-        Assert.Empty(Assert.IsType<SecretAccess.Named>(production.Secrets).Names);
-        Assert.Equal(375, Assert.IsType<HorizontalScaling.Autoscaling>(tt02.Scaling.Horizontal).CpuUtilization);
-        Assert.Equal(spec.Settings.Secrets, tt02.Secrets);
-        Assert.Equal(spec.Settings, at22);
+        Assert.NotEmpty(expected);
+        foreach ((string environment, JsonNode? settings) in expected)
+        {
+            JsonNode actual = JsonNode.Parse(
+                AppSpecJson.WriteSettings(spec.ForEnvironment(RuntimeEnvironment.Parse(environment)))
+            )!;
+            Assert.True(JsonNode.DeepEquals(settings, actual), $"{environment} gets {actual.ToJsonString()}");
+        }
     }
 
     private static AppSpec Spec(string validFile) =>
