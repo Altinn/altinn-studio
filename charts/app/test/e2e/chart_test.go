@@ -23,7 +23,7 @@ func version(t *testing.T, base string) string {
 // An app installs from the chart that its ring's tag points at.
 func TestInstallFromTheRingsChart(t *testing.T) {
 	c := connect(t)
-	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.14.0"), "at_ring1")
+	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
 	c.followRing(t, "at_ring1", chart)
 
 	helmRelease := c.helmRelease(t, "template", "at22")
@@ -41,7 +41,7 @@ func TestInstallFromTheRingsChart(t *testing.T) {
 func TestMoveToTheRingsChartInPlace(t *testing.T) {
 	c := connect(t)
 	c.legacySource(t)
-	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.14.0"), "at_ring1")
+	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
 	c.followRing(t, "at_ring1", chart)
 
 	for fixture, release := range map[string]string{

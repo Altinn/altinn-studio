@@ -4,6 +4,9 @@ Altinn Studio operator is a Kubernetes operator with multiple controllers in
 [`internal/controller`](internal/controller). It runs in each service owner's
 [runtime cluster](../../../docs/infrastructure/environments.md#runtime-clusters).
 
+The module also holds the [renderer](cmd/apprelease), which [deploy-app.yaml](../../App/azure-pipelines/deploy-app.yaml)
+runs to write the `HelmRelease` of a release with a runtime version.
+
 ## Development
 
 The [Makefile](Makefile) defines the build, test, and lint commands. Tests require Docker or Podman.

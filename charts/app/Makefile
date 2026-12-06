@@ -18,8 +18,9 @@ stop:
 test-e2e:
 	cd test && go run ./cmd/tester test
 
-# APPS: a checkout of the deployed apps from altinn-fleet. BASE: the chart to compare with.
+# The deployed apps' source from altinn-fleet is private, so this runs only locally.
+# APPS: a checkout of the deployed apps. BASE: the chart to compare with.
 compare-fleet:
 	@test -n "$(APPS)" -a -n "$(BASE)" || (echo "Set APPS and BASE" >&2; exit 1)
-	cd test && go run ./cmd/compare-fleet --apps $(abspath $(APPS))/prod --environment production --base $(abspath $(BASE)) --ignore-chart-label
-	cd test && go run ./cmd/compare-fleet --apps $(abspath $(APPS))/tt02 --environment tt02 --base $(abspath $(BASE)) --ignore-chart-label
+	cd test && go run ./cmd/compare-fleet --apps $(abspath $(APPS))/prod --environment production --base $(abspath $(BASE)) --ignore-chart-label --ignore-default-strategy
+	cd test && go run ./cmd/compare-fleet --apps $(abspath $(APPS))/tt02 --environment tt02 --base $(abspath $(BASE)) --ignore-chart-label --ignore-default-strategy

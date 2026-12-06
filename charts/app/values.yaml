@@ -1,5 +1,9 @@
 replicaCount: 2
 
+# The app runs as one instance, and never two at once, also during a deploy. The renderer sets it for an app whose
+# app spec asks for it.
+singleInstance: false
+
 autoscaling:
   enabled: true
   replicas:
@@ -135,12 +139,29 @@ appSecrets:
 # app, which keeps the setup v8 apps have always had. Version 9's setup sets 9.
 runtimeVersion: 0
 
-# Probes for runtime version 9, in place of startup, readiness and liveness below. All three call the same path. The
-# startup probe gives the app 2 minutes to answer and holds off the others, so they need no initial delay. Readiness
-# takes a pod that stops answering out of the Service after about 10 seconds, and liveness restarts it after 30 to 40.
-# No timeout exceeds its period.
+# The app's APIM subscription key for the platform proxy, which the chart writes into a Secret in the proxy's
+# namespace. Version 9's setup sets it, and its pods get no key.
+platformProxy:
+  subscriptionKey: ""
+
+# The app in runtime version 9: org, name, version, the release's tag, and environment, the environment's name as
+# deployment/app.yaml names it.
+app: {}
+
+# Runtime version 9's ports and health checks, as the app contract names them. The renderer sets them.
+ports: []
+health: {}
+
+# Where runtime version 9 mounts the runtime directory and the data protection keys.
+runtime:
+  directory: /mnt/altinn-runtime
+  keysDirectory: /mnt/keys
+
+# The timing of runtime version 9's health checks, in place of startup, readiness and liveness below. The startup
+# check gives the app 2 minutes to answer and holds off the others, so they need no initial delay. Readiness takes a
+# pod that stops answering out of the Service after about 10 seconds, and liveness restarts it after 30 to 40. No
+# timeout exceeds its period.
 probes:
-  path: /health
   startup:
     failureThreshold: 120
     periodSeconds: 1

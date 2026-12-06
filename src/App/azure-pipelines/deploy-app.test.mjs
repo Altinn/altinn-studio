@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -274,4 +274,38 @@ test('apps read Application Insights from the cluster, not from the deploy', (t)
       'AppSettings__AppVersion',
     ],
   );
+});
+
+test('the runtime version is read from the label the contract names', (t) => {
+  const labelsStep = pipeline.steps.find(
+    (step) => step.displayName === 'Extract app scopes from docker image',
+  );
+  assert.ok(labelsStep?.inputs.inlineScript, 'the step that reads the labels must exist');
+  const contract = JSON.parse(
+    readFileSync(new URL('../../common/app-contract/app-contract.json', import.meta.url), 'utf8'),
+  );
+  const dir = mkdtempSync(join(tmpdir(), 'deployment-labels-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'az'), '#!/bin/sh\n');
+  writeFileSync(
+    join(dir, 'docker'),
+    '#!/bin/sh\n[ "$1" = image ] && printf \'%s\\n\' "$LABELS" || true\n',
+  );
+  chmodSync(join(dir, 'az'), 0o755);
+  chmodSync(join(dir, 'docker'), 0o755);
+
+  const result = spawnSync('bash', ['-c', labelsStep.inputs.inlineScript], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${dir}:${process.env.PATH}`,
+      APP_OWNER: 'ttd',
+      RELEASE_NAME: 'ttd-my-app',
+      TAGNAME: '9cf6fc1',
+      LABELS: JSON.stringify({ [contract.imageLabels.runtimeVersion]: '9' }),
+    },
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /^##vso\[task\.setvariable variable=RUNTIME_VERSION;\]9$/m);
 });

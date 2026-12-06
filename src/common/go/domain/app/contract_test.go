@@ -1,6 +1,9 @@
 package app
 
 import (
+	"maps"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -24,7 +27,14 @@ const (
 			"appSecrets": {"name": "app-secrets", "files": []},
 			"provisionedSecrets": {"name": "provisioned-secrets", "files": [{"name": "maskinporten.json"}]}
 		},
-		"formsApp": {}
+		"runtimeConfiguration": {"A:B": {"required": "always", "appliesWhileRunning": false, "deployed": "common", "localRun": true}},
+		"formsApp": {
+			"features": {"eFormidling": {"onlyIn": ["production", "tt02"]}},
+			"runtimeConfiguration": {
+				"C:D": {"required": {"feature": "eFormidling"}, "appliesWhileRunning": true, "deployed": "environment", "localRun": false, "unavailableIn": ["at22"]},
+				"E:F": {"required": "optional", "appliesWhileRunning": false, "localRun": true}
+			}
+		}
 	}`
 )
 
@@ -35,6 +45,30 @@ func TestParseContractReadsAValidContract(t *testing.T) {
 	}
 	if setup, ok := contract.Find(9); !ok || setup.Version != 9 {
 		t.Errorf("Find(9) is %v, %v", setup.Version, ok)
+	}
+}
+
+func TestParseContractReadsTheRuntimeConfigurationAndFeatures(t *testing.T) {
+	contract, err := ParseContract([]byte(validContract), map[string][]byte{"9.json": []byte(validSetup)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup, _ := contract.Find(9)
+	want := map[string]ConfigurationKey{
+		"A:B": {Required: KeyRequirement{Always: true}, Deployed: CommonConfiguration, LocalRun: true},
+		"C:D": {
+			Required: KeyRequirement{Feature: "eFormidling"}, Deployed: EnvironmentConfiguration,
+			UnavailableIn: []string{"at22"}, AppliesWhileRunning: true,
+		},
+		"E:F": {LocalRun: true},
+	}
+	got := map[string]ConfigurationKey{"A:B": setup.RuntimeConfiguration["A:B"]}
+	maps.Copy(got, setup.FormsApp.RuntimeConfiguration)
+	if !reflect.DeepEqual(got, want) || len(setup.RuntimeConfiguration) != 1 {
+		t.Errorf("keys %+v, want %+v", got, want)
+	}
+	if onlyIn := setup.FormsApp.Features["eFormidling"].OnlyIn; !slices.Equal(onlyIn, []string{"production", "tt02"}) {
+		t.Errorf("eFormidling only in %v", onlyIn)
 	}
 }
 
@@ -138,6 +172,35 @@ func TestParseContractRefusesWhatItReadsWhenItIsMissingOrNotValid(t *testing.T) 
 		},
 		"a range that starts at no version": {
 			contract: strings.Replace(validContract, `"from": "9.0.0"`, `"from": "nine"`, 1),
+		},
+		"no runtime configuration": {
+			setup: strings.Replace(validSetup, `"runtimeConfiguration": {"A:B"`, `"other": {"A:B"`, 1),
+		},
+		"no features":    {setup: strings.Replace(validSetup, `"features": {`, `"other": {`, 1)},
+		"no requirement": {setup: strings.Replace(validSetup, `{"required": "optional", `, `{`, 1)},
+		"an unknown requirement": {
+			setup: strings.Replace(validSetup, `"required": "optional"`, `"required": "sometimes"`, 1),
+		},
+		"a requirement of no feature": {
+			setup: strings.Replace(validSetup, `{"feature": "eFormidling"}`, `{"feature": "payment"}`, 1),
+		},
+		"a key every app gets that needs a feature": {
+			setup: strings.Replace(
+				validSetup,
+				`"A:B": {"required": "always"`,
+				`"A:B": {"required": {"feature": "eFormidling"}`,
+				1,
+			),
+		},
+		"a key in another file": {
+			setup: strings.Replace(validSetup, `"deployed": "common"`, `"deployed": "secrets"`, 1),
+		},
+		"a key without localRun": {setup: strings.Replace(validSetup, `, "localRun": true}}`, `}}`, 1)},
+		"a key unavailable in prod": {
+			setup: strings.Replace(validSetup, `"unavailableIn": ["at22"]`, `"unavailableIn": ["prod"]`, 1),
+		},
+		"a feature only in no environment": {
+			setup: strings.Replace(validSetup, `"onlyIn": ["production", "tt02"]`, `"onlyIn": ["Production"]`, 1),
 		},
 		"an unknown placeholder": {
 			setup: strings.Replace(validSetup, `{"value": "x"}`, `{"format": "{namespace}"}`, 1),

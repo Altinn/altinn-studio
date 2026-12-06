@@ -20,6 +20,11 @@
       "localRun": { "value": "local" }
     },
     {
+      "name": "ALTINN_APP_VERSION",
+      "deployed": { "format": "{appVersion}" },
+      "localRun": { "value": "local" }
+    },
+    {
       "name": "ALTINN_RUNTIME_DIRECTORY",
       "deployed": { "value": "/mnt/altinn-runtime" },
       "localRun": { "studioctl": { "optional": false } }
@@ -64,6 +69,7 @@
         "attributes": [
           { "name": "altinn.service_owner", "value": "{org}" },
           { "name": "altinn.app", "value": "{app}" },
+          { "name": "service.version", "value": "{appVersion}" },
           { "name": "altinn.app_runtime.version", "value": "{runtimeVersion}" }
         ]
       }

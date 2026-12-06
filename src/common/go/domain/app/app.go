@@ -62,6 +62,21 @@ func (n Name) String() string {
 	return n.value
 }
 
+// MarshalText writes the name as it is, so JSON holds it as a string.
+func (n Name) MarshalText() ([]byte, error) {
+	return []byte(n.value), nil
+}
+
+// UnmarshalText reads a name as ParseName does, and refuses what ParseName refuses.
+func (n *Name) UnmarshalText(text []byte) error {
+	name, err := ParseName(string(text))
+	if err != nil {
+		return err
+	}
+	*n = name
+	return nil
+}
+
 // ID identifies an app as org/app, such as ttd/apps-test.
 type ID struct {
 	Org  serviceowner.Code

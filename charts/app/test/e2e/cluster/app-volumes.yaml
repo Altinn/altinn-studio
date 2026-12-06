@@ -24,4 +24,4 @@ metadata:
   name: altinn-appsettings-secret
   namespace: default
 stringData:
-  appsettings.json: "{}"
+  altinn-appsettings-secret.json: "{}"

@@ -2,7 +2,7 @@
 {{- if .Values.autoscaling.enabled }}
 {{- $maxReplicas = int (.Values.autoscaling.replicas.max | default 6) }}
 {{- end }}
-{{- if and .Values.podDisruptionBudget.enabled (gt $maxReplicas 1) }}
+{{- if and .Values.podDisruptionBudget.enabled (gt $maxReplicas 1) (not .Values.singleInstance) }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
