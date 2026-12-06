@@ -8,7 +8,7 @@ using YamlDotNet.RepresentationModel;
 
 namespace Altinn.Studio.Common.Domain.App;
 
-// Reads deployment/app.yaml into an AppSpec, or the problems that keep it from being one. A field it does not know is
+// Accepts deployment/app.yaml as an AppSpec, or gives the problems that keep it from being one. A field it does not know is
 // a problem, so a field that a later version of the file adds is never silently ignored.
 internal sealed class AppSpecParser
 {
@@ -28,13 +28,13 @@ internal sealed class AppSpecParser
 
     private AppSpecParser() { }
 
-    public static AppSpecReading Parse(string text)
+    public static AppSpecDecision Accept(string text)
     {
         var parser = new AppSpecParser();
         AppSpec? spec = parser.Document(text);
         return parser._problems.Count == 0 && spec is not null
-            ? new AppSpecReading.Read(spec)
-            : new AppSpecReading.Invalid([.. parser._problems]);
+            ? new AppSpecDecision.Accepted(spec)
+            : new AppSpecDecision.Refused([.. parser._problems]);
     }
 
     private AppSpec? Document(string text)

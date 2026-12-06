@@ -1,5 +1,6 @@
 // Package app is the domain model of apps that Go services share: apps' names and IDs, the contract between an app
-// and the runtime, and the app spec Designer records on a release's image. It reads no files: a host passes them in.
+// and the runtime, and the record of the app spec Designer writes on a release's image. It reads no files: a host
+// passes them in.
 package app
 
 import (

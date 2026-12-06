@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,7 +19,9 @@ const (
 )
 
 // Each valid deployment/app.yaml in testdata has beside it the JSON Altinn.Studio.Common records for it.
-func TestParseAppSpecReadsWhatDesignerRecords(t *testing.T) {
+// Each valid deployment/app.yaml has its record beside it. Reading the record gives it back, the runtime version it
+// sets, and the settings an environment it doesn't name gets, so the Go types hold every field.
+func TestReadRecordReadsEachRecord(t *testing.T) {
 	files := validFixtures(t, "*.json")
 	for _, file := range files {
 		if strings.HasSuffix(file, environmentsSuffix) {
@@ -34,12 +37,32 @@ func TestParseAppSpecReadsWhatDesignerRecords(t *testing.T) {
 				t.Fatal(compactErr)
 			}
 
-			spec, err := app.ParseAppSpec(compact.String())
+			spec, err := app.ReadRecord(compact.String())
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			assertSameJSON(t, content, spec)
+			if spec.Record() != compact.String() {
+				t.Errorf("Record() is %s", spec.Record())
+			}
+			var document struct {
+				Spec map[string]json.RawMessage `json:"spec"`
+			}
+			if err = json.Unmarshal(content, &document); err != nil {
+				t.Fatal(err)
+			}
+			version, ok := spec.RuntimeVersion()
+			if declared, has := document.Spec["runtimeVersion"]; has != ok ||
+				(ok && string(declared) != strconv.Itoa(version)) {
+				t.Errorf("RuntimeVersion() is %d, %v", version, ok)
+			}
+			delete(document.Spec, "runtimeVersion")
+			delete(document.Spec, "environments")
+			settings, err := json.Marshal(document.Spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertSameJSON(t, settings, spec.ForEnvironment("at22"))
 		})
 	}
 }
@@ -49,10 +72,6 @@ func TestForEnvironmentGivesTheSettingsInTheFixture(t *testing.T) {
 	for _, file := range validFixtures(t, "*"+environmentsSuffix) {
 		t.Run(file, func(t *testing.T) {
 			spec := parseFixture(t, strings.TrimSuffix(file, environmentsSuffix)+".json")
-			before, err := json.Marshal(spec)
-			if err != nil {
-				t.Fatal(err)
-			}
 			content, err := os.ReadFile(path.Join(validDirectory, file))
 			if err != nil {
 				t.Fatal(err)
@@ -62,11 +81,7 @@ func TestForEnvironmentGivesTheSettingsInTheFixture(t *testing.T) {
 				t.Fatal(err)
 			}
 			for environment, settings := range expected {
-				assertSameJSON(t, settings, spec.Spec.ForEnvironment(environment))
-			}
-			after, err := json.Marshal(spec)
-			if err != nil || !bytes.Equal(before, after) {
-				t.Errorf("ForEnvironment changed the spec: %v", err)
+				assertSameJSON(t, settings, spec.ForEnvironment(environment))
 			}
 		})
 	}
@@ -90,7 +105,7 @@ func parseFixture(t *testing.T, name string) app.Spec {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec, err := app.ParseAppSpec(strings.TrimSpace(string(content)))
+	spec, err := app.ReadRecord(strings.TrimSpace(string(content)))
 	if err != nil {
 		t.Fatal(err)
 	}

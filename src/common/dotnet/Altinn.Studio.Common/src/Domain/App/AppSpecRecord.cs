@@ -4,18 +4,11 @@ using System.Text.Json;
 
 namespace Altinn.Studio.Common.Domain.App;
 
-/// <summary>
-/// Writes an <see cref="AppSpec"/> as the JSON that Designer records on a release's image, which the deploy and the
-/// runtime operator read instead of <c>deployment/app.yaml</c>.
-/// </summary>
-/// <remarks>
-/// It has the file's fields with the values the reader accepted, and leaves out what the file leaves out, so the
-/// runtime's defaults apply. Environments are in the order of their names. The files in
-/// <c>src/common/app-contract/testdata/app-yaml/valid</c> show it for each example.
-/// </remarks>
-public static class AppSpecJson
+// Writes the record of an AppSpec. The files in src/common/app-contract/testdata/app-yaml/valid show it for each
+// example.
+internal static class AppSpecRecord
 {
-    /// <summary>Writes the spec without spaces or line breaks.</summary>
+    /// <summary>Writes the record without spaces or line breaks.</summary>
     public static string Write(AppSpec spec)
     {
         using var stream = new MemoryStream();
@@ -51,11 +44,9 @@ public static class AppSpecJson
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
-    /// <summary>
-    /// Writes the settings in one environment, as <see cref="AppSpec.ForEnvironment"/> gives them, in the form the
-    /// spec has them.
-    /// </summary>
-    public static string WriteSettings(DeploymentSettings settings)
+    // The settings in one environment, in the form the record has them, for the tests to compare with the fixtures.
+    // It is never written on an image.
+    internal static string WriteSettings(DeploymentSettings settings)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))

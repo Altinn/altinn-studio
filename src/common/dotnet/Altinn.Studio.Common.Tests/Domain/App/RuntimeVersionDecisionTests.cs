@@ -200,12 +200,7 @@ public sealed class RuntimeVersionDecisionTests
     private static RuntimeVersionDecision Decide(AppDescription app, string? spec) =>
         RuntimeVersionDecision.Decide(app, spec is null ? null : Spec(spec), TestContract.Value);
 
-    private static AppSpec Spec(string yaml)
-    {
-        var reader = new AppSpecReader();
-        reader.Read(TestAppSource.Path(AppSpec.FilePath), yaml);
-        return Assert.IsType<AppSpecReading.Read>(reader.Build()).Spec;
-    }
+    private static AppSpec Spec(string yaml) => Assert.IsType<AppSpecDecision.Accepted>(AppSpec.Accept(yaml)).Spec;
 
     private static RuntimeVersion Version(int number) =>
         RuntimeVersion.TryCreate(number, out RuntimeVersion version) ? version : throw new ArgumentException(null);
