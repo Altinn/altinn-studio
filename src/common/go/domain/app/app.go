@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"altinn.studio/common/serviceowner"
+	"altinn.studio/common/domain/serviceowner"
 )
 
 const (

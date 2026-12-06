@@ -42,7 +42,7 @@ import (
 	"altinn.studio/pdf3/internal/telemetry/attr"
 	itesting "altinn.studio/pdf3/internal/testing"
 
-	sharedserviceowner "altinn.studio/common/serviceowner"
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
 )
 
 const requestBody = `{"url":"https://ttd.apps.tt02.altinn.no/ttd/app/instance/1/abc?pdf=1"}`

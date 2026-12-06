@@ -18,7 +18,7 @@ import (
 	"altinn.studio/platform-proxy/internal/accesstoken"
 
 	"altinn.studio/common/domain/app"
-	"altinn.studio/common/serviceowner"
+	"altinn.studio/common/domain/serviceowner"
 )
 
 func TestLoad(t *testing.T) {
