@@ -10,23 +10,24 @@ import (
 var (
 	errInvalidReleaseRecord = errors.New("not the record of an accepted release")
 
-	// The forms of the labels' values, as the control plane writes them.
+	// The forms of the labels' values, as Designer writes them.
 	runtimeVersionFormat = regexp.MustCompile(`^[1-9][0-9]*$`)
 	libraryVersionFormat = regexp.MustCompile(`^[0-9A-Za-z.+-]+$`)
 )
 
-// ReleaseRecord is the record of a release the control plane accepted, from the labels the build wrote on its image. It
-// is a LegacyRelease or a ReleaseOnRuntimeVersion, and only ReadReleaseRecord makes one.
+// ReleaseRecord is the record of a release Designer accepted, from the labels the build wrote on its image. It
+// is a ReleaseWithoutRuntimeVersion or a ReleaseOnRuntimeVersion, and only ReadReleaseRecord makes one.
 type ReleaseRecord interface {
 	// LibraryVersion returns the exact version of the forms app library, for a forms app that references one.
 	LibraryVersion() (string, bool)
 	releaseRecord()
 }
 
-// LegacyRelease is a release with the setup v8 apps have, which has no runtime version and no app spec.
-type LegacyRelease interface {
+// ReleaseWithoutRuntimeVersion is a release without a runtime version, which gets the setup v8 apps have and has no app
+// spec.
+type ReleaseWithoutRuntimeVersion interface {
 	ReleaseRecord
-	legacy()
+	withoutRuntimeVersion()
 }
 
 // ReleaseOnRuntimeVersion is a release on a runtime version, with its app spec.
@@ -36,7 +37,7 @@ type ReleaseOnRuntimeVersion interface {
 	Spec() Spec
 }
 
-type legacyRelease struct {
+type releaseWithoutRuntimeVersion struct {
 	libraryVersion string
 }
 
@@ -47,8 +48,8 @@ type releaseOnRuntimeVersion struct {
 }
 
 // ReadReleaseRecord reads the record of a release from its image's labels, by the contract's names for them. It refuses
-// a record that no accepting control plane writes: a spec without a runtime version or the other way around, a
-// runtime version this contract does not know, a spec that sets another runtime version, or a label of the wrong form.
+// a record that Designer never writes: a spec without a runtime version or the other way around, a runtime version
+// this contract does not know, a spec that sets another runtime version, or a label of the wrong form.
 //
 //nolint:ireturn // A ReleaseRecord is one of two kinds, which a caller tells apart with a type switch.
 func ReadReleaseRecord(labels map[string]string, contract Contract) (ReleaseRecord, error) {
@@ -68,7 +69,7 @@ func ReadReleaseRecord(labels map[string]string, contract Contract) (ReleaseReco
 		)
 	}
 	if !hasVersion {
-		return legacyRelease{libraryVersion: library}, nil
+		return releaseWithoutRuntimeVersion{libraryVersion: library}, nil
 	}
 
 	if !runtimeVersionFormat.MatchString(value) {
@@ -102,13 +103,13 @@ func ReadReleaseRecord(labels map[string]string, contract Contract) (ReleaseReco
 	return releaseOnRuntimeVersion{spec: spec, libraryVersion: library, runtimeVersion: version}, nil
 }
 
-func (r legacyRelease) LibraryVersion() (string, bool) {
+func (r releaseWithoutRuntimeVersion) LibraryVersion() (string, bool) {
 	return r.libraryVersion, r.libraryVersion != ""
 }
 
-func (legacyRelease) releaseRecord() {}
+func (releaseWithoutRuntimeVersion) releaseRecord() {}
 
-func (legacyRelease) legacy() {}
+func (releaseWithoutRuntimeVersion) withoutRuntimeVersion() {}
 
 func (r releaseOnRuntimeVersion) LibraryVersion() (string, bool) {
 	return r.libraryVersion, r.libraryVersion != ""

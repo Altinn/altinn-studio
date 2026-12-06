@@ -285,10 +285,8 @@ internal static class AppCollector
                     && symbols.ContainsKey(f.Assembly)
                     && (
                         !package.Version.Equals(libraryPackage.Version, StringComparison.OrdinalIgnoreCase)
-                        || package.Name.EndsWith(
-                            FormsAppLibrary.ExperimentalSuffix,
-                            StringComparison.OrdinalIgnoreCase
-                        ) != libraryPackage.IsExperimental
+                        || package.Name.EndsWith(FormsAppLibrary.ExperimentalSuffix, StringComparison.OrdinalIgnoreCase)
+                            != libraryPackage.IsExperimental
                     )
                 )
                 .OrderBy(f => f.Assembly, StringComparer.Ordinal)

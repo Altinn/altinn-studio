@@ -8,8 +8,8 @@ namespace Altinn.Studio.Common.Domain.App;
 /// reads, and for an app that is not a forms app its runtime version.
 /// </summary>
 /// <remarks>
-/// Only <see cref="Accept"/> creates one, so every value in it is one the runtime can give. Designer writes its
-/// <see cref="Record"/> on the release's image, and the deploy reads the record from there.
+/// Only <see cref="AppDescriptionReader"/> creates one, from a valid file, so every value in it is one the runtime can
+/// give. Designer writes its <see cref="Record"/> on the release's image, and the deploy reads the record from there.
 /// </remarks>
 public sealed record AppSpec
 {
@@ -32,13 +32,6 @@ public sealed record AppSpec
         Settings = settings;
         Environments = environments;
     }
-
-    /// <summary>
-    /// Accepts the content of <c>deployment/app.yaml</c>, or refuses it with its problems. The file is YAML 1.2, so
-    /// <c>yes</c> is a string, as it is for Go's YAML parser and unlike in YAML 1.1. Anchors, aliases and tags are
-    /// refused, since no setting needs them.
-    /// </summary>
-    public static AppSpecDecision Accept(string content) => AppSpecParser.Accept(content);
 
     /// <summary>
     /// The record of the spec: the JSON without spaces or line breaks that Designer writes on the release's image. It

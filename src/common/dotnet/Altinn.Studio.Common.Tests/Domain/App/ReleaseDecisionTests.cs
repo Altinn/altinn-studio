@@ -1,5 +1,4 @@
 using System;
-using System.Text;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Xunit;
@@ -46,9 +45,11 @@ public sealed class ReleaseDecisionTests
     [Theory]
     [InlineData("8.11.0")]
     [InlineData("9.0.0-preview.17")]
-    public void Accept_GivesALegacyAppALegacyRelease(string library)
+    public void Accept_GivesAnAppFromBeforeRuntimeVersionsAReleaseWithoutRuntimeVersion(string library)
     {
-        var release = Assert.IsType<AcceptedRelease.Legacy>(Accepted(Files(("App/App.csproj", Project(library)))));
+        var release = Assert.IsType<AcceptedRelease.WithoutRuntimeVersion>(
+            Accepted(Files(("App/App.csproj", Project(library))))
+        );
 
         Assert.Equal(library, release.LibraryVersion?.Value);
     }
@@ -62,10 +63,11 @@ public sealed class ReleaseDecisionTests
     [Fact]
     public void Accept_RefusesAnInvalidFileBeforeTheRuntimeVersion()
     {
-        ReleaseDecision decision = ReleaseDecision.Accept(
-            Files(("App/App.csproj", Project("10.0.0")), ("deployment/app.yaml", SpecHeader + "spec:\n  x: 1\n")),
-            TestContract.Value
-        );
+        ReleaseDecision decision = Files(
+                ("App/App.csproj", Project("10.0.0")),
+                ("deployment/app.yaml", SpecHeader + "spec:\n  x: 1\n")
+            )
+            .AcceptRelease(TestContract.Value);
 
         var refused = Assert.IsType<ReleaseDecision.RefusedSpec>(decision);
         Assert.Equal("/spec/x", Assert.Single(refused.Problems).Path);
@@ -74,23 +76,21 @@ public sealed class ReleaseDecisionTests
     [Fact]
     public void Accept_RefusesAFileThatIsNotUtf8()
     {
-        var files = new ReleaseFiles();
-        files.Read(TestAppSource.Path(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
+        var reader = new AppDescriptionReader();
+        reader.Read(TestAppSource.Path(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
 
-        var refused = Assert.IsType<ReleaseDecision.RefusedSpec>(ReleaseDecision.Accept(files, TestContract.Value));
+        var refused = Assert.IsType<ReleaseDecision.RefusedSpec>(reader.Build().AcceptRelease(TestContract.Value));
         Assert.Equal(AppSpecProblemKind.Syntax, Assert.Single(refused.Problems).Kind);
     }
 
     [Fact]
     public void Accept_RefusesAReleaseWhoseRuntimeVersionIsUnclear()
     {
-        ReleaseDecision decision = ReleaseDecision.Accept(
-            Files(
+        ReleaseDecision decision = Files(
                 ("App/App.csproj", Project("9.0.0")),
                 ("deployment/app.yaml", SpecHeader + "spec:\n  runtimeVersion: 9\n")
-            ),
-            TestContract.Value
-        );
+            )
+            .AcceptRelease(TestContract.Value);
 
         Assert.Equal(
             RuntimeVersionStopReason.RuntimeVersionInFormsApp,
@@ -104,28 +104,15 @@ public sealed class ReleaseDecisionTests
     [InlineData("deployment/App.yaml", false)]
     [InlineData("App/deployment/app.yaml", false)]
     [InlineData("App/models/model.cs", false)]
-    public void Files_AcceptOnlyWhatAcceptingReads(string path, bool accepted)
+    public void Reader_NeedsWhatAcceptingReads(string path, bool needed)
     {
-        Assert.Equal(accepted, new ReleaseFiles().Accepts(TestAppSource.Path(path)));
+        Assert.Equal(needed, new AppDescriptionReader().Needs(TestAppSource.Path(path)));
     }
 
-    private static AcceptedRelease Accepted(ReleaseFiles files) =>
-        Assert.IsType<ReleaseDecision.Accepted>(ReleaseDecision.Accept(files, TestContract.Value)).Release;
+    private static AcceptedRelease Accepted(AppDescription app) =>
+        Assert.IsType<ReleaseDecision.Accepted>(app.AcceptRelease(TestContract.Value)).Release;
 
-    private static ReleaseFiles Files(params (string Path, string Content)[] files)
-    {
-        var release = new ReleaseFiles();
-        foreach ((string path, string content) in files)
-        {
-            AppFilePath parsed = TestAppSource.Path(path);
-            if (release.Accepts(parsed))
-            {
-                release.Read(parsed, new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(content)));
-            }
-        }
-
-        return release;
-    }
+    private static AppDescription Files(params (string Path, string Content)[] files) => TestAppSource.Describe(files);
 
     private static string Project(string version) =>
         $"<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{version}\" /></ItemGroup></Project>";

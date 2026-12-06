@@ -1,26 +1,50 @@
 namespace Altinn.Studio.Common.Domain.App;
 
-/// <summary>Whether the control plane accepts an app's <c>deployment/app.yaml</c>.</summary>
-public abstract record AppSpecDecision
+/// <summary>What an app has at <c>deployment/app.yaml</c>: no file, or a file that is valid or not.</summary>
+/// <remarks>
+/// The file is YAML 1.2, so <c>yes</c> is a string, as it is for Go's YAML parser and unlike in YAML 1.1. Anchors,
+/// aliases and tags make it invalid, since no setting needs them.
+/// </remarks>
+public abstract record AppSpecFile
 {
-    private AppSpecDecision() { }
+    private AppSpecFile() { }
 
-    /// <summary>The file is valid.</summary>
-    /// <param name="Spec">The spec the file gives.</param>
-    public sealed record Accepted(AppSpec Spec) : AppSpecDecision;
-
-    /// <summary>The file is not valid.</summary>
-    public sealed record Refused : AppSpecDecision
+    /// <summary>The app has no file.</summary>
+    public sealed record Absent : AppSpecFile
     {
-        internal Refused(ValueList<AppSpecProblem> problems)
+        internal Absent() { }
+    }
+
+    /// <summary>The app has the file.</summary>
+    public abstract record Present : AppSpecFile
+    {
+        private Present() { }
+
+        /// <summary>The file is valid.</summary>
+        public sealed record Valid : Present
         {
-            Problems = problems;
+            internal Valid(AppSpec spec)
+            {
+                Spec = spec;
+            }
+
+            /// <summary>The spec the file gives.</summary>
+            public AppSpec Spec { get; }
         }
 
-        /// <summary>Each problem, in the order of the file. There is at least one.</summary>
-        public ValueList<AppSpecProblem> Problems { get; }
+        /// <summary>The file is not valid.</summary>
+        public sealed record Invalid : Present
+        {
+            internal Invalid(ValueList<AppSpecProblem> problems)
+            {
+                Problems = problems;
+            }
 
-        internal static Refused Of(AppSpecProblem problem) => new([problem]);
+            /// <summary>Each problem, in the order of the file. There is at least one.</summary>
+            public ValueList<AppSpecProblem> Problems { get; }
+
+            internal static Invalid Of(AppSpecProblem problem) => new([problem]);
+        }
     }
 }
 

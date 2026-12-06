@@ -219,7 +219,7 @@ public sealed class StoreTests
             // As an older schema would leave it, with a column fewer.
             command.CommandText =
                 "UPDATE meta SET value = '0' WHERE key = 'schema_version'; DELETE FROM files; "
-                + "ALTER TABLE apps DROP COLUMN altinn_app_unknown;";
+                + "ALTER TABLE apps DROP COLUMN generation_unknown;";
             command.ExecuteNonQuery();
         }
 
@@ -238,12 +238,12 @@ public sealed class StoreTests
             [
                 ["1", "8", "NULL"],
             ],
-            context.Query("SELECT version, altinn_app_major, altinn_app_unknown FROM apps")
+            context.Query("SELECT version, altinn_app_major, generation_unknown FROM apps")
         );
     }
 
     [Fact]
-    public async Task Index_SaysWhichContractEachAppIsOn()
+    public async Task Index_SaysWhatKindOfAppEachAppIsAndWhatItHasAtTheDeploymentFile()
     {
         using var context = new FleetTestContext();
         context.Altinn.Deploy("prod", "ttd", "known", "1");
@@ -283,6 +283,22 @@ public sealed class StoreTests
         context.Altinn.Deploy(
             "prod",
             "ttd",
+            "custom",
+            "1",
+            archive: new TarBuilder("custom")
+                .File("Dockerfile", "FROM scratch")
+                .File("deployment/app.yaml", "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  runtimeVersion: 9\n")
+        );
+        context.Altinn.Deploy(
+            "prod",
+            "ttd",
+            "v9-invalid-spec",
+            "1",
+            archive: TarBuilder.App("v9-invalid-spec", "1", "9.0.0").File("deployment/app.yaml", "kind: App\n")
+        );
+        context.Altinn.Deploy(
+            "prod",
+            "ttd",
             "half-upgraded",
             "1",
             archive: TarBuilder.App("half-upgraded", "1", "9.0.0").File(TarBuilder.IndexPath, TarBuilder.IndexPage)
@@ -292,16 +308,62 @@ public sealed class StoreTests
 
         Assert.Equal(
             [
-                ["app-v9", "v9", "NULL", "Altinn.App.Api", "9.0.0", "9", "NULL"],
-                ["half-upgraded", "inconsistent", "NULL", "Altinn.App.Api", "9.0.0", "9", "4"],
-                ["known", "v8", "NULL", "Altinn.App.Api", "8.5.0", "8", "4"],
-                ["not-a-form-app", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL"],
-                ["ranged", "unknown", "no-major-version", "Altinn.App.Api", "[8.0.0,9.0.0)", "NULL", "NULL"],
-                ["wrapped", "v8", "NULL", "NULL", "NULL", "NULL", "4"],
+                ["app-v9", "forms-app", "v9", "NULL", "absent", "NULL", "Altinn.App.Api", "9.0.0", "9", "NULL"],
+                [
+                    "custom",
+                    "custom",
+                    "NULL",
+                    "NULL",
+                    "valid",
+                    """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"runtimeVersion":9}}""",
+                    "NULL",
+                    "NULL",
+                    "NULL",
+                    "NULL",
+                ],
+                [
+                    "half-upgraded",
+                    "forms-app",
+                    "inconsistent",
+                    "NULL",
+                    "absent",
+                    "NULL",
+                    "Altinn.App.Api",
+                    "9.0.0",
+                    "9",
+                    "4",
+                ],
+                ["known", "forms-app", "v8", "NULL", "absent", "NULL", "Altinn.App.Api", "8.5.0", "8", "4"],
+                ["not-a-form-app", "unrecognized", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL"],
+                [
+                    "ranged",
+                    "forms-app",
+                    "unknown",
+                    "no-major-version",
+                    "absent",
+                    "NULL",
+                    "Altinn.App.Api",
+                    "[8.0.0,9.0.0)",
+                    "NULL",
+                    "NULL",
+                ],
+                [
+                    "v9-invalid-spec",
+                    "forms-app",
+                    "v9",
+                    "NULL",
+                    "invalid",
+                    "NULL",
+                    "Altinn.App.Api",
+                    "9.0.0",
+                    "9",
+                    "NULL",
+                ],
+                ["wrapped", "forms-app", "v8", "NULL", "absent", "NULL", "NULL", "NULL", "NULL", "4"],
             ],
             context.Query(
-                "SELECT app, contract, altinn_app_unknown, altinn_app_package, altinn_app_version, altinn_app_major, "
-                    + "frontend_version FROM apps ORDER BY app"
+                "SELECT app, kind, generation, generation_unknown, spec_file, spec, altinn_app_package, "
+                    + "altinn_app_version, altinn_app_major, frontend_version FROM apps ORDER BY app"
             )
         );
     }

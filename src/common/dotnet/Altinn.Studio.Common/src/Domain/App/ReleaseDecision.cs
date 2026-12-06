@@ -3,30 +3,27 @@ using System.Collections.Generic;
 
 namespace Altinn.Studio.Common.Domain.App;
 
-/// <summary>Whether the control plane accepts a release of an app, and what an accepted release is.</summary>
+/// <summary>Whether Designer accepts a release of an app, and what an accepted release is.</summary>
 public abstract record ReleaseDecision
 {
     private ReleaseDecision() { }
 
-    /// <summary>
-    /// Accepts a release from its files, or refuses it. It refuses a <c>deployment/app.yaml</c> with problems first,
-    /// then a release whose runtime version is unclear.
-    /// </summary>
-    /// <param name="files">The release's files.</param>
-    /// <param name="contract">The contract, with the runtime versions this build knows.</param>
-    public static ReleaseDecision Accept(ReleaseFiles files, AppContract contract)
+    // What refuses a release is this list, in this order: an invalid deployment/app.yaml, then a runtime version that
+    // is not clear. Nothing else that the description holds refuses one.
+    internal static ReleaseDecision Accept(AppDescription app, AppContract contract)
     {
-        AppSpec? spec = null;
-        switch (files.Spec)
+        AppSpecFile? file = app switch
         {
-            case AppSpecDecision.Refused refused:
-                return new RefusedSpec(refused.Problems);
-            case AppSpecDecision.Accepted accepted:
-                spec = accepted.Spec;
-                break;
+            AppDescription.FormsApp formsApp => formsApp.SpecFile,
+            AppDescription.CustomApp customApp => customApp.SpecFile,
+            _ => null,
+        };
+        if (file is AppSpecFile.Present.Invalid invalid)
+        {
+            return new RefusedSpec(invalid.Problems);
         }
 
-        AppDescription app = files.Description();
+        AppSpec? spec = file is AppSpecFile.Present.Valid valid ? valid.Spec : null;
         SemanticVersion? library = LibraryVersion(app);
         return RuntimeVersionDecision.Decide(app, spec, contract) switch
         {
@@ -39,7 +36,7 @@ public abstract record ReleaseDecision
                     library
                 )
             ),
-            _ => new Accepted(new AcceptedRelease.Legacy(contract.ImageLabels, library)),
+            _ => new Accepted(new AcceptedRelease.WithoutRuntimeVersion(contract.ImageLabels, library)),
         };
     }
 
@@ -47,8 +44,8 @@ public abstract record ReleaseDecision
     private static SemanticVersion? LibraryVersion(AppDescription app) =>
         app switch
         {
-            AppDescription.FormsApp.V8OrEarlier { Library.SemanticVersion: { } version } => version,
-            AppDescription.FormsApp.V9OrLater { Library.SemanticVersion: { } version } => version,
+            AppDescription.FormsApp.LibraryV8OrEarlier { Library.SemanticVersion: { } version } => version,
+            AppDescription.FormsApp.LibraryV9OrLater { Library.SemanticVersion: { } version } => version,
             AppDescription.FormsApp.Inconsistent { Library.SemanticVersion: { } version } => version,
             _ => null,
         };
@@ -67,7 +64,9 @@ public abstract record ReleaseDecision
     public sealed record RefusedRuntimeVersion(RuntimeVersionStopReason Reason, string Message) : ReleaseDecision;
 }
 
-/// <summary>A release the control plane accepted: a legacy release, or a release on a runtime version.</summary>
+/// <summary>
+/// A release Designer accepted: a release without a runtime version, or one on a runtime version.
+/// </summary>
 public abstract record AcceptedRelease
 {
     private readonly ImageLabels _labels;
@@ -101,10 +100,10 @@ public abstract record AcceptedRelease
         return labels;
     }
 
-    /// <summary>A release with the setup v8 apps have, which has no runtime version and no app spec.</summary>
-    public sealed record Legacy : AcceptedRelease
+    /// <summary>A release without a runtime version, which gets the setup v8 apps have and has no app spec.</summary>
+    public sealed record WithoutRuntimeVersion : AcceptedRelease
     {
-        internal Legacy(ImageLabels labels, SemanticVersion? libraryVersion)
+        internal WithoutRuntimeVersion(ImageLabels labels, SemanticVersion? libraryVersion)
             : base(labels, libraryVersion) { }
     }
 

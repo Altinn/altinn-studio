@@ -15,7 +15,7 @@ const releaseRecordDirectory = "testdata/release-record"
 
 // Each valid case has the labels that Altinn.Studio.Common writes when it accepts the case's files, and its name starts
 // with the kind of release. Reading the labels gives back that kind, with what the labels say.
-func TestReadReleaseRecordReadsWhatTheControlPlaneWrites(t *testing.T) {
+func TestReadReleaseRecordReadsWhatDesignerWrites(t *testing.T) {
 	contract := load(t)
 	for _, name := range releaseCases(t, "valid", "*") {
 		t.Run(name, func(t *testing.T) {
@@ -27,9 +27,9 @@ func TestReadReleaseRecordReadsWhatTheControlPlaneWrites(t *testing.T) {
 			}
 
 			switch release := record.(type) {
-			case app.LegacyRelease:
-				if !strings.HasPrefix(name, "legacy-") {
-					t.Errorf("ReadReleaseRecord gives a legacy release")
+			case app.ReleaseWithoutRuntimeVersion:
+				if !strings.HasPrefix(name, "without-runtime-version-") {
+					t.Errorf("ReadReleaseRecord gives a release without a runtime version")
 				}
 			case app.ReleaseOnRuntimeVersion:
 				if !strings.HasPrefix(name, "on-runtime-version-") {
@@ -55,8 +55,8 @@ func TestReadReleaseRecordReadsWhatTheControlPlaneWrites(t *testing.T) {
 	}
 }
 
-// Each invalid case is a set of labels that no accepting control plane writes.
-func TestReadReleaseRecordRefusesWhatTheControlPlaneDoesNotWrite(t *testing.T) {
+// Each invalid case is a set of labels that Designer never writes.
+func TestReadReleaseRecordRefusesWhatDesignerDoesNotWrite(t *testing.T) {
 	contract := load(t)
 	for _, name := range releaseCases(t, "invalid", "*.json") {
 		t.Run(name, func(t *testing.T) {

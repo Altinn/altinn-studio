@@ -12,9 +12,9 @@ namespace Altinn.Studio.Common.Tests.Domain.App;
 // Altinn.Studio.Common has an Assert of its own, which the enclosing namespace would find first.
 using Assert = Xunit.Assert;
 
-// The fixtures in src/common/app-contract/testdata/app-yaml are the specification of deployment/app.yaml. A valid file
-// has beside it the record Designer writes, which the Go tests read. An invalid file lists the problems it has in
-// "# expect: <path> <kind>" lines.
+// The fixtures in src/common/app-contract/testdata/app-yaml are the specification of deployment/app.yaml, which the
+// tests give the reader as an app's only file. A valid file has beside it the record Designer writes, which the Go
+// tests read. An invalid file lists the problems it has in "# expect: <path> <kind>" lines.
 public sealed class AppSpecTests
 {
     private const string ExpectPrefix = "# expect: ";
@@ -28,13 +28,12 @@ public sealed class AppSpecTests
 
     [Theory]
     [MemberData(nameof(ValidFiles))]
-    public void Accept_GivesTheSpecOfAValidFileAndItsRecord(string name)
+    public void Read_GivesTheSpecOfAValidFileAndItsRecord(string name)
     {
         string path = Path.Combine(_fixtures, "valid", name);
 
-        AppSpecDecision decision = AppSpec.Accept(File.ReadAllText(path));
+        AppSpec spec = TestAppSource.Spec(File.ReadAllText(path));
 
-        AppSpec spec = Assert.IsType<AppSpecDecision.Accepted>(decision).Spec;
         JsonNode expected = JsonNode.Parse(File.ReadAllText(Path.ChangeExtension(path, ".json")))!;
         JsonNode actual = JsonNode.Parse(spec.Record())!;
         Assert.True(JsonNode.DeepEquals(expected, actual), $"{name} gives {actual.ToJsonString()}");
@@ -42,7 +41,7 @@ public sealed class AppSpecTests
 
     [Theory]
     [MemberData(nameof(InvalidFiles))]
-    public void Accept_RefusesAnInvalidFileWithItsProblems(string name)
+    public void Read_GivesTheProblemsOfAnInvalidFile(string name)
     {
         string content = File.ReadAllText(Path.Combine(_fixtures, "invalid", name));
         string[] expected =
@@ -53,9 +52,7 @@ public sealed class AppSpecTests
                 .Select(line => line.Substring(ExpectPrefix.Length).Trim()),
         ];
 
-        AppSpecDecision decision = AppSpec.Accept(content);
-
-        var invalid = Assert.IsType<AppSpecDecision.Refused>(decision);
+        var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(TestAppSource.SpecFile(content));
         Assert.NotEmpty(expected);
         Assert.Equal(expected, invalid.Problems.Select(p => $"{p.Path} {p.Kind}"));
         Assert.All(invalid.Problems, p => Assert.False(string.IsNullOrWhiteSpace(p.Message)));
@@ -95,11 +92,7 @@ public sealed class AppSpecTests
     }
 
     private static AppSpec Spec(string validFile) =>
-        Assert
-            .IsType<AppSpecDecision.Accepted>(
-                AppSpec.Accept(File.ReadAllText(Path.Combine(_fixtures, "valid", validFile)))
-            )
-            .Spec;
+        TestAppSource.Spec(File.ReadAllText(Path.Combine(_fixtures, "valid", validFile)));
 
     private static TheoryData<string> Fixtures(string folder)
     {

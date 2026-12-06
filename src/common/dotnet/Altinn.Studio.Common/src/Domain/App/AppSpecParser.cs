@@ -3,13 +3,14 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
 namespace Altinn.Studio.Common.Domain.App;
 
-// Accepts deployment/app.yaml as an AppSpec, or gives the problems that keep it from being one. A field it does not know is
-// a problem, so a field that a later version of the file adds is never silently ignored.
+// Reads deployment/app.yaml as an AppSpec, or gives the problems that keep it from being one. A field it does not
+// know is a problem, so a field that a later version of the file adds is never silently ignored.
 internal sealed class AppSpecParser
 {
     private const string Fixed = "fixed";
@@ -28,13 +29,32 @@ internal sealed class AppSpecParser
 
     private AppSpecParser() { }
 
-    public static AppSpecDecision Accept(string text)
+    private static readonly UTF8Encoding _utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content)
+    {
+        string text;
+        try
+        {
+            text = _utf8.GetString(content.ToArray());
+        }
+        catch (DecoderFallbackException)
+        {
+            return AppSpecFile.Present.Invalid.Of(
+                new AppSpecProblem("/", AppSpecProblemKind.Syntax, "The file is not UTF-8.")
+            );
+        }
+
+        return Read(text);
+    }
+
+    public static AppSpecFile.Present Read(string text)
     {
         var parser = new AppSpecParser();
         AppSpec? spec = parser.Document(text);
         return parser._problems.Count == 0 && spec is not null
-            ? new AppSpecDecision.Accepted(spec)
-            : new AppSpecDecision.Refused([.. parser._problems]);
+            ? new AppSpecFile.Present.Valid(spec)
+            : new AppSpecFile.Present.Invalid([.. parser._problems]);
     }
 
     private AppSpec? Document(string text)

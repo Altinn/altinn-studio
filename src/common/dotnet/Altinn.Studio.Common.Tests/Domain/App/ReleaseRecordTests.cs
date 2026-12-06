@@ -30,13 +30,13 @@ public sealed class ReleaseRecordTests
     public void Record_HasTheLabelsInTheFixture(string name)
     {
         string folder = Path.Combine(_cases, name, "files");
-        var files = new ReleaseFiles();
+        var reader = new AppDescriptionReader();
         foreach (string file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
         {
             AppFilePath path = TestAppSource.Path(Path.GetRelativePath(folder, file).Replace('\\', '/'));
-            if (files.Accepts(path))
+            if (reader.Needs(path))
             {
-                files.Read(path, File.ReadAllBytes(file));
+                reader.Read(path, File.ReadAllBytes(file));
             }
         }
         var expected = JsonSerializer.Deserialize<Dictionary<string, string>>(
@@ -44,12 +44,12 @@ public sealed class ReleaseRecordTests
         )!;
 
         AcceptedRelease release = Assert
-            .IsType<ReleaseDecision.Accepted>(ReleaseDecision.Accept(files, TestContract.Value))
+            .IsType<ReleaseDecision.Accepted>(reader.Build().AcceptRelease(TestContract.Value))
             .Release;
 
         Assert.Equal(
-            name.StartsWith("legacy-", StringComparison.Ordinal)
-                ? typeof(AcceptedRelease.Legacy)
+            name.StartsWith("without-runtime-version-", StringComparison.Ordinal)
+                ? typeof(AcceptedRelease.WithoutRuntimeVersion)
                 : typeof(AcceptedRelease.OnRuntimeVersion),
             release.GetType()
         );

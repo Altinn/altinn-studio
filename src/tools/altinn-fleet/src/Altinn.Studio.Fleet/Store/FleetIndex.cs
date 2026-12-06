@@ -37,7 +37,7 @@ internal sealed record IndexedAppContent(IndexedApp App, AppFiles Files, AppDesc
 internal sealed class FleetIndex : IDisposable
 {
     /// <summary>The version of the schema below. A tool with a newer one rebuilds the index from disk.</summary>
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     private const string Schema = """
         CREATE TABLE meta (
@@ -53,11 +53,18 @@ internal sealed class FleetIndex : IDisposable
             studio_host TEXT,
             released_at TEXT,
             fetched_at TEXT,
-            -- The version contract the files prove: v8 (or earlier), v9 (or later), inconsistent (an Altinn.App
-            -- package of v9 with a v8 app frontend) or unknown. NULL when the app is not a forms app.
-            contract TEXT,
-            -- Why the contract is unknown, when it is.
-            altinn_app_unknown TEXT,
+            -- What kind of app the files prove: forms-app, custom (not a forms app, with deployment/app.yaml) or
+            -- unrecognized.
+            kind TEXT NOT NULL,
+            -- The generation of the forms app library the files prove: v8 (or earlier), v9 (or later), inconsistent
+            -- (an Altinn.App package of v9 with a v8 app frontend) or unknown. NULL when the app is not a forms app.
+            generation TEXT,
+            -- Why the generation is unknown, when it is.
+            generation_unknown TEXT,
+            -- What the app has at deployment/app.yaml: absent, valid or invalid. NULL for an unrecognized app.
+            spec_file TEXT,
+            -- The record of a valid deployment/app.yaml, as Designer writes it on a release's image.
+            spec TEXT,
             altinn_app_package TEXT,
             altinn_app_version TEXT,
             altinn_app_major INTEGER,
@@ -402,11 +409,11 @@ internal sealed class FleetIndex : IDisposable
                 connection,
                 transaction,
                 """
-                INSERT INTO apps (org, app, version, commit_sha, studio_host, released_at, fetched_at, contract,
-                    altinn_app_unknown, altinn_app_package, altinn_app_version, altinn_app_major, frontend_version,
-                    target_framework, file_count, bytes)
-                VALUES ($org, $app, $version, $commit, $host, $released, $fetched, $contract, $unknown, $package,
-                    $packageVersion, $major, $frontend, $framework, $fileCount, $bytes)
+                INSERT INTO apps (org, app, version, commit_sha, studio_host, released_at, fetched_at, kind, generation,
+                    generation_unknown, spec_file, spec, altinn_app_package, altinn_app_version, altinn_app_major,
+                    frontend_version, target_framework, file_count, bytes)
+                VALUES ($org, $app, $version, $commit, $host, $released, $fetched, $kind, $generation, $unknown,
+                    $specFile, $spec, $package, $packageVersion, $major, $frontend, $framework, $fileCount, $bytes)
                 """
             );
             _putPackage = Command(
@@ -449,30 +456,30 @@ internal sealed class FleetIndex : IDisposable
 
         public void ClearFailure(AppIdentifier app) => Run(_clearFailure, app);
 
-        // The library of a forms app, its contract and, when that is unknown, why.
-        private static (PackageReference? Reference, int? Major, string? Contract, string? Unknown) Contract(
+        // The library of a forms app, its generation and, when that is unknown, why.
+        private static (PackageReference? Reference, int? Major, string? Generation, string? Unknown) Generation(
             AppDescription description
         ) =>
             description switch
             {
-                AppDescription.FormsApp.V8OrEarlier v8 => (v8.LibraryReference, v8.Library?.Major, "v8", null),
-                AppDescription.FormsApp.V9OrLater v9 => (v9.LibraryReference, v9.Library.Major, "v9", null),
+                AppDescription.FormsApp.LibraryV8OrEarlier v8 => (v8.LibraryReference, v8.Library?.Major, "v8", null),
+                AppDescription.FormsApp.LibraryV9OrLater v9 => (v9.LibraryReference, v9.Library.Major, "v9", null),
                 AppDescription.FormsApp.Inconsistent inconsistent => (
                     inconsistent.LibraryReference,
                     inconsistent.Library.Major,
                     "inconsistent",
                     null
                 ),
-                AppDescription.FormsApp.UnknownContract unknown => (
+                AppDescription.FormsApp.UnknownGeneration unknown => (
                     unknown.LibraryReference,
                     null,
                     "unknown",
                     unknown.Reason switch
                     {
-                        UnknownContractReason.VersionNotResolved => "version-not-resolved",
-                        UnknownContractReason.NoMajorVersion => "no-major-version",
-                        UnknownContractReason.NotReferencedByAppProject => "not-referenced-by-app-project",
-                        UnknownContractReason.FrontendNotOfV8 => "frontend-not-of-v8",
+                        UnknownGenerationReason.VersionNotResolved => "version-not-resolved",
+                        UnknownGenerationReason.NoMajorVersion => "no-major-version",
+                        UnknownGenerationReason.NotReferencedByAppProject => "not-referenced-by-app-project",
+                        UnknownGenerationReason.FrontendNotOfV8 => "frontend-not-of-v8",
                         _ => throw new InvalidOperationException($"Unknown reason {unknown.Reason}"),
                     }
                 ),
@@ -480,14 +487,29 @@ internal sealed class FleetIndex : IDisposable
                 _ => (null, null, null, null),
             };
 
+        private static string Kind(AppDescription description) =>
+            description switch
+            {
+                AppDescription.FormsApp => "forms-app",
+                AppDescription.CustomApp => "custom",
+                AppDescription.Unrecognized => "unrecognized",
+                _ => throw new InvalidOperationException($"Unknown kind of app {description}"),
+            };
+
         public void Put(IndexedAppContent content)
         {
             IndexedApp app = content.App;
             StoredRelease? release = app.Release;
             Remove(app.App, includingFailure: true);
-            (PackageReference? libraryReference, int? major, string? contract, string? unknown) = Contract(
+            (PackageReference? libraryReference, int? major, string? generation, string? unknown) = Generation(
                 content.Description
             );
+            AppSpecFile? specFile = content.Description switch
+            {
+                AppDescription.FormsApp formsApp => formsApp.SpecFile,
+                AppDescription.CustomApp customApp => customApp.SpecFile,
+                _ => null,
+            };
             Run(
                 _putApp,
                 app.App,
@@ -496,7 +518,20 @@ internal sealed class FleetIndex : IDisposable
                 ("$host", release?.StudioHost.Value),
                 ("$released", release is null ? null : FormatTime(release.ReleasedAt)),
                 ("$fetched", release is null ? null : FormatTime(release.FetchedAt)),
-                ("$contract", contract),
+                ("$kind", Kind(content.Description)),
+                ("$generation", generation),
+                (
+                    "$specFile",
+                    specFile switch
+                    {
+                        null => null,
+                        AppSpecFile.Absent => "absent",
+                        AppSpecFile.Present.Valid => "valid",
+                        AppSpecFile.Present.Invalid => "invalid",
+                        _ => throw new InvalidOperationException($"Unknown spec file {specFile}"),
+                    }
+                ),
+                ("$spec", (specFile as AppSpecFile.Present.Valid)?.Spec.Record()),
                 ("$package", libraryReference?.Name),
                 ("$packageVersion", libraryReference?.Version),
                 ("$major", major),

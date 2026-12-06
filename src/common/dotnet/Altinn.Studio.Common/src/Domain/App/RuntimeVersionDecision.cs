@@ -11,7 +11,7 @@ namespace Altinn.Studio.Common.Domain.App;
 /// runtime, and cannot set another. An app that is not a forms app sets it in <c>deployment/app.yaml</c>. The runtime never
 /// infers the version again, so anything unclear stops the release.
 /// </remarks>
-public abstract record RuntimeVersionDecision
+internal abstract record RuntimeVersionDecision
 {
     private RuntimeVersionDecision() { }
 
@@ -59,9 +59,9 @@ public abstract record RuntimeVersionDecision
         if (beforeContract)
         {
             return spec is null
-                ? new Legacy()
+                ? new WithoutRuntimeVersion()
                 : new Stopped(
-                    RuntimeVersionStopReason.DeploymentFileInLegacyApp,
+                    RuntimeVersionStopReason.DeploymentFileWithoutRuntimeVersion,
                     $"The app has deployment/app.yaml, but {package.Name} {package.Version} implements no runtime "
                         + $"version. Upgrade to {package.Name} {first?.Value} or later, or remove deployment/app.yaml."
                 );
@@ -78,7 +78,7 @@ public abstract record RuntimeVersionDecision
 
         if (contract.FormsAppRuntimeVersions.FirstOrDefault(r => r.IsImplementedBy(version)) is { } range)
         {
-            return new Decided(range.Version, DecidedBy.FormsAppLibraryVersion);
+            return new Decided(range.Version);
         }
 
         return new Stopped(
@@ -128,7 +128,7 @@ public abstract record RuntimeVersionDecision
     {
         if (spec is null)
         {
-            return new Legacy();
+            return new WithoutRuntimeVersion();
         }
 
         if (app is AppDescription.FormsApp)
@@ -154,7 +154,7 @@ public abstract record RuntimeVersionDecision
                 $"deployment/app.yaml sets spec.runtimeVersion to {declared}, which this version of Studio does not "
                     + "know. Update the tool, or set a runtime version it knows."
             )
-            : new Decided(declared, DecidedBy.DeploymentFile);
+            : new Decided(declared);
     }
 
     // A v8 app that gets the libraries through a package of its own has none, and neither has a forms app whose
@@ -162,34 +162,23 @@ public abstract record RuntimeVersionDecision
     private static FormsAppLibrary? Package(AppDescription app) =>
         app switch
         {
-            AppDescription.FormsApp.V8OrEarlier v8 => v8.Library,
-            AppDescription.FormsApp.V9OrLater v9 => v9.Library,
+            AppDescription.FormsApp.LibraryV8OrEarlier v8 => v8.Library,
+            AppDescription.FormsApp.LibraryV9OrLater v9 => v9.Library,
             AppDescription.FormsApp.Inconsistent inconsistent => inconsistent.Library,
             _ => null,
         };
 
     /// <summary>The release has a runtime version, and gets its setup.</summary>
     /// <param name="Version">The runtime version.</param>
-    /// <param name="By">What decided it.</param>
-    public sealed record Decided(RuntimeVersion Version, DecidedBy By) : RuntimeVersionDecision;
+    public sealed record Decided(RuntimeVersion Version) : RuntimeVersionDecision;
 
-    /// <summary>The release is legacy: it has no runtime version, and gets the setup v8 apps have.</summary>
-    public sealed record Legacy : RuntimeVersionDecision;
+    /// <summary>The release has no runtime version, and gets the setup v8 apps have.</summary>
+    public sealed record WithoutRuntimeVersion : RuntimeVersionDecision;
 
     /// <summary>The release stops, since the runtime version is not clear.</summary>
     /// <param name="Reason">Why.</param>
     /// <param name="Message">What is wrong, and what the app developer can do.</param>
     public sealed record Stopped(RuntimeVersionStopReason Reason, string Message) : RuntimeVersionDecision;
-}
-
-/// <summary>What decided a runtime version.</summary>
-public enum DecidedBy
-{
-    /// <summary><c>spec.runtimeVersion</c> in <c>deployment/app.yaml</c>, for an app without Altinn.App.</summary>
-    DeploymentFile,
-
-    /// <summary>The version of the forms app library that the app's project references.</summary>
-    FormsAppLibraryVersion,
 }
 
 /// <summary>Why the runtime version is not clear.</summary>
@@ -202,7 +191,7 @@ public enum RuntimeVersionStopReason
     FormsAppLibraryVersionNotExact,
 
     /// <summary>A forms app on a library from before the first runtime version has <c>deployment/app.yaml</c>.</summary>
-    DeploymentFileInLegacyApp,
+    DeploymentFileWithoutRuntimeVersion,
 
     /// <summary>An app that is not a forms app does not set <c>spec.runtimeVersion</c>.</summary>
     RuntimeVersionMissing,

@@ -5,10 +5,11 @@ namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
 /// Reads an <see cref="AppDescription"/> from an app's project files, the <c>Directory.Build.props</c> and
-/// <c>Directory.Packages.props</c> beside them, its index page and the settings files of its UI folders.
+/// <c>Directory.Packages.props</c> beside them, its index page, the settings files of its UI folders and
+/// <c>deployment/app.yaml</c>.
 /// </summary>
 /// <remarks>
-/// Files arrive before the kind of app and its contract are known, so it reads what any case may need, and
+/// Files arrive before the kind of app and its generation are known, so it reads what any case may need, and
 /// <see cref="Build"/> picks the case. It guesses nothing, and says unknown where only MSBuild, NuGet or a browser
 /// could say more.
 /// A project gets the properties and package references of the nearest <c>Directory.Build.props</c> and the
@@ -16,7 +17,7 @@ namespace Altinn.Studio.Common.Domain.App;
 /// library is the first of <see cref="FormsAppLibrary.PackageNames"/> that
 /// <see cref="AppDescription.AppProject"/> references, or else the first that a project it references does, since
 /// the app's project may get it through a library project of its own. A project that the app's project does not
-/// reference, such as its tests, says that the app is a forms app but not which contract it is on.
+/// reference, such as its tests, says that the app is a forms app but not which generation it is written for.
 /// Designer takes every app it cannot prove to be on v9 for one on v8, which is a decision for a caller to make.
 /// </remarks>
 public sealed class AppDescriptionReader : IAppSourceReader
@@ -40,6 +41,7 @@ public sealed class AppDescriptionReader : IAppSourceReader
     private readonly Dictionary<string, ProjectFile?> _packagesProps = new(StringComparer.Ordinal);
     private readonly V9DescriptionReader _v9 = new();
     private AppFrontendVersion? _frontendVersion;
+    private AppSpecFile _specFile = new AppSpecFile.Absent();
 
     private enum FileKind
     {
@@ -50,17 +52,24 @@ public sealed class AppDescriptionReader : IAppSourceReader
     }
 
     /// <inheritdoc />
-    public bool Accepts(AppFilePath path) =>
-        Kind(path) != FileKind.Other || path.Is(AppFrontendVersionReader.IndexPath) || _v9.Accepts(path);
+    public bool Needs(AppFilePath path) =>
+        IsSpecFile(path)
+        || Kind(path) != FileKind.Other
+        || path.Is(AppFrontendVersionReader.IndexPath)
+        || _v9.Needs(path);
 
     /// <inheritdoc />
     public void Read(AppFilePath path, ReadOnlyMemory<byte> content)
     {
-        if (path.Is(AppFrontendVersionReader.IndexPath))
+        if (IsSpecFile(path))
+        {
+            _specFile = AppSpecParser.Read(content);
+        }
+        else if (path.Is(AppFrontendVersionReader.IndexPath))
         {
             _frontendVersion = AppFrontendVersionReader.Read(content);
         }
-        else if (_v9.Accepts(path))
+        else if (_v9.Needs(path))
         {
             _v9.Read(path, content);
         }
@@ -73,11 +82,15 @@ public sealed class AppDescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public void Read(AppFilePath path, string content)
     {
-        if (path.Is(AppFrontendVersionReader.IndexPath))
+        if (IsSpecFile(path))
+        {
+            _specFile = AppSpecParser.Read(content);
+        }
+        else if (path.Is(AppFrontendVersionReader.IndexPath))
         {
             _frontendVersion = AppFrontendVersionReader.Read(content);
         }
-        else if (_v9.Accepts(path))
+        else if (_v9.Needs(path))
         {
             _v9.Read(path, content);
         }
@@ -130,46 +143,64 @@ public sealed class AppDescriptionReader : IAppSourceReader
         AppFrontendVersion? frontend = _frontendVersion;
         bool frontendOfV8 = frontend is { Major: <= AppDescription.FormsApp.LastV8FrontendMajor };
 
-        // The package says which contract the app is on. A page that loads an app frontend of v8 contradicts a
-        // package of v9, and is the proof of v8 when the repository has no reference to Altinn.App at all.
+        // The package says which generation the app is written for. A page that loads an app frontend of v8
+        // contradicts a package of v9, and is the proof of v8 when the repository has no reference to Altinn.App at
+        // all.
+        AppSpecFile spec = _specFile;
         if (reference is not null && package is { Major: > LastV8Major })
         {
             return frontend is not null && frontendOfV8
-                ? new AppDescription.FormsApp.Inconsistent(appProject, all, reference, frontend, package)
-                : new AppDescription.FormsApp.V9OrLater(appProject, all, reference, frontend, package, _v9.Build());
+                ? new AppDescription.FormsApp.Inconsistent(appProject, all, reference, frontend, spec, package)
+                : new AppDescription.FormsApp.LibraryV9OrLater(
+                    appProject,
+                    all,
+                    reference,
+                    frontend,
+                    spec,
+                    package,
+                    _v9.Build()
+                );
         }
 
         if (package is not null)
         {
-            return new AppDescription.FormsApp.V8OrEarlier(appProject, all, reference, frontend, package);
+            return new AppDescription.FormsApp.LibraryV8OrEarlier(appProject, all, reference, frontend, spec, package);
         }
 
         if (reference is not null)
         {
             return Unknown(
                 reference.Version is null
-                    ? UnknownContractReason.VersionNotResolved
-                    : UnknownContractReason.NoMajorVersion
+                    ? UnknownGenerationReason.VersionNotResolved
+                    : UnknownGenerationReason.NoMajorVersion
             );
         }
 
         if (AnyReferencesAltinnApp(projects))
         {
-            return Unknown(UnknownContractReason.NotReferencedByAppProject);
+            return Unknown(UnknownGenerationReason.NotReferencedByAppProject);
         }
 
         if (frontendOfV8)
         {
-            return new AppDescription.FormsApp.V8OrEarlier(appProject, all, null, frontend, null);
+            return new AppDescription.FormsApp.LibraryV8OrEarlier(appProject, all, null, frontend, spec, null);
         }
 
-        return frontend is not null
-            ? Unknown(UnknownContractReason.FrontendNotOfV8)
+        if (frontend is not null)
+        {
+            return Unknown(UnknownGenerationReason.FrontendNotOfV8);
+        }
+
+        return spec is AppSpecFile.Present present
+            ? new AppDescription.CustomApp(appProject, all, present)
             : new AppDescription.Unrecognized(appProject, all);
 
-        AppDescription.FormsApp.UnknownContract Unknown(UnknownContractReason reason) =>
-            new(appProject, all, reference, frontend, reason);
+        AppDescription.FormsApp.UnknownGeneration Unknown(UnknownGenerationReason reason) =>
+            new(appProject, all, reference, frontend, spec, reason);
     }
+
+    private static bool IsSpecFile(AppFilePath path) =>
+        string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal);
 
     private static FileKind Kind(AppFilePath path)
     {

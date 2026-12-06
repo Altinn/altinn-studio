@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestReadRecordRefusesWhatTheControlPlaneDoesNotRecord(t *testing.T) {
+func TestReadRecordRefusesWhatDesignerDoesNotRecord(t *testing.T) {
 	cases := map[string]string{
 		"unknown field":         `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"replicaCount":2}}`,
 		"unknown variant field": `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":2,"x":1}}}}}`,

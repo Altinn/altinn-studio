@@ -36,7 +36,7 @@ public sealed class AppDescriptionReaderTests
         Read(reader, "App/views/Home/Index.cshtml", Index("4"));
         Read(reader, "App/ui/form/Settings.json", "{}");
 
-        var description = Assert.IsType<AppDescription.FormsApp.V8OrEarlier>(reader.Build());
+        var description = Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(reader.Build());
 
         ProjectDescription.WellFormed project = WellFormed(Assert.Single(description.Projects));
         Assert.Same(project, description.AppProject);
@@ -62,11 +62,11 @@ public sealed class AppDescriptionReaderTests
         Read(reader, "App/App.csproj", Project("Altinn.App.Api", "9.0.0"));
         Read(reader, "App/ui/Task_2/Settings.json", "{}");
         Read(reader, "App/ui/Task_1/Settings.json", "{}");
-        Assert.False(reader.Accepts(TestAppSource.Path("App/ui/Task_1/layouts/Side1.json")));
-        Assert.False(reader.Accepts(TestAppSource.Path("App/ui/Settings.json")));
-        Assert.False(reader.Accepts(TestAppSource.Path("App/ui/a/b/Settings.json")));
+        Assert.False(reader.Needs(TestAppSource.Path("App/ui/Task_1/layouts/Side1.json")));
+        Assert.False(reader.Needs(TestAppSource.Path("App/ui/Settings.json")));
+        Assert.False(reader.Needs(TestAppSource.Path("App/ui/a/b/Settings.json")));
 
-        var description = Assert.IsType<AppDescription.FormsApp.V9OrLater>(reader.Build());
+        var description = Assert.IsType<AppDescription.FormsApp.LibraryV9OrLater>(reader.Build());
 
         Assert.Equal(("Altinn.App.Api", "9.0.0", 9), Package(description.Library));
         Assert.Equal(["Task_1", "Task_2"], description.V9.UiFolders);
@@ -93,29 +93,29 @@ public sealed class AppDescriptionReaderTests
     [InlineData("latest")]
     [InlineData("v8.0.0")]
     [InlineData("1234567.0")]
-    public void Build_DoesNotGuessTheContractOfAVersionWithoutAMajor(string declared)
+    public void Build_DoesNotGuessTheGenerationOfAVersionWithoutAMajor(string declared)
     {
         var reader = new AppDescriptionReader();
         Read(reader, "App/App.csproj", Project("Altinn.App.Api", declared));
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
 
         Assert.Equal(new PackageReference("Altinn.App.Api", declared.Trim()), unknown.LibraryReference);
         Assert.Null(unknown.FrontendVersion);
-        Assert.Equal(UnknownContractReason.NoMajorVersion, unknown.Reason);
+        Assert.Equal(UnknownGenerationReason.NoMajorVersion, unknown.Reason);
         Assert.Equal("App/App.csproj", unknown.AppProject?.Path.Value);
     }
 
     [Fact]
-    public void Build_DoesNotGuessTheContractOfAVersionThatCannotBeResolved()
+    public void Build_DoesNotGuessTheGenerationOfAVersionThatCannotBeResolved()
     {
         var reader = new AppDescriptionReader();
         Read(reader, "App/App.csproj", Project("Altinn.App.Api", "$(Unresolved)"));
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
 
         Assert.Equal(new PackageReference("Altinn.App.Api", null), unknown.LibraryReference);
-        Assert.Equal(UnknownContractReason.VersionNotResolved, unknown.Reason);
+        Assert.Equal(UnknownGenerationReason.VersionNotResolved, unknown.Reason);
     }
 
     // The index page is the proof when no project references Altinn.App: an app frontend of version 4 or lower goes
@@ -131,7 +131,7 @@ public sealed class AppDescriptionReaderTests
         Read(reader, "App/App.csproj", Project("Dibk.Ftpb.Common.AltinnApps", "1.7.5"));
         Read(reader, "App/views/Home/Index.cshtml", Index(frontend));
 
-        var description = Assert.IsType<AppDescription.FormsApp.V8OrEarlier>(reader.Build());
+        var description = Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(reader.Build());
 
         Assert.Null(description.Library);
         Assert.Null(description.LibraryReference);
@@ -141,13 +141,13 @@ public sealed class AppDescriptionReaderTests
     // A reference that cannot be read may be to v9, and the page would then contradict it. So the page proves
     // nothing while a reference is there, also one of a project that the app's project does not reference.
     [Theory]
-    [InlineData("App/App.csproj", "[8.0.0,9.0.0)", UnknownContractReason.NoMajorVersion)]
-    [InlineData("App/App.csproj", "$(Unresolved)", UnknownContractReason.VersionNotResolved)]
-    [InlineData("App.Tests/App.Tests.csproj", "8.0.0", UnknownContractReason.NotReferencedByAppProject)]
+    [InlineData("App/App.csproj", "[8.0.0,9.0.0)", UnknownGenerationReason.NoMajorVersion)]
+    [InlineData("App/App.csproj", "$(Unresolved)", UnknownGenerationReason.VersionNotResolved)]
+    [InlineData("App.Tests/App.Tests.csproj", "8.0.0", UnknownGenerationReason.NotReferencedByAppProject)]
     public void Build_DoesNotTakeThePageForProofWhenAProjectReferencesAltinnApp(
         string project,
         string version,
-        UnknownContractReason reason
+        UnknownGenerationReason reason
     )
     {
         var reader = new AppDescriptionReader();
@@ -155,7 +155,7 @@ public sealed class AppDescriptionReaderTests
         Read(reader, project, Project("Altinn.App.Api", version));
         Read(reader, "App/views/Home/Index.cshtml", Index("4"));
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
 
         Assert.Equal(reason, unknown.Reason);
         Assert.Equal("4", unknown.FrontendVersion?.Value);
@@ -168,7 +168,7 @@ public sealed class AppDescriptionReaderTests
         Read(reader, "App/App.csproj", Project("Altinn.App.Api", "7.0.0"));
         Read(reader, "App/views/Home/Index.cshtml", Index("5"));
 
-        var description = Assert.IsType<AppDescription.FormsApp.V8OrEarlier>(reader.Build());
+        var description = Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(reader.Build());
 
         Assert.Equal(7, description.Library?.Major);
         Assert.Equal("5", description.FrontendVersion?.Value);
@@ -209,21 +209,21 @@ public sealed class AppDescriptionReaderTests
         Read(reader, "App/App.csproj", Project("Altinn.App.Api", "9.0.0"));
         Read(reader, "App/views/Home/Index.cshtml", page);
 
-        Assert.IsType<AppDescription.FormsApp.V9OrLater>(reader.Build());
+        Assert.IsType<AppDescription.FormsApp.LibraryV9OrLater>(reader.Build());
     }
 
     [Fact]
-    public void Build_KnowsAFormAppByItsPageAlsoWhenThePageProvesNoContract()
+    public void Build_KnowsAFormAppByItsPageAlsoWhenThePageProvesNoGeneration()
     {
         var reader = new AppDescriptionReader();
         Read(reader, "App/App.csproj", Project("Dibk.Ftpb.Common.AltinnApps", "1.7.5"));
         Read(reader, "App/views/Home/Index.cshtml", Index("5"));
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
 
         Assert.Null(unknown.LibraryReference);
         Assert.Equal("5", unknown.FrontendVersion?.Value);
-        Assert.Equal(UnknownContractReason.FrontendNotOfV8, unknown.Reason);
+        Assert.Equal(UnknownGenerationReason.FrontendNotOfV8, unknown.Reason);
     }
 
     // Designer takes these for apps on v8, in AltinnAppGitRepository.GetSchemaUrl, ReleaseService and
@@ -341,7 +341,7 @@ public sealed class AppDescriptionReaderTests
             $"<Project>{properties}<ItemGroup><PackageReference Include=\"Altinn.App.Api\" VersionOverride=\"9.1.0\" /></ItemGroup></Project>"
         );
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
         Assert.Null(unknown.LibraryReference?.Version);
     }
 
@@ -407,7 +407,7 @@ public sealed class AppDescriptionReaderTests
                 + "<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"$(P40)\" /></ItemGroup></Project>"
         );
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
         Assert.Null(unknown.LibraryReference?.Version);
     }
 
@@ -460,9 +460,9 @@ public sealed class AppDescriptionReaderTests
             $"<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" />{second}</ItemGroup></Project>"
         );
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
         Assert.Equal(new PackageReference("Altinn.App.Api", null), unknown.LibraryReference);
-        Assert.Equal(UnknownContractReason.VersionNotResolved, unknown.Reason);
+        Assert.Equal(UnknownGenerationReason.VersionNotResolved, unknown.Reason);
     }
 
     [Fact]
@@ -476,7 +476,7 @@ public sealed class AppDescriptionReaderTests
                 + "<Version Condition=\"'1' == '2'\">9.0.0</Version></PackageReference></ItemGroup></Project>"
         );
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
         Assert.Null(unknown.LibraryReference?.Version);
     }
 
@@ -499,7 +499,7 @@ public sealed class AppDescriptionReaderTests
             Read(reader, string.Create(CultureInfo.InvariantCulture, $"Aaa{i}/P.csproj"), "<Project />");
         }
 
-        var description = Assert.IsType<AppDescription.FormsApp.V8OrEarlier>(reader.Build());
+        var description = Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(reader.Build());
 
         Assert.Equal(20_001, WellFormed(description.AppProject!).PackageReferences.Count);
         Assert.Equal(2_001, description.Projects.Count);
@@ -560,7 +560,7 @@ public sealed class AppDescriptionReaderTests
         var reader = new AppDescriptionReader();
         Read(reader, "App/App.csproj", $"<Project>{properties}<ItemGroup>{items}</ItemGroup></Project>");
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
         Assert.Null(unknown.LibraryReference?.Version);
     }
 
@@ -577,7 +577,7 @@ public sealed class AppDescriptionReaderTests
             "<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"$(V)\" /></ItemGroup></Project>"
         );
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
         Assert.Null(unknown.LibraryReference?.Version);
     }
 
@@ -637,8 +637,8 @@ public sealed class AppDescriptionReaderTests
         );
     }
 
-    // A project that the app's project does not reference shows that the app is a forms app, but not which contract
-    // it is on. The same holds for one that it references only when a condition holds.
+    // A project that the app's project does not reference shows that the app is a forms app, but not which generation
+    // it is written for. The same holds for one that it references only when a condition holds.
     [Theory]
     [InlineData("")]
     [InlineData("<ProjectReference Include=\"../Shared/Shared.csproj\" Condition=\"'$(OS)' == 'Windows_NT'\" />")]
@@ -646,38 +646,130 @@ public sealed class AppDescriptionReaderTests
     [InlineData("<ProjectReference Include=\"../$(Group)/../Shared/Shared.csproj\" />")]
     [InlineData("<ProjectReference Include=\"../Shared/*.csproj\" />")]
     [InlineData("<ProjectReference Update=\"../Shared/Shared.csproj\" />")]
-    public void Build_DoesNotTakeTheContractFromAProjectTheAppProjectDoesNotReference(string references)
+    public void Build_DoesNotTakeTheGenerationFromAProjectTheAppProjectDoesNotReference(string references)
     {
         var reader = new AppDescriptionReader();
         Read(reader, "App/App.csproj", $"<Project><ItemGroup>{references}</ItemGroup></Project>");
         Read(reader, "Shared/Shared.csproj", Project("Altinn.App.Core", "8.0.0"));
         Read(reader, "App.Tests/App.Tests.csproj", Project("Altinn.App.Api", "9.0.0"));
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
 
-        Assert.Equal(UnknownContractReason.NotReferencedByAppProject, unknown.Reason);
+        Assert.Equal(UnknownGenerationReason.NotReferencedByAppProject, unknown.Reason);
         Assert.Null(unknown.LibraryReference);
         Assert.Empty(WellFormed(unknown.AppProject!).ProjectReferences);
     }
 
     // Nothing says which project the app is built from, or that project cannot be read, so no project's package
-    // says which contract the app is on.
+    // says which generation the app is written for.
     [Theory]
     [InlineData("App/One.csproj", "App/Two.csproj", null)]
     [InlineData("App/App.csproj", "Shared/Shared.csproj", "not xml")]
-    public void Build_TakesNoContractWhenTheAppProjectIsNotKnownOrNotRead(string first, string second, string? content)
+    public void Build_TakesNoGenerationWhenTheAppProjectIsNotKnownOrNotRead(
+        string first,
+        string second,
+        string? content
+    )
     {
         var reader = new AppDescriptionReader();
         Read(reader, first, content ?? Project("Altinn.App.Api", "8.0.0"));
         Read(reader, second, Project("Altinn.App.Api", "9.0.0"));
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
 
-        Assert.Equal(UnknownContractReason.NotReferencedByAppProject, unknown.Reason);
+        Assert.Equal(UnknownGenerationReason.NotReferencedByAppProject, unknown.Reason);
         Assert.Equal(content is null, unknown.AppProject is null);
     }
 
     // Only the reader creates a description, so that a case cannot hold what contradicts it.
+    private const string SpecFile = "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  runtimeVersion: 9\n";
+
+    [Fact]
+    public void Build_DescribesAnAppWithOnlyADeploymentFileAsACustomApp()
+    {
+        var reader = new AppDescriptionReader();
+        Assert.False(reader.Needs(TestAppSource.Path("Dockerfile")));
+        Read(reader, AppSpec.FilePath, SpecFile);
+
+        var custom = Assert.IsType<AppDescription.CustomApp>(reader.Build());
+
+        Assert.Equal(9, Assert.IsType<AppSpecFile.Present.Valid>(custom.SpecFile).Spec.RuntimeVersion?.Number);
+    }
+
+    [Fact]
+    public void Build_DescribesACustomAppWithAnInvalidDeploymentFile()
+    {
+        var reader = new AppDescriptionReader();
+        Read(reader, AppSpec.FilePath, "kind: App\n");
+
+        var custom = Assert.IsType<AppDescription.CustomApp>(reader.Build());
+
+        Assert.NotEmpty(Assert.IsType<AppSpecFile.Present.Invalid>(custom.SpecFile).Problems);
+    }
+
+    [Fact]
+    public void Build_LeavesAnAppWithoutTheFileUnrecognized()
+    {
+        var reader = new AppDescriptionReader();
+        Read(reader, "src/Service.csproj", Project("Some.Package", "1.0.0"));
+
+        Assert.IsType<AppDescription.Unrecognized>(reader.Build());
+    }
+
+    [Theory]
+    [InlineData("8.11.0", null)]
+    [InlineData("8.11.0", SpecFile)]
+    [InlineData("9.0.0", null)]
+    [InlineData("9.0.0", SpecFile)]
+    [InlineData("9.0.0", "kind: App\n")]
+    public void Build_GivesAFormsAppWhatItHasAtTheDeploymentFile(string library, string? spec)
+    {
+        var reader = new AppDescriptionReader();
+        Read(reader, "App/App.csproj", Project("Altinn.App.Api", library));
+        if (spec is not null)
+        {
+            Read(reader, AppSpec.FilePath, spec);
+        }
+
+        AppSpecFile file = Assert.IsAssignableFrom<AppDescription.FormsApp>(reader.Build()).SpecFile;
+
+        Assert.IsType(
+            spec switch
+            {
+                null => typeof(AppSpecFile.Absent),
+                SpecFile => typeof(AppSpecFile.Present.Valid),
+                _ => typeof(AppSpecFile.Present.Invalid),
+            },
+            file
+        );
+    }
+
+    [Fact]
+    public void Build_KeepsAFormsAppWithAFrontendOfLaterThanV8AFormsApp()
+    {
+        var reader = new AppDescriptionReader();
+        Read(reader, "App/views/Home/Index.cshtml", Index("5.0.0"));
+        Read(reader, AppSpec.FilePath, SpecFile);
+
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
+
+        Assert.IsType<AppSpecFile.Present.Valid>(unknown.SpecFile);
+    }
+
+    [Fact]
+    public void Read_GivesAFileThatIsNotUtf8AsInvalid()
+    {
+        var reader = new AppDescriptionReader();
+        reader.Read(TestAppSource.Path(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
+
+        var custom = Assert.IsType<AppDescription.CustomApp>(reader.Build());
+
+        Assert.Equal(
+            AppSpecProblemKind.Syntax,
+            Assert.Single(Assert.IsType<AppSpecFile.Present.Invalid>(custom.SpecFile).Problems).Kind
+        );
+    }
+
     [Fact]
     public void Descriptions_HaveNoPublicConstructors()
     {
@@ -686,11 +778,13 @@ public sealed class AppDescriptionReaderTests
             .. typeof(AppDescription).GetNestedTypes(),
             .. typeof(AppDescription.FormsApp).GetNestedTypes(),
             .. typeof(ProjectDescription).GetNestedTypes(),
+            .. typeof(AppSpecFile).GetNestedTypes(),
+            .. typeof(AppSpecFile.Present).GetNestedTypes(),
             typeof(V9Description),
             typeof(FormsAppLibrary),
         ];
 
-        Assert.Equal(11, types.Length);
+        Assert.Equal(16, types.Length);
         Assert.All(types, type => Assert.Empty(type.GetConstructors()));
     }
 
@@ -876,11 +970,11 @@ public sealed class AppDescriptionReaderTests
         var reader = new AppDescriptionReader();
         Read(reader, "App/App.csproj", project);
         Read(reader, propsPath, props);
-        Assert.IsType<AppDescription.FormsApp.V9OrLater>(reader.Build());
+        Assert.IsType<AppDescription.FormsApp.LibraryV9OrLater>(reader.Build());
 
         Read(reader, propsPath, "not xml");
 
-        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownContract>(reader.Build());
+        var unknown = Assert.IsType<AppDescription.FormsApp.UnknownGeneration>(reader.Build());
         Assert.Null(unknown.LibraryReference?.Version);
     }
 
@@ -920,11 +1014,11 @@ public sealed class AppDescriptionReaderTests
         {
             Read(fromBytes, path, content);
             var parsed = TestAppSource.Path(path);
-            Assert.True(fromText.Accepts(parsed));
+            Assert.True(fromText.Needs(parsed));
             fromText.Read(parsed, content);
         }
 
-        var bytes = Assert.IsType<AppDescription.FormsApp.V8OrEarlier>(fromBytes.Build());
+        var bytes = Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(fromBytes.Build());
         Assert.Equal<AppDescription>(bytes, fromText.Build());
     }
 
@@ -978,16 +1072,16 @@ public sealed class AppDescriptionReaderTests
     [InlineData("App/Directory.Build.targets", false)]
     [InlineData("App/App.csproj.user", false)]
     [InlineData("App/config/applicationmetadata.json", false)]
-    public void Accepts_OnlyTheFilesItReads(string path, bool expected)
+    public void Needs_OnlyTheFilesItReads(string path, bool expected)
     {
-        Assert.Equal(expected, new AppDescriptionReader().Accepts(TestAppSource.Path(path)));
+        Assert.Equal(expected, new AppDescriptionReader().Needs(TestAppSource.Path(path)));
     }
 
     private static (string, string, int) Package(AppDescription description) =>
         description switch
         {
-            AppDescription.FormsApp.V8OrEarlier { Library: { } package } => Package(package),
-            AppDescription.FormsApp.V9OrLater v9 => Package(v9.Library),
+            AppDescription.FormsApp.LibraryV8OrEarlier { Library: { } package } => Package(package),
+            AppDescription.FormsApp.LibraryV9OrLater v9 => Package(v9.Library),
             _ => throw new InvalidOperationException($"The version is unknown: {description}"),
         };
 
@@ -1006,7 +1100,7 @@ public sealed class AppDescriptionReaderTests
     private static void Read(AppDescriptionReader reader, string path, string content)
     {
         var parsed = TestAppSource.Path(path);
-        Assert.True(reader.Accepts(parsed));
+        Assert.True(reader.Needs(parsed));
         reader.Read(parsed, new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(content)));
     }
 }

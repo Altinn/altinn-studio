@@ -12,10 +12,10 @@ The domain model reads the files, but loads none: a host passes them in.
 
 - A .NET host embeds the files by importing [app-contract.props](app-contract.props), and passes them to the
   [model in Altinn.Studio.Common](../dotnet/Altinn.Studio.Common/src/Domain/App). The model refuses what it doesn't
-  know, so its tests check the files. It accepts `deployment/app.yaml` too.
+  know, so its tests check the files. It reads `deployment/app.yaml` too.
 - A Go host passes the files from the module in this folder to the [model in the common module](../go/domain/app).
 
-Designer accepts `deployment/app.yaml` when it creates a release, and writes the spec's record on the release's image as
+Designer accepts a release when it creates it, and writes the record of `deployment/app.yaml` on the release's image as
 JSON. Go code reads the record from there, so neither the deploy nor the runtime reads the file. Image labels use
 reverse domain order, as `studio.altinn.maskinporten.scopes` does, where Kubernetes keys use `altinn.studio/`.
 

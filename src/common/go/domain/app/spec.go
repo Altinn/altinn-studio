@@ -20,8 +20,8 @@ var (
 	errOtherKind     = errors.New("the app spec is not " + APIVersion + " " + Kind)
 )
 
-// Spec is an app spec the control plane accepted: what an app needs from the runtime, from its deployment/app.yaml.
-// Only ReadRecord and UnmarshalJSON make one, from the record the control plane wrote on the release's image. The
+// Spec is an app spec Designer accepted: what an app needs from the runtime, from its deployment/app.yaml. Only
+// ReadRecord and UnmarshalJSON make one, from the record Designer wrote on the release's image. The
 // fixtures in src/common/app-contract/testdata/app-yaml show the record of each example.
 type Spec struct {
 	body   specBody
@@ -100,7 +100,7 @@ type Secrets struct {
 }
 
 // ReadRecord reads the record of an accepted spec, such as the image's label. It refuses fields it does not know, so a
-// record from a later control plane is never half read.
+// record from a later version of Designer is never half read.
 func ReadRecord(record string) (Spec, error) {
 	var document specDocument
 	if err := decodeStrict([]byte(record), &document); err != nil {
