@@ -6,6 +6,9 @@
   # APP_AUTH_HEADER_NAME: '' # Optional header name for token auth (e.g. "X-Api-Key"). When set, uses header instead of URL-embedded token.
   # APP_ENVIRONMENT: ''
   # APP_MASKINPORTEN_SCOPES: ''
+  # APP_RUNTIME_VERSION: '' # Empty for a legacy app
+  # APP_ALTINN_APP_VERSION: ''
+  # APP_SPEC: '' # The app spec as JSON, with a runtime version
   # APP_OWNER: ''
   # APP_REPO: ''
   # GITEA_ENVIRONMENT: ''
@@ -76,9 +79,34 @@ jobs:
         fi
 
         SCOPES="${APP_MASKINPORTEN_SCOPES}"
+        LABELS=(--label "studio.altinn.maskinporten.scopes=${SCOPES}")
+
+        # Studio decides the versions when it creates the release. The names are in src/common/app-contract.
+        if [ -n "${APP_RUNTIME_VERSION:-}" ]; then
+          if [[ ! "${APP_RUNTIME_VERSION}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "##[error]Invalid runtime version: ${APP_RUNTIME_VERSION}"
+            exit 1
+          fi
+          LABELS+=(--label "studio.altinn.app-runtime.version=${APP_RUNTIME_VERSION}")
+          if [[ "${APP_SPEC:-}" != '{"apiVersion":"altinn.studio/v1","kind":"App","spec":{'*'}' || "${APP_SPEC}" == *$'\n'* ]]; then
+            echo "##[error]A release with a runtime version needs its app spec."
+            exit 1
+          fi
+          LABELS+=(--label "studio.altinn.app.spec=${APP_SPEC}")
+        elif [ -n "${APP_SPEC:-}" ]; then
+          echo "##[error]A legacy release has no app spec."
+          exit 1
+        fi
+        if [ -n "${APP_ALTINN_APP_VERSION:-}" ]; then
+          if [[ ! "${APP_ALTINN_APP_VERSION}" =~ ^[0-9A-Za-z.+-]+$ ]]; then
+            echo "##[error]Invalid Altinn.App version: ${APP_ALTINN_APP_VERSION}"
+            exit 1
+          fi
+          LABELS+=(--label "studio.altinn.altinn-app.version=${APP_ALTINN_APP_VERSION}")
+        fi
 
         docker build \
-          --label "studio.altinn.maskinporten.scopes=${SCOPES}" \
+          "${LABELS[@]}" \
           -t "$(APP_OWNER)altinnregistry01.azurecr.io/$(APP_OWNER)-$(APP_REPO):$(TAGNAME)" .
 
         if [ $? -ne 0 ]; then
