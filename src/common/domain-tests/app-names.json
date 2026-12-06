@@ -1,0 +1,25 @@
+{
+  "valid": [
+    "apps-test",
+    "ra0040-01",
+    "abc",
+    "a1-b2",
+    "abbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "datamodels2"
+  ],
+  "invalid": [
+    "ab",
+    "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "datamodels",
+    "1app",
+    "-app",
+    "app-",
+    "App",
+    "App-test",
+    "ap_p",
+    "app_x",
+    "app.x",
+    "",
+    "apps-test\n"
+  ]
+}

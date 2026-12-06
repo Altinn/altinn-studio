@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"altinn.studio/common/serviceowner"
+	"altinn.studio/common/domain/serviceowner"
 
 	"altinn.studio/common/telemetry"
 

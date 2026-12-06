@@ -19,7 +19,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
 
-	"altinn.studio/common/app"
+	"altinn.studio/common/domain/app"
 )
 
 const (

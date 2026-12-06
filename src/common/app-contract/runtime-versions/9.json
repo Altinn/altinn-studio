@@ -1,0 +1,108 @@
+{
+  "ports": [{ "name": "http", "port": 5005 }],
+  "routes": [{ "path": "/{org}/{app}/", "port": "http" }],
+  "health": {
+    "startup": { "port": "http", "path": "/health" },
+    "readiness": { "port": "http", "path": "/health" },
+    "liveness": { "port": "http", "path": "/health" }
+  },
+  "startupValues": [
+    {
+      "name": "ASPNETCORE_ENVIRONMENT",
+      "deployed": {
+        "byEnvironment": { "values": { "production": "Production" }, "otherwise": "Staging" }
+      },
+      "localRun": { "value": "Development" }
+    },
+    {
+      "name": "ALTINN_ENVIRONMENT",
+      "deployed": { "format": "{environment}" },
+      "localRun": { "value": "local" }
+    },
+    {
+      "name": "ALTINN_RUNTIME_DIRECTORY",
+      "deployed": { "value": "/mnt/altinn-runtime" },
+      "localRun": { "studioctl": { "optional": false } }
+    },
+    {
+      "name": "ALTINN_KEYS_DIRECTORY",
+      "deployed": { "value": "/mnt/keys" },
+      "localRun": { "studioctl": { "optional": false } }
+    },
+    {
+      "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "deployed": { "value": "http://otel-router.runtime-obs.svc.cluster.local:4317" },
+      "localRun": { "studioctl": { "optional": true } }
+    },
+    {
+      "name": "OTEL_EXPORTER_OTLP_PROTOCOL",
+      "deployed": { "value": "grpc" },
+      "localRun": { "value": "grpc" }
+    },
+    {
+      "name": "OTEL_METRIC_EXPORT_INTERVAL",
+      "deployed": { "value": "15000" },
+      "localRun": { "value": "15000" }
+    },
+    {
+      "name": "OTEL_SERVICE_NAME",
+      "deployed": { "format": "{app}" },
+      "localRun": { "format": "{app}" }
+    },
+    {
+      "name": "OTEL_RESOURCE_ATTRIBUTES",
+      "deployed": {
+        "attributes": [
+          { "name": "k8s.pod.uid", "value": "{instanceId}" },
+          { "name": "altinn.service_owner", "value": "{org}" },
+          { "name": "altinn.app", "value": "{app}" },
+          { "name": "service.version", "value": "{appVersion}" },
+          { "name": "altinn.app_runtime.version", "value": "{runtimeVersion}" }
+        ]
+      },
+      "localRun": {
+        "attributes": [
+          { "name": "altinn.service_owner", "value": "{org}" },
+          { "name": "altinn.app", "value": "{app}" },
+          { "name": "altinn.app_runtime.version", "value": "{runtimeVersion}" }
+        ]
+      }
+    }
+  ],
+  "runtimeDirectory": {
+    "runtimeConfiguration": {
+      "name": "runtime-config",
+      "files": [
+        { "name": "10-common.json" },
+        { "name": "20-environment.json" },
+        { "name": "30-service-owner.json", "optional": true }
+      ]
+    },
+    "appSecrets": {
+      "name": "app-secrets",
+      "files": [{ "name": "secrets.json" }]
+    },
+    "provisionedSecrets": {
+      "name": "provisioned-secrets",
+      "files": [
+        { "name": "maskinporten-settings.json", "optional": true },
+        { "name": "app-codes.json" }
+      ]
+    }
+  },
+  "formsApp": {
+    "configurationOrder": [
+      "libraryDefaults",
+      "appSettings",
+      "developmentSettings",
+      "environmentVariables",
+      "commandLine",
+      "appSecrets",
+      "runtimeConfiguration"
+    ],
+    "provisionedSecrets": {
+      "maskinporten-settings.json": { "section": "MaskinportenSettings" },
+      "app-codes.json": { "section": "AppCodes" }
+    }
+  }
+}
