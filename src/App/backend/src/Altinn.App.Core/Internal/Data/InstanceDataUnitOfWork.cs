@@ -14,6 +14,7 @@ using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.Validation;
@@ -778,10 +779,16 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         );
     }
 
+    /// <param name="changes">The changes to save.</param>
+    /// <param name="idempotencyKey">The key that stops Storage from applying the save twice.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="actingFor">The client whose work the save carries on. Storage records it, not the service
+    /// owner whose token the save uses, as the creator and last changer of what it writes.</param>
     internal async Task<WorkflowAggregateSaveOutcome> SaveWorkflowOwnedAggregate(
         DataElementChanges changes,
         string idempotencyKey,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Actor? actingFor = null
     )
     {
         if (string.IsNullOrWhiteSpace(idempotencyKey))
@@ -795,7 +802,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             StorageAuthenticationMethod.ServiceOwner(),
             GetWorkflowOwnedWritePreconditions(_storageVersions, idempotencyKey),
             expectedProcessStatus: ProcessStatus.Processing,
-            cancellationToken
+            cancellationToken,
+            GetPerformedBy(actingFor)
         );
 
         if (outcome == WorkflowAggregateSaveOutcome.Saved)
@@ -823,7 +831,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         StorageAuthenticationMethod defaultAuthenticationMethod,
         StorageWritePreconditions preconditions,
         ProcessStatus? expectedProcessStatus,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        string? performedBy = null
     )
     {
         ValidateCanSaveChangesOrThrow(workflowOwned);
@@ -849,6 +858,13 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             mutationPlan.AuthenticationMethods,
             defaultAuthenticationMethod
         );
+
+        // In a callback both reach Storage with the service owner's token, and Storage lets only the app's own org
+        // say whom it acts for. A data type that demands a token of its own is recorded as that token's client.
+        if (authenticationMethod.Request is AuthenticationMethod.AltinnToken or AuthenticationMethod.UserToken)
+        {
+            mutationPlan.Request.PerformedBy = performedBy;
+        }
 
         // Storage records the confirmation for the calling organization, and only a service owner token
         // carries one. A data type demanding another authentication method resolves the whole aggregate
@@ -896,6 +912,18 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         ClearStagedInstanceMutations();
         return WorkflowAggregateSaveOutcome.Saved;
     }
+
+    /// <summary>
+    /// The user id or organization number Storage records for a save made for <paramref name="actingFor"/>, in the
+    /// format of <c>lastChangedBy</c>. Null for a service owner, which the service owner token already names.
+    /// </summary>
+    private static string? GetPerformedBy(Actor? actingFor) =>
+        actingFor switch
+        {
+            { UserId: int userId } => userId.ToString(CultureInfo.InvariantCulture),
+            { SystemUserId: not null, SystemUserOwnerOrgNo: { } orgNo } => orgNo,
+            _ => null,
+        };
 
     private void ValidateCanSaveChangesOrThrow(bool workflowOwned)
     {

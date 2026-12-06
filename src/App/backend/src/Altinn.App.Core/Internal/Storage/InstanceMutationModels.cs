@@ -32,6 +32,9 @@ internal sealed class StorageInstanceMutationRequest
 
     [JsonProperty(PropertyName = "processState")]
     public StorageInstanceMutationProcessStateUpdate? ProcessState { get; set; }
+
+    [JsonProperty(PropertyName = "performedBy", NullValueHandling = NullValueHandling.Ignore)]
+    public string? PerformedBy { get; set; }
 }
 
 internal sealed class StorageInstanceMutationCreateDataElement
