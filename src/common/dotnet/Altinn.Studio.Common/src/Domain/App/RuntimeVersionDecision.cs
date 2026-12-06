@@ -19,9 +19,7 @@ public abstract record RuntimeVersionDecision
     /// <param name="spec">The app's <c>deployment/app.yaml</c>, or <c>null</c> when it has none.</param>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
     public static RuntimeVersionDecision Decide(AppDescription app, AppSpec? spec, AppContract contract) =>
-        Package(app) is { } package
-            ? DecideFormApp(package, spec, contract)
-            : DecideOther(app, spec, contract);
+        Package(app) is { } package ? DecideFormApp(package, spec, contract) : DecideOther(app, spec, contract);
 
     private static RuntimeVersionDecision DecideFormApp(AltinnAppPackage package, AppSpec? spec, AppContract contract)
     {

@@ -142,14 +142,23 @@ internal static class AppContractParser
 
     private static StartupValueSource Source(Json source, List<StartupValue> before, bool deployed)
     {
-        (string variant, Json value) = source.Variant("value", "byEnvironment", "format", "fieldRef", "attributes", "studioctl");
+        (string variant, Json value) = source.Variant(
+            "value",
+            "byEnvironment",
+            "format",
+            "fieldRef",
+            "attributes",
+            "studioctl"
+        );
         StartupValueSource result = variant switch
         {
             "value" => new StartupValueSource.Fixed(value.String()),
             "byEnvironment" => ByEnvironment(value),
             "format" => new StartupValueSource.Format(Template(value, before, deployed)),
             "fieldRef" when deployed => new StartupValueSource.FieldRef(value.String()),
-            "attributes" => new StartupValueSource.Attributes([.. value.Items().Select(a => Attribute(a, before, deployed))]),
+            "attributes" => new StartupValueSource.Attributes([
+                .. value.Items().Select(a => Attribute(a, before, deployed)),
+            ]),
             "studioctl" when !deployed => Studioctl(value),
             _ => throw source.Error($"{variant} is not a source {(deployed ? "a deploy" : "a local run")} has."),
         };
@@ -203,7 +212,9 @@ internal static class AppContractParser
                 );
                 if (placeholder is null)
                 {
-                    throw value.Error($"'{template}' has a placeholder that is not one of {string.Join(", ", _placeholders)}.");
+                    throw value.Error(
+                        $"'{template}' has a placeholder that is not one of {string.Join(", ", _placeholders)}."
+                    );
                 }
 
                 i += placeholder.Length;
@@ -215,7 +226,9 @@ internal static class AppContractParser
                 string name = close < 0 ? string.Empty : template.Substring(i + 2, close - i - 2);
                 if (!deployed || !before.Any(v => v.Name == name))
                 {
-                    throw value.Error($"'{template}' refers to a startup value that a {(deployed ? "deploy" : "local run")} has not set before it.");
+                    throw value.Error(
+                        $"'{template}' refers to a startup value that a {(deployed ? "deploy" : "local run")} has not set before it."
+                    );
                 }
 
                 i = close + 1;
@@ -266,7 +279,8 @@ internal static class AppContractParser
             string name = item.String();
             // The file names a source in camel case, such as appSecrets for AppSecrets.
             ConfigurationSource known = default;
-            bool parsed = AsciiText.IsLower(name[0])
+            bool parsed =
+                AsciiText.IsLower(name[0])
                 && Enum.TryParse(char.ToUpperInvariant(name[0]) + name.Substring(1), out known);
             if (!parsed || sources.Contains(known))
             {
@@ -317,8 +331,7 @@ internal static class AppContractParser
             }
         }
 
-        public Json Required(string name) =>
-            Optional(name) ?? throw Error($"{name} is missing.");
+        public Json Required(string name) => Optional(name) ?? throw Error($"{name} is missing.");
 
         public Json? Optional(string name) =>
             Object().TryGetProperty(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null

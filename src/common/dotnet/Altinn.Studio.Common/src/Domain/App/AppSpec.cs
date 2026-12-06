@@ -240,8 +240,7 @@ public sealed record CpuQuantity
         return true;
     }
 
-    private static bool IsDigits(string value) =>
-        value.Length is > 0 and <= MaxDigits && value.All(AsciiText.IsDigit);
+    private static bool IsDigits(string value) => value.Length is > 0 and <= MaxDigits && value.All(AsciiText.IsDigit);
 
     /// <summary>Returns <see cref="Value"/>.</summary>
     public override string ToString() => Value;

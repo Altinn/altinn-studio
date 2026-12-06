@@ -113,11 +113,23 @@ public sealed class AppContractTests
     [InlineData("""{ "name": "A", "deployed": { "value": "x" }, "description": "prose" }""", "description")]
     [InlineData("""{ "name": "A", "deployed": { "value": "x", "format": "{app}" } }""", "Set one of")]
     [InlineData("""{ "name": "A", "deployed": { "format": "{namespace}" } }""", "placeholder")]
-    [InlineData("""{ "name": "A", "deployed": { "format": "$(B)" } }, { "name": "B", "deployed": { "value": "x" } }""", "has not set before it")]
-    [InlineData("""{ "name": "A", "deployed": { "value": "x" }, "localRun": { "fieldRef": "metadata.uid" } }""", "fieldRef")]
+    [InlineData(
+        """{ "name": "A", "deployed": { "format": "$(B)" } }, { "name": "B", "deployed": { "value": "x" } }""",
+        "has not set before it"
+    )]
+    [InlineData(
+        """{ "name": "A", "deployed": { "value": "x" }, "localRun": { "fieldRef": "metadata.uid" } }""",
+        "fieldRef"
+    )]
     [InlineData("""{ "name": "A", "deployed": { "studioctl": { "optional": true } } }""", "studioctl")]
-    [InlineData("""{ "name": "A", "deployed": { "value": "x" } }, { "name": "A", "deployed": { "value": "y" } }""", "twice")]
-    [InlineData("""{ "name": "A", "deployed": { "byEnvironment": { "values": { "prod": "P" }, "otherwise": "S" } } }""", "prod")]
+    [InlineData(
+        """{ "name": "A", "deployed": { "value": "x" } }, { "name": "A", "deployed": { "value": "y" } }""",
+        "twice"
+    )]
+    [InlineData(
+        """{ "name": "A", "deployed": { "byEnvironment": { "values": { "prod": "P" }, "otherwise": "S" } } }""",
+        "prod"
+    )]
     public void Parse_RefusesAStartupValueTheRuntimeCouldNotGive(string startupValues, string error)
     {
         InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
