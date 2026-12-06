@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import type { PolicyRule } from 'app-shared/types/Policy';
+import { canUsersPayInTask } from './canUsersPayInTask';
+import { PaymentPolicyBuilder } from './PaymentPolicyBuilder';
+
+const org = 'testOrg';
+const app = 'testApp';
+const taskId = 'Task_1';
+const appResources = ['urn:altinn:org:[ORG]', 'urn:altinn:app:[APP]'];
+
+const createRule = (rule: Partial<PolicyRule>): PolicyRule => ({
+  ruleId: 'urn:altinn:example:ruleid:1',
+  description: '',
+  subject: ['urn:altinn:rolecode:dagl'],
+  actions: ['read', 'pay', 'confirm', 'reject'],
+  resources: [[...appResources, `urn:altinn:task:${taskId}`]],
+  ...rule,
+});
+
+describe('canUsersPayInTask', () => {
+  it('returns false when no rule grants pay', () => {
+    expect(canUsersPayInTask([createRule({ actions: ['read', 'write'] })], org, taskId)).toBe(
+      false,
+    );
+  });
+
+  it('returns true when a rule grants pay in the task', () => {
+    expect(canUsersPayInTask([createRule({})], org, taskId)).toBe(true);
+  });
+
+  it('returns true when a rule grants pay in the whole app', () => {
+    expect(canUsersPayInTask([createRule({ resources: [appResources] })], org, taskId)).toBe(true);
+  });
+
+  it('returns true when a rule grants pay to an access package', () => {
+    const rule = createRule({ subject: [], accessPackages: ['urn:altinn:accesspackage:skatt'] });
+    expect(canUsersPayInTask([rule], org, taskId)).toBe(true);
+  });
+
+  it.each(['urn:altinn:org:[org]', 'urn:altinn:org:testorg'])(
+    'returns false when only the service owner (%s) may pay',
+    (serviceOwnerSubject) => {
+      const rule = createRule({ subject: [serviceOwnerSubject] });
+      expect(canUsersPayInTask([rule], org, taskId)).toBe(false);
+    },
+  );
+
+  it('returns false for the rule a new payment task gets', () => {
+    const { rules } = new PaymentPolicyBuilder(org, app).getDefaultPaymentPolicy(taskId);
+    expect(canUsersPayInTask(rules, org, taskId)).toBe(false);
+  });
+
+  it.each([
+    ['another task', [...appResources, 'urn:altinn:task:Task_2']],
+    ['an end event', [...appResources, 'urn:altinn:end-event:EndEvent_1']],
+  ])('returns false when the rule grants pay only in %s', (_, resources) => {
+    expect(canUsersPayInTask([createRule({ resources: [resources] })], org, taskId)).toBe(false);
+  });
+});

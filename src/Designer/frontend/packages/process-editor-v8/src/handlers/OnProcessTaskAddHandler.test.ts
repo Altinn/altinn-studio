@@ -76,7 +76,7 @@ describe('OnProcessTaskAddHandler', () => {
     expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
   });
 
-  it('should add layoutSet, dataTypes and default policy when payment task is added', () => {
+  it('should add layoutSet, dataTypes and the service-owner rule when payment task is added', () => {
     const taskMetadata: OnProcessTaskEvent = {
       taskType: 'payment',
       taskEvent: createTaskEvent(getMockBpmnElementForTask('payment').businessObject),
@@ -86,16 +86,6 @@ describe('OnProcessTaskAddHandler', () => {
       requiredAuthenticationLevelEndUser: '3',
       requiredAuthenticationLevelOrg: '3',
       rules: [
-        {
-          actions: ['read', 'pay', 'confirm', 'reject'],
-          description:
-            'Rule that defines that user with specified role(s) can pay, reject and confirm for testOrg/testApp when it is in payment task',
-          resources: [
-            ['urn:altinn:org:testOrg', 'urn:altinn:app:testApp', 'urn:altinn:task:testElementId'],
-          ],
-          ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testElementId',
-          subject: ['urn:altinn:rolecode:priv', 'urn:altinn:rolecode:dagl'],
-        },
         {
           actions: ['confirm'],
           description:

@@ -1,4 +1,4 @@
-import { type Policy, type Action, type PolicyRule } from '../types';
+import { type Policy, type PolicyRule } from '../types';
 
 const ruleIdTaskSegment = ':ruleid:';
 
@@ -8,10 +8,14 @@ export class PaymentPolicyBuilder {
     private readonly app: string,
   ) {}
 
+  // Only the service owner gets a rule. The developer decides who pays, and the process editor warns until they have.
   public getDefaultPaymentPolicy(taskId: string): Policy {
-    return this.buildPaymentPolicy(taskId);
+    return {
+      rules: [this.buildServiceOwnerConfirmRule(taskId)],
+    };
   }
 
+  // Apps made before the service-owner rule also have an end-user rule whose id ends with the task id.
   public getPolicyRuleIds(taskId: string): string[] {
     return [this.buildRuleId(taskId), this.buildServiceOwnerRuleId(taskId)];
   }
@@ -29,22 +33,6 @@ export class PaymentPolicyBuilder {
     return hasMatchingId && rule.resources.some((resources) => resources.includes(taskResource));
   }
 
-  private buildPaymentPolicy(taskId: string): Policy {
-    return {
-      rules: [this.buildPaymentRule(taskId), this.buildServiceOwnerConfirmRule(taskId)],
-    };
-  }
-
-  private buildPaymentRule(taskId: string): PolicyRule {
-    return {
-      ruleId: this.buildRuleId(taskId),
-      description: this.ruleDescription,
-      subject: this.defaultSubjects,
-      actions: this.getDefaultActions,
-      resources: [this.buildResources(taskId)],
-    };
-  }
-
   // The app's payment webhook moves the process on with the confirm action as the service owner.
   private buildServiceOwnerConfirmRule(taskId: string): PolicyRule {
     return {
@@ -54,19 +42,6 @@ export class PaymentPolicyBuilder {
       actions: ['confirm'],
       resources: [this.buildResources(taskId)],
     };
-  }
-
-  // The same roles that the app template gives access to the instance.
-  private get defaultSubjects(): Array<string> {
-    return ['urn:altinn:rolecode:priv', 'urn:altinn:rolecode:dagl'];
-  }
-
-  private get getDefaultActions(): Array<Action> {
-    return ['read', 'pay', 'confirm', 'reject'];
-  }
-
-  private get ruleDescription(): string {
-    return `Rule that defines that user with specified role(s) can pay, reject and confirm for ${this.org}/${this.app} when it is in payment task`;
   }
 
   private buildRuleId(taskId: string): string {

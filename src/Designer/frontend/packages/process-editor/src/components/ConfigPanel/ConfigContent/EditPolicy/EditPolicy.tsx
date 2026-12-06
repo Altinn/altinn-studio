@@ -1,29 +1,10 @@
-import { StudioAlert, StudioLink, StudioRedirectBox } from '@designer/components';
+import { StudioAlert, StudioRedirectBox } from '@designer/components';
 import { useTranslation } from 'react-i18next';
-import { ShieldLockIcon } from '@designer/icons';
 import classes from './EditPolicy.module.css';
-import { PackagesRouter } from 'app-shared/navigation/PackagesRouter';
-import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
-import { RoutePaths } from 'app-development/enums/RoutePaths';
-import { typedLocalStorage } from '@designer/pure-functions';
-import { LocalStorageKey } from 'app-shared/enums/LocalStorageKey';
+import { PolicyEditorLink } from './PolicyEditorLink';
 
 export const EditPolicy = () => {
   const { t } = useTranslation();
-  const { org, app } = useStudioEnvironmentParams();
-
-  const packagesRouter = new PackagesRouter({ org, app });
-  const settingsPageHref: string = packagesRouter.getPackageNavigationUrl(
-    'appSettings',
-    '?currentTab=policy',
-  );
-
-  const handleClick = () => {
-    typedLocalStorage.setItem<RoutePaths>(
-      LocalStorageKey.PreviousRouteBeforeSettings,
-      RoutePaths.ProcessEditor,
-    );
-  };
 
   return (
     <div className={classes.configContent}>
@@ -31,9 +12,7 @@ export const EditPolicy = () => {
       <StudioRedirectBox
         title={t('process_editor.configuration_panel.edit_policy_open_policy_editor_heading')}
       >
-        <StudioLink onClick={handleClick} href={settingsPageHref} icon={<ShieldLockIcon />}>
-          {t('process_editor.configuration_panel.edit_policy_open_policy_editor_link')}
-        </StudioLink>
+        <PolicyEditorLink />
       </StudioRedirectBox>
     </div>
   );

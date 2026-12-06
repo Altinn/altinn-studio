@@ -122,8 +122,18 @@ describe('OnProcessTaskRemoveHandler', () => {
   describe('when a payment task is removed', () => {
     const taskId = 'testElementId';
     const paymentPolicyBuilder = new PaymentPolicyBuilder(org, app);
-    const paymentRules = (id: string): PolicyRule[] =>
-      paymentPolicyBuilder.getDefaultPaymentPolicy(id).rules;
+    // Apps made before the service-owner rule also have an end-user rule with the task id as its rule id.
+    const endUserRuleOfOlderApps = (id: string): PolicyRule => ({
+      ruleId: `urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:${id}`,
+      actions: ['read', 'pay', 'confirm', 'reject'],
+      description: 'End-user rule of an older app',
+      resources: [['urn:altinn:org:testOrg', 'urn:altinn:app:testApp', `urn:altinn:task:${id}`]],
+      subject: [],
+    });
+    const paymentRules = (id: string): PolicyRule[] => [
+      endUserRuleOfOlderApps(id),
+      ...paymentPolicyBuilder.getDefaultPaymentPolicy(id).rules,
+    ];
     const savedInPolicyTab = (rule: PolicyRule): PolicyRule => ({
       ...rule,
       ruleId: `urn:altinn:example:ruleid:${rule.ruleId.split(':').pop()}`,
