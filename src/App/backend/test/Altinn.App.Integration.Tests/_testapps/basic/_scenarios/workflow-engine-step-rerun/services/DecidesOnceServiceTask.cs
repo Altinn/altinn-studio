@@ -9,8 +9,8 @@ using TestApp.Shared;
 namespace Altinn.App.Integration.Tests.Scenarios.WorkflowEngineStepRerun;
 
 /// <summary>
-/// A service task with one external stage whose send decides differently on its second run. The first run ends the
-/// task, and the scenario loses its answer after the save. The second run only completes the send, which on its own
+/// A service task with one external stage whose send would decide differently on a second run. The first run ends the
+/// task, and the scenario loses its answer after the save. A second run would only complete the send, which on its own
 /// would start a receive workflow on the reply address that the first run closed. Each run records itself in the
 /// instance's data values, so Storage shows whose save it kept.
 /// </summary>

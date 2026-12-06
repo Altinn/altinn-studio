@@ -33,6 +33,15 @@ internal sealed class DecidedWorkflowEngineCommandResult : WorkflowEngineCommand
 }
 
 /// <summary>
+/// A service task step whose save an earlier run committed, so its handler does not run. The callback goes on with
+/// <see cref="Derive"/> of the verdict Storage committed with that save.
+/// </summary>
+internal sealed class CommittedRunWorkflowEngineCommandResult : WorkflowEngineCommandResult
+{
+    public required Func<ServiceTaskVerdict, WorkflowEngineCommandResult> Derive { get; init; }
+}
+
+/// <summary>
 /// The command ran without error, but the outcome it awaits is not available yet. The engine runs
 /// the command again after the delay. The controller returns the incoming state without saving changes.
 /// </summary>

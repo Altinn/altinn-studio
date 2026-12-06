@@ -8356,6 +8356,9 @@
           },
           "isFinalWaitCheck": {
             "type": "boolean"
+          },
+          "previousAttemptUnsettled": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

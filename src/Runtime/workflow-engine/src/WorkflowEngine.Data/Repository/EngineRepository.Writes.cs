@@ -61,9 +61,12 @@ internal sealed partial class EngineRepository
     // namespace nothing: the handler cancels a flagged workflow before executing anything, so the
     // fetch issues no downstream call. (The dependency gate stays un-bypassed for the planner
     // reason below; a column comparison on the same row carries no such cost.)
+    //
+    // The UPDATE overwrites the status, so the claimed-from status comes out of the ready CTE, which read the row
+    // under its lock.
     private const string FetchAndLockSql = $"""
         WITH ready AS (
-            SELECT w.id
+            SELECT w.id, w.status
             FROM engine.workflows w
             WHERE w.status IN ({PersistentItemStatusMap.FetchableSqlList})
               AND (
@@ -95,10 +98,12 @@ internal sealed partial class EngineRepository
                 lease_token  = gen_random_uuid()
             FROM ready r
             WHERE w.id = r.id
-            RETURNING w.id
+            RETURNING w.id, r.status
         )
-        SELECT id AS "Value" FROM updated
+        SELECT id AS "Id", status AS "ClaimedFrom" FROM updated
         """;
+
+    private sealed record ClaimedWorkflow(Guid Id, PersistentItemStatus ClaimedFrom);
 
     // Engine configuration is restart-only, so the gate is read once.
     private readonly bool _throttleGate = settings.Value.Throttling.Enabled;
@@ -1391,8 +1396,8 @@ internal sealed partial class EngineRepository
         // The dependency gate is deliberately NOT bypassed: wrapping the NOT EXISTS in an OR turns
         // the planner's per-row anti-join into a hashed subplan over every dependency edge per fetch
         // cycle. A cancelled dependent therefore still waits for its dependency to settle.
-        var ids = await context
-            .Database.SqlQueryRaw<Guid>(
+        var claimed = await context
+            .Database.SqlQueryRaw<ClaimedWorkflow>(
                 FetchAndLockSql,
                 new NpgsqlParameter<DateTimeOffset>("now", now),
                 new NpgsqlParameter<int>("count", count),
@@ -1400,10 +1405,13 @@ internal sealed partial class EngineRepository
             )
             .ToListAsync(cancellationToken);
 
-        if (ids.Count == 0)
+        if (claimed.Count == 0)
         {
             return [];
         }
+
+        var claimedFrom = claimed.ToDictionary(c => c.Id, c => c.ClaimedFrom);
+        var ids = claimedFrom.Keys.ToList();
 
         var entities = await context
             .Workflows.AsNoTracking()
@@ -1415,7 +1423,7 @@ internal sealed partial class EngineRepository
 
         await RecordWakeToClaimLatency(context, entities, now, cancellationToken);
 
-        var workflows = entities.Select(x => x.ToDomainModel()).ToList();
+        var workflows = entities.Select(x => x.ToDomainModel() with { ClaimedFrom = claimedFrom[x.Id] }).ToList();
 
         Metrics.DbOperationsSucceeded.Add(1);
 

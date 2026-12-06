@@ -695,9 +695,11 @@ internal sealed class DbMaintenanceService(
               AND reclaim_count < @maxReclaimCount
             """;
 
-        // Reset matches the resume path's column set (LeaseToken cleared to preserve the
-        // "NOT NULL iff Processing" invariant). Steps are left untouched: a DependencyFailed
-        // workflow short-circuits before its steps run, so they remain pristine Enqueued.
+        // The workflow's columns are reset as a resume resets them, resumed_at included (LeaseToken
+        // cleared to preserve the "NOT NULL iff Processing" invariant). Unlike a resume, the steps keep
+        // their retry and deferral counters. A step can have run before a dependency condemned the workflow,
+        // when that dependency was abandoned, resumed and failed again, and resumed_at is how the next claim
+        // knows.
         internal static readonly string RecoverDependencyResolvedWorkflows = $"""
             UPDATE engine.workflows w
             SET status = {(int)PersistentItemStatus.Enqueued},
@@ -707,6 +709,7 @@ internal sealed class DbMaintenanceService(
                 lease_token = NULL,
                 execution_started_at = NULL,
                 reclaim_count = 0,
+                resumed_at = @now,
                 updated_at = @now
             WHERE w.status = {(int)PersistentItemStatus.DependencyFailed}
               AND EXISTS (

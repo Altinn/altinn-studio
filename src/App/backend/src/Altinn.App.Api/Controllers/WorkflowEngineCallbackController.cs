@@ -146,21 +146,43 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
 
         string? currentTaskId = instanceDataUnitOfWork.Instance.Process?.CurrentTask?.ElementId;
+
+        // A step's first attempt and its re-execution after a deferral have nothing committed under the step id, so
+        // only an attempt the engine flags asks Storage.
+        WorkflowAggregateSaveOutcome? committedRun = null;
+        if (payload.PreviousAttemptUnsettled)
+        {
+            CommittedRunLookup lookup = await LookUpCommittedRun(
+                instanceDataUnitOfWork,
+                command,
+                payload,
+                instanceId,
+                currentTaskId,
+                activity,
+                cancellationToken
+            );
+            if (lookup.Problem is { } lookupProblem)
+            {
+                return lookupProblem;
+            }
+
+            committedRun = lookup.CommittedRun;
+        }
+
         WorkflowEngineCommandResult result;
         try
         {
-            result = await command.Execute(
-                new WorkflowEngineCommandContext
-                {
-                    AppId = appId,
-                    InstanceId = instanceId,
-                    InstanceDataMutator = instanceDataUnitOfWork,
-                    CancellationToken = cancellationToken,
-                    Payload = payload,
-                    Actor = actor,
-                    StateCarry = stateCarry,
-                }
-            );
+            var context = new WorkflowEngineCommandContext
+            {
+                AppId = appId,
+                InstanceId = instanceId,
+                InstanceDataMutator = instanceDataUnitOfWork,
+                CancellationToken = cancellationToken,
+                Payload = payload,
+                Actor = actor,
+                StateCarry = stateCarry,
+            };
+            result = committedRun is null ? await command.Execute(context) : await command.FollowCommittedRun(context);
         }
         // A command that lets a 403 escape, such as from app code it runs, gets the same diagnosis as one that
         // reports it. The exception still reaches the engine as a retryable 500, like any other a command throws.
@@ -176,7 +198,14 @@ public class WorkflowEngineCallbackController : ControllerBase
             result = StepIdMissing(command.GetKey());
         }
 
-        if (result is DecidedWorkflowEngineCommandResult or SuccessfulWorkflowEngineCommandResult)
+        if (committedRun is { } committed)
+        {
+            if (result is CommittedRunWorkflowEngineCommandResult follow)
+            {
+                result = Derive(follow.Derive, decided: null, committed, command.GetKey(), instanceId, currentTaskId);
+            }
+        }
+        else if (result is DecidedWorkflowEngineCommandResult or SuccessfulWorkflowEngineCommandResult)
         {
             //TODO: Consider rewriting IInstanceDataMutator so that we can construct one that doesn't allow abandonment in this scenario. Don't think it makes sense when the workflow engine is the caller.
             if (instanceDataUnitOfWork.HasAbandonIssues)
@@ -220,7 +249,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             }
             else if (decided is not null && save.Outcome is { } saved)
             {
-                result = Derive(decided, saved, command.GetKey(), instanceId, currentTaskId);
+                result = Derive(decided.Derive, decided.Verdict, saved, command.GetKey(), instanceId, currentTaskId);
             }
         }
 
@@ -492,37 +521,114 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
         catch (PlatformHttpException ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
         {
-            const string rejection = "Storage rejected workflow callback save with 403 Forbidden.";
-            _logger.LogError(
-                ex,
-                rejection + " CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
-                commandKey,
-                instanceId,
-                currentTaskId
-            );
-            ReportServiceOwnerDenial(commandKey, instanceId, activity);
-            activity?.SetStatus(ActivityStatusCode.Error, rejection);
-
-            // Retryable, like a 403 inside a command. Storage also answers 403 when Altinn Authorization
-            // fails to reach a decision, and its response does not distinguish that from a missing grant, so
-            // a permanent failure would fail every in-flight step during an Authorization outage. Storage
-            // authorizes before it commits anything, so the same step saves once the cause is gone. The
-            // answer is a 500 and not Storage's 403 because the engine's default retry strategy stops on
-            // a 403.
             return new StepSave(
-                Problem(
-                    title: ex.GetType().Name,
-                    detail: rejection,
-                    statusCode: StatusCodes.Status500InternalServerError
+                StorageForbidden(
+                    ex,
+                    "Storage rejected workflow callback save with 403 Forbidden.",
+                    commandKey,
+                    instanceId,
+                    currentTaskId,
+                    activity
                 ),
                 Outcome: null
             );
         }
     }
 
-    /// <summary>Goes on from the verdict Storage committed, which on a replay is another run's.</summary>
+    private readonly record struct CommittedRunLookup(
+        IActionResult? Problem,
+        WorkflowAggregateSaveOutcome? CommittedRun
+    );
+
+    /// <summary>
+    /// Asks Storage whether an earlier run of the step committed a save this run can go on from, with the save's key
+    /// and preconditions. A committed save comes back rebuilt from Storage.
+    /// </summary>
+    private async Task<CommittedRunLookup> LookUpCommittedRun(
+        InstanceDataUnitOfWork instanceDataUnitOfWork,
+        IWorkflowEngineCommand command,
+        AppCallbackPayload payload,
+        InstanceIdentifier instanceId,
+        string? currentTaskId,
+        Activity? activity,
+        CancellationToken cancellationToken
+    )
+    {
+        string commandKey = command.GetKey();
+        try
+        {
+            WorkflowAggregateSaveOutcome? committed =
+                await instanceDataUnitOfWork.LookUpCommittedWorkflowOwnedAggregate(
+                    payload.StepId.ToString(),
+                    cancellationToken
+                );
+            if (committed is not null)
+            {
+                _logger.LogInformation(
+                    "An earlier run of this step committed its save, so the step goes on from that run without running its handler. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                    commandKey,
+                    instanceId,
+                    currentTaskId
+                );
+            }
+
+            return new CommittedRunLookup(Problem: null, committed);
+        }
+        catch (PlatformHttpException ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
+        {
+            return new CommittedRunLookup(
+                StorageForbidden(
+                    ex,
+                    "Storage rejected the lookup of the workflow callback's save with 403 Forbidden.",
+                    commandKey,
+                    instanceId,
+                    currentTaskId,
+                    activity
+                ),
+                CommittedRun: null
+            );
+        }
+    }
+
+    private ObjectResult StorageForbidden(
+        PlatformHttpException exception,
+        string rejection,
+        string commandKey,
+        InstanceIdentifier instanceId,
+        string? currentTaskId,
+        Activity? activity
+    )
+    {
+        _logger.LogError(
+            exception,
+            rejection + " CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+            commandKey,
+            instanceId,
+            currentTaskId
+        );
+        ReportServiceOwnerDenial(commandKey, instanceId, activity);
+        activity?.SetStatus(ActivityStatusCode.Error, rejection);
+
+        // Retryable, like a 403 inside a command. Storage also answers 403 when Altinn Authorization
+        // fails to reach a decision, and its response does not distinguish that from a missing grant, so
+        // a permanent failure would fail every in-flight step during an Authorization outage. Storage
+        // authorizes before it commits anything, so the same step saves once the cause is gone. The
+        // answer is a 500 and not Storage's 403 because the engine's default retry strategy stops on
+        // a 403.
+        return Problem(
+            title: exception.GetType().Name,
+            detail: rejection,
+            statusCode: StatusCodes.Status500InternalServerError
+        );
+    }
+
+    /// <summary>
+    /// Goes on from the verdict Storage committed, which on a replay is another run's. <paramref name="decided"/> is
+    /// this run's own verdict, null when its handler did not run.
+    /// </summary>
     private WorkflowEngineCommandResult Derive(
-        DecidedWorkflowEngineCommandResult decided,
+        Func<ServiceTaskVerdict, WorkflowEngineCommandResult> derive,
+        ServiceTaskVerdict? decided,
         WorkflowAggregateSaveOutcome saved,
         string commandKey,
         InstanceIdentifier instanceId,
@@ -534,11 +640,11 @@ public class WorkflowEngineCallbackController : ControllerBase
             return CommittedVerdictFailure(commandKey, saved);
         }
 
-        if (saved.Kind == WorkflowAggregateSaveKind.Replayed && committed != decided.Verdict)
+        if (decided is not null && saved.Kind == WorkflowAggregateSaveKind.Replayed && committed != decided)
         {
             _logger.LogInformation(
                 "A run of this step decided {OwnResult}, and goes on from {CommittedResult}, which another run committed first. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
-                ServiceTaskVerdictFormat.Write(decided.Verdict),
+                ServiceTaskVerdictFormat.Write(decided),
                 saved.CallerResult,
                 commandKey,
                 instanceId,
@@ -546,7 +652,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             );
         }
 
-        return decided.Derive(committed);
+        return derive(committed);
     }
 
     private static FailedWorkflowEngineCommandResult CommittedVerdictFailure(

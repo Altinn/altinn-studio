@@ -142,10 +142,16 @@ public sealed record Workflow : PersistentItem
     public DateTimeOffset? ExecutionStartedAt { get; set; }
 
     /// <summary>
-    /// When the workflow was last resumed, directly or by a cascade. Null until the first resume.
-    /// A resumed step's retry allowance is measured from no earlier than this.
+    /// When the workflow was last resumed: directly, by a cascade, or by the dependency-recovery sweep. Null until the
+    /// first resume. A resumed step's retry allowance is measured from no earlier than this.
     /// </summary>
     public DateTimeOffset? ResumedAt { get; init; }
+
+    /// <summary>
+    /// The status the claim that loaded this workflow moved it out of, which says how its last attempt ended.
+    /// Set only on a claimed workflow, and not persisted.
+    /// </summary>
+    internal PersistentItemStatus? ClaimedFrom { get; init; }
 
     /// <summary>
     /// Failure classification for the current in-memory attempt, used to tag the

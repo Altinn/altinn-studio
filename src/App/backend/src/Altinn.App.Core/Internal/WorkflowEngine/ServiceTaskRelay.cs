@@ -48,75 +48,58 @@ internal sealed class ServiceTaskRelay
     }
 
     /// <summary>
-    /// Maps a stage's result. Completing the stage starts the next item's workflow, or, after the last item, ends
-    /// the task with no action. Ending the task closes the open mailbox first, if one is.
+    /// What follows a stage's verdict. Completing the stage starts the next item's workflow, or, after the last item,
+    /// ends the task with no action. Ending the task closes the open mailbox first, if one is.
     /// </summary>
-    internal static WorkflowEngineCommandResult DecideStage(
-        ServiceTaskResult result,
+    internal static Func<ServiceTaskVerdict, WorkflowEngineCommandResult> DeriveStage(
         string serviceTaskType,
         WorkflowCallbackStateCarry carry,
         int stageIndex,
         ServiceTaskPipeline pipeline
     ) =>
-        Decide(
-            result,
-            serviceTaskType,
-            verdict =>
-                verdict switch
-                {
-                    ServiceTaskVerdict.Completed => CarryOn(
-                        serviceTaskType,
-                        carry,
-                        stageIndex,
-                        pipeline,
-                        closing: null
-                    ),
-                    ServiceTaskVerdict.EndTask end => EndTask(end.Action, carry),
-                    _ => VerdictDoesNotFit(serviceTaskType, verdict, $"the stage at index {stageIndex}"),
-                }
-        );
+        verdict =>
+            verdict switch
+            {
+                ServiceTaskVerdict.Completed => CarryOn(serviceTaskType, carry, stageIndex, pipeline, closing: null),
+                ServiceTaskVerdict.EndTask end => EndTask(end.Action, carry),
+                _ => VerdictDoesNotFit(serviceTaskType, verdict, $"the stage at index {stageIndex}"),
+            };
 
     /// <summary>
-    /// Maps an external stage's send result. Completing the send starts the stage's first receive workflow, parked
-    /// on the mailbox the send published. Ending the task closes that mailbox without waiting for a reply.
+    /// What follows an external stage's send verdict. Completing the send starts the stage's first receive workflow,
+    /// parked on the mailbox the send published. Ending the task closes that mailbox without waiting for a reply.
     /// </summary>
-    internal static WorkflowEngineCommandResult DecideSend(
-        ServiceTaskResult result,
+    internal static Func<ServiceTaskVerdict, WorkflowEngineCommandResult> DeriveSend(
         string serviceTaskType,
         WorkflowCallbackStateCarry carry,
         CarriedMailbox mailbox,
         ServiceTaskItem.ExternalStage stage,
         int stageIndex
     ) =>
-        Decide(
-            result,
-            serviceTaskType,
-            verdict =>
-                verdict switch
+        verdict =>
+            verdict switch
+            {
+                ServiceTaskVerdict.Completed => new SuccessfulWorkflowEngineCommandResult
                 {
-                    ServiceTaskVerdict.Completed => new SuccessfulWorkflowEngineCommandResult
-                    {
-                        ServiceTaskContinuation = new ServiceTaskContinuation.ContinueAfterStage(
-                            new ServiceTaskHandover(
-                                stageIndex,
-                                WorkflowStepSet.PlanReceive(serviceTaskType, stage, stageIndex),
-                                new MailboxTarget(mailbox.Id, stageIndex)
-                            )
-                        ),
-                    },
-                    ServiceTaskVerdict.EndTask end => EndTask(end.Action, carry),
-                    _ => VerdictDoesNotFit(serviceTaskType, verdict, $"the send of the stage at index {stageIndex}"),
-                }
-        );
+                    ServiceTaskContinuation = new ServiceTaskContinuation.ContinueAfterStage(
+                        new ServiceTaskHandover(
+                            stageIndex,
+                            WorkflowStepSet.PlanReceive(serviceTaskType, stage, stageIndex),
+                            new MailboxTarget(mailbox.Id, stageIndex)
+                        )
+                    ),
+                },
+                ServiceTaskVerdict.EndTask end => EndTask(end.Action, carry),
+                _ => VerdictDoesNotFit(serviceTaskType, verdict, $"the send of the stage at index {stageIndex}"),
+            };
 
     /// <summary>
-    /// Maps an external stage's reply handler's or timeout handler's result: <paramref name="receipt"/> is the
-    /// engine's rendezvous the step ran on, and the mailbox it names is the stage's. Awaiting the next reply
-    /// enqueues the stage's next receiver. Completing closes the mailbox and carries on as a completed stage does;
-    /// ending the task closes it and ends the task.
+    /// What follows a reply or timeout handler's verdict: <paramref name="receipt"/> is the engine's rendezvous the
+    /// step ran on, and the mailbox it names is the stage's. Awaiting the next reply enqueues the stage's next
+    /// receiver. Completing closes the mailbox and carries on as a completed stage does; ending the task closes it and
+    /// ends the task.
     /// </summary>
-    internal static WorkflowEngineCommandResult DecideReply(
-        ServiceTaskReplyResult result,
+    internal static Func<ServiceTaskVerdict, WorkflowEngineCommandResult> DeriveReply(
         string serviceTaskType,
         AppCallbackMailbox receipt,
         WorkflowCallbackStateCarry carry,
@@ -124,45 +107,41 @@ internal sealed class ServiceTaskRelay
         int stageIndex,
         ServiceTaskPipeline pipeline
     ) =>
-        Decide(
-            result,
-            serviceTaskType,
-            verdict =>
-                verdict switch
+        verdict =>
+            verdict switch
+            {
+                ServiceTaskVerdict.AwaitNextReply => new SuccessfulWorkflowEngineCommandResult
                 {
-                    ServiceTaskVerdict.AwaitNextReply => new SuccessfulWorkflowEngineCommandResult
-                    {
-                        ServiceTaskContinuation = new ServiceTaskContinuation.AwaitNextMessage(
-                            receipt.Id,
-                            serviceTaskType,
-                            stageIndex,
-                            receipt.Seq,
-                            stage.StepOptions,
-                            stage.ReplyDisplayName
-                        ),
-                    },
-                    ServiceTaskVerdict.Completed => CarryOn(
+                    ServiceTaskContinuation = new ServiceTaskContinuation.AwaitNextMessage(
+                        receipt.Id,
                         serviceTaskType,
-                        carry,
                         stageIndex,
-                        pipeline,
-                        closing: receipt.Id
+                        receipt.Seq,
+                        stage.StepOptions,
+                        stage.ReplyDisplayName
                     ),
-                    ServiceTaskVerdict.EndTask end => EndTask(end.Action, carry),
-                    _ => VerdictDoesNotFit(
-                        serviceTaskType,
-                        verdict,
-                        $"the reply handler of the stage at index {stageIndex}"
-                    ),
-                }
-        );
+                },
+                ServiceTaskVerdict.Completed => CarryOn(
+                    serviceTaskType,
+                    carry,
+                    stageIndex,
+                    pipeline,
+                    closing: receipt.Id
+                ),
+                ServiceTaskVerdict.EndTask end => EndTask(end.Action, carry),
+                _ => VerdictDoesNotFit(
+                    serviceTaskType,
+                    verdict,
+                    $"the reply handler of the stage at index {stageIndex}"
+                ),
+            };
 
     /// <summary>
     /// Turns a result that completes the step into its verdict, which the callback commits with the step's save
     /// before it goes on with <paramref name="derive"/> of the committed one. Any other result is answered as
     /// <see cref="DeferOrFail"/> answers it.
     /// </summary>
-    private static WorkflowEngineCommandResult Decide(
+    internal static WorkflowEngineCommandResult Decide(
         ServiceTaskReplyResult result,
         string serviceTaskType,
         Func<ServiceTaskVerdict, WorkflowEngineCommandResult> derive

@@ -15,5 +15,6 @@
   deferCount: 0,
   firstDeferredAt: null,
   waitDeadline: null,
-  isFinalWaitCheck: false
+  isFinalWaitCheck: false,
+  previousAttemptUnsettled: false
 }

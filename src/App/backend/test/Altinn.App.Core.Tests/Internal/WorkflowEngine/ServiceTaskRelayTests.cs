@@ -709,12 +709,15 @@ public class ServiceTaskRelayTests
         WorkflowCallbackStateCarry carry = OpenCarry();
 
         WorkflowEngineCommandResult result = ServiceTaskRelay
-            .DecideStage(
+            .Decide(
                 byCompletingTheLastItem ? ServiceTaskResult.Completed() : ServiceTaskResult.EndTask(action),
                 ServiceTaskType,
-                carry,
-                RecordIndex,
-                byCompletingTheLastItem ? _archiveThenRecord : _archiveRecordJournal
+                ServiceTaskRelay.DeriveStage(
+                    ServiceTaskType,
+                    carry,
+                    RecordIndex,
+                    byCompletingTheLastItem ? _archiveThenRecord : _archiveRecordJournal
+                )
             )
             .AfterCommit();
 
@@ -767,118 +770,127 @@ public class ServiceTaskRelayTests
         ServiceTaskItem.ExternalStage journal = External(_archiveRecordJournal, JournalIndex);
         return decision switch
         {
-            "stage completed mid-pipeline" => ServiceTaskRelay.DecideStage(
+            "stage completed mid-pipeline" => ServiceTaskRelay.Decide(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                carry,
-                RecordIndex,
-                _archiveRecordJournal
+                ServiceTaskRelay.DeriveStage(ServiceTaskType, carry, RecordIndex, _archiveRecordJournal)
             ),
-            "stage completed on the last item" => ServiceTaskRelay.DecideStage(
+            "stage completed on the last item" => ServiceTaskRelay.Decide(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                new WorkflowCallbackStateCarry(),
-                RecordIndex,
-                new PipelineBuilder.ServiceTask().Stage(RecordArchived).Stage(RecordArchived).ToPipeline()
+                ServiceTaskRelay.DeriveStage(
+                    ServiceTaskType,
+                    new WorkflowCallbackStateCarry(),
+                    RecordIndex,
+                    new PipelineBuilder.ServiceTask().Stage(RecordArchived).Stage(RecordArchived).ToPipeline()
+                )
             ),
-            "stage ended with a mailbox carried" => ServiceTaskRelay.DecideStage(
+            "stage ended with a mailbox carried" => ServiceTaskRelay.Decide(
                 ServiceTaskResult.EndTask("reject"),
                 ServiceTaskType,
-                carry,
-                RecordIndex,
-                _archiveRecordJournal
+                ServiceTaskRelay.DeriveStage(ServiceTaskType, carry, RecordIndex, _archiveRecordJournal)
             ),
-            "stage completed the last item with a mailbox carried" => ServiceTaskRelay.DecideStage(
+            "stage completed the last item with a mailbox carried" => ServiceTaskRelay.Decide(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                carry,
-                RecordIndex,
-                _archiveThenRecord
+                ServiceTaskRelay.DeriveStage(ServiceTaskType, carry, RecordIndex, _archiveThenRecord)
             ),
-            "stage ended with nothing carried" => ServiceTaskRelay.DecideStage(
+            "stage ended with nothing carried" => ServiceTaskRelay.Decide(
                 ServiceTaskResult.EndTask("reject"),
                 ServiceTaskType,
-                new WorkflowCallbackStateCarry(),
-                RecordIndex,
-                _archiveRecordJournal
+                ServiceTaskRelay.DeriveStage(
+                    ServiceTaskType,
+                    new WorkflowCallbackStateCarry(),
+                    RecordIndex,
+                    _archiveRecordJournal
+                )
             ),
-            "send completed" => ServiceTaskRelay.DecideSend(
+            "send completed" => ServiceTaskRelay.Decide(
                 ServiceTaskResult.Completed(),
                 ServiceTaskType,
-                carry,
-                _carried,
-                archive,
-                ArchiveIndex
+                ServiceTaskRelay.DeriveSend(ServiceTaskType, carry, _carried, archive, ArchiveIndex)
             ),
-            "send ended" => ServiceTaskRelay.DecideSend(
+            "send ended" => ServiceTaskRelay.Decide(
                 ServiceTaskResult.EndTask(),
                 ServiceTaskType,
-                carry,
-                _carried,
-                archive,
-                ArchiveIndex
+                ServiceTaskRelay.DeriveSend(ServiceTaskType, carry, _carried, archive, ArchiveIndex)
             ),
-            "send deferred" => ServiceTaskRelay.DecideSend(
+            "send deferred" => ServiceTaskRelay.Decide(
                 ServiceTaskResult.Defer(TimeSpan.FromMinutes(1)),
                 ServiceTaskType,
-                carry,
-                _carried,
-                archive,
-                ArchiveIndex
+                ServiceTaskRelay.DeriveSend(ServiceTaskType, carry, _carried, archive, ArchiveIndex)
             ),
-            "reply awaits the next" => ServiceTaskRelay.DecideReply(
+            "reply awaits the next" => ServiceTaskRelay.Decide(
                 ServiceTaskReplyResult.AwaitNextReply(),
                 ServiceTaskType,
-                Delivered(),
-                carry,
-                archive,
-                ArchiveIndex,
-                _archiveRecordJournal
+                ServiceTaskRelay.DeriveReply(
+                    ServiceTaskType,
+                    Delivered(),
+                    carry,
+                    archive,
+                    ArchiveIndex,
+                    _archiveRecordJournal
+                )
             ),
-            "reply completed mid-pipeline" => ServiceTaskRelay.DecideReply(
+            "reply completed mid-pipeline" => ServiceTaskRelay.Decide(
                 ServiceTaskReplyResult.Completed(),
                 ServiceTaskType,
-                Delivered(),
-                carry,
-                archive,
-                ArchiveIndex,
-                _archiveRecordJournal
+                ServiceTaskRelay.DeriveReply(
+                    ServiceTaskType,
+                    Delivered(),
+                    carry,
+                    archive,
+                    ArchiveIndex,
+                    _archiveRecordJournal
+                )
             ),
-            "reply completed on the last item" => ServiceTaskRelay.DecideReply(
+            "reply completed on the last item" => ServiceTaskRelay.Decide(
                 ServiceTaskReplyResult.Completed(),
                 ServiceTaskType,
-                Delivered(),
-                carry,
-                journal,
-                JournalIndex,
-                _archiveRecordJournal
+                ServiceTaskRelay.DeriveReply(
+                    ServiceTaskType,
+                    Delivered(),
+                    carry,
+                    journal,
+                    JournalIndex,
+                    _archiveRecordJournal
+                )
             ),
-            "reply ended" => ServiceTaskRelay.DecideReply(
+            "reply ended" => ServiceTaskRelay.Decide(
                 ServiceTaskReplyResult.EndTask("reject"),
                 ServiceTaskType,
-                Delivered(),
-                carry,
-                archive,
-                ArchiveIndex,
-                _archiveRecordJournal
+                ServiceTaskRelay.DeriveReply(
+                    ServiceTaskType,
+                    Delivered(),
+                    carry,
+                    archive,
+                    ArchiveIndex,
+                    _archiveRecordJournal
+                )
             ),
-            "reply failed permanently" => ServiceTaskRelay.DecideReply(
+            "reply failed permanently" => ServiceTaskRelay.Decide(
                 ServiceTaskReplyResult.FailedPermanent("the archive rejected the record"),
                 ServiceTaskType,
-                Delivered(),
-                carry,
-                archive,
-                ArchiveIndex,
-                _archiveRecordJournal
+                ServiceTaskRelay.DeriveReply(
+                    ServiceTaskType,
+                    Delivered(),
+                    carry,
+                    archive,
+                    ArchiveIndex,
+                    _archiveRecordJournal
+                )
             ),
-            "reply failed retryably" => ServiceTaskRelay.DecideReply(
+            "reply failed retryably" => ServiceTaskRelay.Decide(
                 ServiceTaskReplyResult.FailedRetryable("the archive is down"),
                 ServiceTaskType,
-                Delivered(),
-                carry,
-                archive,
-                ArchiveIndex,
-                _archiveRecordJournal
+                ServiceTaskRelay.DeriveReply(
+                    ServiceTaskType,
+                    Delivered(),
+                    carry,
+                    archive,
+                    ArchiveIndex,
+                    _archiveRecordJournal
+                )
             ),
             _ => throw new ArgumentOutOfRangeException(nameof(decision), decision, null),
         };

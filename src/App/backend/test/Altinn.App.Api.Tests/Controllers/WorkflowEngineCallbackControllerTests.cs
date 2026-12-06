@@ -882,6 +882,74 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Single(storedInstance.Data);
     }
 
+    [Fact]
+    public async Task ExecuteCommand_FlaggedRunOfACommandWhoseSaveIsCommitted_SucceedsWithoutRunningItAgain()
+    {
+        var command = new AddBinaryDataCommand();
+        await using ControllerSetup setup = CreateSetup(
+            command,
+            (_, instance) => instance.Process!.Status = ProcessStatus.Processing
+        );
+        Guid stepId = Guid.NewGuid();
+        await setup.Execute(AddBinaryDataCommand.Key, stepId);
+
+        IActionResult flagged = await setup.Execute(AddBinaryDataCommand.Key, stepId, previousAttemptUnsettled: true);
+
+        var ok = Assert.IsType<OkObjectResult>(flagged);
+        var response = Assert.IsType<AppCallbackResponse>(ok.Value);
+        Assert.Equal(1, command.Executions);
+        Assert.Single(setup.DeserializeState(response.State!).Instance.Data);
+        var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
+        Assert.Single(storedInstance.Data);
+    }
+
+    /// <summary>
+    /// Like an auxiliary workflow's step, which carries the state of the commit before it and saves nothing, while the
+    /// release moves the instance on.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteCommand_FlaggedRunOfACommandThatSavesNothing_AfterTheInstanceMovedOn_Succeeds()
+    {
+        var command = new TrackingNoOpCommand();
+        await using ControllerSetup setup = CreateSetup(command);
+        setup.Services.Storage.SetStorageVersions(
+            InstanceOwnerPartyId,
+            setup.InstanceGuid,
+            instanceVersion: 2,
+            processStateVersion: 2
+        );
+
+        IActionResult result = await setup.Execute(command.GetKey(), Guid.NewGuid(), previousAttemptUnsettled: true);
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.True(command.Executed);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_WhenTheLookupOfAFlaggedRunIsForbidden_DiagnosesItAndFailsRetryably()
+    {
+        var command = new AddBinaryDataCommand();
+        await using ControllerSetup setup = CreateSetup(services =>
+        {
+            services.Services.AddSingleton<IWorkflowEngineCommand>(command);
+            services.Services.AddTelemetrySink();
+        });
+        setup.Services.Storage.ForbidMutations = true;
+
+        IActionResult denied = await setup.Execute(
+            AddBinaryDataCommand.Key,
+            Guid.NewGuid(),
+            previousAttemptUnsettled: true
+        );
+
+        var objectResult = Assert.IsType<ObjectResult>(denied);
+        Assert.Equal(StatusCodes.Status500InternalServerError, objectResult.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(objectResult.Value);
+        Assert.False(problem.Extensions.ContainsKey("nonRetryable"));
+        AssertDenialReported(setup);
+        Assert.Equal(0, command.Executions);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.Conflict)]
     [InlineData(HttpStatusCode.BadRequest)]
@@ -1851,10 +1919,13 @@ public class WorkflowEngineCallbackControllerTests
     {
         public const string Key = "AddBinaryDataForCallbackTest";
 
+        public int Executions { get; private set; }
+
         public string GetKey() => Key;
 
         public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
         {
+            Executions++;
             context.InstanceDataMutator.AddBinaryDataElement(
                 DataTypeId,
                 ContentType,
@@ -2054,8 +2125,18 @@ public class WorkflowEngineCallbackControllerTests
             Guid stepId,
             string? commandPayload = null,
             string? collectionKey = null,
-            Actor? actor = null
-        ) => Execute(commandKey, stepId, commandPayload, FixtureExecutionReferenceTime, collectionKey, actor);
+            Actor? actor = null,
+            bool previousAttemptUnsettled = false
+        ) =>
+            Execute(
+                commandKey,
+                stepId,
+                commandPayload,
+                FixtureExecutionReferenceTime,
+                collectionKey,
+                actor,
+                previousAttemptUnsettled
+            );
 
         public async Task<IActionResult> Execute(
             string commandKey,
@@ -2063,7 +2144,8 @@ public class WorkflowEngineCallbackControllerTests
             string? commandPayload,
             DateTimeOffset executionReferenceTime,
             string? collectionKey = null,
-            Actor? actor = null
+            Actor? actor = null,
+            bool previousAttemptUnsettled = false
         )
         {
             Controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
@@ -2080,6 +2162,7 @@ public class WorkflowEngineCallbackControllerTests
                 StepId = stepId,
                 ExecutionReferenceTime = executionReferenceTime,
                 State = State,
+                PreviousAttemptUnsettled = previousAttemptUnsettled,
             };
             // What the callback scheme would authenticate for a token minted for this actor.
             Controller.HttpContext.User = new ClaimsPrincipal(

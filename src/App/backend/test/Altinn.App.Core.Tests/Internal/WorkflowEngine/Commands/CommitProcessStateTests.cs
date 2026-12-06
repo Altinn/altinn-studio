@@ -44,6 +44,20 @@ public class CommitProcessStateTests
     }
 
     [Fact]
+    public async Task FollowCommittedRun_SucceedsWithoutStagingTheProcessStateChange()
+    {
+        CommandSetup setup = CreateCommandSetup(CreateInstance("Task_1"));
+
+        WorkflowEngineCommandResult result = await ((IWorkflowEngineCommand)CreateCommand()).FollowCommittedRun(
+            CreateContext(setup.UnitOfWork, CreateProcessStateChangePayload(setup.UnitOfWork.Instance, "Task_2"))
+        );
+
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        Assert.Equal("Task_1", setup.UnitOfWork.Instance.Process?.CurrentTask?.ElementId);
+        Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, (await Save(setup)).Kind);
+    }
+
+    [Fact]
     public async Task Execute_ThenReleaseProcessingStatus_ReleasesTheCommittedTaskInItsOwnSave()
     {
         CommandSetup setup = CreateCommandSetup(CreateInstance("Task_1"));

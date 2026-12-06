@@ -72,6 +72,16 @@ public sealed record CommandExecutionContext
     public bool IsFinalWaitCheck { get; init; }
 
     /// <summary>
+    /// <c>true</c> when an earlier attempt of this step failed, timed out or was interrupted, so it may have done its
+    /// work without the engine recording a deferral or a completion. <c>false</c> on a step's first attempt and on a
+    /// re-execution after a deferral.
+    /// </summary>
+    /// <remarks>
+    /// Can also be <c>true</c> when the earlier attempt failed before it reached the command.
+    /// </remarks>
+    public bool PreviousAttemptUnsettled { get; init; }
+
+    /// <summary>
     /// What the rendezvous produced for this step; <c>null</c> for a step that receives from no mailbox. Read
     /// per attempt rather than carried on the step — safe because delivery existence at the position is frozen
     /// before the receiver becomes runnable.

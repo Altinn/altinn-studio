@@ -836,6 +836,43 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         return outcome;
     }
 
+    /// <summary>
+    /// Finds the save committed under <paramref name="idempotencyKey"/> with the preconditions a save sends, and
+    /// rebuilds the state from Storage as a replay does. Null when no committed save can be replayed from this state.
+    /// </summary>
+    internal async Task<WorkflowAggregateSaveOutcome?> LookUpCommittedWorkflowOwnedAggregate(
+        string idempotencyKey,
+        CancellationToken cancellationToken
+    )
+    {
+        InstanceMutationWithStorageMetadata? committed;
+        try
+        {
+            committed = await _mutationClient.LookUpCommittedInstanceMutation(
+                _instanceOwnerPartyId,
+                _instanceGuid,
+                StorageAuthenticationMethod.ServiceOwner(),
+                GetWorkflowOwnedWritePreconditions(_storageVersions, idempotencyKey),
+                cancellationToken
+            );
+        }
+        // The instance has moved past this state, so the step runs as an unflagged one: one that saves nothing goes
+        // on, and one that saves is refused as stale at its save.
+        catch (PlatformHttpException exception)
+            when (exception.Response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed)
+        {
+            return null;
+        }
+
+        if (committed is null)
+        {
+            return null;
+        }
+
+        await RebuildFromStorageAfterReplay(cancellationToken);
+        return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, committed.CallerResult);
+    }
+
     private async Task<WorkflowAggregateSaveOutcome> SaveAggregate(
         DataElementChanges changes,
         bool workflowOwned,

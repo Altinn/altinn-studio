@@ -14,7 +14,12 @@ namespace WorkflowEngine.Core;
 
 internal interface IWorkflowExecutor
 {
-    Task<ExecutionResult> Execute(Workflow workflow, Step step, CancellationToken cancellationToken);
+    Task<ExecutionResult> Execute(
+        Workflow workflow,
+        Step step,
+        bool previousAttemptUnsettled,
+        CancellationToken cancellationToken
+    );
 }
 
 internal class WorkflowExecutor : IWorkflowExecutor
@@ -48,7 +53,12 @@ internal class WorkflowExecutor : IWorkflowExecutor
         _logger = logger;
     }
 
-    public async Task<ExecutionResult> Execute(Workflow workflow, Step step, CancellationToken cancellationToken)
+    public async Task<ExecutionResult> Execute(
+        Workflow workflow,
+        Step step,
+        bool previousAttemptUnsettled,
+        CancellationToken cancellationToken
+    )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -126,6 +136,7 @@ internal class WorkflowExecutor : IWorkflowExecutor
                 ExecutionDeadline = executionDeadline,
                 WaitDeadline = step.ResolveWaitDeadline(_engineSettings),
                 IsFinalWaitCheck = step.IsFinalWaitCheck(_engineSettings),
+                PreviousAttemptUnsettled = previousAttemptUnsettled,
                 MailboxReceipt = rendezvous.Receipt,
                 ParentTraceContext = activity?.Context ?? step.EngineActivity?.Context,
             };
