@@ -154,21 +154,28 @@ func TestRuntimeVersion9MatchesTheContract(t *testing.T) {
 		t.Errorf("envFrom: %+v", container.EnvFrom)
 	}
 
-	// The deploy's values, which the contract's templates refer to.
+	// The deploy's values, which the contract's templates refer to. The chart gives the pod its own id in
+	// instanceID, which is the chart's own and not a startup value.
+	const instanceID = "POD_UID"
 	placeholders := strings.NewReplacer(
 		"{org}", fixture.Org, "{app}", fixture.App, "{appVersion}", "release-tag", "{runtimeVersion}", "9",
-		"{environment}", "tt02",
+		"{environment}", "tt02", "{instanceId}", "$("+instanceID+")",
 	)
 	inPod := map[string]int{}
 	for index, variable := range container.Env {
 		inPod[variable.Name] = index
+	}
+	if index, ok := inPod[instanceID]; !ok || container.Env[index].ValueFrom.FieldRef.FieldPath != "metadata.uid" {
+		t.Errorf("the pod has no %s from its UID", instanceID)
 	}
 	var given, want []string
 	for name := range configMap.Data {
 		given = append(given, name)
 	}
 	for _, variable := range container.Env {
-		given = append(given, variable.Name)
+		if variable.Name != instanceID {
+			given = append(given, variable.Name)
+		}
 	}
 	for _, value := range version.StartupValues {
 		want = append(want, value.Name)
@@ -194,10 +201,6 @@ func TestRuntimeVersion9MatchesTheContract(t *testing.T) {
 			if want := placeholders.Replace(*source.Format); got != want {
 				t.Errorf("%s is %q, the contract says %q", value.Name, got, want)
 			}
-		case source.FieldRef != nil:
-			if !set || container.Env[index].ValueFrom.FieldRef.FieldPath != *source.FieldRef {
-				t.Errorf("%s is not from the pod's %s", value.Name, *source.FieldRef)
-			}
 		case source.Attributes != nil:
 			attributes := make([]string, 0, len(source.Attributes))
 			for _, attribute := range source.Attributes {
@@ -209,11 +212,9 @@ func TestRuntimeVersion9MatchesTheContract(t *testing.T) {
 		default:
 			t.Errorf("%s has no source this test knows", value.Name)
 		}
-		// $(NAME) refers to a value the pod sets before it.
-		for _, other := range version.StartupValues {
-			if strings.Contains(got, "$("+other.Name+")") && (!set || inPod[other.Name] > index) {
-				t.Errorf("%s refers to %s, which the pod does not set before it", value.Name, other.Name)
-			}
+		// The pod sets the instance's id before the value that refers to it.
+		if strings.Contains(got, "$("+instanceID+")") && (!set || inPod[instanceID] > index) {
+			t.Errorf("%s refers to %s, which the pod does not set before it", value.Name, instanceID)
 		}
 	}
 	slices.Sort(given)
