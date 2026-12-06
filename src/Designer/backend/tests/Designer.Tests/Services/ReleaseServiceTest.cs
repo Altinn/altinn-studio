@@ -203,7 +203,7 @@ public class ReleaseServiceTest
         };
         _releaseAcceptor
             .Setup(r => r.Accept(_org, _app, releaseEntity.TargetCommitish, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ReleaseRefusedException(ReleaseErrorCodes.RuntimeVersionUnclear, "unclear", []));
+            .ThrowsAsync(new ReleaseRefusedException(ReleaseErrorCodes.RuntimeVersionUnclear, []));
         _releaseRepository
             .Setup(r =>
                 r.Get(

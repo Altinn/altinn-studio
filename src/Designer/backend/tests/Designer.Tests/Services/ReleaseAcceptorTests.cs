@@ -136,7 +136,10 @@ public class ReleaseAcceptorTests
         var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
 
         Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
-        Assert.StartsWith("/spec/replicaCount: ", Assert.Single(ex.Details));
+        ReleaseProblem problem = Assert.Single(ex.Problems);
+        Assert.Equal("UnknownField", problem.Kind);
+        Assert.Equal("/spec/replicaCount", problem.Path);
+        Assert.Equal("replicaCount", problem.Values["name"]);
     }
 
     [Fact]
@@ -148,7 +151,9 @@ public class ReleaseAcceptorTests
         var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
 
         Assert.Equal(ReleaseErrorCodes.RuntimeVersionUnclear, ex.Code);
-        Assert.Contains("Remove spec.runtimeVersion", ex.Message);
+        ReleaseProblem problem = Assert.Single(ex.Problems);
+        Assert.Equal("SetByFormsApp", problem.Kind);
+        Assert.Equal(9, problem.Values["runtimeVersion"]);
     }
 
     [Fact]
@@ -161,7 +166,10 @@ public class ReleaseAcceptorTests
         var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
 
         Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
-        Assert.Contains("larger than 4 MiB", ex.Message);
+        ReleaseProblem problem = Assert.Single(ex.Problems);
+        Assert.Equal("FileTooLarge", problem.Kind);
+        Assert.Equal("deployment/app.yaml", problem.Values["file"]);
+        Assert.Equal(4L, problem.Values["maxMebibytes"]);
     }
 
     [Fact]

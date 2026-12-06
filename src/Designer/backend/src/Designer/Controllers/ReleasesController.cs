@@ -96,9 +96,10 @@ public class ReleasesController : ControllerBase
         }
         catch (ReleaseRefusedException ex)
         {
-            return BadRequest(
-                ProblemDetailsUtils.GenerateProblemDetails(ex, ex.Code, HttpStatusCode.BadRequest, [.. ex.Details])
-            );
+            // Without the exception's message, since the frontend words each problem itself.
+            ProblemDetails details = ProblemDetailsUtils.GenerateProblemDetails(ex.Code, HttpStatusCode.BadRequest);
+            details.Extensions.Add("problems", ex.Problems);
+            return BadRequest(details);
         }
     }
 }

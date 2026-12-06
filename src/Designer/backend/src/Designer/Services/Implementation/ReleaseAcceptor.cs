@@ -50,8 +50,7 @@ public sealed class ReleaseAcceptor(IGiteaClient giteaClient, AppContract contra
                     string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal)
                         ? ReleaseErrorCodes.AppSpecInvalid
                         : ReleaseErrorCodes.RuntimeVersionUnclear,
-                    $"{path.Value} is larger than {MaxFileSize >> 20} MiB.",
-                    []
+                    [ReleaseProblem.FileTooLarge(path.Value, MaxFileSize >> 20)]
                 );
             }
 
@@ -59,8 +58,7 @@ public sealed class ReleaseAcceptor(IGiteaClient giteaClient, AppContract contra
             {
                 throw new ReleaseRefusedException(
                     ReleaseErrorCodes.RuntimeVersionUnclear,
-                    $"The app has more than {MaxFiles} project and settings files.",
-                    []
+                    [ReleaseProblem.TooManyFiles(MaxFiles)]
                 );
             }
 
@@ -72,13 +70,11 @@ public sealed class ReleaseAcceptor(IGiteaClient giteaClient, AppContract contra
             ReleaseDecision.Accepted accepted => accepted.Release,
             ReleaseDecision.RefusedSpec refused => throw new ReleaseRefusedException(
                 ReleaseErrorCodes.AppSpecInvalid,
-                $"{AppSpec.FilePath} is not valid.",
-                [.. refused.Problems.Select(p => p.ToString())]
+                [.. refused.Problems.Select(ReleaseProblem.Of)]
             ),
             ReleaseDecision.RefusedRuntimeVersion refused => throw new ReleaseRefusedException(
                 ReleaseErrorCodes.RuntimeVersionUnclear,
-                refused.Message,
-                []
+                [ReleaseProblem.Of(refused.Refusal)]
             ),
             _ => throw new InvalidOperationException("A release is accepted or refused."),
         };

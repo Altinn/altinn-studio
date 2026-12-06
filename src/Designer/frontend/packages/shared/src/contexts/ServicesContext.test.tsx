@@ -152,16 +152,25 @@ describe('ServicesContext', () => {
     expect(errorMessage).toBeInTheDocument();
   });
 
-  it('lists the problems the API returns with the error code', async () => {
+  it('lists each problem the API returns, by its text with its values', async () => {
     const problems = [
-      '/spec/replicaCount: replicaCount is not a field',
-      '/spec/secrets/all: all is true or false.',
+      {
+        kind: 'MinAboveMax',
+        path: '/spec/scaling/horizontal/autoscaling',
+        values: { min: 5, max: 3 },
+      },
+      {
+        kind: 'NotOneOf',
+        path: '/spec/scaling/horizontal',
+        values: { choices: ['fixed', 'autoscaling', 'single'] },
+      },
     ];
     const { result } = renderHook(
       () =>
         useQuery({
           queryKey: ['fetchData'],
-          queryFn: () => Promise.reject(createApiErrorMock(400, 'AppSpecInvalid', problems)),
+          queryFn: () =>
+            Promise.reject(createApiErrorMock(400, 'AppSpecInvalid', undefined, problems)),
           retry: false,
         }),
       { wrapper },
@@ -169,9 +178,63 @@ describe('ServicesContext', () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(await screen.findByText(textMock('api_errors.AppSpecInvalid'))).toBeInTheDocument();
-    for (const problem of problems) {
-      expect(screen.getByText(problem)).toBeInTheDocument();
-    }
+    expect(screen.getByText('/spec/scaling/horizontal/autoscaling')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        String(
+          textMock('api_errors.problems.MinAboveMax', {
+            min: 5,
+            max: 3,
+            interpolation: { escapeValue: false },
+          } as never),
+        ),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        String(
+          textMock('api_errors.problems.NotOneOf', {
+            choices: 'fixed, autoscaling, single',
+            interpolation: { escapeValue: false },
+          } as never),
+        ),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('asks for the empty-list variant of a text when a list is empty', async () => {
+    const problem = {
+      kind: 'UnknownField',
+      path: '/spec/scaling/horizontal/single/replicas',
+      values: { name: 'replicas', known: [] },
+    };
+    const { result } = renderHook(
+      () =>
+        useQuery({
+          queryKey: ['fetchData'],
+          queryFn: () =>
+            Promise.reject(createApiErrorMock(400, 'AppSpecInvalid', undefined, [problem])),
+          retry: false,
+        }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(
+      await screen.findByText(
+        String(
+          textMock('api_errors.problems.UnknownField', {
+            name: 'replicas',
+            known: '',
+            context: 'empty',
+            interpolation: { escapeValue: false },
+          } as never),
+        ),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
   });
 
   it('displays a specific error message if API returns error code DM_01', async () => {

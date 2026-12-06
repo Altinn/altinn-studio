@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Filters.Deployments;
@@ -121,17 +123,27 @@ public class CreateTests
             .ThrowsAsync(
                 new ReleaseRefusedException(
                     ReleaseErrorCodes.AppSpecInvalid,
-                    "deployment/app.yaml is not valid.",
-                    ["/spec/x: is not a field"]
+                    [
+                        new ReleaseProblem(
+                            "MinAboveMax",
+                            "/spec/scaling/horizontal/autoscaling",
+                            new Dictionary<string, object> { ["min"] = 5, ["max"] = 3 }
+                        ),
+                    ]
                 )
             );
 
         using HttpResponseMessage response = await PostRelease(CreateValidRequest(null));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        string body = await response.Content.ReadAsStringAsync();
-        Assert.Contains(ReleaseErrorCodes.AppSpecInvalid, body);
-        Assert.Contains("/spec/x: is not a field", body);
+        using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, body.RootElement.GetProperty("errorCode").GetString());
+        Assert.False(body.RootElement.TryGetProperty("detail", out _));
+        JsonElement problem = Assert.Single(body.RootElement.GetProperty("problems").EnumerateArray());
+        Assert.Equal("MinAboveMax", problem.GetProperty("kind").GetString());
+        Assert.Equal("/spec/scaling/horizontal/autoscaling", problem.GetProperty("path").GetString());
+        Assert.Equal(5, problem.GetProperty("values").GetProperty("min").GetInt32());
+        Assert.Equal(3, problem.GetProperty("values").GetProperty("max").GetInt32());
     }
 
     private async Task<HttpResponseMessage> PostRelease(CreateReleaseRequestViewModel createRelease)
