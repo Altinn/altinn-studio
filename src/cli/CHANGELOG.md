@@ -14,6 +14,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` tells you to deploy the first v9 version at a quiet time when the app has a feedback task, since v9 won't move on instances waiting there for an eFormidling or Fiks Arkiv receipt. ([#21261](https://github.com/Altinn/altinn-studio/pull/21261))
 - `studioctl app upgrade v9` sets `AppSettings:RemoveHiddenData` to `false` for apps whose layouts can hide fields that hold data, so hidden data is kept as in v8 instead of being deleted when a task ends. Remove the setting to use the v9 default. ([#21251](https://github.com/Altinn/altinn-studio/pull/21251))
 - `studioctl app upgrade v9` removes code in `ProcessDataRead` that unlocks, writes and locks the form being read, which v9 refuses while it creates the payment receipt. Changes the method makes to the form are still shown, but no longer saved. ([#21480](https://github.com/Altinn/altinn-studio/pull/21480))
+- `studioctl app upgrade v9` sets up signing tasks for v9. Signature and signee-state data types get `allowedContributors` of `["app:owned"]`, `actionRequiredToRead` and `actionRequiredToWrite`, granted to the service owner in `policy.xml`, as v9 requires. A signing task that lists `sign` and requires no signature gets a `minCount` of 1, and `runDefaultValidator` with a signee provider, or else a to-do. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
 
 ### Changed
 
@@ -21,6 +22,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app env` and other commands that use Docker or Podman answer faster. ([#22301](https://github.com/Altinn/altinn-studio/pull/22301))
 - `studioctl run` and `studioctl app env` send the app's telemetry to the collector of `studioctl env up --monitoring` while it runs, with metrics every 15 seconds, so Grafana shows the app's traces, metrics and logs. Without the collector, the app gets no OpenTelemetry settings. ([#21524](https://github.com/Altinn/altinn-studio/pull/21524))
 - `studioctl app upgrade v9` tells you to remove a feedback task after a Fiks Arkiv task, as it already did after an eFormidling task. ([#21261](https://github.com/Altinn/altinn-studio/pull/21261))
+
+### Fixed
+
+- `studioctl app upgrade v9` reads `policy.xml` more exactly when it checks what the service owner is granted: a rule counts only when its match functions accept the letter case of the request. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
+- `studioctl app upgrade v9` leaves a file as it was when writing it fails partway. Before, the file could end up cut short. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
 
 ## [0.1.0-preview.35] - 2026-11-30
 

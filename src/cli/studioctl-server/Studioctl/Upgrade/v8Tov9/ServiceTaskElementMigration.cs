@@ -129,7 +129,7 @@ internal static class ServiceTaskElementMigration
         return result.ToString();
     }
 
-    private static int FindClosingTag(string text, string qualifiedName, int from)
+    internal static int FindClosingTag(string text, string qualifiedName, int from)
     {
         var closing = "</" + qualifiedName;
         for (
@@ -149,7 +149,7 @@ internal static class ServiceTaskElementMigration
     /// The offset of each line, counting line breaks the way the XML reader does: <c>\r\n</c>, <c>\n</c> or a
     /// lone <c>\r</c>.
     /// </summary>
-    private static List<int> LineStarts(string text)
+    internal static List<int> LineStarts(string text)
     {
         var starts = new List<int> { 0 };
         for (var i = 0; i < text.Length; i++)

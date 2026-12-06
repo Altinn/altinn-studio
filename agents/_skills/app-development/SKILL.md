@@ -87,6 +87,34 @@ without validation. The upgrade does not inspect actions returned by backend cod
 An empty `show` list still checks errors configured to appear immediately. See the
 [navigation validation upgrade guidance](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/#navigasjonskomponenter-bruker-egne-valideringsinnstillinger).
 
+Where it can do so safely, the upgrade makes a signing task that lists the `sign` action require a signature where
+nothing in its configuration did. It sets `minCount` to 1 on the signature data type, and `taskIds` to the task when
+the data type has none. Its output names each task it changed, and gives a TODO for each task it left as it was, so
+read the output to tell them apart. Keep a change, unless the developer says an instance is meant to leave the task
+unsigned. When it set `taskIds`, the data type's `maxCount` applies in the task too, and a TODO asks you to check it:
+raise `maxCount` if more people sign in the task than it allows. For a task with a signee provider the upgrade also
+adds `runDefaultValidator`, which requires every signee to sign, and leaves a TODO to check the task. Ask the
+developer whether a validator of the app's own lets the task end with fewer signatures; if so, set
+`runDefaultValidator` to `false`.
+
+A signing task that does not list `sign` gets a TODO and no `minCount`, since no one could then complete it. Ask the
+developer whether anyone signs in the task. If not, a task type other than `signing` fits it. The upgrade may have
+given such a task a signature data type of its own; keep it. Any other signing task TODO means the upgrade left
+something as it was, and says why and what to change. Ask the developer whether a validator of the app's own requires
+the signatures before you make the reported change.
+
+Keep what the upgrade set on the data types of the signing task and in `policy.xml`: the v9 build requires it. These
+settings keep the signatures and signee states to the app only together with a policy that grants their action to the
+service owner and to no one else. That is the default, and always right for `actionRequiredToWrite`: the app reads and
+writes that data as the service owner, and users still see who has signed through the signing components. The stored
+data holds national identity numbers. An app that hands the stored data itself to users on purpose, such as an
+`AttachmentList` that names the signature data type or code of the app's own that reads it for the user, needs a
+separate action in `actionRequiredToRead`, granted to those users and the service owner. That choice is the
+developer's, so ask instead of picking. If a TODO says a rule can grant the action of those data types to others than
+the app owner, give the data types an action of their own, and grant that action in `policy.xml` to the service owner
+only, since the upgrade has not checked an action you choose. If a TODO says the upgrade could not grant the action to
+the service owner, grant it in `policy.xml`.
+
 Maskinporten needs deliberate handling. A v9 app has **one** Maskinporten identity and never configures its own
 credentials: it reads whatever the platform provisions for it. Deployed, that is the client Studio provisions. On a
 local run studioctl is the platform, and it cannot yet hand over the credentials Studio issues - so to test against a
