@@ -5467,6 +5467,7 @@ namespace Altinn.App.Core.Models.Validation
         }
         public static class InstanceCodes
         {
+            public static string PaymentNotCompleted { get; }
             public static string TooFewDataElementsOfType { get; }
             public static string TooManyDataElementsOfType { get; }
         }

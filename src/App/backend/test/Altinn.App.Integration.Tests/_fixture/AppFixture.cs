@@ -569,6 +569,10 @@ public sealed partial class AppFixture : IAsyncDisposable
         if (Directory.Exists(modelsDirectory))
             CopyDirectory(modelsDirectory, Path.Join(appDirectory, "models"), static _ => false);
 
+        var uiDirectory = Path.Join(scenarioDirectory, "ui");
+        if (Directory.Exists(uiDirectory))
+            CopyDirectory(uiDirectory, Path.Join(appDirectory, "ui"), static _ => false);
+
         var servicesDirectory = Path.Join(scenarioDirectory, "services");
         if (Directory.Exists(servicesDirectory))
             CopyDirectory(

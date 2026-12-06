@@ -11,6 +11,7 @@
 | `TooFewDataElementsOfType` | Error | `validation_errors.too_few_data_elements` | `minCount`, `dataType` |
 | `MissingSignatures` | Error | `validation_errors.missing_signatures` | `signedCount`, `signeeCount`, `minCount`, `dataType` |
 | `InvalidSignatureHash` | Error | `validation_errors.invalid_signature_hash` | `dataElementId`, `filename`, `dataType` |
+| `PaymentNotCompleted` | Error | `validation_errors.payment_not_completed` | `status`, `dataType` |
 | `required` | Error | `validation_errors.required` | `field`, `layoutId`, `pageId`, `componentId`, `bindingName`, `pageName`, `componentTitle` |
 | `Xsd` | Error | `validation_errors.xsd` | `schema`, `message`, `path` |
 
@@ -172,6 +173,23 @@ Code `InvalidSignatureHash`, severity Error.
 | `dataElementId` | Id of the signed data element that has changed. |
 | `filename` | Name of the file. Empty if the name is unknown. |
 | `dataType` | Id of the data type. |
+
+## `validation_errors.payment_not_completed`
+
+A payment task is submitted before its payment is paid, or skipped for an order that costs nothing.
+
+Code `PaymentNotCompleted`, severity Error.
+
+| Language | Default text |
+|---|---|
+| nb | Betalingen er ikke fullført. |
+| nn | Betalinga er ikkje fullført. |
+| en | The payment is not completed. |
+
+| Custom text parameter | Description |
+|---|---|
+| `status` | Status of the stored payment, such as Created. Uninitialized when none is stored. |
+| `dataType` | Id of the data type the payment is stored in. |
 
 ## `validation_errors.required`
 

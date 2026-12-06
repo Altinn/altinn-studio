@@ -259,6 +259,36 @@ internal static class BuiltInValidationIssues
             [dataElementId, filename ?? "", dataType ?? ""]
         );
 
+    // Payment
+
+    public static readonly ValidationIssueDefinition PaymentNotCompletedDefinition = new()
+    {
+        Code = ValidationIssueCodes.InstanceCodes.PaymentNotCompleted,
+        Severity = ValidationIssueSeverity.Error,
+        Description =
+            "A payment task is submitted before its payment is paid, or skipped for an order that costs nothing.",
+        TextResource = new()
+        {
+            Key = "validation_errors.payment_not_completed",
+            Texts = new LocalizedText(
+                nb: "Betalingen er ikke fullført.",
+                nn: "Betalinga er ikkje fullført.",
+                en: "The payment is not completed."
+            ),
+            Variables =
+            [
+                CustomTextParameter(
+                    "status",
+                    "Status of the stored payment, such as Created. Uninitialized when none is stored."
+                ),
+                CustomTextParameter("dataType", "Id of the data type the payment is stored in."),
+            ],
+        },
+    };
+
+    public static ValidationIssue PaymentNotCompleted(string status, string dataType) =>
+        PaymentNotCompletedDefinition.Create(dataElementId: null, field: null, [status, dataType]);
+
     // Data model
 
     public static readonly ValidationIssueDefinition RequiredDefinition = new()
@@ -343,6 +373,7 @@ internal static class BuiltInValidationIssues
         TooFewDataElementsDefinition,
         MissingSignaturesDefinition,
         InvalidSignatureHashDefinition,
+        PaymentNotCompletedDefinition,
         RequiredDefinition,
         XsdValidationDefinition,
     ];
