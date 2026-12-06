@@ -93,6 +93,12 @@ metadata:
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
+  # The API server's defaults, set by the chart, so that server-side apply can remove them for a single instance.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
   selector:
     matchLabels:
       app: ttd-runtime-version-9-deployment

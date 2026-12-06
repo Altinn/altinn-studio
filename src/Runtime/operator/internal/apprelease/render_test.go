@@ -29,6 +29,9 @@ func TestRenderAgainFromAnnotation(t *testing.T) {
 		}
 		cases[filepath.Base(file)] = compact.Bytes()
 	}
+	cases["zero replicas"] = json.RawMessage(
+		`{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":0}}}}}`,
+	)
 
 	for name, declared := range cases {
 		for _, environment := range []string{"tt02", "production", "at22"} {

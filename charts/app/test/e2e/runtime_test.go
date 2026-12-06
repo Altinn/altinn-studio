@@ -53,12 +53,16 @@ func (c *cluster) runtimeVersion9(t *testing.T, release string) {
 		"stringData": map[string]any{"secrets.json": "{}"},
 	}}
 	c.apply(t, secrets, appSecrets)
+	// The chart writes the Secret, so a release that is installing may not have it yet.
 	patch := `{"stringData":{"app-codes.json":"{\"AppCodes\":{}}"}}`
-	_, err := c.client.Resource(secrets).Namespace(namespace).Patch(t.Context(), release+"-deployment-secrets",
-		types.MergePatchType, []byte(patch), metav1.PatchOptions{})
-	if err != nil {
-		t.Fatalf("write the app codes: %v", err)
-	}
+	c.waitFor(t, "the app codes to be written", func() (bool, error) {
+		_, err := c.client.Resource(secrets).Namespace(namespace).Patch(context.Background(),
+			release+"-deployment-secrets", types.MergePatchType, []byte(patch), metav1.PatchOptions{})
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		return err == nil, err
+	})
 }
 
 func (c *cluster) proxyNamespace(t *testing.T, present bool) {
@@ -204,4 +208,113 @@ func (c *cluster) waitForRevision(t *testing.T, name string, revision int64) {
 		version, _, _ := unstructured.NestedInt64(history[0].(map[string]any), "version")
 		return version == revision, nil
 	})
+}
+
+var (
+	deployments = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+	pods        = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+)
+
+// singleInstance stands in for the renderer until it reads horizontal scaling's single from the app spec.
+func singleInstance(helmRelease *unstructured.Unstructured, deploymentID string) *unstructured.Unstructured {
+	values := helmRelease.Object["spec"].(map[string]any)["values"].(map[string]any)
+	values["singleInstance"] = true
+	values["podAnnotations"].(map[string]any)["altinn.studio/deployment-id"] = deploymentID
+	return helmRelease
+}
+
+// podCount counts the release's pods, those shutting down included.
+func (c *cluster) podCount(t *testing.T, release string) int {
+	t.Helper()
+	list, err := c.client.Resource(pods).Namespace(namespace).List(t.Context(),
+		metav1.ListOptions{LabelSelector: "app=" + release + "-deployment"})
+	if err != nil {
+		t.Fatalf("list the pods: %v", err)
+	}
+	return len(list.Items)
+}
+
+// A release of runtime version 9 moves between a fixed number of replicas and a single instance in place. A single
+// instance has one pod, no autoscaler and no PodDisruptionBudget, and a deploy never runs two of its pods at once.
+func TestMoveBetweenScalingsInPlace(t *testing.T) {
+	c := connect(t)
+	c.proxyNamespace(t, true)
+	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
+	c.followRing(t, "at_ring1", chart)
+	const release = "ttd-runtime-version-9"
+
+	// tt02 has a fixed number of replicas in the fixture's app spec.
+	fixed := c.runtimeHelmRelease(t, "runtime-version-9", "tt02")
+	c.apply(t, helmReleases, fixed)
+	t.Cleanup(func() { c.uninstall(t, fixed.GetName()) })
+	c.runtimeVersion9(t, release)
+	c.waitForRelease(t, fixed.GetName(), chart.installedVersion())
+	c.waitForPods(t, release)
+	before := c.objects(t, release)
+
+	c.apply(t, helmReleases, singleInstance(c.runtimeHelmRelease(t, "runtime-version-9", "tt02"), "single-1"))
+	c.waitForRevision(t, fixed.GetName(), 2)
+	c.waitForPods(t, release)
+	inPlace(t, "fixed to single", before, c.objects(t, release))
+	deployment := c.get(t, deployments, release+"-deployment-v2")
+	strategy, _, _ := unstructured.NestedString(deployment.Object, "spec", "strategy", "type")
+	replicas, _, _ := unstructured.NestedInt64(deployment.Object, "spec", "replicas")
+	if strategy != "Recreate" || replicas != 1 {
+		t.Errorf("a single instance's Deployment has the strategy %s and %d replicas", strategy, replicas)
+	}
+
+	// A deploy of a single instance stops the running pod before it starts the new one.
+	c.apply(t, helmReleases, singleInstance(c.runtimeHelmRelease(t, "runtime-version-9", "tt02"), "single-2"))
+	most := 0
+	c.waitFor(t, "the single instance's deploy", func() (bool, error) {
+		most = max(most, c.podCount(t, release))
+		object := c.get(t, helmReleases, fixed.GetName())
+		history, _, _ := unstructured.NestedSlice(object.Object, "status", "history")
+		if !ready(object) || len(history) == 0 {
+			return false, nil
+		}
+		revision, _, _ := unstructured.NestedInt64(history[0].(map[string]any), "version")
+		return revision == 3, nil
+	})
+	c.waitForPods(t, release)
+	if most > 1 {
+		t.Errorf("the single instance ran %d pods at once during a deploy", most)
+	}
+
+	c.apply(t, helmReleases, c.runtimeHelmRelease(t, "runtime-version-9", "tt02"))
+	c.waitForRevision(t, fixed.GetName(), 4)
+	c.waitForPods(t, release)
+	inPlace(t, "single to fixed", before, c.objects(t, release))
+}
+
+// A release with no replicas is ready with no pods, and has no autoscaler and no PodDisruptionBudget.
+func TestZeroReplicas(t *testing.T) {
+	c := connect(t)
+	c.proxyNamespace(t, true)
+	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
+	c.followRing(t, "at_ring1", chart)
+	const release = "ttd-zero-replicas"
+
+	helmRelease := c.runtimeHelmRelease(t, "runtime-version-9-zero-replicas", "production")
+	c.apply(t, helmReleases, helmRelease)
+	t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
+	c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
+
+	object := c.get(t, helmReleases, helmRelease.GetName())
+	conditions, _, _ := unstructured.NestedSlice(object.Object, "status", "conditions")
+	for _, condition := range conditions {
+		condition := condition.(map[string]any)
+		t.Logf("HelmRelease %s: %s %s: %s", condition["type"], condition["status"], condition["reason"], condition["message"])
+	}
+	deployment := c.get(t, deployments, release+"-deployment-v2")
+	status, _, _ := unstructured.NestedMap(deployment.Object, "status")
+	t.Logf("Deployment status: %v", status)
+	if count := c.podCount(t, release); count != 0 {
+		t.Errorf("a release with no replicas has %d pods", count)
+	}
+	for _, kind := range c.objects(t, release) {
+		if strings.HasPrefix(kind, "HorizontalPodAutoscaler/") || strings.HasPrefix(kind, "PodDisruptionBudget/") {
+			t.Errorf("a release with no replicas has %s", kind)
+		}
+	}
 }

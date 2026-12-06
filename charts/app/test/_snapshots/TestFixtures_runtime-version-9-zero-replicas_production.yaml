@@ -1,0 +1,271 @@
+---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-zero-replicas-deployment
+  labels:
+    app: ttd-zero-replicas-deployment
+    chart: deployment-3.15.0
+    release: ttd-zero-replicas
+    heritage: Helm
+---
+# Source: deployment/templates/platformProxySecret.yaml
+# The app's APIM subscription key, which the platform proxy (src/Runtime/platform-proxy) reads by the release's
+# name and adds to the app's requests to Altinn Platform. It lives in the proxy's namespace, so the app's own pods never
+# hold it. The namespace has to exist: a ring gets the proxy before apps that rely on it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-zero-replicas
+  namespace: runtime-platform-proxy
+type: Opaque
+stringData:
+  apim-subscription-key: "subscription-key"
+---
+# Source: deployment/templates/secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-zero-replicas-deployment-secrets
+  annotations:
+    "helm.sh/resource-policy": keep
+  labels:
+    app: ttd-zero-replicas-deployment
+    chart: deployment-3.15.0
+    release: ttd-zero-replicas
+    heritage: Helm
+type: Opaque
+immutable: false
+---
+# Source: deployment/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: ttd-zero-replicas-deployment
+  labels:
+    app: ttd-zero-replicas-deployment
+    chart: deployment-3.15.0
+    release: ttd-zero-replicas
+    heritage: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 5005
+      protocol: TCP
+      appProtocol: http
+      name: http
+  selector:
+    app: ttd-zero-replicas-deployment
+    release: ttd-zero-replicas
+  ipFamilyPolicy: PreferDualStack
+  ipFamilies:
+    - IPv4
+    - IPv6
+---
+# Source: deployment/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ttd-zero-replicas-deployment-v2
+  labels:
+    app: ttd-zero-replicas-deployment
+    chart: deployment-3.15.0
+    release: ttd-zero-replicas
+    heritage: Helm
+spec:
+  replicas: 0
+  # The API server's defaults, set by the chart, so that server-side apply can remove them for a single instance.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  selector:
+    matchLabels:
+      app: ttd-zero-replicas-deployment
+  template:
+    metadata:
+      labels:
+        app: ttd-zero-replicas-deployment
+        release: ttd-zero-replicas
+      annotations:
+        altinn.studio/build-id: "1"
+        altinn.studio/deployment-id: deployment-id
+        altinn.studio/source-environment: prod
+        linkerd.io/inject: enabled
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
+        config.linkerd.io/skip-outbound-ports: "443"
+        config.alpha.linkerd.io/proxy-wait-before-exit-seconds: "5"
+        config.linkerd.io/shutdown-grace-period: "20s"
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - ttd-zero-replicas-deployment
+              topologyKey: kubernetes.io/hostname
+            weight: 100
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: deployment
+          image: "ttdaltinnregistry01.azurecr.io/ttd-zero-replicas:release-tag"
+          imagePullPolicy: Always
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: "zero-replicas"
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.uid
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.pod.uid=$(POD_UID),altinn.service_owner=ttd,altinn.app=zero-replicas,service.version=release-tag,altinn.app_runtime.version=9"
+          envFrom:
+            - configMapRef:
+                name: app-runtime-9
+          ports:
+            - containerPort: 5005
+              name: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 3000
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: datakeys
+              mountPath: /mnt/keys
+            - name: runtime-directory
+              mountPath: /mnt/altinn-runtime
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 5005
+            failureThreshold: 120
+            periodSeconds: 1
+            timeoutSeconds: 1
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5005
+            failureThreshold: 3
+            periodSeconds: 3
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5005
+            failureThreshold: 3
+            periodSeconds: 10
+            timeoutSeconds: 10
+      serviceAccountName: ttd-zero-replicas-deployment
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      volumes:
+        - name: datakeys
+          persistentVolumeClaim:
+            claimName: keys
+        - name: runtime-directory
+          projected:
+            sources:
+              # The same runtime configuration v8 apps get as environment variables, from infra/runtime/apps-config.
+              - configMap:
+                  name: apps-runtime-common-config
+                  items:
+                    - key: runtime-common.json
+                      path: runtime-config/10-common.json
+                    - key: runtime-overrides.json
+                      path: runtime-config/20-environment.json
+              # The runtime operator writes the app's secrets. Not optional, so a new app's pods start only once
+              # the operator has written them.
+              - secret:
+                  name: ttd-zero-replicas-deployment-app-secrets
+                  items:
+                    - key: secrets.json
+                      path: app-secrets/secrets.json
+              - secret:
+                  name: ttd-zero-replicas-deployment-secrets
+                  items:
+                    - key: app-codes.json
+                      path: provisioned-secrets/app-codes.json
+              - secret:
+                  name: ttd-zero-replicas-deployment-secrets
+                  optional: true
+                  items:
+                    - key: maskinporten-settings.json
+                      path: provisioned-secrets/maskinporten-settings.json
+---
+# Source: deployment/templates/ingressRoute.yaml
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ttd-zero-replicas-ingress-route
+spec:
+  entryPoints:
+  - http
+  - https
+  routes:
+  - match: Host(`ttd.apps.altinn.no`)&&PathPrefix(`/ttd/zero-replicas/`)||Host(`ttd.apps.altinn.no`)&&Path(`/ttd/zero-replicas`)
+    kind: Rule
+    services:
+    - name: ttd-zero-replicas-deployment
+      port: 80
+    middlewares:
+      - name: hsts-header
+      - name: ttd-zero-replicas-deployment
+---
+# Source: deployment/templates/middleware.yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ttd-zero-replicas-deployment
+spec:
+  headers:
+    customRequestHeaders:
+      l5d-dst-override: ttd-zero-replicas-deployment.default.svc.cluster.local:80
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: ttd-zero-replicas-deployment
+  labels:
+    app: ttd-zero-replicas-deployment
+    chart: deployment-3.15.0
+    release: ttd-zero-replicas
+    heritage: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app: ttd-zero-replicas-deployment
+  port: http
+  proxyProtocol: HTTP/1
+  accessPolicy: all-unauthenticated
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta1
+kind: ServerAuthorization
+metadata:
+  name: ttd-zero-replicas-deployment
+  labels:
+    app: ttd-zero-replicas-deployment
+    chart: deployment-3.15.0
+    release: ttd-zero-replicas
+    heritage: Helm
+spec:
+  server:
+    name: ttd-zero-replicas-deployment
+  client:
+    meshTLS:
+      identities:
+        - "*"

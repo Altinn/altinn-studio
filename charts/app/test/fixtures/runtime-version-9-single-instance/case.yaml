@@ -1,0 +1,11 @@
+# A release of runtime version 9 that runs as a single instance. It asks for autoscaling too, which a single instance
+# overrides. The setup value stands in for the renderer until it reads horizontal scaling's single from the app spec.
+org: ttd
+app: single-instance
+environments: [production]
+imageLabels:
+  studio.altinn.app-runtime.version: "9"
+  studio.altinn.altinn-app.version: 9.0.0
+  studio.altinn.app.spec: '{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"autoscaling":{"min":2,"max":8}}}}}'
+setupValues:
+  singleInstance: true

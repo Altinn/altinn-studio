@@ -96,7 +96,9 @@ func test() error {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "test", "-tags", "e2e", "-count=1", "-timeout", "40m", "-v", "./e2e/")
+	// Arguments after test go to go test, such as -run.
+	args := append([]string{"test", "-tags", "e2e", "-count=1", "-timeout", "40m", "-v", "./e2e/"}, os.Args[2:]...)
+	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = filepath.Join(root, chartPath, "test")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.Env = append(os.Environ(),
