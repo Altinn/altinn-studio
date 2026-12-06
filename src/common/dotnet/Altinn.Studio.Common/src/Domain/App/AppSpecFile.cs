@@ -115,6 +115,22 @@ public abstract record AppSpecProblem
         public int MaxDepth { get; }
     }
 
+    /// <summary>
+    /// The file is valid, but the record of its spec is larger than the build can write on the image, which only a file
+    /// with far more values than an app needs gives.
+    /// </summary>
+    public sealed record RecordTooLarge : AppSpecProblem
+    {
+        internal RecordTooLarge(string path, int maxKibibytes)
+            : base(path)
+        {
+            MaxKibibytes = maxKibibytes;
+        }
+
+        /// <summary>How large the record can be, in KiB.</summary>
+        public int MaxKibibytes { get; }
+    }
+
     /// <summary>The file has no YAML document.</summary>
     public sealed record Empty : AppSpecProblem
     {

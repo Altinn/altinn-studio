@@ -74,6 +74,31 @@ public sealed class AppSpecTests
         Assert.Equal("/ TooDeep line=1 column=38 maxDepth=32", Line(Assert.Single(invalid.Problems)));
     }
 
+    // The build writes the record in one argument, which Linux takes up to 128 KiB of.
+    [Theory]
+    [InlineData(200, true)]
+    [InlineData(300, false)]
+    public void Read_RefusesAFileWhoseRecordIsTooLargeForTheBuild(int secrets, bool valid)
+    {
+        string names = string.Concat(
+            Enumerable
+                .Range(0, secrets)
+                .Select(i => $"\n      - {i.ToString("D5", CultureInfo.InvariantCulture)}{new string('x', 122)}")
+        );
+        string content = $"apiVersion: altinn.studio/v1\nkind: App\nspec:\n  secrets:\n    names:{names}\n";
+
+        AppSpecFile.Present file = TestAppSource.SpecFile(content);
+
+        if (valid)
+        {
+            Assert.IsType<AppSpecFile.Present.Valid>(file);
+            return;
+        }
+
+        var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(file);
+        Assert.Equal("/ RecordTooLarge maxKibibytes=32", Line(Assert.Single(invalid.Problems)));
+    }
+
     [Fact]
     public void Default_IsTheSpecOfTheMinimalFile()
     {

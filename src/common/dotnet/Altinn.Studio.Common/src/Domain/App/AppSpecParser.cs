@@ -28,6 +28,10 @@ internal sealed class AppSpecParser
     // Deeper than any valid file. The YAML library builds its tree by recursion, so a deeper file could use up the stack.
     private const int MaxDepth = 32;
 
+    // The build gets the record in one environment variable and writes it in one argument, and Linux takes at most
+    // 128 KiB for either. No valid file is near this.
+    private const int MaxRecordKibibytes = 32;
+
     private readonly List<AppSpecProblem> _problems = [];
 
     private AppSpecParser() { }
@@ -64,9 +68,14 @@ internal sealed class AppSpecParser
             return new AppSpecFile.Present.Invalid(parser._problems[0], parser._problems.Skip(1));
         }
 
-        return spec is not null
-            ? new AppSpecFile.Present.Valid(spec)
-            : throw new InvalidOperationException("The parser gave neither a spec nor a problem.");
+        if (spec is null)
+        {
+            throw new InvalidOperationException("The parser gave neither a spec nor a problem.");
+        }
+
+        return Encoding.UTF8.GetByteCount(spec.Record()) > MaxRecordKibibytes * 1024
+            ? AppSpecFile.Present.Invalid.Of(new AppSpecProblem.RecordTooLarge("/", MaxRecordKibibytes))
+            : new AppSpecFile.Present.Valid(spec);
     }
 
     private AppSpec? Document(string text)
