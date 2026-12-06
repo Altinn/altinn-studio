@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Filters.Deployments;
 using Altinn.Studio.Designer.Models;
@@ -22,6 +23,10 @@ public class ReleaseAppReaderTests
     private const string Commit = "0123456789abcdef0123456789abcdef01234567";
     private const string DeploymentHeader = "apiVersion: altinn.studio/v1\nkind: App\n";
     private readonly Dictionary<string, long> _sizes = new(StringComparer.Ordinal);
+
+    private static readonly AppContract Contract = Altinn.Studio.Common.AppContractResources.Read(
+        typeof(ReleaseAppReader).Assembly
+    );
 
     private readonly Mock<IGiteaClient> _gitea = new();
     private readonly Dictionary<string, string> _files = new(StringComparer.Ordinal);
@@ -54,28 +59,28 @@ public class ReleaseAppReaderTests
     [Theory]
     [InlineData("8.11.0")]
     [InlineData("9.0.0-preview.17")]
-    public async Task ReadAsync_GivesAnAppFromBeforeTheContractNoRuntimeVersion(string altinnApp)
+    public async Task ReadAsync_GivesAnAppFromBeforeTheContractNoRuntimeVersion(string libraryVersion)
     {
-        _files["App/App.csproj"] = Project(altinnApp);
+        _files["App/App.csproj"] = Project(libraryVersion);
 
         ReleaseApp version = await Read();
 
         Assert.Null(version.RuntimeVersion);
-        Assert.Equal(altinnApp, version.AltinnAppVersion);
+        Assert.Equal(libraryVersion, version.FormsAppLibraryVersion);
         Assert.Null(version.AppSpec);
     }
 
     [Theory]
     [InlineData("9.0.0")]
     [InlineData("9.0.0-rc.1")]
-    public async Task ReadAsync_GivesAV9AppRuntimeVersion9(string altinnApp)
+    public async Task ReadAsync_GivesAV9AppRuntimeVersion9(string libraryVersion)
     {
-        _files["App/App.csproj"] = Project(altinnApp);
+        _files["App/App.csproj"] = Project(libraryVersion);
 
         ReleaseApp version = await Read();
 
         Assert.Equal(9, version.RuntimeVersion?.Number);
-        Assert.Equal(altinnApp, version.AltinnAppVersion);
+        Assert.Equal(libraryVersion, version.FormsAppLibraryVersion);
         Assert.Equal("""{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}""", version.AppSpec);
     }
 
@@ -103,7 +108,7 @@ public class ReleaseAppReaderTests
         ReleaseApp version = await Read();
 
         Assert.Equal(9, version.RuntimeVersion?.Number);
-        Assert.Null(version.AltinnAppVersion);
+        Assert.Null(version.FormsAppLibraryVersion);
         Assert.Equal("""{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"runtimeVersion":9}}""", version.AppSpec);
     }
 
@@ -182,8 +187,8 @@ public class ReleaseAppReaderTests
     }
 
     private Task<ReleaseApp> Read() =>
-        new ReleaseAppReader(_gitea.Object).ReadAsync(Org, App, Commit, CancellationToken.None);
+        new ReleaseAppReader(_gitea.Object, Contract).ReadAsync(Org, App, Commit, CancellationToken.None);
 
-    private static string Project(string altinnApp) =>
-        $"<Project Sdk=\"Microsoft.NET.Sdk.Web\"><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{altinnApp}\" /></ItemGroup></Project>";
+    private static string Project(string libraryVersion) =>
+        $"<Project Sdk=\"Microsoft.NET.Sdk.Web\"><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{libraryVersion}\" /></ItemGroup></Project>";
 }

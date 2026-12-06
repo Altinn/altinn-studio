@@ -16,7 +16,7 @@ namespace Altinn.Studio.Designer.Services.Implementation;
 /// <summary>
 /// Reads the files the app model needs from Gitea at the release's commit, and decides the runtime version with it.
 /// </summary>
-public sealed class ReleaseAppReader(IGiteaClient giteaClient) : IReleaseAppReader
+public sealed class ReleaseAppReader(IGiteaClient giteaClient, AppContract contract) : IReleaseAppReader
 {
     // The files the app model reads are small and few. An app with more is not one the build can read either.
     private const long MaxFileSize = 4 << 20;
@@ -79,7 +79,7 @@ public sealed class ReleaseAppReader(IGiteaClient giteaClient) : IReleaseAppRead
             _ => null,
         };
         AppDescription appDescription = description.Build();
-        return RuntimeVersionDecision.Decide(appDescription, appSpec, AppContract.Embedded) switch
+        return RuntimeVersionDecision.Decide(appDescription, appSpec, contract) switch
         {
             RuntimeVersionDecision.Stopped stopped => throw new ReleaseAppException(
                 ReleaseErrorCodes.RuntimeVersionUnclear,
@@ -88,10 +88,10 @@ public sealed class ReleaseAppReader(IGiteaClient giteaClient) : IReleaseAppRead
             ),
             RuntimeVersionDecision.Decided decided => new ReleaseApp(
                 decided.Version,
-                AltinnAppVersion(appDescription),
+                LibraryVersion(appDescription),
                 AppSpecJson.Write(appSpec ?? AppSpec.Default)
             ),
-            _ => new ReleaseApp(null, AltinnAppVersion(appDescription), null),
+            _ => new ReleaseApp(null, LibraryVersion(appDescription), null),
         };
     }
 
@@ -112,12 +112,12 @@ public sealed class ReleaseAppReader(IGiteaClient giteaClient) : IReleaseAppRead
     }
 
     // A floating version says nothing about what the image holds.
-    private static string? AltinnAppVersion(AppDescription description) =>
+    private static string? LibraryVersion(AppDescription description) =>
         description switch
         {
-            AppDescription.FormApp.V8OrEarlier { AltinnApp.SemanticVersion: { } version } => version.Value,
-            AppDescription.FormApp.V9OrLater { AltinnApp.SemanticVersion: { } version } => version.Value,
-            AppDescription.FormApp.Inconsistent { AltinnApp.SemanticVersion: { } version } => version.Value,
+            AppDescription.FormsApp.V8OrEarlier { Library.SemanticVersion: { } version } => version.Value,
+            AppDescription.FormsApp.V9OrLater { Library.SemanticVersion: { } version } => version.Value,
+            AppDescription.FormsApp.Inconsistent { Library.SemanticVersion: { } version } => version.Value,
             _ => null,
         };
 

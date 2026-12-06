@@ -130,7 +130,7 @@ public class ReleaseServiceTest
             b =>
                 b.QueueAsync(
                     It.Is<QueueBuildParameters>(p =>
-                        p.AppRuntimeVersion == "9" && p.AppAltinnAppVersion == "9.0.0" && p.AppSpec == Spec
+                        p.AppRuntimeVersion == "9" && p.AppFormsAppLibraryVersion == "9.0.0" && p.AppSpec == Spec
                     ),
                     It.IsAny<int>(),
                     It.IsAny<CancellationToken>()
@@ -142,7 +142,7 @@ public class ReleaseServiceTest
                 r.Create(
                     It.Is<ReleaseEntity>(release =>
                         release.BuildInputs.RuntimeVersion == 9
-                        && release.BuildInputs.AltinnAppVersion == "9.0.0"
+                        && release.BuildInputs.FormsAppLibraryVersion == "9.0.0"
                         && release.BuildInputs.AppSpec == Spec
                     )
                 ),

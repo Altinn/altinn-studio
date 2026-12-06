@@ -16,9 +16,10 @@ const contract = JSON.parse(
   readFileSync(new URL('../../common/app-contract/app-contract.json', import.meta.url), 'utf8'),
 );
 const runtimeVersionLabel = contract.imageLabels.runtimeVersion;
-const altinnAppVersionLabel = contract.imageLabels.altinnAppVersion;
+const libraryVersionLabel = contract.imageLabels.formsAppLibraryVersion;
 const appSpecLabel = contract.imageLabels.appSpec;
-const spec = '{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":2}}}}}';
+const spec =
+  '{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":2}}}}}';
 
 function run(t, variables) {
   const root = mkdtempSync(join(tmpdir(), 'build-app-'));
@@ -56,19 +57,23 @@ function run(t, variables) {
 }
 
 test('a legacy app gets no runtime version label', (t) => {
-  const result = run(t, { APP_ALTINN_APP_VERSION: '8.11.0' });
+  const result = run(t, { APP_FORMS_APP_LIBRARY_VERSION: '8.11.0' });
 
   assert.deepEqual(result.labels, {
     'studio.altinn.maskinporten.scopes': '[]',
-    [altinnAppVersionLabel]: '8.11.0',
+    [libraryVersionLabel]: '8.11.0',
   });
 });
 
 test('a build that Studio gives a runtime version records it and the app spec', (t) => {
-  const result = run(t, { APP_RUNTIME_VERSION: '9', APP_ALTINN_APP_VERSION: '9.0.0', APP_SPEC: spec });
+  const result = run(t, {
+    APP_RUNTIME_VERSION: '9',
+    APP_FORMS_APP_LIBRARY_VERSION: '9.0.0',
+    APP_SPEC: spec,
+  });
 
   assert.equal(result.labels[runtimeVersionLabel], '9');
-  assert.equal(result.labels[altinnAppVersionLabel], '9.0.0');
+  assert.equal(result.labels[libraryVersionLabel], '9.0.0');
   assert.equal(result.labels[appSpecLabel], spec);
 });
 

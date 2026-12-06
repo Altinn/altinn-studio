@@ -6,9 +6,9 @@ namespace Altinn.Studio.Designer.Services.Models;
 
 /// <summary>What a release records about the app, which the build writes as labels on its image.</summary>
 /// <param name="RuntimeVersion">The runtime version, or <c>null</c> for a legacy app.</param>
-/// <param name="AltinnAppVersion">The exact Altinn.App version the app references, if any.</param>
+/// <param name="FormsAppLibraryVersion">The exact version of the forms app library, for a forms app.</param>
 /// <param name="AppSpec">The app's <see cref="AppSpecJson"/>, for a release with a runtime version.</param>
-public sealed record ReleaseApp(RuntimeVersion? RuntimeVersion, string? AltinnAppVersion, string? AppSpec);
+public sealed record ReleaseApp(RuntimeVersion? RuntimeVersion, string? FormsAppLibraryVersion, string? AppSpec);
 
 /// <summary>Studio does not build the release, since the app's runtime version or its spec is not clear.</summary>
 /// <param name="code">The error code, from <c>ReleaseErrorCodes</c>.</param>

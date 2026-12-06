@@ -70,10 +70,10 @@ public class ReleaseBuildInputsEntity
     public int? RuntimeVersion { get; set; }
 
     /// <summary>
-    /// The exact Altinn.App version the app references, if any.
+    /// The exact version of the forms app library, for a forms app.
     /// </summary>
-    [JsonProperty("altinnAppVersion")]
-    public string AltinnAppVersion { get; set; }
+    [JsonProperty("formsAppLibraryVersion")]
+    public string FormsAppLibraryVersion { get; set; }
 
     /// <summary>
     /// The app spec as JSON, for a release with a runtime version.
