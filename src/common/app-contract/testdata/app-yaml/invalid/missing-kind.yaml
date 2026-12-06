@@ -1,2 +1,2 @@
-# expect: /kind MissingField
+# expect: /kind MissingConstant
 apiVersion: altinn.studio/v1

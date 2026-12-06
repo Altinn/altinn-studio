@@ -80,7 +80,7 @@ public sealed class ReleaseDecisionTests
         reader.Read(TestAppSource.Path(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
 
         var refused = Assert.IsType<ReleaseDecision.RefusedSpec>(reader.Build().AcceptRelease(TestContract.Value));
-        Assert.Equal(AppSpecProblemKind.Syntax, Assert.Single(refused.Problems).Kind);
+        Assert.IsType<AppSpecProblem.NotUtf8>(Assert.Single(refused.Problems));
     }
 
     [Fact]
@@ -92,9 +92,8 @@ public sealed class ReleaseDecisionTests
             )
             .AcceptRelease(TestContract.Value);
 
-        Assert.Equal(
-            RuntimeVersionStopReason.RuntimeVersionInFormsApp,
-            Assert.IsType<ReleaseDecision.RefusedRuntimeVersion>(decision).Reason
+        Assert.IsType<RuntimeVersionRefusal.SetByFormsApp>(
+            Assert.IsType<ReleaseDecision.RefusedRuntimeVersion>(decision).Refusal
         );
     }
 

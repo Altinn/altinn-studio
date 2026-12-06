@@ -1,4 +1,4 @@
-# expect: /spec/scaling/vertical/fixed MissingField
+# expect: /spec/scaling/vertical/fixed NoneSet
 apiVersion: altinn.studio/v1
 kind: App
 spec:

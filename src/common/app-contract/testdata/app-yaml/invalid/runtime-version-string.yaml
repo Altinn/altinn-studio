@@ -1,4 +1,4 @@
-# expect: /spec/runtimeVersion WrongType
+# expect: /spec/runtimeVersion NotAWholeNumber
 apiVersion: altinn.studio/v1
 kind: App
 spec:

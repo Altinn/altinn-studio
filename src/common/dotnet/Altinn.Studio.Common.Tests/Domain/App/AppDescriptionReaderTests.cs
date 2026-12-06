@@ -764,9 +764,8 @@ public sealed class AppDescriptionReaderTests
 
         var custom = Assert.IsType<AppDescription.CustomApp>(reader.Build());
 
-        Assert.Equal(
-            AppSpecProblemKind.Syntax,
-            Assert.Single(Assert.IsType<AppSpecFile.Present.Invalid>(custom.SpecFile).Problems).Kind
+        Assert.IsType<AppSpecProblem.NotUtf8>(
+            Assert.Single(Assert.IsType<AppSpecFile.Present.Invalid>(custom.SpecFile).Problems)
         );
     }
 

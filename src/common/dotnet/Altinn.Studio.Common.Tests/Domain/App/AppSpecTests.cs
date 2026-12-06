@@ -54,8 +54,7 @@ public sealed class AppSpecTests
 
         var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(TestAppSource.SpecFile(content));
         Assert.NotEmpty(expected);
-        Assert.Equal(expected, invalid.Problems.Select(p => $"{p.Path} {p.Kind}"));
-        Assert.All(invalid.Problems, p => Assert.False(string.IsNullOrWhiteSpace(p.Message)));
+        Assert.Equal(expected, invalid.Problems.Select(p => $"{p.Path} {p.GetType().Name}"));
     }
 
     [Fact]

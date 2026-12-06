@@ -29,13 +29,8 @@ internal abstract record RuntimeVersionDecision
         RuntimeVersionDecision decision = DecideFormsApp(package, spec, contract);
 
         // A v9 backend with the frontend of v8 is on no runtime version, and would not work on any.
-        return decision is Decided && app is AppDescription.FormsApp.Inconsistent inconsistent
-            ? new Stopped(
-                RuntimeVersionStopReason.InconsistentApp,
-                $"The app references {package.Name} {package.Version}, but {AppFrontendVersionReader.IndexPath} "
-                    + $"loads app frontend {inconsistent.FrontendVersion?.Value}, which goes with v8. Run studioctl "
-                    + "app upgrade, which moves the page's customizations to v9, or remove the page."
-            )
+        return decision is Decided && app is AppDescription.FormsApp.Inconsistent { FrontendVersion: { } frontend }
+            ? new Stopped(new RuntimeVersionRefusal.LibraryAndFrontendDisagree(package, frontend))
             : decision;
     }
 
@@ -43,37 +38,25 @@ internal abstract record RuntimeVersionDecision
     {
         if (spec?.RuntimeVersion is { } declared)
         {
-            return new Stopped(
-                RuntimeVersionStopReason.RuntimeVersionInFormsApp,
-                $"deployment/app.yaml sets spec.runtimeVersion to {declared}, but {package.Name} decides the runtime "
-                    + "version of the app. Remove spec.runtimeVersion."
-            );
+            return new Stopped(new RuntimeVersionRefusal.SetByFormsApp(package, declared));
         }
 
-        // The contract's ranges are in order, so the first range starts at the first version that implements one.
-        SemanticVersion? first =
-            contract.FormsAppRuntimeVersions.Count > 0 ? contract.FormsAppRuntimeVersions[0].From : null;
+        // The contract's ranges are in order, and there is at least one, so the first range starts at the first version
+        // that implements a runtime version.
+        SemanticVersion first = contract.FormsAppRuntimeVersions[0].From;
         bool beforeContract = package.SemanticVersion is { } exact
-            ? first is null || exact < first
+            ? exact < first
             : IsFloatingBelow(package.Version, first);
         if (beforeContract)
         {
             return spec is null
                 ? new WithoutRuntimeVersion()
-                : new Stopped(
-                    RuntimeVersionStopReason.DeploymentFileWithoutRuntimeVersion,
-                    $"The app has deployment/app.yaml, but {package.Name} {package.Version} implements no runtime "
-                        + $"version. Upgrade to {package.Name} {first?.Value} or later, or remove deployment/app.yaml."
-                );
+                : new Stopped(new RuntimeVersionRefusal.SpecFileBeforeRuntimeVersions(package, first));
         }
 
         if (package.SemanticVersion is not { } version)
         {
-            return new Stopped(
-                RuntimeVersionStopReason.FormsAppLibraryVersionNotExact,
-                $"The app references {package.Name} {package.Version}, which is not one exact version, so Studio "
-                    + "cannot tell which runtime version the app is on. Reference an exact version."
-            );
+            return new Stopped(new RuntimeVersionRefusal.LibraryVersionNotExact(package));
         }
 
         if (contract.FormsAppRuntimeVersions.FirstOrDefault(r => r.IsImplementedBy(version)) is { } range)
@@ -81,22 +64,13 @@ internal abstract record RuntimeVersionDecision
             return new Decided(range.Version);
         }
 
-        return new Stopped(
-            RuntimeVersionStopReason.UnknownRuntimeVersion,
-            $"{package.Name} {package.Version} implies no runtime version that this version of Studio knows. Update "
-                + "the tool, or use a released version of the libraries."
-        );
+        return new Stopped(new RuntimeVersionRefusal.UnknownForLibrary(package));
     }
 
     // Whether every version a floating reference such as 8.* or 9.0.0-preview.* can resolve to comes before the first
     // version that implements a runtime version. It says no when it cannot tell, such as for 9.* or 9.0.0-preview.1*.
-    private static bool IsFloatingBelow(string floating, SemanticVersion? first)
+    private static bool IsFloatingBelow(string floating, SemanticVersion first)
     {
-        if (first is null)
-        {
-            return true;
-        }
-
         int star = floating.AsSpan().IndexOf('*');
         if (star <= 0 || floating[star - 1] is not ('.' or '-' or (>= 'a' and <= 'z') or (>= 'A' and <= 'Z')))
         {
@@ -131,29 +105,18 @@ internal abstract record RuntimeVersionDecision
             return new WithoutRuntimeVersion();
         }
 
-        if (app is AppDescription.FormsApp)
+        if (app is AppDescription.FormsApp formsApp)
         {
-            return new Stopped(
-                RuntimeVersionStopReason.FormsAppLibraryVersionNotExact,
-                "The app has deployment/app.yaml, but Studio cannot read which version of Altinn.App the app's "
-                    + "project references. Reference Altinn.App.Api with an exact version in App/App.csproj."
-            );
+            return new Stopped(new RuntimeVersionRefusal.LibraryVersionUnknown(formsApp.LibraryReference));
         }
 
         if (spec.RuntimeVersion is not { } declared)
         {
-            return new Stopped(
-                RuntimeVersionStopReason.RuntimeVersionMissing,
-                "deployment/app.yaml has no spec.runtimeVersion, which an app without Altinn.App has to set."
-            );
+            return new Stopped(new RuntimeVersionRefusal.MissingInSpecFile());
         }
 
         return contract.Find(declared) is null
-            ? new Stopped(
-                RuntimeVersionStopReason.UnknownRuntimeVersion,
-                $"deployment/app.yaml sets spec.runtimeVersion to {declared}, which this version of Studio does not "
-                    + "know. Update the tool, or set a runtime version it knows."
-            )
+            ? new Stopped(new RuntimeVersionRefusal.UnknownInSpecFile(declared))
             : new Decided(declared);
     }
 
@@ -176,34 +139,65 @@ internal abstract record RuntimeVersionDecision
     public sealed record WithoutRuntimeVersion : RuntimeVersionDecision;
 
     /// <summary>The release stops, since the runtime version is not clear.</summary>
-    /// <param name="Reason">Why.</param>
-    /// <param name="Message">What is wrong, and what the app developer can do.</param>
-    public sealed record Stopped(RuntimeVersionStopReason Reason, string Message) : RuntimeVersionDecision;
+    /// <param name="Refusal">Why.</param>
+    public sealed record Stopped(RuntimeVersionRefusal Refusal) : RuntimeVersionDecision;
 }
 
-/// <summary>Why the runtime version is not clear.</summary>
-public enum RuntimeVersionStopReason
+/// <summary>
+/// Why the runtime version of a release is not clear, with what explains it. A host words it for its users.
+/// </summary>
+public abstract record RuntimeVersionRefusal
 {
-    /// <summary>A forms app sets <c>spec.runtimeVersion</c>, which the version of its library decides.</summary>
-    RuntimeVersionInFormsApp,
-
-    /// <summary>The reference to the library is not one exact version, or cannot be read.</summary>
-    FormsAppLibraryVersionNotExact,
-
-    /// <summary>A forms app on a library from before the first runtime version has <c>deployment/app.yaml</c>.</summary>
-    DeploymentFileWithoutRuntimeVersion,
-
-    /// <summary>An app that is not a forms app does not set <c>spec.runtimeVersion</c>.</summary>
-    RuntimeVersionMissing,
+    private RuntimeVersionRefusal() { }
 
     /// <summary>
-    /// The version of the app's library implies a runtime version, but its index page loads an app frontend that goes with
-    /// v8.
+    /// A forms app sets <c>spec.runtimeVersion</c> in <c>deployment/app.yaml</c>, which the version of its library
+    /// decides.
     /// </summary>
-    InconsistentApp,
+    /// <param name="Library">The library the app references.</param>
+    /// <param name="Declared">The runtime version the file sets.</param>
+    public sealed record SetByFormsApp(FormsAppLibrary Library, RuntimeVersion Declared) : RuntimeVersionRefusal;
 
     /// <summary>
-    /// The app is on a runtime version this build does not know, so an older tool can tell its user to update.
+    /// A forms app has <c>deployment/app.yaml</c>, but its library is from before the first version that implements a
+    /// runtime version.
     /// </summary>
-    UnknownRuntimeVersion,
+    /// <param name="Library">The library the app references.</param>
+    /// <param name="FirstLibraryVersion">The first version of the library that implements a runtime version.</param>
+    public sealed record SpecFileBeforeRuntimeVersions(FormsAppLibrary Library, SemanticVersion FirstLibraryVersion)
+        : RuntimeVersionRefusal;
+
+    /// <summary>
+    /// The library implies a runtime version, but the index page loads an app frontend that goes with v8, so the app
+    /// would work on none.
+    /// </summary>
+    /// <param name="Library">The library the app references.</param>
+    /// <param name="Frontend">The app frontend the index page loads.</param>
+    public sealed record LibraryAndFrontendDisagree(FormsAppLibrary Library, AppFrontendVersion Frontend)
+        : RuntimeVersionRefusal;
+
+    /// <summary>The app references a version of the library that is not one exact version, such as <c>9.*</c>.</summary>
+    /// <param name="Library">The library the app references, with the version as written.</param>
+    public sealed record LibraryVersionNotExact(FormsAppLibrary Library) : RuntimeVersionRefusal;
+
+    /// <summary>A forms app has <c>deployment/app.yaml</c>, but the version of its library cannot be read.</summary>
+    /// <param name="Reference">
+    /// The reference to the library, whose version is not known, or <c>null</c> when the project the app is built from
+    /// references none.
+    /// </param>
+    public sealed record LibraryVersionUnknown(PackageReference? Reference) : RuntimeVersionRefusal;
+
+    /// <summary>The version of the library implies no runtime version that this build knows.</summary>
+    /// <param name="Library">The library the app references.</param>
+    public sealed record UnknownForLibrary(FormsAppLibrary Library) : RuntimeVersionRefusal;
+
+    /// <summary><c>deployment/app.yaml</c> sets a runtime version that this build does not know.</summary>
+    /// <param name="Declared">The runtime version the file sets.</param>
+    public sealed record UnknownInSpecFile(RuntimeVersion Declared) : RuntimeVersionRefusal;
+
+    /// <summary>
+    /// <c>deployment/app.yaml</c> of an app that is not a forms app sets no <c>spec.runtimeVersion</c>, which such an
+    /// app has to.
+    /// </summary>
+    public sealed record MissingInSpecFile : RuntimeVersionRefusal;
 }

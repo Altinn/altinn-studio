@@ -1,5 +1,5 @@
-# expect: /spec/secrets Syntax
-# expect: /spec/environments/tt02/secrets Syntax
+# expect: /spec/secrets AnchorOrAlias
+# expect: /spec/environments/tt02/secrets AnchorOrAlias
 apiVersion: altinn.studio/v1
 kind: App
 spec:

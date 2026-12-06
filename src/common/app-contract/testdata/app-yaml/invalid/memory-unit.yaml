@@ -1,4 +1,4 @@
-# expect: /spec/scaling/vertical/fixed/requests/memory InvalidValue
+# expect: /spec/scaling/vertical/fixed/requests/memory NotAMemoryQuantity
 apiVersion: altinn.studio/v1
 kind: App
 spec:

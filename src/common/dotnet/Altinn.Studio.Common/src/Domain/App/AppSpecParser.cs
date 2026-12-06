@@ -40,9 +40,7 @@ internal sealed class AppSpecParser
         }
         catch (DecoderFallbackException)
         {
-            return AppSpecFile.Present.Invalid.Of(
-                new AppSpecProblem("/", AppSpecProblemKind.Syntax, "The file is not UTF-8.")
-            );
+            return AppSpecFile.Present.Invalid.Of(new AppSpecProblem.NotUtf8("/"));
         }
 
         return Read(text);
@@ -65,10 +63,16 @@ internal sealed class AppSpecParser
             using var reader = new StringReader(text);
             stream.Load(reader);
         }
-        catch (Exception e) when (e is YamlException or ArgumentException)
+        catch (YamlException e)
         {
-            // A key twice is an ArgumentException from the mapping's dictionary.
-            Add("/", AppSpecProblemKind.Syntax, $"The file is not valid YAML: {e.Message}");
+            Add("/", p => new AppSpecProblem.NotYaml(p, (int)e.Start.Line, (int)e.Start.Column, e.Message));
+            return null;
+        }
+        catch (ArgumentException)
+        {
+            // YamlDotNet reports a key twice as a YamlException. The mapping's dictionary throws this for one it lets
+            // through.
+            Add("/", p => new AppSpecProblem.DuplicateKey(p));
             return null;
         }
 
@@ -77,11 +81,8 @@ internal sealed class AppSpecParser
             return Root(stream.Documents[0].RootNode);
         }
 
-        Add(
-            "/",
-            stream.Documents.Count == 0 ? AppSpecProblemKind.Empty : AppSpecProblemKind.SeveralDocuments,
-            stream.Documents.Count == 0 ? "The file is empty." : "The file has more than one YAML document."
-        );
+        int count = stream.Documents.Count;
+        Add("/", p => count == 0 ? new AppSpecProblem.Empty(p) : new AppSpecProblem.SeveralDocuments(p, count));
         return null;
     }
 
@@ -122,11 +123,7 @@ internal sealed class AppSpecParser
                 }
                 else
                 {
-                    Add(
-                        versionPath,
-                        AppSpecProblemKind.InvalidValue,
-                        $"{number} is not a runtime version. Runtime versions start at {RuntimeVersion.First}."
-                    );
+                    Add(versionPath, p => new AppSpecProblem.NotARuntimeVersion(p, number, RuntimeVersion.First));
                 }
             }
         }
@@ -166,11 +163,7 @@ internal sealed class AppSpecParser
             if (name == "prod" || !RuntimeEnvironment.TryParse(name, out RuntimeEnvironment environment))
             {
                 valid = false;
-                Add(
-                    environmentPath,
-                    AppSpecProblemKind.InvalidValue,
-                    $"'{name}' is not an environment. Use production, or a test environment such as tt02."
-                );
+                Add(environmentPath, p => new AppSpecProblem.UnknownEnvironment(p, name));
                 continue;
             }
 
@@ -227,7 +220,7 @@ internal sealed class AppSpecParser
         Dictionary<string, YamlNode> fields = Fields(mapping, path, Horizontal, Vertical);
         if (fields.Count == 0)
         {
-            Add(path, AppSpecProblemKind.MissingField, "Set horizontal, vertical or both.");
+            Add(path, p => new AppSpecProblem.NoneSet(p, [Horizontal, Vertical]));
             return null;
         }
 
@@ -287,7 +280,7 @@ internal sealed class AppSpecParser
 
         if (fewest > most)
         {
-            Add(variantPath, AppSpecProblemKind.MinAboveMax, $"min is {fewest}, which is more than max, {most}.");
+            Add(variantPath, p => new AppSpecProblem.MinAboveMax(p, fewest, most));
             return null;
         }
 
@@ -310,7 +303,7 @@ internal sealed class AppSpecParser
         Dictionary<string, YamlNode> fields = Fields(mapping, variantPath, Requests, Limits);
         if (fields.Count == 0)
         {
-            Add(variantPath, AppSpecProblemKind.MissingField, "Set requests, limits or both.");
+            Add(variantPath, p => new AppSpecProblem.NoneSet(p, [Requests, Limits]));
             return null;
         }
 
@@ -331,11 +324,7 @@ internal sealed class AppSpecParser
             && cpuRequest.Millicores > cpuLimit.Millicores
         )
         {
-            Add(
-                variantPath,
-                AppSpecProblemKind.RequestsAboveLimits,
-                $"The CPU request, {cpuRequest}, is more than the limit, {cpuLimit}."
-            );
+            Add(variantPath, p => new AppSpecProblem.CpuRequestAboveLimit(p, cpuRequest.Value, cpuLimit.Value));
             return null;
         }
 
@@ -347,8 +336,7 @@ internal sealed class AppSpecParser
         {
             Add(
                 variantPath,
-                AppSpecProblemKind.RequestsAboveLimits,
-                $"The memory request, {memoryRequest}, is more than the limit, {memoryLimit}."
+                p => new AppSpecProblem.MemoryRequestAboveLimit(p, memoryRequest.Value, memoryLimit.Value)
             );
             return null;
         }
@@ -366,7 +354,7 @@ internal sealed class AppSpecParser
         Dictionary<string, YamlNode> fields = Fields(mapping, path, "cpu", "memory");
         if (fields.Count == 0)
         {
-            Add(path, AppSpecProblemKind.MissingField, "Set cpu, memory or both.");
+            Add(path, p => new AppSpecProblem.NoneSet(p, ["cpu", "memory"]));
             return null;
         }
 
@@ -379,17 +367,13 @@ internal sealed class AppSpecParser
             {
                 if (scalar.Type is not (ScalarType.String or ScalarType.Integer or ScalarType.Float))
                 {
-                    Add(cpuPath, AppSpecProblemKind.WrongType, "cpu is a string, such as 250m, or a number.");
+                    Add(cpuPath, p => new AppSpecProblem.NotAStringOrNumber(p, scalar.Text));
                     return null;
                 }
 
                 if (!CpuQuantity.TryParse(scalar.Text, out cpu))
                 {
-                    Add(
-                        cpuPath,
-                        AppSpecProblemKind.InvalidValue,
-                        $"'{scalar.Text}' is not an amount of CPU. Write millicores, such as 250m, or cores, such as 1 or 0.5."
-                    );
+                    Add(cpuPath, p => new AppSpecProblem.NotACpuQuantity(p, scalar.Text));
                     return null;
                 }
             }
@@ -410,11 +394,7 @@ internal sealed class AppSpecParser
 
             if (!MemoryQuantity.TryParse(text, out memory))
             {
-                Add(
-                    memoryPath,
-                    AppSpecProblemKind.InvalidValue,
-                    $"'{text}' is not an amount of memory. Write Mi or Gi, such as 512Mi or 1Gi."
-                );
+                Add(memoryPath, p => new AppSpecProblem.NotAMemoryQuantity(p, text));
                 return null;
             }
         }
@@ -439,7 +419,7 @@ internal sealed class AppSpecParser
 
             if (scalar.Type != ScalarType.Boolean)
             {
-                Add(variantPath, AppSpecProblemKind.WrongType, "all is true or false.");
+                Add(variantPath, p => new AppSpecProblem.NotABoolean(p, scalar.Text));
                 return null;
             }
 
@@ -448,17 +428,13 @@ internal sealed class AppSpecParser
                 return new SecretAccess.All();
             }
 
-            Add(
-                variantPath,
-                AppSpecProblemKind.InvalidValue,
-                "all can only be true. List the secrets in names instead."
-            );
+            Add(variantPath, p => new AppSpecProblem.AllIsFalse(p));
             return null;
         }
 
         if (value is not YamlSequenceNode sequence || !Plain(value, variantPath))
         {
-            Add(variantPath, AppSpecProblemKind.WrongType, "names is a list.");
+            Add(variantPath, p => new AppSpecProblem.NotAList(p));
             return null;
         }
 
@@ -474,16 +450,12 @@ internal sealed class AppSpecParser
             else if (!SecretAccess.IsSecretName(secret))
             {
                 valid = false;
-                Add(
-                    itemPath,
-                    AppSpecProblemKind.InvalidValue,
-                    $"'{secret}' is not a secret name. It has 1 to 127 letters, digits and hyphens."
-                );
+                Add(itemPath, p => new AppSpecProblem.NotASecretName(p, secret));
             }
             else if (names.Contains(secret, StringComparer.Ordinal))
             {
                 valid = false;
-                Add(itemPath, AppSpecProblemKind.DuplicateName, $"{secret} is in the list twice.");
+                Add(itemPath, p => new AppSpecProblem.DuplicateSecretName(p, secret));
             }
             else
             {
@@ -511,11 +483,7 @@ internal sealed class AppSpecParser
 
         if (fields.Count != 1)
         {
-            Add(
-                path,
-                AppSpecProblemKind.NotOneVariant,
-                fields.Count == 0 ? $"Set one of {Join(variants)}." : $"Set only one of {Join(variants)}."
-            );
+            Add(path, p => new AppSpecProblem.NotOneOf(p, [.. variants]));
         }
 
         return null;
@@ -533,14 +501,7 @@ internal sealed class AppSpecParser
 
             if (Array.IndexOf(known, name) < 0)
             {
-                string at = path.Length == 0 ? "the top of the file" : path;
-                Add(
-                    $"{path}/{Escape(name)}",
-                    AppSpecProblemKind.UnknownField,
-                    known.Length == 0
-                        ? $"{name} is not a field at {at}, which has none."
-                        : $"{name} is not a field at {at}. The fields there are {Join(known)}."
-                );
+                Add($"{path}/{Escape(name)}", p => new AppSpecProblem.UnknownField(p, name, [.. known]));
                 continue;
             }
 
@@ -557,7 +518,7 @@ internal sealed class AppSpecParser
             return scalar.Value;
         }
 
-        Add(Display(path), AppSpecProblemKind.Syntax, "A key is not a string.");
+        Add(path, p => new AppSpecProblem.KeyNotAString(p));
         return null;
     }
 
@@ -566,11 +527,11 @@ internal sealed class AppSpecParser
         string fieldPath = $"{path}/{name}";
         if (!fields.TryGetValue(name, out YamlNode? node))
         {
-            Add(fieldPath, AppSpecProblemKind.MissingField, $"Set {name} to {expected}.");
+            Add(fieldPath, p => new AppSpecProblem.MissingConstant(p, name, expected));
         }
         else if (String(node, fieldPath) is { } value && value != expected)
         {
-            Add(fieldPath, AppSpecProblemKind.InvalidValue, $"{name} is {expected}, not {value}.");
+            Add(fieldPath, p => new AppSpecProblem.NotTheConstant(p, name, expected, value));
         }
     }
 
@@ -581,7 +542,7 @@ internal sealed class AppSpecParser
             return Integer(node, $"{path}/{name}", min, max);
         }
 
-        Add(path + "/" + name, AppSpecProblemKind.MissingField, $"Set {name}.");
+        Add(path + "/" + name, p => new AppSpecProblem.MissingField(p, name));
         return null;
     }
 
@@ -594,7 +555,7 @@ internal sealed class AppSpecParser
 
         if (number < min || number > max)
         {
-            Add(path, AppSpecProblemKind.InvalidValue, $"{number} is not from {min} to {max}.");
+            Add(path, p => new AppSpecProblem.OutOfRange(p, number, min, max));
             return null;
         }
 
@@ -610,7 +571,7 @@ internal sealed class AppSpecParser
 
         if (scalar.Type != ScalarType.Integer || ParseInteger(scalar.Text) is not { } value)
         {
-            Add(path, AppSpecProblemKind.WrongType, $"'{scalar.Text}' is not a whole number.");
+            Add(path, p => new AppSpecProblem.NotAWholeNumber(p, scalar.Text));
             return null;
         }
 
@@ -629,7 +590,7 @@ internal sealed class AppSpecParser
             return scalar.Text;
         }
 
-        Add(path, AppSpecProblemKind.WrongType, $"'{scalar.Text}' is not a string. Quote it to make it one.");
+        Add(path, p => new AppSpecProblem.NotAString(p, scalar.Text));
         return null;
     }
 
@@ -637,7 +598,7 @@ internal sealed class AppSpecParser
     {
         if (node is not YamlScalarNode scalar)
         {
-            Add(Display(path), AppSpecProblemKind.WrongType, "This is not a single value.");
+            Add(path, p => new AppSpecProblem.NotASingleValue(p));
             return null;
         }
 
@@ -648,7 +609,7 @@ internal sealed class AppSpecParser
     {
         if (node is not YamlMappingNode mapping)
         {
-            Add(Display(path), AppSpecProblemKind.WrongType, "This is not a mapping of fields.");
+            Add(path, p => new AppSpecProblem.NotAMapping(p));
             return null;
         }
 
@@ -660,14 +621,14 @@ internal sealed class AppSpecParser
     {
         if (!node.Anchor.IsEmpty)
         {
-            Add(Display(path), AppSpecProblemKind.Syntax, "The file uses an anchor or an alias.");
+            Add(path, p => new AppSpecProblem.AnchorOrAlias(p));
             return false;
         }
 
         // The non-specific tag ! makes a scalar a string, so it is a tag too.
         if (!node.Tag.IsEmpty)
         {
-            Add(Display(path), AppSpecProblemKind.Syntax, "The file uses a tag.");
+            Add(path, p => new AppSpecProblem.Tag(p));
             return false;
         }
 
@@ -780,8 +741,7 @@ internal sealed class AppSpecParser
         return i - start;
     }
 
-    private void Add(string path, AppSpecProblemKind kind, string message) =>
-        _problems.Add(new AppSpecProblem(Display(path), kind, message));
+    private void Add(string path, Func<string, AppSpecProblem> problem) => _problems.Add(problem(Display(path)));
 
     private static string Display(string path) => path.Length == 0 ? "/" : path;
 
@@ -797,9 +757,6 @@ internal sealed class AppSpecParser
                 }
             )
         );
-
-    private static string Join(string[] names) =>
-        names.Length == 1 ? names[0] : string.Join(", ", names.Take(names.Length - 1)) + " and " + names[^1];
 
     private enum ScalarType
     {

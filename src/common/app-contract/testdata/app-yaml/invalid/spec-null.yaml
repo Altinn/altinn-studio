@@ -1,4 +1,4 @@
-# expect: /spec WrongType
+# expect: /spec NotAMapping
 apiVersion: altinn.studio/v1
 kind: App
 spec:

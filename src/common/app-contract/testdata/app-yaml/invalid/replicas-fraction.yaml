@@ -1,4 +1,4 @@
-# expect: /spec/scaling/horizontal/fixed/replicas WrongType
+# expect: /spec/scaling/horizontal/fixed/replicas NotAWholeNumber
 apiVersion: altinn.studio/v1
 kind: App
 spec:

@@ -51,6 +51,11 @@ internal static class AppContractParser
         Json formsApp = root.Required("formsApp");
         formsApp.Only("runtimeVersions");
         List<RuntimeVersionSupport> ranges = [.. formsApp.Required("runtimeVersions").Items().Select(Range)];
+        if (ranges.Count == 0)
+        {
+            throw new InvalidDataException("app-contract.json gives the forms app library no runtime version.");
+        }
+
         foreach (RuntimeVersionSupport range in ranges)
         {
             if (!setups.Any(s => s.Version == range.Version))

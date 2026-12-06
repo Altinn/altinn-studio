@@ -27,7 +27,7 @@ public abstract record ReleaseDecision
         SemanticVersion? library = LibraryVersion(app);
         return RuntimeVersionDecision.Decide(app, spec, contract) switch
         {
-            RuntimeVersionDecision.Stopped stopped => new RefusedRuntimeVersion(stopped.Reason, stopped.Message),
+            RuntimeVersionDecision.Stopped stopped => new RefusedRuntimeVersion(stopped.Refusal),
             RuntimeVersionDecision.Decided decided => new Accepted(
                 new AcceptedRelease.OnRuntimeVersion(
                     contract.ImageLabels,
@@ -59,9 +59,8 @@ public abstract record ReleaseDecision
     public sealed record RefusedSpec(ValueList<AppSpecProblem> Problems) : ReleaseDecision;
 
     /// <summary>The release is refused, since its runtime version is not clear.</summary>
-    /// <param name="Reason">Why.</param>
-    /// <param name="Message">What is wrong, and what the app developer can do.</param>
-    public sealed record RefusedRuntimeVersion(RuntimeVersionStopReason Reason, string Message) : ReleaseDecision;
+    /// <param name="Refusal">Why, with what explains it.</param>
+    public sealed record RefusedRuntimeVersion(RuntimeVersionRefusal Refusal) : ReleaseDecision;
 }
 
 /// <summary>

@@ -251,6 +251,23 @@ public sealed class AppContractTests
     }
 
     [Fact]
+    public void Parse_RefusesAContractThatGivesTheLibraryNoRuntimeVersion()
+    {
+        string contract = Contract.Replace(
+            """{ "runtimeVersion": 9, "libraryVersions": { "from": "9.0.0-0", "before": "10.0.0-0" } }""",
+            string.Empty,
+            System.StringComparison.Ordinal
+        );
+        string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""");
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
+            AppContract.Parse(contract, new Dictionary<string, string> { ["9.json"] = setup })
+        );
+
+        Assert.Contains("no runtime version", exception.Message, System.StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Parse_RefusesOverlappingRanges()
     {
         string contract = Contract.Replace(

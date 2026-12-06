@@ -1,5 +1,5 @@
 # expect: /spec/scaling/vertical/requests UnknownField
-# expect: /spec/scaling/vertical NotOneVariant
+# expect: /spec/scaling/vertical NotOneOf
 apiVersion: altinn.studio/v1
 kind: App
 spec:

@@ -12,7 +12,8 @@ namespace Altinn.Studio.Common.Domain.App;
 /// </summary>
 /// <remarks>
 /// A host loads the files it was built with and passes them to <see cref="Parse"/>. An older build of a host does not
-/// know a later runtime version, and says so through <see cref="RuntimeVersionStopReason.UnknownRuntimeVersion"/>.
+/// know a later runtime version, and says so through <see cref="RuntimeVersionRefusal.UnknownForLibrary"/> or
+/// <see cref="RuntimeVersionRefusal.UnknownInSpecFile"/>.
 /// </remarks>
 public sealed record AppContract
 {

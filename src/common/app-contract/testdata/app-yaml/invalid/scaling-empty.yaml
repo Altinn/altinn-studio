@@ -1,4 +1,4 @@
-# expect: /spec/scaling MissingField
+# expect: /spec/scaling NoneSet
 apiVersion: altinn.studio/v1
 kind: App
 spec:

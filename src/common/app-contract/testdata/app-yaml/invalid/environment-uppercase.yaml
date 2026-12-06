@@ -1,4 +1,4 @@
-# expect: /spec/environments/TT02 InvalidValue
+# expect: /spec/environments/TT02 UnknownEnvironment
 apiVersion: altinn.studio/v1
 kind: App
 spec:

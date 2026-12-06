@@ -1,4 +1,4 @@
-# expect: /spec/scaling/horizontal/autoscaling/min InvalidValue
+# expect: /spec/scaling/horizontal/autoscaling/min OutOfRange
 apiVersion: altinn.studio/v1
 kind: App
 spec:
