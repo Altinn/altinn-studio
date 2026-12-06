@@ -31,7 +31,8 @@ public sealed record ReleaseProblem(string Kind, string? Path, IReadOnlyDictiona
         new(nameof(RepositoryTooLarge), null, ValuesOf(("maxMebibytes", maxMebibytes)));
 
     /// <summary>
-    /// A <c>.gitattributes</c> sets an attribute that makes the commit's archive differ from what the build checks out.
+    /// A <c>.gitattributes</c> names an attribute that can make the commit's archive differ from what the build checks
+    /// out.
     /// </summary>
     public static ReleaseProblem ExportAttribute(string file, string attribute) =>
         new(nameof(ExportAttribute), null, ValuesOf(("file", file), ("attribute", attribute)));
