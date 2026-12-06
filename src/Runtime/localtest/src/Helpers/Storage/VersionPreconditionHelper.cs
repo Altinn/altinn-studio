@@ -16,11 +16,11 @@ public static class VersionPreconditionHelper
     /// <summary>
     /// Parses both optional version precondition headers.
     /// </summary>
-    public static (VersionPreconditions Preconditions, ActionResult? Error) TryParse(
+    public static (VersionPreconditions Preconditions, ProblemDetails? Problem) TryParse(
         HttpRequest request
     )
     {
-        (int? expectedInstanceVersion, ActionResult? instanceError) = TryParseHeader(
+        (int? expectedInstanceVersion, ProblemDetails? instanceError) = TryParseHeader(
             request,
             StorageHeaders.IfInstanceVersionMatch
         );
@@ -29,7 +29,7 @@ public static class VersionPreconditionHelper
             return (VersionPreconditions.None, instanceError);
         }
 
-        (int? expectedProcessStateVersion, ActionResult? processError) = TryParseHeader(
+        (int? expectedProcessStateVersion, ProblemDetails? processError) = TryParseHeader(
             request,
             StorageHeaders.IfProcessStateVersionMatch
         );
@@ -88,9 +88,9 @@ public static class VersionPreconditionHelper
     }
 
     /// <summary>
-    /// Creates a 412 response for a version mismatch and writes current version headers.
+    /// Creates the 412 problem for a version mismatch and writes current version headers.
     /// </summary>
-    public static ObjectResult VersionMismatch(
+    public static ProblemDetails VersionMismatch(
         HttpResponse response,
         StorageVersionMismatchException exception
     )
@@ -108,20 +108,15 @@ public static class VersionPreconditionHelper
             _ => "version_mismatch",
         };
 
-        return new ObjectResult(
-            new ProblemDetails
-            {
-                Status = StatusCodes.Status412PreconditionFailed,
-                Type = code,
-                Title = exception.Message,
-            }
-        )
+        return new ProblemDetails
         {
-            StatusCode = StatusCodes.Status412PreconditionFailed,
+            Status = StatusCodes.Status412PreconditionFailed,
+            Type = code,
+            Title = exception.Message,
         };
     }
 
-    private static (int? Value, ActionResult? Error) TryParseHeader(
+    private static (int? Value, ProblemDetails? Problem) TryParseHeader(
         HttpRequest request,
         string headerName
     )
@@ -154,27 +149,21 @@ public static class VersionPreconditionHelper
         return (parsed, null);
     }
 
-    private static BadRequestObjectResult MalformedVersionPreconditionProblem(string headerName) =>
-        new(
-            new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Type = "malformed_version_precondition",
-                Title = $"{headerName} must be a positive 32-bit integer.",
-            }
-        );
+    private static ProblemDetails MalformedVersionPreconditionProblem(string headerName) =>
+        new()
+        {
+            Status = StatusCodes.Status400BadRequest,
+            Type = "malformed_version_precondition",
+            Title = $"{headerName} must be a positive 32-bit integer.",
+        };
 
-    private static BadRequestObjectResult ReservedMaxVersionPreconditionProblem(
-        string headerName
-    ) =>
-        new(
-            new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Type = "reserved_version_precondition",
-                Title = $"{headerName} value {int.MaxValue} is reserved.",
-            }
-        );
+    private static ProblemDetails ReservedMaxVersionPreconditionProblem(string headerName) =>
+        new()
+        {
+            Status = StatusCodes.Status400BadRequest,
+            Type = "reserved_version_precondition",
+            Title = $"{headerName} value {int.MaxValue} is reserved.",
+        };
 }
 
 /// <summary>
