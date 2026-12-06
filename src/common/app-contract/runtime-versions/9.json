@@ -11,7 +11,9 @@
   "startupValues": [
     {
       "name": "ASPNETCORE_ENVIRONMENT",
-      "deployed": { "byEnvironment": { "values": { "production": "Production" }, "otherwise": "Staging" } },
+      "deployed": {
+        "byEnvironment": { "values": { "production": "Production" }, "otherwise": "Staging" }
+      },
       "localRun": { "value": "Development" }
     },
     {
@@ -84,18 +86,24 @@
     "provisionedSecrets": {
       "name": "provisioned-secrets",
       "files": [
-        { "name": "maskinporten-settings.json", "section": "MaskinportenSettings", "optional": true },
-        { "name": "app-codes.json", "section": "AppCodes" }
+        { "name": "maskinporten-settings.json", "optional": true },
+        { "name": "app-codes.json" }
       ]
     }
   },
-  "configurationOrder": [
-    "libraryDefaults",
-    "appSettings",
-    "developmentSettings",
-    "environmentVariables",
-    "commandLine",
-    "appSecrets",
-    "runtimeConfiguration"
-  ]
+  "formsApp": {
+    "configurationOrder": [
+      "libraryDefaults",
+      "appSettings",
+      "developmentSettings",
+      "environmentVariables",
+      "commandLine",
+      "appSecrets",
+      "runtimeConfiguration"
+    ],
+    "provisionedSecrets": {
+      "maskinporten-settings.json": { "section": "MaskinportenSettings" },
+      "app-codes.json": { "section": "AppCodes" }
+    }
+  }
 }
