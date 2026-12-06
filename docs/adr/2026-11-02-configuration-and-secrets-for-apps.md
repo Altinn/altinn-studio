@@ -26,8 +26,8 @@ The decisions:
    How it turns a deploy into a running app, such as through the `App` resource in
    [#21792](https://github.com/Altinn/altinn-studio/issues/21792), is not decided here.
 7. The runtime contract has a version of its own, starting at 9. It is independent of the app libraries' version and
-   of the schema version of `deployment/app.yaml`. A form app gets it from its app libraries, and any app can set it
-   in `deployment/app.yaml`.
+   of the schema version of `deployment/app.yaml`. A form app gets it only from its app libraries. An app without
+   them sets it in `deployment/app.yaml`.
 8. Credentials for Altinn Platform (A6.2): v9 apps send neither an APIM subscription key nor a platform access
    token. Their calls to Altinn Platform go through the egress proxy in the runtime cluster, which adds what the
    platform requires.
@@ -52,26 +52,28 @@ Every value a v9 app reads belongs to one of these kinds, and each kind has one 
   its runtime version.
 - The runtime version starts at 9, the major version of the app libraries that first implement it. A release
   without a runtime version gets the setup v8 apps have today.
-- Studio decides an app's runtime version once, when it creates a release:
-  - from `runtimeVersion` in `deployment/app.yaml`, when the app sets it
-  - otherwise, from the runtime version the app's libraries implement. The contract file maps each range of
-    Altinn.App versions to the runtime version it implements, so the v9 libraries give runtime version 9.
-- A form app normally leaves `runtimeVersion` out, and moves to a new runtime version when it upgrades its
-  libraries. The template and the upgrade do not write it. An app whose libraries implement no runtime version, or
-  more than one, sets it, and Studio refuses the release when it does not.
+- Studio decides an app's runtime version once, when it creates a release. Each app has one source for it, so the
+  two cannot drift apart:
+  - A form app gets it from the version of its Altinn.App libraries. The contract file maps each range of
+    Altinn.App versions to the runtime version it implements, so the v9 libraries give runtime version 9. A form app
+    moves to a new runtime version when it upgrades its libraries, and cannot set `runtimeVersion`.
+  - An app without the Altinn.App libraries sets `runtimeVersion` in `deployment/app.yaml`.
+- A form app on libraries from before v9 gets no runtime version. Studio refuses a release when it cannot tell the
+  runtime version, such as for an Altinn.App version the contract file does not place, or a form app that sets
+  `runtimeVersion`, and says why.
 - The runtime version is independent of the app libraries' major version, and of the schema version of
   `deployment/app.yaml` in its `apiVersion` and `kind`. The libraries can change their public API, and the file can
   gain fields, without a new runtime version.
-- A new kind of app, such as one from an empty template with only a Dockerfile and `deployment/app.yaml`, sets
+- A new kind of app, such as one from an empty template with only a Dockerfile and `deployment/app.yaml`, must set
   `runtimeVersion`, and gets the same contract as a form app.
 - An addition keeps the runtime version, such as a new key, a new file or a new optional field. Only a change that
   breaks apps on a runtime version gives a new one. The runtime keeps serving every runtime version that a deployed
   release declares.
 - Studio reads the app with the app model in [`src/common`](../../src/common/README.md), the same code studioctl uses
-  for a local run. It records the runtime version and the Altinn.App version on the release, and the build writes
-  them as labels on the image under names in the contract file. The deploy and the runtime read them from there and
-  never infer them again. Studio refuses a release when the app sets a runtime version that its libraries do not
-  implement, and says why.
+  for a local run. It records on the release the runtime version, the Altinn.App version and the app's spec, which
+  is `deployment/app.yaml` as the app model read it. The build writes the three as labels on the image, under names
+  in the contract file. The deploy and the runtime read them from there, and never read the app's repository or
+  infer them again. Studio refuses a release whose `deployment/app.yaml` it cannot read, and names the problems.
 - An image without the labels gets the v8 setup.
 
 ### The pod around the app
@@ -199,15 +201,18 @@ The app's configuration is layered from lowest to highest:
 - The contract file is the specification of everything above, in a machine-readable form. It lives in
   `src/common/app-contract/`, since the app libraries, studioctl, the runtime operator and the deploy pipeline all
   use it.
-- It is JSON, with a JSON Schema for itself and one for `deployment/app.yaml`. Each user reads the file when it is
-  built or run, and keeps no copy of its own.
+- It is JSON, and data only, with no prose. One file holds what a reader needs before it knows the runtime version:
+  the image label names, and the range of Altinn.App versions for each runtime version. One file per runtime version
+  holds what that version gives. Each user reads the files when it is built or run, and keeps no copy of its own.
+- Every reader parses the files strictly, and fails on a field it does not know. A released runtime version's file
+  only gains entries, and a test checks that.
 - It lists:
   - the startup values
   - the runtime directory's subdirectories, the runtime configuration files' names and order, and the provisioned
     secret files with the section each holds
   - the runtime versions, the range of Altinn.App versions that implements each, and the port, the path and the
     probe paths for the pod around the app
-  - the names of the image labels that record the runtime version and the Altinn.App version
+  - the names of the image labels that record the runtime version, the Altinn.App version and the app's spec
   - what the setup of each runtime version gives
   - every runtime configuration key, whether it is required always or for a feature, whether a change applies while
     the app runs, and who supplies it, including the keys that only a deployed app or only a local run has
@@ -215,12 +220,13 @@ The app's configuration is layered from lowest to highest:
     read, such as Altinn Platform endpoints, cookie names and the app frontend's links. The runtime gives every app
     the same files, and an app of another kind reads only what it needs.
   - the features, and where a supplier cannot provide one
-  - the schema of `deployment/app.yaml`
 - Each part is tested against it:
   - The app libraries build their startup check from it, so the check and the list cannot drift apart.
   - studioctl's tests check the files and environment it gives an app.
   - A test renders `infra/runtime/apps-config` for every environment and checks that it has every key it supplies.
-  - `deploy-app.yaml` and studioctl validate `deployment/app.yaml` against the schema.
+  - Studio and studioctl read `deployment/app.yaml` with the same app model. Shared fixtures pair each valid file
+    with the spec it gives, and each invalid file with the problems it reports, and every reader of the spec is
+    tested against them.
   - The runtime operator's tests check the files and startup values it writes, and that the `App` resource's schema
     matches.
 - A change that adds a value adds it to the contract file and to its suppliers together. The tests fail until all of
@@ -353,34 +359,48 @@ configuration in a library that does not know it.
 - `deployment/app.yaml` is the one file in which a v9 app tells the runtime what it needs. `studioctl app upgrade v9`
   writes it into every app once, from `deployment/values*.yaml`, and removes `values*.yaml`, `Chart.yaml` and
   `deployment/templates`.
-- It holds only what the service owner controls. The schema in the contract file validates it in studioctl and in
-  the deploy, which reject an unknown field or a field we own.
-- Its `apiVersion` and `kind` give the version of the file's schema. The optional `spec.runtimeVersion` sets the
-  [runtime version](#the-runtime-version). The upgrade and the template leave it out.
+- It holds only what the service owner controls. The app model in [`src/common`](../../src/common/README.md) reads
+  it in Studio, when it creates a release, and in studioctl. It rejects an unknown field or a field we own, and names
+  the field. The deploy reads the app's spec from the image, not from the file.
+- Its `apiVersion` and `kind` give the version of the file's schema. `spec.runtimeVersion` sets the
+  [runtime version](#the-runtime-version) of an app without the Altinn.App libraries. A form app cannot set it.
+- Each choice in the file is a variant with a name of its own, such as `fixed` or `autoscaling`, so a new variant,
+  such as vertical autoscaling, is an addition.
 - The fields the upgrade writes have to be right when v9 is stable. They carry over what apps set in
   `deployment/values*.yaml` today:
-  - `scaling`: either a fixed number of replicas, or autoscaling with a minimum, a maximum and the CPU use it aims
-    for. The schema accepts one or the other, never both.
-  - `resources`: requests and limits
+  - `scaling.horizontal`: either `fixed`, a number of replicas, or `autoscaling`, with a minimum, a maximum and the
+    CPU use it aims for. The app model accepts one or the other, never both.
+  - `scaling.vertical`: `fixed` requests and limits
   - `environments`: the same fields for one environment, in place of `values.<environment>.yaml`
   - `secrets`: `names` and `all`, as [App secrets](#app-secrets) describes
-- A field that an environment sets replaces the same field for all environments as a whole. An environment can then
-  switch between a fixed number and autoscaling, and does not inherit half of a `resources` block.
+- An environment that sets `scaling.horizontal` or `scaling.vertical` replaces it for that environment as a whole.
+  An environment can then switch between a fixed number and autoscaling, and does not inherit half of a block of
+  requests and limits.
 
   ```yaml
+  apiVersion: altinn.studio/v1
+  kind: App
   spec:
     scaling:
-      autoscaling: { min: 2, max: 10, cpuUtilization: 75 }
+      horizontal:
+        autoscaling: { min: 2, max: 10, cpuUtilization: 75 }
+      vertical:
+        fixed:
+          requests: { cpu: 250m, memory: 384Mi }
+          limits: { cpu: '1', memory: 1Gi }
+    secrets:
+      names: [my-api-key]
     environments:
       tt02:
         scaling:
-          replicas: 1
+          horizontal:
+            fixed: { replicas: 1 }
   ```
 
 - In production on 25.11.2026, 161 apps set `autoscaling`, 139 set `replicaCount` and 15 set `resources`. The app
   chart uses `replicaCount` only when autoscaling is off:
-  - 32 apps turn autoscaling off and run a fixed number of replicas, 31 of them one. The upgrade writes a fixed
-    `scaling.replicas` for them.
+  - 32 apps turn autoscaling off and run a fixed number of replicas, 31 of them one. The upgrade writes
+    `scaling.horizontal.fixed` for them.
   - 107 apps set `replicaCount` while autoscaling is on, so it has no effect. The upgrade drops it and says so.
 - No app in production has a `values.<environment>.yaml` yet. In `tt02`, 83 apps from 2 service owners have one,
   which sets autoscaling and resources for `tt02` or production.
