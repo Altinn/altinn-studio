@@ -66,8 +66,8 @@ public sealed class RuntimeVersionDecisionTests
         Assert.Equal(recorded, release.LibraryVersion?.Value);
     }
 
-    // These can give a version on either side of the first one. Without the file the app gets the setup v8 apps have,
-    // with no library version recorded, and the build checks which version NuGet gave it.
+    // These can give a version on either side of the first one. Without the file the app is released without a runtime
+    // version, with no library version recorded, and gets the setup v8 apps have.
     [Theory]
     [InlineData("9.0.0-preview.*")]
     [InlineData("9.0.0-pre*")]

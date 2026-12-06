@@ -53,9 +53,9 @@ internal abstract record RuntimeVersionDecision
                     ? new WithoutRuntimeVersion()
                     : new Refused(new RuntimeVersionRefusal.SpecFileBeforeRuntimeVersions(package, first));
 
-            // The files cannot tell which side of the first version the app is on. Without deployment/app.yaml it
-            // gets the setup v8 apps have, as an app whose version cannot be read does, and the build checks the
-            // version NuGet gives it.
+            // The files cannot tell which side of the first version the app is on. Without deployment/app.yaml it is
+            // released without a runtime version and gets the setup v8 apps have, as an app whose version cannot be
+            // read does.
             case PackageVersionRange.Side.Either when spec is null:
                 return new WithoutRuntimeVersion();
         }
