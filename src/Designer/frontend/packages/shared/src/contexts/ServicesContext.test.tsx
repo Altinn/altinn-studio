@@ -152,6 +152,28 @@ describe('ServicesContext', () => {
     expect(errorMessage).toBeInTheDocument();
   });
 
+  it('lists the problems the API returns with the error code', async () => {
+    const problems = [
+      '/spec/replicaCount: replicaCount is not a field',
+      '/spec/secrets/all: all is true or false.',
+    ];
+    const { result } = renderHook(
+      () =>
+        useQuery({
+          queryKey: ['fetchData'],
+          queryFn: () => Promise.reject(createApiErrorMock(400, 'AppSpecInvalid', problems)),
+          retry: false,
+        }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(await screen.findByText(textMock('api_errors.AppSpecInvalid'))).toBeInTheDocument();
+    for (const problem of problems) {
+      expect(screen.getByText(problem)).toBeInTheDocument();
+    }
+  });
+
   it('displays a specific error message if API returns error code DM_01', async () => {
     const { result } = renderHook(
       () =>
