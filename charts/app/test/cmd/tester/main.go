@@ -22,7 +22,9 @@ import (
 )
 
 const (
-	cachePath        = ".cache"
+	// The chart's folder in the repository, which holds devenv's cache for the cluster.
+	chartPath        = "charts/app"
+	cachePath        = "charts/app/.cache"
 	exitCodeCanceled = 130
 	// StandInImage is the image the e2e tests give apps, which kind's nodes pull from devenv's registry.
 	standInImage = "localhost:5001/app-chart-stand-in:latest"
@@ -62,9 +64,9 @@ func start() error {
 }
 
 func stop() error {
-	root, err := projectroot.Find(projectroot.Marker)
+	root, err := projectroot.Find(projectroot.RepositoryMarker)
 	if err != nil {
-		return fmt.Errorf("find the project root: %w", err)
+		return fmt.Errorf("find the repository root: %w", err)
 	}
 	runtime, err := kind.LoadCurrent(filepath.Join(root, cachePath))
 	if err != nil {
@@ -77,9 +79,9 @@ func stop() error {
 }
 
 func test() error {
-	root, err := projectroot.Find(projectroot.Marker)
+	root, err := projectroot.Find(projectroot.RepositoryMarker)
 	if err != nil {
-		return fmt.Errorf("find the project root: %w", err)
+		return fmt.Errorf("find the repository root: %w", err)
 	}
 	var runtime *kind.KindContainerRuntime
 	if os.Getenv("CI") != "" {
@@ -95,7 +97,7 @@ func test() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", "test", "-tags", "e2e", "-count=1", "-timeout", "40m", "-v", "./e2e/")
-	cmd.Dir = filepath.Join(root, "test")
+	cmd.Dir = filepath.Join(root, chartPath, "test")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.Env = append(os.Environ(),
 		"APP_CHART_E2E_CONTEXT="+runtime.GetContextName(),
@@ -111,9 +113,9 @@ func test() error {
 }
 
 func setupRuntime() (*kind.KindContainerRuntime, error) {
-	root, err := projectroot.Find(projectroot.Marker)
+	root, err := projectroot.Find(projectroot.RepositoryMarker)
 	if err != nil {
-		return nil, fmt.Errorf("find the project root: %w", err)
+		return nil, fmt.Errorf("find the repository root: %w", err)
 	}
 	options := kind.DefaultOptions()
 	// The chart renders Linkerd's Server and ServerAuthorization, and apps run in the mesh.
@@ -128,8 +130,8 @@ func setupRuntime() (*kind.KindContainerRuntime, error) {
 		return nil, fmt.Errorf("build the cluster's graph: %w", err)
 	}
 	image := &resource.BuiltImage{
-		ContextPath: filepath.Join(root, "test/app"),
-		Dockerfile:  filepath.Join(root, "test/app/Dockerfile"),
+		ContextPath: filepath.Join(root, chartPath, "test/app"),
+		Dockerfile:  filepath.Join(root, chartPath, "test/app/Dockerfile"),
 		Tag:         "app-chart-stand-in:latest",
 	}
 	published := &resource.PublishedImage{
@@ -140,7 +142,7 @@ func setupRuntime() (*kind.KindContainerRuntime, error) {
 	cluster := &resource.KubernetesObjectSet{
 		Name:      "app-chart-cluster",
 		Cluster:   runtime.ClusterRef(),
-		Path:      filepath.Join(root, "test/e2e/cluster"),
+		Path:      filepath.Join(root, chartPath, "test/e2e/cluster"),
 		DependsOn: []resource.ResourceRef{runtime.BaseInfrastructureRef()},
 	}
 	if err := graph.AddAll(image, published, cluster); err != nil {
