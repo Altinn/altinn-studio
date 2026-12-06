@@ -144,20 +144,24 @@ runtimeVersion: 0
 platformProxy:
   subscriptionKey: ""
 
-# The app, for its telemetry in runtime version 9: org, name, and version, the release's tag.
+# The app in runtime version 9: org, name, version, the release's tag, and environment, the environment's name as
+# deployment/app.yaml names it.
 app: {}
+
+# Runtime version 9's ports and health checks, as the app contract names them. The renderer sets them.
+ports: []
+health: {}
 
 # Where runtime version 9 mounts the runtime directory and the data protection keys.
 runtime:
   directory: /mnt/altinn-runtime
   keysDirectory: /mnt/keys
 
-# Probes for runtime version 9, in place of startup, readiness and liveness below. All three call the same path. The
-# startup probe gives the app 2 minutes to answer and holds off the others, so they need no initial delay. Readiness
-# takes a pod that stops answering out of the Service after about 10 seconds, and liveness restarts it after 30 to 40.
-# No timeout exceeds its period.
+# The timing of runtime version 9's health checks, in place of startup, readiness and liveness below. The startup
+# check gives the app 2 minutes to answer and holds off the others, so they need no initial delay. Readiness takes a
+# pod that stops answering out of the Service after about 10 seconds, and liveness restarts it after 30 to 40. No
+# timeout exceeds its period.
 probes:
-  path: /health
   startup:
     failureThreshold: 120
     periodSeconds: 1

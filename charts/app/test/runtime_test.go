@@ -2,6 +2,7 @@ package charttest
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -100,8 +101,8 @@ func TestRuntimeVersion9MatchesTheContract(t *testing.T) {
 
 	type probe struct {
 		HTTPGet struct {
+			Port any    `json:"port"`
 			Path string `json:"path"`
-			Port int    `json:"port"`
 		} `json:"httpGet"`
 	}
 	var pod struct {
@@ -122,7 +123,8 @@ func TestRuntimeVersion9MatchesTheContract(t *testing.T) {
 							ConfigMapRef struct{ Name string } `json:"configMapRef"`
 						} `json:"envFrom"`
 						Ports []struct {
-							ContainerPort int `json:"containerPort"`
+							Name          string `json:"name"`
+							ContainerPort int    `json:"containerPort"`
 						} `json:"ports"`
 						StartupProbe   probe `json:"startupProbe"`
 						ReadinessProbe probe `json:"readinessProbe"`
@@ -155,6 +157,7 @@ func TestRuntimeVersion9MatchesTheContract(t *testing.T) {
 	// The deploy's values, which the contract's templates refer to.
 	placeholders := strings.NewReplacer(
 		"{org}", fixture.Org, "{app}", fixture.App, "{appVersion}", "release-tag", "{runtimeVersion}", "9",
+		"{environment}", "tt02",
 	)
 	inPod := map[string]int{}
 	for index, variable := range container.Env {
@@ -219,20 +222,53 @@ func TestRuntimeVersion9MatchesTheContract(t *testing.T) {
 		t.Errorf("startup values:\n  given: %v\n  contract: %v", given, want)
 	}
 
-	for name, got := range map[string]probe{
-		"startup": container.StartupProbe, "readiness": container.ReadinessProbe, "liveness": container.LivenessProbe,
-	} {
-		path := map[string]string{
-			"startup": version.Pod.Probes.Startup, "readiness": version.Pod.Probes.Readiness,
-			"liveness": version.Pod.Probes.Liveness,
-		}[name]
-		if got.HTTPGet.Path != path || got.HTTPGet.Port != version.Pod.Port {
-			t.Errorf("the %s probe calls %s on %d, the contract says %s on %d",
-				name, got.HTTPGet.Path, got.HTTPGet.Port, path, version.Pod.Port)
+	// The health checks call the contract's paths on the ports it names, which the container has.
+	ports := map[string]int{}
+	for _, port := range container.Ports {
+		ports[port.Name] = port.ContainerPort
+	}
+	for _, port := range version.Ports {
+		if ports[port.Name] != port.Number {
+			t.Errorf("the port %s is %d, the contract says %d", port.Name, ports[port.Name], port.Number)
 		}
 	}
-	if len(container.Ports) != 1 || container.Ports[0].ContainerPort != version.Pod.Port {
-		t.Errorf("ports: %+v, the contract says %d", container.Ports, version.Pod.Port)
+	if len(ports) != len(version.Ports) {
+		t.Errorf("ports: %v, the contract has %d", ports, len(version.Ports))
+	}
+	for _, pair := range []struct {
+		got   probe
+		check app.HealthCheck
+		name  string
+	}{
+		{container.StartupProbe, version.Health.Startup, "startup"},
+		{container.ReadinessProbe, version.Health.Readiness, "readiness"},
+		{container.LivenessProbe, version.Health.Liveness, "liveness"},
+	} {
+		if pair.got.HTTPGet.Path != pair.check.Path || fmt.Sprint(pair.got.HTTPGet.Port) != pair.check.Port {
+			t.Errorf("the %s check calls %s on %v, the contract says %s on %s",
+				pair.name, pair.got.HTTPGet.Path, pair.got.HTTPGet.Port, pair.check.Path, pair.check.Port)
+		}
+	}
+
+	// The routes lead to their port through the Service.
+	var service struct {
+		Spec struct {
+			Ports []struct {
+				TargetPort any `json:"targetPort"`
+			} `json:"ports"`
+		} `json:"spec"`
+	}
+	if err := yaml.Unmarshal(document(t, manifests, "Service"), &service); err != nil {
+		t.Fatal(err)
+	}
+	ingressRoute := string(document(t, manifests, "IngressRoute"))
+	for _, route := range version.Routes {
+		if got := fmt.Sprint(service.Spec.Ports[0].TargetPort); got != route.Port && got != fmt.Sprint(ports[route.Port]) {
+			t.Errorf("the Service leads to %s, the route to %s", got, route.Port)
+		}
+		if path := placeholders.Replace(route.Path); !strings.Contains(ingressRoute, "PathPrefix(`"+path+"`)") {
+			t.Errorf("no route for %s: %s", path, ingressRoute)
+		}
 	}
 
 	directories := map[string]string{}

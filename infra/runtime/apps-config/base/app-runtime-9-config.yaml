@@ -1,7 +1,8 @@
 # Runtime version 9's runtime configuration, which the app chart mounts in the runtime directory. The values the
 # v8 setup also has are the same as in apps-runtime-common-config-env, which charts/app/test checks. The platform's
 # APIs go through the platform proxy (src/Runtime/platform-proxy), which adds the app's subscription key and access
-# token, so the app sends neither. An environment's overlay adds 20-environment.json.
+# token, so the app sends neither. An environment's overlay adds 20-environment.json, with the values that
+# runtime-versions/9.json in src/common/app-contract says are the environment's.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -10,32 +11,21 @@ metadata:
 data:
   10-common.json: |-
     {
-      "ServiceRepositorySettings": {
-        "BaseResourceFolderContainer": "/AltinnService/",
-        "RepositoryLocation": "/AltinnService/"
-      },
       "PlatformSettings": {
         "ApiPdf2Endpoint": "http://pdf-generator.pdf.svc.cluster.local/pdf",
         "ApiWorkflowEngineEndpoint": "http://workflow-engine-app.runtime-workflow-engine-app.svc.cluster.local/api/v1/",
-        "ApiStorageEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/storage/api/v1/",
-        "ApiRegisterEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/register/api/v1/",
-        "ApiProfileEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/profile/api/v1/",
-        "ApiAuthenticationEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/authentication/api/v1/",
-        "ApiAuthorizationEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/authorization/api/v1/",
-        "ApiEventsEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/events/api/v1/",
-        "ApiNotificationEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/notifications/api/v1/",
-        "ApiAccessManagementEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/accessmanagement/api/v1/",
-        "ApiCorrespondenceEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/correspondence/api/v1/"
+        "Altinn3LibraryApiEndpoint": "https://studioprodsc.blob.core.windows.net/studioprodsharedcontentcontainer/"
       },
       "GeneralSettings": {
-        "ExternalAppBaseUrl": "https://{org}.apps.{hostName}/{org}/{app}/"
-      },
-      "PdfGeneratorSettings": {
-        "ServiceEndpointUri": "http://pdf-generator.pdf.svc.cluster.local/pdf"
+        "ExternalAppBaseUrl": "https://{org}.apps.{hostName}/{org}/{app}/",
+        "AltinnPartyCookieName": "AltinnPartyId"
       },
       "PlatformFrontendSettings": {
         "PostalCodesUrl": "https://altinncdn.no/postcodes/registry.json",
         "AltinnLogoUrl": "https://altinncdn.no/img/Altinn-logo-blue.svg",
         "HelpCircleIllustrationUrl": "https://altinncdn.no/img/illustration-help-circle.svg"
+      },
+      "AppSettings": {
+        "RuntimeCookieName": "AltinnStudioRuntime"
       }
     }

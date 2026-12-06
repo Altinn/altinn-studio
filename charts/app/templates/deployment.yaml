@@ -88,6 +88,8 @@ spec:
           {{- if $v9 }}
           {{- with .Values.app }}
           env:
+            - name: ALTINN_ENVIRONMENT
+              value: {{ .environment | quote }}
             - name: OTEL_SERVICE_NAME
               value: {{ .name | quote }}
             - name: POD_UID
@@ -124,8 +126,15 @@ spec:
           {{- end }}
           {{- end }}
           ports:
+          {{- if $v9 }}
+          {{- range .Values.ports }}
+            - containerPort: {{ .port }}
+              name: {{ .name }}
+          {{- end }}
+          {{- else }}
             - containerPort: {{ .Values.service.internalPort }}
               name: http
+          {{- end }}
           resources:
             requests:
               cpu: {{ .Values.resources.requests.cpu }}
@@ -163,22 +172,22 @@ spec:
           {{- with .Values.probes }}
           startupProbe:
             httpGet:
-              path: {{ .path }}
-              port: {{ $.Values.service.internalPort }}
+              path: {{ $.Values.health.startup.path }}
+              port: {{ $.Values.health.startup.port }}
             failureThreshold: {{ .startup.failureThreshold }}
             periodSeconds: {{ .startup.periodSeconds }}
             timeoutSeconds: {{ .startup.timeoutSeconds }}
           readinessProbe:
             httpGet:
-              path: {{ .path }}
-              port: {{ $.Values.service.internalPort }}
+              path: {{ $.Values.health.readiness.path }}
+              port: {{ $.Values.health.readiness.port }}
             failureThreshold: {{ .readiness.failureThreshold }}
             periodSeconds: {{ .readiness.periodSeconds }}
             timeoutSeconds: {{ .readiness.timeoutSeconds }}
           livenessProbe:
             httpGet:
-              path: {{ .path }}
-              port: {{ $.Values.service.internalPort }}
+              path: {{ $.Values.health.liveness.path }}
+              port: {{ $.Values.health.liveness.port }}
             failureThreshold: {{ .liveness.failureThreshold }}
             periodSeconds: {{ .liveness.periodSeconds }}
             timeoutSeconds: {{ .liveness.timeoutSeconds }}

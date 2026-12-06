@@ -46,6 +46,17 @@ patches:
         path: /data/20-environment.json
         value: |-
           {
+            "PlatformSettings": {
+              "ApiStorageEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/storage/api/v1/",
+              "ApiRegisterEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/register/api/v1/",
+              "ApiProfileEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/profile/api/v1/",
+              "ApiAuthenticationEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/authentication/api/v1/",
+              "ApiAuthorizationEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/authorization/api/v1/",
+              "ApiEventsEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/events/api/v1/",
+              "ApiNotificationEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/notifications/api/v1/",
+              "ApiAccessManagementEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/accessmanagement/api/v1/",
+              "ApiCorrespondenceEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/correspondence/api/v1/"
+            },
             "GeneralSettings": {
               "HostName": "altinn.no"
             },

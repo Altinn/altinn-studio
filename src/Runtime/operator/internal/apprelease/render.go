@@ -76,6 +76,8 @@ var (
 	// The names Designer allows, which name the app's Kubernetes objects.
 	orgName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 	appName = regexp.MustCompile(`^[a-z][a-z0-9-]{1,28}[a-z0-9]$`)
+	// The names of the runtime environments, such as production, tt02 and at22.
+	environmentName = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 )
 
 // ReleaseName is the Helm release of the app, which names its Kubernetes objects.
@@ -104,18 +106,31 @@ func (s AppSpec) validate() error {
 	if len(s.Declared) == 0 {
 		return fmt.Errorf("%w: appSpec missing", errInvalidSpec)
 	}
+	// The environment goes to the app by the name deployment/app.yaml gives it, which the pipeline passes.
+	if !environmentName.MatchString(s.Environment) || s.Environment == "prod" {
+		return fmt.Errorf(
+			"%w: %q is not an environment's name, such as production or tt02",
+			errInvalidSpec,
+			s.Environment,
+		)
+	}
 	return nil
 }
 
 // Render gives the app's HelmRelease. Its name, labels and annotations are those of a v8 app's, which the gateway,
 // Designer's deploy events and undeploy rely on, so a release moves between v8 and v9 in place.
 //
+// version is the contract's runtime version the spec has, with the app's ports, routes and health checks.
 // subscriptionKey is the app's APIM subscription key. The chart writes it into a Secret in the platform proxy's
 // namespace, which adds it to the app's requests to Altinn Platform. It is not part of the App spec, since the App
 // spec goes on the HelmRelease as an annotation.
-func Render(spec AppSpec, subscriptionKey string) (*helmv2.HelmRelease, error) {
+func Render(version app.RuntimeVersion, spec AppSpec, subscriptionKey string) (*helmv2.HelmRelease, error) {
 	if err := spec.validate(); err != nil {
 		return nil, err
+	}
+	if version.Version != spec.RuntimeVersion {
+		return nil, fmt.Errorf("%w: the spec has runtime version %d, the contract's %d", errInvalidSpec,
+			spec.RuntimeVersion, version.Version)
 	}
 	appSpec, err := app.ParseAppSpec(string(spec.Declared))
 	if err != nil {
@@ -125,7 +140,11 @@ func Render(spec AppSpec, subscriptionKey string) (*helmv2.HelmRelease, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode the App spec: %w", err)
 	}
-	valuesJSON, err := json.Marshal(values(spec, appSpec.Spec.ForEnvironment(spec.Environment), subscriptionKey))
+	result, err := values(version, spec, appSpec.Spec.ForEnvironment(spec.Environment), subscriptionKey)
+	if err != nil {
+		return nil, err
+	}
+	valuesJSON, err := json.Marshal(result)
 	if err != nil {
 		return nil, fmt.Errorf("encode the values: %w", err)
 	}
@@ -186,15 +205,61 @@ func hostName(environment string) string {
 	}
 }
 
-func values(spec AppSpec, settings app.Settings, subscriptionKey string) map[string]any {
-	release := spec.ReleaseName()
+// routeMatch is the gateway's rule for the routes: each path with what follows it, and the path without its last
+// slash. All of them lead to one port, the one the app's Service leads to.
+func routeMatch(version app.RuntimeVersion, spec AppSpec) (string, int, error) {
+	if len(version.Routes) == 0 {
+		return "", 0, fmt.Errorf("%w: runtime version %d has no route", errInvalidSpec, version.Version)
+	}
 	host := fmt.Sprintf("%s.apps.%s", spec.Org, hostName(spec.Environment))
-	match := fmt.Sprintf(
-		"Host(`%[1]s`)&&PathPrefix(`/%[2]s/%[3]s/`)||Host(`%[1]s`)&&Path(`/%[2]s/%[3]s`)", host, spec.Org, spec.App,
-	)
+	placeholders := strings.NewReplacer("{org}", spec.Org, "{app}", spec.App)
+	rules := make([]string, 0, 2*len(version.Routes))
+	for _, route := range version.Routes {
+		if route.Port != version.Routes[0].Port {
+			return "", 0, fmt.Errorf("%w: the routes lead to more than one port", errInvalidSpec)
+		}
+		path := placeholders.Replace(route.Path)
+		rules = append(rules,
+			fmt.Sprintf("Host(`%s`)&&PathPrefix(`%s`)", host, path),
+			fmt.Sprintf("Host(`%s`)&&Path(`%s`)", host, strings.TrimSuffix(path, "/")),
+		)
+	}
+	for _, port := range version.Ports {
+		if port.Name == version.Routes[0].Port {
+			return strings.Join(rules, "||"), port.Number, nil
+		}
+	}
+	return "", 0, fmt.Errorf("%w: the route's port %s is not one of the ports", errInvalidSpec, version.Routes[0].Port)
+}
+
+func values(
+	version app.RuntimeVersion,
+	spec AppSpec,
+	settings app.Settings,
+	subscriptionKey string,
+) (map[string]any, error) {
+	release := spec.ReleaseName()
+	match, routedPort, err := routeMatch(version, spec)
+	if err != nil {
+		return nil, err
+	}
+	ports := make([]any, 0, len(version.Ports))
+	for _, port := range version.Ports {
+		ports = append(ports, map[string]any{"name": port.Name, "port": port.Number})
+	}
+	health := map[string]any{}
+	for name, check := range map[string]app.HealthCheck{
+		"startup": version.Health.Startup, "readiness": version.Health.Readiness, "liveness": version.Health.Liveness,
+	} {
+		health[name] = map[string]any{"port": check.Port, "path": check.Path}
+	}
 	result := map[string]any{
 		"runtimeVersion": spec.RuntimeVersion,
-		"app":            map[string]any{"org": spec.Org, "name": spec.App, "version": spec.Image.Tag},
+		"app": map[string]any{
+			"org": spec.Org, "name": spec.App, "version": spec.Image.Tag, "environment": spec.Environment,
+		},
+		"ports":  ports,
+		"health": health,
 		"image": map[string]any{
 			"repository":  spec.Image.Repository,
 			"tag":         spec.Image.Tag,
@@ -206,7 +271,7 @@ func values(spec AppSpec, settings app.Settings, subscriptionKey string) map[str
 			"altinn.studio/build-id":           spec.Deploy.BuildID,
 			"altinn.studio/source-environment": spec.StudioEnvironment,
 		},
-		"service": map[string]any{"name": release},
+		"service": map[string]any{"name": release, "internalPort": routedPort},
 		"ingressRoute": map[string]any{
 			"tls":  map[string]any{},
 			"name": spec.Org + "-" + spec.App + "-ingress-route",
@@ -221,10 +286,15 @@ func values(spec AppSpec, settings app.Settings, subscriptionKey string) map[str
 	if subscriptionKey != "" {
 		result["platformProxy"] = map[string]any{"subscriptionKey": subscriptionKey}
 	}
-	if settings.Scaling == nil {
-		return result
+	if settings.Scaling != nil {
+		addScaling(result, *settings.Scaling)
 	}
-	switch horizontal := settings.Scaling.Horizontal; {
+	return result, nil
+}
+
+// addScaling sets the chart's values for how the app scales.
+func addScaling(result map[string]any, scaling app.Scaling) {
+	switch horizontal := scaling.Horizontal; {
 	case horizontal == nil:
 	case horizontal.Single != nil:
 		result["singleInstance"] = true
@@ -241,7 +311,7 @@ func values(spec AppSpec, settings app.Settings, subscriptionKey string) map[str
 		}
 		result["autoscaling"] = autoscaling
 	}
-	if vertical := settings.Scaling.Vertical; vertical != nil && vertical.Fixed != nil {
+	if vertical := scaling.Vertical; vertical != nil && vertical.Fixed != nil {
 		resources := map[string]any{}
 		for name, amounts := range map[string]*app.ComputeResources{
 			"requests": vertical.Fixed.Requests, "limits": vertical.Fixed.Limits,
@@ -260,7 +330,6 @@ func values(spec AppSpec, settings app.Settings, subscriptionKey string) map[str
 		}
 		result["resources"] = resources
 	}
-	return result
 }
 
 // ReadAppSpec reads the App spec from a HelmRelease that Render wrote.

@@ -118,6 +118,8 @@ spec:
           image: "ttdaltinnregistry01.azurecr.io/ttd-zero-replicas:release-tag"
           imagePullPolicy: Always
           env:
+            - name: ALTINN_ENVIRONMENT
+              value: "production"
             - name: OTEL_SERVICE_NAME
               value: "zero-replicas"
             - name: POD_UID
@@ -150,21 +152,21 @@ spec:
           startupProbe:
             httpGet:
               path: /health
-              port: 5005
+              port: http
             failureThreshold: 120
             periodSeconds: 1
             timeoutSeconds: 1
           readinessProbe:
             httpGet:
               path: /health
-              port: 5005
+              port: http
             failureThreshold: 3
             periodSeconds: 3
             timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /health
-              port: 5005
+              port: http
             failureThreshold: 3
             periodSeconds: 10
             timeoutSeconds: 10

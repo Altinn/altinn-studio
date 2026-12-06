@@ -86,7 +86,9 @@ func render(args []string) error {
 	spec.FormsAppLibraryVersion = release.FormsAppLibraryVersion
 	spec.Declared = release.AppSpec
 
-	helmRelease, err := apprelease.Render(spec, os.Getenv("SUBSCRIPTION_KEY"))
+	// FromImageLabels refuses a runtime version the contract doesn't have.
+	version, _ := contract.RuntimeVersion(release.RuntimeVersion)
+	helmRelease, err := apprelease.Render(version, spec, os.Getenv("SUBSCRIPTION_KEY"))
 	if err != nil {
 		return fmt.Errorf("render: %w", err)
 	}
