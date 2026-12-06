@@ -25,6 +25,9 @@ internal sealed class AppSpecParser
     private const string Requests = "requests";
     private const string Limits = "limits";
 
+    // Deeper than any valid file. The YAML library builds its tree by recursion, so a deeper file could use up the stack.
+    private const int MaxDepth = 32;
+
     private readonly List<AppSpecProblem> _problems = [];
 
     private AppSpecParser() { }
@@ -48,6 +51,12 @@ internal sealed class AppSpecParser
 
     public static AppSpecFile.Present Read(string text)
     {
+        // YAML allows a byte order mark at the start, which the YAML library would read as part of the first key.
+        if (text.Length > 0 && text[0] == '\uFEFF')
+        {
+            text = text.Substring(1);
+        }
+
         var parser = new AppSpecParser();
         AppSpec? spec = parser.Document(text);
         if (parser._problems.Count > 0)
@@ -65,6 +74,12 @@ internal sealed class AppSpecParser
         var stream = new YamlStream();
         try
         {
+            if (TooDeep(text) is { } mark)
+            {
+                Add("/", p => new AppSpecProblem.TooDeep(p, (int)mark.Line, (int)mark.Column, MaxDepth));
+                return null;
+            }
+
             using var reader = new StringReader(text);
             stream.Load(reader);
         }
@@ -81,6 +96,33 @@ internal sealed class AppSpecParser
 
         int count = stream.Documents.Count;
         Add("/", p => count == 0 ? new AppSpecProblem.Empty(p) : new AppSpecProblem.SeveralDocuments(p, count));
+        return null;
+    }
+
+    // Where the file first nests mappings and lists deeper than MaxDepth, or null when it does not. The parser gives
+    // events one at a time, without recursion.
+    private static Mark? TooDeep(string text)
+    {
+        using var reader = new StringReader(text);
+        var parser = new Parser(reader);
+        int depth = 0;
+        while (parser.MoveNext())
+        {
+            switch (parser.Current)
+            {
+                case YamlDotNet.Core.Events.MappingStart or YamlDotNet.Core.Events.SequenceStart:
+                    if (++depth > MaxDepth)
+                    {
+                        return parser.Current.Start;
+                    }
+
+                    break;
+                case YamlDotNet.Core.Events.MappingEnd or YamlDotNet.Core.Events.SequenceEnd:
+                    depth--;
+                    break;
+            }
+        }
+
         return null;
     }
 
@@ -115,13 +157,13 @@ internal sealed class AppSpecParser
             string versionPath = $"{path}/{RuntimeVersionField}";
             if (Integer(versionNode, versionPath) is { } number)
             {
-                if (RuntimeVersion.TryCreate(number, out RuntimeVersion version))
+                if (number.Value is { } value && RuntimeVersion.TryCreate(value, out RuntimeVersion version))
                 {
                     runtimeVersion = version;
                 }
                 else
                 {
-                    Add(versionPath, p => new AppSpecProblem.NotARuntimeVersion(p, number, RuntimeVersion.First));
+                    Add(versionPath, p => new AppSpecProblem.NotARuntimeVersion(p, number.Text, RuntimeVersion.First));
                 }
             }
         }
@@ -437,9 +479,14 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        if (value is not YamlSequenceNode sequence || !Plain(value, variantPath))
+        if (value is not YamlSequenceNode sequence)
         {
             Add(variantPath, p => new AppSpecProblem.NotAList(p));
+            return null;
+        }
+
+        if (!Plain(value, variantPath))
+        {
             return null;
         }
 
@@ -563,29 +610,30 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        if (number < min || number > max)
+        if (number.Value is not { } value || value < min || value > max)
         {
-            Add(path, p => new AppSpecProblem.OutOfRange(p, number, min, max));
+            Add(path, p => new AppSpecProblem.OutOfRange(p, number.Text, min, max));
             return null;
         }
 
-        return (int)number;
+        return (int)value;
     }
 
-    private long? Integer(YamlNode node, string path)
+    // A whole number, with its value when a long holds it, and the text it is written as.
+    private (long? Value, string Text)? Integer(YamlNode node, string path)
     {
         if (Scalar(node, path) is not { } scalar)
         {
             return null;
         }
 
-        if (scalar.Type != ScalarType.Integer || ParseInteger(scalar.Text) is not { } value)
+        if (scalar.Type != ScalarType.Integer)
         {
             Add(path, p => new AppSpecProblem.NotAWholeNumber(p, scalar.Text));
             return null;
         }
 
-        return value;
+        return (ParseInteger(scalar.Text), scalar.Text);
     }
 
     private string? String(YamlNode node, string path)
@@ -681,9 +729,11 @@ internal sealed class AppSpecParser
     {
         if (text.Length > 2 && text[0] == '0' && text[1] is 'o' or 'x')
         {
+            // Convert reads 16 hexadecimal digits as a negative number, so it reads them as unsigned.
             try
             {
-                return Convert.ToInt64(text.Substring(2), text[1] == 'o' ? 8 : 16);
+                ulong unsigned = Convert.ToUInt64(text.Substring(2), text[1] == 'o' ? 8 : 16);
+                return unsigned <= long.MaxValue ? (long)unsigned : null;
             }
             catch (OverflowException)
             {

@@ -92,6 +92,29 @@ public abstract record AppSpecProblem
         public string ParserMessage { get; }
     }
 
+    /// <summary>
+    /// The file nests mappings and lists deeper than any valid file does, so it is not read further.
+    /// </summary>
+    public sealed record TooDeep : AppSpecProblem
+    {
+        internal TooDeep(string path, int line, int column, int maxDepth)
+            : base(path)
+        {
+            Line = line;
+            Column = column;
+            MaxDepth = maxDepth;
+        }
+
+        /// <summary>The line where the file first nests too deep, from 1.</summary>
+        public int Line { get; }
+
+        /// <summary>The column where the file first nests too deep, from 1.</summary>
+        public int Column { get; }
+
+        /// <summary>How deep the file can nest.</summary>
+        public int MaxDepth { get; }
+    }
+
     /// <summary>The file has no YAML document.</summary>
     public sealed record Empty : AppSpecProblem
     {
@@ -303,7 +326,7 @@ public abstract record AppSpecProblem
     /// <summary>A whole number outside the range the field allows.</summary>
     public sealed record OutOfRange : AppSpecProblem
     {
-        internal OutOfRange(string path, long value, int min, int max)
+        internal OutOfRange(string path, string value, int min, int max)
             : base(path)
         {
             Value = value;
@@ -311,8 +334,8 @@ public abstract record AppSpecProblem
             Max = max;
         }
 
-        /// <summary>The number.</summary>
-        public long Value { get; }
+        /// <summary>The number, as the file writes it.</summary>
+        public string Value { get; }
 
         /// <summary>The smallest number allowed.</summary>
         public int Min { get; }
@@ -324,15 +347,15 @@ public abstract record AppSpecProblem
     /// <summary>A whole number that is not a runtime version.</summary>
     public sealed record NotARuntimeVersion : AppSpecProblem
     {
-        internal NotARuntimeVersion(string path, long value, int first)
+        internal NotARuntimeVersion(string path, string value, int first)
             : base(path)
         {
             Value = value;
             First = first;
         }
 
-        /// <summary>The number.</summary>
-        public long Value { get; }
+        /// <summary>The number, as the file writes it.</summary>
+        public string Value { get; }
 
         /// <summary>The first runtime version.</summary>
         public int First { get; }

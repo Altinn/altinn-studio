@@ -38,7 +38,7 @@ public sealed class AppSpecTests
     {
         string path = Path.Combine(_fixtures, "valid", name);
 
-        AppSpec spec = TestAppSource.Spec(File.ReadAllText(path));
+        AppSpec spec = TestAppSource.Spec(Text(path));
 
         JsonNode expected = JsonNode.Parse(File.ReadAllText(Path.ChangeExtension(path, ".json")))!;
         JsonNode actual = JsonNode.Parse(spec.Record())!;
@@ -49,7 +49,7 @@ public sealed class AppSpecTests
     [MemberData(nameof(InvalidFiles))]
     public void Read_GivesTheProblemsOfAnInvalidFile(string name)
     {
-        string content = File.ReadAllText(Path.Combine(_fixtures, "invalid", name));
+        string content = Text(Path.Combine(_fixtures, "invalid", name));
         string[] expected =
         [
             .. content
@@ -61,6 +61,17 @@ public sealed class AppSpecTests
         var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(TestAppSource.SpecFile(content));
         Assert.NotEmpty(expected);
         Assert.Equal(expected, invalid.Problems.Select(Line));
+    }
+
+    // The YAML library builds its tree by recursion, so a file this deep used up the stack and ended the process.
+    [Fact]
+    public void Read_RefusesAFileNestedTooDeepToBuildItsTree()
+    {
+        string content = "spec: " + new string('[', 200_000);
+
+        var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(TestAppSource.SpecFile(content));
+
+        Assert.Equal("/ TooDeep line=1 column=38 maxDepth=32", Line(Assert.Single(invalid.Problems)));
     }
 
     [Fact]
@@ -122,7 +133,10 @@ public sealed class AppSpecTests
     }
 
     private static AppSpec Spec(string validFile) =>
-        TestAppSource.Spec(File.ReadAllText(Path.Combine(_fixtures, "valid", validFile)));
+        TestAppSource.Spec(Text(Path.Combine(_fixtures, "valid", validFile)));
+
+    // The file as it is, with a byte order mark kept, which File.ReadAllText would drop.
+    private static string Text(string path) => System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path));
 
     private static TheoryData<string> Fixtures(string folder)
     {

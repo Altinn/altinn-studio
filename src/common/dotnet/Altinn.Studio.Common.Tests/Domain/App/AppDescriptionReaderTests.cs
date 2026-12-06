@@ -1090,6 +1090,28 @@ public sealed class AppDescriptionReaderTests
     private static ProjectDescription.WellFormed WellFormed(ProjectDescription project) =>
         Assert.IsType<ProjectDescription.WellFormed>(project);
 
+    // The project files and the index page are read as a stream, so nesting does not use up the stack, as it did for
+    // deployment/app.yaml.
+    [Fact]
+    public void Build_ReadsDeeplyNestedProjectAndPageFiles()
+    {
+        const int depth = 200_000;
+        string nested =
+            string.Concat(Enumerable.Repeat("<a>", depth)) + string.Concat(Enumerable.Repeat("</a>", depth));
+        var reader = new AppDescriptionReader();
+        Read(
+            reader,
+            "App/App.csproj",
+            $"<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.1.0\">{nested}</PackageReference></ItemGroup><PropertyGroup><X>{nested}</X></PropertyGroup></Project>"
+        );
+        Read(reader, "App/views/Home/Index.cshtml", $"<html><body>{nested}{Index("4")}</body></html>");
+
+        var description = Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(reader.Build());
+
+        Assert.Equal(("Altinn.App.Api", "8.1.0", 8), Package(description));
+        Assert.Equal("4", description.FrontendVersion?.Value);
+    }
+
     private static string Project(string package, string version) =>
         $"<Project><ItemGroup><PackageReference Include=\"{package}\" Version=\"{version}\" /></ItemGroup></Project>";
 
