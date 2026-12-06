@@ -59,15 +59,13 @@ public class ReleaseAcceptorTests
     [Theory]
     [InlineData("8.11.0")]
     [InlineData("9.0.0-preview.17")]
-    public async Task Accept_GivesAnAppFromBeforeTheContractNoRuntimeVersion(string libraryVersion)
+    public async Task Accept_GivesAnAppFromBeforeTheContractALegacyRelease(string libraryVersion)
     {
         _files["App/App.csproj"] = Project(libraryVersion);
 
-        AcceptedRelease version = await Accept();
+        var version = Assert.IsType<AcceptedRelease.Legacy>(await Accept());
 
-        Assert.Null(version.RuntimeVersion);
         Assert.Equal(libraryVersion, version.LibraryVersion?.Value);
-        Assert.Null(version.Spec?.Record());
     }
 
     [Theory]
@@ -77,11 +75,11 @@ public class ReleaseAcceptorTests
     {
         _files["App/App.csproj"] = Project(libraryVersion);
 
-        AcceptedRelease version = await Accept();
+        var version = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(await Accept());
 
-        Assert.Equal(9, version.RuntimeVersion?.Number);
+        Assert.Equal(9, version.RuntimeVersion.Number);
         Assert.Equal(libraryVersion, version.LibraryVersion?.Value);
-        Assert.Equal("""{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}""", version.Spec?.Record());
+        Assert.Equal("""{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}""", version.Spec.Record());
     }
 
     [Fact]
@@ -91,11 +89,11 @@ public class ReleaseAcceptorTests
         _files["deployment/app.yaml"] =
             DeploymentHeader + "spec:\n  scaling:\n    horizontal:\n      fixed:\n        replicas: 2\n";
 
-        AcceptedRelease version = await Accept();
+        var version = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(await Accept());
 
         Assert.Equal(
             """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":2}}}}}""",
-            version.Spec?.Record()
+            version.Spec.Record()
         );
     }
 
@@ -105,13 +103,13 @@ public class ReleaseAcceptorTests
         _files["Dockerfile"] = "FROM scratch";
         _files["deployment/app.yaml"] = DeploymentHeader + "spec:\n  runtimeVersion: 9\n";
 
-        AcceptedRelease version = await Accept();
+        var version = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(await Accept());
 
-        Assert.Equal(9, version.RuntimeVersion?.Number);
+        Assert.Equal(9, version.RuntimeVersion.Number);
         Assert.Null(version.LibraryVersion?.Value);
         Assert.Equal(
             """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"runtimeVersion":9}}""",
-            version.Spec?.Record()
+            version.Spec.Record()
         );
     }
 
@@ -173,9 +171,9 @@ public class ReleaseAcceptorTests
         _files["App/wwwroot/video.mp4"] = string.Empty;
         _sizes["App/wwwroot/video.mp4"] = 50 << 20;
 
-        AcceptedRelease version = await Accept();
+        var version = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(await Accept());
 
-        Assert.Equal(9, version.RuntimeVersion?.Number);
+        Assert.Equal(9, version.RuntimeVersion.Number);
     }
 
     [Fact]
@@ -183,9 +181,9 @@ public class ReleaseAcceptorTests
     {
         _files["App/App#1.csproj"] = Project("9.0.0");
 
-        AcceptedRelease version = await Accept();
+        var version = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(await Accept());
 
-        Assert.Equal(9, version.RuntimeVersion?.Number);
+        Assert.Equal(9, version.RuntimeVersion.Number);
         _gitea.Verify(g => g.GetFileAsync(Org, App, "App/App%231.csproj", Commit, It.IsAny<CancellationToken>()));
     }
 

@@ -140,9 +140,65 @@ public class ReleaseServiceTest
             r =>
                 r.Create(
                     It.Is<ReleaseEntity>(release =>
-                        release.BuildInputs.RuntimeVersion == 9
-                        && release.BuildInputs.FormsAppLibraryVersion == "9.0.0"
-                        && release.BuildInputs.AppSpec == Spec
+                        release.BuildInputs.ReleaseRecord["studio.altinn.app-runtime.version"] == "9"
+                        && release.BuildInputs.ReleaseRecord["studio.altinn.forms-app.library.version"] == "9.0.0"
+                        && release.BuildInputs.ReleaseRecord["studio.altinn.app.spec"] == Spec
+                    )
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task CreateAsync_PassesALegacyReleaseToTheBuildWithoutRuntimeVersionAndSpec()
+    {
+        ReleaseEntity releaseEntity = new()
+        {
+            TagName = "1",
+            Name = "1",
+            TargetCommitish = "eec136ac2d31cf984d2053df79f181b99c3b4db5",
+            Org = _org,
+            App = _app,
+        };
+        _releaseRepository
+            .Setup(r =>
+                r.Get(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<List<string>>(),
+                    It.IsAny<List<string>>()
+                )
+            )
+            .ReturnsAsync(new List<ReleaseEntity>());
+        _releaseRepository
+            .Setup(r => r.Create(It.IsAny<ReleaseEntity>()))
+            .ReturnsAsync(GetReleases("createdRelease.json").First());
+        _azureDevOpsBuildClient
+            .Setup(b => b.QueueAsync(It.IsAny<QueueBuildParameters>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GetBuild());
+
+        await CreateReleaseService().CreateAsync(releaseEntity);
+
+        _azureDevOpsBuildClient.Verify(
+            b =>
+                b.QueueAsync(
+                    It.Is<QueueBuildParameters>(p =>
+                        p.AppRuntimeVersion == string.Empty
+                        && p.AppFormsAppLibraryVersion == "8.11.0"
+                        && p.AppSpec == string.Empty
+                    ),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+        _releaseRepository.Verify(
+            r =>
+                r.Create(
+                    It.Is<ReleaseEntity>(release =>
+                        release.BuildInputs.ReleaseRecord.Count == 1
+                        && release.BuildInputs.ReleaseRecord["studio.altinn.forms-app.library.version"] == "8.11.0"
                     )
                 ),
             Times.Once
@@ -377,6 +433,7 @@ public class ReleaseServiceTest
             _appScopesService.Object,
             _giteaClient.Object,
             _releaseAcceptor.Object,
+            AcceptedReleases.Contract,
             GetAzureDevOpsSettings(),
             _generalSettings,
             _apiKeyService.Object,

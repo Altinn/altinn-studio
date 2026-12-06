@@ -64,20 +64,8 @@ public class ReleaseBuildInputsEntity
     public List<string> MaskinportenScopes { get; set; }
 
     /// <summary>
-    /// The runtime version, or <c>null</c> for a legacy app.
+    /// The record of the accepted release: the labels the build writes on its image, by their names.
     /// </summary>
-    [JsonProperty("runtimeVersion")]
-    public int? RuntimeVersion { get; set; }
-
-    /// <summary>
-    /// The exact version of the forms app library, for a forms app.
-    /// </summary>
-    [JsonProperty("formsAppLibraryVersion")]
-    public string FormsAppLibraryVersion { get; set; }
-
-    /// <summary>
-    /// The app spec as JSON, for a release with a runtime version.
-    /// </summary>
-    [JsonProperty("appSpec")]
-    public string AppSpec { get; set; }
+    [JsonProperty("releaseRecord")]
+    public Dictionary<string, string> ReleaseRecord { get; set; }
 }
