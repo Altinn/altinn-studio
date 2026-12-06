@@ -16,9 +16,11 @@ public sealed class ReleaseDecisionTests
     [Fact]
     public void Accept_GivesAV9AppTheDefaultSpecWithoutTheFile()
     {
-        AcceptedRelease release = Accepted(Files(("App/App.csproj", Project("9.0.0"))));
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(Files(("App/App.csproj", Project("9.0.0"))))
+        );
 
-        Assert.Equal(9, release.RuntimeVersion?.Number);
+        Assert.Equal(9, release.RuntimeVersion.Number);
         Assert.Equal("9.0.0", release.LibraryVersion?.Value);
         Assert.Equal(AppSpec.Default, release.Spec);
     }
@@ -26,29 +28,29 @@ public sealed class ReleaseDecisionTests
     [Fact]
     public void Accept_GivesAV9AppTheSpecItsFileSets()
     {
-        AcceptedRelease release = Accepted(
-            Files(
-                ("App/App.csproj", Project("9.0.0")),
-                ("deployment/app.yaml", SpecHeader + "spec:\n  scaling:\n    horizontal:\n      single: {}\n")
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(
+                Files(
+                    ("App/App.csproj", Project("9.0.0")),
+                    ("deployment/app.yaml", SpecHeader + "spec:\n  scaling:\n    horizontal:\n      single: {}\n")
+                )
             )
         );
 
         Assert.Equal(
             """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"single":{}}}}}""",
-            release.Spec?.Record()
+            release.Spec.Record()
         );
     }
 
     [Theory]
     [InlineData("8.11.0")]
     [InlineData("9.0.0-preview.17")]
-    public void Accept_GivesALegacyAppNoRuntimeVersionAndNoSpec(string library)
+    public void Accept_GivesALegacyAppALegacyRelease(string library)
     {
-        AcceptedRelease release = Accepted(Files(("App/App.csproj", Project(library))));
+        var release = Assert.IsType<AcceptedRelease.Legacy>(Accepted(Files(("App/App.csproj", Project(library)))));
 
-        Assert.Null(release.RuntimeVersion);
         Assert.Equal(library, release.LibraryVersion?.Value);
-        Assert.Null(release.Spec);
     }
 
     [Fact]
