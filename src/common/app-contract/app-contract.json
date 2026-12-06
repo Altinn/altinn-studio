@@ -8,7 +8,7 @@
     "runtimeVersions": [
       {
         "runtimeVersion": 9,
-        "altinnAppVersions": { "from": "9.0.0-0", "before": "10.0.0-0" }
+        "altinnAppVersions": { "from": "9.0.0-rc.1", "before": "10.0.0-0" }
       }
     ]
   }
