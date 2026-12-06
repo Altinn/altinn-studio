@@ -18,7 +18,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	sharedserviceowner "altinn.studio/common/serviceowner"
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
 )
 
 // workerStub answers every worker request with status, and records the URL of each.

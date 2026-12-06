@@ -30,7 +30,7 @@ import (
 	"k8s.io/client-go/tools/cache"
 
 	"altinn.studio/common/domain/app"
-	"altinn.studio/common/serviceowner"
+	"altinn.studio/common/domain/serviceowner"
 )
 
 const (
