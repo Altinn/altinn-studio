@@ -58,7 +58,7 @@ Every value a v9 app reads belongs to one of these kinds, and each kind has one 
     Altinn.App versions to the runtime version it implements, so the v9 libraries give runtime version 9. A form app
     moves to a new runtime version when it upgrades its libraries, and cannot set `runtimeVersion`.
   - An app without the Altinn.App libraries sets `runtimeVersion` in `deployment/app.yaml`.
-- A form app on libraries from before v9 gets no runtime version. Studio refuses a release when it cannot tell the
+- A form app on libraries that implement no runtime version, such as v8 or a v9 preview, gets none. Studio refuses a release when it cannot tell the
   runtime version, such as for an Altinn.App version the contract file does not place, or a form app that sets
   `runtimeVersion`, and says why.
 - The runtime version is independent of the app libraries' major version, and of the schema version of
