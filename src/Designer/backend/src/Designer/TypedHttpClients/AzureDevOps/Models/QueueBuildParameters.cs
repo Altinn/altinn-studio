@@ -113,13 +113,6 @@ public class QueueBuildParameters
     public string AppSpec { get; set; }
 
     /// <summary>
-    /// The first version of the forms app library that has a runtime version, which the build checks the library in
-    /// the image against
-    /// </summary>
-    [JsonPropertyName("APP_FORMS_APP_LIBRARY_FIRST_WITH_RUNTIME_VERSION")]
-    public string AppFormsAppLibraryFirstWithRuntimeVersion { get; set; }
-
-    /// <summary>
     /// W3C traceparent propagated from the request that queued the deployment.
     /// </summary>
     [JsonPropertyName("TRACEPARENT")]

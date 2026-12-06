@@ -121,7 +121,6 @@ public class ReleaseService : IReleaseService
             AppRuntimeVersion = Label(record, _contract.ImageLabels.RuntimeVersion),
             AppFormsAppLibraryVersion = Label(record, _contract.ImageLabels.FormsAppLibraryVersion),
             AppSpec = Label(record, _contract.ImageLabels.AppSpec),
-            AppFormsAppLibraryFirstWithRuntimeVersion = _contract.FormsAppRuntimeVersions[0].From.Value,
         };
 
         // NOTE: these codepaths are sensitive to leaving partial state/progress if the user/caller

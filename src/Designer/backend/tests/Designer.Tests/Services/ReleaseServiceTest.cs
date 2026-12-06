@@ -115,10 +115,7 @@ public class ReleaseServiceTest
             b =>
                 b.QueueAsync(
                     It.Is<QueueBuildParameters>(p =>
-                        p.AppRuntimeVersion == "9"
-                        && p.AppFormsAppLibraryVersion == "9.0.0"
-                        && p.AppSpec == Spec
-                        && p.AppFormsAppLibraryFirstWithRuntimeVersion == "9.0.0-rc.1"
+                        p.AppRuntimeVersion == "9" && p.AppFormsAppLibraryVersion == "9.0.0" && p.AppSpec == Spec
                     ),
                     It.IsAny<int>(),
                     It.IsAny<CancellationToken>()
