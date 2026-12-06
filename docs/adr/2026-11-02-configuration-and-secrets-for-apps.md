@@ -75,7 +75,7 @@ Every value a v9 app reads belongs to one of these kinds, and each kind has one 
   under names in the contract file. The deploy and the runtime read them from there, and never read the app's
   repository or infer them again. Studio refuses a release whose `deployment/app.yaml` it cannot read, and names the
   problems.
-- An image without the labels gets the v8 setup.
+- An image without a runtime version label gets the v8 setup.
 
 ### What the app listens on
 
