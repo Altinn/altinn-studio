@@ -28,7 +28,7 @@ import (
 	"go.opentelemetry.io/otel/semconv/v1.43.0/httpconv"
 	"go.opentelemetry.io/otel/trace"
 
-	"altinn.studio/common/app"
+	"altinn.studio/common/domain/app"
 	commontelemetry "altinn.studio/common/telemetry"
 	"altinn.studio/platform-proxy/internal/accesstoken"
 	"altinn.studio/platform-proxy/internal/identity"

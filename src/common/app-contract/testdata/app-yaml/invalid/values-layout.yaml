@@ -1,0 +1,6 @@
+# expect: /deployment UnknownField
+apiVersion: altinn.studio/v1
+kind: App
+deployment:
+  autoscaling:
+    enabled: true

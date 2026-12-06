@@ -2,37 +2,16 @@ package app
 
 import (
 	"errors"
-	"strings"
 	"testing"
 )
 
-func TestParseName(t *testing.T) {
-	for value, want := range map[string]bool{
-		"apps-test":                   true,
-		"abc":                         true,
-		"a1-b2":                       true,
-		"a" + strings.Repeat("b", 29): true,
-		"ab":                          false,
-		"a" + strings.Repeat("b", 30): false,
-		"datamodels":                  false,
-		"1app":                        false,
-		"-app":                        false,
-		"app-":                        false,
-		"App":                         false,
-		"ap_p":                        false,
-		"app.x":                       false,
-		"":                            false,
-	} {
-		name, err := ParseName(value)
-		if (err == nil) != want {
-			t.Errorf("ParseName(%q) error = %v, want valid: %v", value, err, want)
-		}
-		if want && name.String() != value {
-			t.Errorf("ParseName(%q) = %q", value, name)
-		}
-		if !want && !errors.Is(err, ErrInvalidName) {
-			t.Errorf("ParseName(%q) error = %v, want ErrInvalidName", value, err)
-		}
+// The cases of the rule itself are in src/common/domain-tests, which checks the .NET model against them too.
+func TestParseNameRefusesWithErrInvalidName(t *testing.T) {
+	if _, err := ParseName("App"); !errors.Is(err, ErrInvalidName) {
+		t.Errorf("ParseName(App) error = %v, want ErrInvalidName", err)
+	}
+	if name, err := ParseName("apps-test"); err != nil || name.String() != "apps-test" {
+		t.Errorf("ParseName(apps-test) = %q, %v", name, err)
 	}
 }
 

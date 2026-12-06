@@ -1,0 +1,4 @@
+# expect: /spec WrongType
+apiVersion: altinn.studio/v1
+kind: App
+spec:

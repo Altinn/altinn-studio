@@ -11,7 +11,8 @@ It also has the Altinn Studio domain model, which every component uses for the c
   backend compiles single source files from it into its own assembly.
 - [dotnet/Altinn.Studio.Common.Telemetry](dotnet/Altinn.Studio.Common.Telemetry/Altinn.Studio.Common.Telemetry.csproj)
   has the OpenTelemetry setup that .NET services share.
-- [go](go/README.md) has the OpenTelemetry setup that Go services share.
+- [app-contract](app-contract/README.md) has the contract between an app and the runtime it runs in.
+- [go](go/README.md) has the Go domain model and the OpenTelemetry setup that Go services share.
 - [expression-tests](expression-tests/README.md) has the expression tests that both the App frontend and the App
   backend run.
 - [ts](ts/README.md) has the TypeScript and React libraries for app forms.

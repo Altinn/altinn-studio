@@ -1,0 +1,8 @@
+# A release of runtime version 9 with no replicas: it has no pods, no autoscaler and no PodDisruptionBudget.
+org: ttd
+app: zero-replicas
+environments: [production]
+imageLabels:
+  studio.altinn.app-runtime.version: "9"
+  studio.altinn.forms-app.library.version: 9.0.0
+  studio.altinn.app.spec: '{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":0}}}}}'

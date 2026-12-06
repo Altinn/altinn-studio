@@ -66,9 +66,10 @@ func LoadPipeline(path string) (*Pipeline, error) {
 	return &pipeline, nil
 }
 
-// App is an app to deploy: Dir holds its deployment/ folder, and Environment is the deploy's APP_ENVIRONMENT, such as
-// tt02.
+// App is an app to deploy: Dir holds its deployment/ folder, Environment is the deploy's APP_ENVIRONMENT, such as
+// tt02, and ImageLabels are the release image's labels.
 type App struct {
+	ImageLabels map[string]string
 	Dir         string
 	Org         string
 	Name        string
