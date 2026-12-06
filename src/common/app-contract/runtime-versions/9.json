@@ -11,7 +11,9 @@
   "startupValues": [
     {
       "name": "ASPNETCORE_ENVIRONMENT",
-      "deployed": { "byEnvironment": { "values": { "production": "Production" }, "otherwise": "Staging" } },
+      "deployed": {
+        "byEnvironment": { "values": { "production": "Production" }, "otherwise": "Staging" }
+      },
       "localRun": { "value": "Development" }
     },
     {
@@ -84,7 +86,11 @@
     "provisionedSecrets": {
       "name": "provisioned-secrets",
       "files": [
-        { "name": "maskinporten-settings.json", "section": "MaskinportenSettings", "optional": true },
+        {
+          "name": "maskinporten-settings.json",
+          "section": "MaskinportenSettings",
+          "optional": true
+        },
         { "name": "app-codes.json", "section": "AppCodes" }
       ]
     }
@@ -97,5 +103,261 @@
     "commandLine",
     "appSecrets",
     "runtimeConfiguration"
-  ]
+  ],
+  "features": {
+    "eFormidling": { "onlyIn": ["tt02", "production"] },
+    "events": {},
+    "brokerFileTransfer": { "onlyIn": ["tt02", "production"] }
+  },
+  "runtimeConfiguration": {
+    "PlatformSettings:ApiStorageEndpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiRegisterEndpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiProfileEndpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiAuthenticationEndpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiAuthorizationEndpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiAccessManagementEndpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiCorrespondenceEndpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiNotificationEndpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiEventsEndpoint": {
+      "required": { "feature": "events" },
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformSettings:ApiPdf2Endpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformSettings:ApiWorkflowEngineEndpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformSettings:Altinn3LibraryApiEndpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "EFormidlingClientSettings:BaseUrl": {
+      "required": { "feature": "eFormidling" },
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": false
+    },
+    "AppSettings:EFormidlingSender": {
+      "required": { "feature": "eFormidling" },
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": false
+    },
+    "GeneralSettings:HostName": {
+      "required": "always",
+      "readBy": "everyApp",
+      "appliesWhileRunning": false,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "GeneralSettings:ExternalAppBaseUrl": {
+      "required": "always",
+      "readBy": "everyApp",
+      "appliesWhileRunning": false,
+      "deployed": "common",
+      "localRun": true
+    },
+    "AppSettings:OpenIdWellKnownEndpoint": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": false,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "AppSettings:RuntimeCookieName": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": false,
+      "deployed": "common",
+      "localRun": true
+    },
+    "GeneralSettings:AltinnPartyCookieName": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": false,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:PostalCodesUrl": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:AltinnLogoUrl": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:HelpCircleIllustrationUrl": {
+      "required": "always",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "common",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:LoginUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:LogoutUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:UpgradeAuthenticationLevelUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:AllFormsUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:AccessManagementUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:RolesAndRightsHelpUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true
+    },
+    "PlatformFrontendSettings:AccessManagementChangeAndRedirectUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true,
+      "unavailableIn": ["at22", "at24"]
+    },
+    "PlatformFrontendSettings:ArbeidsflateInboxUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true,
+      "unavailableIn": ["at22", "at24"]
+    },
+    "PlatformFrontendSettings:ArbeidsflateDialogUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true,
+      "unavailableIn": ["at22", "at24"]
+    },
+    "PlatformFrontendSettings:ArbeidsflateProfileUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true,
+      "unavailableIn": ["at22", "at24"]
+    },
+    "PlatformFrontendSettings:ArbeidsflatePartiesUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": true,
+      "unavailableIn": ["at22", "at24"]
+    },
+    "PlatformFrontendSettings:BrokerApiBaseUrl": {
+      "required": { "feature": "brokerFileTransfer" },
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": true,
+      "deployed": "environment",
+      "localRun": false
+    },
+    "AppSettings:AppFrontendAssetBaseUrl": {
+      "required": "optional",
+      "readBy": "altinnAppLibraries",
+      "appliesWhileRunning": false,
+      "localRun": true
+    }
+  }
 }

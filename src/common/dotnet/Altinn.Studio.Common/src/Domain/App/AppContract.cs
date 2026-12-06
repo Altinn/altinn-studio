@@ -95,12 +95,16 @@ public sealed record ImageLabels(string RuntimeVersion, string AltinnAppVersion,
 /// <param name="StartupValues">The environment variables, in the order a pod sets them.</param>
 /// <param name="RuntimeDirectory">The runtime directory's subdirectories.</param>
 /// <param name="ConfigurationOrder">The sources of the app's configuration, from the lowest to the highest.</param>
+/// <param name="Features">What an app can turn on that needs runtime configuration, in the file's order.</param>
+/// <param name="RuntimeConfiguration">The keys of runtime configuration, in the file's order.</param>
 public sealed record RuntimeVersionSetup(
     RuntimeVersion Version,
     PodSetup Pod,
     ValueList<StartupValue> StartupValues,
     RuntimeDirectory RuntimeDirectory,
-    ValueList<ConfigurationSource> ConfigurationOrder
+    ValueList<ConfigurationSource> ConfigurationOrder,
+    ValueList<Feature> Features,
+    ValueList<RuntimeConfigurationKey> RuntimeConfiguration
 );
 
 /// <summary>What the app agrees with the pod around it on.</summary>
@@ -189,6 +193,70 @@ public sealed record RuntimeSubdirectory(string Name, ValueList<RuntimeFile> Fil
 /// <param name="Section">The configuration section the app reads it as, for a provisioned secret.</param>
 /// <param name="Optional">Whether a deploy may lack it.</param>
 public sealed record RuntimeFile(string Name, string? Section, bool Optional);
+
+/// <summary>
+/// Something an app turns on in its own files, such as eFormidling, which needs runtime configuration only when it is on.
+/// </summary>
+/// <param name="Name">The feature's name, such as <c>eFormidling</c>.</param>
+/// <param name="OnlyIn">
+/// The only environments that supply its configuration, or empty when every environment and a local run do. An app
+/// that turns it on elsewhere fails its startup check.
+/// </param>
+public sealed record Feature(string Name, ValueList<RuntimeEnvironment> OnlyIn);
+
+/// <summary>A key of runtime configuration, which the runtime supplies and the app does not.</summary>
+/// <param name="Name">The configuration key, such as <c>PlatformSettings:ApiStorageEndpoint</c>.</param>
+/// <param name="Required">When the app's startup check requires it.</param>
+/// <param name="ReadBy">What reads it.</param>
+/// <param name="AppliesWhileRunning">Whether a change reaches a running app without a restart.</param>
+/// <param name="Deployed">The file of <c>runtime-config</c> that supplies it in a deploy, or <c>null</c> for none.</param>
+/// <param name="LocalRun">Whether studioctl supplies it in a local run.</param>
+/// <param name="UnavailableIn">The environments that do not supply it.</param>
+public sealed record RuntimeConfigurationKey(
+    string Name,
+    KeyRequirement Required,
+    KeyReader ReadBy,
+    bool AppliesWhileRunning,
+    RuntimeConfigurationFile? Deployed,
+    bool LocalRun,
+    ValueList<RuntimeEnvironment> UnavailableIn
+);
+
+/// <summary>When the startup check requires a key.</summary>
+public abstract record KeyRequirement
+{
+    private KeyRequirement() { }
+
+    /// <summary>Always.</summary>
+    public sealed record Always : KeyRequirement;
+
+    /// <summary>Never: the app works without it.</summary>
+    public sealed record NotRequired : KeyRequirement;
+
+    /// <summary>When the app has turned a feature on.</summary>
+    /// <param name="Feature">The feature's name.</param>
+    public sealed record ForFeature(string Feature) : KeyRequirement;
+}
+
+/// <summary>What reads a key of runtime configuration.</summary>
+public enum KeyReader
+{
+    /// <summary>The Altinn.App libraries.</summary>
+    AltinnAppLibraries,
+
+    /// <summary>Every app, whatever it is built on.</summary>
+    EveryApp,
+}
+
+/// <summary>A file of <c>runtime-config</c> that the deploy writes.</summary>
+public enum RuntimeConfigurationFile
+{
+    /// <summary><c>10-common.json</c>, the same in every environment.</summary>
+    Common,
+
+    /// <summary><c>20-environment.json</c>, for the environment.</summary>
+    Environment,
+}
 
 /// <summary>A source of the app's configuration.</summary>
 public enum ConfigurationSource
