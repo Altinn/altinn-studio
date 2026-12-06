@@ -43,6 +43,7 @@ public class ReleaseService : IReleaseService
     private readonly IAppScopesService _appScopesService;
     private readonly IGiteaClient _giteaClient;
     private readonly IReleaseAcceptor _releaseAcceptor;
+    private readonly AppContract _contract;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly GeneralSettings _generalSettings;
     private readonly IApiKeyService _apiKeyService;
@@ -59,6 +60,7 @@ public class ReleaseService : IReleaseService
         IAppScopesService appScopesService,
         IGiteaClient giteaClient,
         IReleaseAcceptor releaseAcceptor,
+        AppContract contract,
         AzureDevOpsSettings azureDevOpsOptions,
         GeneralSettings generalSettings,
         IApiKeyService apiKeyService,
@@ -72,6 +74,7 @@ public class ReleaseService : IReleaseService
         _appScopesService = appScopesService;
         _giteaClient = giteaClient;
         _releaseAcceptor = releaseAcceptor;
+        _contract = contract;
         _httpContextAccessor = httpContextAccessor;
         _generalSettings = generalSettings;
         _apiKeyService = apiKeyService;
@@ -94,6 +97,7 @@ public class ReleaseService : IReleaseService
             release.TargetCommitish,
             cancellationToken
         );
+        IReadOnlyDictionary<string, string> record = accepted.Record();
 
         var (deployToken, authHeaderName) = await GetDeployTokenAsync(httpContext);
         string developer = AuthenticationHelper.GetDeveloperUserName(httpContext);
@@ -106,9 +110,7 @@ public class ReleaseService : IReleaseService
         release.BuildInputs = new ReleaseBuildInputsEntity
         {
             MaskinportenScopes = appMaskinportenScopes,
-            RuntimeVersion = accepted.RuntimeVersion?.Number,
-            FormsAppLibraryVersion = accepted.LibraryVersion?.Value,
-            AppSpec = accepted.Spec?.Record(),
+            ReleaseRecord = new Dictionary<string, string>(record),
         };
 
         QueueBuildParameters queueBuildParameters = new()
@@ -122,9 +124,9 @@ public class ReleaseService : IReleaseService
             AppAuthHeaderName = authHeaderName,
             AltinnStudioHostname = _generalSettings.HostName,
             AppMaskinportenScopes = SerializeAppScopes(appMaskinportenScopes),
-            AppRuntimeVersion = accepted.RuntimeVersion?.ToString() ?? string.Empty,
-            AppFormsAppLibraryVersion = accepted.LibraryVersion?.Value ?? string.Empty,
-            AppSpec = accepted.Spec?.Record() ?? string.Empty,
+            AppRuntimeVersion = Label(record, _contract.ImageLabels.RuntimeVersion),
+            AppFormsAppLibraryVersion = Label(record, _contract.ImageLabels.FormsAppLibraryVersion),
+            AppSpec = Label(record, _contract.ImageLabels.AppSpec),
         };
 
         // NOTE: these codepaths are sensitive to leaving partial state/progress if the user/caller
@@ -249,6 +251,10 @@ public class ReleaseService : IReleaseService
     }
 
     private static string SerializeAppScopes(List<string> scopes) => JsonSerializer.Serialize(scopes);
+
+    // The build leaves out a label whose value is empty.
+    private static string Label(IReadOnlyDictionary<string, string> record, string name) =>
+        record.TryGetValue(name, out string value) ? value : string.Empty;
 
     private async Task<bool> ShouldAddDefaultMaskinportenScopes(
         ReleaseEntity release,
