@@ -573,10 +573,7 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        if (
-            scalar.Type != ScalarType.Integer
-            || !long.TryParse(scalar.Text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long value)
-        )
+        if (scalar.Type != ScalarType.Integer || ParseInteger(scalar.Text) is not { } value)
         {
             Add(path, AppSpecProblemKind.WrongType, $"'{scalar.Text}' is not a whole number.");
             return null;
@@ -632,7 +629,8 @@ internal sealed class AppSpecParser
             return false;
         }
 
-        if (!node.Tag.IsEmpty && !node.Tag.IsNonSpecific)
+        // The non-specific tag ! makes a scalar a string, so it is a tag too.
+        if (!node.Tag.IsEmpty)
         {
             Add(Display(path), AppSpecProblemKind.Syntax, "The file uses a tag.");
             return false;
@@ -661,10 +659,35 @@ internal sealed class AppSpecParser
         return (text, type);
     }
 
+    // [-+]? [0-9]+, 0o [0-7]+ or 0x [0-9a-fA-F]+, as the YAML 1.2 core schema has them.
     private static bool IsInteger(string text)
     {
+        if (text.Length > 2 && text[0] == '0' && text[1] is 'o' or 'x')
+        {
+            return text.Skip(2).All(c => text[1] == 'o' ? c is >= '0' and <= '7' : Uri.IsHexDigit(c));
+        }
+
         int start = text.Length > 0 && text[0] is '-' or '+' ? 1 : 0;
         return text.Length > start && text.Skip(start).All(AsciiText.IsDigit);
+    }
+
+    private static long? ParseInteger(string text)
+    {
+        if (text.Length > 2 && text[0] == '0' && text[1] is 'o' or 'x')
+        {
+            try
+            {
+                return Convert.ToInt64(text.Substring(2), text[1] == 'o' ? 8 : 16);
+            }
+            catch (OverflowException)
+            {
+                return null;
+            }
+        }
+
+        return long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long value)
+            ? value
+            : null;
     }
 
     // [-+]? ( \. [0-9]+ | [0-9]+ ( \. [0-9]* )? ) ( [eE] [-+]? [0-9]+ )?, and the infinities and NaN.

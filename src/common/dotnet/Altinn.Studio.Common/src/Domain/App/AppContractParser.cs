@@ -12,6 +12,7 @@ namespace Altinn.Studio.Common.Domain.App;
 internal static class AppContractParser
 {
     private const string FileExtension = ".json";
+    private const int MaxPort = 65535;
 
     private static readonly string[] _placeholders = ["{org}", "{app}", "{appVersion}", "{runtimeVersion}"];
 
@@ -28,6 +29,11 @@ internal static class AppContractParser
             labels.Required("altinnAppVersion").String(),
             labels.Required("appSpec").String()
         );
+        string[] labelNames = [imageLabels.RuntimeVersion, imageLabels.AltinnAppVersion, imageLabels.AppSpec];
+        if (labelNames.Distinct(StringComparer.Ordinal).Count() != labelNames.Length)
+        {
+            throw labels.Error("Each image label needs a name of its own.");
+        }
 
         List<RuntimeVersionSetup> setups = [.. runtimeVersionFiles.Select(Setup).OrderBy(s => s.Version)];
         Json formApp = root.Required("formApp");
@@ -107,8 +113,9 @@ internal static class AppContractParser
         pod.Only("port", "basePath", "probes");
         Json probes = pod.Required("probes");
         probes.Only("startup", "readiness", "liveness");
+        Json port = pod.Required("port");
         return new PodSetup(
-            pod.Required("port").Integer(),
+            port.Integer() is >= 1 and <= MaxPort ? port.Integer() : throw port.Error("This is not a TCP port."),
             pod.Required("basePath").String(),
             new Probes(
                 probes.Required("startup").String(),
@@ -278,9 +285,11 @@ internal static class AppContractParser
         {
             string name = item.String();
             // The file names a source in camel case, such as appSecrets for AppSecrets.
+            // Only a name of one source: Enum.TryParse also takes numbers and lists such as "a, b".
             ConfigurationSource known = default;
             bool parsed =
                 AsciiText.IsLower(name[0])
+                && name.All(AsciiText.IsLetter)
                 && Enum.TryParse(char.ToUpperInvariant(name[0]) + name.Substring(1), out known);
             if (!parsed || sources.Contains(known))
             {
@@ -307,7 +316,8 @@ internal static class AppContractParser
     {
         try
         {
-            return JsonDocument.Parse(json);
+            // A key twice would leave which value counts to the reader.
+            return JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
         }
         catch (JsonException e)
         {

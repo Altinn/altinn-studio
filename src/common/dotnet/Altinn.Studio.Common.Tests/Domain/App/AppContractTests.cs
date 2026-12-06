@@ -140,6 +140,47 @@ public sealed class AppContractTests
     }
 
     [Fact]
+    public void Parse_RefusesTwoImageLabelsWithTheSameName()
+    {
+        string contract = Contract.Replace("\"appSpec\": \"c\"", "\"appSpec\": \"a\"", System.StringComparison.Ordinal);
+
+        Assert.Throws<InvalidDataException>(() =>
+            Parse(contract, StartupValues("""{ "name": "A", "deployed": { "value": "x" } }"""))
+        );
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("65536")]
+    public void Parse_RefusesAPortOutsideTheTcpRange(string port)
+    {
+        string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""")
+            .Replace("\"port\": 5005", $"\"port\": {port}", System.StringComparison.Ordinal);
+
+        Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+    }
+
+    [Theory]
+    [InlineData("appSettings, runtimeConfiguration")]
+    [InlineData("1")]
+    public void Parse_RefusesAConfigurationSourceThatIsNotTheNameOfOne(string source)
+    {
+        string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""")
+            .Replace("\"appSettings\", \"runtimeConfiguration\"", $"\"{source}\"", System.StringComparison.Ordinal);
+
+        Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+    }
+
+    [Fact]
+    public void Parse_RefusesAKeyThatIsThereTwice()
+    {
+        string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""")
+            .Replace("\"port\": 5005", "\"port\": 5005, \"port\": 5006", System.StringComparison.Ordinal);
+
+        Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+    }
+
+    [Fact]
     public void Parse_RefusesARangeForARuntimeVersionWithoutAFile()
     {
         Assert.Throws<InvalidDataException>(() => AppContract.Parse(Contract, new Dictionary<string, string>()));
