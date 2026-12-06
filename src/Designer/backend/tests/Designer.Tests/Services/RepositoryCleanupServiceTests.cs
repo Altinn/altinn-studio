@@ -394,6 +394,43 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_PutsTheLeftoversStillDueOnTheJobSpan()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        settings.RepositoryCleanup.MaxLeftoversPerRun = 1;
+        CreateRepository($"first-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        CreateRepository($"second-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        CreateRepository($"third-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        CreateRepository($"recent-app_SCHEDULED_FOR_DELETE_{_now.AddHours(-1).UtcTicks}", _now);
+        RepositoryCleanupService service = CreateCleanupService(settings, timeProvider, CreateDirectoryCleaner());
+        using var jobSpan = new Activity("Quartz.Job.Execute").Start();
+
+        RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
+
+        Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 1, 0), result);
+        Assert.Equal(2, jobSpan.GetTagItem(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversRemaining));
+    }
+
+    [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_CountsLeftoversThatFailedToDeleteAsStillDue()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        CreateRepository($"first-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        CreateRepository($"second-app_SCHEDULED_FOR_DELETE_{_now.AddDays(-2).UtcTicks}", _now);
+        var cleaner = new Mock<IRepositoryDirectoryCleaner>();
+        cleaner.Setup(instance => instance.Delete(It.IsAny<string>())).Throws(new IOException("The folder is in use."));
+        RepositoryCleanupService service = CreateCleanupService(settings, timeProvider, cleaner.Object);
+        using var jobSpan = new Activity("Quartz.Job.Execute").Start();
+
+        RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
+
+        Assert.Equal(new RepositoryCleanupResult(0, 0, 0, 0, 0, 2), result);
+        Assert.Equal(2, jobSpan.GetTagItem(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversRemaining));
+    }
+
+    [Fact]
     public async Task DeleteInactiveRepositoriesAsync_DoesNotCountFailedLeftoversTowardTheLimit()
     {
         var timeProvider = new FakeTimeProvider(_now);
@@ -457,6 +494,7 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
 
         Assert.Equal(1, jobSpan.GetTagItem(ServiceTelemetry.Attributes.RepositoryCleanup.Deleted));
         Assert.Equal(1, jobSpan.GetTagItem(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversDeleted));
+        Assert.Null(jobSpan.GetTagItem(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversRemaining));
     }
 
     [Fact]

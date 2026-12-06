@@ -105,12 +105,15 @@ internal sealed class RepositoryCleanupService : IRepositoryCleanupService
     {
         int deleted = 0;
         int failed = 0;
+        int remaining = 0;
+        bool counted = false;
         RepositoryCleanupLeftover? firstFailed = null;
         Exception? firstException = null;
         try
         {
             // Only deletions count toward the limit, so that folders that can't be deleted don't hold the others
-            // back night after night. The job's timeout bounds a run in which every deletion fails.
+            // back night after night. The job's timeout bounds a run in which every deletion fails. Past the limit,
+            // the rest are only counted, which reads folder names and no files, to show how many are left.
             foreach (
                 RepositoryCleanupLeftover leftover in _candidateSource.FindLeftovers(
                     scheduledForDeleteCutoff,
@@ -119,28 +122,34 @@ internal sealed class RepositoryCleanupService : IRepositoryCleanupService
                 )
             )
             {
-                if (_candidateProcessor.TryDeleteLeftover(leftover, out Exception? exception))
+                if (deleted >= _settings.MaxLeftoversPerRun)
+                {
+                    remaining++;
+                }
+                else if (_candidateProcessor.TryDeleteLeftover(leftover, out Exception? exception))
                 {
                     deleted++;
                 }
                 else
                 {
                     failed++;
+                    remaining++;
                     firstFailed ??= leftover;
                     firstException ??= exception;
                 }
-
-                if (deleted >= _settings.MaxLeftoversPerRun)
-                {
-                    break;
-                }
             }
+
+            counted = true;
         }
         finally
         {
             Activity? jobSpan = RootSpan.OfJob();
             jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversDeleted, deleted);
             jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversFailed, failed);
+            if (counted)
+            {
+                jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.LeftoversRemaining, remaining);
+            }
             if (firstFailed is not null)
             {
                 _logger.LogWarning(
