@@ -8,7 +8,7 @@ package serviceowner
 import (
 	"context"
 
-	sharedserviceowner "altinn.studio/common/serviceowner"
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
 )
 
 // Header carries the service owner from the relay to a shared pdf3.

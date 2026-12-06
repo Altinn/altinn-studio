@@ -11,8 +11,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"altinn.studio/common/app"
-	"altinn.studio/common/serviceowner"
+	"altinn.studio/common/domain/app"
+	"altinn.studio/common/domain/serviceowner"
 )
 
 func TestParseClientID(t *testing.T) {

@@ -1,0 +1,261 @@
+package app
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+)
+
+// The app spec's apiVersion and kind.
+const (
+	APIVersion = "altinn.studio/v1"
+	Kind       = "App"
+)
+
+var (
+	errNotOneVariant = errors.New("set exactly one of the choices")
+	errTrailingData  = errors.New("the spec has data after its object")
+	errOtherKind     = errors.New("the app spec is not " + APIVersion + " " + Kind)
+)
+
+// Spec is an app spec the control plane accepted: what an app needs from the runtime, from its deployment/app.yaml.
+// Only ReadRecord and UnmarshalJSON make one, from the record the control plane wrote on the release's image. The
+// fixtures in src/common/app-contract/testdata/app-yaml show the record of each example.
+type Spec struct {
+	body   specBody
+	record string
+}
+
+type specDocument struct {
+	Spec       specBody `json:"spec"`
+	APIVersion string   `json:"apiVersion"`
+	Kind       string   `json:"kind"`
+}
+
+type specBody struct {
+	Settings
+
+	RuntimeVersion *int                `json:"runtimeVersion,omitempty"`
+	Environments   map[string]Settings `json:"environments,omitempty"`
+}
+
+// Settings are the settings an environment can set differently. A nil field gets the runtime's default.
+type Settings struct {
+	Scaling *Scaling `json:"scaling,omitempty"`
+	Secrets *Secrets `json:"secrets,omitempty"`
+}
+
+// Scaling is how the app scales. A nil direction gets the runtime's default.
+type Scaling struct {
+	Horizontal *HorizontalScaling `json:"horizontal,omitempty"`
+	Vertical   *VerticalScaling   `json:"vertical,omitempty"`
+}
+
+// HorizontalScaling is how many replicas the app has. One field is set.
+type HorizontalScaling struct {
+	Fixed       *FixedReplicas `json:"fixed,omitempty"`
+	Autoscaling *Autoscaling   `json:"autoscaling,omitempty"`
+	Single      *Single        `json:"single,omitempty"`
+}
+
+// Single is one instance, and never a second while one runs: a deploy stops the running instance before it starts the
+// new one, so the app is down for a moment. FixedReplicas with one replica runs two side by side for a moment instead.
+type Single struct{}
+
+// FixedReplicas is the same number of replicas all the time. Zero means the app is deployed but does not run.
+type FixedReplicas struct {
+	Replicas int `json:"replicas"`
+}
+
+// Autoscaling is between Min and Max replicas, by the app's CPU use in percent of the CPU it requests.
+type Autoscaling struct {
+	CPUUtilization *int `json:"cpuUtilization,omitempty"`
+	Min            int  `json:"min"`
+	Max            int  `json:"max"`
+}
+
+// VerticalScaling is how much CPU and memory each replica has. One field is set.
+type VerticalScaling struct {
+	Fixed *FixedResources `json:"fixed,omitempty"`
+}
+
+// FixedResources are the same requests and limits all the time. A nil field gets the runtime's default.
+type FixedResources struct {
+	Requests *ComputeResources `json:"requests,omitempty"`
+	Limits   *ComputeResources `json:"limits,omitempty"`
+}
+
+// ComputeResources are Kubernetes quantities, such as 250m and 512Mi. An empty field gets the runtime's default.
+type ComputeResources struct {
+	CPU    string `json:"cpu,omitempty"`
+	Memory string `json:"memory,omitempty"`
+}
+
+// Secrets says which of the service owner's secrets the app reads: the Names, or All. A non-nil empty Names is none.
+type Secrets struct {
+	Names []string `json:"names,omitempty"`
+	All   bool     `json:"all,omitempty"`
+}
+
+// ReadRecord reads the record of an accepted spec, such as the image's label. It refuses fields it does not know, so a
+// record from a later control plane is never half read.
+func ReadRecord(record string) (Spec, error) {
+	var document specDocument
+	if err := decodeStrict([]byte(record), &document); err != nil {
+		return Spec{}, fmt.Errorf("read the app spec: %w", err)
+	}
+	if document.APIVersion != APIVersion || document.Kind != Kind {
+		return Spec{}, fmt.Errorf("%w: it is %s %s", errOtherKind, document.APIVersion, document.Kind)
+	}
+	return Spec{record: record, body: document.Spec}, nil
+}
+
+// Record returns the record the spec was read from.
+func (s Spec) Record() string { return s.record }
+
+// MarshalJSON writes the record, so that a spec can be part of other JSON.
+func (s Spec) MarshalJSON() ([]byte, error) { return []byte(s.record), nil }
+
+// UnmarshalJSON reads a record as ReadRecord does.
+func (s *Spec) UnmarshalJSON(data []byte) error {
+	spec, err := ReadRecord(string(data))
+	if err != nil {
+		return err
+	}
+	*s = spec
+	return nil
+}
+
+// RuntimeVersion returns the runtime version the spec sets, which only an app that is not a forms app does. The image's
+// label has the release's runtime version.
+func (s Spec) RuntimeVersion() (int, bool) {
+	if s.body.RuntimeVersion == nil {
+		return 0, false
+	}
+	return *s.body.RuntimeVersion, true
+}
+
+// ForEnvironment returns the settings in an environment, by the name Designer uses, such as production or tt02. A
+// setting the environment has replaces the same setting as a whole: horizontal, vertical or secrets. The settings are a
+// copy, so changing them does not change the spec.
+func (s Spec) ForEnvironment(environment string) Settings {
+	return copySettings(s.body.forEnvironment(environment))
+}
+
+func (s specBody) forEnvironment(environment string) Settings {
+	settings := s.Settings
+	override, ok := s.Environments[environment]
+	if !ok {
+		return settings
+	}
+	if override.Scaling != nil {
+		scaling := Scaling{}
+		if settings.Scaling != nil {
+			scaling = *settings.Scaling
+		}
+		if override.Scaling.Horizontal != nil {
+			scaling.Horizontal = override.Scaling.Horizontal
+		}
+		if override.Scaling.Vertical != nil {
+			scaling.Vertical = override.Scaling.Vertical
+		}
+		settings.Scaling = &scaling
+	}
+	if override.Secrets != nil {
+		settings.Secrets = override.Secrets
+	}
+	return settings
+}
+
+// UnmarshalJSON reads one of fixed, autoscaling and single.
+func (h *HorizontalScaling) UnmarshalJSON(data []byte) error {
+	type plain HorizontalScaling
+	var value plain
+	if err := decodeStrict(data, &value); err != nil {
+		return err
+	}
+	set := 0
+	for _, isSet := range []bool{value.Fixed != nil, value.Autoscaling != nil, value.Single != nil} {
+		if isSet {
+			set++
+		}
+	}
+	if set != 1 {
+		return fmt.Errorf("horizontal: %w", errNotOneVariant)
+	}
+	*h = HorizontalScaling(value)
+	return nil
+}
+
+// UnmarshalJSON reads fixed.
+func (v *VerticalScaling) UnmarshalJSON(data []byte) error {
+	type plain VerticalScaling
+	var value plain
+	if err := decodeStrict(data, &value); err != nil {
+		return err
+	}
+	if value.Fixed == nil {
+		return fmt.Errorf("vertical: %w", errNotOneVariant)
+	}
+	*v = VerticalScaling(value)
+	return nil
+}
+
+// UnmarshalJSON reads one of names and all.
+func (s *Secrets) UnmarshalJSON(data []byte) error {
+	type plain Secrets
+	var value plain
+	if err := decodeStrict(data, &value); err != nil {
+		return err
+	}
+	if (value.Names == nil) == !value.All {
+		return fmt.Errorf("secrets: %w", errNotOneVariant)
+	}
+	*s = Secrets(value)
+	return nil
+}
+
+// MarshalJSON writes names when they are set, also when there are none.
+func (s Secrets) MarshalJSON() ([]byte, error) {
+	if s.All {
+		return []byte(`{"all":true}`), nil
+	}
+	names := s.Names
+	if names == nil {
+		names = []string{}
+	}
+	encoded, err := json.Marshal(struct {
+		Names []string `json:"names"`
+	}{names})
+	if err != nil {
+		return nil, fmt.Errorf("write secrets: %w", err)
+	}
+	return encoded, nil
+}
+
+func decodeStrict(data []byte, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return fmt.Errorf("decode: %w", err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errTrailingData
+	}
+	return nil
+}
+
+// copySettings copies through JSON, which the types already read and write without loss.
+func copySettings(settings Settings) Settings {
+	encoded, err := json.Marshal(settings)
+	if err != nil {
+		panic(err)
+	}
+	var copied Settings
+	if err := json.Unmarshal(encoded, &copied); err != nil {
+		panic(err)
+	}
+	return copied
+}

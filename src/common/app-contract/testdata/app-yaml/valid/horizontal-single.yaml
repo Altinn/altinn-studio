@@ -1,0 +1,7 @@
+# One instance, and never two at once, also during a deploy.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      single: {}

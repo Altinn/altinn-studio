@@ -1,0 +1,7 @@
+# expect: /spec/environments/tt02/replicaCount UnknownField
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  environments:
+    tt02:
+      replicaCount: 2

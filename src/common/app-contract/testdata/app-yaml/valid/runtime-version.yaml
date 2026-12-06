@@ -1,0 +1,5 @@
+# For an app without Altinn.App. A form app that sets it is refused when Studio decides the runtime version.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  runtimeVersion: 9

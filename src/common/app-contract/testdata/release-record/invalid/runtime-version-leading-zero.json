@@ -1,0 +1,4 @@
+{
+  "studio.altinn.app-runtime.version": "09",
+  "studio.altinn.app.spec": "{\"apiVersion\":\"altinn.studio/v1\",\"kind\":\"App\",\"spec\":{}}"
+}

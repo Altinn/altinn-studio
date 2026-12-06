@@ -1,4 +1,6 @@
-// Package app holds what Go services know about apps' names and IDs.
+// Package app is the domain model of apps that Go services share: apps' names and IDs, the contract between an app
+// and the runtime, and the record of the app spec Designer writes on a release's image. It reads no files: a host
+// passes them in.
 package app
 
 import (
@@ -6,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"altinn.studio/common/serviceowner"
+	"altinn.studio/common/domain/serviceowner"
 )
 
 const (

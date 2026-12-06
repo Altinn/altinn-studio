@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	sharedserviceowner "altinn.studio/common/serviceowner"
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
 )
 
 func TestResolve(t *testing.T) {

@@ -1,0 +1,129 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+)
+
+var (
+	errInvalidReleaseRecord = errors.New("not the record of an accepted release")
+
+	// The forms of the labels' values, as the control plane writes them.
+	runtimeVersionFormat = regexp.MustCompile(`^[1-9][0-9]*$`)
+	libraryVersionFormat = regexp.MustCompile(`^[0-9A-Za-z.+-]+$`)
+)
+
+// ReleaseRecord is the record of a release the control plane accepted, from the labels the build wrote on its image. It
+// is a LegacyRelease or a ReleaseOnRuntimeVersion, and only ReadReleaseRecord makes one.
+type ReleaseRecord interface {
+	// LibraryVersion returns the exact version of the forms app library, for a forms app that references one.
+	LibraryVersion() (string, bool)
+	releaseRecord()
+}
+
+// LegacyRelease is a release with the setup v8 apps have, which has no runtime version and no app spec.
+type LegacyRelease interface {
+	ReleaseRecord
+	legacy()
+}
+
+// ReleaseOnRuntimeVersion is a release on a runtime version, with its app spec.
+type ReleaseOnRuntimeVersion interface {
+	ReleaseRecord
+	RuntimeVersion() RuntimeVersion
+	Spec() Spec
+}
+
+type legacyRelease struct {
+	libraryVersion string
+}
+
+type releaseOnRuntimeVersion struct {
+	spec           Spec
+	libraryVersion string
+	runtimeVersion RuntimeVersion
+}
+
+// ReadReleaseRecord reads the record of a release from its image's labels, by the contract's names for them. It refuses
+// a record that no accepting control plane writes: a spec without a runtime version or the other way around, a
+// runtime version this contract does not know, a spec that sets another runtime version, or a label of the wrong form.
+//
+//nolint:ireturn // A ReleaseRecord is one of two kinds, which a caller tells apart with a type switch.
+func ReadReleaseRecord(labels map[string]string, contract Contract) (ReleaseRecord, error) {
+	library, ok := labels[contract.ImageLabels.FormsAppLibraryVersion]
+	if ok && !libraryVersionFormat.MatchString(library) {
+		return nil, labelError(contract.ImageLabels.FormsAppLibraryVersion, library)
+	}
+
+	value, hasVersion := labels[contract.ImageLabels.RuntimeVersion]
+	specRecord, hasSpec := labels[contract.ImageLabels.AppSpec]
+	if hasVersion != hasSpec {
+		return nil, fmt.Errorf(
+			"%w: it has one of the labels %s and %s without the other",
+			errInvalidReleaseRecord,
+			contract.ImageLabels.RuntimeVersion,
+			contract.ImageLabels.AppSpec,
+		)
+	}
+	if !hasVersion {
+		return legacyRelease{libraryVersion: library}, nil
+	}
+
+	if !runtimeVersionFormat.MatchString(value) {
+		return nil, labelError(contract.ImageLabels.RuntimeVersion, value)
+	}
+	number, err := strconv.Atoi(value)
+	if err != nil {
+		return nil, labelError(contract.ImageLabels.RuntimeVersion, value)
+	}
+	version, ok := contract.RuntimeVersion(number)
+	if !ok {
+		return nil, fmt.Errorf(
+			"%w: runtime version %d is one this build of the contract does not know", errInvalidReleaseRecord, number,
+		)
+	}
+	spec, err := ReadRecord(specRecord)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"%w: label %s: %w",
+			errInvalidReleaseRecord,
+			contract.ImageLabels.AppSpec,
+			err,
+		)
+	}
+	if declared, set := spec.RuntimeVersion(); set && declared != number {
+		return nil, fmt.Errorf(
+			"%w: the app spec sets runtime version %d, and the label %d", errInvalidReleaseRecord, declared, number,
+		)
+	}
+
+	return releaseOnRuntimeVersion{spec: spec, libraryVersion: library, runtimeVersion: version}, nil
+}
+
+func (r legacyRelease) LibraryVersion() (string, bool) {
+	return r.libraryVersion, r.libraryVersion != ""
+}
+
+func (legacyRelease) releaseRecord() {}
+
+func (legacyRelease) legacy() {}
+
+func (r releaseOnRuntimeVersion) LibraryVersion() (string, bool) {
+	return r.libraryVersion, r.libraryVersion != ""
+}
+
+func (releaseOnRuntimeVersion) releaseRecord() {}
+
+func (r releaseOnRuntimeVersion) RuntimeVersion() RuntimeVersion {
+	return r.runtimeVersion
+}
+
+func (r releaseOnRuntimeVersion) Spec() Spec {
+	return r.spec
+}
+
+func labelError(name, value string) error {
+	return fmt.Errorf("%w: label %s is %q", errInvalidReleaseRecord, name, value)
+}

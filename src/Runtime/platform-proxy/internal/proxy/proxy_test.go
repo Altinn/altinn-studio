@@ -27,7 +27,7 @@ import (
 	"altinn.studio/platform-proxy/internal/subscriptionkey"
 	"altinn.studio/platform-proxy/internal/telemetry/attr"
 
-	"altinn.studio/common/app"
+	"altinn.studio/common/domain/app"
 )
 
 // spans records the spans the proxy ends. A recording provider also gives the proxy a trace context to pass on.
