@@ -1,4 +1,4 @@
-# expect: /spec/scaling/vertical/fixed MemoryRequestAboveLimit
+# expect: /spec/scaling/vertical/fixed MemoryRequestAboveLimit request=2Gi limit=1024Mi
 apiVersion: altinn.studio/v1
 kind: App
 spec:

@@ -1,4 +1,4 @@
-# expect: /spec/environments/tt02/scaling/horizontal/autoscaling MinAboveMax
+# expect: /spec/environments/tt02/scaling/horizontal/autoscaling MinAboveMax min=4 max=2
 apiVersion: altinn.studio/v1
 kind: App
 spec:

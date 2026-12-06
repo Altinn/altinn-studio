@@ -1,5 +1,5 @@
-# expect: /spec/scaling/replicas UnknownField
-# expect: /spec/scaling NoneSet
+# expect: /spec/scaling/replicas UnknownField name=replicas known=horizontal,vertical
+# expect: /spec/scaling NoneSet fields=horizontal,vertical
 apiVersion: altinn.studio/v1
 kind: App
 spec:

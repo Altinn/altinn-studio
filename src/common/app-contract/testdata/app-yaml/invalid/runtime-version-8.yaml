@@ -1,4 +1,4 @@
-# expect: /spec/runtimeVersion NotARuntimeVersion
+# expect: /spec/runtimeVersion NotARuntimeVersion value=8 first=9
 apiVersion: altinn.studio/v1
 kind: App
 spec:

@@ -68,13 +68,6 @@ internal sealed class AppSpecParser
             Add("/", p => new AppSpecProblem.NotYaml(p, (int)e.Start.Line, (int)e.Start.Column, e.Message));
             return null;
         }
-        catch (ArgumentException)
-        {
-            // YamlDotNet reports a key twice as a YamlException. The mapping's dictionary throws this for one it lets
-            // through.
-            Add("/", p => new AppSpecProblem.DuplicateKey(p));
-            return null;
-        }
 
         if (stream.Documents.Count == 1)
         {

@@ -1,4 +1,4 @@
-# expect: / NotYaml
+# expect: / NotYaml line=7 column=3
 apiVersion: altinn.studio/v1
 kind: App
 spec:

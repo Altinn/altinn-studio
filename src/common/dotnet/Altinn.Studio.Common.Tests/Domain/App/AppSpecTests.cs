@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
@@ -14,7 +17,10 @@ using Assert = Xunit.Assert;
 
 // The fixtures in src/common/app-contract/testdata/app-yaml are the specification of deployment/app.yaml, which the
 // tests give the reader as an app's only file. A valid file has beside it the record Designer writes, which the Go
-// tests read. An invalid file lists the problems it has in "# expect: <path> <kind>" lines.
+// tests read. An invalid file lists the problems it has in "# expect: <path> <kind> <name>=<value> ..." lines, with each
+// value of the case in the order the case declares them, by its name in camel case. A list's items are joined with
+// commas, and a value that is empty or has a space or a quote in it is written as a JSON string, such as
+// value="2 cores". The YAML parser's own message is left out.
 public sealed class AppSpecTests
 {
     private const string ExpectPrefix = "# expect: ";
@@ -54,7 +60,7 @@ public sealed class AppSpecTests
 
         var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(TestAppSource.SpecFile(content));
         Assert.NotEmpty(expected);
-        Assert.Equal(expected, invalid.Problems.Select(p => $"{p.Path} {p.GetType().Name}"));
+        Assert.Equal(expected, invalid.Problems.Select(Line));
     }
 
     [Fact]
@@ -88,6 +94,31 @@ public sealed class AppSpecTests
             )!;
             Assert.True(JsonNode.DeepEquals(settings, actual), $"{environment} gets {actual.ToJsonString()}");
         }
+    }
+
+    private static string Line(AppSpecProblem problem)
+    {
+        var parts = new List<string> { problem.Path, problem.GetType().Name };
+        PropertyInfo[] values = problem
+            .GetType()
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+        foreach (PropertyInfo value in values.Where(v => v.Name != nameof(AppSpecProblem.NotYaml.ParserMessage)))
+        {
+            string text = value.GetValue(problem) switch
+            {
+                IEnumerable<string> items => string.Join(",", items),
+                IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+                var other => other?.ToString() ?? string.Empty,
+            };
+            if (text.Length == 0 || text.Any(c => c is ' ' or '"'))
+            {
+                text = JsonSerializer.Serialize(text);
+            }
+
+            parts.Add($"{char.ToLowerInvariant(value.Name[0])}{value.Name.Substring(1)}={text}");
+        }
+
+        return string.Join(" ", parts);
     }
 
     private static AppSpec Spec(string validFile) =>

@@ -1,4 +1,4 @@
-# expect: /spec/environments/tt02/replicaCount UnknownField
+# expect: /spec/environments/tt02/replicaCount UnknownField name=replicaCount known=scaling,secrets
 apiVersion: altinn.studio/v1
 kind: App
 spec:

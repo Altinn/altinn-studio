@@ -1,4 +1,4 @@
-# expect: / SeveralDocuments
+# expect: / SeveralDocuments count=2
 apiVersion: altinn.studio/v1
 kind: App
 ---

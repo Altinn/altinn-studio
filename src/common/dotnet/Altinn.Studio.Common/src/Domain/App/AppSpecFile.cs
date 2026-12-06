@@ -90,13 +90,6 @@ public abstract record AppSpecProblem
         public string ParserMessage { get; }
     }
 
-    /// <summary>A mapping has a key twice.</summary>
-    public sealed record DuplicateKey : AppSpecProblem
-    {
-        internal DuplicateKey(string path)
-            : base(path) { }
-    }
-
     /// <summary>The file has no YAML document.</summary>
     public sealed record Empty : AppSpecProblem
     {

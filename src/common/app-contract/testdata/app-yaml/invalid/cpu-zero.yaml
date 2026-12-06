@@ -1,4 +1,4 @@
-# expect: /spec/scaling/vertical/fixed/limits/cpu NotACpuQuantity
+# expect: /spec/scaling/vertical/fixed/limits/cpu NotACpuQuantity value=0
 apiVersion: altinn.studio/v1
 kind: App
 spec:

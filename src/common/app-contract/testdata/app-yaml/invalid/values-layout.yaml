@@ -1,4 +1,4 @@
-# expect: /deployment UnknownField
+# expect: /deployment UnknownField name=deployment known=apiVersion,kind,spec
 apiVersion: altinn.studio/v1
 kind: App
 deployment:
