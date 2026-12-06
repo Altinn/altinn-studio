@@ -9,7 +9,7 @@ ARG TARGETARCH
 WORKDIR /src/Runtime/operator
 # Copy the Go Modules manifests
 COPY common/go/go.mod common/go/go.sum /src/common/go/
-COPY common/app-contract/go.mod common/app-contract/go.sum /src/common/app-contract/
+COPY common/app-contract/go.mod /src/common/app-contract/
 COPY Runtime/operator/go.mod Runtime/operator/go.sum ./
 
 # cache deps before building and copying source so that we don't need to re-download as much

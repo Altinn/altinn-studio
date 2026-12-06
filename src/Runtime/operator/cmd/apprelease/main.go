@@ -1,12 +1,9 @@
 // Command apprelease renders the deploy of an app with a runtime version, for the deploy pipeline
 // (src/App/azure-pipelines/deploy-app.yaml).
 //
-//	apprelease setup --image-labels <file>
-//	  prints {"runtimeVersion": 9, "altinnAppVersion": "..."} from the image's labels, as docker image inspect
-//	  prints them. runtimeVersion 0 means the image has none and gets the legacy setup.
-//	apprelease render --app-file <deployment/app.yaml> --out <dir> --org ... (see -h)
-//	  validates deployment/app.yaml and writes helmrelease.yaml into --out. SUBSCRIPTION_KEY is the app's APIM
-//	  subscription key, which the chart gives the platform proxy.
+//	apprelease render --image-labels <file> --out <dir> --org ... (see -h)
+//	  reads the release from the image's labels, as docker image inspect prints them, and writes helmrelease.yaml
+//	  into --out. SUBSCRIPTION_KEY is the app's APIM subscription key, which the chart gives the platform proxy.
 package main
 
 import (
@@ -14,7 +11,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -32,58 +28,21 @@ func main() {
 	}
 }
 
-var errUsage = errors.New("usage: apprelease setup|render [flags]")
+var (
+	errUsage  = errors.New("usage: apprelease render [flags]")
+	errLegacy = errors.New("the image has no runtime version, so the deploy gives it the legacy setup")
+)
 
 func run(args []string) error {
-	if len(args) == 0 {
+	if len(args) == 0 || args[0] != "render" {
 		return errUsage
 	}
-	switch args[0] {
-	case "setup":
-		return setup(args[1:])
-	case "render":
-		return render(args[1:])
-	default:
-		return fmt.Errorf("%w: unknown command %q", errUsage, args[0])
-	}
-}
-
-func setup(args []string) error {
-	flags := flag.NewFlagSet("setup", flag.ContinueOnError)
-	labelsFile := flags.String("image-labels", "", "a JSON file with the image's labels")
-	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("setup: %w", err)
-	}
-	contract, err := appcontract.Load()
-	if err != nil {
-		return fmt.Errorf("setup: %w", err)
-	}
-	data, err := os.ReadFile(*labelsFile)
-	if err != nil {
-		return fmt.Errorf("read the image labels: %w", err)
-	}
-	// docker image inspect prints null for an image without labels.
-	var labels map[string]string
-	if err = json.Unmarshal(data, &labels); err != nil {
-		return fmt.Errorf("parse the image labels: %w", err)
-	}
-	versions, err := apprelease.FromImageLabels(contract, labels)
-	if err != nil {
-		return fmt.Errorf("setup: %w", err)
-	}
-	err = json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"runtimeVersion":   versions.RuntimeVersion,
-		"altinnAppVersion": versions.AltinnAppVersion,
-	})
-	if err != nil {
-		return fmt.Errorf("setup: %w", err)
-	}
-	return nil
+	return render(args[1:])
 }
 
 func render(args []string) error {
 	flags := flag.NewFlagSet("render", flag.ContinueOnError)
-	appFile := flags.String("app-file", "", "the app's deployment/app.yaml, which may not exist")
+	labelsFile := flags.String("image-labels", "", "a JSON file with the image's labels")
 	out := flags.String("out", "", "the directory to write the manifests into")
 	var spec apprelease.AppSpec
 	flags.StringVar(&spec.Org, "org", "", "the service owner")
@@ -96,25 +55,35 @@ func render(args []string) error {
 	flags.StringVar(&spec.Deploy.BuildID, "build-id", "", "the deploy pipeline's build id")
 	flags.StringVar(&spec.Deploy.Traceparent, "traceparent", "", "the deploy's W3C traceparent")
 	flags.StringVar(&spec.Deploy.Tracestate, "tracestate", "", "the deploy's W3C tracestate")
-	flags.IntVar(&spec.RuntimeVersion, "runtime-version", 0, "the runtime version from the image's labels")
-	flags.StringVar(&spec.AltinnAppVersion, "altinn-app-version", "", "the Altinn.App version from the image's labels")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("render: %w", err)
 	}
 
-	data, err := os.ReadFile(*appFile)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		fmt.Fprintf(os.Stderr, "%s does not exist, so the app gets the runtime's defaults\n", *appFile)
-	case err != nil:
-		return fmt.Errorf("read %s: %w", *appFile, err)
-	default:
-		app, parseErr := appcontract.ParseApp(data)
-		if parseErr != nil {
-			return fmt.Errorf("render: %w", parseErr)
-		}
-		spec.File = &app
+	contract, err := appcontract.Load()
+	if err != nil {
+		return fmt.Errorf("render: %w", err)
 	}
+	data, err := os.ReadFile(*labelsFile)
+	if err != nil {
+		return fmt.Errorf("read the image labels: %w", err)
+	}
+	// docker image inspect prints null for an image without labels.
+	var labels map[string]string
+	if err = json.Unmarshal(data, &labels); err != nil {
+		return fmt.Errorf("parse the image labels: %w", err)
+	}
+	release, err := apprelease.FromImageLabels(contract, labels)
+	if err != nil {
+		return fmt.Errorf("render: %w", err)
+	}
+	if release.RuntimeVersion == 0 {
+		return fmt.Errorf("render: %w", errLegacy)
+	}
+	fmt.Fprintf(os.Stderr, "Runtime version %d, Altinn.App %s, app spec %s\n",
+		release.RuntimeVersion, release.AltinnAppVersion, release.AppSpec)
+	spec.RuntimeVersion = release.RuntimeVersion
+	spec.AltinnAppVersion = release.AltinnAppVersion
+	spec.Declared = release.AppSpec
 
 	helmRelease, err := apprelease.Render(spec, os.Getenv("SUBSCRIPTION_KEY"))
 	if err != nil {

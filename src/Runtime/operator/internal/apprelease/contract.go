@@ -4,6 +4,8 @@
 package apprelease
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -11,32 +13,65 @@ import (
 	appcontract "altinn.studio/app-contract"
 )
 
-var errInvalidRuntimeVersion = errors.New("invalid runtime version")
+var errInvalidRelease = errors.New("invalid release")
 
-// ImageVersions are what the build recorded on the app's image.
-type ImageVersions struct {
+// ImageRelease is what Designer recorded on the release's image.
+type ImageRelease struct {
 	AltinnAppVersion string
+	// AppSpec is the image's app spec label, compacted. It is set exactly when RuntimeVersion is.
+	AppSpec json.RawMessage
 	// RuntimeVersion is 0 for an image without the label, which gets the legacy setup.
 	RuntimeVersion int
 }
 
-// FromImageLabels reads the runtime version and the Altinn.App version from an image's labels. It fails for a
-// runtime version the runtime does not serve, rather than give the app a setup it was not built for.
-func FromImageLabels(contract appcontract.Contract, labels map[string]string) (ImageVersions, error) {
-	versions := ImageVersions{AltinnAppVersion: labels[contract.ImageLabels.AltinnAppVersion.Name]}
-	value := labels[contract.ImageLabels.RuntimeVersion.Name]
+// FromImageLabels reads the release from an image's labels. It fails for a runtime version this build of the contract
+// does not know, and for a runtime version without a valid app spec, rather than give the app a setup it was not built
+// for.
+func FromImageLabels(contract appcontract.Contract, labels map[string]string) (ImageRelease, error) {
+	release := ImageRelease{AltinnAppVersion: labels[contract.ImageLabels.AltinnAppVersion]}
+	value := labels[contract.ImageLabels.RuntimeVersion]
 	if value == "" {
-		return versions, nil
+		return release, nil
 	}
 	version, err := strconv.Atoi(value)
 	if err != nil {
-		return versions, fmt.Errorf(
-			"%w: label %s is %q", errInvalidRuntimeVersion, contract.ImageLabels.RuntimeVersion.Name, value,
-		)
+		return release, fmt.Errorf("%w: label %s is %q", errInvalidRelease, contract.ImageLabels.RuntimeVersion, value)
 	}
 	if _, ok := contract.RuntimeVersion(version); !ok {
-		return versions, fmt.Errorf("%w: the runtime does not serve %d", errInvalidRuntimeVersion, version)
+		known := make([]int, 0, len(contract.RuntimeVersions))
+		for _, runtimeVersion := range contract.RuntimeVersions {
+			known = append(known, runtimeVersion.Version)
+		}
+		return release, fmt.Errorf(
+			"%w: the image has runtime version %d, and this deploy knows only %v", errInvalidRelease, version, known,
+		)
 	}
-	versions.RuntimeVersion = version
-	return versions, nil
+	label, ok := labels[contract.ImageLabels.AppSpec]
+	if !ok {
+		return release, fmt.Errorf(
+			"%w: the image has runtime version %d and no label %s",
+			errInvalidRelease,
+			version,
+			contract.ImageLabels.AppSpec,
+		)
+	}
+	spec, err := appcontract.ParseAppSpec(label)
+	if err != nil {
+		return release, fmt.Errorf("%w: label %s: %w", errInvalidRelease, contract.ImageLabels.AppSpec, err)
+	}
+	if spec.Spec.RuntimeVersion != nil && *spec.Spec.RuntimeVersion != version {
+		return release, fmt.Errorf(
+			"%w: the app spec has runtime version %d, and the image %d",
+			errInvalidRelease,
+			*spec.Spec.RuntimeVersion,
+			version,
+		)
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(label)); err != nil {
+		return release, fmt.Errorf("%w: label %s: %w", errInvalidRelease, contract.ImageLabels.AppSpec, err)
+	}
+	release.RuntimeVersion = version
+	release.AppSpec = compact.Bytes()
+	return release, nil
 }

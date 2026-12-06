@@ -1,35 +1,36 @@
 package apprelease
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
-
-	appcontract "altinn.studio/app-contract"
 )
 
 // The annotation is enough to render the app again: a HelmRelease rendered from the App spec read back from it is the
 // same. Rendering that depends on anything else fails here.
 func TestRenderAgainFromAnnotation(t *testing.T) {
-	files, err := filepath.Glob("../../../../common/app-contract/testdata/app-yaml/valid/*.yaml")
+	// The app specs Designer records for the contract's examples of deployment/app.yaml.
+	files, err := filepath.Glob("../../../../common/app-contract/testdata/app-yaml/valid/*.json")
 	if err != nil || len(files) == 0 {
-		t.Fatalf("no examples of deployment/app.yaml: %v", err)
+		t.Fatalf("no examples of the app spec: %v", err)
 	}
-	cases := map[string]*appcontract.App{"no app.yaml": nil}
+	cases := map[string]json.RawMessage{}
 	for _, file := range files {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		app, err := appcontract.ParseApp(data)
-		if err != nil {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, data); err != nil {
 			t.Fatalf("%s: %v", file, err)
 		}
-		cases[filepath.Base(file)] = &app
+		cases[filepath.Base(file)] = compact.Bytes()
 	}
 
-	for name, file := range cases {
+	for name, declared := range cases {
 		for _, environment := range []string{"tt02", "production", "at22"} {
 			t.Run(name+"/"+environment, func(t *testing.T) {
 				spec := AppSpec{
@@ -45,7 +46,7 @@ func TestRenderAgainFromAnnotation(t *testing.T) {
 					},
 					RuntimeVersion:   9,
 					AltinnAppVersion: "9.0.0",
-					File:             file,
+					Declared:         declared,
 				}
 				first, err := Render(spec, "key")
 				if err != nil {
@@ -54,6 +55,9 @@ func TestRenderAgainFromAnnotation(t *testing.T) {
 				read, err := ReadAppSpec(first)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if !bytes.Equal(read.Declared, declared) {
+					t.Errorf("the annotation's app spec is %s, the image's %s", read.Declared, declared)
 				}
 				second, err := Render(read, "key")
 				if err != nil {
@@ -73,6 +77,7 @@ func TestReadAppSpecRejectsUnknownVersions(t *testing.T) {
 		Image:          Image{Repository: "r", Tag: "v1"},
 		Deploy:         Deploy{DeploymentID: "1", BuildID: "2"},
 		RuntimeVersion: 9,
+		Declared:       json.RawMessage(`{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}`),
 	}, "")
 	if err != nil {
 		t.Fatal(err)

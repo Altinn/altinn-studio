@@ -15,9 +15,9 @@ import (
 )
 
 // AppSpecAnnotation holds the App spec on the HelmRelease, as JSON in an AppSpecDocument. The runtime operator reads
-// which secrets the app may read from it, and the App resource will start from it, so it is a contract like
-// deployment/app.yaml: everything Render needs besides the subscription key is in it, which the tests check by
-// rendering again from the annotation alone.
+// which secrets the app may read from it, and the App resource will start from it, so it is a contract like the image's
+// app spec label: everything Render needs besides the subscription key is in it, which the tests check by rendering
+// again from the annotation alone.
 //
 // Readers have to handle every version ever written. Within a version, changes are additive: a new optional field,
 // which a release without it does without. A change that breaks a reader, such as removing, renaming or changing the
@@ -41,18 +41,19 @@ const namespace = "default"
 
 // AppSpec is everything a deploy decides about the app. The App resource will hold the same.
 type AppSpec struct {
-	// File is the app's deployment/app.yaml. An app without one gets the runtime's defaults.
-	File   *appcontract.App `json:"file,omitempty"`
-	Deploy Deploy           `json:"deploy"`
-	Image  Image            `json:"image"`
-	Org    string           `json:"org"`
-	App    string           `json:"app"`
+	Deploy Deploy `json:"deploy"`
+	Image  Image  `json:"image"`
+	Org    string `json:"org"`
+	App    string `json:"app"`
 	// Environment is the runtime environment, such as tt02 or production.
 	Environment string `json:"environment"`
 	// StudioEnvironment is the Studio environment that deploys the app: dev, staging or prod.
 	StudioEnvironment string `json:"studioEnvironment"`
 	AltinnAppVersion  string `json:"altinnAppVersion,omitempty"`
-	RuntimeVersion    int    `json:"runtimeVersion"`
+	// Declared is the image's app spec label as Designer recorded it, compacted: what the app asks of the runtime in
+	// every environment. The rest of AppSpec is what the deploy adds to it.
+	Declared       json.RawMessage `json:"appSpec"`
+	RuntimeVersion int             `json:"runtimeVersion"`
 }
 
 type Image struct {
@@ -99,6 +100,9 @@ func (s AppSpec) validate() error {
 	if s.RuntimeVersion < 9 {
 		return fmt.Errorf("%w: runtime version %d has no setup here", errInvalidSpec, s.RuntimeVersion)
 	}
+	if len(s.Declared) == 0 {
+		return fmt.Errorf("%w: appSpec missing", errInvalidSpec)
+	}
 	return nil
 }
 
@@ -112,11 +116,15 @@ func Render(spec AppSpec, subscriptionKey string) (*helmv2.HelmRelease, error) {
 	if err := spec.validate(); err != nil {
 		return nil, err
 	}
+	appSpec, err := appcontract.ParseAppSpec(string(spec.Declared))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidSpec, err)
+	}
 	specJSON, err := json.Marshal(AppSpecDocument{APIVersion: AppSpecAPIVersion, Kind: AppSpecKind, Spec: spec})
 	if err != nil {
 		return nil, fmt.Errorf("encode the App spec: %w", err)
 	}
-	valuesJSON, err := json.Marshal(values(spec, subscriptionKey))
+	valuesJSON, err := json.Marshal(values(spec, appSpec.Spec.ForEnvironment(spec.Environment), subscriptionKey))
 	if err != nil {
 		return nil, fmt.Errorf("encode the values: %w", err)
 	}
@@ -177,7 +185,7 @@ func hostName(environment string) string {
 	}
 }
 
-func values(spec AppSpec, subscriptionKey string) map[string]any {
+func values(spec AppSpec, settings appcontract.Settings, subscriptionKey string) map[string]any {
 	release := spec.ReleaseName()
 	host := fmt.Sprintf("%s.apps.%s", spec.Org, hostName(spec.Environment))
 	match := fmt.Sprintf(
@@ -212,43 +220,42 @@ func values(spec AppSpec, subscriptionKey string) map[string]any {
 	if subscriptionKey != "" {
 		result["platformProxy"] = map[string]any{"subscriptionKey": subscriptionKey}
 	}
-	if spec.File == nil {
+	if settings.Scaling == nil {
 		return result
 	}
-
-	fields := spec.File.Spec.ForEnvironment(spec.Environment)
-	if scaling := fields.Scaling; scaling != nil {
-		switch {
-		case scaling.Replicas != nil:
-			result["autoscaling"] = map[string]any{"enabled": false}
-			result["replicaCount"] = *scaling.Replicas
-		case scaling.Autoscaling != nil:
-			autoscaling := map[string]any{
-				"enabled":  true,
-				"replicas": map[string]any{"min": scaling.Autoscaling.Min, "max": scaling.Autoscaling.Max},
-			}
-			if scaling.Autoscaling.CPUUtilization != nil {
-				autoscaling["avgCpuUtilization"] = *scaling.Autoscaling.CPUUtilization
-			}
-			result["autoscaling"] = autoscaling
+	switch horizontal := settings.Scaling.Horizontal; {
+	case horizontal == nil:
+	case horizontal.Fixed != nil:
+		result["autoscaling"] = map[string]any{"enabled": false}
+		result["replicaCount"] = horizontal.Fixed.Replicas
+	case horizontal.Autoscaling != nil:
+		autoscaling := map[string]any{
+			"enabled":  true,
+			"replicas": map[string]any{"min": horizontal.Autoscaling.Min, "max": horizontal.Autoscaling.Max},
 		}
+		if horizontal.Autoscaling.CPUUtilization != nil {
+			autoscaling["avgCpuUtilization"] = *horizontal.Autoscaling.CPUUtilization
+		}
+		result["autoscaling"] = autoscaling
 	}
-	if resources := fields.Resources; resources != nil {
-		values := map[string]any{}
-		for name, amounts := range map[string]*appcontract.CPUAndMemory{"requests": resources.Requests, "limits": resources.Limits} {
+	if vertical := settings.Scaling.Vertical; vertical != nil && vertical.Fixed != nil {
+		resources := map[string]any{}
+		for name, amounts := range map[string]*appcontract.ComputeResources{
+			"requests": vertical.Fixed.Requests, "limits": vertical.Fixed.Limits,
+		} {
 			if amounts == nil {
 				continue
 			}
 			set := map[string]any{}
 			if amounts.CPU != "" {
-				set["cpu"] = string(amounts.CPU)
+				set["cpu"] = amounts.CPU
 			}
 			if amounts.Memory != "" {
-				set["memory"] = string(amounts.Memory)
+				set["memory"] = amounts.Memory
 			}
-			values[name] = set
+			resources[name] = set
 		}
-		result["resources"] = values
+		result["resources"] = resources
 	}
 	return result
 }

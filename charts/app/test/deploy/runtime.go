@@ -2,11 +2,11 @@ package deploy
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -35,8 +35,8 @@ var buildRenderer = sync.OnceValues(func() (string, error) {
 })
 
 // BuildRuntimeHelmRelease returns the HelmRelease a deploy of a release with a runtime version writes, with the
-// renderer the deploy runs (src/Runtime/operator/cmd/apprelease).
-func BuildRuntimeHelmRelease(app App, runtimeVersion int) (map[string]any, error) {
+// renderer the deploy runs (src/Runtime/operator/cmd/apprelease), from the image's labels.
+func BuildRuntimeHelmRelease(app App) (map[string]any, error) {
 	renderer, err := buildRenderer()
 	if err != nil {
 		return nil, err
@@ -46,14 +46,21 @@ func BuildRuntimeHelmRelease(app App, runtimeVersion int) (map[string]any, error
 		return nil, fmt.Errorf("render: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(out) }()
+	labels, err := json.Marshal(app.ImageLabels)
+	if err != nil {
+		return nil, fmt.Errorf("render: %w", err)
+	}
+	labelsFile := filepath.Join(out, "image-labels.json")
+	if err := os.WriteFile(labelsFile, labels, 0o600); err != nil {
+		return nil, fmt.Errorf("render: %w", err)
+	}
 	release := strings.ToLower(app.Org + "-" + app.Name)
 	cmd := exec.Command(renderer, "render",
-		"--app-file", filepath.Join(app.Dir, "deployment", "app.yaml"),
+		"--image-labels", labelsFile,
 		"--out", out,
 		"--org", app.Org, "--app", app.Name, "--environment", app.Environment, "--studio-environment", "prod",
 		"--image-repository", app.Org+"altinnregistry01.azurecr.io/"+release, "--image-tag", "release-tag",
 		"--deployment-id", "deployment-id", "--build-id", "1",
-		"--runtime-version", strconv.Itoa(runtimeVersion),
 	)
 	cmd.Env = append(os.Environ(), "SUBSCRIPTION_KEY="+SubscriptionKey)
 	var stderr bytes.Buffer

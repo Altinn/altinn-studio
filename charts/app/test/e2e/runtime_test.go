@@ -30,7 +30,7 @@ var (
 // runtimeHelmRelease is the HelmRelease the renderer writes for a release of the fixture with a runtime version.
 func (c *cluster) runtimeHelmRelease(t *testing.T, fixture, environment string) *unstructured.Unstructured {
 	t.Helper()
-	object, err := deploy.BuildRuntimeHelmRelease(c.fixtures[fixture].In(environment), c.fixtures[fixture].RuntimeVersion)
+	object, err := deploy.BuildRuntimeHelmRelease(c.fixtures[fixture].In(environment))
 	if err != nil {
 		t.Fatal(err)
 	}
