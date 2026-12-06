@@ -15,7 +15,7 @@ using SemanticVersion = Altinn.Studio.Common.Domain.SemanticVersion;
 
 // NuGet decides which version of the library an app gets, so the model reads and compares versions as NuGet's own
 // library does. The comparisons in src/common/app-contract/testdata/library-versions.json are checked here against
-// NuGet, and the build's check of the image compares versions by the same table.
+// NuGet, and the model's order against them.
 public sealed class PackageVersionRangeTests
 {
     private static readonly string[] s_spellings =

@@ -38,6 +38,12 @@ public abstract record AppDescription
     /// </summary>
     public ValueList<ProjectDescription> Projects { get; }
 
+    /// <summary>
+    /// Each export attribute a <c>.gitattributes</c> names, in the order of the files' paths. A release is read from an
+    /// archive that these change, so any of them refuses it.
+    /// </summary>
+    public ValueList<ExportAttributeUse> ExportAttributes { get; internal init; } = [];
+
     /// <summary>The first target framework of <see cref="AppProject"/>, such as <c>net8.0</c>.</summary>
     public string? TargetFramework =>
         AppProject is ProjectDescription.WellFormed { TargetFrameworks.Count: > 0 } project
@@ -45,8 +51,8 @@ public abstract record AppDescription
             : null;
 
     /// <summary>
-    /// Accepts a release of the app, or refuses it. Only an invalid <c>deployment/app.yaml</c> and a runtime version
-    /// that is not clear refuse a release, in that order.
+    /// Accepts a release of the app, or refuses it. Only an export attribute in <c>.gitattributes</c>, an invalid
+    /// <c>deployment/app.yaml</c> and a runtime version that is not clear refuse a release, in that order.
     /// </summary>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
     public ReleaseDecision AcceptRelease(AppContract contract) => ReleaseDecision.Accept(this, contract);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -41,6 +42,8 @@ public sealed class AppDescriptionReader : IAppSourceReader
     private readonly Dictionary<string, ProjectFile?> _buildProps = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ProjectFile?> _packagesProps = new(StringComparer.Ordinal);
     private readonly V9DescriptionReader _v9 = new();
+    private readonly SortedDictionary<string, (AppFilePath Path, List<ExportAttributeKind> Found)> _exportAttributes =
+        new(StringComparer.Ordinal);
     private AppFrontendVersion? _frontendVersion;
     private AppSpecFile _specFile = new AppSpecFile.Absent();
 
@@ -55,6 +58,7 @@ public sealed class AppDescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public bool Needs(AppFilePath path) =>
         IsSpecFile(path)
+        || IsAttributesFile(path)
         || Kind(path) != FileKind.Other
         || path.Is(AppFrontendVersionReader.IndexPath)
         || _v9.Needs(path);
@@ -62,7 +66,11 @@ public sealed class AppDescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public void Read(AppFilePath path, ReadOnlyMemory<byte> content)
     {
-        if (IsSpecFile(path))
+        if (IsAttributesFile(path))
+        {
+            Read(path, System.Text.Encoding.UTF8.GetString(content.ToArray()));
+        }
+        else if (IsSpecFile(path))
         {
             _specFile = AppSpecParser.Read(content);
         }
@@ -83,7 +91,11 @@ public sealed class AppDescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public void Read(AppFilePath path, string content)
     {
-        if (IsSpecFile(path))
+        if (IsAttributesFile(path))
+        {
+            _exportAttributes[path.Value] = (path, ExportAttributeUse.Read(content));
+        }
+        else if (IsSpecFile(path))
         {
             _specFile = AppSpecParser.Read(content);
         }
@@ -102,7 +114,18 @@ public sealed class AppDescriptionReader : IAppSourceReader
     }
 
     /// <summary>Describes the app from the files read so far.</summary>
-    public AppDescription Build()
+    public AppDescription Build() =>
+        Describe() with
+        {
+            ExportAttributes =
+            [
+                .. _exportAttributes.Values.SelectMany(file =>
+                    file.Found.Select(attribute => new ExportAttributeUse(file.Path, attribute))
+                ),
+            ],
+        };
+
+    private AppDescription Describe()
     {
         var paths = new List<AppFilePath>(_projects.Keys);
         paths.AddRange(_malformedProjects);
@@ -199,6 +222,9 @@ public sealed class AppDescriptionReader : IAppSourceReader
         AppDescription.FormsApp.UnknownGeneration Unknown(UnknownGenerationReason reason) =>
             new(appProject, all, reference, frontend, spec, reason);
     }
+
+    private static bool IsAttributesFile(AppFilePath path) =>
+        string.Equals(path.FileName, ExportAttributeUse.FileName, StringComparison.Ordinal);
 
     private static bool IsSpecFile(AppFilePath path) =>
         string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal);

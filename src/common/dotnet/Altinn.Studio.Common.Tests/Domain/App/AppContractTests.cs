@@ -267,6 +267,28 @@ public sealed class AppContractTests
         Assert.Contains("no runtime version", exception.Message, System.StringComparison.Ordinal);
     }
 
+    // Only the .NET reader refuses these. Go decides nothing from the range, so it reads only that both are versions.
+    [Theory]
+    [InlineData("9.0.0-rc.1", "9.0.0-rc.1")]
+    [InlineData("9.0.0-rc.1", "9.0.0-RC.1")]
+    [InlineData("9.0.0-rc.1", "9.0.0-rc.1+other")]
+    [InlineData("9.0.0-rc.1", "8.11.0")]
+    public void Parse_RefusesARangeThatDoesNotStartBeforeItEnds(string from, string before)
+    {
+        string contract = Contract.Replace(
+            """{ "from": "9.0.0-0", "before": "10.0.0-0" }""",
+            $$"""{ "from": "{{from}}", "before": "{{before}}" }""",
+            System.StringComparison.Ordinal
+        );
+        string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""");
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
+            AppContract.Parse(contract, new Dictionary<string, string> { ["9.json"] = setup })
+        );
+
+        Assert.Contains("not before", exception.Message, System.StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Parse_RefusesOverlappingRanges()
     {

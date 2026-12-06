@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -8,10 +9,16 @@ public abstract record ReleaseDecision
 {
     private ReleaseDecision() { }
 
-    // What refuses a release is this list, in this order: an invalid deployment/app.yaml, then a runtime version that
-    // is not clear. Nothing else that the description holds refuses one.
+    // What refuses a release is this list, in this order: an export attribute, since then the files were not read as
+    // the commit has them, then an invalid deployment/app.yaml, then a runtime version that is not clear. Nothing else
+    // that the description holds refuses one.
     internal static ReleaseDecision Accept(AppDescription app, AppContract contract)
     {
+        if (app.ExportAttributes.Count > 0)
+        {
+            return new RefusedExportAttributes(app.ExportAttributes[0], app.ExportAttributes.Skip(1));
+        }
+
         if (app.SpecFileOfApp is AppSpecFile.Present.Invalid invalid)
         {
             return new RefusedSpec(invalid.Problems);
@@ -32,6 +39,21 @@ public abstract record ReleaseDecision
     /// <summary>The release is accepted.</summary>
     /// <param name="Release">What was accepted.</param>
     public sealed record Accepted(AcceptedRelease Release) : ReleaseDecision;
+
+    /// <summary>
+    /// The release is refused, since a <c>.gitattributes</c> names an export attribute, which changes the archive the
+    /// release is read from.
+    /// </summary>
+    public sealed record RefusedExportAttributes : ReleaseDecision
+    {
+        internal RefusedExportAttributes(ExportAttributeUse first, IEnumerable<ExportAttributeUse> rest)
+        {
+            Uses = [first, .. rest];
+        }
+
+        /// <summary>Each use, in the order of the files' paths. There is at least one.</summary>
+        public ValueList<ExportAttributeUse> Uses { get; }
+    }
 
     /// <summary>The release is refused, since its <c>deployment/app.yaml</c> is not valid.</summary>
     /// <param name="Problems">Each problem, in the order of the file.</param>
