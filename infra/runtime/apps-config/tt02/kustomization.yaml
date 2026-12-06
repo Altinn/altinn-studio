@@ -40,23 +40,12 @@ patches:
         EFormidlingClientSettings__BaseUrl: https://platform.tt02.altinn.no/eformidling/api/
   - target:
       kind: ConfigMap
-      name: apps-runtime-common-config
+      name: app-runtime-9-config
     patch: |-
       - op: add
-        path: /data/runtime-overrides.json
+        path: /data/20-environment.json
         value: |-
           {
-            "PlatformSettings": {
-              "ApiStorageEndpoint": "https://platform.tt02.altinn.no/storage/api/v1/",
-              "ApiRegisterEndpoint": "https://platform.tt02.altinn.no/register/api/v1/",
-              "ApiProfileEndpoint": "https://platform.tt02.altinn.no/profile/api/v1/",
-              "ApiAuthenticationEndpoint": "https://platform.tt02.altinn.no/authentication/api/v1/",
-              "ApiAuthorizationEndpoint": "https://platform.tt02.altinn.no/authorization/api/v1/",
-              "ApiEventsEndpoint": "https://platform.tt02.altinn.no/events/api/v1/",
-              "ApiNotificationEndpoint": "https://platform.tt02.altinn.no/notifications/api/v1/",
-              "ApiAccessManagementEndpoint": "https://platform.tt02.altinn.no/accessmanagement/api/v1/",
-              "ApiCorrespondenceEndpoint": "https://platform.tt02.altinn.no/correspondence/api/v1/"
-            },
             "GeneralSettings": {
               "HostName": "tt02.altinn.no"
             },
@@ -79,7 +68,6 @@ patches:
               "EFormidlingSender": "991825827"
             },
             "EFormidlingClientSettings": {
-              "BaseUrl": "https://platform.tt02.altinn.no/eformidling/api/"
-            },
-            "ASPNETCORE_ENVIRONMENT": "Staging"
+              "BaseUrl": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/eformidling/api/"
+            }
           }

@@ -174,6 +174,7 @@ func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	t.Cleanup(func() { c.uninstall(t, v8.GetName()) })
 	c.waitForRelease(t, v8.GetName(), chart.installedVersion())
 	c.waitForPods(t, release)
+	c.isV8Environment(t, release)
 	c.runtimeVersion9(t, release)
 	before := c.objects(t, release)
 	if _, ok := c.proxySecret(t, release); ok {
@@ -185,6 +186,7 @@ func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	c.waitForRevision(t, v9.GetName(), 2)
 	c.waitForPods(t, release)
 	inPlace(t, "v8 to v9", before, c.objects(t, release))
+	c.isV9RuntimeConfiguration(t, release)
 	if key, ok := c.proxySecret(t, release); !ok || key != deploy.SubscriptionKey {
 		t.Errorf("the proxy's Secret: %q, %v", key, ok)
 	}
@@ -198,6 +200,7 @@ func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	c.waitForRevision(t, v8.GetName(), 3)
 	c.waitForPods(t, release)
 	inPlace(t, "v9 to v8", before, c.objects(t, release))
+	c.isV8Environment(t, release)
 	if _, ok := c.proxySecret(t, release); ok {
 		t.Error("the proxy's Secret stays after the release moves back to v8")
 	}

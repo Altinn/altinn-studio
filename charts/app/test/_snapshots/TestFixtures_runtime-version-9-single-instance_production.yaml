@@ -177,13 +177,14 @@ spec:
         - name: runtime-directory
           projected:
             sources:
-              # The same runtime configuration v8 apps get as environment variables, from infra/runtime/apps-config.
+              # Runtime version 9's runtime configuration, from infra/runtime/apps-config. Not optional, so an app
+              # whose cluster lacks it does not start.
               - configMap:
-                  name: apps-runtime-common-config
+                  name: app-runtime-9-config
                   items:
-                    - key: runtime-common.json
+                    - key: 10-common.json
                       path: runtime-config/10-common.json
-                    - key: runtime-overrides.json
+                    - key: 20-environment.json
                       path: runtime-config/20-environment.json
               # The runtime operator writes the app's secrets. Not optional, so a new app's pods start only once
               # the operator has written them.

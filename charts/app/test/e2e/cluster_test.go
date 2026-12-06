@@ -55,6 +55,7 @@ var (
 // cluster is devenv's cluster and the repository the tests read the chart, the syncroot and the pipeline from.
 type cluster struct {
 	client   dynamic.Interface
+	context  string
 	root     string
 	pipeline *deploy.Pipeline
 	fixtures map[string]deploy.Fixture
@@ -95,7 +96,7 @@ func connect(t *testing.T) *cluster {
 	for _, fixture := range fixtures {
 		byName[fixture.Name] = fixture
 	}
-	return &cluster{client: client, root: root, pipeline: pipeline, fixtures: byName, image: image}
+	return &cluster{client: client, context: contextName, root: root, pipeline: pipeline, fixtures: byName, image: image}
 }
 
 // published is a chart the test pushed: the version it pushed it as, and the digest of its manifest.
@@ -261,7 +262,8 @@ func (c *cluster) apply(t *testing.T, resource schema.GroupVersionResource, obje
 		t.Fatal(err)
 	}
 	force := true
-	_, err = c.client.Resource(resource).Namespace(namespace).Patch(t.Context(), object.GetName(),
+	// Not the test's context, which ends before its cleanup, which applies objects too.
+	_, err = c.client.Resource(resource).Namespace(namespace).Patch(context.Background(), object.GetName(),
 		types.ApplyPatchType, data, metav1.PatchOptions{FieldManager: "app-chart-e2e", Force: &force})
 	if err != nil {
 		t.Fatalf("apply %s %s: %v", resource.Resource, object.GetName(), err)
