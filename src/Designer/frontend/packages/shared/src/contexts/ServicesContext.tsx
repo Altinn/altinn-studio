@@ -42,11 +42,17 @@ const handleError = (
     console.error(error);
   }
 
-  const renderToast = (key: string, detail?: string, options: ToastOptions = {}) => {
+  const renderToast = (
+    key: string,
+    detail?: string,
+    problems: string[] = [],
+    options: ToastOptions = {},
+  ) => {
     const errorMessageKey = `api_errors.${key}`;
     if (i18n.exists(errorMessageKey)) {
+      // One element, since the toast lays its children out in a row.
       const message = (
-        <>
+        <div>
           {t(errorMessageKey)}{' '}
           {detail && (
             <>
@@ -54,7 +60,14 @@ const handleError = (
               {`${t('app_error.details')}: ${detail}`}
             </>
           )}
-        </>
+          {problems.length > 0 && (
+            <ul>
+              {problems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          )}
+        </div>
       );
       toast.error(message, {
         toastId: errorMessageKey,
@@ -67,6 +80,7 @@ const handleError = (
 
   const errorCode = error?.response?.data?.errorCode;
   const detail = error?.response?.data?.detail;
+  const problems = error?.response?.data?.customErrorMessages ?? [];
   const isSessionExpiredError =
     error?.response?.status === ServerCodes.Unauthorized &&
     errorCode === ApiErrorCodes.SessionExpired;
@@ -83,7 +97,7 @@ const handleError = (
     return;
 
   if (errorCode) {
-    return renderToast(errorCode, detail);
+    return renderToast(errorCode, detail, problems);
   }
 
   renderDefaultToast();
