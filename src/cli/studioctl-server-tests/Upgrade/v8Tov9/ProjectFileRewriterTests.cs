@@ -321,4 +321,140 @@ public sealed class ProjectFileRewriterTests : IDisposable
         Assert.True(await new ProjectFileRewriter(path).RemovePackageReference(requested));
         Assert.Empty(XDocument.Load(path).Descendants("PackageReference"));
     }
+
+    [Theory]
+    [InlineData("8.12.18", "8.12.18")]
+    [InlineData("9.0.0-preview.16", "8.12.18")]
+    public async Task Upgrade_MovesTheFiksClientToTheVersionOfApiAndCore(string appVersion, string fiksVersion)
+    {
+        var path = _app.Write(
+            "App.csproj",
+            $"""
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="{appVersion}" />
+                <PackageReference Include="Altinn.App.Core" Version="{appVersion}" />
+                <PackageReference Include="Altinn.App.Clients.Fiks" Version="{fiksVersion}" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        await new ProjectFileRewriter(path, targetVersion: "9.0.0-preview.16", targetFramework: "net11.0").Upgrade(
+            preserveNewerPackageVersions: true,
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        var doc = XDocument.Load(path);
+        Assert.Equal("9.0.0-preview.16", VersionOf(doc, "Altinn.App.Api"));
+        Assert.Equal("9.0.0-preview.16", VersionOf(doc, "Altinn.App.Core"));
+        Assert.Equal("9.0.0-preview.16", VersionOf(doc, "Altinn.App.Clients.Fiks"));
+    }
+
+    [Fact]
+    public async Task Upgrade_ReplacesPullRequestBuildsWithTheReleasedPackagesAndIsIdempotent()
+    {
+        const string prBuild = "8.12.0-pr.5532.remove-task-cleanup-storage-ta.e83ec041";
+        var path = _app.Write(
+            "App.csproj",
+            $"""
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="{prBuild}">
+                  <CopyToOutputDirectory>lib\$(TargetFramework)\*.xml</CopyToOutputDirectory>
+                </PackageReference>
+                <PackageReference Include="Altinn.App.Core.Experimental" Version="{prBuild}" />
+                <PackageReference Include="Altinn.App.Clients.Fiks.Experimental" Version="{prBuild}" />
+                <PackageReference Include="Other.Package.Experimental" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        var replaced = await new ProjectFileRewriter(
+            path,
+            targetVersion: "9.0.0-preview.16",
+            targetFramework: "net11.0"
+        ).Upgrade(preserveNewerPackageVersions: true, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            ["Altinn.App.Api.Experimental", "Altinn.App.Core.Experimental", "Altinn.App.Clients.Fiks.Experimental"],
+            replaced
+        );
+        var doc = XDocument.Load(path);
+        Assert.Equal("9.0.0-preview.16", VersionOf(doc, "Altinn.App.Api"));
+        Assert.Equal("9.0.0-preview.16", VersionOf(doc, "Altinn.App.Core"));
+        Assert.Equal("9.0.0-preview.16", VersionOf(doc, "Altinn.App.Clients.Fiks"));
+        Assert.Equal("1.0.0", VersionOf(doc, "Other.Package.Experimental"));
+        Assert.Single(doc.Descendants("CopyToOutputDirectory"));
+        var rewritten = _app.ReadBytes("App.csproj");
+
+        Assert.Empty(
+            await new ProjectFileRewriter(path, targetVersion: "9.0.0-preview.16", targetFramework: "net11.0").Upgrade(
+                preserveNewerPackageVersions: true,
+                cancellationToken: TestContext.Current.CancellationToken
+            )
+        );
+        Assert.Equal(rewritten, _app.ReadBytes("App.csproj"));
+    }
+
+    [Fact]
+    public async Task Upgrade_DropsAPullRequestBuildBesideTheReleasedPackage()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.12.18" />
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.6845.pdf-preview-v8.e2930d84" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        await new ProjectFileRewriter(path, targetVersion: "9.0.0-preview.16", targetFramework: "net11.0").Upgrade(
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        var reference = Assert.Single(XDocument.Load(path).Descendants("PackageReference"));
+        Assert.Equal("Altinn.App.Api", reference.Attribute("Include")?.Value);
+        Assert.Equal("9.0.0-preview.16", reference.Attribute("Version")?.Value);
+    }
+
+    [Fact]
+    public async Task ConvertToProjectReferences_ConvertsTheFiksClientAndPullRequestBuilds()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.0-pr.1.a" />
+                <PackageReference Include="Altinn.App.Clients.Fiks" Version="8.12.18" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        var packages = new[] { "Altinn.App.Api", "Altinn.App.Clients.Fiks" };
+        foreach (var package in packages)
+            _app.Write($"../src/App/backend/src/{package}/{package}.csproj", "<Project />");
+
+        await new ProjectFileRewriter(path, targetFramework: "net11.0").ConvertToProjectReferences(
+            _app.Root,
+            TestContext.Current.CancellationToken
+        );
+
+        var doc = XDocument.Load(path);
+        Assert.Empty(doc.Descendants("PackageReference"));
+        Assert.Equal(
+            packages.Select(package =>
+                Path.GetRelativePath(
+                    Path.Combine(_app.Root, "App"),
+                    Path.Combine(_app.Root, "src", "App", "backend", "src", package, package + ".csproj")
+                )
+            ),
+            doc.Descendants("ProjectReference").Select(reference => reference.Attribute("Include")?.Value)
+        );
+    }
 }

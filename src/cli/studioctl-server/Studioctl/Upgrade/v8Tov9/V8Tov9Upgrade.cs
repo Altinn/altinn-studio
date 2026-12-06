@@ -166,6 +166,10 @@ internal static class V8Tov9Upgrade
                 appPackageVersion = new ProjectChecks.ProjectChecks(projectFile).AppPackageVersion();
         }
 
+        // Before the IServiceTask namespace rewrite, while the v8 compilation still binds the service task types.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, MigrateServiceTaskExecute(scanner, options.CancellationToken));
+
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateServiceTaskNamespace(scanner));
 
@@ -571,6 +575,7 @@ internal static class V8Tov9Upgrade
                     options.ProjectFolder,
                     options.TargetMajorVersion,
                     MinimumPackageVersion,
+                    projectChecks.ReferencesFiksClient(),
                     options.CancellationToken
                 );
             }
@@ -587,7 +592,11 @@ internal static class V8Tov9Upgrade
             }
             else if (targetVersion is not null)
             {
-                await rewriter.Upgrade(preserveNewerPackageVersions: true, options.CancellationToken);
+                var released = await rewriter.Upgrade(preserveNewerPackageVersions: true, options.CancellationToken);
+                foreach (var experimental in released)
+                    UpgradeConsole.Ok(
+                        $"{experimental} replaced with {ProjectFileRewriter.AppPackageName(experimental)}, the released package of the same code"
+                    );
                 UpgradeConsole.Ok(
                     $"Altinn.App packages are at least {targetVersion}, target framework {frameworkPlan.TargetFramework}"
                 );
@@ -831,6 +840,31 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error migrating eFormidling client namespaces", ex);
+        }
+    }
+
+    /// <summary>
+    /// Ports each v8 <c>IServiceTask.Execute(ServiceTaskContext)</c> to a v9 pipeline of one stage.
+    /// </summary>
+    static int MigrateServiceTaskExecute(CSharpSourceScanner scanner, CancellationToken cancellationToken)
+    {
+        UpgradeConsole.BeginStep("IServiceTask Execute");
+        try
+        {
+            var result = new ServiceTaskExecuteMigration(scanner).Migrate(cancellationToken);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No v8 service tasks to port",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error porting v8 service tasks", ex);
         }
     }
 
@@ -1285,7 +1319,7 @@ internal static class V8Tov9Upgrade
                 new RemovedProcessEndInterfaceDetector(scanner).Detect(),
                 new RemovedPdfFormatterDetector(scanner).Detect(),
                 new RemovedEventsReceiveStackDetector(scanner).Detect(),
-                new ServiceTaskResultApiDetector(pristineView).Detect(),
+                new ServiceTaskResultApiDetector(pristineView, liveView: scanner).Detect(),
                 new LegacyEFormidlingCodeDetector(pristineView).Detect(),
                 new RemovedEFormidlingClientApiDetector(scanner).Detect(),
                 new RemovedInternalProcessTypeDetector(scanner).Detect(),

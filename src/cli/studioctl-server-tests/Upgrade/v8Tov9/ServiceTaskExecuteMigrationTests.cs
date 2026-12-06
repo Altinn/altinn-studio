@@ -1,0 +1,498 @@
+using System.Text.RegularExpressions;
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Microsoft.CodeAnalysis;
+
+namespace Studioctl.Tests.Upgrade.v8Tov9;
+
+/// <summary>
+/// Covers the port of a v8 <c>IServiceTask.Execute(ServiceTaskContext)</c> to a v9 pipeline of one stage. The
+/// contract is that the common v8 shape builds against v9 once the upgrade's C# steps have run, and that a shape the
+/// port cannot take whole is left as it is and reported. Most cases run both with a semantic model (the app compiled
+/// against v8) and without.
+/// </summary>
+public sealed class ServiceTaskExecuteMigrationTests : IDisposable
+{
+    private const string V8Namespace = "Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks";
+    private const string V9Namespace = "Altinn.App.Core.Features.Process";
+
+    private readonly TempAppFolder _app = new();
+
+    public void Dispose() => _app.Dispose();
+
+    private string AppFolder => Path.Combine(_app.Root, "App");
+
+    private string Write(string relativePath, string content) =>
+        _app.Write(relativePath, content.ReplaceLineEndings("\n"));
+
+    private static readonly Lazy<MetadataReference> _v8Sdk = new(static () =>
+        SemanticScannerFactory.EmitStubAssembly(
+            "Altinn.App.Core",
+            """
+            #nullable enable
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Internal.Process.ProcessTasks;
+
+            namespace Altinn.App.Core.Features
+            {
+                public interface IInstanceDataMutator
+                {
+                    object? Instance { get; }
+                }
+            }
+
+            namespace Altinn.App.Core.Internal.Process.ProcessTasks
+            {
+                public interface IProcessTask
+                {
+                    string Type { get; }
+                }
+            }
+
+            namespace Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks
+            {
+                public interface IServiceTask : IProcessTask
+                {
+                    Task<ServiceTaskResult> Execute(ServiceTaskContext context);
+                }
+
+                public sealed record ServiceTaskContext
+                {
+                    public required IInstanceDataMutator InstanceDataMutator { get; init; }
+
+                    public CancellationToken CancellationToken { get; init; }
+                }
+
+                public abstract record ServiceTaskResult
+                {
+                    public static ServiceTaskSuccessResult Success() => new();
+
+                    public static ServiceTaskFailedResult FailedAbortProcessNext() => new();
+
+                    public static ServiceTaskFailedResult FailedContinueProcessNext(string? action = "reject") => new();
+                }
+
+                public sealed record ServiceTaskSuccessResult : ServiceTaskResult;
+
+                public sealed record ServiceTaskFailedResult : ServiceTaskResult;
+            }
+            """
+        )
+    );
+
+    private static readonly Lazy<MetadataReference> _v9Sdk = new(static () =>
+        SemanticScannerFactory.EmitStubAssembly(
+            "Altinn.App.Core",
+            """
+            #nullable enable
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Internal.Process.ProcessTasks;
+
+            namespace Altinn.App.Core.Features
+            {
+                public interface IInstanceDataMutator
+                {
+                    object? Instance { get; }
+                }
+            }
+
+            namespace Altinn.App.Core.Internal.Process.ProcessTasks
+            {
+                public interface IProcessTask
+                {
+                    string Type { get; }
+                }
+            }
+
+            namespace Altinn.App.Core.Features.Process
+            {
+                public interface IServiceTask : IProcessTask
+                {
+                    void DefineExecute(PipelineBuilder.ServiceTask pipeline);
+                }
+
+                public sealed record StageContext
+                {
+                    public required IInstanceDataMutator InstanceDataMutator { get; init; }
+
+                    public CancellationToken CancellationToken { get; init; }
+
+                    public required Guid StepId { get; init; }
+                }
+
+                public abstract record ServiceTaskResult
+                {
+                    public static ServiceTaskResult Completed() => throw new NotImplementedException();
+
+                    public static ServiceTaskResult EndTask(string? action = null) => throw new NotImplementedException();
+
+                    public static ServiceTaskResult FailedPermanent(string errorMessage) =>
+                        throw new NotImplementedException();
+                }
+
+                public sealed record ProcessStepOptions;
+
+                public abstract class PipelineBuilder
+                {
+                    private PipelineBuilder() { }
+
+                    public sealed class ServiceTask : PipelineBuilder
+                    {
+                        public ServiceTask Stage(
+                            Func<StageContext, Task<ServiceTaskResult>> work,
+                            ProcessStepOptions? options = null
+                        ) => this;
+                    }
+                }
+            }
+            """
+        )
+    );
+
+    /// <summary>
+    /// The v8 shape of the service task in the service-task test app.
+    /// </summary>
+    private const string FailServiceTask = $$"""
+        using System.Threading.Tasks;
+        using {{V8Namespace}};
+
+        namespace Altinn.App.Code;
+
+        public class FailServiceTask : IServiceTask
+        {
+            public string Type => "fail";
+
+            /// <summary>Fails when the form asks it to.</summary>
+            public async Task<ServiceTaskResult> Execute(ServiceTaskContext context)
+            {
+                await Task.Yield();
+                if (context.InstanceDataMutator.Instance is null)
+                {
+                    return ServiceTaskResult.FailedAbortProcessNext();
+                }
+
+                return ServiceTaskResult.Success();
+            }
+        }
+        """;
+
+    private CSharpSourceScanner Scanner(bool semantic) =>
+        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
+
+    private static MigrationResult Migrate(CSharpSourceScanner scanner) =>
+        new ServiceTaskExecuteMigration(scanner).Migrate(TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// The upgrade's other steps that a ported task relies on: the namespace move, and the rename of
+    /// <c>ServiceTaskResult.Success</c> to <c>EndTask</c>.
+    /// </summary>
+    private static void RunFollowingSteps(CSharpSourceScanner scanner)
+    {
+        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
+        new UsingNamespaceMigration(scanner).Migrate(V8Namespace, V9Namespace, new Regex(@"\.cs$"));
+        new PreviewPipelineMigration(scanner).Migrate(TestContext.Current.CancellationToken);
+    }
+
+    private void AssertCompilesAgainstV9()
+    {
+        var errors = SemanticScannerFactory.CompileErrors(AppFolder, _v9Sdk.Value);
+        Assert.True(errors.Count == 0, "Expected the app to compile against v9:\n" + string.Join("\n", errors));
+    }
+
+    /// <summary>The texts of the messages with the status, with the file paths in them written with '/'.</summary>
+    private static IEnumerable<string> Texts(MigrationResult result, UpgradeMessageStatus status) =>
+        result
+            .Messages.Where(message => message.Status == status)
+            .Select(static message => message.Text.Replace('\\', '/'));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PortsExecuteToOneStage(bool semantic)
+    {
+        var path = Write("Code/FailServiceTask.cs", FailServiceTask);
+        var scanner = Scanner(semantic);
+
+        var result = Migrate(scanner);
+
+        Assert.Equal(
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class FailServiceTask : IServiceTask
+            {
+                public string Type => "fail";
+
+                public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
+
+                /// <summary>Fails when the form asks it to.</summary>
+                public async Task<ServiceTaskResult> Execute(StageContext context)
+                {
+                    await Task.Yield();
+                    if (context.InstanceDataMutator.Instance is null)
+                    {
+                        return ServiceTaskResult.FailedPermanent("FailServiceTask failed.");
+                    }
+
+                    return ServiceTaskResult.Success();
+                }
+            }
+            """,
+            File.ReadAllText(path)
+        );
+        Assert.Contains(Texts(result, UpgradeMessageStatus.Ok), text => text.Contains("FailServiceTask.Execute"));
+        Assert.Contains(
+            Texts(result, UpgradeMessageStatus.Warning),
+            text =>
+                text.Contains("FailedAbortProcessNext", StringComparison.Ordinal)
+                && text.Contains("Code/FailServiceTask.cs:18", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain(result.Messages, message => message.Status == UpgradeMessageStatus.Todo);
+
+        RunFollowingSteps(scanner);
+        AssertCompilesAgainstV9();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SecondRunChangesNothing(bool semantic)
+    {
+        var path = Write("Code/FailServiceTask.cs", FailServiceTask);
+        Migrate(Scanner(semantic));
+        var ported = File.ReadAllText(path);
+
+        var result = Migrate(new CSharpSourceScanner(AppFolder));
+
+        Assert.Equal(ported, File.ReadAllText(path));
+        Assert.Empty(result.Messages);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MakesAnExplicitImplementationTheTypesOwnMethod(bool semantic)
+    {
+        var path = Write(
+            "App/Code/ExplicitTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class ExplicitTask : IServiceTask
+            {
+                public string Type => "explicit";
+
+                async Task<ServiceTaskResult> IServiceTask.Execute(ServiceTaskContext context)
+                {
+                    await Task.Yield();
+                    return ServiceTaskResult.Success();
+                }
+            }
+            """
+        );
+        var scanner = Scanner(semantic);
+
+        Migrate(scanner);
+
+        var text = File.ReadAllText(path);
+        Assert.Contains(
+            """
+                public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
+
+                private async Task<ServiceTaskResult> Execute(StageContext context)
+            """,
+            text
+        );
+        RunFollowingSteps(scanner);
+        AssertCompilesAgainstV9();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RenamesTheContextInHelpersAndAddsTheUsingAFileLacks(bool semantic)
+    {
+        var task = Write(
+            "Code/QualifiedTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+
+            namespace Altinn.App.Code;
+
+            public class QualifiedTask : {{V8Namespace}}.IServiceTask
+            {
+                public string Type => "qualified";
+
+                public Task<{{V8Namespace}}.ServiceTaskResult> Execute({{V8Namespace}}.ServiceTaskContext context) =>
+                    Helpers.Run(context);
+            }
+            """
+        );
+        var helpers = Write(
+            "Code/Helpers.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public static class Helpers
+            {
+                public static Task<ServiceTaskResult> Run(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic));
+
+        var ported = File.ReadAllText(task);
+        Assert.StartsWith($"using System.Threading.Tasks;\nusing {V9Namespace};\n", ported, StringComparison.Ordinal);
+        Assert.Contains($"Execute({V9Namespace}.StageContext context)", ported, StringComparison.Ordinal);
+        Assert.Contains("Run(StageContext context)", File.ReadAllText(helpers), StringComparison.Ordinal);
+        Assert.Contains(
+            Texts(result, UpgradeMessageStatus.Ok),
+            text => text == "Code/Helpers.cs: ServiceTaskContext is StageContext"
+        );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APortedTaskThatHandsTheContextToAHelperCompiles(bool semantic)
+    {
+        Write(
+            "Code/HelperTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class HelperTask : IServiceTask
+            {
+                public string Type => "helper";
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) => Run(context);
+
+                private static Task<ServiceTaskResult> Run(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+            """
+        );
+        var scanner = Scanner(semantic);
+
+        Migrate(scanner);
+
+        RunFollowingSteps(scanner);
+        AssertCompilesAgainstV9();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LeavesAVirtualExecuteAndReportsIt(bool semantic)
+    {
+        var path = Write(
+            "App/Code/BaseTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class BaseTask : IServiceTask
+            {
+                public virtual string Type => "base";
+
+                public virtual Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic));
+
+        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.Contains("Code/BaseTask.cs:10: BaseTask.Execute was not ported", todo, StringComparison.Ordinal);
+        Assert.Contains("override or inherit", todo, StringComparison.Ordinal);
+        Assert.DoesNotContain("DefineExecute", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReportsATaskThatInheritsExecute()
+    {
+        Write(
+            "App/Code/Tasks.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public abstract class TaskBase
+            {
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+
+            public class DerivedTask : TaskBase, IServiceTask
+            {
+                public string Type => "derived";
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic: true));
+
+        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.Contains("DerivedTask implements IServiceTask.Execute through TaskBase.Execute", todo);
+        Assert.DoesNotContain(result.Messages, message => message.Text.Contains("DefineExecute added"));
+    }
+
+    [Fact]
+    public void TheResultDetectorReportsOnlyWhatThePortLeft()
+    {
+        Write(
+            "App/Code/MixedTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class MixedTask : IServiceTask
+            {
+                public string Type => "mixed";
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(
+                        context.InstanceDataMutator.Instance is null
+                            ? ServiceTaskResult.FailedAbortProcessNext()
+                            : ServiceTaskResult.FailedContinueProcessNext()
+                    );
+            }
+            """
+        );
+        var scanner = Scanner(semantic: true);
+
+        Migrate(scanner);
+        var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
+
+        var warnings = Texts(result, UpgradeMessageStatus.Warning).ToList();
+        Assert.Contains(warnings, text => text.EndsWith(": FailedContinueProcessNext", StringComparison.Ordinal));
+        Assert.DoesNotContain(warnings, text => text.Contains("FailedAbortProcessNext", StringComparison.Ordinal));
+    }
+}
