@@ -1,4 +1,4 @@
-// Package appcontract holds the contract files, so that a Go host can pass them to ParseContract in
+// Package appcontract holds the contract files, so that a Go host can pass them to the domain model in
 // altinn.studio/common/domain/app.
 package appcontract
 
