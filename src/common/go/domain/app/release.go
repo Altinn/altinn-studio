@@ -10,9 +10,14 @@ import (
 var (
 	errInvalidReleaseRecord = errors.New("not the record of an accepted release")
 
-	// The forms of the labels' values, as Designer writes them.
+	// The forms of the labels' values, as Designer writes them. The library's version is a semantic version as the .NET
+	// model's SemanticVersion reads it, which allows a pre-release number with a leading zero.
 	runtimeVersionFormat = regexp.MustCompile(`^[1-9][0-9]*$`)
-	libraryVersionFormat = regexp.MustCompile(`^[0-9A-Za-z.+-]+$`)
+	libraryVersionFormat = regexp.MustCompile(
+		`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)` +
+			`(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?` +
+			`(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`,
+	)
 )
 
 // ReleaseRecord is the record of a release Designer accepted, from the labels the build wrote on its image. It
