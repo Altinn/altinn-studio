@@ -218,17 +218,19 @@ func (v *VerticalScaling) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// UnmarshalJSON reads one of names and all.
+// UnmarshalJSON reads exactly one of names and all, and all only as true, as Designer writes them.
 func (s *Secrets) UnmarshalJSON(data []byte) error {
-	type plain Secrets
-	var value plain
+	var value struct {
+		All   *bool    `json:"all"`
+		Names []string `json:"names"`
+	}
 	if err := decodeStrict(data, &value); err != nil {
 		return err
 	}
-	if (value.Names == nil) == !value.All {
+	if (value.Names == nil) == (value.All == nil) || (value.All != nil && !*value.All) {
 		return fmt.Errorf("secrets: %w", errNotOneVariant)
 	}
-	*s = Secrets(value)
+	*s = Secrets{Names: value.Names, All: value.All != nil}
 	return nil
 }
 

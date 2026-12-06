@@ -128,6 +128,36 @@ func TestParseContractRefusesWhatItReadsWhenItIsMissingOrNotValid(t *testing.T) 
 		"an empty range": {
 			contract: strings.Replace(validContract, `"before": "10.0.0"`, `"before": "9.0.0"`, 1),
 		},
+		"a range that ends at its start in another case": {
+			contract: strings.Replace(
+				strings.Replace(validContract, `"from": "9.0.0"`, `"from": "9.0.0-rc.1"`, 1),
+				`"before": "10.0.0"`,
+				`"before": "9.0.0-RC.1"`,
+				1,
+			),
+		},
+		"a range that ends at its start with another build": {
+			contract: strings.Replace(
+				strings.Replace(validContract, `"from": "9.0.0"`, `"from": "9.0.0-rc.1"`, 1),
+				`"before": "10.0.0"`,
+				`"before": "9.0.0-rc.1+other"`,
+				1,
+			),
+		},
+		"a range that ends before its start": {
+			contract: strings.Replace(
+				strings.Replace(validContract, `"from": "9.0.0"`, `"from": "9.0.0-rc.1"`, 1),
+				`"before": "10.0.0"`,
+				`"before": "8.11.0"`,
+				1,
+			),
+		},
+		"a range that ends at no version": {
+			contract: strings.Replace(validContract, `"before": "10.0.0"`, `"before": "nine"`, 1),
+		},
+		"a range that starts at no version": {
+			contract: strings.Replace(validContract, `"from": "9.0.0"`, `"from": "nine"`, 1),
+		},
 		"an unknown placeholder": {
 			setup: strings.Replace(validSetup, `{"value": "x"}`, `{"format": "{namespace}"}`, 1),
 		},
