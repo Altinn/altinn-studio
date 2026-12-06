@@ -31,10 +31,10 @@ class TestRenderFixGoal:
         assert "- Side3: error page: 500" in goal
         assert "- Side5: no render marker: Timeout 30000ms exceeded" in goal
 
-    def test_instructs_to_fix_verify_and_commit(self):
+    def test_instructs_to_fix_verify_and_save(self):
         goal = _render_fix_goal(FAILURES)
         assert "renders without errors" in goal
-        assert "commit" in goal
+        assert "save" in goal
 
 
 class TestAfterFixScores:

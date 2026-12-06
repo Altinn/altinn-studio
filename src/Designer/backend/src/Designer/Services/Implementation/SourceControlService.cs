@@ -13,6 +13,7 @@ using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Helpers.Extensions;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.Services.Implementation.Assistant;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Telemetry;
 using LibGit2Sharp;
@@ -480,7 +481,26 @@ public class SourceControlService(
         Commands.Stage(repo, "*");
 
         LibGit2Sharp.Signature signature = GetDeveloperSignature(developer);
-        repo.Commit(message, signature, signature);
+        CommitWithAttribution(repo, message, signature);
+    }
+
+    /// <summary>
+    /// Commits what is staged. If the working copy has changes from the assistant, the message names the assistant
+    /// as co-author.
+    /// </summary>
+    private static LibGit2Sharp.Commit CommitWithAttribution(
+        LibGit2Sharp.Repository repo,
+        string message,
+        LibGit2Sharp.Signature signature
+    )
+    {
+        LibGit2Sharp.Commit commit = repo.Commit(
+            AssistantAttribution.WithTrailer(repo.Info.Path, message),
+            signature,
+            signature
+        );
+        AssistantAttribution.Clear(repo.Info.Path);
+        return commit;
     }
 
     /// <inheritdoc/>
@@ -767,7 +787,7 @@ public class SourceControlService(
                 Commands.Stage(repo, "*");
 
                 LibGit2Sharp.Signature signature = GetDeveloperSignature(authenticatedContext.Developer);
-                LibGit2Sharp.Commit commit = repo.Commit(message, signature, signature);
+                LibGit2Sharp.Commit commit = CommitWithAttribution(repo, message, signature);
                 commitCreated = true;
                 createdCommitSha = commit.Sha;
             }
@@ -833,7 +853,7 @@ public class SourceControlService(
                     LibGit2Sharp.Signature signature = self.GetDeveloperSignature(developer);
 
                     CommandsExtensions.StageAllChanges(repo);
-                    repo.Commit(commitMessage, signature, signature);
+                    CommitWithAttribution(repo, commitMessage, signature);
                 }
             }
         );
@@ -1414,6 +1434,7 @@ public class SourceControlService(
                     Infrastructure.GitRepository.LibGit2Configuration.AssertSymbolicLinksDisabled(repo.Config);
                     repo.Reset(ResetMode.Hard, repo.Head.Tip);
                     repo.RemoveUntrackedFiles();
+                    AssistantAttribution.Clear(repo.Info.Path);
                 }
 
                 RepoStatus repoStatus = self.RepositoryStatus(ctx.editingContext);

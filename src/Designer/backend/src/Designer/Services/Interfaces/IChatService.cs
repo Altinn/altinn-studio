@@ -50,6 +50,16 @@ public interface IChatService
     );
 
     /// <summary>
+    /// Gets a thread that the developer created, in any app.
+    /// </summary>
+    /// <returns>The thread, or null if the developer has no thread with this id.</returns>
+    Task<ChatThreadEntity?> GetDeveloperThread(
+        Guid threadId,
+        string developer,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Saves a message in a thread that the developer created, in any app.
     /// </summary>
     /// <returns>The saved message, or null if the developer has no thread with this id.</returns>

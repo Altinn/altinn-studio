@@ -19,4 +19,9 @@ public enum AssistantWorkflowStatus
     /// The developer has no such thread in the repository.
     /// </summary>
     NotFound,
+
+    /// <summary>
+    /// The files of the app are too large to send to the assistant.
+    /// </summary>
+    AppTooLarge,
 }

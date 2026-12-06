@@ -61,8 +61,8 @@ def mark_unread(ctx: LoopContext, rel_path: str) -> None:
 def mark_changed(ctx: LoopContext, rel_path: str) -> None:
     changed: set[str] = ctx.extras.setdefault("changed_files", set())
     changed.add(rel_path)
-    # A re-edited file needs to be re-verified before commit.  Drop any
-    # prior verification badge so commit_session_branch's gate triggers
+    # A re-edited file needs to be re-verified before a save.  Drop any
+    # prior verification badge so save_changes' gate triggers
     # again after this write.
     (ctx.extras.get("verified_files") or set()).discard(rel_path)
 

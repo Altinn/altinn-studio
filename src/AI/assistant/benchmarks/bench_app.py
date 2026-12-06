@@ -20,7 +20,6 @@ from .app_templates import template_source
 
 DEFAULT_ORG = "ttd"
 DEFAULT_CLONE_BASE = "http://localhost/repos"
-DEFAULT_GITEA_PROXY_URL = "http://gitea-proxy:81"
 HTTP_TIMEOUT_SECONDS = 30
 
 # Designer's General.DefaultBranch, which is also DEFAULT_BRANCH in src/gitea/files/conf/app.ini.
@@ -50,11 +49,6 @@ class BenchApp:
     def repo(self) -> str:
         return f"{self.org}/{self.app}"
 
-    @property
-    def agent_url(self) -> str:
-        """The repository as the agent container reaches it."""
-        return f"{gitea_proxy_url()}/{self.repo}.git"
-
 
 def bench_org() -> str:
     return os.environ.get("BENCH_ORG") or DEFAULT_ORG
@@ -67,10 +61,6 @@ def clone_base() -> str:
 def clone_url(repo: str) -> str:
     """The repository `org/app` as this host reaches it."""
     return f"{clone_base()}/{repo}.git"
-
-
-def gitea_proxy_url() -> str:
-    return os.environ.get("BENCH_GITEA_PROXY_URL", DEFAULT_GITEA_PROXY_URL).rstrip("/")
 
 
 def app_name(template: str, now: datetime) -> str:
@@ -105,6 +95,15 @@ def clone_branch(repo: str, branch: str, destination: Path, api_key: str) -> Pat
     clone = ["clone", "--quiet", "--depth", "1", "--branch", branch, url, str(destination)]
     _git(destination.parent, ["-c", header, *clone], api_key, f"Could not clone {branch} of {repo}")
     return destination
+
+
+def push_branch(tree: Path, repo: str, branch: str, api_key: str) -> None:
+    """Commit all files in `tree`, a clone of `repo`, and push them to `branch`, which the push replaces."""
+    failure = f"Could not push {branch} of {repo}"
+    _git(tree, ["add", "--all"], api_key, failure)
+    _git(tree, [*_identity(), "commit", "--quiet", "--allow-empty", "-m", "Bench result"], api_key, failure)
+    header = f"http.extraHeader=X-Api-Key: {api_key}"
+    _git(tree, ["-c", header, "push", "--quiet", "--force", clone_url(repo), f"HEAD:{branch}"], api_key, failure)
 
 
 def create_bench_app(template: str, *, org: str, api_key: str, now: datetime | None = None) -> BenchApp:
@@ -209,11 +208,10 @@ def _create_repository(bench_app: BenchApp, api_key: str) -> None:
 
 def _commit_and_push(tree: Path, bench_app: BenchApp, developer: str, api_key: str) -> None:
     """SourceControlService.PushChangesForRepository: one commit by the developer, on the default branch."""
-    identity = ["-c", f"user.name={developer}", "-c", f"user.email={developer}@{COMMIT_EMAIL_DOMAIN}"]
     failure = "Could not make the first commit of the bench app"
     _git(tree, ["init", "--quiet", f"--initial-branch={DEFAULT_BRANCH}"], api_key, failure)
     _git(tree, ["add", "--all"], api_key, failure)
-    _git(tree, [*identity, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", COMMIT_MESSAGE], api_key, failure)
+    _git(tree, [*_identity(developer), "commit", "--quiet", "-m", COMMIT_MESSAGE], api_key, failure)
     url = clone_url(bench_app.repo)
     _git(
         tree,
@@ -222,6 +220,18 @@ def _commit_and_push(tree: Path, bench_app: BenchApp, developer: str, api_key: s
         f"Could not push the bench app to {url}. Check that BENCH_GITEA_CLONE_BASE points at the local stack's "
         "/repos and that the API key's user may push there",
     )
+
+
+def _identity(developer: str | None = None) -> list[str]:
+    developer = developer or os.environ.get("BENCH_DEVELOPER", "benchmark")
+    return [
+        "-c",
+        f"user.name={developer}",
+        "-c",
+        f"user.email={developer}@{COMMIT_EMAIL_DOMAIN}",
+        "-c",
+        "commit.gpgsign=false",
+    ]
 
 
 def _git(tree: Path, args: list[str], api_key: str, failure: str) -> None:

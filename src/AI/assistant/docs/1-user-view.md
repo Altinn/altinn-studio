@@ -20,13 +20,13 @@ _The three columns of the assistant page._
 Under the input field there is a switch: "Tillat endringer i appen" (allow changes in the app). The switch selects one of two modes:
 
 - **Switch off: chat mode.** The assistant answers questions about Altinn and about the app. It does not change files. If an answer needs a change, the assistant shows a permission prompt in the chat. If the user accepts, the session changes to workflow mode.
-- **Switch on: workflow mode.** The assistant changes the app files. It validates the changes and commits them to a new branch with the name `assistant_` + 8 characters of the thread id.
+- **Switch on: workflow mode.** The assistant changes the app files and validates the changes. Designer writes them into the app as changes that the user has not shared. If the app already has such changes when the user sends a request, a dialog offers to share them first, because to undo the assistant's changes later also undoes the user's own.
 
 ```mermaid
 flowchart TD
   A["Write a request"] --> B{"Allow app changes?"}
   B -- "No: chat mode" --> C["Get an answer"]
-  B -- "Yes: workflow mode" --> D["Get changes on a branch"]
+  B -- "Yes: workflow mode" --> D["Get changes in the app"]
   C -. "a change is necessary" .-> E["Answer a permission prompt"]
   E -- "Yes" --> D
 ```
@@ -35,7 +35,7 @@ _The two modes, and the permission prompt that connects them._
 
 While the assistant works, the user sees an activity trail. Each line is a short Norwegian status, for example "Leser App/ui/form/layouts/Side1.json" or "Validerer endringer". The model text also appears in the chat. The user can stop the run at any time.
 
-At the end, the user gets a final message. It lists the changed files and the sources that the assistant used. If the assistant pushed a commit, Designer checks out the session branch. Then the preview shows the changed app. If not, Designer does not change the branch of the user. The user can give a thumbs up or a thumbs down on each answer.
+At the end, the user gets a final message. It lists the changed files and the sources that the assistant used. Designer writes the changes into the app, where the user sees them as changes that are not shared. The user decides whether to share them. If the user changed one of the files while the assistant worked, Designer writes nothing and names the files. The user can give a thumbs up or a thumbs down on each answer.
 
 ```mermaid
 sequenceDiagram
@@ -47,9 +47,8 @@ sequenceDiagram
   A-->>S: Status lines, for example Leser fil
   A-->>S: Model text
   A-->>S: Final message with files and sources
-  opt The assistant pushed a commit
-    S->>S: Check out branch assistant_xxxxxxxx
-    S-->>U: The preview shows the changed app
+  opt The assistant saved changes
+    S-->>U: The app has the changes, not shared yet
   end
   U->>S: Thumbs up or thumbs down
 ```
