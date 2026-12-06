@@ -15,6 +15,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Breaking: The `TooFewDataElementsOfType` and `TooManyDataElementsOfType` validation issues no longer have the data type in `field`. It is in `customTextParameters.dataType`. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 
+### Fixed
+
+- Hidden data and shadow fields are removed again at task end from data types with `actionRequiredToRead`. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
+
 ## [9.0.0-preview.17] - 2026-12-03
 
 ### Added
