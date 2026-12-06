@@ -77,17 +77,18 @@ Every value a v9 app reads belongs to one of these kinds, and each kind has one 
   problems.
 - An image without the labels gets the v8 setup.
 
-### The pod around the app
+### What the app listens on
 
-- We decide how an app runs, with defaults that suit most apps, so most apps configure nothing. The contract names
-  the defaults:
-  - the port the app listens on
-  - the path the app is served under, `/<org>/<app>/`
-  - the path each of the startup, readiness and liveness probes calls. In runtime version 9, all three call
-    `/health`. The v9 libraries serve it, and an app of another kind serves it itself.
-  - the probes' timings and thresholds
-- An app that needs something else can change a few of them in `deployment/app.yaml`, such as listening on more
-  ports or giving the probes more time. Each such field:
+- We decide how an app is reached, with defaults that suit most apps, so most apps configure nothing. The contract
+  names the defaults as three lists, in the shape an app would declare them:
+  - ports: what the app listens on. In runtime version 9, one port.
+  - routes: the public paths that lead to a port. In runtime version 9, `/<org>/<app>/`. A port is public only
+    through a route, and is otherwise reachable only inside the runtime cluster.
+  - health checks: the port and path the runtime calls to learn that the app has started, that it can take
+    requests, and that it is still alive. In runtime version 9, all three call `/health`. The v9 libraries serve it,
+    and an app of another kind serves it itself.
+- An app that needs something else can declare its own in `deployment/app.yaml`, such as listening on more ports, a
+  route at another path or giving the health checks more time. Each such field:
   - says what the app needs, not how Kubernetes provides it, so the field still means the same if the runtime runs
     on something other than Kubernetes
   - is optional, and an app without it keeps the default
@@ -101,10 +102,12 @@ Every value a v9 app reads belongs to one of these kinds, and each kind has one 
 
 The runtime gives a deploy of runtime version 9:
 
-- the pod around the app, as [The pod around the app](#the-pod-around-the-app) describes
+- the port, the route and the health checks, as [What the app listens on](#what-the-app-listens-on) describes
 - the startup values that are the same for every v9 app: `ALTINN_RUNTIME_DIRECTORY`, the OTLP endpoint and protocol,
   and the metric export interval. The runtime cluster holds them once per runtime version, and only deploys of that
   runtime version get them. A change to them reaches apps when their pods restart, without a redeploy.
+- `ALTINN_ENVIRONMENT`, with the name of the app's environment, such as `tt02` or `production`. A local run gets
+  `local`.
 - the startup values for the app itself: `OTEL_SERVICE_NAME`, and `OTEL_RESOURCE_ATTRIBUTES` with the pod's UID,
   `altinn.service_owner`, `altinn.app`, `service.version` and `altinn.app_runtime.version`
 - the runtime directory, as one volume that holds all three subdirectories:
@@ -204,15 +207,16 @@ The app's configuration is layered from lowest to highest:
   use it.
 - It is JSON, and data only, with no prose. One file holds what a reader needs before it knows the runtime version:
   the image label names, and the range of library versions for each runtime version. One file per runtime version
-  holds what that version gives. Each user reads the files when it is built or run, and keeps no copy of its own.
+  holds what that version gives: what every app gets, and in a section of its own what is there for a forms app's
+  libraries. Each user reads the files when it is built or run, and keeps no copy of its own.
 - Every reader parses the files strictly, and fails on a field it does not know. A released runtime version's file
   only gains entries, and a test checks that.
 - It lists:
   - the startup values
   - the runtime directory's subdirectories, the runtime configuration files' names and order, and the provisioned
     secret files with the section each holds
-  - the runtime versions, the range of forms app library versions that implements each, and the port, the path
-    and the probe paths for the pod around the app
+  - the runtime versions, the range of forms app library versions that implements each, and each version's ports,
+    routes and health checks
   - the names of the image labels that record the runtime version, a forms app's library version and the app's spec
   - what the setup of each runtime version gives
   - every runtime configuration key, whether it is required always or for a feature, whether a change applies while
