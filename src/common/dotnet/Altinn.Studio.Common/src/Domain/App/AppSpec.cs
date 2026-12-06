@@ -33,6 +33,9 @@ public sealed record AppSpec
         Environments = environments;
     }
 
+    /// <summary>The spec of an app without the file, which gets the runtime's default for everything.</summary>
+    public static AppSpec Default { get; } = new(null, new DeploymentSettings(new Scaling(null, null), null), []);
+
     /// <summary>
     /// The runtime version the file sets. Only an app without Altinn.App may set it, since Altinn.App implies its own.
     /// </summary>

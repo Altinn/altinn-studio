@@ -61,6 +61,12 @@ public sealed class AppSpecReaderTests
     }
 
     [Fact]
+    public void Default_IsTheSpecOfTheMinimalFile()
+    {
+        Assert.Equal(Spec("minimal.yaml"), AppSpec.Default);
+    }
+
+    [Fact]
     public void Build_SaysWhenTheAppHasNoFile()
     {
         Assert.IsType<AppSpecReading.Absent>(new AppSpecReader().Build());
