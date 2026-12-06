@@ -10,8 +10,6 @@ ARG BUILD_VERSION=dev
 WORKDIR /build
 
 COPY common/dotnet/Altinn.Studio.Common/ common/dotnet/Altinn.Studio.Common/
-COPY common/app-contract/app-contract.json common/app-contract/
-COPY common/app-contract/runtime-versions/ common/app-contract/runtime-versions/
 COPY common/dotnet/Altinn.Studio.Common.Telemetry/ common/dotnet/Altinn.Studio.Common.Telemetry/
 COPY Runtime/workflow-engine/ Runtime/workflow-engine/
 COPY Runtime/workflow-engine-app/ Runtime/workflow-engine-app/

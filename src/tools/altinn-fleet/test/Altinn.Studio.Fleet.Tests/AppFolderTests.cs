@@ -78,8 +78,8 @@ public sealed class AppFolderTests : IDisposable
         );
         Assert.Equal(csproj.Length + large.Length, files.Bytes);
         Assert.Equal(large, File.ReadAllBytes(Path.Join(_root, "out", "large.bin")));
-        var description = Assert.IsType<AppDescription.FormApp.V8OrEarlier>(reader.Build());
-        Assert.Equal("8.1.0", description.AltinnApp?.Version);
+        var description = Assert.IsType<AppDescription.FormsApp.V8OrEarlier>(reader.Build());
+        Assert.Equal("8.1.0", description.Library?.Version);
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class AppFolderTests : IDisposable
 
         Assert.Equal(extracted.Files, scanned.Files);
         Assert.Equal(extracted.Bytes, scanned.Bytes);
-        var fromArchive = Assert.IsType<AppDescription.FormApp.V8OrEarlier>(extractReader.Build());
+        var fromArchive = Assert.IsType<AppDescription.FormsApp.V8OrEarlier>(extractReader.Build());
         Assert.Equal<AppDescription>(fromArchive, scanReader.Build());
     }
 

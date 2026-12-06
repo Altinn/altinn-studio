@@ -23,7 +23,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
-	sharedserviceowner "altinn.studio/common/serviceowner"
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
 	commontelemetry "altinn.studio/common/telemetry"
 	"altinn.studio/pdf3/internal/assert"
 	"altinn.studio/pdf3/internal/auth"

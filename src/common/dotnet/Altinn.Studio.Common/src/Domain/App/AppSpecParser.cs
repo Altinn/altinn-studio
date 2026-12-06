@@ -14,6 +14,7 @@ internal sealed class AppSpecParser
 {
     private const string Fixed = "fixed";
     private const string Autoscaling = "autoscaling";
+    private const string Single = "single";
     private const string Horizontal = "horizontal";
     private const string Vertical = "vertical";
     private const string ScalingField = "scaling";
@@ -223,7 +224,7 @@ internal sealed class AppSpecParser
 
     private HorizontalScaling? HorizontalOf(YamlNode node, string path)
     {
-        if (Variant(node, path, Fixed, Autoscaling) is not var (name, value))
+        if (Variant(node, path, Fixed, Autoscaling, Single) is not var (name, value))
         {
             return null;
         }
@@ -237,8 +238,20 @@ internal sealed class AppSpecParser
         if (name == Fixed)
         {
             Dictionary<string, YamlNode> fixedFields = Fields(mapping, variantPath, "replicas");
-            int? replicas = Required(fixedFields, variantPath, "replicas", 1, HorizontalScaling.MaxReplicas);
+            int? replicas = Required(fixedFields, variantPath, "replicas", 0, HorizontalScaling.MaxReplicas);
             return replicas is { } count ? new HorizontalScaling.Fixed(count) : null;
+        }
+
+        if (name == Single)
+        {
+            // It has no fields yet, so each one is a field it does not know.
+            if (mapping.Children.Count == 0)
+            {
+                return new HorizontalScaling.SingleInstance();
+            }
+
+            Fields(mapping, variantPath);
+            return null;
         }
 
         Dictionary<string, YamlNode> fields = Fields(mapping, variantPath, "min", "max", "cpuUtilization");
@@ -504,7 +517,9 @@ internal sealed class AppSpecParser
                 Add(
                     $"{path}/{Escape(name)}",
                     AppSpecProblemKind.UnknownField,
-                    $"{name} is not a field at {at}. The fields there are {Join(known)}."
+                    known.Length == 0
+                        ? $"{name} is not a field at {at}, which has none."
+                        : $"{name} is not a field at {at}. The fields there are {Join(known)}."
                 );
                 continue;
             }
@@ -573,10 +588,7 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        if (
-            scalar.Type != ScalarType.Integer
-            || !long.TryParse(scalar.Text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long value)
-        )
+        if (scalar.Type != ScalarType.Integer || ParseInteger(scalar.Text) is not { } value)
         {
             Add(path, AppSpecProblemKind.WrongType, $"'{scalar.Text}' is not a whole number.");
             return null;
@@ -632,7 +644,8 @@ internal sealed class AppSpecParser
             return false;
         }
 
-        if (!node.Tag.IsEmpty && !node.Tag.IsNonSpecific)
+        // The non-specific tag ! makes a scalar a string, so it is a tag too.
+        if (!node.Tag.IsEmpty)
         {
             Add(Display(path), AppSpecProblemKind.Syntax, "The file uses a tag.");
             return false;
@@ -661,10 +674,35 @@ internal sealed class AppSpecParser
         return (text, type);
     }
 
+    // [-+]? [0-9]+, 0o [0-7]+ or 0x [0-9a-fA-F]+, as the YAML 1.2 core schema has them.
     private static bool IsInteger(string text)
     {
+        if (text.Length > 2 && text[0] == '0' && text[1] is 'o' or 'x')
+        {
+            return text.Skip(2).All(c => text[1] == 'o' ? c is >= '0' and <= '7' : Uri.IsHexDigit(c));
+        }
+
         int start = text.Length > 0 && text[0] is '-' or '+' ? 1 : 0;
         return text.Length > start && text.Skip(start).All(AsciiText.IsDigit);
+    }
+
+    private static long? ParseInteger(string text)
+    {
+        if (text.Length > 2 && text[0] == '0' && text[1] is 'o' or 'x')
+        {
+            try
+            {
+                return Convert.ToInt64(text.Substring(2), text[1] == 'o' ? 8 : 16);
+            }
+            catch (OverflowException)
+            {
+                return null;
+            }
+        }
+
+        return long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long value)
+            ? value
+            : null;
     }
 
     // [-+]? ( \. [0-9]+ | [0-9]+ ( \. [0-9]* )? ) ( [eE] [-+]? [0-9]+ )?, and the infinities and NaN.

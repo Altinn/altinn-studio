@@ -1,4 +1,4 @@
-package appcontract
+package app
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 
 // Each valid deployment/app.yaml in testdata has beside it the JSON Altinn.Studio.Common records for it.
 func TestParseAppSpecReadsWhatDesignerRecords(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("testdata", "app-yaml", "valid", "*.json"))
+	files, err := filepath.Glob(filepath.Join(contractDirectory, "testdata", "app-yaml", "valid", "*.json"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no fixtures: %v", err)
 	}
@@ -41,6 +41,8 @@ func TestParseAppSpecRefusesWhatDesignerDoesNotRecord(t *testing.T) {
 		"unknown field":         `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"replicaCount":2}}`,
 		"unknown variant field": `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":2,"x":1}}}}}`,
 		"two variants":          `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":2},"autoscaling":{"min":1,"max":2}}}}}`,
+		"single with a field":   `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"single":{"replicas":1}}}}}`,
+		"single and fixed":      `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"single":{},"fixed":{"replicas":1}}}}}`,
 		"no variant":            `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{}}}}`,
 		"no vertical variant":   `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"vertical":{}}}}`,
 		"names and all":         `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"secrets":{"names":[],"all":true}}}`,
@@ -82,9 +84,9 @@ func TestForEnvironmentReplacesEachSettingTheEnvironmentHas(t *testing.T) {
 	}
 }
 
-func parseFixture(t *testing.T, name string) AppSpec {
+func parseFixture(t *testing.T, name string) Spec {
 	t.Helper()
-	content, err := os.ReadFile(filepath.Join("testdata", "app-yaml", "valid", name))
+	content, err := os.ReadFile(filepath.Join(contractDirectory, "testdata", "app-yaml", "valid", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +98,7 @@ func parseFixture(t *testing.T, name string) AppSpec {
 }
 
 // Writing the spec back gives the same JSON, so the types hold every field.
-func assertSameJSON(t *testing.T, expected []byte, spec AppSpec) {
+func assertSameJSON(t *testing.T, expected []byte, spec Spec) {
 	t.Helper()
 	written, err := json.Marshal(spec)
 	if err != nil {

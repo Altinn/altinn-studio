@@ -26,10 +26,4 @@
   <ItemGroup>
     <Compile Include="../Altinn.Studio.Common/src/Domain/**/*.cs" LinkBase="Domain" />
   </ItemGroup>
-
-  <!-- AppContract reads the contract files it was built with. -->
-  <ItemGroup>
-    <EmbeddedResource Include="../../app-contract/app-contract.json" LogicalName="app-contract.json" />
-    <EmbeddedResource Include="../../app-contract/runtime-versions/*.json" LogicalName="runtime-versions/%(Filename)%(Extension)" />
-  </ItemGroup>
 </Project>

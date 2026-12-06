@@ -8,7 +8,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
-	"altinn.studio/common/app"
+	"altinn.studio/common/domain/app"
 	"altinn.studio/platform-proxy/internal/accesstoken"
 	"altinn.studio/platform-proxy/internal/identity"
 	"altinn.studio/platform-proxy/internal/subscriptionkey"

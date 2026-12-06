@@ -2,48 +2,39 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
 /// The contract between an app and the runtime it runs in, from <c>src/common/app-contract</c>: the image labels that
-/// record a release's runtime version, which Altinn.App versions imply which runtime version, and what the runtime
-/// gives a deploy of each runtime version.
+/// record a release's runtime version, which versions of the forms app library imply which runtime version, and what
+/// the runtime gives a deploy of each runtime version.
 /// </summary>
 /// <remarks>
-/// This assembly embeds the files it was built with. An older build of a component does not know a later runtime
-/// version, and says so through <see cref="RuntimeVersionStopReason.UnknownRuntimeVersion"/>.
+/// A host loads the files it was built with and passes them to <see cref="Parse"/>. An older build of a host does not
+/// know a later runtime version, and says so through <see cref="RuntimeVersionStopReason.UnknownRuntimeVersion"/>.
 /// </remarks>
 public sealed record AppContract
 {
-    private const string ContractResource = "app-contract.json";
-    private const string RuntimeVersionResourcePrefix = "runtime-versions/";
-
-    private static readonly Lazy<AppContract> _embedded = new(ReadEmbedded);
-
     internal AppContract(
         ImageLabels imageLabels,
-        ValueList<RuntimeVersionSupport> formAppRuntimeVersions,
+        ValueList<RuntimeVersionSupport> formsAppRuntimeVersions,
         ValueList<RuntimeVersionSetup> runtimeVersions
     )
     {
         ImageLabels = imageLabels;
-        FormAppRuntimeVersions = formAppRuntimeVersions;
+        FormsAppRuntimeVersions = formsAppRuntimeVersions;
         RuntimeVersions = runtimeVersions;
     }
-
-    /// <summary>The contract this assembly was built with.</summary>
-    public static AppContract Embedded => _embedded.Value;
 
     /// <summary>The names of the labels that record a release on its image.</summary>
     public ImageLabels ImageLabels { get; }
 
     /// <summary>
-    /// The runtime version each range of Altinn.App versions implies, in order. The ranges do not overlap, so an
-    /// Altinn.App version implies at most one runtime version.
+    /// The runtime version each range of versions of the forms app library implies, in order. The ranges do not
+    /// overlap, so a version of the library implies at most one runtime version.
     /// </summary>
-    public ValueList<RuntimeVersionSupport> FormAppRuntimeVersions { get; }
+    public ValueList<RuntimeVersionSupport> FormsAppRuntimeVersions { get; }
 
     /// <summary>Each runtime version and what the runtime gives its deploys, in order.</summary>
     public ValueList<RuntimeVersionSetup> RuntimeVersions { get; }
@@ -59,35 +50,13 @@ public sealed record AppContract
     /// <exception cref="InvalidDataException">A file does not follow the contract's format.</exception>
     public static AppContract Parse(string contract, IReadOnlyDictionary<string, string> runtimeVersionFiles) =>
         AppContractParser.Parse(contract, runtimeVersionFiles);
-
-    private static AppContract ReadEmbedded()
-    {
-        Assembly assembly = typeof(AppContract).Assembly;
-        var versions = assembly
-            .GetManifestResourceNames()
-            .Where(name => name.StartsWith(RuntimeVersionResourcePrefix, StringComparison.Ordinal))
-            .ToDictionary(
-                name => name.Substring(RuntimeVersionResourcePrefix.Length),
-                name => Resource(assembly, name),
-                StringComparer.Ordinal
-            );
-        return Parse(Resource(assembly, ContractResource), versions);
-    }
-
-    private static string Resource(Assembly assembly, string name)
-    {
-        using Stream stream =
-            assembly.GetManifestResourceStream(name) ?? throw new InvalidOperationException($"{name} is not embedded.");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    }
 }
 
 /// <summary>The names of the labels that record a release on its image.</summary>
 /// <param name="RuntimeVersion">The runtime version. A release without it is legacy.</param>
-/// <param name="AltinnAppVersion">The exact Altinn.App version the app references, if it references one.</param>
+/// <param name="FormsAppLibraryVersion">The exact version of the forms app library, for a forms app.</param>
 /// <param name="AppSpec">The <see cref="AppSpecJson"/> of a release with a runtime version.</param>
-public sealed record ImageLabels(string RuntimeVersion, string AltinnAppVersion, string AppSpec);
+public sealed record ImageLabels(string RuntimeVersion, string FormsAppLibraryVersion, string AppSpec);
 
 /// <summary>What the runtime gives a deploy of a runtime version.</summary>
 /// <param name="Version">The runtime version.</param>

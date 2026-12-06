@@ -20,7 +20,7 @@ import (
 	"altinn.studio/pdf3/internal/telemetry/attr"
 	"altinn.studio/pdf3/internal/types"
 
-	sharedserviceowner "altinn.studio/common/serviceowner"
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
 )
 
 // stubGenerator returns a fixed PDF, or err when it is set.

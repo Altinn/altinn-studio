@@ -1,4 +1,4 @@
-package appcontract
+package app
 
 import (
 	"bytes"
@@ -20,19 +20,20 @@ var (
 	errOtherKind     = errors.New("the app spec is not " + APIVersion + " " + Kind)
 )
 
-// AppSpec is what an app needs from the runtime, as Designer records it on the release's image from the app's
-// deployment/app.yaml. Altinn.Studio.Common reads the file, and the fixtures in testdata/app-yaml show what it records.
-type AppSpec struct {
-	Spec       Spec   `json:"spec"`
-	APIVersion string `json:"apiVersion"`
-	Kind       string `json:"kind"`
+// Spec is what an app needs from the runtime, as Designer records it on the release's image from the app's
+// deployment/app.yaml. Altinn.Studio.Common reads the file, and the fixtures in src/common/app-contract/testdata/app-yaml
+// show what it records.
+type Spec struct {
+	Spec       SpecBody `json:"spec"`
+	APIVersion string   `json:"apiVersion"`
+	Kind       string   `json:"kind"`
 }
 
-// Spec holds the settings for every environment, and what each environment sets differently.
-type Spec struct {
+// SpecBody holds the settings for every environment, and what each environment sets differently.
+type SpecBody struct {
 	Settings
 
-	// RuntimeVersion is set only for an app without Altinn.App. The image label has the release's runtime version.
+	// RuntimeVersion is set only for an app that is not a forms app. The image label has the release's runtime version.
 	RuntimeVersion *int                `json:"runtimeVersion,omitempty"`
 	Environments   map[string]Settings `json:"environments,omitempty"`
 }
@@ -53,9 +54,14 @@ type Scaling struct {
 type HorizontalScaling struct {
 	Fixed       *FixedReplicas `json:"fixed,omitempty"`
 	Autoscaling *Autoscaling   `json:"autoscaling,omitempty"`
+	Single      *Single        `json:"single,omitempty"`
 }
 
-// FixedReplicas is the same number of replicas all the time.
+// Single is one instance, and never a second while one runs: a deploy stops the running instance before it starts the
+// new one, so the app is down for a moment. FixedReplicas with one replica runs two side by side for a moment instead.
+type Single struct{}
+
+// FixedReplicas is the same number of replicas all the time. Zero means the app is deployed but does not run.
 type FixedReplicas struct {
 	Replicas int `json:"replicas"`
 }
@@ -92,20 +98,20 @@ type Secrets struct {
 
 // ParseAppSpec reads the app spec from its image label. It refuses fields it does not know, so a spec from a later
 // Designer is never half read.
-func ParseAppSpec(label string) (AppSpec, error) {
-	var spec AppSpec
+func ParseAppSpec(label string) (Spec, error) {
+	var spec Spec
 	if err := decodeStrict([]byte(label), &spec); err != nil {
-		return AppSpec{}, fmt.Errorf("read the app spec: %w", err)
+		return Spec{}, fmt.Errorf("read the app spec: %w", err)
 	}
 	if spec.APIVersion != APIVersion || spec.Kind != Kind {
-		return AppSpec{}, fmt.Errorf("%w: it is %s %s", errOtherKind, spec.APIVersion, spec.Kind)
+		return Spec{}, fmt.Errorf("%w: it is %s %s", errOtherKind, spec.APIVersion, spec.Kind)
 	}
 	return spec, nil
 }
 
 // ForEnvironment returns the settings in an environment, by the name Designer uses, such as production or tt02. A
 // setting the environment has replaces the same setting as a whole: horizontal, vertical or secrets.
-func (s Spec) ForEnvironment(environment string) Settings {
+func (s SpecBody) ForEnvironment(environment string) Settings {
 	settings := s.Settings
 	override, ok := s.Environments[environment]
 	if !ok {
@@ -130,14 +136,20 @@ func (s Spec) ForEnvironment(environment string) Settings {
 	return settings
 }
 
-// UnmarshalJSON reads one of fixed and autoscaling.
+// UnmarshalJSON reads one of fixed, autoscaling and single.
 func (h *HorizontalScaling) UnmarshalJSON(data []byte) error {
 	type plain HorizontalScaling
 	var value plain
 	if err := decodeStrict(data, &value); err != nil {
 		return err
 	}
-	if (value.Fixed == nil) == (value.Autoscaling == nil) {
+	set := 0
+	for _, isSet := range []bool{value.Fixed != nil, value.Autoscaling != nil, value.Single != nil} {
+		if isSet {
+			set++
+		}
+	}
+	if set != 1 {
 		return fmt.Errorf("horizontal: %w", errNotOneVariant)
 	}
 	*h = HorizontalScaling(value)

@@ -1,0 +1,9 @@
+# expect: /spec/scaling/horizontal/autoscaling/min InvalidValue
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      autoscaling:
+        min: 0
+        max: 2

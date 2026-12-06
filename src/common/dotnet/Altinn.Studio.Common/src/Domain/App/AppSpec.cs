@@ -104,8 +104,20 @@ public abstract record HorizontalScaling
             Replicas = replicas;
         }
 
-        /// <summary>The number of replicas, from 1 to <see cref="MaxReplicas"/>.</summary>
+        /// <summary>
+        /// The number of replicas, from 0 to <see cref="MaxReplicas"/>. With 0 the app is deployed but does not run.
+        /// </summary>
         public int Replicas { get; }
+    }
+
+    /// <summary>
+    /// One instance, and never a second while one runs. A deploy stops the running instance before it starts the new
+    /// one, so the app is down for a moment during deploys and maintenance of the machines it runs on. Fixed with one
+    /// replica runs two side by side for a moment instead.
+    /// </summary>
+    public sealed record SingleInstance : HorizontalScaling
+    {
+        internal SingleInstance() { }
     }
 
     /// <summary>Between <see cref="Min"/> and <see cref="Max"/> replicas, by the app's CPU use.</summary>

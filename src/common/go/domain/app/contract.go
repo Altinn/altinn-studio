@@ -1,56 +1,43 @@
-// Package appcontract reads the contract between an app and the runtime, from the files beside it, and the app spec
-// that Designer records on a release's image.
-//
-// It reads the parts that Go components use. Altinn.Studio.Common reads all of it and refuses what it does not know,
-// so its tests check the files.
-package appcontract
+package app
 
 import (
-	"embed"
 	"encoding/json"
 	"fmt"
-	"path"
 	"sort"
 	"strconv"
 	"strings"
 )
 
-var (
-	//go:embed app-contract.json
-	contractJSON []byte
-
-	//go:embed runtime-versions/*.json
-	runtimeVersionFiles embed.FS
-)
-
 const runtimeVersionDirectory = "runtime-versions"
 
-// Contract is app-contract.json and the files of runtime-versions.
+// Contract is the contract between an app and the runtime: app-contract.json and the files of runtime-versions in
+// src/common/app-contract. It has the parts that Go components use. Altinn.Studio.Common reads all of it and refuses
+// what it does not know, so its tests check the files.
 type Contract struct {
 	ImageLabels     ImageLabels      `json:"imageLabels"`
-	FormApp         FormApp          `json:"formApp"`
+	FormsApp        FormsApp         `json:"formsApp"`
 	RuntimeVersions []RuntimeVersion `json:"-"`
 }
 
 // ImageLabels names the labels that record a release on its image.
 type ImageLabels struct {
-	RuntimeVersion   string `json:"runtimeVersion"`
-	AltinnAppVersion string `json:"altinnAppVersion"`
-	AppSpec          string `json:"appSpec"`
+	RuntimeVersion         string `json:"runtimeVersion"`
+	FormsAppLibraryVersion string `json:"formsAppLibraryVersion"`
+	AppSpec                string `json:"appSpec"`
 }
 
-// FormApp is what the contract says about apps on Altinn.App.
-type FormApp struct {
-	RuntimeVersions []FormAppRuntimeVersion `json:"runtimeVersions"`
+// FormsApp is what the contract says about forms apps.
+type FormsApp struct {
+	RuntimeVersions []FormsAppRuntimeVersion `json:"runtimeVersions"`
 }
 
-// FormAppRuntimeVersion is the runtime version that a range of Altinn.App versions implies.
-type FormAppRuntimeVersion struct {
-	AltinnAppVersions VersionRange `json:"altinnAppVersions"`
-	RuntimeVersion    int          `json:"runtimeVersion"`
+// FormsAppRuntimeVersion is the runtime version that a range of versions of the forms app library implies.
+type FormsAppRuntimeVersion struct {
+	LibraryVersions VersionRange `json:"libraryVersions"`
+	RuntimeVersion  int          `json:"runtimeVersion"`
 }
 
-// VersionRange is the Altinn.App versions from From, inclusive, to Before, exclusive.
+// VersionRange is the versions from From, inclusive, to Before, exclusive.
 type VersionRange struct {
 	From   string `json:"from"`
 	Before string `json:"before"`
@@ -115,38 +102,35 @@ type RuntimeDirectory struct {
 
 // Subdirectory is a subdirectory of the runtime directory.
 type Subdirectory struct {
-	Name  string `json:"name"`
-	Files []File `json:"files"`
+	Name  string        `json:"name"`
+	Files []RuntimeFile `json:"files"`
 }
 
-// File is a file the runtime writes into a subdirectory.
-type File struct {
+// RuntimeFile is a file the runtime writes into a subdirectory.
+type RuntimeFile struct {
 	Name     string `json:"name"`
 	Section  string `json:"section,omitempty"`
 	Optional bool   `json:"optional,omitempty"`
 }
 
-// Load reads the contract this package was built with.
-func Load() (Contract, error) {
-	var contract Contract
-	if err := json.Unmarshal(contractJSON, &contract); err != nil {
+// ParseContract reads a contract from app-contract.json and the files of runtime-versions by their names, such as
+// 9.json. A host loads them, such as from altinn.studio/app-contract.
+func ParseContract(contract []byte, runtimeVersionFiles map[string][]byte) (Contract, error) {
+	var parsed Contract
+	if err := json.Unmarshal(contract, &parsed); err != nil {
 		return Contract{}, fmt.Errorf("read app-contract.json: %w", err)
 	}
-	entries, err := runtimeVersionFiles.ReadDir(runtimeVersionDirectory)
-	if err != nil {
-		return Contract{}, fmt.Errorf("list %s: %w", runtimeVersionDirectory, err)
-	}
-	for _, entry := range entries {
-		version, err := readRuntimeVersion(entry.Name())
+	for name, content := range runtimeVersionFiles {
+		version, err := parseRuntimeVersion(name, content)
 		if err != nil {
 			return Contract{}, err
 		}
-		contract.RuntimeVersions = append(contract.RuntimeVersions, version)
+		parsed.RuntimeVersions = append(parsed.RuntimeVersions, version)
 	}
-	sort.Slice(contract.RuntimeVersions, func(i, j int) bool {
-		return contract.RuntimeVersions[i].Version < contract.RuntimeVersions[j].Version
+	sort.Slice(parsed.RuntimeVersions, func(i, j int) bool {
+		return parsed.RuntimeVersions[i].Version < parsed.RuntimeVersions[j].Version
 	})
-	return contract, nil
+	return parsed, nil
 }
 
 // RuntimeVersion returns the runtime version with the number. An older build does not know a later version, and
@@ -160,19 +144,12 @@ func (c Contract) RuntimeVersion(number int) (RuntimeVersion, bool) {
 	return RuntimeVersion{}, false
 }
 
-func readRuntimeVersion(name string) (RuntimeVersion, error) {
+func parseRuntimeVersion(name string, content []byte) (RuntimeVersion, error) {
 	number, err := strconv.Atoi(strings.TrimSuffix(name, ".json"))
 	if err != nil {
 		return RuntimeVersion{}, fmt.Errorf(
-			"%s/%s is not named for a runtime version: %w",
-			runtimeVersionDirectory,
-			name,
-			err,
+			"%s/%s is not named for a runtime version: %w", runtimeVersionDirectory, name, err,
 		)
-	}
-	content, err := runtimeVersionFiles.ReadFile(path.Join(runtimeVersionDirectory, name))
-	if err != nil {
-		return RuntimeVersion{}, fmt.Errorf("read %s/%s: %w", runtimeVersionDirectory, name, err)
 	}
 	var version RuntimeVersion
 	if err := json.Unmarshal(content, &version); err != nil {

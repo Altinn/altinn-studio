@@ -13,10 +13,10 @@ namespace Altinn.Studio.Common.Domain.App;
 /// could say more.
 /// A project gets the properties and package references of the nearest <c>Directory.Build.props</c> and the
 /// central package versions of the nearest <c>Directory.Packages.props</c>, as MSBuild imports them. The app's
-/// Altinn.App package is the first of <see cref="AltinnAppPackage.PackageNames"/> that
+/// Altinn.App package is the first of <see cref="FormsAppLibrary.PackageNames"/> that
 /// <see cref="AppDescription.AppProject"/> references, or else the first that a project it references does, since
 /// the app's project may get it through a library project of its own. A project that the app's project does not
-/// reference, such as its tests, says that the app is a form app but not which contract it is on.
+/// reference, such as its tests, says that the app is a forms app but not which contract it is on.
 /// Designer takes every app it cannot prove to be on v9 for one on v8, which is a decision for a caller to make.
 /// </remarks>
 public sealed class AppDescriptionReader : IAppSourceReader
@@ -124,24 +124,24 @@ public sealed class AppDescriptionReader : IAppSourceReader
 
         ProjectDescription? appProject = appProjectPath is null ? null : described[appProjectPath];
         ValueList<ProjectDescription> all = [.. projects];
-        PackageReference? reference = FindAltinnAppReference(appProject, described);
-        AltinnAppPackage? package = null;
-        _ = reference is not null && AltinnAppPackage.TryParse(reference, out package);
+        PackageReference? reference = FindLibraryReference(appProject, described);
+        FormsAppLibrary? package = null;
+        _ = reference is not null && FormsAppLibrary.TryParse(reference, out package);
         AppFrontendVersion? frontend = _frontendVersion;
-        bool frontendOfV8 = frontend is { Major: <= AppDescription.FormApp.LastV8FrontendMajor };
+        bool frontendOfV8 = frontend is { Major: <= AppDescription.FormsApp.LastV8FrontendMajor };
 
         // The package says which contract the app is on. A page that loads an app frontend of v8 contradicts a
         // package of v9, and is the proof of v8 when the repository has no reference to Altinn.App at all.
         if (reference is not null && package is { Major: > LastV8Major })
         {
             return frontend is not null && frontendOfV8
-                ? new AppDescription.FormApp.Inconsistent(appProject, all, reference, frontend, package)
-                : new AppDescription.FormApp.V9OrLater(appProject, all, reference, frontend, package, _v9.Build());
+                ? new AppDescription.FormsApp.Inconsistent(appProject, all, reference, frontend, package)
+                : new AppDescription.FormsApp.V9OrLater(appProject, all, reference, frontend, package, _v9.Build());
         }
 
         if (package is not null)
         {
-            return new AppDescription.FormApp.V8OrEarlier(appProject, all, reference, frontend, package);
+            return new AppDescription.FormsApp.V8OrEarlier(appProject, all, reference, frontend, package);
         }
 
         if (reference is not null)
@@ -160,14 +160,14 @@ public sealed class AppDescriptionReader : IAppSourceReader
 
         if (frontendOfV8)
         {
-            return new AppDescription.FormApp.V8OrEarlier(appProject, all, null, frontend, null);
+            return new AppDescription.FormsApp.V8OrEarlier(appProject, all, null, frontend, null);
         }
 
         return frontend is not null
             ? Unknown(UnknownContractReason.FrontendNotOfV8)
             : new AppDescription.Unrecognized(appProject, all);
 
-        AppDescription.FormApp.UnknownContract Unknown(UnknownContractReason reason) =>
+        AppDescription.FormsApp.UnknownContract Unknown(UnknownContractReason reason) =>
             new(appProject, all, reference, frontend, reason);
     }
 
@@ -516,7 +516,7 @@ public sealed class AppDescriptionReader : IAppSourceReader
 
     // The Altinn.App reference of the app's project, or else of the nearest project it references, also through
     // other projects.
-    private static PackageReference? FindAltinnAppReference(
+    private static PackageReference? FindLibraryReference(
         ProjectDescription? appProject,
         Dictionary<AppFilePath, ProjectDescription> projects
     )
@@ -532,7 +532,7 @@ public sealed class AppDescriptionReader : IAppSourceReader
         while (queue.Count > 0)
         {
             ProjectDescription project = queue.Dequeue();
-            if (FindAltinnAppReference(project) is { } reference)
+            if (FindLibraryReference(project) is { } reference)
             {
                 return reference;
             }
@@ -558,7 +558,7 @@ public sealed class AppDescriptionReader : IAppSourceReader
     {
         foreach (ProjectDescription project in projects)
         {
-            if (FindAltinnAppReference(project) is not null)
+            if (FindLibraryReference(project) is not null)
             {
                 return true;
             }
@@ -567,14 +567,14 @@ public sealed class AppDescriptionReader : IAppSourceReader
         return false;
     }
 
-    private static PackageReference? FindAltinnAppReference(ProjectDescription project)
+    private static PackageReference? FindLibraryReference(ProjectDescription project)
     {
         if (project is not ProjectDescription.WellFormed wellFormed)
         {
             return null;
         }
 
-        foreach (string name in AltinnAppPackage.PackageNames)
+        foreach (string name in FormsAppLibrary.PackageNames)
         {
             foreach (PackageReference reference in wellFormed.PackageReferences)
             {

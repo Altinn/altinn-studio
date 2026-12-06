@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"altinn.studio/common/app"
-	"altinn.studio/common/serviceowner"
+	"altinn.studio/common/domain/app"
+	"altinn.studio/common/domain/serviceowner"
 )
 
 // Header is the request header the platform's APIs read the token from.

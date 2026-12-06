@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"os"
 
-	"altinn.studio/common/serviceowner"
+	"altinn.studio/common/domain/serviceowner"
 )
 
 const (

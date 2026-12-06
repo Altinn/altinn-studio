@@ -87,7 +87,7 @@ internal static class AppCollector
             errors.AddRange(generated.Where(d => !Generators.Threw(d) && d.Severity == DiagnosticSeverity.Error));
 
             // An app may build the app library from its own source. What that source uses of itself is not a use.
-            if (AltinnAppPackage.IsLibraryAssembly(compilation.AssemblyName))
+            if (FormsAppLibrary.IsLibraryAssembly(compilation.AssemblyName))
             {
                 continue;
             }
@@ -145,7 +145,7 @@ internal static class AppCollector
         string? assetsFile = AssetsFile(appProject.CompilationOutputInfo.AssemblyPath, projectFile, appDir);
         using ProjectAssets? assets = assetsFile is null ? null : ProjectAssets.ReadFile(assetsFile);
         List<SymbolUse> found = uses.ToList();
-        AltinnAppPackage? libraryPackage = assets is null ? null : CompiledLibraryPackage(assets, libraryFiles);
+        FormsAppLibrary? libraryPackage = assets is null ? null : CompiledLibraryPackage(assets, libraryFiles);
         if (
             assets is not null
             && libraryPackage is not null
@@ -220,8 +220,8 @@ internal static class AppCollector
 
     /// <summary>
     /// The version of the app library that a project ships with: the package of the first of
-    /// <see cref="AltinnAppPackage.LibraryPackageNames"/> whose assembly its compilation references from one of
-    /// <see cref="AltinnAppPackage.PackageNames"/>, which is <c>Altinn.App.Api</c>, or <c>Altinn.App.Core</c> without
+    /// <see cref="FormsAppLibrary.LibraryPackageNames"/> whose assembly its compilation references from one of
+    /// <see cref="FormsAppLibrary.PackageNames"/>, which is <c>Altinn.App.Api</c>, or <c>Altinn.App.Core</c> without
     /// it. A restore can resolve several, such as a published <c>Altinn.App.Core</c> that a package depends on beside
     /// a build of a pull request, but MSBuild compiles against one of the assemblies of a name and copies that one to
     /// the build's output. <c>null</c> when none comes from a package, such as with a project reference to the app
@@ -229,21 +229,21 @@ internal static class AppCollector
     /// </summary>
     /// <param name="assets">The project's restored packages.</param>
     /// <param name="libraryFiles">The app library assemblies the compilation references, and their files.</param>
-    internal static AltinnAppPackage? CompiledLibraryPackage(
+    internal static FormsAppLibrary? CompiledLibraryPackage(
         ProjectAssets assets,
         IReadOnlyList<(string Assembly, string File)> libraryFiles
     )
     {
-        foreach (string name in AltinnAppPackage.LibraryPackageNames)
+        foreach (string name in FormsAppLibrary.LibraryPackageNames)
         {
             foreach ((string assembly, string file) in libraryFiles)
             {
                 if (
                     assembly == name
                     && assets.PackageOf(file) is { } package
-                    && AltinnAppPackage.TryParse(
+                    && FormsAppLibrary.TryParse(
                         new PackageReference(package.Name, package.Version),
-                        out AltinnAppPackage? library
+                        out FormsAppLibrary? library
                     )
                 )
                 {
@@ -268,7 +268,7 @@ internal static class AppCollector
     /// <param name="uses">The uses found, of which those in tests do not count.</param>
     internal static string? MixedLibraryNote(
         ProjectAssets assets,
-        AltinnAppPackage libraryPackage,
+        FormsAppLibrary libraryPackage,
         IEnumerable<(string Assembly, string File)> libraryFiles,
         IEnumerable<SymbolUse> uses
     )
@@ -286,7 +286,7 @@ internal static class AppCollector
                     && (
                         !package.Version.Equals(libraryPackage.Version, StringComparison.OrdinalIgnoreCase)
                         || package.Name.EndsWith(
-                            AltinnAppPackage.ExperimentalSuffix,
+                            FormsAppLibrary.ExperimentalSuffix,
                             StringComparison.OrdinalIgnoreCase
                         ) != libraryPackage.IsExperimental
                     )
