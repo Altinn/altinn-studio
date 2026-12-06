@@ -55,10 +55,12 @@ export class OnProcessTaskRemoveHandler {
     }
 
     if (taskType === 'payment') {
-      const ruleId = new PaymentPolicyBuilder(this.org, this.app).getPolicyRuleId(id);
+      const paymentPolicyBuilder = new PaymentPolicyBuilder(this.org, this.app);
       this.mutateApplicationPolicy({
         ...this.currentPolicy,
-        rules: this.currentPolicy.rules.filter((rule) => rule.ruleId !== ruleId),
+        rules: this.currentPolicy.rules.filter(
+          (rule) => !paymentPolicyBuilder.isPolicyRuleForTask(rule, id),
+        ),
       });
     }
   }

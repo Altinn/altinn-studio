@@ -12,6 +12,7 @@ import { EditDataTypes } from './EditDataTypes';
 import { useBpmnApiContext } from '../../../contexts/BpmnApiContext';
 import { EditActions } from './EditActions';
 import { EditPolicy } from './EditPolicy';
+import { PaymentPolicyWarning } from './PaymentPolicyWarning';
 import { EditDataTypesToSign } from './EditDataTypesToSign';
 import { EditUniqueFromSignaturesInDataTypes } from './EditUniqueFromSignaturesInDataTypes';
 import { StudioModeler } from '../../../utils/bpmnModeler/StudioModeler';
@@ -61,6 +62,7 @@ export const ConfigContent = (): React.ReactElement => {
     <ConfigContentContainer className={classes.sectionHeader}>
       <div className={classes.configContent}>
         <MainSettingsHeader />
+        {bpmnDetails.taskType === 'payment' && <PaymentPolicyWarning />}
         <EditTaskId />
         {taskHasConnectedLayoutSet && (
           <EditDataTypes
