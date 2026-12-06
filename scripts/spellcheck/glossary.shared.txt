@@ -70,6 +70,8 @@ cmd         # the Cmd key in shortcut hints
 com         # slack.com
 condarc
 config
+cshtml
+csproj
 devtool
 ecdsa
 fsck
@@ -129,8 +131,10 @@ metadatanavn
 oid         # the "oid" claim named in the OIDC admin help text
 pagebreak
 pageref
+runtimeversion
 showaddbutton
 taxform     # "taxform-2019", an example app name
+tt
 
 # Component names displayed verbatim from the generated App catalog
 accordiongroup

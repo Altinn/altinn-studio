@@ -50,6 +50,20 @@ public class ReleaseAcceptorStudioOidcTests : StudioOidcGiteaIntegrationTestsBas
         Assert.Equal(9, release.RuntimeVersion.Number);
     }
 
+    [Fact]
+    public async Task Accept_AcceptsTheCommitTheBranchNamesInARealGitea()
+    {
+        (string repository, string commit) = await CreateRepository(("App/App.csproj", Project));
+        using JsonDocument repo = JsonDocument.Parse(
+            await GiteaFixture.GiteaClient.Value.GetStringAsync($"repos/{GiteaConstants.TestOrgUsername}/{repository}")
+        );
+        string branch = repo.RootElement.GetProperty("default_branch").GetString();
+
+        AcceptedCommit accepted = await AcceptCommit(repository, branch);
+
+        Assert.Equal(commit, accepted.Commit);
+    }
+
     [Theory]
     [InlineData("App/App.csproj export-ignore\n", "export-ignore")]
     [InlineData("App/App.csproj export-subst\n", "export-subst")]
@@ -69,7 +83,10 @@ public class ReleaseAcceptorStudioOidcTests : StudioOidcGiteaIntegrationTestsBas
         Assert.Equal(attribute, problem.Values["attribute"]);
     }
 
-    private Task<AcceptedRelease> Accept(string repository, string commit)
+    private async Task<AcceptedRelease> Accept(string repository, string commit) =>
+        (await AcceptCommit(repository, commit)).Release;
+
+    private Task<AcceptedCommit> AcceptCommit(string repository, string targetCommitish)
     {
         var gitea = new GiteaClient(
             new ServiceRepositorySettings(),
@@ -81,7 +98,7 @@ public class ReleaseAcceptorStudioOidcTests : StudioOidcGiteaIntegrationTestsBas
         return new ReleaseAcceptor(gitea, _contract).Accept(
             GiteaConstants.TestOrgUsername,
             repository,
-            commit,
+            targetCommitish,
             CancellationToken.None
         );
     }

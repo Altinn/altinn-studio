@@ -81,12 +81,15 @@ public class ReleaseService : IReleaseService
         release.PopulateBaseProperties(release.Org, release.App, httpContext);
 
         await ValidateUniquenessOfRelease(release, cancellationToken);
-        AcceptedRelease accepted = await _releaseAcceptor.Accept(
+        // The release and its build are of the commit the target names now, also when it names a branch.
+        AcceptedCommit acceptedCommit = await _releaseAcceptor.Accept(
             release.Org,
             release.App,
             release.TargetCommitish,
             cancellationToken
         );
+        release.TargetCommitish = acceptedCommit.Commit;
+        AcceptedRelease accepted = acceptedCommit.Release;
         IReadOnlyDictionary<string, string> record = accepted.Record();
 
         var (deployToken, authHeaderName) = await GetDeployTokenAsync(httpContext);
@@ -118,6 +121,7 @@ public class ReleaseService : IReleaseService
             AppRuntimeVersion = Label(record, _contract.ImageLabels.RuntimeVersion),
             AppFormsAppLibraryVersion = Label(record, _contract.ImageLabels.FormsAppLibraryVersion),
             AppSpec = Label(record, _contract.ImageLabels.AppSpec),
+            AppFormsAppLibraryFirstWithRuntimeVersion = _contract.FormsAppRuntimeVersions[0].From.Value,
         };
 
         // NOTE: these codepaths are sensitive to leaving partial state/progress if the user/caller

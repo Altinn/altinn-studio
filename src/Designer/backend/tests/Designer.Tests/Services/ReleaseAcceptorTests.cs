@@ -30,9 +30,13 @@ public class ReleaseAcceptorTests
 
     private readonly Mock<IGiteaClient> _gitea = new();
     private readonly Dictionary<string, string> _files = new(StringComparer.Ordinal);
+    private string _archivedCommit = Commit;
 
     public ReleaseAcceptorTests()
     {
+        _gitea
+            .Setup(g => g.GetLatestCommitOnBranch(Org, App, Commit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Commit);
         _gitea
             .Setup(g => g.GetArchiveAsync(Org, App, Commit, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Archive());
@@ -103,8 +107,191 @@ public class ReleaseAcceptorTests
 
         await Accept();
 
+        _gitea.Verify(g => g.GetLatestCommitOnBranch(Org, App, Commit, It.IsAny<CancellationToken>()), Times.Once);
         _gitea.Verify(g => g.GetArchiveAsync(Org, App, Commit, It.IsAny<CancellationToken>()), Times.Once);
         _gitea.VerifyNoOtherCalls();
+    }
+
+    // The build gets the same commit, so a branch that moves in between cannot give it another.
+    [Fact]
+    public async Task Accept_AcceptsTheCommitABranchNamesNow()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _gitea
+            .Setup(g => g.GetLatestCommitOnBranch(Org, App, "master", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Commit);
+
+        AcceptedCommit accepted = await new ReleaseAcceptor(_gitea.Object, Contract).Accept(
+            Org,
+            App,
+            "master",
+            CancellationToken.None
+        );
+
+        Assert.Equal(Commit, accepted.Commit);
+        _gitea.Verify(g => g.GetArchiveAsync(Org, App, Commit, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("main")]
+    public async Task Accept_FailsWhenGiteaNamesNoCommit(string commit)
+    {
+        _gitea
+            .Setup(g => g.GetLatestCommitOnBranch(Org, App, Commit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(commit);
+
+        await Assert.ThrowsAsync<ReleaseArchiveException>(Accept);
+    }
+
+    [Theory]
+    [InlineData("an empty body")]
+    [InlineData("an empty archive")]
+    [InlineData("a trailer cut short")]
+    [InlineData("a wrong checksum")]
+    [InlineData("a wrong length")]
+    [InlineData("data after the trailer")]
+    [InlineData("a changed byte")]
+    [InlineData("a tar cut short")]
+    public async Task Accept_FailsForAnArchiveThatIsNotWhole(string damage)
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        byte[] whole = Archive().ToArray();
+        byte[] damaged = damage switch
+        {
+            "an empty body" => [],
+            "an empty archive" => Gzip(new byte[1024]).ToArray(),
+            "a trailer cut short" => whole[..^3],
+            "a wrong checksum" => Flip(whole, whole.Length - 8),
+            "a wrong length" => Flip(whole, whole.Length - 1),
+            "data after the trailer" => [.. whole, 0],
+            "a changed byte" => Flip(Gzip(Tar(), CompressionLevel.NoCompression).ToArray(), 2048),
+            "a tar cut short" => Gzip(Tar()[..1536]).ToArray(),
+            _ => throw new ArgumentException(damage),
+        };
+        _gitea
+            .Setup(g => g.GetArchiveAsync(Org, App, Commit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new MemoryStream(damaged));
+
+        await Assert.ThrowsAsync<ReleaseArchiveException>(Accept);
+    }
+
+    [Fact]
+    public async Task Accept_FailsForAnEntryOutsideTheRepositorysFolder()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _entries.Add(File("other/notes.txt", "notes"));
+
+        await Assert.ThrowsAsync<ReleaseArchiveException>(Accept);
+    }
+
+    [Theory]
+    [InlineData("fedcba9876543210fedcba9876543210fedcba98")]
+    [InlineData(null)]
+    public async Task Accept_FailsForAnArchiveOfAnotherCommit(string archivedCommit)
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _archivedCommit = archivedCommit;
+
+        await Assert.ThrowsAsync<ReleaseArchiveException>(Accept);
+    }
+
+    [Theory]
+    [InlineData("app/App/App.csproj")]
+    [InlineData("app/.gitattributes")]
+    public async Task Accept_FailsForAFileItReadsTwice(string name)
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _files[".gitattributes"] = "* text=auto";
+        _entries.Add(File(name, Project("8.0.0")));
+
+        await Assert.ThrowsAsync<ReleaseArchiveException>(Accept);
+    }
+
+    [Fact]
+    public async Task Accept_FailsWhenGiteaStopsSendingTheArchive()
+    {
+        _gitea
+            .Setup(g => g.GetArchiveAsync(Org, App, Commit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new StalledStream());
+
+        await Assert.ThrowsAsync<ReleaseArchiveException>(() =>
+            new ReleaseAcceptor(_gitea.Object, Contract, TimeSpan.FromMilliseconds(200), 1L << 30).Accept(
+                Org,
+                App,
+                Commit,
+                CancellationToken.None
+            )
+        );
+    }
+
+    // The headers count too: these hold more than the limit, though the entries have no data.
+    [Fact]
+    public async Task Accept_CountsWhatItReadsAgainstTheLimit()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _entries.Add(
+            new PaxTarEntry(
+                TarEntryType.RegularFile,
+                "app/notes.txt",
+                new Dictionary<string, string> { ["comment"] = new string('x', 100_000) }
+            )
+        );
+
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(() =>
+            new ReleaseAcceptor(_gitea.Object, Contract, TimeSpan.FromMinutes(1), 64 << 10).Accept(
+                Org,
+                App,
+                Commit,
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal("RepositoryTooLarge", Assert.Single(ex.Problems).Kind);
+    }
+
+    // The tar reader holds a header in memory, so reading stops in a header past the limit, not after it.
+    [Fact]
+    public async Task Accept_StopsReadingInsideAHeaderPastTheLimit()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _entries.Add(
+            new PaxTarEntry(
+                TarEntryType.RegularFile,
+                "app/notes.txt",
+                new Dictionary<string, string> { ["comment"] = new string('x', 4 << 20) }
+            )
+        );
+        var archive = new CountingStream(Gzip(Tar(), CompressionLevel.NoCompression));
+        _gitea.Setup(g => g.GetArchiveAsync(Org, App, Commit, It.IsAny<CancellationToken>())).ReturnsAsync(archive);
+
+        await Assert.ThrowsAsync<ReleaseRefusedException>(() =>
+            new ReleaseAcceptor(_gitea.Object, Contract, TimeSpan.FromMinutes(1), 64 << 10).Accept(
+                Org,
+                App,
+                Commit,
+                CancellationToken.None
+            )
+        );
+
+        Assert.True(archive.BytesRead < 1 << 20, $"It read {archive.BytesRead} bytes.");
+    }
+
+    [Fact]
+    public async Task Accept_CountsTheGitAttributesFilesItReads()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        for (int i = 0; i < 198; i++)
+        {
+            _files[$"lib/Lib{i}/Lib{i}.csproj"] = "<Project />";
+        }
+
+        _files[".gitattributes"] = "* text=auto";
+        Assert.IsType<AcceptedRelease.OnRuntimeVersion>(await Accept());
+
+        _files["App/.gitattributes"] = "* text=auto";
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
+        Assert.Equal("TooManyFiles", Assert.Single(ex.Problems).Kind);
     }
 
     [Fact]
@@ -120,6 +307,21 @@ public class ReleaseAcceptorTests
         Assert.Equal("UnknownField", problem.Kind);
         Assert.Equal("/spec/replicaCount", problem.Path);
         Assert.Equal("replicaCount", problem.Values["name"]);
+    }
+
+    // The YAML library Designer uses builds its tree by recursion, so a file this deep would end the process.
+    [Fact]
+    public async Task Accept_StopsForADeploymentFileNestedTooDeep()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _files["deployment/app.yaml"] = "spec: " + new string('[', 200_000);
+
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
+
+        Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
+        ReleaseProblem problem = Assert.Single(ex.Problems);
+        Assert.Equal("TooDeep", problem.Kind);
+        Assert.Equal(32, problem.Values["maxDepth"]);
     }
 
     [Fact]
@@ -249,15 +451,27 @@ public class ReleaseAcceptorTests
         Assert.IsType<AcceptedRelease.WithoutRuntimeVersion>(await Accept());
     }
 
-    private Task<AcceptedRelease> Accept() =>
-        new ReleaseAcceptor(_gitea.Object, Contract).Accept(Org, App, Commit, CancellationToken.None);
+    private async Task<AcceptedRelease> Accept() =>
+        (await new ReleaseAcceptor(_gitea.Object, Contract).Accept(Org, App, Commit, CancellationToken.None)).Release;
 
     // The archive Gitea makes, with the repository in a folder of its name.
-    private MemoryStream Archive()
+    private MemoryStream Archive() => Gzip(Tar());
+
+    // What git archive writes: a header with the commit, then the repository in a folder of its name.
+    private byte[] Tar()
     {
         using var tar = new MemoryStream();
         using (var writer = new TarWriter(tar, TarEntryFormat.Pax, leaveOpen: true))
         {
+            if (_archivedCommit is not null)
+            {
+                writer.WriteEntry(
+                    new PaxGlobalExtendedAttributesTarEntry(
+                        new Dictionary<string, string> { ["comment"] = _archivedCommit }
+                    )
+                );
+            }
+
             writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, "app/"));
             foreach ((string path, string content) in _files)
             {
@@ -270,16 +484,23 @@ public class ReleaseAcceptorTests
             }
         }
 
-        return Gzip(tar.ToArray());
+        return tar.ToArray();
+    }
+
+    private static byte[] Flip(byte[] data, int index)
+    {
+        byte[] flipped = (byte[])data.Clone();
+        flipped[index] ^= 0xFF;
+        return flipped;
     }
 
     private static PaxTarEntry File(string name, string content) =>
         new(TarEntryType.RegularFile, name) { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(content)) };
 
-    private static MemoryStream Gzip(byte[] tar)
+    private static MemoryStream Gzip(byte[] tar, CompressionLevel level = CompressionLevel.Fastest)
     {
         var archive = new MemoryStream();
-        using (var gzip = new GZipStream(archive, CompressionLevel.Fastest, leaveOpen: true))
+        using (var gzip = new GZipStream(archive, level, leaveOpen: true))
         {
             gzip.Write(tar);
         }
@@ -312,4 +533,93 @@ public class ReleaseAcceptorTests
 
     private static string Project(string libraryVersion) =>
         $"<Project Sdk=\"Microsoft.NET.Sdk.Web\"><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{libraryVersion}\" /></ItemGroup></Project>";
+
+    // A body that never sends more, as a stalled connection would.
+    private sealed class StalledStream : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken
+        ) => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush() { }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    // A stream that counts what is read from it.
+    private sealed class CountingStream(Stream inner) : Stream
+    {
+        public long BytesRead { get; private set; }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int read = inner.Read(buffer, offset, count);
+            BytesRead += read;
+            return read;
+        }
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default
+        )
+        {
+            int read = await inner.ReadAsync(buffer, cancellationToken);
+            BytesRead += read;
+            return read;
+        }
+
+        public override void Flush() { }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }

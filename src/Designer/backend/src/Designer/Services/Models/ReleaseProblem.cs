@@ -42,6 +42,8 @@ public sealed record ReleaseProblem(string Kind, string? Path, IReadOnlyDictiona
         {
             AppSpecProblem.NotUtf8 => At(problem),
             AppSpecProblem.NotYaml p => At(p, ("line", p.Line), ("column", p.Column)),
+            AppSpecProblem.TooDeep p => At(p, ("line", p.Line), ("column", p.Column), ("maxDepth", p.MaxDepth)),
+            AppSpecProblem.RecordTooLarge p => At(p, ("maxKibibytes", p.MaxKibibytes)),
             AppSpecProblem.Empty => At(problem),
             AppSpecProblem.SeveralDocuments p => At(p, ("count", p.Count)),
             AppSpecProblem.AnchorOrAlias => At(problem),

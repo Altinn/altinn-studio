@@ -42,6 +42,7 @@ public class ReleaseServiceTest
     private readonly Mock<IReleaseRepository> _releaseRepository;
     private readonly Mock<IAppScopesService> _appScopesService;
     private const string Spec = """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}""";
+    private const string Sha = "eec136ac2d31cf984d2053df79f181b99c3b4db5";
 
     private readonly Mock<IReleaseAcceptor> _releaseAcceptor = new();
     private readonly Mock<IAzureDevOpsBuildClient> _azureDevOpsBuildClient;
@@ -72,7 +73,7 @@ public class ReleaseServiceTest
             .Setup(r =>
                 r.Accept(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())
             )
-            .ReturnsAsync(AcceptedReleases.Of("8.11.0"));
+            .ReturnsAsync(new AcceptedCommit(Sha, AcceptedReleases.Of("8.11.0")));
     }
 
     [Fact]
@@ -89,7 +90,7 @@ public class ReleaseServiceTest
         };
         _releaseAcceptor
             .Setup(r => r.Accept(_org, _app, releaseEntity.TargetCommitish, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(AcceptedReleases.Of("9.0.0"));
+            .ReturnsAsync(new AcceptedCommit(Sha, AcceptedReleases.Of("9.0.0")));
         _releaseRepository
             .Setup(r =>
                 r.Get(
@@ -114,7 +115,10 @@ public class ReleaseServiceTest
             b =>
                 b.QueueAsync(
                     It.Is<QueueBuildParameters>(p =>
-                        p.AppRuntimeVersion == "9" && p.AppFormsAppLibraryVersion == "9.0.0" && p.AppSpec == Spec
+                        p.AppRuntimeVersion == "9"
+                        && p.AppFormsAppLibraryVersion == "9.0.0"
+                        && p.AppSpec == Spec
+                        && p.AppFormsAppLibraryFirstWithRuntimeVersion == "9.0.0-rc.1"
                     ),
                     It.IsAny<int>(),
                     It.IsAny<CancellationToken>()
@@ -130,6 +134,57 @@ public class ReleaseServiceTest
                         && release.BuildInputs.ReleaseRecord["studio.altinn.app.spec"] == Spec
                     )
                 ),
+            Times.Once
+        );
+    }
+
+    // A branch can move between accepting the release and building it, so both use the commit it names when accepted.
+    [Fact]
+    public async Task CreateAsync_BuildsAndRecordsTheCommitTheTargetNamed()
+    {
+        ReleaseEntity releaseEntity = new()
+        {
+            TagName = "1",
+            Name = "1",
+            Body = "test-app",
+            TargetCommitish = "master",
+            Org = _org,
+            App = _app,
+        };
+        _releaseAcceptor
+            .Setup(r => r.Accept(_org, _app, "master", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AcceptedCommit(Sha, AcceptedReleases.Of("9.0.0")));
+        _releaseRepository
+            .Setup(r =>
+                r.Get(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<List<string>>(),
+                    It.IsAny<List<string>>()
+                )
+            )
+            .ReturnsAsync(new List<ReleaseEntity>());
+        _releaseRepository
+            .Setup(r => r.Create(It.IsAny<ReleaseEntity>()))
+            .ReturnsAsync(GetReleases("createdRelease.json").First());
+        _azureDevOpsBuildClient
+            .Setup(b => b.QueueAsync(It.IsAny<QueueBuildParameters>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GetBuild());
+
+        await CreateReleaseService().CreateAsync(releaseEntity);
+
+        _azureDevOpsBuildClient.Verify(
+            b =>
+                b.QueueAsync(
+                    It.Is<QueueBuildParameters>(p => p.AppCommitId == Sha),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+        _releaseRepository.Verify(
+            r => r.Create(It.Is<ReleaseEntity>(release => release.TargetCommitish == Sha)),
             Times.Once
         );
     }
@@ -431,7 +486,7 @@ public class ReleaseServiceTest
             .Setup(r =>
                 r.Accept(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())
             )
-            .ReturnsAsync(AcceptedReleases.Of(version, includeUtf8Bom));
+            .ReturnsAsync(new AcceptedCommit(Sha, AcceptedReleases.Of(version, includeUtf8Bom)));
     }
 
     [Fact]
