@@ -115,6 +115,28 @@ public sealed class RuntimeVersionDecisionTests
     }
 
     [Fact]
+    public void Decide_StopsForAV9AppWhoseIndexPageLoadsTheFrontendOfV8()
+    {
+        AppDescription app = Describe(
+            ("App/App.csproj", Project("Altinn.App.Api", "9.0.0")),
+            ("App/views/Home/Index.cshtml", Index("4.37.0"))
+        );
+
+        AssertStopped(RuntimeVersionStopReason.InconsistentApp, Decide(app, spec: null));
+    }
+
+    [Fact]
+    public void Decide_GivesLegacyToAPreviewWhoseIndexPageLoadsTheFrontendOfV8()
+    {
+        AppDescription app = Describe(
+            ("App/App.csproj", Project("Altinn.App.Api", "9.0.0-preview.17")),
+            ("App/views/Home/Index.cshtml", Index("4.37.0"))
+        );
+
+        Assert.IsType<RuntimeVersionDecision.Legacy>(Decide(app, spec: null));
+    }
+
+    [Fact]
     public void Decide_TakesTheRuntimeVersionAnAppOfAnotherKindSets()
     {
         Assert.Equal(

@@ -19,8 +19,25 @@ public abstract record RuntimeVersionDecision
     /// <param name="app">What the app's files say about it.</param>
     /// <param name="spec">The app's <c>deployment/app.yaml</c>, or <c>null</c> when it has none.</param>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
-    public static RuntimeVersionDecision Decide(AppDescription app, AppSpec? spec, AppContract contract) =>
-        Package(app) is { } package ? DecideFormApp(package, spec, contract) : DecideOther(app, spec, contract);
+    public static RuntimeVersionDecision Decide(AppDescription app, AppSpec? spec, AppContract contract)
+    {
+        if (Package(app) is not { } package)
+        {
+            return DecideOther(app, spec, contract);
+        }
+
+        RuntimeVersionDecision decision = DecideFormApp(package, spec, contract);
+
+        // A v9 backend with the frontend of v8 is on no runtime version, and would not work on any.
+        return decision is Decided && app is AppDescription.FormApp.Inconsistent inconsistent
+            ? new Stopped(
+                RuntimeVersionStopReason.InconsistentApp,
+                $"The app references {package.Name} {package.Version}, but {AppFrontendVersionReader.IndexPath} "
+                    + $"loads app frontend {inconsistent.FrontendVersion?.Value}, which goes with v8. Run studioctl "
+                    + "app upgrade, which moves the page's customizations to v9, or remove the page."
+            )
+            : decision;
+    }
 
     private static RuntimeVersionDecision DecideFormApp(AltinnAppPackage package, AppSpec? spec, AppContract contract)
     {
@@ -189,6 +206,12 @@ public enum RuntimeVersionStopReason
 
     /// <summary>An app without Altinn.App does not set <c>spec.runtimeVersion</c>.</summary>
     RuntimeVersionMissing,
+
+    /// <summary>
+    /// The app's Altinn.App package implies a runtime version, but its index page loads an app frontend that goes with
+    /// v8.
+    /// </summary>
+    InconsistentApp,
 
     /// <summary>
     /// The app is on a runtime version this build does not know, so an older tool can tell its user to update.
