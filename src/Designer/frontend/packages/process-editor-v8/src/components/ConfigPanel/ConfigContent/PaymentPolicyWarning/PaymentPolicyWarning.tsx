@@ -13,7 +13,7 @@ export const PaymentPolicyWarning = (): React.ReactElement | null => {
   const { bpmnDetails } = useBpmnContext();
   const { data: policy } = useAppPolicyQuery(org, app);
 
-  if (!policy || canUsersPayInTask(policy.rules, org, bpmnDetails.id)) return null;
+  if (!policy || canUsersPayInTask(policy.rules, { org, app, taskId: bpmnDetails.id })) return null;
 
   return (
     <StudioAlert data-color='warning'>
