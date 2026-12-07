@@ -129,9 +129,9 @@ public abstract record HorizontalScaling
     }
 
     /// <summary>
-    /// One instance, and never a second while one runs. A deploy stops the running instance before it starts the new
-    /// one, so the app is down for a moment during deploys and maintenance of the machines it runs on. Fixed with one
-    /// replica runs two side by side for a moment instead.
+    /// One instance. A deploy stops the running instance before it starts the new one, so the app is down for a
+    /// moment. An instance the cluster replaces, such as when a pod is evicted or its machine drained, can run beside
+    /// its replacement for a moment. Fixed with one replica runs two side by side for a moment during a deploy instead.
     /// </summary>
     public sealed record SingleInstance : HorizontalScaling
     {

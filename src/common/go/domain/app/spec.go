@@ -65,8 +65,9 @@ type HorizontalScaling struct {
 	Single      *Single        `json:"single,omitempty"`
 }
 
-// Single is one instance, and never a second while one runs: a deploy stops the running instance before it starts the
-// new one, so the app is down for a moment. FixedReplicas with one replica runs two side by side for a moment instead.
+// Single is one instance. A deploy stops the running instance before it starts the new one, so the app is down for a
+// moment. An instance the cluster replaces, such as when a pod is evicted or its machine drained, can run beside its
+// replacement for a moment. FixedReplicas with one replica runs two side by side for a moment during a deploy instead.
 type Single struct{}
 
 // FixedReplicas is the same number of replicas all the time. Zero means the app is deployed but does not run.

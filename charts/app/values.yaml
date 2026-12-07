@@ -1,7 +1,7 @@
 replicaCount: 2
 
-# The app runs as one instance, and never two at once, also during a deploy. The renderer sets it for an app whose
-# app spec asks for it.
+# The app runs as one instance, and a deploy stops it before it starts the new one. A pod the cluster replaces can run
+# beside its replacement for a moment. The renderer sets it for an app whose app spec asks for it.
 singleInstance: false
 
 autoscaling:
