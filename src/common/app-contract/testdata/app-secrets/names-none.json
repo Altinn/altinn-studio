@@ -15,5 +15,8 @@
   ],
   "file": {
     "ApiKey": "own-key"
+  },
+  "configuration": {
+    "ApiKey": "own-key"
   }
 }

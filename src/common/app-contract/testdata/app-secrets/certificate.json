@@ -12,5 +12,8 @@
   ],
   "file": {
     "Signing-Certificate": "MIIC"
+  },
+  "configuration": {
+    "Signing-Certificate": "MIIC"
   }
 }

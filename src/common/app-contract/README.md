@@ -28,7 +28,7 @@ lists its problems in `# expect:` lines. The .NET tests read every file, and the
 models can't drift apart.
 
 [testdata/app-secrets](testdata/app-secrets) is the specification of the app secrets file, which the runtime operator
-writes from the service owner's vault. Each case has the vault's secrets, the app's `secrets` setting, the file, and the
-listed names the vault does not have. The operator's tests write the file. A .NET test reads it with the JSON
-configuration provider, and the vault with the Key Vault configuration provider, so a v9 app gets the keys a v8 app
-reads from Key Vault.
+writes from the service owner's vault. Each case has the vault's secrets, the app's `secrets` setting, the file, the
+configuration a .NET app reads from it, and the listed names the vault does not have. The operator's tests write the
+file, and a .NET test reads it with the JSON configuration provider. The configuration is what the Key Vault
+configuration provider reads from the same vault, so a v9 app gets the keys a v8 app reads from Key Vault.

@@ -20,5 +20,9 @@
     "section": {
       "Two": "two"
     }
+  },
+  "configuration": {
+    "Section:One": "one",
+    "Section:Two": "two"
   }
 }

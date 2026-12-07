@@ -33,5 +33,12 @@
     "Section": {
       "Key": "section-key"
     }
+  },
+  "configuration": {
+    "ApiKey": "own-key",
+    "myapp:ApiKey": "own-key",
+    "otherapp:ApiKey": "other",
+    "Section:Key": "section-key",
+    "Shared-ApiKey": "shared-key"
   }
 }

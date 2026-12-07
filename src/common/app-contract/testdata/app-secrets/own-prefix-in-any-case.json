@@ -8,5 +8,8 @@
   ],
   "file": {
     "Token": "own-token"
+  },
+  "configuration": {
+    "Token": "own-token"
   }
 }

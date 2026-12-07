@@ -35,5 +35,13 @@
       "Key:Child": "child",
       "Other": "other"
     }
+  },
+  "configuration": {
+    "Foo": "foo",
+    "Foo:Bar": "bar",
+    "Foo:Bar:Baz": "baz",
+    "Section:Key": "key",
+    "Section:Key:Child": "child",
+    "Section:Other": "other"
   }
 }

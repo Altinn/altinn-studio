@@ -11,5 +11,8 @@
   ],
   "file": {
     "Shared-ApiKey": "shared-key"
+  },
+  "configuration": {
+    "Shared-ApiKey": "shared-key"
   }
 }

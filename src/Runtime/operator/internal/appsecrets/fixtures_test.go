@@ -25,7 +25,9 @@ type secretsCase struct {
 	App     app.Name        `json:"app"`
 	Vault   []fixtureSecret `json:"vault"`
 	File    json.RawMessage `json:"file"`
-	Missing []string        `json:"missing"`
+	// Configuration is the keys the app reads from the file, which the .NET test checks.
+	Configuration json.RawMessage `json:"configuration"`
+	Missing       []string        `json:"missing"`
 }
 
 type fixtureSecret struct {

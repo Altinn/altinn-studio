@@ -20,9 +20,6 @@
     <PackageReference Include="NuGet.Versioning" Version="7.9.0" />
     <PackageReference Include="xunit.v3" Version="3.2.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
-    <!-- The Key Vault configuration provider in the version the app libraries use, which the app secrets fixtures are
-         checked against. -->
-    <PackageReference Include="Azure.Extensions.AspNetCore.Configuration.Secrets" Version="1.5.1" />
   </ItemGroup>
 
   <ItemGroup>

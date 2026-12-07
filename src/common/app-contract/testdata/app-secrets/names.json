@@ -27,5 +27,10 @@
     "Maskinporten": {
       "ClientId": "shared-client"
     }
+  },
+  "configuration": {
+    "ApiKey": "own-key",
+    "Maskinporten:ClientId": "shared-client",
+    "Shared-ApiKey": "shared-key"
   }
 }

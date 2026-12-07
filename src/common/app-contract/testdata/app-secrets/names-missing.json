@@ -17,5 +17,8 @@
   "file": {
     "Shared-ApiKey": "shared-key"
   },
-  "missing": ["Disabled-Key", "Not-There"]
+  "missing": ["Disabled-Key", "Not-There"],
+  "configuration": {
+    "Shared-ApiKey": "shared-key"
+  }
 }

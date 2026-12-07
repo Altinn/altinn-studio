@@ -15,5 +15,9 @@
   "file": {
     "Expired": "expired",
     "NotYetValid": "not-yet-valid"
+  },
+  "configuration": {
+    "Expired": "expired",
+    "NotYetValid": "not-yet-valid"
   }
 }
