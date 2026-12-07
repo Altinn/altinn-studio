@@ -285,7 +285,7 @@ func TestAppSecretsDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AppSecretsDir() error = %v", err)
 	}
-	want := filepath.Join(string(filepath.Separator), "home", "apps", "ttd", "my-app", "secrets")
+	want := filepath.Join(string(filepath.Separator), "home", "apps", "ttd", "my-app", "runtime", "provisioned-secrets")
 	if got != want {
 		t.Fatalf("AppSecretsDir() = %q, want %q", got, want)
 	}
@@ -294,8 +294,8 @@ func TestAppSecretsDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AppKeysDir() error = %v", err)
 	}
-	if keys != filepath.Join(filepath.Dir(want), "keys") {
-		t.Fatalf("AppKeysDir() = %q, want the keys directory beside secrets", keys)
+	if keys != filepath.Join(filepath.Dir(filepath.Dir(want)), "keys") {
+		t.Fatalf("AppKeysDir() = %q, want the keys directory beside the runtime directory", keys)
 	}
 
 	// Two segments, so ids that a separator would flatten to the same name stay apart.
@@ -311,5 +311,30 @@ func TestAppSecretsDir(t *testing.T) {
 		if _, err := cfg.AppSecretsDir(bad); !errors.Is(err, config.ErrInvalidAppID) {
 			t.Errorf("AppSecretsDir(%q) error = %v, want ErrInvalidAppID", bad, err)
 		}
+	}
+}
+
+func TestAppSecretsDirMovesTheDirectoryAnOlderStudioctlKept(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{Home: t.TempDir()}
+	legacy := filepath.Join(cfg.Home, "apps", "ttd", "my-app", "secrets")
+	if err := os.MkdirAll(legacy, 0o700); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, "maskinporten-settings.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	dir, err := cfg.AppSecretsDir("ttd/my-app")
+	if err != nil {
+		t.Fatalf("AppSecretsDir() error = %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "maskinporten-settings.json")); err != nil {
+		t.Fatalf("the stored client was not moved to %s: %v", dir, err)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("the older directory %s is still there: %v", legacy, err)
 	}
 }

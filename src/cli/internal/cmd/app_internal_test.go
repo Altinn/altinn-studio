@@ -130,7 +130,7 @@ func TestRunEnvNamesAndCreatesTheSecretsDirectory(t *testing.T) {
 		t.Fatalf("json.Unmarshal() error = %v", err)
 	}
 
-	wantDir := filepath.Join(home, "apps", "ttd", "test-app", "secrets")
+	wantDir := filepath.Join(home, "apps", "ttd", "test-app", "runtime", "provisioned-secrets")
 	assertEnvCommandValue(t, got, "RUNTIME_APP_SECRETS_DIR", wantDir)
 	assertEnvCommandValue(t, got, "RUNTIME_APP_SECRETS_MASKINPORTEN_FILENAME", "maskinporten-settings.json")
 	assertEnvCommandValue(t, got, "RUNTIME_APP_SECRETS_APPCODES_FILENAME", "app-codes.json")

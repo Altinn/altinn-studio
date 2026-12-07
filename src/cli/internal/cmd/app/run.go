@@ -135,6 +135,21 @@ func (s *Service) BuildDotnetRunSpec(
 		return DotnetRunSpec{}, err
 	}
 
+	runtimeDir := filepath.Dir(secretsDir)
+	runEnv := newAppRunEnv(
+		env,
+		baseURL,
+		topology,
+		opts.AppFrontendAssetBaseUrl,
+		runtimeDir,
+		secretsDir,
+		"",
+		opts.OTLPEndpoint,
+	)
+	if err := writeRuntimeDirectory(runtimeDir, runEnv); err != nil {
+		return DotnetRunSpec{}, fmt.Errorf("write the runtime directory: %w", err)
+	}
+
 	return DotnetRunSpec{
 		Dir:            filepath.Dir(projectPath),
 		ProjectPath:    projectPath,
@@ -144,15 +159,7 @@ func (s *Service) BuildDotnetRunSpec(
 		AppArgs:        args,
 		BuildArgs:      []string{"build", projectPath},
 		TargetPathArgs: []string{"msbuild", projectPath, "-getProperty:TargetPath"},
-		Env: newAppRunEnv(
-			env,
-			baseURL,
-			topology,
-			opts.AppFrontendAssetBaseUrl,
-			secretsDir,
-			"",
-			opts.OTLPEndpoint,
-		),
+		Env:            runEnv,
 	}, nil
 }
 
@@ -252,6 +259,21 @@ func (s *Service) BuildDockerRunSpec(
 	if keysDir != "" {
 		keysDirEnv = ContainerKeysDir
 	}
+	// The container is told the mount points, as a deployed app is told its own.
+	runEnv := newAppRunEnv(
+		nil,
+		"http://*:"+appcontainers.DefaultContainerPort,
+		topology,
+		opts.AppFrontendAssetBaseUrl,
+		ContainerRuntimeDir,
+		appsecrets.ContainerDir,
+		keysDirEnv,
+		opts.OTLPEndpoint,
+	)
+	runtimeDir := filepath.Dir(secretsDir)
+	if err := writeRuntimeDirectory(runtimeDir, runEnv); err != nil {
+		return DockerRunSpec{}, fmt.Errorf("write the runtime directory: %w", err)
+	}
 
 	return DockerRunSpec{
 		SecretsDir: secretsDir,
@@ -268,7 +290,7 @@ func (s *Service) BuildDockerRunSpec(
 			RestartPolicy:  "",
 			ExtraHosts:     nil,
 			NetworkAliases: nil,
-			Volumes:        appMounts(secretsDir, keysDir),
+			Volumes:        appMounts(runtimeDir, secretsDir, keysDir),
 			Networks: []string{
 				components.NetworkName,
 			},
@@ -280,17 +302,7 @@ func (s *Service) BuildDockerRunSpec(
 					Protocol:      "tcp",
 				},
 			},
-			// The container is named the mount point its secrets directory is mounted at, and is told where
-			// its keys go, exactly as a deployed app is told both.
-			Env: newAppRunEnv(
-				nil,
-				"http://*:"+appcontainers.DefaultContainerPort,
-				topology,
-				opts.AppFrontendAssetBaseUrl,
-				appsecrets.ContainerDir,
-				keysDirEnv,
-				opts.OTLPEndpoint,
-			),
+			Env:     runEnv,
 			Command: args,
 			CapAdd:  nil,
 			Detach:  true,
@@ -327,8 +339,15 @@ func (s *Service) PrepareDockerRun(
 // always there - every run has a secrets directory - while the keys mount depends on studioctl having
 // somewhere to persist them. The secrets directory is mounted rather than the file, so that a client stored
 // while the container runs - an atomic replace on the host - is seen inside it.
-func appMounts(secretsDir, keysDir string) []types.VolumeMount {
+func appMounts(runtimeDir, secretsDir, keysDir string) []types.VolumeMount {
 	mounts := []types.VolumeMount{
+		{
+			HostPath:       runtimeDir,
+			ContainerPath:  ContainerRuntimeDir,
+			Type:           types.VolumeMountTypeBind,
+			SELinuxRelabel: types.SELinuxRelabelNone,
+			ReadOnly:       true,
+		},
 		{
 			HostPath:       secretsDir,
 			ContainerPath:  appsecrets.ContainerDir,

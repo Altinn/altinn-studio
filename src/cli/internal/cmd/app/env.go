@@ -16,6 +16,9 @@ type appEnv struct {
 	values map[string]string
 }
 
+// altinn3LibraryEndpoint is where apps read the shared code lists and texts from, in every environment.
+const altinn3LibraryEndpoint = "https://studioprodsc.blob.core.windows.net/studioprodsharedcontentcontainer/"
+
 // The variables that make an app export its telemetry over OTLP.
 const (
 	envOTLPEndpoint = "OTEL_EXPORTER_OTLP_ENDPOINT"
@@ -30,7 +33,8 @@ const (
 	envUseOpenTelemetryCollector = "AppSettings__UseOpenTelemetryCollector"
 )
 
-// newAppRunEnv builds the environment an app is started with. secretsDir is required - every run is given a
+// newAppRunEnv builds the environment an app is started with. runtimeDir is the runtime directory as the app sees
+// it, and secretsDir its provisioned secrets. secretsDir is required - every run is given a
 // secrets directory, and the caller has created it by now; keysDir is set only where studioctl decides where
 // the data-protection keys go. otlpEndpoint is the environment's collector while it runs, and empty otherwise.
 func newAppRunEnv(
@@ -38,12 +42,13 @@ func newAppRunEnv(
 	kestrelURL string,
 	topology envtopology.Local,
 	appFrontendAssetBaseUrl string,
+	runtimeDir string,
 	secretsDir string,
 	keysDir string,
 	otlpEndpoint string,
 ) []string {
 	env := newAppEnv(current)
-	env.addRunDefaults(kestrelURL, topology, appFrontendAssetBaseUrl, secretsDir, keysDir)
+	env.addRunDefaults(kestrelURL, topology, appFrontendAssetBaseUrl, runtimeDir, secretsDir, keysDir)
 	env.addOTLPDefaults(otlpEndpoint)
 	return env.entries()
 }
@@ -66,6 +71,7 @@ func (e appEnv) addRunDefaults(
 	kestrelURL string,
 	topology envtopology.Local,
 	appFrontendAssetBaseUrl string,
+	runtimeDir string,
 	secretsDir string,
 	keysDir string,
 ) {
@@ -84,6 +90,11 @@ func (e appEnv) addRunDefaults(
 	e.values[appsecrets.EnvSecretsDir] = secretsDir
 	e.values[appsecrets.EnvMaskinportenFileName] = appsecrets.MaskinportenFileName
 	e.values[appsecrets.EnvAppCodesFileName] = appsecrets.AppCodesFileName
+	// The runtime directory and the startup values a v9 app gets from runtime version 9's setup. The secrets
+	// directory above is its provisioned secrets, which a v8 app still finds through the variables above.
+	e.values[EnvRuntimeDirectory] = runtimeDir
+	e.values[envEnvironment] = localEnvironment
+	e.values[envAppVersion] = localAppVersion
 	// Where the app persists its data-protection keys, which is the one part a run can leave unsaid: a
 	// native run keeps the app libraries' default, the developer's own home directory, and only a container
 	// run is told a directory, the one studioctl mounts for it, as the platform tells a deployed app.
@@ -117,6 +128,17 @@ func (e appEnv) addRunDefaults(
 	localtestStartPage := topology.LocaltestURL() + "/"
 	e.setDefault("PlatformFrontendSettings__ArbeidsflateInboxUrl", localtestStartPage)
 	e.setDefault("PlatformFrontendSettings__LogoutUrl", localtestStartPage)
+	// The values that are the same in every environment, as runtime version 9's common runtime configuration has
+	// them (infra/runtime/apps-config/base/app-runtime-9-config.yaml). A v8 app has the same in its appsettings.json.
+	e.setDefault("PlatformSettings__Altinn3LibraryApiEndpoint", altinn3LibraryEndpoint)
+	e.setDefault("AppSettings__RuntimeCookieName", "AltinnStudioRuntime")
+	e.setDefault("GeneralSettings__AltinnPartyCookieName", "AltinnPartyId")
+	e.setDefault("PlatformFrontendSettings__PostalCodesUrl", "https://altinncdn.no/postcodes/registry.json")
+	e.setDefault("PlatformFrontendSettings__AltinnLogoUrl", "https://altinncdn.no/img/Altinn-logo-blue.svg")
+	e.setDefault(
+		"PlatformFrontendSettings__HelpCircleIllustrationUrl",
+		"https://altinncdn.no/img/illustration-help-circle.svg",
+	)
 	// The page the app sends a user to when they must log in, with {goTo} for where to return. localtest serves
 	// it at the same path as the platform.
 	e.setDefault(
