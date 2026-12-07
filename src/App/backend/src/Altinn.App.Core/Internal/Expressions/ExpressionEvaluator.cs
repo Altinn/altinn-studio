@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Expressions.FunctionEvaluators;
-using Altinn.App.Core.Internal.Language;
+using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
@@ -372,27 +372,12 @@ public static partial class ExpressionEvaluator
         return string.Join("", parts);
     }
 
-    private const string NotANumberTextKey = "number.not_a_number";
-
     /// <summary>
-    /// The text the frontend shows for NaN, in the Number component and in concat. An app overrides it with a text
-    /// resource with the id number.not_a_number.
+    /// The text for NaN, which the frontend also shows in the Number component. An app overrides it with a text
+    /// resource with the same key.
     /// </summary>
-    private static async Task<string> NotANumberText(LayoutEvaluatorState state, ComponentContext context)
-    {
-        var text = await state.TranslateText(NotANumberTextKey, context);
-        if (text != NotANumberTextKey)
-        {
-            return text;
-        }
-
-        return state.GetLanguage() switch
-        {
-            LanguageConst.En => "Not a number",
-            LanguageConst.Nn => "Ikkje eit tal",
-            _ => "Ikke et tall",
-        };
-    }
+    private static Task<string> NotANumberText(LayoutEvaluatorState state, ComponentContext context) =>
+        state.TranslateText(BuiltInTextResources.NumberNotANumber.Key, context);
 
     private static bool IsNaN(ExpressionValue value) =>
         value is { ValueKind: JsonValueKind.Number, Number: double.NaN };
