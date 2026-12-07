@@ -346,13 +346,9 @@ internal static class PdfContentAccessUtils
             }
         }
 
-        foreach (var dataType in texts.DataTypesReadBy(rendered, subform: shown.Type == "Subform"))
-        {
-            if ((dataType ?? defaultDataType) is { } read)
-            {
-                result.Add(read);
-            }
-        }
+        result.UnionWith(
+            texts.DataTypesReadBy(rendered, shown.Type == "Subform", defaultDataType, shown.EntryDataType)
+        );
 
         // A subform's table columns read each entry by query.
         if (
@@ -551,36 +547,85 @@ internal static class PdfContentAccessUtils
         /// The data types read by the texts a component names in <paramref name="properties"/>: in its
         /// <c>textResourceBindings</c>, expressions there included, in the text properties of grid cells, options and
         /// table headers, in <c>text</c> expressions, and in the <c>cellContent.default</c> of a subform's columns.
+        /// A variable without a data type reads <paramref name="pageDataType"/>, or, in a <c>text</c> expression in a
+        /// subform's <c>entryDisplayName</c> or <c>cellContent.value</c>, <paramref name="entryDataType"/>, like the
+        /// frontend evaluates those against each entry.
         /// </summary>
-        internal IEnumerable<string?> DataTypesReadBy(IEnumerable<JsonValue.JsonProperty> properties, bool subform)
+        internal IEnumerable<string> DataTypesReadBy(
+            IEnumerable<JsonValue.JsonProperty> properties,
+            bool subform,
+            string? pageDataType,
+            string? entryDataType
+        )
         {
+            var result = new HashSet<string>(StringComparer.Ordinal);
             if (!_hasVariables)
             {
-                return [];
+                return result;
             }
 
-            var keys = new HashSet<string>(StringComparer.Ordinal);
+            var pageKeys = new HashSet<string>(StringComparer.Ordinal);
+            var entryKeys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var property in properties)
             {
-                CollectTextKeys(property.Value, keys, _textProperties.Contains(property.Key));
-                if (subform && property.Key == "tableColumns" && property.Value.Type == JsonType.Array)
+                if (subform && property.Key == "entryDisplayName")
                 {
-                    // A column shows its default text when its cell has no value.
+                    CollectTextKeys(property.Value, entryKeys, inText: false);
+                }
+                else if (subform && property.Key == "tableColumns" && property.Value.Type == JsonType.Array)
+                {
                     foreach (var column in property.Value.GetArrayValues())
                     {
-                        if (
-                            column.Type == JsonType.Object
-                            && column.GetProperty("cellContent") is { Type: JsonType.Object } cell
-                            && cell.GetProperty("default") is { Type: JsonType.String } fallback
-                        )
-                        {
-                            keys.Add(fallback.GetString());
-                        }
+                        CollectColumnTextKeys(column, pageKeys, entryKeys);
                     }
+                }
+                else
+                {
+                    CollectTextKeys(property.Value, pageKeys, _textProperties.Contains(property.Key));
                 }
             }
 
-            var result = new HashSet<string?>();
+            AddDataTypes(pageKeys, pageDataType, result);
+            AddDataTypes(entryKeys, entryDataType, result);
+            return result;
+        }
+
+        private static void CollectColumnTextKeys(JsonValue column, HashSet<string> pageKeys, HashSet<string> entryKeys)
+        {
+            if (column.Type != JsonType.Object)
+            {
+                return;
+            }
+
+            foreach (var property in column.GetObjectValues())
+            {
+                if (property.Key != "cellContent" || property.Value.Type != JsonType.Object)
+                {
+                    CollectTextKeys(property.Value, pageKeys, _textProperties.Contains(property.Key));
+                    continue;
+                }
+
+                foreach (var cell in property.Value.GetObjectValues())
+                {
+                    switch (cell.Key)
+                    {
+                        case "value":
+                            CollectTextKeys(cell.Value, entryKeys, inText: false);
+                            break;
+                        // A column shows its default text when its cell has no value.
+                        case "default" when cell.Value.Type == JsonType.String:
+                            pageKeys.Add(cell.Value.GetString());
+                            break;
+                        default:
+                            CollectTextKeys(cell.Value, pageKeys, inText: false);
+                            break;
+                    }
+                }
+            }
+        }
+
+        private void AddDataTypes(HashSet<string> keys, string? defaultDataType, HashSet<string> result)
+        {
             foreach (var language in _languages)
             {
                 foreach (var key in keys)
@@ -589,13 +634,18 @@ internal static class PdfContentAccessUtils
                     var current = key;
                     while (current is not null && visited.Add(current) && language.TryGetValue(current, out var text))
                     {
-                        result.UnionWith(text.DataTypes);
+                        foreach (var dataType in text.DataTypes)
+                        {
+                            if ((dataType ?? defaultDataType) is { } read)
+                            {
+                                result.Add(read);
+                            }
+                        }
+
                         current = text.Value;
                     }
                 }
             }
-
-            return result;
         }
 
         private static void CollectTextKeys(JsonValue value, HashSet<string> keys, bool inText)
@@ -643,7 +693,8 @@ internal static class PdfContentAccessUtils
             string Page,
             string Id,
             RenderMode Mode,
-            SummaryOverrides? Overrides
+            SummaryOverrides? Overrides,
+            bool Legacy
         )> _expanded = [];
         private readonly HashSet<(
             string Folder,
@@ -728,7 +779,12 @@ internal static class PdfContentAccessUtils
             }
         }
 
-        private void AddComponentWithChildren(UiPage page, UiComponent component, SummaryOverrides? overrides)
+        private void AddComponentWithChildren(
+            UiPage page,
+            UiComponent component,
+            SummaryOverrides? overrides,
+            bool legacy
+        )
         {
             var suppressed = page.Suppressed(RenderMode.Summary, overrides);
             if (suppressed.Contains(component.Id))
@@ -736,17 +792,24 @@ internal static class PdfContentAccessUtils
                 return;
             }
 
-            AddComponent(page, component, RenderMode.Summary, overrides);
+            AddComponent(page, component, RenderMode.Summary, overrides, legacy);
             foreach (var childId in page.Descendants(component))
             {
                 if (!suppressed.Contains(childId) && page.ComponentsById.TryGetValue(childId, out var child))
                 {
-                    AddComponent(page, child, RenderMode.Summary, overrides);
+                    AddComponent(page, child, RenderMode.Summary, overrides, legacy);
                 }
             }
         }
 
-        private void AddComponent(UiPage page, UiComponent component, RenderMode mode, SummaryOverrides? overrides)
+        /// <summary>Adds a component the PDF shows; <c>legacy</c> when a legacy <c>Summary</c> shows it.</summary>
+        private void AddComponent(
+            UiPage page,
+            UiComponent component,
+            RenderMode mode,
+            SummaryOverrides? overrides,
+            bool legacy = false
+        )
         {
             var subformFolder =
                 component.Type == "Subform"
@@ -768,7 +831,7 @@ internal static class PdfContentAccessUtils
                 Components.Add(shown);
             }
 
-            if (!_expanded.Add((page.Folder.Name, page.Name, component.Id, mode, overrides)))
+            if (!_expanded.Add((page.Folder.Name, page.Name, component.Id, mode, overrides, legacy)))
             {
                 return;
             }
@@ -785,16 +848,17 @@ internal static class PdfContentAccessUtils
                 case "Summary":
                     if (component.Json.GetProperty("componentRef") is { Type: JsonType.String } componentRef)
                     {
-                        AddComponentById(page.Folder, componentRef.GetString(), overrides: null);
+                        AddComponentById(page.Folder, componentRef.GetString(), overrides: null, legacy: true);
                     }
                     break;
                 case "Subform":
-                    // On a page, and in a summary that asks for a table, a subform shows its table columns only.
-                    var table = mode == RenderMode.Page || overrides?.Display(component) == "table";
+                    // On a page, in a legacy Summary and in a Summary2 that asks for a table, a subform shows its table
+                    // columns only. A Summary2's overrides also apply to the entries it shows.
+                    var table = mode == RenderMode.Page || legacy || overrides?.Display(component) == "table";
                     shown.Views |= table ? SubformViews.Table : SubformViews.Entries;
                     if (subformFolder is not null && !table)
                     {
-                        AddFolder(subformFolder, RenderMode.Summary, overrides: null);
+                        AddFolder(subformFolder, RenderMode.Summary, overrides);
                     }
                     break;
             }
@@ -831,18 +895,18 @@ internal static class PdfContentAccessUtils
                     AddPage(targetPage, RenderMode.Summary, overrides);
                     break;
                 case "component" when id is not null:
-                    AddComponentById(folder, id, overrides);
+                    AddComponentById(folder, id, overrides, legacy: false);
                     break;
             }
         }
 
-        private void AddComponentById(UiFolder folder, string id, SummaryOverrides? overrides)
+        private void AddComponentById(UiFolder folder, string id, SummaryOverrides? overrides, bool legacy)
         {
             foreach (var page in folder.Pages.Values)
             {
                 if (page.ComponentsById.TryGetValue(id, out var component))
                 {
-                    AddComponentWithChildren(page, component, overrides);
+                    AddComponentWithChildren(page, component, overrides, legacy);
                     return;
                 }
             }

@@ -705,6 +705,90 @@ public class PdfContentAccessUtilsTests
         }
     }
 
+    [Theory]
+    [InlineData("automatic", """ "entryDisplayName": ["text", "entry.text"] """, true)]
+    [InlineData(
+        "page",
+        """ "tableColumns": [{ "headerContent": "h", "cellContent": { "value": ["text", "entry.text"] } }] """,
+        true
+    )]
+    [InlineData(
+        "page",
+        """ "tableColumns": [{ "headerContent": "entry.text", "cellContent": { "default": "entry.text" } }] """,
+        false
+    )]
+    public void Texts_In_A_Subform_Name_Or_Cell_Value_Read_The_Entry(string view, string property, bool readsEntry)
+    {
+        var subform = $$"""{ "id": "entries", "type": "Subform", "layoutSet": "subform", {{property}} }""";
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout("Task_1", "Page1", view == "automatic" ? subform : ""),
+            UiFolder("PdfTask", "model", pdfLayoutName: view == "page" ? "Pdf" : null),
+            Layout("PdfTask", "Pdf", view == "page" ? subform : ""),
+            UiFolder("subform", "secret"),
+            Layout("subform", "Page1"),
+            Texts(
+                """{ "id": "entry.text", "value": "{0}", "variables": [{ "key": "value", "dataSource": "dataModel.default" }] }"""
+            )
+        );
+
+        if (readsEntry)
+        {
+            var diagnostic = Assert.Single(diagnostics);
+            Assert.Equal("entries", ComponentId(diagnostic));
+            Assert.Equal("secret", DataTypeId(diagnostic));
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+    }
+
+    [Fact]
+    public void A_Legacy_Summary_Of_A_Subform_Shows_Only_Its_Columns()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask")),
+            Metadata(pdfAction: null),
+            UiFolder("PdfTask", "model", pdfLayoutName: "Pdf"),
+            Layout(
+                "PdfTask",
+                "Page1",
+                """{ "id": "entries", "type": "Subform", "layoutSet": "subform", "tableColumns": [{ "headerContent": "h", "cellContent": { "query": "value" } }] }"""
+            ),
+            Layout("PdfTask", "Pdf", """{ "id": "summary", "type": "Summary", "componentRef": "entries" }"""),
+            UiFolder("subform", "secret"),
+            Layout("subform", "Page1", Component("entry", "Input", bindings: """{ "simpleBinding": "value" }"""))
+        );
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("entries", ComponentId(diagnostic));
+        Assert.Equal("secret", DataTypeId(diagnostic));
+    }
+
+    [Fact]
+    public void A_Summary2_Hides_Components_In_The_Subform_Entries_It_Shows()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout("Task_1", "Page1", """{ "id": "entries", "type": "Subform", "layoutSet": "subform" }"""),
+            UiFolder("subform", "secret"),
+            Layout("subform", "Page1", Component("entry", "Input", bindings: """{ "simpleBinding": "value" }""")),
+            UiFolder("PdfTask", null, pdfLayoutName: "Pdf"),
+            Layout(
+                "PdfTask",
+                "Pdf",
+                """{ "id": "summary", "type": "Summary2", "target": { "taskId": "Task_1" }, "overrides": [{ "componentId": "entry", "hidden": true }] }"""
+            )
+        );
+
+        Assert.Empty(diagnostics);
+    }
+
     [Fact]
     public void The_Automatic_PDF_Shows_The_Pages_Of_Page_Groups()
     {
