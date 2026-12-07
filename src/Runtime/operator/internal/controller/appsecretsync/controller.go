@@ -69,6 +69,9 @@ const (
 	// reads the vault again before it writes, so that it gets a secret the service owner added just before the deploy.
 	deploymentHashAnnotation = "altinn.studio/app-release-deployment-hash"
 
+	// maxUpdateRetries is how many times a run updates the Secret when the update conflicts with another change.
+	maxUpdateRetries = 3
+
 	// maxSecretSize is what a Kubernetes Secret's data holds at most.
 	maxSecretSize = 1024 * 1024
 )
@@ -80,6 +83,8 @@ var (
 	errTooLarge     = errors.New("the app's secrets are more than a Secret holds")
 	errNoFile       = errors.New("the runtime version has no app secrets file")
 	errDeployment   = errors.New("the HelmRelease's app release deployment cannot be read")
+
+	errUpdateRetryExhausted = errors.New("the Secret kept changing while the operator updated it")
 )
 
 // ClientFactory makes a client of the vault a credential reads.
@@ -228,7 +233,7 @@ func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2
 		return failed, fmt.Errorf("%w: %d bytes", errTooLarge, len(content))
 	}
 	desired := r.desiredSecret(key, release, deployment, files[0].Name, content, deploymentHash)
-	if err := r.apply(ctx, current, desired); err != nil {
+	if err := r.apply(ctx, release, current, desired); err != nil {
 		return failed, err
 	}
 	return outcome, nil
@@ -265,39 +270,101 @@ func (r *Reconciler) content(
 }
 
 // apply creates the Secret, or updates it when its file, deployment hash or labels changed. The labels are how the
-// operator finds the Secret to delete it.
-func (r *Reconciler) apply(ctx context.Context, current *corev1.Secret, desired *corev1.Secret) error {
+// operator finds the Secret to delete it. An update that conflicts with a change since the Secret was read is tried
+// again on the Secret as the API server has it, as the operator's other controllers do.
+func (r *Reconciler) apply(
+	ctx context.Context,
+	release *helmv2.HelmRelease,
+	current *corev1.Secret,
+	desired *corev1.Secret,
+) error {
+	key := client.ObjectKeyFromObject(desired)
 	if current == nil {
-		if err := r.k8sClient.Create(ctx, desired); err != nil {
-			return fmt.Errorf("create the Secret: %w", err)
+		existing, created, err := r.create(ctx, release, desired)
+		if created || err != nil {
+			return err
 		}
-		return nil
+		current = existing
 	}
-	deploymentHash := desired.Annotations[deploymentHashAnnotation]
-	labelsKept := true
-	for name, value := range desired.Labels {
-		if current.Labels[name] != value {
-			labelsKept = false
+	for attempt := range maxUpdateRetries {
+		if upToDate(current, desired) {
+			return nil
+		}
+		err := r.k8sClient.Update(ctx, withDesired(current, desired))
+		if err == nil {
+			return nil
+		}
+		if !apierrors.IsConflict(err) {
+			return fmt.Errorf("update the Secret: %w", err)
+		}
+		log.FromContext(ctx).Info("conflict updating the app's Secret, retrying",
+			"secret", key.Name, "attempt", attempt+1)
+		if current, err = r.refresh(ctx, release, key); err != nil {
+			return err
 		}
 	}
-	if maps.EqualFunc(current.Data, desired.Data, func(a, b []byte) bool { return string(a) == string(b) }) &&
-		current.Annotations[deploymentHashAnnotation] == deploymentHash && labelsKept {
-		return nil
+	return fmt.Errorf("%w: %s after %d attempts", errUpdateRetryExhausted, key.Name, maxUpdateRetries)
+}
+
+// create creates the Secret. When the Secret is there already, which the cache had not seen yet, it gives the Secret
+// to update instead.
+func (r *Reconciler) create(
+	ctx context.Context,
+	release *helmv2.HelmRelease,
+	desired *corev1.Secret,
+) (*corev1.Secret, bool, error) {
+	err := r.k8sClient.Create(ctx, desired)
+	if apierrors.IsAlreadyExists(err) {
+		existing, refreshErr := r.refresh(ctx, release, client.ObjectKeyFromObject(desired))
+		return existing, false, refreshErr
 	}
+	if err != nil {
+		return nil, false, fmt.Errorf("create the Secret: %w", err)
+	}
+	return nil, true, nil
+}
+
+// withDesired gives the Secret with the desired file, deployment hash and labels.
+func withDesired(current *corev1.Secret, desired *corev1.Secret) *corev1.Secret {
 	updated := current.DeepCopy()
 	updated.Data = desired.Data
 	if updated.Annotations == nil {
 		updated.Annotations = map[string]string{}
 	}
-	updated.Annotations[deploymentHashAnnotation] = deploymentHash
+	updated.Annotations[deploymentHashAnnotation] = desired.Annotations[deploymentHashAnnotation]
 	if updated.Labels == nil {
 		updated.Labels = map[string]string{}
 	}
 	maps.Copy(updated.Labels, desired.Labels)
-	if err := r.k8sClient.Update(ctx, updated); err != nil {
-		return fmt.Errorf("update the Secret: %w", err)
+	return updated
+}
+
+// refresh reads the Secret from the API server, since the cache may not have the change that conflicted yet, and
+// checks it is still the release's.
+func (r *Reconciler) refresh(
+	ctx context.Context,
+	release *helmv2.HelmRelease,
+	key client.ObjectKey,
+) (*corev1.Secret, error) {
+	current := &corev1.Secret{}
+	if err := r.apiReader.Get(ctx, key, current); err != nil {
+		return nil, fmt.Errorf("refresh the Secret: %w", err)
 	}
-	return nil
+	if !metav1.IsControlledBy(current, release) {
+		return nil, fmt.Errorf("%w: %s", errNotOwned, key.Name)
+	}
+	return current, nil
+}
+
+// upToDate tells whether the Secret has the desired file, deployment hash and labels.
+func upToDate(current *corev1.Secret, desired *corev1.Secret) bool {
+	for name, value := range desired.Labels {
+		if current.Labels[name] != value {
+			return false
+		}
+	}
+	return maps.EqualFunc(current.Data, desired.Data, func(a, b []byte) bool { return string(a) == string(b) }) &&
+		current.Annotations[deploymentHashAnnotation] == desired.Annotations[deploymentHashAnnotation]
 }
 
 func (r *Reconciler) desiredSecret(

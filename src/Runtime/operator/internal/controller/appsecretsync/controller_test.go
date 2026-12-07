@@ -1,6 +1,7 @@
 package appsecretsync
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -56,7 +58,7 @@ type harness struct {
 	clients    int
 }
 
-func fakeClient(t *testing.T, objects ...client.Object) client.Client {
+func fakeClient(t *testing.T, objects ...client.Object) client.WithWatch {
 	t.Helper()
 	scheme := k8sruntime.NewScheme()
 	for _, add := range []func(*k8sruntime.Scheme) error{corev1.AddToScheme, helmv2.AddToScheme} {
@@ -558,6 +560,99 @@ func TestReconcile_DeletesTheSecretOnceAReleaseWithoutARuntimeVersionIsReady(t *
 	if h.state(release) != "" {
 		t.Errorf("state = %q, want the app forgotten", h.state(release))
 	}
+}
+
+// intercept puts funcs between the reconciler and the API server, whose objects the harness and the reconciler's
+// apiReader still see as they are.
+func (h *harness) intercept(t *testing.T, funcs interceptor.Funcs) {
+	t.Helper()
+	k8s, ok := h.k8s.(client.WithWatch)
+	if !ok {
+		t.Fatal("the harness's client cannot be intercepted")
+	}
+	h.reconciler.k8sClient = interceptor.NewClient(k8s, funcs)
+}
+
+var errModified = errors.New("the object has been modified")
+
+func conflict(name string) *apierrors.StatusError {
+	return apierrors.NewConflict(corev1.Resource("secrets"), name, errModified)
+}
+
+// An update that conflicts with another change is tried again, on the Secret as the API server has it.
+func TestReconcile_UpdatesAgainAfterAConflict(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		conflicts int
+		wantErr   bool
+	}{
+		{name: "one conflict", conflicts: 1},
+		{name: "a conflict every time", conflicts: maxUpdateRetries, wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			release := helmRelease(t, "", "v1")
+			h := newHarness(t, credential(), release)
+			h.vault.SetSecret("some-app--ApiKey", "first")
+			if err := h.reconcile(t, release); err != nil {
+				t.Fatal(err)
+			}
+			h.vault.SetSecret("some-app--ApiKey", "second")
+			h.clock.Advance(time.Hour)
+			updates := 0
+			h.intercept(t, interceptor.Funcs{
+				Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+					updates++
+					if updates <= tt.conflicts {
+						return conflict(obj.GetName())
+					}
+					return c.Update(ctx, obj, opts...)
+				},
+			})
+
+			err := h.reconcile(t, release)
+
+			if tt.wantErr {
+				if !errors.Is(err, errUpdateRetryExhausted) || updates != maxUpdateRetries {
+					t.Errorf("error = %v after %d updates, want %v after %d", err, updates, errUpdateRetryExhausted,
+						maxUpdateRetries)
+				}
+				assertFile(t, h.secret(t), `{"ApiKey":"first"}`)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertFile(t, h.secret(t), `{"ApiKey":"second"}`)
+		})
+	}
+}
+
+// When the cache has not seen the app's Secret yet, the create finds it, and the run updates it instead.
+func TestReconcile_UpdatesASecretTheCacheHasNotSeen(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	h.vault.SetSecret("some-app--ApiKey", "first")
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+	h.vault.SetSecret("some-app--ApiKey", "second")
+	h.clock.Advance(time.Hour)
+	h.intercept(t, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object,
+			opts ...client.GetOption,
+		) error {
+			if key.Name == appSecretsName {
+				return apierrors.NewNotFound(corev1.Resource("secrets"), key.Name)
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+
+	assertFile(t, h.secret(t), `{"ApiKey":"second"}`)
 }
 
 // The operator finds the Secret to delete by its labels, so a run puts back a label someone removed.
