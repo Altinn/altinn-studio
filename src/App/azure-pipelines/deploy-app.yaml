@@ -41,6 +41,10 @@ variables:
   GITOPS_REPO_SUFFIX: '-gitops'
   GITOPS_REPO_CLONE_DIR: 'gitops'
 
+  # The renderer of a release with a runtime version, which deploy-runtime-app-chart.yaml tags with the last ring in
+  # .github/scripts/construct-environments.mjs.
+  APPRELEASE_IMAGE: 'ghcr.io/altinn/altinn-studio/runtime-apprelease:prod_ring2'
+
 
 trigger: none
 pr: none
@@ -693,17 +697,19 @@ steps:
       script: |
         set -euo pipefail
 
-        # The renderer at this pipeline's commit, with the contract it embeds.
-        SOURCE="$(Agent.TempDirectory)/altinn-studio"
-        git clone --quiet --depth 1 --filter=blob:none --no-checkout https://github.com/Altinn/altinn-studio "${SOURCE}"
-        git -C "${SOURCE}" sparse-checkout set src/common/app-contract src/common/go src/Runtime/operator
-        git -C "${SOURCE}" fetch --quiet --depth 1 origin "${BUILD_SOURCEVERSION}"
-        git -C "${SOURCE}" checkout --quiet FETCH_HEAD
-        (cd "${SOURCE}/src/Runtime/operator" && go build -o "$(Agent.TempDirectory)/apprelease" ./cmd/apprelease)
-        APPRELEASE="$(Agent.TempDirectory)/apprelease"
+        # The renderer that deploy-runtime-app-chart.yaml tagged with the last ring, with the contract it embeds.
+        if ! docker pull --quiet "${APPRELEASE_IMAGE}" > /dev/null; then
+          echo "##[error]The renderer ${APPRELEASE_IMAGE} is not published. A release with a runtime version deploys once deploy-runtime-app-chart.yaml has tagged the last ring."
+          exit 1
+        fi
+        echo "Renderer: $(docker image inspect --format '{{index .RepoDigests 0}}' "${APPRELEASE_IMAGE}")"
 
-        # The image's labels hold the release's runtime version and app spec, which Designer recorded.
-        "${APPRELEASE}" render \
+        # The image's labels hold the release's runtime version and app spec, which Designer recorded. The renderer
+        # needs no network, and gets the subscription key only through its environment.
+        docker run --rm --network none --user "$(id -u):$(id -g)" \
+          --env SUBSCRIPTION_KEY \
+          --volume "${PWD}:/work" --workdir /work \
+          "${APPRELEASE_IMAGE}" render \
           --image-labels image-labels.json \
           --out "${FLUX_ARTIFACT_DIR}" \
           --org "${APP_OWNER}" \

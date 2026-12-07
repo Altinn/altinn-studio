@@ -5,7 +5,8 @@ Altinn Studio operator is a Kubernetes operator with multiple controllers in
 [runtime cluster](../../../docs/infrastructure/environments.md#runtime-clusters).
 
 The module also holds the [renderer](cmd/apprelease), which [deploy-app.yaml](../../App/azure-pipelines/deploy-app.yaml)
-runs to write the `HelmRelease` of a release with a runtime version.
+runs to write the `HelmRelease` of a release with a runtime version. The
+[app chart's workflow](../../../.github/workflows/deploy-runtime-app-chart.yaml) publishes it as an image with the chart.
 
 ## Development
 

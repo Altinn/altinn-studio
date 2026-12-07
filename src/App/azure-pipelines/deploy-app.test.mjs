@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
+import { LAST_RUNTIME_RING } from '../../../.github/scripts/construct-environments.mjs';
+
 // Run the actual pipeline step, not a second implementation of its merge logic.
 const pipeline = JSON.parse(
   execFileSync('yq', ['-o=json', '.', fileURLToPath(new URL('deploy-app.yaml', import.meta.url))]),
@@ -308,4 +310,72 @@ test('the runtime version is read from the label the contract names', (t) => {
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /^##vso\[task\.setvariable variable=RUNTIME_VERSION;\]9$/m);
+});
+
+// Runs the render step with a stand-in docker, which records how it was called.
+function render(t, docker) {
+  const renderStep = pipeline.steps.find(
+    (step) => step.displayName === 'Render the HelmRelease of a release with a runtime version',
+  );
+  assert.ok(renderStep?.inputs.script, 'the render step must exist');
+  const dir = mkdtempSync(join(tmpdir(), 'deployment-render-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'bin'));
+  writeFileSync(join(dir, 'bin', 'docker'), `#!/bin/sh\n${docker}\n`);
+  chmodSync(join(dir, 'bin', 'docker'), 0o755);
+  const result = spawnSync('bash', ['-c', renderStep.inputs.script], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      ...pipeline.variables,
+      PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+      CALLS: join(dir, 'calls'),
+      SUBSCRIPTION_KEY: 'the-key',
+      APP_OWNER: 'ttd',
+      APP_REPO: 'my-app',
+      APP_ENVIRONMENT: 'tt02',
+      STUDIO_ENVIRONMENT: 'prod',
+      RELEASE_NAME: 'ttd-my-app',
+      TAGNAME: '9cf6fc1',
+      DEPLOYMENT_ID: '42',
+      BUILD_BUILDID: '1234',
+    },
+  });
+  const calls = readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n');
+  return { ...result, calls };
+}
+
+test("the last ring's renderer renders offline, with the key only in its environment", (t) => {
+  const result = render(
+    t,
+    `echo "$* key=\${SUBSCRIPTION_KEY:-}" >> "$CALLS"
+case "$1" in
+  image) echo "\${APPRELEASE_IMAGE%:*}@sha256:abc" ;;
+  run) mkdir -p "$FLUX_ARTIFACT_DIR" && printf 'spec:\\n  values:\\n    platformProxy:\\n      subscriptionKey: the-key\\n' > "$FLUX_ARTIFACT_DIR/$HELMRELEASE_FILE" ;;
+esac`,
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const image = `ghcr.io/altinn/altinn-studio/runtime-apprelease:${LAST_RUNTIME_RING}`;
+  assert.equal(pipeline.variables.APPRELEASE_IMAGE, image);
+  assert.match(
+    result.stdout,
+    /^Renderer: ghcr\.io\/altinn\/altinn-studio\/runtime-apprelease@sha256:abc$/m,
+  );
+  const run = result.calls.find((call) => call.startsWith('run '));
+  assert.ok(run, result.calls.join('\n'));
+  assert.match(run, new RegExp(` --network none .* --env SUBSCRIPTION_KEY .* ${image} render `));
+  assert.match(run, / key=the-key$/);
+  assert.equal(run.replace(/ key=the-key$/, '').includes('the-key'), false);
+  assert.equal((result.stdout + result.stderr).includes('the-key'), false);
+});
+
+test('before the last ring has a renderer, a release with a runtime version fails and says why', (t) => {
+  const result = render(t, `echo "$*" >> "$CALLS"; [ "$1" != pull ]`);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /is not published\. .* has tagged the last ring\./);
+  assert.equal(
+    result.calls.some((call) => call.startsWith('run ')),
+    false,
+  );
 });

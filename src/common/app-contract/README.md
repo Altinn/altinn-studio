@@ -19,6 +19,9 @@ Designer accepts a release when it creates it, and writes the record of `deploym
 JSON. The deploy reads the record from there, so neither it nor the runtime reads the file. Image labels use
 reverse domain order, as `studio.altinn.maskinporten.scopes` does, where Kubernetes keys use `altinn.studio/`.
 
+The deploy renders with the renderer the last release ring has, which refuses what it doesn't know. A change that makes
+Designer write something new reaches the last ring's renderer before Designer writes it.
+
 [testdata/app-yaml](testdata/app-yaml) is the specification of `deployment/app.yaml`. A valid file has beside it the
 record that Designer writes, and the settings each environment gets when the file sets environments. An invalid file
 lists its problems in `# expect:` lines. The .NET tests read every file, and the Go tests read every record, so the two
