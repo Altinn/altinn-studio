@@ -14,6 +14,7 @@ import (
 
 	appcontract "altinn.studio/app-contract"
 	"altinn.studio/common/domain/app"
+	"altinn.studio/common/domain/environment"
 	"altinn.studio/common/domain/serviceowner"
 )
 
@@ -54,9 +55,9 @@ func releaseFromLabels(t *testing.T, labels map[string]string) app.ReleaseOnRunt
 	return onRuntimeVersion
 }
 
-func deployment(environment string) Deployment {
+func deployment(in string) Deployment {
 	return Deployment{
-		Org: serviceowner.MustParse("ttd"), App: app.MustParseName("some-app"), Environment: environment,
+		Org: serviceowner.MustParse("ttd"), App: app.MustParseName("some-app"), Environment: environment.MustParse(in),
 		StudioEnvironment: "prod",
 		Image:             Image{Repository: "ttdaltinnregistry01.azurecr.io/ttd-some-app", Tag: "v1"},
 		Deploy: Deploy{
@@ -65,12 +66,30 @@ func deployment(environment string) Deployment {
 	}
 }
 
-// A deploy names the environment as deployment/app.yaml does, never as the cluster or Designer write it.
+// A deploy names the environment as deployment/app.yaml does: the annotation refuses another name, and a deploy
+// without an environment is refused.
 func TestRenderRefusesAnotherEnvironmentName(t *testing.T) {
-	for _, environment := range []string{"prod", "Production", ""} {
-		_, err := Render(release(t, emptySpec), deployment(environment), "")
-		if err == nil || !strings.Contains(err.Error(), "environment") {
-			t.Errorf("the environment %q is accepted: %v", environment, err)
+	without := deployment("tt02")
+	without.Environment = environment.Runtime{}
+	if _, err := Render(
+		release(t, emptySpec),
+		without,
+		"",
+	); err == nil ||
+		!strings.Contains(err.Error(), "environment") {
+		t.Errorf("a deployment without an environment is rendered: %v", err)
+	}
+	helmRelease, err := Render(release(t, emptySpec), deployment("production"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	annotation := helmRelease.Annotations[AppReleaseDeploymentAnnotation]
+	for _, refused := range []string{`"environment":"prod"`, `"environment":"Production"`} {
+		helmRelease.Annotations[AppReleaseDeploymentAnnotation] = strings.Replace(
+			annotation, `"environment":"production"`, refused, 1,
+		)
+		if _, err := ReadAppReleaseDeployment(helmRelease); err == nil {
+			t.Errorf("the annotation with %s is read", refused)
 		}
 	}
 }
@@ -132,13 +151,13 @@ func TestRenderAgainFromAnnotation(t *testing.T) {
 	c := contract(t)
 	cases := roundTripCases(t, c)
 	for name, labels := range cases {
-		for _, environment := range []string{"tt02", "production", "at22"} {
-			t.Run(name+"/"+environment, func(t *testing.T) {
-				first, err := Render(releaseFromLabels(t, labels), deployment(environment), "key")
+		for _, in := range []string{"tt02", "production", "at22"} {
+			t.Run(name+"/"+in, func(t *testing.T) {
+				first, err := Render(releaseFromLabels(t, labels), deployment(in), "key")
 				if err != nil {
 					t.Fatal(err)
 				}
-				isForEnvironment(t, first, environment)
+				isForEnvironment(t, first, in)
 				read, err := ReadAppReleaseDeployment(first)
 				if err != nil {
 					t.Fatal(err)
@@ -164,7 +183,7 @@ func TestRenderAgainFromAnnotation(t *testing.T) {
 
 // isForEnvironment fails the test unless the app gets the environment's name, and the gateway routes the app's path
 // on the environment's host to it.
-func isForEnvironment(t *testing.T, helmRelease *helmv2.HelmRelease, environment string) {
+func isForEnvironment(t *testing.T, helmRelease *helmv2.HelmRelease, in string) {
 	t.Helper()
 	var values struct {
 		App struct {
@@ -179,10 +198,10 @@ func isForEnvironment(t *testing.T, helmRelease *helmv2.HelmRelease, environment
 	if err := json.Unmarshal(helmRelease.Spec.Values.Raw, &values); err != nil {
 		t.Fatal(err)
 	}
-	if values.App.Environment != environment {
+	if values.App.Environment != in {
 		t.Errorf("the app's environment is %q", values.App.Environment)
 	}
-	host := map[string]string{"production": "altinn.no", "tt02": "tt02.altinn.no", "at22": "at22.altinn.cloud"}[environment]
+	host := map[string]string{"production": "altinn.no", "tt02": "tt02.altinn.no", "at22": "at22.altinn.cloud"}[in]
 	want := fmt.Sprintf(
 		"Host(`ttd.apps.%s`)&&PathPrefix(`/ttd/some-app/`)||Host(`ttd.apps.%[1]s`)&&Path(`/ttd/some-app`)", host,
 	)

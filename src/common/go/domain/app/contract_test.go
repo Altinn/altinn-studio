@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"altinn.studio/common/domain/environment"
 )
 
 const (
@@ -58,7 +60,7 @@ func TestParseContractReadsTheRuntimeConfigurationAndFeatures(t *testing.T) {
 		"A:B": {Required: KeyRequirement{Always: true}, Deployed: CommonConfiguration, LocalRun: true},
 		"C:D": {
 			Required: KeyRequirement{Feature: "eFormidling"}, Deployed: EnvironmentConfiguration,
-			UnavailableIn: []string{"at22"}, AppliesWhileRunning: true,
+			UnavailableIn: []environment.Runtime{environment.MustParse("at22")}, AppliesWhileRunning: true,
 		},
 		"E:F": {LocalRun: true},
 	}
@@ -67,7 +69,10 @@ func TestParseContractReadsTheRuntimeConfigurationAndFeatures(t *testing.T) {
 	if !reflect.DeepEqual(got, want) || len(setup.RuntimeConfiguration) != 1 {
 		t.Errorf("keys %+v, want %+v", got, want)
 	}
-	if onlyIn := setup.FormsApp.Features["eFormidling"].OnlyIn; !slices.Equal(onlyIn, []string{"production", "tt02"}) {
+	if onlyIn := setup.FormsApp.Features["eFormidling"].OnlyIn; !slices.Equal(
+		onlyIn,
+		[]environment.Runtime{environment.Production, environment.MustParse("tt02")},
+	) {
 		t.Errorf("eFormidling only in %v", onlyIn)
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"altinn.studio/common/domain/environment"
 )
 
 const (
@@ -93,7 +95,7 @@ type FormsAppSetup struct {
 type Feature struct {
 	// OnlyIn is the only environments that supply its configuration, or empty when every environment and a local run
 	// do. An app that turns it on elsewhere fails its startup check.
-	OnlyIn []string `json:"onlyIn,omitempty"`
+	OnlyIn []environment.Runtime `json:"onlyIn,omitempty"`
 }
 
 // ConfigurationKey is a key of runtime configuration, such as PlatformSettings:ApiStorageEndpoint, which the runtime
@@ -104,7 +106,7 @@ type ConfigurationKey struct {
 	// Deployed is the file of runtime-config that supplies it in a deploy, or "" for none.
 	Deployed RuntimeConfigurationFile `json:"deployed,omitempty"`
 	// UnavailableIn is the environments that do not supply it.
-	UnavailableIn []string `json:"unavailableIn,omitempty"`
+	UnavailableIn []environment.Runtime `json:"unavailableIn,omitempty"`
 	// AppliesWhileRunning is whether a change reaches a running app without a restart.
 	AppliesWhileRunning bool `json:"appliesWhileRunning"`
 	// LocalRun is whether studioctl supplies it in a local run.
@@ -374,14 +376,9 @@ func (v RuntimeVersionSetup) check() error {
 	return v.checkConfiguration()
 }
 
-// Each key names a file the deploy writes and environments by their names. Only the forms app library has features, so
-// only its keys can depend on one, and only on one it has.
+// Each key names a file the deploy writes. Only the forms app library has features, so only its keys can depend on
+// one, and only on one it has.
 func (v RuntimeVersionSetup) checkConfiguration() error {
-	for name, feature := range v.FormsApp.Features {
-		if err := checkEnvironments(feature.OnlyIn); err != nil {
-			return fmt.Errorf("feature %s: %w", name, err)
-		}
-	}
 	for _, section := range []struct {
 		keys     map[string]ConfigurationKey
 		features map[string]Feature
@@ -395,25 +392,6 @@ func (v RuntimeVersionSetup) checkConfiguration() error {
 				return fmt.Errorf("%w: %s is deployed in %q, not common or environment", errInvalidContract, name,
 					key.Deployed)
 			}
-			if err := checkEnvironments(key.UnavailableIn); err != nil {
-				return fmt.Errorf("%s: %w", name, err)
-			}
-		}
-	}
-	return nil
-}
-
-// The contract names an environment as deployment/app.yaml does: production, or letters then digits, such as tt02.
-func checkEnvironments(names []string) error {
-	for _, name := range names {
-		letters := strings.TrimLeft(name, "abcdefghijklmnopqrstuvwxyz")
-		digits := strings.TrimLeft(letters, "0123456789")
-		if name != "production" && (letters == name || letters == "" || digits != "") {
-			return fmt.Errorf(
-				"%w: %q is not an environment's name, such as production or tt02",
-				errInvalidContract,
-				name,
-			)
 		}
 	}
 	return nil

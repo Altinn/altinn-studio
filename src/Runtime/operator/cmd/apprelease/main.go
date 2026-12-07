@@ -53,7 +53,9 @@ func render(args []string) error {
 	flags.Func("app", "the app's name", func(value string) error {
 		return deployment.App.UnmarshalText([]byte(value))
 	})
-	flags.StringVar(&deployment.Environment, "environment", "", "the runtime environment, such as tt02 or production")
+	flags.Func("environment", "the runtime environment, such as tt02 or production", func(value string) error {
+		return deployment.Environment.UnmarshalText([]byte(value))
+	})
 	flags.StringVar(&deployment.StudioEnvironment, "studio-environment", "", "dev, staging or prod")
 	flags.StringVar(&deployment.Image.Repository, "image-repository", "", "the image's repository")
 	flags.StringVar(&deployment.Image.Tag, "image-tag", "", "the release's tag")

@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"altinn.studio/common/domain/app"
+	"altinn.studio/common/domain/environment"
 
 	"altinn.studio/app-chart/test/deploy"
 )
@@ -27,9 +28,9 @@ var configurationFiles = map[app.RuntimeConfigurationFile]string{
 	app.CommonConfiguration: "10-common.json", app.EnvironmentConfiguration: "20-environment.json",
 }
 
-// environments are the overlays of infra/runtime/apps-config, by the environment's name as deployment/app.yaml
-// names it.
-func environments(t *testing.T) map[string]string {
+// environments are the overlays of infra/runtime/apps-config by environment. Each folder has the runtime's name, such
+// as prod.
+func environments(t *testing.T) map[environment.Runtime]string {
 	t.Helper()
 	root, err := deploy.RepositoryRoot()
 	if err != nil {
@@ -40,16 +41,16 @@ func environments(t *testing.T) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	overlays := map[string]string{}
+	overlays := map[environment.Runtime]string{}
 	for _, entry := range entries {
 		if !entry.IsDir() || entry.Name() == "base" {
 			continue
 		}
-		name := entry.Name()
-		if name == "prod" {
-			name = "production"
+		in, err := environment.Parse(entry.Name())
+		if err != nil {
+			t.Fatal(err)
 		}
-		overlays[name] = filepath.Join(appsConfig, entry.Name())
+		overlays[in] = filepath.Join(appsConfig, entry.Name())
 	}
 	return overlays
 }
@@ -97,21 +98,21 @@ func TestRuntimeConfigurationHasWhatTheContractSays(t *testing.T) {
 		t.Fatal("the contract has no runtime configuration")
 	}
 
-	for environment, overlay := range environments(t) {
-		t.Run(environment, func(t *testing.T) {
+	for in, overlay := range environments(t) {
+		t.Run(in.String(), func(t *testing.T) {
 			_, files := runtimeConfiguration(t, renderConfigMaps(t, overlay)["app-runtime-9-config"], ":")
 			for name, key := range keys {
-				want := !slices.Contains(key.UnavailableIn, environment)
+				want := !slices.Contains(key.UnavailableIn, in)
 				if feature := key.Required.Feature; feature != "" {
 					onlyIn := setup.FormsApp.Features[feature].OnlyIn
-					want = want && (onlyIn == nil || slices.Contains(onlyIn, environment))
+					want = want && (onlyIn == nil || slices.Contains(onlyIn, in))
 				}
 				file, ok := files[name]
 				switch {
 				case want && !ok:
 					t.Errorf("%s is missing", name)
 				case !want && ok:
-					t.Errorf("%s is there, which the contract says %s lacks", name, environment)
+					t.Errorf("%s is there, which the contract says %s lacks", name, in)
 				case ok && file != key.Deployed:
 					t.Errorf("%s is in the %s file, not the %s file", name, file, key.Deployed)
 				}
@@ -132,8 +133,8 @@ func TestRuntimeConfigurationHasWhatTheContractSays(t *testing.T) {
 // TestRuntimeConfigurationHasWhatTheContractSays checks. v8 apps get nothing for OpenTelemetry, which the app
 // libraries would read.
 func TestRuntimeConfigurationMatchesTheV8Setup(t *testing.T) {
-	for environment, overlay := range environments(t) {
-		t.Run(environment, func(t *testing.T) {
+	for in, overlay := range environments(t) {
+		t.Run(in.String(), func(t *testing.T) {
 			configMaps := renderConfigMaps(t, overlay)
 			v9, _ := runtimeConfiguration(t, configMaps["app-runtime-9-config"], "__")
 			variables := configMaps["apps-runtime-common-config-env"]

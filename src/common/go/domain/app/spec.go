@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+
+	"altinn.studio/common/domain/environment"
 )
 
 // The app spec's apiVersion and kind.
@@ -39,8 +41,8 @@ type specDocument struct {
 type specBody struct {
 	Settings
 
-	RuntimeVersion *RuntimeVersion     `json:"runtimeVersion,omitempty"`
-	Environments   map[string]Settings `json:"environments,omitempty"`
+	RuntimeVersion *RuntimeVersion                  `json:"runtimeVersion,omitempty"`
+	Environments   map[environment.Runtime]Settings `json:"environments,omitempty"`
 }
 
 // Settings are the settings an environment can set differently. In the spec, a nil field gets the runtime's default.
@@ -152,16 +154,15 @@ func (s Spec) RuntimeVersion() (RuntimeVersion, bool) {
 	return *s.body.RuntimeVersion, true
 }
 
-// ForEnvironment returns the settings in an environment, by the name Designer uses, such as production or tt02. A
-// setting the environment has replaces the same setting as a whole: horizontal, vertical or secrets. The settings are a
-// copy, so changing them does not change the spec.
-func (s Spec) ForEnvironment(environment string) Settings {
-	return copySettings(s.body.forEnvironment(environment))
+// ForEnvironment returns the settings in an environment. A setting the environment has replaces the same setting as a
+// whole: horizontal, vertical or secrets. The settings are a copy, so changing them does not change the spec.
+func (s Spec) ForEnvironment(in environment.Runtime) Settings {
+	return copySettings(s.body.forEnvironment(in))
 }
 
-func (s specBody) forEnvironment(environment string) Settings {
+func (s specBody) forEnvironment(in environment.Runtime) Settings {
 	settings := s.Settings
-	override, ok := s.Environments[environment]
+	override, ok := s.Environments[in]
 	if !ok {
 		return settings
 	}

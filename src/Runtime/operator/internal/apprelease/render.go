@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -16,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"altinn.studio/common/domain/app"
+	"altinn.studio/common/domain/environment"
 	"altinn.studio/common/domain/serviceowner"
 )
 
@@ -64,7 +64,7 @@ type Deployment struct {
 	Org    serviceowner.Code `json:"org"`
 	App    app.Name          `json:"app"`
 	// Environment is the runtime environment, such as tt02 or production.
-	Environment string `json:"environment"`
+	Environment environment.Runtime `json:"environment"`
 	// StudioEnvironment is the Studio environment that deploys the app: dev, staging or prod.
 	StudioEnvironment string `json:"studioEnvironment"`
 }
@@ -85,8 +85,6 @@ type Deploy struct {
 var (
 	errInvalidReleaseDeployment = errors.New("invalid app release deployment")
 	errNoReleaseDeployment      = errors.New("the HelmRelease has no app release deployment")
-	// The names of the runtime environments, such as production, tt02 and at22.
-	environmentName = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 )
 
 // ID is the app's ID, org/app.
@@ -98,7 +96,7 @@ func (s Deployment) ReleaseName() string { return s.ID().Release() }
 func (s Deployment) validate() error {
 	var missing []string
 	for name, value := range map[string]string{
-		"org": s.Org.String(), "app": s.App.String(), "environment": s.Environment, "studioEnvironment": s.StudioEnvironment,
+		"org": s.Org.String(), "app": s.App.String(), "environment": s.Environment.String(), "studioEnvironment": s.StudioEnvironment,
 		"image.repository": s.Image.Repository, "image.tag": s.Image.Tag,
 		"deploy.deploymentId": s.Deploy.DeploymentID, "deploy.buildId": s.Deploy.BuildID,
 	} {
@@ -108,14 +106,6 @@ func (s Deployment) validate() error {
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("%w: %s missing", errInvalidReleaseDeployment, strings.Join(missing, ", "))
-	}
-	// The environment goes to the app by the name deployment/app.yaml gives it, which the pipeline passes.
-	if !environmentName.MatchString(s.Environment) || s.Environment == "prod" {
-		return fmt.Errorf(
-			"%w: %q is not an environment's name, such as production or tt02",
-			errInvalidReleaseDeployment,
-			s.Environment,
-		)
 	}
 	return nil
 }
@@ -203,14 +193,14 @@ func labels(spec AppReleaseDeploymentSpec) map[string]string {
 }
 
 // The app's host name in a runtime environment.
-func hostName(environment string) string {
-	switch environment {
-	case "production":
+func hostName(in environment.Runtime) string {
+	switch {
+	case in.IsProduction():
 		return "altinn.no"
-	case "tt02":
+	case in.Name() == "tt02":
 		return "tt02.altinn.no"
 	default:
-		return environment + ".altinn.cloud"
+		return in.Name() + ".altinn.cloud"
 	}
 }
 
@@ -270,7 +260,7 @@ func values(
 		"runtimeVersion": setup.Version,
 		"app": map[string]any{
 			"org": spec.Org.String(), "name": spec.App.String(), "version": spec.Image.Tag,
-			"environment": spec.Environment,
+			"environment": spec.Environment.String(),
 		},
 		"ports":  ports,
 		"health": health,
