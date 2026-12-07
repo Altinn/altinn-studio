@@ -6,15 +6,19 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 /// The tamper-evident envelope a forwarded message travels in: the forwarder wraps, the receive step
 /// unwraps, the engine stores it opaquely. The domain (<see cref="SigningPurpose.MailboxDeliveryV1"/>) binds
 /// the mailbox id, service task type and idempotency key — each closing a distinct replay move. It proves
-/// round-tripping, not trustworthiness: the body remains untrusted input.
+/// round-tripping, not trustworthiness: the body remains untrusted input. The body is encrypted inside the envelope
+/// when the app encrypts what it hands the engine, as <see cref="WorkflowDataEncryptor"/> describes.
 /// </summary>
-internal sealed class MailboxDeliveryEnvelope(WorkflowStateSigner signer)
+internal sealed class MailboxDeliveryEnvelope(WorkflowStateSigner signer, WorkflowDataEncryptor encryptor)
 {
     /// <exception cref="Authentication.WorkflowCallbackSecretNotFoundException">
     /// The app has no usable <c>WorkflowEngineCallback</c> code to sign with.
     /// </exception>
     public string Wrap(string payload, Guid mailboxId, string serviceTaskType, string idempotencyKey) =>
-        signer.Sign(payload, SigningDomain.MailboxDelivery(mailboxId, serviceTaskType, idempotencyKey));
+        signer.Sign(
+            encryptor.Protect(payload, WorkflowDataKind.MailboxDelivery),
+            SigningDomain.MailboxDelivery(mailboxId, serviceTaskType, idempotencyKey)
+        );
 
     /// <summary>
     /// Every argument is read from the <em>delivered</em> callback and covered by the signature, so verification
@@ -28,7 +32,10 @@ internal sealed class MailboxDeliveryEnvelope(WorkflowStateSigner signer)
     {
         try
         {
-            return signer.Verify(payload, SigningDomain.MailboxDelivery(mailboxId, serviceTaskType, idempotencyKey));
+            return encryptor.Unprotect(
+                signer.Verify(payload, SigningDomain.MailboxDelivery(mailboxId, serviceTaskType, idempotencyKey)),
+                WorkflowDataKind.MailboxDelivery
+            );
         }
         catch (WorkflowCallbackStateException ex)
         {

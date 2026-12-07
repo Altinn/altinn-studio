@@ -203,13 +203,45 @@ public class MailboxDeliveryEnvelopeTests
         );
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void Unwrap_ReadsAMessageWrappedWithOrWithoutEncryption(bool writerEncrypts, bool readerEncrypts)
+    {
+        const string body = """{"kind":"receipt","personNumber":"01017012345"}""";
+        WorkflowStateSigner signer = TestMailboxDeliveryEnvelope.CreateSigner();
+        var writer = new MailboxDeliveryEnvelope(signer, TestWorkflowDataEncryptor.Create(writerEncrypts));
+        var reader = new MailboxDeliveryEnvelope(signer, TestWorkflowDataEncryptor.Create(readerEncrypts));
+
+        string delivered = writer.Wrap(body, _mailbox, TaskType, Key);
+
+        Assert.Equal(writerEncrypts, !delivered.Contains("01017012345", StringComparison.Ordinal));
+        Assert.Equal(body, reader.Unwrap(delivered, _mailbox, TaskType, Key));
+    }
+
+    [Fact]
+    public void Unwrap_EncryptedMessageForAnotherMailbox_Throws()
+    {
+        var envelope = new MailboxDeliveryEnvelope(
+            TestMailboxDeliveryEnvelope.CreateSigner(),
+            TestWorkflowDataEncryptor.Create(encrypt: true)
+        );
+        string delivered = envelope.Wrap("""{"kind":"receipt"}""", _mailbox, TaskType, Key);
+
+        Assert.Throws<MailboxDeliveryEnvelopeException>(() =>
+            envelope.Unwrap(delivered, Guid.NewGuid(), TaskType, Key)
+        );
+    }
+
     [Fact]
     public void Verify_DeliveryEnvelopePresentedAsACallbackStateBlob_Throws()
     {
         // The direction that matters most: without the derived key, anyone able to have a message forwarded
         // could obtain a valid app signature over bytes of their choosing and present it as a state blob.
         var signer = TestMailboxDeliveryEnvelope.CreateSigner();
-        string deliveryEnvelope = new MailboxDeliveryEnvelope(signer).Wrap(
+        string deliveryEnvelope = new MailboxDeliveryEnvelope(signer, TestWorkflowDataEncryptor.Create()).Wrap(
             """{"instance":{"id":"501337/abc"}}""",
             _mailbox,
             TaskType,
@@ -389,7 +421,8 @@ public class MailboxDeliveryEnvelopeTests
             secretProvider.Setup(x => x.GetValidationSecrets()).Returns(mounted);
 
             return new MailboxDeliveryEnvelope(
-                new WorkflowStateSigner(secretProvider.Object, new FakeTimeProvider(_now))
+                new WorkflowStateSigner(secretProvider.Object, new FakeTimeProvider(_now)),
+                TestWorkflowDataEncryptor.Create()
             );
         }
 

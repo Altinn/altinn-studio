@@ -183,13 +183,22 @@ same version reuses the key and joins the workflow if it exists.
 The engine stores the callback state and passes it to each callback, so a callback never reads the process from
 Storage. The app signs the state with an HMAC.
 
-With `AppSettings.EncryptWorkflowEngineData` on, which it is in production when not set, the app also encrypts the
-state and each step's command payload with AES-GCM, under a key derived from the same app code. The engine's database
-and dashboard then show neither in readable form, though the request context, including the acting user, stays
-readable. The same plaintext encrypts to the same value, so a retried enqueue still matches the fingerprint the
-engine stored for its idempotency key. Only writing follows the setting. The app recognizes an encrypted
-value by its `enc.v1.` prefix and reads plain ones too, so turning it on or off does not break workflows in flight.
-This protects data at rest in the engine, not from someone in the cluster, since app pods can read Storage.
+With `AppSettings.EncryptWorkflowEngineData` on, the app also encrypts the state, each step's command payload and
+each message it forwards into a mailbox with AES-GCM, under a key derived from the same app code. When not set, it is
+off in development and staging environments, such as localtest and TT02, and on in every other, including one whose
+name the app does not recognize. The engine's database and dashboard then show none of them in readable form. What the
+engine reads stays readable: the request context with the acting user, labels, defer reasons and error details. A
+forwarded message counts against the engine's mailbox size limit encrypted, which makes it about a third larger.
+
+The same plaintext encrypts to the same value under the same app code, so a retried enqueue still matches the
+fingerprint the engine stored for its idempotency key. A key rotation or a change of the setting between an enqueue
+whose answer was lost and its retry changes the fingerprint. A callback's enqueue then finds the workflow the first
+attempt enqueued, but a user's retried process-next is told its transition was not accepted, though that transition
+still runs.
+
+Only writing follows the setting. The app recognizes an encrypted value by its `enc.v1.` prefix and reads plain ones
+too, so turning it on or off does not break workflows in flight. This protects data at rest in the engine, not from
+someone in the cluster, since app pods can read Storage.
 
 A callback token, signed with the newest `WorkflowEngineCallback` app code from the
 [operator](../../../Runtime/operator/README.md), names the instance, a hash of the actor and the commands of the

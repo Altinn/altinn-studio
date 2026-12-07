@@ -13,7 +13,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Added
 
 - `AppSettings.CacheFormDataInWorkflowState` decides whether the state an app hands the workflow engine carries the instance's data models. When not set, it is off in production, where each workflow callback reads them from Storage at the versions the state lists, and on elsewhere. ([#22189](https://github.com/Altinn/altinn-studio/pull/22189))
-- `AppSettings.EncryptWorkflowEngineData` encrypts the state and command payloads an app hands the workflow engine, so its database holds neither in readable form. The request context, with the acting user, stays readable. When not set, it is on in production and off elsewhere. Apps read both encrypted and plain values, so changing the setting does not break running workflows. ([#22187](https://github.com/Altinn/altinn-studio/issues/22187))
+- `AppSettings.EncryptWorkflowEngineData` encrypts the state, command payloads and mailbox messages an app hands the workflow engine, so its database holds none in readable form. The request context stays readable. When not set, it is off in development and staging and on elsewhere. Apps read encrypted and plain values, so changing it does not break running workflows. ([#22187](https://github.com/Altinn/altinn-studio/issues/22187))
 - Repeating group rows show an icon for their most severe validation message. The icon lists the row's messages, each leading to its field, and rows edited in the table show them in a panel below the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853), [#19946](https://github.com/Altinn/altinn-studio/issues/19946))
 
 ### Changed

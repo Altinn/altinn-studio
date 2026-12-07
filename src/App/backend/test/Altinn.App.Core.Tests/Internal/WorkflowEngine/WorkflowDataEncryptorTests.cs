@@ -179,7 +179,9 @@ public class WorkflowDataEncryptorTests
 
     [Theory]
     [InlineData("Production", null, true)]
+    [InlineData("prod-norway", null, true)]
     [InlineData("Staging", null, false)]
+    [InlineData("tt02", null, false)]
     [InlineData("Development", null, false)]
     [InlineData("Production", false, false)]
     [InlineData("Staging", true, true)]

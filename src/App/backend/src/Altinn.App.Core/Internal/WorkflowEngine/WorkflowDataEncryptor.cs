@@ -15,10 +15,11 @@ internal enum WorkflowDataKind
 {
     CallbackState,
     CommandPayload,
+    MailboxDelivery,
 }
 
 /// <summary>
-/// Encrypts the callback state and command payloads the app hands the workflow engine, so the engine's database does
+/// Encrypts the callback state, command payloads and forwarded mailbox messages the app hands the workflow engine, so the engine's database does
 /// not hold them in readable form. The engine never parses either, so it needs no key.
 /// </summary>
 /// <remarks>
@@ -56,9 +57,11 @@ internal sealed class WorkflowDataEncryptor
     {
         _secretProvider = secretProvider;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        // An environment name the app does not recognize encrypts, so a misnamed production environment is covered.
         EncryptsOnWrite =
             appSettings.Value.EncryptWorkflowEngineData
-            ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment) == HostingEnvironment.Production;
+            ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment)
+                is not (HostingEnvironment.Development or HostingEnvironment.Staging);
     }
 
     /// <summary>Whether <see cref="Protect"/> encrypts.</summary>
@@ -202,6 +205,7 @@ internal sealed class WorkflowDataEncryptor
         {
             WorkflowDataKind.CallbackState => "callback-state",
             WorkflowDataKind.CommandPayload => "command-payload",
+            WorkflowDataKind.MailboxDelivery => "mailbox-delivery",
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
         string info = purpose switch
