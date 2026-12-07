@@ -3,17 +3,17 @@ using WorkflowEngine.Models;
 namespace WorkflowEngine.Core.Constants;
 
 /// <summary>
-/// Default settings for the Process Engine.
+/// Default settings for the workflow engine.
 /// </summary>
 internal static class Defaults
 {
     public static readonly EngineSettings EngineSettings = new()
     {
-        EnableTelemetry = true,
         MaxWorkflowsPerRequest = 100,
         MaxStepsPerWorkflow = 50,
         MaxLabels = 50,
         MetricsCollectionInterval = TimeSpan.FromSeconds(5),
+        WorkflowCountCollectionInterval = TimeSpan.FromSeconds(15),
         DefaultStepCommandTimeout = TimeSpan.FromSeconds(100),
         MaxStepCommandTimeout = TimeSpan.FromHours(2),
         DefaultStepWaitBudget = TimeSpan.FromDays(1),

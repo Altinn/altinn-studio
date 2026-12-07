@@ -16,9 +16,23 @@ type appEnv struct {
 	values map[string]string
 }
 
+// The variables that make an app export its telemetry over OTLP.
+const (
+	envOTLPEndpoint = "OTEL_EXPORTER_OTLP_ENDPOINT"
+	// envMetricExportInterval makes the app export metrics every 15 s, as deployed apps and our own services do,
+	// which Grafana's queries assume. The SDK's default is 60 s.
+	envMetricExportInterval = "OTEL_METRIC_EXPORT_INTERVAL"
+	metricExportInterval    = "15000"
+	// envUseOpenTelemetry turns OpenTelemetry on in v8 apps, which use Application Insights otherwise, and
+	// envUseOpenTelemetryCollector makes them export over OTLP even when they have an Application Insights connection
+	// string. v9 apps always export over OTLP and ignore both.
+	envUseOpenTelemetry          = "AppSettings__UseOpenTelemetry"
+	envUseOpenTelemetryCollector = "AppSettings__UseOpenTelemetryCollector"
+)
+
 // newAppRunEnv builds the environment an app is started with. secretsDir is required - every run is given a
 // secrets directory, and the caller has created it by now; keysDir is set only where studioctl decides where
-// the data-protection keys go.
+// the data-protection keys go. otlpEndpoint is the environment's collector while it runs, and empty otherwise.
 func newAppRunEnv(
 	current []string,
 	kestrelURL string,
@@ -26,9 +40,11 @@ func newAppRunEnv(
 	appFrontendAssetBaseUrl string,
 	secretsDir string,
 	keysDir string,
+	otlpEndpoint string,
 ) []string {
 	env := newAppEnv(current)
 	env.addRunDefaults(kestrelURL, topology, appFrontendAssetBaseUrl, secretsDir, keysDir)
+	env.addOTLPDefaults(otlpEndpoint)
 	return env.entries()
 }
 
@@ -82,7 +98,6 @@ func (e appEnv) addRunDefaults(
 	e.setDefault("AppSettings__OpenIdWellKnownEndpoint", endpoints.platform+"/authentication/api/v1/openid/")
 	e.setDefault("GeneralSettings__ExternalAppBaseUrl", topology.AppBaseURL())
 	e.setDefault("GeneralSettings__HostName", topology.AppHostName())
-	e.setDefault("OTEL_EXPORTER_OTLP_ENDPOINT", topology.OTelURL())
 	e.setDefault("PlatformSettings__ApiStorageEndpoint", endpoints.platform+"/storage/api/v1/")
 	e.setDefault("PlatformSettings__ApiRegisterEndpoint", endpoints.platform+"/register/api/v1/")
 	e.setDefault("PlatformSettings__ApiProfileEndpoint", endpoints.platform+"/profile/api/v1/")
@@ -94,6 +109,29 @@ func (e appEnv) addRunDefaults(
 	e.setDefault("PlatformSettings__ApiCorrespondenceEndpoint", endpoints.platform+"/correspondence/api/v1/")
 	e.setDefault("PlatformSettings__ApiAccessManagementEndpoint", endpoints.platform+"/accessmanagement/api/v1/")
 	e.setDefault("PlatformSettings__ApiWorkflowEngineEndpoint", endpoints.workflowEngine)
+	// The app frontend takes every platform link from PlatformFrontendSettings and shows one that is not configured as
+	// visibly broken, with an alert naming the missing setting. Localtest has no Arbeidsflate and no logout page of its
+	// own, so the inbox and logout links go to localtest's start page - the fallback the frontend used to derive from
+	// the page's host (http://<host>/). The dialog link falls back to the inbox link in the frontend; the profile and
+	// parties links stay unset, so they show as not configured.
+	localtestStartPage := topology.LocaltestURL() + "/"
+	e.setDefault("PlatformFrontendSettings__ArbeidsflateInboxUrl", localtestStartPage)
+	e.setDefault("PlatformFrontendSettings__LogoutUrl", localtestStartPage)
+}
+
+// addOTLPDefaults points the app at the environment's collector while one runs, and leaves the telemetry variables
+// unset otherwise, so an app exports exactly when it has somewhere to export to. An endpoint from the shell wins,
+// and an app with an endpoint, the collector's or the shell's, gets the other settings unless the shell sets them.
+// An empty endpoint is no endpoint, as the SDK reads it.
+func (e appEnv) addOTLPDefaults(otlpEndpoint string) {
+	if e.values[envOTLPEndpoint] == "" && otlpEndpoint != "" {
+		e.values[envOTLPEndpoint] = otlpEndpoint
+	}
+	if e.values[envOTLPEndpoint] != "" {
+		e.setDefault(envMetricExportInterval, metricExportInterval)
+		e.setDefault(envUseOpenTelemetry, "true")
+		e.setDefault(envUseOpenTelemetryCollector, "true")
+	}
 }
 
 func (e appEnv) setDefault(key, value string) {

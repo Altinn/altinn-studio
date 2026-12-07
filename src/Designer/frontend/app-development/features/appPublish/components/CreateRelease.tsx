@@ -16,7 +16,7 @@ import {
   StudioParagraph,
   StudioTextarea,
   StudioTextfield,
-} from '@studio/components';
+} from '@designer/components';
 import { useAppValidationQuery } from 'app-development/hooks/queries/useAppValidationQuery';
 import { AppValidationDialog } from 'app-shared/components/AppValidationDialog/AppValidationDialog';
 import { appHasCriticalValidationErrors } from 'app-shared/utils/appValidationUtils';
@@ -24,8 +24,14 @@ import { useAppVersionQuery } from 'app-shared/hooks/queries';
 import { hasDefaultMaskinportenScopes } from 'app-development/utils/maskinportenScopes';
 import { isVersionAtLeast } from 'app-development/utils/versionUtils';
 import { isServiceOwnerOrg } from 'app-development/utils/serviceOwnerOrgUtils';
+import { isReleaseRefusedError } from 'app-shared/utils/ApiErrorUtils';
+import { ReleaseRefusal } from './ReleaseRefusal';
 
-export function CreateRelease() {
+export type CreateReleaseProps = {
+  branchName: string;
+};
+
+export function CreateRelease({ branchName }: CreateReleaseProps) {
   const { org, app } = useStudioEnvironmentParams();
   const [tagName, setTagName] = useState<string>('');
   const [body, setBody] = useState<string>('');
@@ -34,7 +40,7 @@ export function CreateRelease() {
   const { data: orgs = {} } = useOrgListQuery();
   const repoOwnerIsServiceOwner = isServiceOwnerOrg(orgs, org);
   const { data: selectedMaskinportenScopes } = useGetSelectedScopesQuery(repoOwnerIsServiceOwner);
-  const { refetch: getMasterBranchStatus } = useBranchStatusQuery(org, app, 'master');
+  const { refetch: getBranchStatus } = useBranchStatusQuery(org, app, branchName);
   const { data: appValidationResult } = useAppValidationQuery(org, app);
   const { t } = useTranslation();
 
@@ -44,17 +50,34 @@ export function CreateRelease() {
   const handleBodyChange = (e: ChangeEvent<HTMLTextAreaElement>) => setBody(e.currentTarget.value);
 
   const mutation = useCreateReleaseMutation(org, app);
+  const clearForm = () => {
+    setTagName('');
+    setBody('');
+  };
   const handleBuildVersionClick = async () => {
     if (versionNameValid(releases, tagName) && tagName !== '') {
-      const { data: newMasterBranchStatus } = await getMasterBranchStatus();
-      mutation.mutate({
-        tagName,
-        name: tagName,
-        body,
-        targetCommitish: newMasterBranchStatus.commit.id,
-      });
-      setTagName('');
-      setBody('');
+      const { data: newBranchStatus, isError } = await getBranchStatus();
+      if (isError || !newBranchStatus) {
+        return;
+      }
+      mutation.mutate(
+        {
+          tagName,
+          name: tagName,
+          body,
+          targetCommitish: newBranchStatus.commit.id,
+          branch: branchName,
+        },
+        {
+          // A refused release keeps what was written, to build once the files are fixed.
+          onSuccess: clearForm,
+          onError: (error) => {
+            if (!isReleaseRefusedError(error)) {
+              clearForm();
+            }
+          },
+        },
+      );
     }
   };
 
@@ -62,7 +85,8 @@ export function CreateRelease() {
     Object.keys(appValidationResult?.errors ?? {}),
   );
   const validVersionName = tagName && versionNameValid(releases, tagName);
-  const canBuild = validVersionName;
+  // One build at a time, since the form shows only the latest refusal.
+  const canBuild = validVersionName && !mutation.isPending;
   const shouldShowMaskinportenScopesNotice =
     appVersion !== undefined &&
     repoOwnerIsServiceOwner &&
@@ -72,6 +96,7 @@ export function CreateRelease() {
 
   return (
     <div className={classes.createReleaseForm}>
+      {isReleaseRefusedError(mutation.error) && <ReleaseRefusal error={mutation.error} />}
       {appValidationResult?.isValid === false && appHasCriticalErrors && (
         <StudioAlert data-color='danger'>
           <StudioHeading data-size='xs'>{t('app_create_release.validation_errors')}</StudioHeading>
@@ -123,6 +148,7 @@ export function CreateRelease() {
               {...fieldProps}
               label={t('app_create_release.release_version_number')}
               onChange={handleTagNameChange}
+              autoComplete='off'
             />
           </div>
         )}

@@ -1,4 +1,4 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -7,7 +7,8 @@ import {
   LabeledComponentProps,
   TRBFormComp,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompPersonLookupExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -33,9 +34,13 @@ export interface IDataModelBindingsForPersonLookup {
   firstName?: IDataModelReference;
 }
 
+export interface PersonLookupSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
+
 export type PersonLookupSummaryOverridesWithRef =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'PersonLookup' } & ISummaryOverridesCommon);
+  | ({ componentId: string } & PersonLookupSummaryOverrides)
+  | ({ componentType: 'PersonLookup' } & PersonLookupSummaryOverrides);
 
 export const componentConfig = {
   category: CompCategory.Form,
@@ -61,8 +66,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompPersonLookupExternal;
-  summaryOverrides: ISummaryOverridesCommon;
+  summaryOverrides: PersonLookupSummaryOverrides;
   summaryOverridesWithRef: PersonLookupSummaryOverridesWithRef;
 };
 
-// Source hash: 8b56bf444a677dab90cc85e80d07e4f61ecff77defc45be28d8af94442ad9622
+// Source hash: 26a27e602f8380889ff4d90438b9e6c41e2227f1def4dacdb06b684b77c01e98

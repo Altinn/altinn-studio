@@ -7,8 +7,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompImageUploadExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -35,9 +36,13 @@ export interface CropConfigRect {
   height?: number;
 }
 
+export interface ImageUploadSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
+
 export type ImageUploadSummaryOverridesWithRef =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'ImageUpload' } & ISummaryOverridesCommon);
+  | ({ componentId: string } & ImageUploadSummaryOverrides)
+  | ({ componentType: 'ImageUpload' } & ImageUploadSummaryOverrides);
 
 export const componentConfig = {
   category: CompCategory.Form,
@@ -63,8 +68,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompImageUploadExternal;
-  summaryOverrides: ISummaryOverridesCommon;
+  summaryOverrides: ImageUploadSummaryOverrides;
   summaryOverridesWithRef: ImageUploadSummaryOverridesWithRef;
 };
 
-// Source hash: d4adbcf0a6c24a304ab6c6e701c900d219ad9fa82edd27d8e0a89926817a5f92
+// Source hash: 308f4fd92b3f123928cf2057db60ba963d90102bfe2a5b19b84d2ffe5e7e7da0

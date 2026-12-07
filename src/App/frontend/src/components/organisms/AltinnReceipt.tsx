@@ -1,5 +1,4 @@
-import React from 'react';
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 
 import { AttachmentGroupings, Attachments } from '@app/form-component';
 import { Heading } from '@digdir/designsystemet-react';
@@ -12,15 +11,14 @@ import type { IDisplayAttachment } from 'src/types/shared';
 
 export interface IReceiptComponentProps {
   attachments: IDisplayAttachment[] | undefined;
-  body: React.ReactNode;
+  body: ReactNode;
   collapsibleTitle: JSX.Element | undefined;
   hideCollapsibleCount?: boolean;
   instanceMetaDataObject: SummaryDataObject;
   pdf: IDisplayAttachment[];
   subtitle?: string | JSX.Element | JSX.Element[] | null;
-  subtitleurl?: string;
-  title: React.ReactNode;
-  titleSubmitted: React.ReactNode;
+  title: ReactNode;
+  titleSubmitted: ReactNode;
 }
 
 export function ReceiptComponent({
@@ -28,7 +26,6 @@ export function ReceiptComponent({
   attachments,
   instanceMetaDataObject,
   subtitle,
-  subtitleurl,
   body,
   pdf,
   titleSubmitted,
@@ -47,16 +44,7 @@ export function ReceiptComponent({
         {title}
       </Heading>
       <AltinnSummaryTable summaryDataObject={instanceMetaDataObject} />
-      {subtitle && (
-        <div className={classes.paddingTop24}>
-          <a
-            className='altinnLink'
-            href={subtitleurl}
-          >
-            {subtitle}
-          </a>
-        </div>
-      )}
+      {subtitle && <div className={classes.paddingTop24}>{subtitle}</div>}
 
       <div
         id='body-text'

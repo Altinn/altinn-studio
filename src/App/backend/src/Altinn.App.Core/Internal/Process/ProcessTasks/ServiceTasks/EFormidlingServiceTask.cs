@@ -22,9 +22,9 @@ namespace Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 /// <remarks>
 /// Two stages, because sending and waiting have different durability needs: the engine records the
 /// send stage's completion, so the shipment is dispatched exactly once per pass through the task no
-/// matter how often the wait re-checks, and the concluding step polls until the outcome arrives.
+/// matter how often the wait re-checks, and the second stage polls until the outcome arrives.
 /// </remarks>
-internal sealed class EFormidlingServiceTask : IPipelineServiceTask
+internal sealed class EFormidlingServiceTask : IServiceTask
 {
     private readonly ILogger<EFormidlingServiceTask> _logger;
     private readonly IProcessReader _processReader;
@@ -95,23 +95,23 @@ internal sealed class EFormidlingServiceTask : IPipelineServiceTask
     /// The pipeline's shape is fixed at enqueue time — a workflow enqueued against it dispatches by item
     /// index, so stages must not be inserted, reordered or removed while workflows are in flight.
     /// <para>
-    /// The wait budget sits on the conclusion, not the task, because only the poll waits and
-    /// task-level options reach every stage. It outlasts the shipment's own two-hour lifetime plus the
+    /// The wait budget sits on the polling stage, because only the poll waits. It outlasts the shipment's own
+    /// two-hour lifetime plus the
     /// integrasjonspunkt's 30-second expiry sweep and one poll interval, so a shipment that dies of old
     /// age fails with its verdict rather than ours.
     /// </para>
     /// </remarks>
-    public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
+    public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
         pipeline
             .Stage(SendShipment)
-            .Finally(AwaitDelivery, new ProcessStepOptions { WaitBudget = TimeSpan.FromHours(2.5) });
+            .Stage(AwaitDelivery, new ProcessStepOptions { WaitBudget = TimeSpan.FromHours(2.5) });
 
     /// <summary>
     /// Dispatches the shipment to the integrasjonspunkt. Completing this stage is what makes the
     /// send happen once per pass through the task: the engine records it durably, so neither a
     /// failure further along the pipeline nor any number of delivery re-checks brings it back.
     /// </summary>
-    private async Task<ServiceTaskStageResult> SendShipment(ServiceTaskContext context)
+    private async Task<ServiceTaskResult> SendShipment(StageContext context)
     {
         string taskId = context.InstanceDataMutator.Instance.Process.CurrentTask.ElementId;
         Instance instance = context.InstanceDataMutator.Instance;
@@ -123,7 +123,7 @@ internal sealed class EFormidlingServiceTask : IPipelineServiceTask
                 "EFormidling is disabled for task {TaskId}. No eFormidling shipment will be sent, but the service task will be completed.",
                 LogSanitizer.Sanitize(taskId)
             );
-            return ServiceTaskStageResult.Completed();
+            return ServiceTaskResult.Completed();
         }
 
         IEFormidlingService eFormidlingService = RequireEFormidlingService();
@@ -150,7 +150,7 @@ internal sealed class EFormidlingServiceTask : IPipelineServiceTask
         instance.DataValues?.TryGetValue(EformidlingConstants.ShipmentOwnerWorkflowIdDataValueKey, out shipmentOwner);
         if (shipmentOwner is not null && shipmentOwner != context.WorkflowId.ToString())
         {
-            return ServiceTaskStageResult.FailedPermanent(
+            return ServiceTaskResult.FailedPermanent(
                 $"An eFormidling shipment for this instance was already sent by an earlier pass through the "
                     + $"process (workflow {shipmentOwner}). eFormidling message ids are bound to the instance id, "
                     + "so the shipment cannot be sent again automatically. Manual follow-up is required."
@@ -171,11 +171,11 @@ internal sealed class EFormidlingServiceTask : IPipelineServiceTask
         }
         catch (EformidlingDeliveryException e)
         {
-            return ServiceTaskStageResult.FailedPermanent(e.Message);
+            return ServiceTaskResult.FailedPermanent(e.Message);
         }
         catch (PlatformHttpException e) when (IsRejection(e))
         {
-            return ServiceTaskStageResult.FailedPermanent(
+            return ServiceTaskResult.FailedPermanent(
                 DescribeRejection(
                     e,
                     "Repeating the request would get the same answer, so the shipment was not retried. "
@@ -196,14 +196,14 @@ internal sealed class EFormidlingServiceTask : IPipelineServiceTask
             context.WorkflowId.ToString()
         );
 
-        return ServiceTaskStageResult.Completed();
+        return ServiceTaskResult.Completed();
     }
 
     /// <summary>
-    /// Waits for the integrasjonspunkt to confirm delivery, deferring between checks, and concludes
-    /// the task once the shipment has arrived (or provably never will).
+    /// Waits for the integrasjonspunkt to confirm delivery, deferring between checks, and completes
+    /// once the shipment has arrived, or fails once it provably never will.
     /// </summary>
-    private async Task<ServiceTaskResult> AwaitDelivery(ServiceTaskContext context)
+    private async Task<ServiceTaskResult> AwaitDelivery(StageContext context)
     {
         Instance instance = context.InstanceDataMutator.Instance;
         string taskId = instance.Process.CurrentTask.ElementId;
@@ -212,7 +212,7 @@ internal sealed class EFormidlingServiceTask : IPipelineServiceTask
         if (configuration.Disabled)
         {
             // Nothing was sent, so there is nothing to wait for.
-            return ServiceTaskResult.Success();
+            return ServiceTaskResult.Completed();
         }
 
         IEFormidlingService eFormidlingService = RequireEFormidlingService();
@@ -241,19 +241,12 @@ internal sealed class EFormidlingServiceTask : IPipelineServiceTask
             case EFormidlingDeliveryState.Delivered:
                 RecordShipmentStatus(context, status);
 
-                // The service owner has what it needed from this instance. Staged on the unit of work
-                // so it commits with this callback's version-fenced save, ahead of the conclusion: the
-                // conclusion may end the process, and an ended process can take the instance with it.
-                // Storage keeps this idempotent per stakeholder, so a retried conclusion cannot
-                // confirm twice.
-                ConfirmComplete(context);
-
                 _logger.LogInformation(
                     "eFormidling shipment for task {TaskId} confirmed delivered with status '{Status}'.",
                     LogSanitizer.Sanitize(taskId),
                     LogSanitizer.Sanitize(status.Status)
                 );
-                return ServiceTaskResult.Success();
+                return ServiceTaskResult.Completed();
 
             case EFormidlingDeliveryState.Failed:
                 RecordShipmentStatus(context, status);
@@ -386,14 +379,14 @@ internal sealed class EFormidlingServiceTask : IPipelineServiceTask
     /// <remarks>
     /// The value is staged on the unit of work, so it only reaches Storage when the callback concludes
     /// successfully — the controller saves in the successful-result branch alone. The two failing
-    /// conclusions in <see cref="AwaitDelivery"/> (a reported delivery failure, and the final check
+    /// results in <see cref="AwaitDelivery"/> (a reported delivery failure, and the final check
     /// giving up) stage a status that is then dropped, so a failed shipment leaves no status on the
     /// instance. Writing it straight to Storage instead is not the fix: that bumps the instance
     /// version behind the unit of work's back and breaks the next callback's version fence. Making
     /// the failure status durable needs the save path to cover it, not a write outside the unit of
     /// work.
     /// </remarks>
-    private static void RecordShipmentStatus(ServiceTaskContext context, EFormidlingShipmentStatus status)
+    private static void RecordShipmentStatus(StageContext context, EFormidlingShipmentStatus status)
     {
         if (context.InstanceDataMutator is not InstanceDataUnitOfWork unitOfWork)
         {
@@ -406,23 +399,6 @@ internal sealed class EFormidlingServiceTask : IPipelineServiceTask
             EformidlingConstants.ShipmentStatusDataValueKey,
             status.Status ?? status.State.ToString()
         );
-    }
-
-    /// <summary>
-    /// Stages the service owner's complete confirmation, which commits with this callback's
-    /// version-fenced save. Writing it straight to Storage instead bumps the instance version behind
-    /// the unit of work's back and breaks that save's version fence.
-    /// </summary>
-    private static void ConfirmComplete(ServiceTaskContext context)
-    {
-        if (context.InstanceDataMutator is not InstanceDataUnitOfWork unitOfWork)
-        {
-            throw new ProcessException(
-                "The eFormidling service task requires callback state restored into an InstanceDataUnitOfWork to confirm completion."
-            );
-        }
-
-        unitOfWork.AddCompleteConfirmation();
     }
 
     private IEFormidlingService RequireEFormidlingService() =>

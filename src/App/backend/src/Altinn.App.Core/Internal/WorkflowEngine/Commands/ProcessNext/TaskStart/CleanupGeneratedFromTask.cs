@@ -9,8 +9,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart
 /// receipts, and similar regenerable artifacts), mirroring Storage's <c>generatedFromTask</c>
 /// cleanup contract on the app side.
 ///
-/// This runs as the second task-start command - after <see cref="UnlockTaskData"/> (elements may be
-/// locked from a previous visit) but before <see cref="OnTaskStartingHook"/>,
+/// This runs as the first task-start command, before <see cref="OnTaskStartingHook"/>,
 /// <see cref="CommonTaskInitialization"/> and <see cref="StartTask"/> - so every piece of task-start
 /// logic, including app-supplied hooks, reads a clean slate: any element referencing the entering
 /// task that is still visible at task start was created by this same transition (i.e. a retried
@@ -22,7 +21,7 @@ internal sealed class CleanupGeneratedFromTask : IWorkflowEngineCommand
 
     public string GetKey() => Key;
 
-    public Task<ProcessEngineCommandResult> Execute(ProcessEngineCommandContext context)
+    public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
     {
         IInstanceDataMutator instanceDataMutator = context.InstanceDataMutator;
         Instance instance = instanceDataMutator.Instance;
@@ -47,6 +46,6 @@ internal sealed class CleanupGeneratedFromTask : IWorkflowEngineCommand
             instance.Data?.Remove(dataElement);
         }
 
-        return Task.FromResult<ProcessEngineCommandResult>(new SuccessfulProcessEngineCommandResult());
+        return Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
     }
 }

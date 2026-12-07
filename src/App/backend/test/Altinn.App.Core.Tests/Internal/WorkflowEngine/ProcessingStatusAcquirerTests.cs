@@ -10,6 +10,8 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
+using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.WorkflowEngine;
@@ -285,7 +287,7 @@ public class ProcessingStatusAcquirerTests
     [Theory]
     [InlineData("not json")]
     [InlineData("null")]
-    [InlineData("""{"$type":"taskDataLock","taskId":"Task_1"}""")]
+    [InlineData("""{"$type":"processTaskStage","stageIndex":0}""")]
     [InlineData("""{"$type":"acquireProcessingStatus"}""")]
     [InlineData("""{"$type":"acquireProcessingStatus","processStateChange":null}""")]
     [InlineData("""{"$type":"acquireProcessingStatus","processStateChange":{}}""")]
@@ -602,12 +604,12 @@ public class ProcessingStatusAcquirerTests
                 {
                     CommandKey = ProcessingStatusAcquirer.Key,
                     Payload = payload,
-                    Actor = new Actor { UserId = PartyId, Language = "nb" },
                     WorkflowId = WorkflowId,
                     StepId = stepId,
                     ExecutionReferenceTime = _executionReferenceTime,
                     State = state,
                 },
+                new Actor { UserId = PartyId, Language = "nb" },
                 state,
                 payload is null ? null : "process-chain",
                 CancellationToken.None

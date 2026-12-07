@@ -52,7 +52,7 @@ function createPlane(name, envs) {
 function workflowDisplayName(workflow) {
   return workflow
     .replace(/\.ya?ml$/i, '')
-    .replace(/^deploy-(runtime|studio|admin|dis)-/, '')
+    .replace(/^deploy-(runtime|studio|admin)-/, '')
     .replace(/^deploy-/, '');
 }
 
@@ -106,7 +106,7 @@ const STUDIO_WORKFLOWS = [
   'deploy-studio-observability.yaml',
   'deploy-lhci-server.yaml',
   'deploy-runner-org-sync.yaml',
-  'deploy-studio-ai-agents.yaml',
+  'deploy-studio-assistant.yaml',
   'deploy-studio-external-secrets-operator.yaml',
   'deploy-studio-keyvault-secret-store.yaml',
   'deploy-studio-ssl-cert.yaml',
@@ -130,6 +130,8 @@ const RUNTIME_SERVICE_DEFS = [
   ['deploy-runtime-grafana-manifests.yaml', RUNTIME_ENVS.slice(2)],
   ['deploy-runtime-workflow-engine-app.yaml', RUNTIME_ENVS],
   ['deploy-runtime-apps-config.yaml', RUNTIME_ENVS],
+  ['deploy-runtime-platform-proxy.yaml', RUNTIME_ENVS],
+  ['deploy-runtime-app-chart.yaml', RUNTIME_ENVS],
 ];
 
 const SERVICES = [
@@ -145,6 +147,7 @@ const SERVICES = [
     ['dis-core', DIS_CORE_ENVS],
   ]),
   service('deploy-runtime-pdf3-edge.yaml', [['dis-edge', DIS_EDGE_ENVS]]),
+  service('deploy-dis-core-observability.yaml', [['dis-core', DIS_CORE_ENVS]]),
   ...ADMIN_WORKFLOWS.map((workflow) => service(workflow, [['admin', ADMIN_ENVS]])),
   ...STUDIO_PROD_WORKFLOWS.map((workflow) => service(workflow, [['studio', STUDIO_ENVS.slice(2)]])),
   service('deploy-studio-syncroot.yaml', [['studio', STUDIO_ENVS]]),
@@ -203,13 +206,13 @@ function getRunAttempt(run, jobs) {
   return Math.max(run.run_attempt ?? 1, ...jobs.map((job) => job.run_attempt ?? 1));
 }
 
-// Last attempt stored for the run. Runs stored before attempts were tracked count as attempt 1.
-function getStoredRunAttempt(runId) {
-  return stmts.getRunAttempt.get(runId)?.run_attempt ?? null;
-}
-
 function hasUnsyncedAttempt(run) {
-  return (run.run_attempt ?? 1) > (getStoredRunAttempt(run.id) ?? 1);
+  const stored = stmts.getRunAttempt.get(run.id);
+  const attempt = run.run_attempt ?? 1;
+  // Runs stored before attempts were tracked count as attempt 1.
+  return (
+    attempt > (stored?.run_attempt ?? 1) || (attempt === stored?.run_attempt && !!stored.needs_jobs)
+  );
 }
 
 function storeRunJobs(run, jobs, workflowOverride = null) {
@@ -219,7 +222,7 @@ function storeRunJobs(run, jobs, workflowOverride = null) {
 
   const normalizedJobs = normalizeRunJobsForService(service, jobs);
   const attempt = getRunAttempt(run, jobs);
-  const storedAttempt = getStoredRunAttempt(run.id);
+  const storedAttempt = stmts.getRunAttempt.get(run.id)?.run_attempt ?? null;
   // Jobs fetched before a re-run must not overwrite the newer attempt.
   if (storedAttempt !== null && attempt < storedAttempt) return normalizedJobs;
   // A newer (or untracked) attempt replaces all jobs stored for the run.
@@ -245,7 +248,9 @@ function storeRunJobs(run, jobs, workflowOverride = null) {
       prNumber,
     );
   }
-  stmts.setRunAttempt.run(run.id, attempt);
+  // A re-run can already be below the watermark before its matrix jobs appear.
+  const completed = run.status === 'completed' && (run.run_attempt ?? 1) === attempt;
+  stmts.setRunAttempt.run(run.id, attempt, Number(normalizedJobs.length === 0 && !completed));
   return normalizedJobs;
 }
 
@@ -448,7 +453,7 @@ async function syncWorkflowIncremental(service, stopAtRunId) {
     }
     if (newestWorkflowRunId === 0 && page === 1) newestWorkflowRunId = runs[0].id;
 
-    // Runs at or below the watermark are only re-processed when re-run since they were stored.
+    // Revisit re-runs below the watermark until their environment jobs appear or the attempt ends.
     // The rest of the page holding the watermark is scanned for these, at no extra API cost.
     const relevant = [];
     for (const run of runs) {

@@ -1,5 +1,3 @@
-import React from 'react';
-
 import { ConditionalWrapper } from '@app/form-component';
 import { CommonExpressions, Expressions } from '@app/layout-contract/generated/expressions.generated';
 import { Fieldset, useRadioGroup } from '@digdir/designsystemet-react';
@@ -108,7 +106,9 @@ export const ControlledRadioGroup = (props: PropsFromGenericComponent<'RadioButt
           {renderLegend && <Fieldset.Legend className={classes.legend}>{labelText}</Fieldset.Legend>}
           {description && (
             <Fieldset.Description
-              className={cn({ [utilClasses.visuallyHidden]: overrideDisplay?.renderLegend === false })}
+              className={cn(classes.description, {
+                [utilClasses.visuallyHidden]: overrideDisplay?.renderLegend === false,
+              })}
             >
               <Lang id={description} />
             </Fieldset.Description>

@@ -40,7 +40,7 @@ public class EnqueueAuxiliaryWorkflowsTests
             ],
         };
 
-    private static ProcessEngineCommandContext CreateContext() =>
+    private static WorkflowEngineCommandContext CreateContext() =>
         new()
         {
             StateCarry = new(),
@@ -48,10 +48,10 @@ public class EnqueueAuxiliaryWorkflowsTests
             InstanceId = _instanceId,
             InstanceDataMutator = null!,
             CancellationToken = CancellationToken.None,
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = EnqueueAuxiliaryWorkflows.Key,
-                Actor = new Actor { UserId = 1337 },
                 WorkflowId = _primaryWorkflowId,
                 StepId = Guid.NewGuid(),
                 State = SignedTestState,
@@ -102,9 +102,9 @@ public class EnqueueAuxiliaryWorkflowsTests
         var command = new EnqueueAuxiliaryWorkflows(client.Object, tokens);
         var payload = new EnqueueAuxiliaryWorkflowsPayload(CreateEmbeddedRequest());
 
-        ProcessEngineCommandResult result = await command.Execute(CreateContext(), payload);
+        WorkflowEngineCommandResult result = await command.Execute(CreateContext(), payload);
 
-        Assert.IsType<SuccessfulProcessEngineCommandResult>(result);
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Equal("ttd/test-app", capturedNs);
         // Deterministic per primary workflow, covering the whole sibling batch: retries of the step
         // dedup on the idempotency key.
@@ -113,9 +113,8 @@ public class EnqueueAuxiliaryWorkflowsTests
 
         Assert.NotNull(capturedRequest);
         var context = JsonSerializer.Deserialize<AppWorkflowContext>(capturedRequest.Context!.Value)!;
-        Assert.Equal(CreateContext().Payload.Actor, context.Actor);
         Assert.Equal(_instanceId.InstanceGuid, context.InstanceGuid);
-        tokens.AssertMintedFor(capturedRequest);
+        tokens.AssertMintedFor(capturedRequest, CreateContext().Actor);
         Assert.Equal(2, capturedRequest.Workflows.Count);
         Assert.All(
             capturedRequest.Workflows,
@@ -159,9 +158,9 @@ public class EnqueueAuxiliaryWorkflowsTests
         );
         var payload = new EnqueueAuxiliaryWorkflowsPayload(CreateEmbeddedRequest());
 
-        ProcessEngineCommandResult result = await command.Execute(CreateContext(), payload);
+        WorkflowEngineCommandResult result = await command.Execute(CreateContext(), payload);
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.False(failed.NonRetryable);
     }
 
@@ -178,9 +177,9 @@ public class EnqueueAuxiliaryWorkflowsTests
         );
         var payload = new EnqueueAuxiliaryWorkflowsPayload(CreateEmbeddedRequest() with { Workflows = [] });
 
-        ProcessEngineCommandResult result = await command.Execute(CreateContext(), payload);
+        WorkflowEngineCommandResult result = await command.Execute(CreateContext(), payload);
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
     }
 

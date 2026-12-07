@@ -73,6 +73,9 @@ internal sealed record WorkflowRequest
     ///         existing heads. This is what makes a workflow auxiliary; <c>true</c> and <c>null</c> make it
     ///         primary.</item>
     /// </list>
+    /// This directive is the encoding of the workflow's role: <c>false</c> makes it an auxiliary workflow,
+    /// <c>true</c> or <c>null</c> a primary one. Status responses report the result as
+    /// <see cref="WorkflowStatusResponse.Role"/>.
     /// </summary>
     [JsonPropertyName("isHead")]
     public bool? IsHead { get; init; }
@@ -80,9 +83,9 @@ internal sealed record WorkflowRequest
     /// <summary>
     /// Declares this workflow a mailbox <em>receive workflow</em>: its first step consumes one message from the
     /// named mailbox, and every later step is ordinary. It cannot also carry <see cref="StartAt"/> — a receiver that
-    /// finds neither its delivery nor a closed mailbox is born <see cref="PersistentItemStatus.Held"/>, and a held
-    /// row has no schedule to run on. There is no per-receiver timeout either; the mailbox's deadline bounds the
-    /// whole exchange.
+    /// finds neither its delivery nor a closed mailbox is created <see cref="PersistentItemStatus.Held"/>, and a held
+    /// row has no schedule to run on. There is no per-receiver timeout either; the mailbox's deadline bounds every
+    /// receiver.
     /// </summary>
     [JsonPropertyName("mailbox")]
     public MailboxReference? Mailbox { get; init; }

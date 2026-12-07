@@ -1,3 +1,4 @@
+using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.App;
@@ -5,23 +6,26 @@ using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Texts;
+using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 
 /// <summary>
-/// Generates a PDF of each subform data element and adds it to the instance. PDFs from an earlier visit to the task
-/// are removed when the task starts, not here.
+/// Generates a PDF of each entry of a subform, rendered from the subform's UI folder, and adds it to the instance. The
+/// entries are the data elements of the folder's <c>defaultDataType</c>. PDFs from an earlier visit to the task are
+/// removed when the task starts, not here.
 /// </summary>
 internal sealed class SubformPdfServiceTask(
     IProcessReader processReader,
+    IAppResources appResources,
     IPdfService pdfService,
     ITranslationService translationService,
     ILogger<SubformPdfServiceTask> logger
 ) : IServiceTask
 {
-    public string Type => "subformPdf";
+    public string Type => AltinnTaskTypes.SubformPdf;
 
     /// <inheritdoc />
     public IEnumerable<string> ValidateConfiguration(ProcessTaskValidationContext context)
@@ -44,21 +48,86 @@ internal sealed class SubformPdfServiceTask(
             return [e.Message];
         }
 
+        // Checked at startup, since at run time entries that cannot render only show up as PDF generator timeouts
+        string? reason = GetUnrenderableConfigurationReason(context.TaskId, validConfig);
+        if (reason is not null)
+        {
+            return [reason];
+        }
+
         // Execute generates a PDF for each data element of this type, and Storage only holds data elements
         // whose type is declared in applicationmetadata.json, so an undeclared type silently generates nothing.
-        if (!context.ApplicationMetadata.DataTypes.Exists(dataType => dataType.Id == validConfig.SubformDataTypeId))
+        string dataType = GetSubformDataType(appResources, validConfig);
+        if (!context.ApplicationMetadata.DataTypes.Exists(declared => declared.Id == dataType))
         {
             return
             [
-                $"Task generates PDFs for subform data type '{validConfig.SubformDataTypeId}', "
-                    + "which does not exist in applicationmetadata.json.",
+                $"Task renders the subform UI folder '{validConfig.SubformUiFolder}', whose defaultDataType "
+                    + $"'{dataType}' does not exist in applicationmetadata.json.",
             ];
         }
 
         return [];
     }
 
-    public async Task<ServiceTaskResult> Execute(ServiceTaskContext context)
+    public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
+
+    /// <summary>
+    /// The data type of the subform's entries: the <c>defaultDataType</c> of the subform's UI folder, which the
+    /// frontend renders each entry with. <see cref="ValidateConfiguration"/> makes sure the folder has one before the
+    /// app starts.
+    /// </summary>
+    internal static string GetSubformDataType(IAppResources appResources, ValidAltinnSubformPdfConfiguration config) =>
+        appResources.GetLayoutSettingsForFolder(config.SubformUiFolder)?.DefaultDataType
+        ?? throw new ApplicationConfigException(
+            $"The subform UI folder '{config.SubformUiFolder}' has no defaultDataType in its Settings.json."
+        );
+
+    /// <summary>
+    /// Whether the task generates a PDF of the data element, as one of the subform's entries. PDF previews use it
+    /// too, so a preview shows only entries the task makes PDFs of.
+    /// </summary>
+    internal static bool GeneratesPdfFor(
+        IAppResources appResources,
+        ValidAltinnSubformPdfConfiguration config,
+        DataElement dataElement
+    ) => dataElement.DataType == GetSubformDataType(appResources, config);
+
+    /// <summary>
+    /// Why the frontend cannot render the subform's entries, or null when it can: the subform UI folder must be a UI
+    /// folder of its own, not a task's, with a <c>defaultDataType</c>.
+    /// </summary>
+    private string? GetUnrenderableConfigurationReason(string taskId, ValidAltinnSubformPdfConfiguration config)
+    {
+        string uiFolder = config.SubformUiFolder;
+
+        // A task's folder renders the task's own form, so its "entries" would be the main form
+        if (processReader.IsProcessTask(uiFolder))
+        {
+            return $"Subform PDF service task '{taskId}' renders the subform UI folder '{uiFolder}' named in "
+                + $"<altinn:subformPdfConfig><altinn:subformUiFolder>, but 'ui/{uiFolder}' is the UI folder of the "
+                + $"task '{uiFolder}', not of a subform. Name the UI folder that holds the subform's pages.";
+        }
+
+        LayoutSettings? settings = appResources.GetLayoutSettingsForFolder(uiFolder);
+        if (settings is null)
+        {
+            return $"Subform PDF service task '{taskId}' renders the subform UI folder '{uiFolder}' named in "
+                + "<altinn:subformPdfConfig><altinn:subformUiFolder>, but the app has no UI folder "
+                + $"'ui/{uiFolder}' with a Settings.json.";
+        }
+
+        if (string.IsNullOrWhiteSpace(settings.DefaultDataType))
+        {
+            return $"Subform PDF service task '{taskId}' renders the subform UI folder '{uiFolder}', but "
+                + $"'ui/{uiFolder}/Settings.json' has no defaultDataType. Set it to the data type the subform "
+                + "stores its entries in.";
+        }
+
+        return null;
+    }
+
+    public async Task<ServiceTaskResult> Execute(StageContext context)
     {
         IInstanceDataMutator dataMutator = context.InstanceDataMutator;
         string taskId = dataMutator.Instance.Process.CurrentTask.ElementId;
@@ -69,10 +138,11 @@ internal sealed class SubformPdfServiceTask(
         ValidAltinnSubformPdfConfiguration config = GetValidAltinnSubformPdfConfiguration(taskId);
 
         string? filenameTextResourceKey = config.FilenameTextResourceKey;
-        string subformComponentId = config.SubformComponentId;
-        string subformDataTypeId = config.SubformDataTypeId;
+        string subformUiFolder = config.SubformUiFolder;
 
-        List<DataElement> subformDataElements = instance.Data.Where(x => x.DataType == subformDataTypeId).ToList();
+        List<DataElement> subformDataElements = instance
+            .Data.Where(element => GeneratesPdfFor(appResources, config, element))
+            .ToList();
 
         // Generate PDFs sequentially
         foreach (DataElement dataElement in subformDataElements)
@@ -83,7 +153,7 @@ internal sealed class SubformPdfServiceTask(
                 taskId
             );
 
-            var subformPdfContext = new SubformPdfContext(subformComponentId, dataElement.Id);
+            var subformPdfContext = new SubformPdfContext(subformUiFolder, dataElement.Id);
             // The actor's language, the one the user chose for the transition, or nb if it has none
             byte[] pdf = await pdfService.GenerateSubformPdf(
                 instance,
@@ -110,7 +180,7 @@ internal sealed class SubformPdfServiceTask(
                 generatedFromTask: taskId,
                 metadata:
                 [
-                    new() { Key = "subformComponentId", Value = subformComponentId },
+                    new() { Key = "subformUiFolder", Value = subformUiFolder },
                     new() { Key = "subformDataElementId", Value = dataElement.Id },
                 ]
             );
@@ -124,7 +194,7 @@ internal sealed class SubformPdfServiceTask(
 
         logger.LogDebug("Successfully called PdfService for Subform PDF Service Task {TaskId}.", taskId);
 
-        return new ServiceTaskSuccessResult();
+        return ServiceTaskResult.Completed();
     }
 
     private ValidAltinnSubformPdfConfiguration GetValidAltinnSubformPdfConfiguration(string taskId)

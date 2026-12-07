@@ -1,5 +1,5 @@
-import { ComponentBase, PageValidation } from '@app/layout-contract/generated/common.generated';
-import { CompCategory } from '@app/layout-contract';
+import { ComponentBase, PageValidation } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompNavigationBarExternal extends ComponentBase {
   type: 'NavigationBar';
@@ -38,4 +38,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 68388081f51c742566d2031f30ee5b2cc512cf7b174e61e66c1165ddff6e997a
+// Source hash: f872b167071df4538bf7c70662d407c9425ce554dc98961017622768cfe6ec17

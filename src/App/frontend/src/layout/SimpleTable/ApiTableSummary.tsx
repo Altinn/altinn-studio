@@ -1,5 +1,3 @@
-import React from 'react';
-
 import { AppTable, useIsMobile } from '@app/form-component';
 import { Expressions } from '@app/layout-contract/generated/expressions.generated';
 import { pick } from 'dot-object';
@@ -10,6 +8,7 @@ import { useExternalApis } from 'src/core/queries/externalApi';
 import { Lang } from 'src/features/language/Lang';
 import { useLanguage } from 'src/features/language/useLanguage';
 import { isFormDataObject, isFormDataObjectArray } from 'src/layout/SimpleTable/typeguards';
+import { useSummaryCaptionProps } from 'src/layout/Summary2/CommonSummaryComponents/useSummaryLabelText';
 import { SummaryContains, SummaryFlex } from 'src/layout/Summary2/SummaryComponent2/ComponentSummary';
 import { useComponentConfig } from 'src/utils/layout/hooks';
 import { useEvalOptionalText } from 'src/utils/layout/useEvalExpression';
@@ -27,6 +26,7 @@ export function ApiTableSummary({ targetBaseComponentId }: Summary2Props) {
   );
 
   const title = summaryTitle || resolvedTitle;
+  const captionProps = useSummaryCaptionProps(targetBaseComponentId, title);
   const isMobile = useIsMobile();
   const { langAsString } = useLanguage();
   const { data } = useExternalApis(config.externalApi ? [config.externalApi.id] : []);
@@ -58,7 +58,14 @@ export function ApiTableSummary({ targetBaseComponentId }: Summary2Props) {
       }
     >
       <AppTable
-        caption={title && <Caption title={<Lang id={title} />} />}
+        caption={
+          title && (
+            <Caption
+              {...captionProps}
+              title={<Lang id={title} />}
+            />
+          )
+        }
         data={dataToDisplay}
         columns={config.columns.map((column) => ({ ...column, header: langAsString(column.header) }))}
         mobile={isMobile}

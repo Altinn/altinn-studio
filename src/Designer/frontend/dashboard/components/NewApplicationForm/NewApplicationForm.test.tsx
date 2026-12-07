@@ -8,10 +8,10 @@ import {
 import { type User } from 'app-shared/types/Repository';
 import { type Organization } from 'app-shared/types/Organization';
 import userEvent from '@testing-library/user-event';
-import { textMock } from '@studio/testing/mocks/i18nMock';
+import { textMock } from '@designer/testing/mocks/i18nMock';
 import { type ProviderData, renderWithProviders } from '../../testing/mocks';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
-import { FeatureFlag } from '@studio/feature-flags';
+import { FeatureFlag } from '@designer/feature-flags';
 import type { CustomTemplate } from 'app-shared/types/CustomTemplate';
 import type { AppTemplate } from 'app-shared/types/AppTemplate';
 import { QueryKey } from 'app-shared/types/QueryKey';
@@ -126,30 +126,42 @@ describe('NewApplicationForm', () => {
     expect(screen.getByRole('button', { name: mockSubmitbuttonText })).toBeEnabled();
   });
 
-  it('should show app template selector when feature is enabled', () => {
+  it('should show app template selector with the v9 template when the v9 feature is enabled', () => {
     const queryClient = createQueryClientMock();
     queryClient.setQueryData([QueryKey.AppTemplates], mockAppTemplates);
 
-    renderNewApplicationForm({}, { featureFlags: [FeatureFlag.AppTemplates], queryClient });
+    renderNewApplicationForm({}, { featureFlags: [FeatureFlag.AppTemplateV9], queryClient });
 
     expect(
       screen.getByRole('combobox', {
         name: textMock('dashboard.new_application_form.select_app_template'),
       }),
     ).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Altinn App v9 (preview)' })).toBeInTheDocument();
   });
 
-  it('should not show app template selector when feature is disabled', () => {
+  it('should not offer the v9 template when the v9 feature is disabled', async () => {
+    const user = userEvent.setup();
     const queryClient = createQueryClientMock();
     queryClient.setQueryData([QueryKey.AppTemplates], mockAppTemplates);
 
-    renderNewApplicationForm({}, { featureFlags: [], queryClient });
+    renderNewApplicationForm({}, { queryClient });
 
     expect(
       screen.queryByRole('combobox', {
         name: textMock('dashboard.new_application_form.select_app_template'),
       }),
     ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('combobox', { name: textMock('general.service_owner') }));
+    await user.click(screen.getByRole('option', { name: mockUser.full_name }));
+    await user.type(
+      screen.getByRole('textbox', { name: textMock('general.service_name') }),
+      'repo-without-app-template',
+    );
+    await user.click(screen.getByRole('button', { name: mockSubmitbuttonText }));
+
+    expect(mockOnSubmit).toHaveBeenCalledWith(expect.objectContaining({ appTemplate: undefined }));
   });
 
   it('should not show app template selector when shouldUseAppTemplate is false', () => {
@@ -158,7 +170,7 @@ describe('NewApplicationForm', () => {
 
     renderNewApplicationForm(
       { shouldUseAppTemplate: false },
-      { featureFlags: [FeatureFlag.AppTemplates], queryClient },
+      { featureFlags: [FeatureFlag.AppTemplateV9], queryClient },
     );
 
     expect(
@@ -168,12 +180,12 @@ describe('NewApplicationForm', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('should submit the selected app template when the feature is enabled', async () => {
+  it('should submit the selected app template', async () => {
     const user = userEvent.setup();
     const queryClient = createQueryClientMock();
     queryClient.setQueryData([QueryKey.AppTemplates], mockAppTemplates);
 
-    renderNewApplicationForm({}, { featureFlags: [FeatureFlag.AppTemplates], queryClient });
+    renderNewApplicationForm({}, { featureFlags: [FeatureFlag.AppTemplateV9], queryClient });
 
     await user.selectOptions(
       screen.getByRole('combobox', {

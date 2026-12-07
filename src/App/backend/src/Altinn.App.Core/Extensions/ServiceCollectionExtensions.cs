@@ -134,7 +134,8 @@ public static class ServiceCollectionExtensions
         services.AddHybridCache();
 
         services.TryAddTransient<IUserTokenProvider, UserTokenProvider>();
-        services.TryAddTransient<IAccessTokenGenerator, AccessTokenGenerator>();
+        services.TryAddTransient<AccessTokenGenerator>();
+        services.TryAddTransient<IAccessTokenGenerator, PlatformAccessTokenGenerator>();
         services.TryAddTransient<IApplicationLanguage, Internal.Language.ApplicationLanguage>();
         services.TryAddTransient<IAuthorizationService, AuthorizationService>();
         services.AddTransient<InstanceDataUnitOfWorkInitializer>();
@@ -359,8 +360,6 @@ public static class ServiceCollectionExtensions
         services.TryAddTransient<ExclusiveGatewayFactory>();
         services.AddTransient<ProcessStateEnricher>();
 
-        services.AddTransient<IProcessTaskDataLocker, ProcessTaskDataLocker>();
-
         // Process tasks
         services.AddTransient<IProcessTask, DataProcessTask>();
         services.AddTransient<IProcessTask, ConfirmationProcessTask>();
@@ -370,7 +369,7 @@ public static class ServiceCollectionExtensions
 
         // Service tasks
         services.AddTransient<IServiceTask, PdfServiceTask>();
-        services.AddTransient<IPipelineServiceTask, EFormidlingServiceTask>();
+        services.AddTransient<IServiceTask, EFormidlingServiceTask>();
         services.AddTransient<IServiceTask, SubformPdfServiceTask>();
 
         // The validation reads the hook registrations themselves, which the service provider does not expose.

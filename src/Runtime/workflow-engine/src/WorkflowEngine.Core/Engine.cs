@@ -105,11 +105,6 @@ internal interface IEngineStatus
     EngineHealthStatus Status { get; }
 
     /// <summary>
-    /// Coarse health level derived from <see cref="Status"/> flags.
-    /// </summary>
-    EngineHealthLevel HealthLevel { get; }
-
-    /// <summary>
     /// Number of workflows currently being processed (active workers).
     /// </summary>
     int ActiveWorkerCount { get; }
@@ -169,17 +164,6 @@ internal sealed class Engine(
 {
     private readonly EngineSettings _settings = engineSettings.Value;
 
-    /// <summary>
-    /// Unhealthy: the engine is stopped or explicitly unhealthy.
-    /// </summary>
-    private const EngineHealthStatus UnhealthyMask = EngineHealthStatus.Unhealthy | EngineHealthStatus.Stopped;
-
-    /// <summary>
-    /// Degraded: the engine is disabled, the queue is full, or the database is unavailable.
-    /// </summary>
-    private const EngineHealthStatus DegradedMask =
-        EngineHealthStatus.Disabled | EngineHealthStatus.QueueFull | EngineHealthStatus.DatabaseUnavailable;
-
     private volatile int _activeWorkflowCount;
     private volatile int _scheduledWorkflowCount;
     private volatile int _failedWorkflowCount;
@@ -202,23 +186,6 @@ internal sealed class Engine(
                 status |= EngineHealthStatus.DatabaseUnavailable;
 
             return status;
-        }
-    }
-
-    /// <inheritdoc/>
-    public EngineHealthLevel HealthLevel
-    {
-        get
-        {
-            var status = Status;
-
-            if ((status & UnhealthyMask) != 0)
-                return EngineHealthLevel.Unhealthy;
-
-            if ((status & DegradedMask) != 0)
-                return EngineHealthLevel.Degraded;
-
-            return EngineHealthLevel.Healthy;
         }
     }
 
@@ -260,14 +227,18 @@ internal sealed class Engine(
     {
         using var activity = Metrics.Source.StartActivity(
             "Engine.EnqueueWorkflow",
-            tags: [("request.namespace", metadata.Namespace), ("request.workflows.count", request.Workflows.Count)]
+            tags:
+            [
+                (TelemetryAttributes.Namespace, metadata.Namespace),
+                (TelemetryAttributes.RequestWorkflowCount, request.Workflows.Count),
+            ]
         );
 
         // Validate input size limits before expensive graph validation or command deserialization
         var constraintResult = ValidateRequestConstraints(request, metadata);
         if (constraintResult is RequestConstraintValidationResult.Invalid constraintError)
         {
-            activity?.Errored(errorMessage: constraintError.Message);
+            activity?.Errored(errorType: "invalid", errorMessage: constraintError.Message);
             return new WorkflowEnqueueResponse.Rejected.Invalid(constraintError.Message);
         }
 
@@ -287,13 +258,16 @@ internal sealed class Engine(
         var validationResult = ValidateCommands(request);
         if (validationResult is CommandValidationResult.Invalid error)
         {
-            activity?.Errored(errorMessage: error.Message);
+            activity?.Errored(errorType: "invalid", errorMessage: error.Message);
             return new WorkflowEnqueueResponse.Rejected.Invalid(error.Message);
         }
 
         if (ActiveWorkflowCount >= _settings.Concurrency.BackpressureThreshold)
         {
-            activity?.Errored(errorMessage: "Engine has too many items in the queue, please try again later.");
+            activity?.Errored(
+                errorType: "at_capacity",
+                errorMessage: "Engine has too many items in the queue, please try again later."
+            );
             return new WorkflowEnqueueResponse.Rejected.AtCapacity(
                 "Engine has too many items in the queue, please try again later."
             );
@@ -301,20 +275,20 @@ internal sealed class Engine(
 
         try
         {
-            var hash = request.ComputeHash();
+            var hash = request.ComputeHash(metadata.CollectionKey);
             var outcome = await writeBuffer.Enqueue(request, metadata, hash, cancellationToken);
 
             // Decided inside the flush under the mailbox row lock, and carrying no workflow ids — which is why
             // they answer before the zip below.
             if (outcome.Status is BatchEnqueueResultStatus.MailboxNotFound)
             {
-                activity?.Errored(errorMessage: outcome.Message);
+                activity?.Errored(errorType: "invalid", errorMessage: outcome.Message);
                 return new WorkflowEnqueueResponse.Rejected.Invalid(outcome.Message ?? "Unknown mailbox.");
             }
 
             if (outcome.Status is BatchEnqueueResultStatus.MailboxLogFull)
             {
-                activity?.Errored(errorMessage: outcome.Message);
+                activity?.Errored(errorType: "at_capacity", errorMessage: outcome.Message);
                 return new WorkflowEnqueueResponse.Rejected.AtCapacity(
                     outcome.Message ?? "The mailbox's receivers log is full."
                 );
@@ -343,9 +317,12 @@ internal sealed class Engine(
         }
         catch (IdempotencyConflictException)
         {
-            activity?.Errored(errorMessage: $"Idempotency conflict for key '{metadata.IdempotencyKey}'");
+            activity?.Errored(
+                errorType: "idempotency_conflict",
+                errorMessage: $"Idempotency conflict for key '{metadata.IdempotencyKey}'"
+            );
             return new WorkflowEnqueueResponse.Rejected.Duplicate(
-                $"Idempotency conflict: the key '{metadata.IdempotencyKey}' was already used with a different request body."
+                $"Idempotency conflict: the key '{metadata.IdempotencyKey}' was already used with a different request body or collection key."
             );
         }
         catch (InvalidWorkflowReferenceException ex)
@@ -492,11 +469,12 @@ internal sealed class Engine(
 
         if (failed is not null)
         {
-            Metrics.StepsFailed.Add(1, ("reason", "manual"));
+            Metrics.StepsFailed.Add(1, (TelemetryAttributes.Reason, "manual"), (TelemetryAttributes.Namespace, ns));
             Metrics.WorkflowsFailed.Add(
                 1,
-                ("reason", "manual"),
-                ("is_head", WorkflowExtensions.IsHeadTagValue(failed.IsHead))
+                (TelemetryAttributes.Reason, "manual"),
+                (TelemetryAttributes.WorkflowIsHead, WorkflowExtensions.IsHeadTagValue(failed.IsHead)),
+                (TelemetryAttributes.Namespace, ns)
             );
 
             // The failure may unblock dependents (they settle as DependencyFailed on their next
@@ -652,7 +630,10 @@ internal sealed class Engine(
 
         // Counted for every outcome, pre-lock refusals included, so a storm of bad forwards is visible in the
         // mailbox metrics and not only in HTTP status codes.
-        Metrics.MailboxDeliveriesReceived.Add(1, ("outcome", MailboxDeliveryOutcomeTag(result)));
+        Metrics.MailboxDeliveriesReceived.Add(
+            1,
+            (TelemetryAttributes.MailboxDeliveryOutcome, MailboxDeliveryOutcomeTag(result))
+        );
 
         return result;
     }

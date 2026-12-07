@@ -9,8 +9,8 @@ namespace WorkflowEngine.Core.Tests;
 /// </summary>
 /// <remarks>
 /// The meter is process-global, so an exact-total assertion holds only if nothing else records into the same
-/// instrument while the test runs — which is why the classes asserting on <c>engine.mailbox_buffer.*</c> all
-/// share one test collection.
+/// instrument while the test runs — which is why the classes asserting on
+/// <c>altinn.workflow_engine.mailbox_buffer.*</c> all share one test collection.
 /// </remarks>
 internal sealed class MeterCollector : IDisposable
 {
@@ -38,6 +38,12 @@ internal sealed class MeterCollector : IDisposable
     /// on one calls this after the code that set it has run.
     /// </summary>
     public void RecordObservableInstruments() => _listener.RecordObservableInstruments();
+
+    public List<long> Values(string instrumentName) =>
+        _taken.Where(m => m.Name == instrumentName).Select(m => m.Value).ToList();
+
+    public List<(long Value, KeyValuePair<string, object?>[] Tags)> Measurements(string instrumentName) =>
+        _taken.Where(m => m.Name == instrumentName).Select(m => (m.Value, m.Tags)).ToList();
 
     public Dictionary<string, long> ByTag(string instrumentName, string tagKey) =>
         _taken

@@ -6,6 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"altinn.studio/common/domain/serviceowner"
+
+	"altinn.studio/common/telemetry"
+
 	"altinn.studio/pdf3/internal/assert"
 	"altinn.studio/pdf3/internal/log"
 	"altinn.studio/pdf3/internal/telemetry/attr"
@@ -59,7 +63,8 @@ type Config struct {
 	// where it is not known, as in localtest.
 	AppHostname            string
 	LocaltestPublicBaseURL string
-	ServiceOwner           string
+	// ServiceOwner is the cluster's service owner, or the zero Code in a cluster shared by all service owners.
+	ServiceOwner serviceowner.Code
 	// APIKeysFile is the file of API keys the proxy requires, or empty if it requires none.
 	APIKeysFile string
 	PDFA        PDFAConversionConfig
@@ -93,15 +98,15 @@ func ReadConfig() *Config {
 		AppHostname:            appHostnames[environment],
 		QueueSize:              queueSize,
 		LocaltestPublicBaseURL: os.Getenv(LocaltestPublicBaseURLEnv),
-		ServiceOwner:           os.Getenv(ServiceOwnerEnv),
+		ServiceOwner:           readServiceOwner(),
 		APIKeysFile:            os.Getenv(APIKeysFileEnv),
 		PDFA:                   defaultPDFAConversionConfig,
 	}
 }
 
-func (c PDFAConversionConfig) EnabledFor(environment string, serviceOwner string) bool {
+func (c PDFAConversionConfig) EnabledFor(environment string, serviceOwner serviceowner.Code) bool {
 	for _, target := range c.Targets {
-		if target.matches(environment, serviceOwner) {
+		if target.matches(environment, serviceOwner.String()) {
 			return true
 		}
 	}
@@ -128,27 +133,15 @@ func equalConfigValue(value string, candidate string) bool {
 	return strings.EqualFold(strings.TrimSpace(value), strings.TrimSpace(candidate))
 }
 
-// OTelSignals are the telemetry signals pdf3 exports.
-type OTelSignals struct {
-	Traces  bool
-	Metrics bool
-	Logs    bool
-}
-
-// Any reports whether pdf3 exports any signal.
-func (s OTelSignals) Any() bool {
-	return s.Traces || s.Metrics || s.Logs
-}
-
 // ResolveOTelSignals returns the signals pdf3 exports. In a cluster it exports all of them. In
 // localtest, exporting is opt-in, to avoid noisy connection errors in the default setup:
 // OTEL_EXPORTER_OTLP_ENDPOINT turns on every signal, and a signal's own endpoint turns on that
 // signal, so no exporter falls back to a default endpoint that isn't there.
-func ResolveOTelSignals(environment string) OTelSignals {
+func ResolveOTelSignals(environment string) telemetry.Signals {
 	if environment != EnvironmentLocaltest || os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" {
-		return OTelSignals{Traces: true, Metrics: true, Logs: true}
+		return telemetry.AllSignals()
 	}
-	return OTelSignals{
+	return telemetry.Signals{
 		Traces:  os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") != "",
 		Metrics: os.Getenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT") != "",
 		Logs:    os.Getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") != "",
@@ -188,4 +181,15 @@ func ResolveTelemetryShutdownTimeoutForEnvironment(environment string) time.Dura
 		return 0
 	}
 	return 5 * time.Second
+}
+
+// readServiceOwner returns the service owner PDF3_SERVICEOWNER names, or the zero Code when it is unset.
+func readServiceOwner() serviceowner.Code {
+	value := os.Getenv(ServiceOwnerEnv)
+	if value == "" {
+		return serviceowner.Code{}
+	}
+	code, err := serviceowner.Parse(value)
+	assert.That(err == nil, ServiceOwnerEnv+" must be a service owner's code, such as ttd")
+	return code
 }

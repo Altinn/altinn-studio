@@ -1,5 +1,5 @@
-import React from 'react';
 import { Link, useLinkClickHandler } from 'react-router';
+import type { ReactNode } from 'react';
 import type { LinkProps } from 'react-router';
 
 import { SearchParams } from 'src/core/routing/types';
@@ -8,7 +8,7 @@ import { useIsHidden } from 'src/utils/layout/hidden';
 import { useComponentConfig } from 'src/utils/layout/hooks';
 import { splitDashedKey } from 'src/utils/splitDashedKey';
 
-type Props = LinkProps & { children?: React.ReactNode };
+type Props = LinkProps & { children?: ReactNode };
 
 /**
  * This component is used to navigate to a potential node. If the node it is supposed
@@ -18,6 +18,18 @@ type Props = LinkProps & { children?: React.ReactNode };
  * @constructor
  */
 export const LinkToPotentialNode = (props: Props) => {
+  const to = props.to;
+  const search = typeof to === 'string' ? to.split('?').at(1) : to.search;
+  const componentId = new URLSearchParams(search).get(SearchParams.FocusComponentId);
+  return (
+    <LinkToPotentialNodeInner
+      key={componentId}
+      {...props}
+    />
+  );
+};
+
+function LinkToPotentialNodeInner(props: Props) {
   const to = props.to;
   const searchParams = typeof to === 'string' ? to.split('?').at(1) : to.search;
 
@@ -68,7 +80,7 @@ export const LinkToPotentialNode = (props: Props) => {
   }
 
   return props.children;
-};
+}
 
 function withoutFocusComponentParams(to: LinkProps['to'], params: URLSearchParams): LinkProps['to'] {
   const cleanParams = new URLSearchParams(params);

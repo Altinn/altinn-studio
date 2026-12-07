@@ -6,7 +6,9 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Instances;
+using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
@@ -56,12 +58,13 @@ public class ProcessNextRequestFactoryTests
         bool registerEvents = true,
         Action<IServiceCollection>? configureServices = null,
         IWorkflowCallbackTokenGenerator? callbackTokenGenerator = null,
-        params IPipelineServiceTask[] serviceTasks
+        OnProcessEnd? onProcessEnd = null,
+        params IServiceTask[] serviceTasks
     )
     {
         var services = new ServiceCollection();
         services.AddSingleton<AppImplementationFactory>();
-        foreach (IPipelineServiceTask st in serviceTasks)
+        foreach (IServiceTask st in serviceTasks)
         {
             services.AddSingleton(st);
         }
@@ -71,28 +74,28 @@ public class ProcessNextRequestFactoryTests
 
         // Only ExecuteServiceTask declares a per-command default (tier 2) today; the rest fall back to
         // the engine's global defaults, so this minimal set is enough to exercise resolution in tests.
-        var stepOptionsResolver = new ProcessStepOptionsResolver(
-            [new ExecuteServiceTask(appImplFactory, TestMailboxDeliveryEnvelope.Create())],
-            appImplFactory
-        );
+        var stepOptionsResolver = new ProcessStepOptionsResolver([
+            new ExecuteServiceTask(appImplFactory, TestMailboxDeliveryEnvelope.Create()),
+        ]);
 
         var authContextMock = new Mock<IAuthenticationContext>();
         authContextMock.Setup(x => x.Current).Returns(authentication ?? TestAuthentication.GetUserAuthentication());
 
         var appSettings = Options.Create(new AppSettings { RegisterEventsWithEventsComponent = registerEvents });
 
-        var callbackTokenGeneratorMock = new Mock<IWorkflowCallbackTokenGenerator>();
-        callbackTokenGeneratorMock
-            .Setup(x => x.GenerateToken(It.IsAny<Guid>(), It.IsAny<Actor>(), It.IsAny<IEnumerable<WorkflowRequest>>()))
-            .Returns("test-callback-token");
+        var appMetadataMock = new Mock<IAppMetadata>();
+        appMetadataMock
+            .Setup(x => x.ApplicationMetadata)
+            .Returns(new ApplicationMetadata(TestInstance.AppId) { OnProcessEnd = onProcessEnd });
 
         return new ProcessNextRequestFactory(
             appImplFactory,
             authContextMock.Object,
             TestAppIdentifier,
             appSettings,
-            callbackTokenGenerator ?? callbackTokenGeneratorMock.Object,
-            stepOptionsResolver
+            callbackTokenGenerator ?? CreateSigningTokenGenerator(),
+            stepOptionsResolver,
+            appMetadataMock.Object
         );
     }
 
@@ -106,6 +109,77 @@ public class ProcessNextRequestFactoryTests
                 var appData = JsonSerializer.Deserialize<AppCommandData>(data);
                 return appData?.CommandKey == commandKey;
             });
+
+    /// <summary>
+    /// Registers a handler of the hook kind with <paramref name="stepOptions"/>, a task hook running for the tasks
+    /// <paramref name="runsForTask"/> accepts (every task when null).
+    /// </summary>
+    private static void AddHookHandler(
+        IServiceCollection services,
+        Type handlerType,
+        Func<string, bool>? runsForTask = null,
+        ProcessStepOptions? stepOptions = null
+    )
+    {
+        Func<string, bool> runs = runsForTask ?? (_ => true);
+        if (handlerType == typeof(IOnTaskStartingHandler))
+        {
+            var handler = new Mock<IOnTaskStartingHandler>();
+            handler.Setup(h => h.ShouldRunForTask(It.IsAny<string>())).Returns((string taskId) => runs(taskId));
+            handler.Setup(h => h.StepOptions).Returns(stepOptions);
+            services.AddSingleton(handler.Object);
+        }
+        else if (handlerType == typeof(IOnTaskEndingHandler))
+        {
+            var handler = new Mock<IOnTaskEndingHandler>();
+            handler.Setup(h => h.ShouldRunForTask(It.IsAny<string>())).Returns((string taskId) => runs(taskId));
+            handler.Setup(h => h.StepOptions).Returns(stepOptions);
+            services.AddSingleton(handler.Object);
+        }
+        else if (handlerType == typeof(IOnTaskAbandoningHandler))
+        {
+            var handler = new Mock<IOnTaskAbandoningHandler>();
+            handler.Setup(h => h.ShouldRunForTask(It.IsAny<string>())).Returns((string taskId) => runs(taskId));
+            handler.Setup(h => h.StepOptions).Returns(stepOptions);
+            services.AddSingleton(handler.Object);
+        }
+        else if (handlerType == typeof(IOnProcessEndedHandler))
+        {
+            var handler = new Mock<IOnProcessEndedHandler>();
+            handler.Setup(h => h.StepOptions).Returns(stepOptions);
+            services.AddSingleton(handler.Object);
+        }
+        else
+        {
+            throw new ArgumentOutOfRangeException(nameof(handlerType), handlerType, null);
+        }
+    }
+
+    private static readonly Type[] _hookHandlerTypes =
+    [
+        typeof(IOnTaskStartingHandler),
+        typeof(IOnTaskEndingHandler),
+        typeof(IOnTaskAbandoningHandler),
+        typeof(IOnProcessEndedHandler),
+    ];
+
+    public static TheoryData<Type> HookHandlerTypes => new(_hookHandlerTypes);
+
+    /// <summary>A transition that plans the hook kind's step, and that step's command key.</summary>
+    private static (ProcessStateChange StateChange, string HookKey) TransitionPlanning(Type handlerType) =>
+        handlerType == typeof(IOnTaskStartingHandler) ? (CreateTaskToTaskTransition(), OnTaskStartingHook.Key)
+        : handlerType == typeof(IOnTaskEndingHandler) ? (CreateTaskToTaskTransition(), OnTaskEndingHook.Key)
+        : handlerType == typeof(IOnTaskAbandoningHandler) ? (CreateTaskAbandonToNextTask(), OnTaskAbandonHook.Key)
+        : (CreateTaskToEndTransition(), OnProcessEndedHook.Key);
+
+    /// <summary>One handler of every hook kind, the task hooks running for every task, so every hook step is planned.</summary>
+    private static void AddEveryHookHandler(IServiceCollection services)
+    {
+        foreach (Type handlerType in _hookHandlerTypes)
+        {
+            AddHookHandler(services, handlerType);
+        }
+    }
 
     private static ProcessStateChange CreateTaskToTaskTransition(
         string fromTaskId = "Task_1",
@@ -368,8 +442,8 @@ public class ProcessNextRequestFactoryTests
 
     /// <summary>
     /// Unwraps the enqueue request embedded in the primary workflow's EnqueueAuxiliaryWorkflows step
-    /// payload (the request that step submits to the engine at the commit boundary), or null when
-    /// the transition has no auxiliary commands.
+    /// payload (the request that step submits to the engine after the task start), or null when
+    /// the transition has no auxiliary steps.
     /// </summary>
     private static WorkflowEnqueueRequest? TryExtractAuxiliaryEnqueueRequest(WorkflowEnqueueEnvelope bundle)
     {
@@ -398,8 +472,8 @@ public class ProcessNextRequestFactoryTests
     }
 
     /// <summary>
-    /// The auxiliary command keys across all auxiliary workflows, in declaration order (one
-    /// single-step workflow per auxiliary command).
+    /// The command keys of the auxiliary steps across all auxiliary workflows, in declaration order (one
+    /// single-step workflow per auxiliary step).
     /// </summary>
     private static List<string> ExtractAuxiliaryCommandKeys(WorkflowEnqueueEnvelope bundle) =>
         ExtractAuxiliaryWorkflows(bundle).SelectMany(ExtractCommandKeys).ToList();
@@ -447,9 +521,16 @@ public class ProcessNextRequestFactoryTests
     [Fact]
     public async Task EveryEnqueue_MintsItsTokenForTheActorAndCommandsItCarries()
     {
-        var factory = CreateFactory(callbackTokenGenerator: CreateSigningTokenGenerator());
+        var factory = CreateFactory();
         var transition = CreateTaskToTaskTransition();
         var instance = new Instance { Id = TestInstance.Id, Process = transition.OldProcessState };
+        var dependentActor = new Actor
+        {
+            SystemUserId = Guid.NewGuid(),
+            SystemUserOwnerOrgNo = "991825827",
+            AuthenticationLevel = 3,
+            Language = "nb",
+        };
 
         var acquire = await factory.CreateAcquire(
             instance,
@@ -462,11 +543,13 @@ public class ProcessNextRequestFactoryTests
             TestInstance,
             transition,
             "saved-state",
-            new Actor { SystemUserId = Guid.NewGuid(), Language = "nb" },
+            dependentActor,
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
             "dependent-key"
         );
 
+        Assert.Equal(TestAuthentication.DefaultUserId, GetActor(acquire).UserId);
+        Assert.Equal(dependentActor, GetActor(dependent));
         AssertTokenBindsItsRequest(acquire);
         AssertTokenBindsItsRequest(dependent);
     }
@@ -489,17 +572,12 @@ public class ProcessNextRequestFactoryTests
     }
 
     /// <summary>
-    /// Decodes the token the request actually carries and checks it against the request's own actor and steps.
+    /// Decodes the token the request actually carries and checks it against the request's own steps.
     /// </summary>
     private static void AssertTokenBindsItsRequest(WorkflowEnqueueEnvelope envelope)
     {
-        var context = JsonSerializer.Deserialize<AppWorkflowContext>(envelope.Request.Context!.Value)!;
-        var jwt = new JsonWebTokenHandler().ReadJsonWebToken(context.CallbackToken);
+        var jwt = new JsonWebTokenHandler().ReadJsonWebToken(GetContext(envelope).CallbackToken);
 
-        Assert.Equal(
-            WorkflowCallbackTokenGenerator.ActorHash(context.Actor),
-            jwt.GetClaim(JwtClaimTypes.WorkflowCallback.ActorHash).Value
-        );
         Assert.True(jwt.TryGetPayloadValue(JwtClaimTypes.WorkflowCallback.Commands, out string[]? commands));
         Assert.Equal(
             envelope.Request.Workflows.SelectMany(ExtractCommandKeys).Distinct().Order(StringComparer.Ordinal),
@@ -531,15 +609,13 @@ public class ProcessNextRequestFactoryTests
         Assert.Equal("acquire-key", acquire.IdempotencyKey);
         Assert.Equal("ttd/test-app", acquire.Namespace);
         Assert.Equal(new InstanceIdentifier(TestInstance).InstanceGuid.ToString(), acquire.CollectionKey);
-        var context = JsonSerializer.Deserialize<AppWorkflowContext>(acquire.Request.Context!.Value)!;
-        Assert.Equal(TestAuthentication.DefaultUserId, context.Actor.UserId);
-        Assert.Equal("test-callback-token", context.CallbackToken);
+        Assert.Equal(TestAuthentication.DefaultUserId, GetActor(acquire).UserId);
 
         var dependent = await factory.CreateDependent(
             TestInstance,
             transition,
             "saved-state",
-            context.Actor,
+            GetActor(acquire),
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
             "dependent-key"
         );
@@ -585,8 +661,6 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Theory]
-    [InlineData(AuthenticationTypes.Org, "en", "en")]
-    [InlineData(AuthenticationTypes.Org, null, "nb")]
     [InlineData(AuthenticationTypes.ServiceOwner, "en", "en")]
     [InlineData(AuthenticationTypes.ServiceOwner, null, "nb")]
     [InlineData(AuthenticationTypes.SystemUser, "en", "en")]
@@ -599,7 +673,6 @@ public class ProcessNextRequestFactoryTests
     {
         Authenticated authentication = kind switch
         {
-            AuthenticationTypes.Org => TestAuthentication.GetOrgAuthentication(),
             AuthenticationTypes.ServiceOwner => TestAuthentication.GetServiceOwnerAuthentication(),
             AuthenticationTypes.SystemUser => TestAuthentication.GetSystemUserAuthentication(),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
@@ -618,12 +691,11 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
-    public async Task CreateAcquire_RequestsDifferingOnlyInLanguage_AreOneRequestToTheEngineAndTheToken()
+    public async Task CreateAcquire_RequestsDifferingOnlyInLanguage_AreOneRequestToTheEngine()
     {
         // A process/next retried in another language must reach the engine as the same W1, not as an idempotency
-        // conflict, and its token must bind the same actor: the engine hashes the body without its context, and
-        // the actor hash leaves the language out.
-        var factory = CreateFactory(callbackTokenGenerator: CreateSigningTokenGenerator());
+        // conflict: the engine hashes the body without its context, which holds the token and so the language.
+        var factory = CreateFactory();
         Instance instance = CreateTask1Instance();
 
         var english = await factory.CreateAcquire(
@@ -648,7 +720,6 @@ public class ProcessNextRequestFactoryTests
             JsonSerializer.Serialize(english.Request with { Context = null }),
             JsonSerializer.Serialize(bokmal.Request with { Context = null })
         );
-        Assert.Equal(GetActorHashClaim(english), GetActorHashClaim(bokmal));
         AssertTokenBindsItsRequest(english);
         AssertTokenBindsItsRequest(bokmal);
     }
@@ -715,19 +786,19 @@ public class ProcessNextRequestFactoryTests
     private static AppWorkflowContext GetContext(WorkflowEnqueueEnvelope envelope) =>
         JsonSerializer.Deserialize<AppWorkflowContext>(envelope.Request.Context!.Value)!;
 
-    private static Actor GetActor(WorkflowEnqueueEnvelope envelope) => GetContext(envelope).Actor;
-
-    private static string? GetActorHashClaim(WorkflowEnqueueEnvelope envelope) =>
-        new JsonWebTokenHandler()
-            .ReadJsonWebToken(GetContext(envelope).CallbackToken)
-            .GetClaim(JwtClaimTypes.WorkflowCallback.ActorHash)
-            .Value;
+    private static Actor GetActor(WorkflowEnqueueEnvelope envelope) =>
+        WorkflowCallbackActorClaim.Deserialize(
+            new JsonWebTokenHandler()
+                .ReadJsonWebToken(GetContext(envelope).CallbackToken)
+                .GetClaim(JwtClaimTypes.WorkflowCallback.Actor)
+                .Value
+        )!;
 
     [Fact]
     public async Task Create_TaskToTaskTransition_ProducesCorrectCommandSequence()
     {
         // Arrange
-        var factory = CreateFactory();
+        var factory = CreateFactory(configureServices: AddEveryHookHandler);
         var stateChange = CreateTaskToTaskTransition();
 
         // Act
@@ -748,18 +819,14 @@ public class ProcessNextRequestFactoryTests
             EndTask.Key,
             CommonTaskFinalization.Key,
             OnTaskEndingHook.Key,
-            LockTaskData.Key,
-            // MutateProcessState (between end and start)
-            MutateProcessState.Key,
+            // CommitProcessState (commit boundary, between end and start)
+            CommitProcessState.Key,
             // Task start commands
-            UnlockTaskData.Key,
             CleanupGeneratedFromTask.Key,
             OnTaskStartingHook.Key,
             CommonTaskInitialization.Key,
             StartTask.Key,
-            // CommitProcessState (commit boundary)
-            CommitProcessState.Key,
-            // Enqueues the auxiliary workflows at the commit boundary
+            // Enqueues the auxiliary workflows once the task has started
             EnqueueAuxiliaryWorkflows.Key,
             // Releases the instance as the workflow's last step
             ReleaseProcessingStatus.Key,
@@ -775,7 +842,7 @@ public class ProcessNextRequestFactoryTests
     public async Task Create_TaskToTaskTransition_LabelsLifecycleStepsWithTheElementTheyRunFor()
     {
         // Arrange
-        var factory = CreateFactory();
+        var factory = CreateFactory(configureServices: AddEveryHookHandler);
         var stateChange = CreateTaskToTaskTransition();
 
         // Act
@@ -795,16 +862,13 @@ public class ProcessNextRequestFactoryTests
             (EndTask.Key, "Task_1"),
             (CommonTaskFinalization.Key, "Task_1"),
             (OnTaskEndingHook.Key, "Task_1"),
-            (LockTaskData.Key, "Task_1"),
             // The transition's own steps belong to neither element.
-            (MutateProcessState.Key, null),
+            (CommitProcessState.Key, null),
             // Task start commands run for the task being entered.
-            (UnlockTaskData.Key, "Task_2"),
             (CleanupGeneratedFromTask.Key, "Task_2"),
             (OnTaskStartingHook.Key, "Task_2"),
             (CommonTaskInitialization.Key, "Task_2"),
             (StartTask.Key, "Task_2"),
-            (CommitProcessState.Key, null),
             (EnqueueAuxiliaryWorkflows.Key, null),
             (ReleaseProcessingStatus.Key, null),
         ];
@@ -821,7 +885,7 @@ public class ProcessNextRequestFactoryTests
     public async Task Create_TaskToEndTransition_LabelsProcessEndStepsWithTheEndEvent()
     {
         // Arrange
-        var factory = CreateFactory();
+        var factory = CreateFactory(configureServices: AddEveryHookHandler);
         var stateChange = CreateTaskToEndTransition();
 
         // Act
@@ -840,8 +904,6 @@ public class ProcessNextRequestFactoryTests
             (EndTask.Key, "Task_1"),
             (CommonTaskFinalization.Key, "Task_1"),
             (OnTaskEndingHook.Key, "Task_1"),
-            (LockTaskData.Key, "Task_1"),
-            (MutateProcessState.Key, null),
             // A process end has no current task, so the end event is the element these steps run for.
             (CommitProcessState.Key, null),
             (OnProcessEndedHook.Key, null),
@@ -870,50 +932,11 @@ public class ProcessNextRequestFactoryTests
         );
 
         // Assert: ExecuteServiceTask runs for the entering task but stays unlabeled, because it sits
-        // after CommitProcessState — labeling it would draw that task's name a second time, after the
-        // commit, around work the pre-commit bracket already named.
+        // after the task start — labeling it would draw that task's name a second time, around work the
+        // task-start bracket already named.
         List<(string CommandKey, string? Element)> pairs = ExtractCommandElements(bundle.Request.Workflows[0]);
         Assert.Equal((ExecuteServiceTask.Key, null), pairs[^1]);
-        Assert.Equal("Task_2", pairs.Single(p => p.CommandKey == StartTask.Key).Element);
-    }
-
-    [Fact]
-    public async Task Create_TaskToTaskTransition_LockCommandsUseCurrentTaskDataLockPayloads()
-    {
-        var factory = CreateFactory();
-        var stateChange = CreateTaskToTaskTransition("Task_1", "Task_2");
-
-        WorkflowEnqueueEnvelope bundle = await factory.CreateChainInitiating(
-            TestInstance,
-            stateChange,
-            "test-process-next-idempotency-key",
-            "{}"
-        );
-
-        List<AppCommandData> commands = bundle
-            .Request.Workflows[0]
-            .Steps.Where(step => step.Command.Type == "app" && step.Command.Data is not null)
-            .Select(step => JsonSerializer.Deserialize<AppCommandData>(step.Command.Data!.Value))
-            .OfType<AppCommandData>()
-            .ToList();
-        AppCommandData lockCommand = Assert.Single(commands, command => command.CommandKey == LockTaskData.Key);
-        AppCommandData unlockCommand = Assert.Single(commands, command => command.CommandKey == UnlockTaskData.Key);
-
-        AssertTaskDataLockPayload(lockCommand.Payload, "Task_1");
-        AssertTaskDataLockPayload(unlockCommand.Payload, "Task_2");
-    }
-
-    private static void AssertTaskDataLockPayload(string? serializedPayload, string expectedTaskId)
-    {
-        Assert.NotNull(serializedPayload);
-        using var document = JsonDocument.Parse(serializedPayload);
-        Assert.Equal("taskDataLock", document.RootElement.GetProperty("$type").GetString());
-        Assert.Equal(expectedTaskId, document.RootElement.GetProperty("taskId").GetString());
-
-        TaskDataLockPayload payload = Assert.IsType<TaskDataLockPayload>(
-            CommandPayloadSerializer.Deserialize<CommandRequestPayload>(serializedPayload)
-        );
-        Assert.Equal(expectedTaskId, payload.TaskId);
+        Assert.Equal("Task_2", pairs.Single(p => p.CommandKey == CommonTaskInitialization.Key).Element);
     }
 
     [Fact]
@@ -932,30 +955,26 @@ public class ProcessNextRequestFactoryTests
         );
 
         // Assert
-        var processStatePayloads = bundle
+        string? payload = bundle
             .Request.Workflows[0]
             .Steps.Where(s => s.Command.Type == "app" && s.Command.Data is not null)
             .Select(s => JsonSerializer.Deserialize<AppCommandData>(s.Command.Data!.Value))
-            .Where(appData =>
-                appData?.CommandKey == MutateProcessState.Key || appData?.CommandKey == CommitProcessState.Key
-            )
-            .Select(appData => appData!.Payload)
-            .ToList();
+            .Single(appData => appData?.CommandKey == CommitProcessState.Key)!
+            .Payload;
 
-        Assert.Equal(2, processStatePayloads.Count);
-        foreach (string? payload in processStatePayloads)
-        {
-            Assert.NotNull(payload);
-            using var document = JsonDocument.Parse(payload);
-            Assert.Equal("processStateChange", document.RootElement.GetProperty("$type").GetString());
-        }
+        Assert.NotNull(payload);
+        using var document = JsonDocument.Parse(payload);
+        Assert.Equal("processStateChange", document.RootElement.GetProperty("$type").GetString());
     }
 
     [Fact]
     public async Task Create_SameTaskLoopRevisit_RunsCommonTaskInitializationBeforeServiceTaskExecution()
     {
         // Arrange
-        var factory = CreateFactory(serviceTasks: new FakeServiceTask("subformPdf"));
+        var factory = CreateFactory(
+            configureServices: AddEveryHookHandler,
+            serviceTasks: new FakeServiceTask("subformPdf")
+        );
         var stateChange = CreateSameTaskLoopRevisit();
 
         // Act
@@ -970,19 +989,15 @@ public class ProcessNextRequestFactoryTests
 
         // Assert
         var keys = ExtractCommandKeys(bundle);
+        // A service task composes no lifecycle stages by default, so no EndTask or StartTask step is planned.
         var expected = new List<string>
         {
-            EndTask.Key,
             CommonTaskFinalization.Key,
             OnTaskEndingHook.Key,
-            LockTaskData.Key,
-            MutateProcessState.Key,
-            UnlockTaskData.Key,
+            CommitProcessState.Key,
             CleanupGeneratedFromTask.Key,
             OnTaskStartingHook.Key,
             CommonTaskInitialization.Key,
-            StartTask.Key,
-            CommitProcessState.Key,
             EnqueueAuxiliaryWorkflows.Key,
             ExecuteServiceTask.Key,
         };
@@ -1003,7 +1018,7 @@ public class ProcessNextRequestFactoryTests
     public async Task Create_TaskToEndTransition_ProducesCorrectCommandSequence()
     {
         // Arrange
-        var factory = CreateFactory();
+        var factory = CreateFactory(configureServices: AddEveryHookHandler);
         var stateChange = CreateTaskToEndTransition();
 
         // Act
@@ -1024,9 +1039,6 @@ public class ProcessNextRequestFactoryTests
             EndTask.Key,
             CommonTaskFinalization.Key,
             OnTaskEndingHook.Key,
-            LockTaskData.Key,
-            // MutateProcessState
-            MutateProcessState.Key,
             // CommitProcessState saves the ended state and keeps processing
             CommitProcessState.Key,
             // Process end commands (post-commit)
@@ -1045,10 +1057,61 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
-    public async Task Create_InitialTaskStart_NoMutateProcessState_IncludesInstanceCreatedEvent()
+    public async Task Create_TaskToEndTransition_WithOnProcessEndConfirm_ConfirmsLastBeforeTheRelease()
+    {
+        var factory = CreateFactory(
+            configureServices: services => AddHookHandler(services, typeof(IOnProcessEndedHandler)),
+            onProcessEnd: new OnProcessEnd { Confirm = true }
+        );
+
+        var bundle = await factory.CreateDependent(
+            TestInstance,
+            CreateTaskToEndTransition(),
+            SignedTestState,
+            new Actor { UserId = 42 },
+            [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
+            "test-process-next-idempotency-key"
+        );
+
+        var keys = ExtractCommandKeys(bundle);
+        Assert.Equal(
+            [
+                CommitProcessState.Key,
+                OnProcessEndedHook.Key,
+                DeleteDataOnProcessEnd.Key,
+                ConfirmCompleteOnProcessEnd.Key,
+                ReleaseProcessingStatus.Key,
+                EnqueueAuxiliaryWorkflows.Key,
+            ],
+            keys[^6..]
+        );
+    }
+
+    [Fact]
+    public async Task Create_TaskToEndTransition_WithOnProcessEndConfirmFalse_PlansNoConfirmation()
+    {
+        var factory = CreateFactory(onProcessEnd: new OnProcessEnd { Confirm = false });
+
+        var bundle = await factory.CreateDependent(
+            TestInstance,
+            CreateTaskToEndTransition(),
+            SignedTestState,
+            new Actor { UserId = 42 },
+            [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
+            "test-process-next-idempotency-key"
+        );
+
+        Assert.Equal(
+            [DeleteDataOnProcessEnd.Key, ReleaseProcessingStatus.Key, EnqueueAuxiliaryWorkflows.Key],
+            ExtractCommandKeys(bundle)[^3..]
+        );
+    }
+
+    [Fact]
+    public async Task Create_InitialTaskStart_CommitsBeforeTaskStart_IncludesInstanceCreatedEvent()
     {
         // Arrange
-        var factory = CreateFactory();
+        var factory = CreateFactory(configureServices: AddEveryHookHandler);
         var stateChange = CreateInitialTaskStart();
 
         // Act
@@ -1062,22 +1125,17 @@ public class ProcessNextRequestFactoryTests
 
         // Assert
         var keys = ExtractCommandKeys(bundle);
-
-        // No MutateProcessState because there is no task-end
-        Assert.DoesNotContain(MutateProcessState.Key, keys);
-
         var expected = new List<string>
         {
             ProcessingStatusAcquirer.Key,
-            // Task start commands only
-            UnlockTaskData.Key,
+            // CommitProcessState, with no task-end commands before it
+            CommitProcessState.Key,
+            // Task start commands
             CleanupGeneratedFromTask.Key,
             OnTaskStartingHook.Key,
             CommonTaskInitialization.Key,
             StartTask.Key,
-            // CommitProcessState
-            CommitProcessState.Key,
-            // Enqueues the auxiliary workflows at the commit boundary
+            // Enqueues the auxiliary workflows once the task has started
             EnqueueAuxiliaryWorkflows.Key,
             // Releases the instance as the workflow's last step
             ReleaseProcessingStatus.Key,
@@ -1114,7 +1172,7 @@ public class ProcessNextRequestFactoryTests
     public async Task Create_TaskAbandonToNextTask_ProducesCorrectCommandSequence()
     {
         // Arrange
-        var factory = CreateFactory();
+        var factory = CreateFactory(configureServices: AddEveryHookHandler);
         var stateChange = CreateTaskAbandonToNextTask();
 
         // Act
@@ -1134,17 +1192,14 @@ public class ProcessNextRequestFactoryTests
             // Abandon commands
             AbandonTask.Key,
             OnTaskAbandonHook.Key,
-            // MutateProcessState
-            MutateProcessState.Key,
+            // CommitProcessState
+            CommitProcessState.Key,
             // Task start commands
-            UnlockTaskData.Key,
             CleanupGeneratedFromTask.Key,
             OnTaskStartingHook.Key,
             CommonTaskInitialization.Key,
             StartTask.Key,
-            // CommitProcessState
-            CommitProcessState.Key,
-            // Enqueues the auxiliary workflows at the commit boundary
+            // Enqueues the auxiliary workflows once the task has started
             EnqueueAuxiliaryWorkflows.Key,
             // Releases the instance as the workflow's last step
             ReleaseProcessingStatus.Key,
@@ -1154,6 +1209,116 @@ public class ProcessNextRequestFactoryTests
         // MovedToAltinnEvent is auxiliary and runs in its own auxiliary workflow.
         Assert.Single(bundle.Request.Workflows);
         Assert.Equal([MovedToAltinnEvent.Key], ExtractAuxiliaryCommandKeys(bundle));
+    }
+
+    [Fact]
+    public async Task Create_NoHookHandlers_PlansNoHookSteps()
+    {
+        var factory = CreateFactory();
+        string[] hookKeys =
+        [
+            OnTaskStartingHook.Key,
+            OnTaskEndingHook.Key,
+            OnTaskAbandonHook.Key,
+            OnProcessEndedHook.Key,
+        ];
+
+        foreach (
+            ProcessStateChange stateChange in new[]
+            {
+                CreateInitialTaskStart(),
+                CreateTaskToTaskTransition(),
+                CreateTaskAbandonToNextTask(),
+                CreateTaskToEndTransition(),
+            }
+        )
+        {
+            var bundle = await factory.CreateChainInitiating(
+                TestInstance,
+                stateChange,
+                "test-process-next-idempotency-key",
+                SignedTestState
+            );
+
+            Assert.Empty(ExtractAllCommandKeys(bundle).Intersect(hookKeys));
+        }
+    }
+
+    [Fact]
+    public async Task Create_HookHandlersForTheTargetTaskOnly_PlanOnlyTheStartingHook()
+    {
+        var factory = CreateFactory(configureServices: services =>
+        {
+            AddHookHandler(services, typeof(IOnTaskStartingHandler), taskId => taskId == "Task_2");
+            AddHookHandler(services, typeof(IOnTaskEndingHandler), taskId => taskId == "Task_2");
+        });
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateTaskToTaskTransition("Task_1", "Task_2"),
+            "test-process-next-idempotency-key",
+            SignedTestState
+        );
+
+        List<string> keys = ExtractCommandKeys(bundle);
+        Assert.Contains(OnTaskStartingHook.Key, keys);
+        Assert.DoesNotContain(OnTaskEndingHook.Key, keys);
+    }
+
+    public static TheoryData<Type, string, bool> LeavingHookMatches =>
+        new()
+        {
+            { typeof(IOnTaskEndingHandler), "Task_1", true },
+            { typeof(IOnTaskEndingHandler), "Task_2", false },
+            { typeof(IOnTaskAbandoningHandler), "Task_1", true },
+            { typeof(IOnTaskAbandoningHandler), "Task_2", false },
+        };
+
+    [Theory]
+    [MemberData(nameof(LeavingHookMatches))]
+    public async Task Create_EndingAndAbandonHooks_AreMatchedAgainstTheTaskBeingLeft(
+        Type handlerType,
+        string handlerTask,
+        bool planned
+    )
+    {
+        var factory = CreateFactory(configureServices: services =>
+            AddHookHandler(services, handlerType, taskId => taskId == handlerTask)
+        );
+        (ProcessStateChange stateChange, string hookKey) = TransitionPlanning(handlerType);
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            stateChange,
+            "test-process-next-idempotency-key",
+            SignedTestState
+        );
+
+        // Both transitions leave Task_1 for Task_2.
+        Assert.Equal(planned, ExtractCommandKeys(bundle).Contains(hookKey));
+    }
+
+    [Theory]
+    [MemberData(nameof(HookHandlerTypes))]
+    public async Task Create_TwoHandlersOfAKindRunForTheTask_PlansTheHookStepToRefuseThem(Type handlerType)
+    {
+        var factory = CreateFactory(configureServices: services =>
+        {
+            AddHookHandler(services, handlerType);
+            AddHookHandler(services, handlerType);
+        });
+        (ProcessStateChange stateChange, string hookKey) = TransitionPlanning(handlerType);
+
+        // Planning succeeds: the step fails permanently when it runs, where refusing here would fail the callback
+        // that plans the transition, which the engine retries.
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            stateChange,
+            "test-process-next-idempotency-key",
+            SignedTestState
+        );
+
+        Assert.Single(ExtractCommandKeys(bundle), key => key == hookKey);
     }
 
     [Fact]
@@ -1202,38 +1367,40 @@ public class ProcessNextRequestFactoryTests
     }
 
     /// <summary>
-    /// A simple IServiceTask with configurable type and options — a real class, not a mock,
-    /// because Moq bypasses the forwarding Define default the factory relies on.
+    /// A simple IServiceTask with configurable type and options — a real class, not a mock, because an unstubbed
+    /// mock composes no step, which the factory refuses.
     /// </summary>
     private sealed class FakeServiceTask(string type, ProcessStepOptions? options = null) : IServiceTask
     {
         public string Type => type;
 
-        public ProcessStepOptions? StepOptions => options;
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute, options);
 
-        public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
-            Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+        public Task<ServiceTaskResult> Execute(StageContext context) => Task.FromResult(ServiceTaskResult.Completed());
     }
 
     /// <summary>
-    /// A send→poll pipeline used by the expansion tests: one stage plus the concluding Finally. The task-wide
-    /// options carry the 30 min timeout and the poll's 48 h wait budget; the stage overrides the timeout for
-    /// itself.
+    /// A send→poll pipeline used by the expansion tests: two stages, each with its own timeout, and the poll's 48 h
+    /// wait budget on the polling stage alone.
     /// </summary>
-    private sealed class SigningTask : IPipelineServiceTask
+    private sealed class SigningTask : IServiceTask
     {
         public string Type => "signing";
 
-        public ProcessStepOptions? StepOptions =>
-            new() { MaxExecutionTime = TimeSpan.FromMinutes(30), WaitBudget = TimeSpan.FromHours(48) };
-
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
             pipeline
                 .Stage(
-                    _ => Task.FromResult(ServiceTaskStageResult.Completed()),
+                    _ => Task.FromResult(ServiceTaskResult.Completed()),
                     new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(10) }
                 )
-                .Finally(_ => Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success()));
+                .Stage(
+                    _ => Task.FromResult(ServiceTaskResult.Completed()),
+                    new ProcessStepOptions
+                    {
+                        MaxExecutionTime = TimeSpan.FromMinutes(30),
+                        WaitBudget = TimeSpan.FromHours(48),
+                    }
+                );
     }
 
     private static List<(
@@ -1256,8 +1423,12 @@ public class ProcessNextRequestFactoryTests
             .Where(x => x != default)
             .ToList();
 
+    /// <summary>
+    /// The primary workflow carries the pipeline's first item only: the stage's completion starts the next item's
+    /// own workflow.
+    /// </summary>
     [Fact]
-    public async Task Create_PipelineServiceTask_ExpandsToOneEngineStepPerStage_ThenTheConclusion()
+    public async Task Create_PipelineServiceTask_PrimaryWorkflowCarriesTheFirstItemOnly()
     {
         // Arrange
         var factory = CreateFactory(serviceTasks: new SigningTask());
@@ -1272,24 +1443,19 @@ public class ProcessNextRequestFactoryTests
         );
 
         // Assert
-        var serviceTaskSteps = ExtractServiceTaskSteps(bundle);
-        Assert.Equal(2, serviceTaskSteps.Count);
+        var stageStep = Assert.Single(ExtractServiceTaskSteps(bundle));
+        Assert.Equal(0, stageStep.Payload.ItemIndex);
+        Assert.Equal($"{ExecuteServiceTask.Key}: 0", stageStep.OperationId);
+        Assert.Equal("signing", stageStep.Payload.ServiceTaskType);
 
-        Assert.Equal(0, serviceTaskSteps[0].Payload.ItemIndex);
-        Assert.Equal($"{ExecuteServiceTask.Key}: 0", serviceTaskSteps[0].OperationId);
-        Assert.Equal(1, serviceTaskSteps[1].Payload.ItemIndex);
-        Assert.Equal($"{ExecuteServiceTask.Key}: 1", serviceTaskSteps[1].OperationId);
-        Assert.All(serviceTaskSteps, s => Assert.Equal("signing", s.Payload.ServiceTaskType));
-
-        // Both stay primary: in the primary workflow, after the commit boundary and the auxiliary enqueue.
+        // Primary: in the primary workflow, after the commit boundary, and its last step.
         var keys = ExtractCommandKeys(bundle);
-        int saveIndex = keys.IndexOf(CommitProcessState.Key);
-        int firstServiceTaskIndex = keys.IndexOf(ExecuteServiceTask.Key);
-        Assert.True(firstServiceTaskIndex > saveIndex);
+        Assert.True(keys.IndexOf(ExecuteServiceTask.Key) > keys.IndexOf(CommitProcessState.Key));
+        Assert.Equal(ExecuteServiceTask.Key, keys[^1]);
     }
 
     [Fact]
-    public async Task Create_PipelineServiceTask_ResolvesOptionsPerStage()
+    public async Task Create_PipelineServiceTask_ResolvesTheFirstStagesOwnOptions()
     {
         // Arrange
         var factory = CreateFactory(serviceTasks: new SigningTask());
@@ -1303,116 +1469,79 @@ public class ProcessNextRequestFactoryTests
             SignedTestState
         );
 
-        // Assert — the concluding step carries the task's own options unchanged; the stage's own
-        // timeout wins field-wise over the task's, and the unset WaitBudget field is inherited
-        // from the task (deliberate: shared options are the default, and a budget is inert on a
-        // stage that never defers).
-        var serviceTaskSteps = ExtractServiceTaskSteps(bundle);
-        var dispatch = serviceTaskSteps.Single(s => s.Payload.ItemIndex == 0).Step;
-        var conclusion = serviceTaskSteps.Single(s => s.Payload.ItemIndex == 1).Step;
+        // Assert — the step carries exactly the options its own item declared: the stage's timeout, and not
+        // the polling stage's wait budget, which the first stage, never deferring, could never use.
+        var dispatch = Assert.Single(ExtractServiceTaskSteps(bundle)).Step;
 
         Assert.Equal(TimeSpan.FromMinutes(10), dispatch.Command.MaxExecutionTime);
-        Assert.Equal(TimeSpan.FromHours(48), dispatch.Command.WaitBudget);
-        Assert.Equal(TimeSpan.FromMinutes(30), conclusion.Command.MaxExecutionTime);
-        Assert.Equal(TimeSpan.FromHours(48), conclusion.Command.WaitBudget);
+        Assert.Null(dispatch.Command.WaitBudget);
     }
 
-    private static readonly MailboxOptions _mailboxThreeDays = new() { Timeout = TimeSpan.FromDays(3) };
+    private static Task<ServiceTaskResult> PlainStage(StageContext context) =>
+        Task.FromResult(ServiceTaskResult.Completed());
 
-    private static Task<ServiceTaskStageResult> PlainStage(ServiceTaskContext context) =>
-        Task.FromResult(ServiceTaskStageResult.Completed());
+    private static Task<ServiceTaskResult> SendStage(StageContext context, ReplyAddress replyAddress) =>
+        Task.FromResult(ServiceTaskResult.Completed());
 
-    private static Task<ServiceTaskOpeningStageResult> SendStage(
-        ServiceTaskContext context,
-        ServiceTaskMailbox mailbox
-    ) => Task.FromResult(ServiceTaskOpeningStageResult.Completed());
-
-    private static Task<ServiceTaskExchangeResult> OnMessage(ServiceTaskContext context, ServiceTaskReply reply) =>
-        Task.FromResult<ServiceTaskExchangeResult>(ServiceTaskResult.Success());
-
-    private static Task<ServiceTaskResult> OnClosed(ServiceTaskContext context, MailboxClosedReason reason) =>
-        Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
-
-    private static Task<ServiceTaskStageExchangeResult> OnSegmentMessage(
-        ServiceTaskContext context,
-        ServiceTaskReply reply
-    ) => Task.FromResult<ServiceTaskStageExchangeResult>(ServiceTaskStageResult.Completed());
-
-    private static Task<ServiceTaskStageResult> OnSegmentClosed(
-        ServiceTaskContext context,
-        MailboxClosedReason reason
-    ) => Task.FromResult(ServiceTaskStageResult.Completed());
+    private static Task<ServiceTaskReplyResult> OnReply(StageContext context, ServiceTaskReply reply) =>
+        Task.FromResult(ServiceTaskReplyResult.Completed());
 
     /// <summary>
-    /// A pipeline answered by a message; its conclusion declares its own timeout so the receive step can be
-    /// shown to resolve the <c>Finally</c>'s options.
+    /// A pipeline answered by a message: one external stage, whose options the send and each reply carry.
     /// </summary>
-    private sealed class ArchivingTask : IPipelineServiceTask
+    private sealed class ArchivingTask : IServiceTask
     {
         public string Type => "archiving";
 
-        public ProcessStepOptions? StepOptions => new() { MaxExecutionTime = TimeSpan.FromMinutes(30) };
-
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
-            pipeline
-                .Stage(SendStage, _mailboxThreeDays, out MailboxHandle archive)
-                .ConcludeOnReplies(
-                    archive,
-                    OnMessage,
-                    OnClosed,
-                    new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(3) }
-                );
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline.ExternalStage(
+                SendStage,
+                OnReply,
+                TimeSpan.FromDays(3),
+                options: new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(3) }
+            );
     }
 
     /// <summary>
-    /// A declaring pipeline with a stage on <em>each</em> side of the one that sends, so "immediately before
-    /// the declaring stage" is distinguishable from both "first" and "last" — the
-    /// <c>send → unrelated stage → reply terminal</c> shape the design supports.
+    /// An external stage with a stage on <em>each</em> side of it.
     /// </summary>
-    private sealed class SurroundedSendArchivingTask : IPipelineServiceTask
+    private sealed class SurroundedSendArchivingTask : IServiceTask
     {
         public string Type => "archiving";
 
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
             pipeline
                 .Stage(PlainStage)
-                .Stage(
+                .ExternalStage(
                     SendStage,
-                    _mailboxThreeDays,
-                    out MailboxHandle archive,
-                    new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(7) }
+                    OnReply,
+                    TimeSpan.FromDays(3),
+                    options: new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(7) }
                 )
-                .Stage(PlainStage)
-                .ConcludeOnReplies(archive, OnMessage, OnClosed);
+                .Stage(PlainStage);
     }
 
     /// <summary>
-    /// Two exchanges, the first answered <em>mid-pipeline</em>: the primary workflow therefore carries only the
-    /// pipeline's first segment and hands over to that exchange's receiver, with the journal's send and the terminal
-    /// belonging to the continuation the archive's conclusion starts. The two handlers declare distinct timeouts so the
-    /// receive step can be shown to resolve the handler that answers <em>it</em>.
+    /// Two external stages in sequence: the primary workflow carries only the archive's send, and every later step
+    /// rides a workflow of its own. The two stages declare distinct timeouts.
     /// </summary>
-    private sealed class ArchiveThenJournalTask : IPipelineServiceTask
+    private sealed class ArchiveThenJournalTask : IServiceTask
     {
         public string Type => "archiving";
 
-        public ProcessStepOptions? StepOptions => new() { MaxExecutionTime = TimeSpan.FromMinutes(30) };
-
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
             pipeline
-                .Stage(SendStage, _mailboxThreeDays, out MailboxHandle archive)
-                .HandleReplies(
-                    archive,
-                    OnSegmentMessage,
-                    OnSegmentClosed,
-                    new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(5) }
+                .ExternalStage(
+                    SendStage,
+                    OnReply,
+                    TimeSpan.FromDays(3),
+                    options: new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(5) }
                 )
-                .Stage(SendStage, _mailboxThreeDays, out MailboxHandle journal)
-                .ConcludeOnReplies(
-                    journal,
-                    OnMessage,
-                    OnClosed,
-                    new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(3) }
+                .ExternalStage(
+                    SendStage,
+                    OnReply,
+                    TimeSpan.FromDays(3),
+                    options: new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(3) }
                 );
     }
 
@@ -1427,7 +1556,7 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
-    public async Task Create_MailboxPipeline_EndsMainWithTheSendStageAndEmitsNoConclusion()
+    public async Task Create_MailboxPipeline_EndsMainWithTheSendStage()
     {
         var factory = CreateFactory(serviceTasks: new ArchivingTask());
         var stateChange = CreateInitialTaskStart(altinnTaskType: "archiving");
@@ -1444,24 +1573,24 @@ public class ProcessNextRequestFactoryTests
             serviceTaskSteps
         );
         Assert.Equal($"{ExecuteServiceTask.Key}: 0", sendStep.OperationId);
-        // The send's own item and nothing else: the conclusion — item 1 here — answers the exchange, so it
-        // runs on the receive workflows rather than in the primary workflow.
+        // The send's own item and nothing else: its replies run on receive workflows rather than in the primary
+        // workflow.
         Assert.Equal(0, sendStep.Payload.ItemIndex);
 
-        // The primary workflow's last step is the segment's last stage: completing it is what enqueues the first
-        // receiver, from inside the still-unsettled step, so the frontier never reads empty while the exchange is open.
+        // The primary workflow's last step is the send: completing it is what enqueues the first receiver, from
+        // inside the still-unsettled step, so the frontier never reads empty while the stage waits.
         var keys = ExtractCommandKeys(bundle);
         Assert.Equal(ExecuteServiceTask.Key, keys[^1]);
     }
 
     /// <summary>
-    /// The mint is its own step and hugs the stage that sends: never at the transition's start (the deadline
-    /// clock would start before the stages that precede the send) and never after it.
+    /// The mint is its own step and hugs the stage that sends: after the task-start steps and immediately
+    /// before the send, which ends the primary workflow.
     /// </summary>
     [Fact]
     public async Task Create_MailboxPipeline_EmitsTheMintStepImmediatelyBeforeTheDeclaringStage()
     {
-        var factory = CreateFactory(serviceTasks: new SurroundedSendArchivingTask());
+        var factory = CreateFactory(serviceTasks: new ArchivingTask());
         var stateChange = CreateInitialTaskStart(altinnTaskType: "archiving");
 
         var bundle = await factory.CreateChainInitiating(
@@ -1472,19 +1601,13 @@ public class ProcessNextRequestFactoryTests
         );
 
         List<string> operationIds = bundle.Request.Workflows[0].Steps.Select(s => s.OperationId).ToList();
-        int mint = operationIds.IndexOf($"{MintMailbox.Key}: 1");
-        Assert.NotEqual(-1, mint);
-        Assert.Equal($"{ExecuteServiceTask.Key}: 0", operationIds[mint - 1]);
-        Assert.Equal($"{ExecuteServiceTask.Key}: 1", operationIds[mint + 1]);
+        Assert.Equal([$"{MintMailbox.Key}: 0", $"{ExecuteServiceTask.Key}: 0"], operationIds[^2..]);
         Assert.Single(operationIds, id => id.StartsWith(MintMailbox.Key, StringComparison.Ordinal));
-        // The declaring stage ends the primary workflow whether or not the exchange's handler follows it: the unrelated
-        // stage composed after the send rides the continuation that stage's completion enqueues.
-        Assert.DoesNotContain($"{ExecuteServiceTask.Key}: 2", operationIds);
-        Assert.Equal($"{ExecuteServiceTask.Key}: 1", operationIds[^1]);
+        Assert.True(operationIds.IndexOf($"{MintMailbox.Key}: 0") > operationIds.IndexOf(CommitProcessState.Key));
 
         MintMailboxPayload payload = ExtractMintPayload(bundle);
         Assert.Equal("archiving", payload.ServiceTaskType);
-        Assert.Equal(1, payload.StageIndex);
+        Assert.Equal(0, payload.StageIndex);
     }
 
     /// <summary>
@@ -1494,7 +1617,7 @@ public class ProcessNextRequestFactoryTests
     [Fact]
     public async Task Create_MailboxPipeline_LeavesTheMintStepOnTheEngineDefaults()
     {
-        var factory = CreateFactory(serviceTasks: new SurroundedSendArchivingTask());
+        var factory = CreateFactory(serviceTasks: new ArchivingTask());
         var stateChange = CreateInitialTaskStart(altinnTaskType: "archiving");
 
         var bundle = await factory.CreateChainInitiating(
@@ -1504,7 +1627,7 @@ public class ProcessNextRequestFactoryTests
             SignedTestState
         );
 
-        StepRequest mintStep = bundle.Request.Workflows[0].Steps.Single(s => s.OperationId == $"{MintMailbox.Key}: 1");
+        StepRequest mintStep = bundle.Request.Workflows[0].Steps.Single(s => s.OperationId == $"{MintMailbox.Key}: 0");
         Assert.Null(mintStep.Command.MaxExecutionTime);
         Assert.Null(mintStep.Command.WaitBudget);
         Assert.Null(mintStep.RetryStrategy);
@@ -1527,10 +1650,10 @@ public class ProcessNextRequestFactoryTests
     }
 
     /// <summary>
-    /// The assembled send stage's whole serialized payload, pinned exactly: the service task and the item it
-    /// runs, and nothing else. What follows the send — this pipeline's terminal, its exchange's only receiver
-    /// — is worked out by that step when it runs, from the pipeline it resolves then. Pinned on the whole
-    /// string so that a field added to the payload fails here too, not only a field removed.
+    /// The assembled send's whole serialized payload, pinned exactly: the service task and the item it runs, and
+    /// nothing else. What follows the send — the stage's first receiver — is worked out by that step when it runs,
+    /// from the pipeline it resolves then. Pinned on the whole string so that a field added to the payload fails here
+    /// too, not only a field removed.
     /// </summary>
     [Fact]
     public async Task Create_MailboxPipeline_SendStagePayload_IsTheItemIndexAndNothingElse()
@@ -1554,14 +1677,12 @@ public class ProcessNextRequestFactoryTests
     }
 
     /// <summary>
-    /// The assembly half of multi-exchange, and the seam nothing else covers: until the planner learned to split at a
-    /// reply handler, a composed <c>HandleReplies</c> made the primary workflow's planning throw, so this shape could
-    /// not reach the engine at all. The primary workflow carries only the pipeline's <em>first</em> segment — the
-    /// archive's send, whose completion starts that exchange's receive leg — with the journal's send and the terminal
-    /// belonging to the workflows further down the chain.
+    /// The assembly half of two external stages: the primary workflow carries only the archive's send, whose
+    /// completion starts that stage's receive workflow, with the journal's send belonging to the workflows further
+    /// down the chain.
     /// </summary>
     [Fact]
-    public async Task Create_MailboxPipelineAnsweredMidPipeline_EndsMainAtTheFirstSend()
+    public async Task Create_TwoExternalStages_EndsMainAtTheFirstSend()
     {
         var factory = CreateFactory(serviceTasks: new ArchiveThenJournalTask());
         var stateChange = CreateInitialTaskStart(altinnTaskType: "archiving");
@@ -1573,8 +1694,7 @@ public class ProcessNextRequestFactoryTests
             SignedTestState
         );
 
-        // One stage step, the archive's send: no send for the journal (that stage rides the continuation) and
-        // no concluding step (the conclusion is a later item, and it rides the continuation too).
+        // One stage step, the archive's send: the journal's send is a later item, in a workflow of its own.
         var serviceTaskSteps = ExtractServiceTaskSteps(bundle);
         (string OperationId, ExecuteServiceTaskPayload Payload, StepRequest Step) sendStep = Assert.Single(
             serviceTaskSteps
@@ -1590,7 +1710,7 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
-    public async Task Create_PipelineWithoutMailbox_RunsTheWholePipelineInMain()
+    public async Task Create_PipelineWithoutMailbox_LeavesTheSecondStageToItsOwnWorkflow()
     {
         var factory = CreateFactory(serviceTasks: new SigningTask());
         var stateChange = CreateInitialTaskStart(altinnTaskType: "signing");
@@ -1603,18 +1723,16 @@ public class ProcessNextRequestFactoryTests
         );
 
         var serviceTaskSteps = ExtractServiceTaskSteps(bundle);
-        // The signing pipeline's conclusion is its item 1, and the primary workflow runs it as an ordinary step.
-        Assert.Contains(serviceTaskSteps, s => s.Payload.ItemIndex == 1);
+        // The signing pipeline's polling stage is its item 1, which the first stage's completion starts.
+        Assert.DoesNotContain(serviceTaskSteps, s => s.Payload.ItemIndex == 1);
     }
 
     /// <summary>
-    /// The primary workflow runs the stages up to and including the first mailbox-opening one and stops there: the
-    /// plain stage composed after the send is a later segment's step, and the handler that answers the exchange — this
-    /// pipeline's terminal, at item index 3 — is the receive workflow's step alone. Nothing hands over to that exchange
-    /// from the primary workflow: the stage between the two is what will, from the continuation it rides.
+    /// A plain stage composed before the send gets the primary workflow to itself: the mint and the send ride the
+    /// continuation its completion enqueues, so the deadline clock starts only when the send is next.
     /// </summary>
     [Fact]
-    public async Task Create_MailboxPipeline_EndsMainAtTheOpeningStage()
+    public async Task Create_MailboxPipeline_WithAStageBeforeTheSend_EndsMainAtThatStage()
     {
         var factory = CreateFactory(serviceTasks: new SurroundedSendArchivingTask());
         var stateChange = CreateInitialTaskStart(altinnTaskType: "archiving");
@@ -1627,10 +1745,11 @@ public class ProcessNextRequestFactoryTests
         );
 
         var serviceTaskSteps = ExtractServiceTaskSteps(bundle);
-        Assert.Equal([0, 1], serviceTaskSteps.Select(s => s.Payload.ItemIndex).ToList());
+        Assert.Equal([0], serviceTaskSteps.Select(s => s.Payload.ItemIndex).ToList());
 
         var keys = ExtractCommandKeys(bundle);
         Assert.Equal(ExecuteServiceTask.Key, keys[^1]);
+        Assert.DoesNotContain(MintMailbox.Key, keys);
     }
 
     [Fact]
@@ -1833,14 +1952,12 @@ public class ProcessNextRequestFactoryTests
             SignedTestState
         );
 
-        // Assert - Actor is now in Context
-        Assert.NotNull(bundle.Request.Context);
-        var context = JsonSerializer.Deserialize<AppWorkflowContext>(bundle.Request.Context.Value);
-        Assert.NotNull(context);
-        Assert.Equal(42, context.Actor.UserId);
-        Assert.Equal(2, context.Actor.AuthenticationLevel);
-        Assert.Equal("12345678901", context.Actor.NationalIdentityNumber);
-        Assert.Equal("nb", context.Actor.Language);
+        // Assert
+        var actor = GetActor(bundle);
+        Assert.Equal(42, actor.UserId);
+        Assert.Equal(2, actor.AuthenticationLevel);
+        Assert.Equal("12345678901", actor.NationalIdentityNumber);
+        Assert.Equal("nb", actor.Language);
     }
 
     [Fact]
@@ -1860,12 +1977,10 @@ public class ProcessNextRequestFactoryTests
         );
 
         // Assert
-        Assert.NotNull(bundle.Request.Context);
-        var context = JsonSerializer.Deserialize<AppWorkflowContext>(bundle.Request.Context.Value);
-        Assert.NotNull(context);
-        Assert.Equal(TestAuthentication.DefaultOrg, context.Actor.OrgId);
-        Assert.Equal(3, context.Actor.AuthenticationLevel);
-        Assert.Equal("nb", context.Actor.Language);
+        var actor = GetActor(bundle);
+        Assert.Equal(TestAuthentication.DefaultOrg, actor.OrgId);
+        Assert.Equal(3, actor.AuthenticationLevel);
+        Assert.Equal("nb", actor.Language);
     }
 
     [Fact]
@@ -1885,13 +2000,11 @@ public class ProcessNextRequestFactoryTests
         );
 
         // Assert
-        Assert.NotNull(bundle.Request.Context);
-        var context = JsonSerializer.Deserialize<AppWorkflowContext>(bundle.Request.Context.Value);
-        Assert.NotNull(context);
-        Assert.Equal(Guid.Parse(TestAuthentication.DefaultSystemUserId), context.Actor.SystemUserId);
-        Assert.Equal(TestAuthentication.DefaultSystemUserOrgNumber, context.Actor.SystemUserOwnerOrgNo);
-        Assert.Equal(3, context.Actor.AuthenticationLevel);
-        Assert.Equal("nb", context.Actor.Language);
+        var actor = GetActor(bundle);
+        Assert.Equal(Guid.Parse(TestAuthentication.DefaultSystemUserId), actor.SystemUserId);
+        Assert.Equal(TestAuthentication.DefaultSystemUserOrgNumber, actor.SystemUserOwnerOrgNo);
+        Assert.Equal(3, actor.AuthenticationLevel);
+        Assert.Equal("nb", actor.Language);
     }
 
     [Fact]
@@ -1935,11 +2048,8 @@ public class ProcessNextRequestFactoryTests
         var keys = ExtractAllCommandKeys(bundle);
         Assert.DoesNotContain(CompletedAltinnEvent.Key, keys);
         Assert.DoesNotContain(MovedToAltinnEvent.Key, keys);
-        // The release is the last step: with no auxiliary commands, nothing is enqueued after it.
-        Assert.Equal(
-            [CommitProcessState.Key, OnProcessEndedHook.Key, DeleteDataOnProcessEnd.Key, ReleaseProcessingStatus.Key],
-            keys[^4..]
-        );
+        // The release is the last step: with no auxiliary steps, nothing is enqueued after it.
+        Assert.Equal([CommitProcessState.Key, DeleteDataOnProcessEnd.Key, ReleaseProcessingStatus.Key], keys[^3..]);
     }
 
     [Fact]
@@ -2108,7 +2218,7 @@ public class ProcessNextRequestFactoryTests
     [Fact]
     public async Task Create_NoAuxiliaryCommands_EmitsSingleWorkflowWithoutEnqueueStep()
     {
-        // Arrange - no events, no service task, no instantiation extras -> no auxiliary commands
+        // Arrange - no events, no service task, no instantiation extras -> no auxiliary steps
         var factory = CreateFactory(registerEvents: false);
         var stateChange = CreateTaskToTaskTransition();
 
@@ -2148,7 +2258,7 @@ public class ProcessNextRequestFactoryTests
             notification: notification
         );
 
-        // Assert - the auxiliary commands are independent outcomes: each rides its own single-step
+        // Assert - the auxiliary steps are independent outcomes: each rides its own single-step
         // auxiliary workflow so a dead-lettered event registration cannot starve the notification behind it.
         Assert.Single(bundle.Request.Workflows);
         List<WorkflowRequest> siblings = ExtractAuxiliaryWorkflows(bundle);
@@ -2250,7 +2360,7 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
-    public async Task StepOptions_ServiceTask_ImplementationTimeout_OverridesCommandDefault()
+    public async Task StepOptions_ServiceTask_OwnTimeout_OverridesCommandDefault()
     {
         // Arrange - tier 3: a greedy service task asks for two hours
         var factory = CreateFactory(
@@ -2277,7 +2387,7 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
-    public async Task StepOptions_ServiceTask_ImplementationBothFields_HonorsBoth()
+    public async Task StepOptions_ServiceTask_OwnTimeoutAndRetry_HonorsBoth()
     {
         // Arrange - tier 3 sets BOTH timeout and retry; both must land on the wire, resolved per-field
         var factory = CreateFactory(
@@ -2310,7 +2420,7 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
-    public async Task StepOptions_ServiceTask_ImplementationRetryOnly_FallsBackToCommandTimeout()
+    public async Task StepOptions_ServiceTask_OwnRetryOnly_FallsBackToCommandTimeout()
     {
         // Arrange - tier 3 sets only the retry strategy; timeout must fall back to the tier-2 default
         var factory = CreateFactory(
@@ -2448,19 +2558,19 @@ public class ProcessNextRequestFactoryTests
         Assert.Equal(0, step.RetryStrategy.MaxRetries);
     }
 
-    [Fact]
-    public async Task StepOptions_TaskStartingHook_ImplementationOverride_IsApplied()
+    [Theory]
+    [MemberData(nameof(HookHandlerTypes))]
+    public async Task StepOptions_HookStep_CarriesItsHandlersOptions(Type handlerType)
     {
-        // Arrange - tier 3 on a lifecycle hook (not just service tasks)
-        var hookMock = new Mock<IOnTaskStartingHandler>();
-        hookMock.Setup(h => h.ShouldRunForTask(It.IsAny<string>())).Returns(true);
-        hookMock
-            .Setup(h => h.StepOptions)
-            .Returns(new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(3) });
-        var factory = CreateFactory(configureServices: s => s.AddSingleton(hookMock.Object));
-        var stateChange = CreateTaskToTaskTransition();
+        var factory = CreateFactory(configureServices: services =>
+            AddHookHandler(
+                services,
+                handlerType,
+                stepOptions: new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(3) }
+            )
+        );
+        (ProcessStateChange stateChange, string hookKey) = TransitionPlanning(handlerType);
 
-        // Act
         var bundle = await factory.CreateChainInitiating(
             TestInstance,
             stateChange,
@@ -2468,8 +2578,80 @@ public class ProcessNextRequestFactoryTests
             SignedTestState
         );
 
-        // Assert
-        var step = GetStep(bundle, OnTaskStartingHook.Key);
-        Assert.Equal(TimeSpan.FromMinutes(3), step.Command.MaxExecutionTime);
+        Assert.Equal(TimeSpan.FromMinutes(3), GetStep(bundle, hookKey).Command.MaxExecutionTime);
+    }
+
+    [Theory]
+    [MemberData(nameof(HookHandlerTypes))]
+    public async Task StepOptions_HookHandlerWithInvalidOptions_ThrowsAtEnqueue(Type handlerType)
+    {
+        var factory = CreateFactory(configureServices: services =>
+            AddHookHandler(
+                services,
+                handlerType,
+                stepOptions: new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(-1) }
+            )
+        );
+        (ProcessStateChange stateChange, _) = TransitionPlanning(handlerType);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            factory.CreateChainInitiating(
+                TestInstance,
+                stateChange,
+                "test-process-next-idempotency-key",
+                SignedTestState
+            )
+        );
+
+        Assert.Contains(nameof(ProcessStepOptions.MaxExecutionTime), exception.Message);
+    }
+
+    private sealed class StagedStartTask : IProcessTask
+    {
+        public string Type => "staged";
+
+        public void DefineStart(PipelineBuilder.Lifecycle pipeline) =>
+            pipeline
+                .Stage(_ => Task.FromResult(StageResult.Completed()))
+                .Stage(
+                    _ => Task.FromResult(StageResult.Completed()),
+                    new ProcessStepOptions
+                    {
+                        MaxExecutionTime = TimeSpan.FromMinutes(5),
+                        RetryStrategy = ProcessStepRetryStrategy.Exponential(TimeSpan.FromSeconds(2), maxRetries: 7),
+                    }
+                );
+    }
+
+    [Fact]
+    public async Task Create_TaskWithStagedStartPipeline_PlansOneStepPerStageWithItsOptions()
+    {
+        var factory = CreateFactory(configureServices: s => s.AddSingleton<IProcessTask>(new StagedStartTask()));
+        var stateChange = CreateTaskToTaskTransition(toAltinnTaskType: "staged");
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            stateChange,
+            "test-process-next-idempotency-key",
+            SignedTestState
+        );
+
+        List<StepRequest> startSteps = bundle
+            .Request.Workflows[0]
+            .Steps.Where(step => step.OperationId.StartsWith(StartTask.Key, StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(["StartTask: 0", "StartTask: 1"], startSteps.Select(step => step.OperationId));
+        Assert.Null(startSteps[0].Command.MaxExecutionTime);
+        Assert.Null(startSteps[0].RetryStrategy);
+        Assert.Equal(TimeSpan.FromMinutes(5), startSteps[1].Command.MaxExecutionTime);
+        Assert.Equal(7, startSteps[1].RetryStrategy?.MaxRetries);
+        Assert.All(
+            startSteps,
+            step => Assert.Equal("Task_2", step.Labels?[ProcessNextRequestFactory.ProcessNextElementLabel])
+        );
+
+        // The task being left composes nothing of its own: one stage, at index 0.
+        StepRequest endStep = GetStep(bundle, EndTask.Key);
+        Assert.Equal($"{EndTask.Key}: 0", endStep.OperationId);
     }
 }

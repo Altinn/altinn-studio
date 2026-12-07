@@ -26,7 +26,7 @@ public sealed record Workflow : PersistentItem
     public required string Namespace { get; init; }
 
     /// <summary>
-    /// Opaque context passed to command handlers at execution time.
+    /// Opaque context passed to the commands at execution time.
     /// The engine stores but never inspects this. Handlers deserialize what they need.
     /// Example: {"actor":{...}, "commandEndpoint":"..."}
     /// </summary>
@@ -140,6 +140,12 @@ public sealed record Workflow : PersistentItem
     /// why consumers must not substitute <c>CreatedAt</c> for it.
     /// </summary>
     public DateTimeOffset? ExecutionStartedAt { get; set; }
+
+    /// <summary>
+    /// When the workflow was last resumed, directly or by a cascade. Null until the first resume.
+    /// A resumed step's retry allowance is measured from no earlier than this.
+    /// </summary>
+    public DateTimeOffset? ResumedAt { get; init; }
 
     /// <summary>
     /// Failure classification for the current in-memory attempt, used to tag the

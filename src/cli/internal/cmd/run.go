@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,7 +25,9 @@ import (
 	"altinn.studio/studioctl/internal/appsecrets"
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
 	appsupport "altinn.studio/studioctl/internal/cmd/apps"
+	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	repocontext "altinn.studio/studioctl/internal/context"
 	"altinn.studio/studioctl/internal/envtopology"
 	"altinn.studio/studioctl/internal/osutil"
@@ -58,21 +61,28 @@ var (
 
 // RunCommand implements `studioctl run` and `studioctl app run`.
 type RunCommand struct {
-	out     *ui.Output
-	cfg     *config.Config
-	service *appsvc.Service
+	out             *ui.Output
+	cfg             *config.Config
+	service         *appsvc.Service
+	containerClient containerclient.Connect
 }
 
 // NewRunCommand creates a new top-level run alias command.
-func NewRunCommand(cfg *config.Config, out *ui.Output) *RunCommand {
-	return newRunCommand(cfg, out, appsvc.NewService(cfg))
+func NewRunCommand(cfg *config.Config, out *ui.Output, containerClient containerclient.Connect) *RunCommand {
+	return newRunCommand(cfg, out, appsvc.NewService(cfg), containerClient)
 }
 
-func newRunCommand(cfg *config.Config, out *ui.Output, service *appsvc.Service) *RunCommand {
+func newRunCommand(
+	cfg *config.Config,
+	out *ui.Output,
+	service *appsvc.Service,
+	containerClient containerclient.Connect,
+) *RunCommand {
 	return &RunCommand{
-		out:     out,
-		cfg:     cfg,
-		service: service,
+		out:             out,
+		cfg:             cfg,
+		service:         service,
+		containerClient: containerClient,
 	}
 }
 
@@ -183,6 +193,7 @@ func (c *RunCommand) RunWithCommandPath(ctx context.Context, args []string, comm
 	if err := c.printResolvedRunTarget(target); err != nil {
 		return err
 	}
+	c.deleteExpiredAppLogs()
 
 	runErr := c.runTarget(ctx, target, dotnetArgs, flags)
 	if errors.Is(runErr, errAppRunStopped) {
@@ -355,7 +366,10 @@ func (c *RunCommand) runTarget(
 	dotnetArgs []string,
 	flags runFlags,
 ) error {
-	topology := envtopology.NewLocal(envtopology.DefaultIngressPortString())
+	topology, err := envlocaltest.RecordedTopology(c.cfg)
+	if err != nil {
+		return fmt.Errorf("read localtest port: %w", err)
+	}
 	switch flags.mode {
 	case runModeProcess:
 		return c.runDotnet(ctx, target, dotnetArgs, topology, flags)
@@ -373,6 +387,16 @@ func runAppFrontendAssetBaseUrl(topology envtopology.Local, flags runFlags) stri
 	return topology.PublicBaseURL(envtopology.ComponentFrontendDevServer)
 }
 
+// collectorEndpoint is the environment's OpenTelemetry collector while it runs, and empty otherwise: an app without
+// one exports nothing.
+func (c *RunCommand) collectorEndpoint(ctx context.Context, topology envtopology.Local) string {
+	endpoint, err := envlocaltest.DetectCollectorEndpoint(ctx, c.containerClient, topology)
+	if err != nil {
+		c.out.Verbosef("no OpenTelemetry collector: %v", err)
+	}
+	return endpoint
+}
+
 func (c *RunCommand) runDotnet(
 	ctx context.Context,
 	target appsvc.RunTarget,
@@ -388,6 +412,7 @@ func (c *RunCommand) runDotnet(
 		os.Environ(),
 		topology,
 		appsvc.DotnetRunOptions{
+			OTLPEndpoint:            c.collectorEndpoint(ctx, topology),
 			RandomHostPort:          flags.randomHostPort,
 			AppFrontendAssetBaseUrl: runAppFrontendAssetBaseUrl(topology, flags),
 		},
@@ -625,8 +650,8 @@ func (c *RunCommand) resolveDotnetTargetPath(ctx context.Context, spec appsvc.Do
 
 func lastNonEmptyLine(output []byte) string {
 	lines := bytes.Split(output, []byte{'\n'})
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(string(lines[i]))
+	for _, rawLine := range slices.Backward(lines) {
+		line := strings.TrimSpace(string(rawLine))
 		if line != "" {
 			return line
 		}
@@ -662,26 +687,48 @@ func (c *RunCommand) openAppLog(appID string) (*os.File, string, error) {
 		return nil, "", errStudioctlConfigRequired
 	}
 	logDir := c.cfg.AppLogDir(appsupport.SanitizeAppID(appID))
-	if err := os.MkdirAll(logDir, osutil.DirPermOwnerOnly); err != nil {
-		return nil, "", fmt.Errorf("create app log directory: %w", err)
-	}
+	lastErr := errAppLogCreateCollision
 	for range maxAppLogCreateAttempts {
+		// Create the directory on each attempt: another run's log retention removes empty app log directories.
+		if err := os.MkdirAll(logDir, osutil.DirPermOwnerOnly); err != nil {
+			return nil, "", fmt.Errorf("create app log directory: %w", err)
+		}
 		logPath, err := appsupport.NextLogPath(logDir, time.Now().UTC())
 		if err != nil {
-			return nil, "", fmt.Errorf("resolve app log path: %w", err)
+			lastErr = fmt.Errorf("resolve app log path: %w", err)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return nil, "", lastErr
 		}
 		//nolint:gosec // G304: log path stays under the configured studioctl log directory; app ID is path-sanitized.
 		logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, osutil.FilePermOwnerOnly)
-		if errors.Is(err, os.ErrExist) {
+		switch {
+		case errors.Is(err, os.ErrExist):
+			lastErr = errAppLogCreateCollision
 			continue
-		}
-		if err != nil {
-			return nil, "", fmt.Errorf("open app log: %w", err)
+		case err != nil:
+			lastErr = fmt.Errorf("open app log: %w", err)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return nil, "", lastErr
 		}
 		return logFile, logPath, nil
 	}
 
-	return nil, "", fmt.Errorf("create app log: %w", errAppLogCreateCollision)
+	return nil, "", fmt.Errorf("create app log: %w", lastErr)
+}
+
+// deleteExpiredAppLogs deletes old app run logs before this run creates its own,
+// so a run never deletes the log it writes to. Failure does not stop the run.
+func (c *RunCommand) deleteExpiredAppLogs() {
+	if c.cfg == nil {
+		return
+	}
+	if err := appsupport.DeleteExpiredLogs(c.cfg.AppLogsDir(), time.Now()); err != nil {
+		c.out.Verbosef("failed to delete expired app logs: %v", err)
+	}
 }
 
 func closeAppLog(out *ui.Output, logFile *os.File) {
@@ -716,6 +763,7 @@ func nativeAppRunInfo(processID int) studioctlserver.AppRegistration {
 	}
 }
 
+//nolint:errcheck // The process is being stopped, so its exit error is expected and not reported.
 func stopDotnetProcess(process *os.Process, waitErr <-chan error) {
 	signalProcessBestEffort(process, os.Interrupt)
 	select {
@@ -1313,6 +1361,7 @@ func (c *RunCommand) runDocker(
 ) error {
 	result := target.Detection
 	spec, specErr := c.service.BuildDockerRunSpec(result, args, topology, appsvc.DockerRunOptions{
+		OTLPEndpoint:            c.collectorEndpoint(ctx, topology),
 		ImageTag:                flags.imageTag,
 		RandomHostPort:          flags.randomHostPort,
 		AppFrontendAssetBaseUrl: runAppFrontendAssetBaseUrl(topology, flags),
@@ -1324,16 +1373,11 @@ func (c *RunCommand) runDocker(
 	if err := validateDockerRunImageFlags(flags); err != nil {
 		return err
 	}
-	client, err := containerruntime.Detect(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			c.out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
-	if prepareErr := c.service.PrepareDockerRun(&spec, client.Toolchain()); prepareErr != nil {
+	if prepareErr := c.service.PrepareDockerRun(ctx, &spec, client); prepareErr != nil {
 		return fmt.Errorf("prepare app container: %w", prepareErr)
 	}
 

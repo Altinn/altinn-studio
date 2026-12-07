@@ -3,12 +3,13 @@ import {
   FormComponentProps,
   IQueryParameters,
   IRawDataModelBinding,
+  ITableColumnWidth,
   LabeledComponentProps,
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 
 export interface IDataModelBindingsForList {
   group?: IRawDataModelBinding;
@@ -31,6 +32,7 @@ export type CompListSerialized = {
   dataModelBindings?: IDataModelBindingsForList;
   deletionStrategy?: 'soft' | 'hard';
   tableHeaders: { [key: string]: string };
+  tableColumns?: { [key: string]: ITableColumnWidth };
   sortableColumns?: string[];
   pagination?: IPagination;
   dataListId: string;
@@ -42,4 +44,4 @@ export type CompListSerialized = {
   FormComponentProps &
   LabeledComponentProps;
 
-// Source hash: f8e6592a6d3831851b4b4132bc5da02146e71f100c8a19e35bc385146ed56540
+// Source hash: 5c6af4cd265ffd5a66c8a9f14cc8e2fe21546177d44ba7cb0ddc1d4741b0db9b

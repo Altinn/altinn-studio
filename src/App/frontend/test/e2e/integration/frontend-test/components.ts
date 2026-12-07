@@ -724,8 +724,28 @@ describe('UI Components', () => {
   });
 
   it('should be possible to change language back and forth and reflect the change in the UI', () => {
+    // The app's ProcessDataRead writes the language it was called with to LanguageFromProcessDataRead. Every
+    // bootstrap is intercepted, as changing the language fetches it again.
+    const languageFromProcessDataRead = 'Language from ProcessDataRead';
+    cy.interceptLayout(
+      'Task_2',
+      undefined,
+      (layouts) => {
+        layouts.form!.data.layout.push({
+          id: 'languageFromProcessDataRead',
+          type: 'Input',
+          readOnly: true,
+          textResourceBindings: { title: languageFromProcessDataRead },
+          dataModelBindings: {
+            simpleBinding: { field: 'LanguageFromProcessDataRead', dataType: 'ServiceModel-test' },
+          },
+        });
+      },
+      {},
+    );
     cy.goto('changename');
     cy.waitUntilSaved();
+    cy.findByRole('textbox', { name: languageFromProcessDataRead }).should('have.value', 'nb');
 
     let saveStarted = false;
     let saveFinished = false;
@@ -744,9 +764,9 @@ describe('UI Components', () => {
         };
       }).then(() => req.continue());
     });
-    cy.intercept({ method: 'GET', url: '**/bootstrap-form/Task_2?language=en', times: 1 }, (req) => {
+    cy.intercept({ method: 'GET', url: '**/bootstrap-form/Task_2?language=en', times: 1 }, () => {
+      // Not continuing here lets interceptLayout() add the field to this bootstrap too.
       expect(saveFinished, 'save completed before language bootstrap').to.equal(true);
-      req.continue();
     }).as('englishBootstrap');
 
     cy.findByRole('textbox', { name: newFirstNameNb }).type('Per');
@@ -766,8 +786,10 @@ describe('UI Components', () => {
     cy.wait('@englishBootstrap').its('response.statusCode').should('equal', 200);
     cy.findByRole('textbox', { name: newFirstNameNb }).should('not.exist');
     cy.findByRole('textbox', { name: /new first name/i }).should('have.value', 'Ada');
+    cy.findByRole('textbox', { name: languageFromProcessDataRead }).should('have.value', 'en');
     changeToLang('nb');
     cy.findByRole('textbox', { name: newFirstNameNb }).should('have.value', 'Ada');
+    cy.findByRole('textbox', { name: languageFromProcessDataRead }).should('have.value', 'nb');
     cy.findByRole('textbox', { name: /new first name/i }).should('not.exist');
     cy.reloadAndWait();
     cy.findByRole('textbox', { name: newFirstNameNb }).should('have.value', 'Ada');
@@ -1076,6 +1098,99 @@ describe('UI Components', () => {
     );
 
     cy.visualTesting('components:map-geometries');
+  });
+
+  it('pasted decimals should respect the numeric input precision', () => {
+    cy.gotoHiddenPage('numeric-fields');
+
+    for (const decimalScale of [0, 2]) {
+      for (const text of ['2,345', '2.345']) {
+        cy.changeLayout((c) => {
+          if (c.id === 'decimalAsNumber' && c.type === 'Input' && isNumberFormat(c.formatting?.number)) {
+            c.formatting.number.decimalScale = decimalScale;
+          }
+        });
+
+        cy.get('#decimalAsNumber').numberFormatClear();
+        cy.get('#decimalAsNumber').focus();
+        cy.get('#decimalAsNumber').then(($input) => {
+          const clipboardData = new DataTransfer();
+          clipboardData.setData('text/plain', text);
+          const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+          $input[0].dispatchEvent(event);
+        });
+
+        const expectedValue = decimalScale === 0 ? '2' : '2.34';
+        cy.get('#decimalAsNumber').should('have.value', `${expectedValue.replace('.', ',')} flis`);
+        cy.get('#decimalAsString').should('have.value', expectedValue);
+        cy.get('#decimalAsNumber').blur();
+        cy.waitUntilSaved();
+        cy.reloadAndWait();
+        cy.get('#decimalAsString').should('have.value', expectedValue);
+      }
+    }
+  });
+
+  it('pasted alternate decimal separators should remain decimals when also configured for grouping', () => {
+    cy.gotoHiddenPage('numeric-fields');
+
+    for (const { text, thousandSeparator, decimalSeparator, expected } of [
+      { text: '2.5', thousandSeparator: '.', decimalSeparator: ',', expected: '2,5 flis' },
+      { text: '2,5', thousandSeparator: true, decimalSeparator: '.', expected: '2.5 flis' },
+    ]) {
+      cy.changeLayout((c) => {
+        if (c.id === 'decimalAsNumber' && c.type === 'Input' && isNumberFormat(c.formatting?.number)) {
+          Object.assign(c.formatting.number, { thousandSeparator, decimalSeparator, decimalScale: 2 });
+        }
+      });
+
+      cy.get('#decimalAsNumber').numberFormatClear();
+      cy.get('#decimalAsNumber').focus();
+      cy.get('#decimalAsNumber').then(($input) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', text);
+        $input[0].dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      });
+
+      cy.get('#decimalAsNumber').should('have.value', expected);
+      cy.get('#decimalAsString').should('have.value', '2.5');
+      cy.get('#decimalAsNumber').blur();
+      cy.waitUntilSaved();
+      cy.reloadAndWait();
+      cy.get('#decimalAsString').should('have.value', '2.5');
+    }
+  });
+
+  it('pasted grouped numbers should retain their value when applying numeric precision', () => {
+    cy.gotoHiddenPage('numeric-fields');
+
+    for (const { text, thousandSeparator, decimalSeparator, expected } of [
+      { text: '1,234.567', thousandSeparator: ',', decimalSeparator: '.', expected: '1,234.56 flis' },
+      { text: '1.234,567', thousandSeparator: '.', decimalSeparator: ',', expected: '1.234,56 flis' },
+      { text: '1 234,567', thousandSeparator: ' ', decimalSeparator: ',', expected: '1 234,56 flis' },
+      { text: '1,234.567', thousandSeparator: true, decimalSeparator: '.', expected: '1,234.56 flis' },
+    ]) {
+      cy.changeLayout((c) => {
+        if (c.id === 'decimalAsNumber' && c.type === 'Input' && isNumberFormat(c.formatting?.number)) {
+          Object.assign(c.formatting.number, { thousandSeparator, decimalSeparator, decimalScale: 2 });
+        }
+      });
+
+      cy.get('#decimalAsNumber').numberFormatClear();
+      cy.get('#decimalAsNumber').focus();
+      cy.get('#decimalAsNumber').then(($input) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', text);
+        $input[0].dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      });
+
+      cy.get('#decimalAsNumber').should('have.value', expected);
+      cy.get('#decimalAsString').should('have.value', '1234.56');
+      cy.get('#decimalAsNumber').blur();
+      cy.waitUntilSaved();
+      cy.reloadAndWait();
+      cy.get('#decimalAsString').should('have.value', '1234.56');
+    }
   });
 
   it('number formatting should never update/change the form data', () => {

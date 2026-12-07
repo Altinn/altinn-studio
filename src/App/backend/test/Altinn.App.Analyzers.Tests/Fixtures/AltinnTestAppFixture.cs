@@ -30,11 +30,7 @@ public sealed partial class AltinnTestAppFixture : BaseFixture
 
     public IDisposable WithInvalidHttpContextAccessorUse() => WithAddedDocument(Content.InvalidHttpContextAccessorUse);
 
-    public IDisposable WithReplacedSealedDefine() => WithAddedDocument(Content.ReplacedSealedDefine);
-
     public IDisposable WithDiscardedEFormidlingBuilder() => WithAddedDocument(Content.DiscardedEFormidlingBuilder);
-
-    public IDisposable WithMailboxHandleConsumption() => WithAddedDocument(Content.MailboxHandleConsumption);
 
     /// <summary>
     /// Adds a source file to the project for the duration of the modification. Restoring the

@@ -5,8 +5,8 @@ declares its name, a description (shown to the model), an input schema
 (used both to advertise the call shape and to validate args at dispatch
 time), and a permission check that gates execution.
 
-This file intentionally avoids importing any LLM or LangGraph
-machinery — tools should be testable in isolation.
+This file intentionally avoids importing any LLM machinery, so tools
+can be tested in isolation.
 """
 
 from __future__ import annotations
@@ -19,6 +19,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from agents.altinn.app_version import V8_PROFILE, AppVersionProfile
+
+from .compaction import DEFAULT_MAX_RESULT_CHARS
 
 
 @dataclass
@@ -39,7 +41,7 @@ class LoopContext:
     repo_path: str
     allow_app_changes: bool
     developer: str = ""
-    org: str = ""
+    repo_owner: str = ""
     designer_api_key: str | None = None
     # When set, an escalatable permission denial asks the USER for
     # permission instead of flatly denying: the callable receives a
@@ -48,6 +50,13 @@ class LoopContext:
     # in read-only sessions; None means denials are final.
     permission_requester: Callable[[str], Awaitable[bool]] | None = None
     app_version_profile: AppVersionProfile = V8_PROFILE
+    # The commit that the session started from, or None if it is unknown.
+    # `verify_changes` compares the app with this commit.
+    start_commit: str | None = None
+    # The loop cuts every tool result at this many characters.  `run_loop`
+    # sets it from its CompactionConfig, so a tool that returns long text
+    # in parts can size each part to fit.
+    max_result_chars: int = DEFAULT_MAX_RESULT_CHARS
     extras: dict[str, Any] = field(default_factory=dict)
 
 

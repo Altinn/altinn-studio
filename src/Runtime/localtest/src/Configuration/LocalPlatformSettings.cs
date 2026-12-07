@@ -69,6 +69,8 @@ namespace LocalTest.Configuration
 
         public string InstanceDelegationsDataFolder { get; set; } = "instanceDelegations";
 
+        public string CorrespondenceDataFolder { get; set; } = "correspondence";
+
         /// <summary>
         /// How long a request proxied to a service in the environment may go without activity
         /// before it is cancelled. The default matches the workflow engine's longest step command

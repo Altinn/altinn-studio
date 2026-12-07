@@ -8,6 +8,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models.Notifications.Future;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.DependencyInjection;
 
@@ -37,11 +38,12 @@ public class WorkflowEngineCommandRegistrationTests
         var keys = new HashSet<string>();
 
         CollectCommandKeys(
-            WorkflowCommandSet.GetTaskStartSteps(
+            WorkflowStepSet.GetTaskStartSteps(
                 new TaskStartContext
                 {
-                    TaskId = "Task_1",
+                    StartPipeline = CreateLifecyclePipeline(),
                     ServiceTask = null,
+                    StartingHook = Mock.Of<IOnTaskStartingHandler>(),
                     IsInitialTaskStart = false,
                     RegisterEvents = true,
                 }
@@ -49,11 +51,12 @@ public class WorkflowEngineCommandRegistrationTests
             keys
         );
         CollectCommandKeys(
-            WorkflowCommandSet.GetTaskStartSteps(
+            WorkflowStepSet.GetTaskStartSteps(
                 new TaskStartContext
                 {
-                    TaskId = "Task_1",
+                    StartPipeline = CreateLifecyclePipeline(),
                     ServiceTask = null,
+                    StartingHook = Mock.Of<IOnTaskStartingHandler>(),
                     IsInitialTaskStart = true,
                     IsInstantiation = true,
                     RegisterEvents = true,
@@ -62,11 +65,12 @@ public class WorkflowEngineCommandRegistrationTests
             keys
         );
         CollectCommandKeys(
-            WorkflowCommandSet.GetTaskStartSteps(
+            WorkflowStepSet.GetTaskStartSteps(
                 new TaskStartContext
                 {
-                    TaskId = "Task_1",
+                    StartPipeline = CreateLifecyclePipeline(),
                     ServiceTask = null,
+                    StartingHook = Mock.Of<IOnTaskStartingHandler>(),
                     IsInitialTaskStart = true,
                     IsInstantiation = true,
                     Notification = new InstantiationNotification(),
@@ -76,11 +80,12 @@ public class WorkflowEngineCommandRegistrationTests
             keys
         );
         CollectCommandKeys(
-            WorkflowCommandSet.GetTaskStartSteps(
+            WorkflowStepSet.GetTaskStartSteps(
                 new TaskStartContext
                 {
-                    TaskId = "Task_1",
+                    StartPipeline = CreateLifecyclePipeline(),
                     ServiceTask = new ResolvedServiceTask("simple", CreatePipeline()),
+                    StartingHook = Mock.Of<IOnTaskStartingHandler>(),
                     IsInitialTaskStart = false,
                     RegisterEvents = true,
                 }
@@ -89,26 +94,39 @@ public class WorkflowEngineCommandRegistrationTests
         );
         // Only a mailbox-opening pipeline names MintMailbox.
         CollectCommandKeys(
-            WorkflowCommandSet.GetTaskStartSteps(
+            WorkflowStepSet.GetTaskStartSteps(
                 new TaskStartContext
                 {
-                    TaskId = "Task_1",
+                    StartPipeline = CreateLifecyclePipeline(),
                     ServiceTask = new ResolvedServiceTask("mailbox", CreateMailboxPipeline()),
+                    StartingHook = Mock.Of<IOnTaskStartingHandler>(),
                     IsInitialTaskStart = false,
                     RegisterEvents = true,
                 }
             ),
             keys
         );
-        CollectCommandKeys(WorkflowCommandSet.GetTaskEndSteps("Task_1"), keys);
-        CollectCommandKeys(WorkflowCommandSet.GetTaskAbandonSteps(), keys);
         CollectCommandKeys(
-            WorkflowCommandSet.GetProcessEndSteps(new ProcessEndContext { RegisterEvents = true }),
+            WorkflowStepSet.GetTaskEndSteps(CreateLifecyclePipeline(), Mock.Of<IOnTaskEndingHandler>()),
+            keys
+        );
+        CollectCommandKeys(
+            WorkflowStepSet.GetTaskAbandonSteps(CreateLifecyclePipeline(), Mock.Of<IOnTaskAbandoningHandler>()),
+            keys
+        );
+        CollectCommandKeys(
+            WorkflowStepSet.GetProcessEndSteps(
+                new ProcessEndContext
+                {
+                    ProcessEndedHook = Mock.Of<IOnProcessEndedHandler>(),
+                    RegisterEvents = true,
+                    ConfirmComplete = true,
+                }
+            ),
             keys
         );
 
-        // ProcessNextRequestFactory adds these around the command sets.
-        keys.Add(MutateProcessState.Key);
+        // ProcessNextRequestFactory adds these around the step sets.
         keys.Add(CommitProcessState.Key);
         keys.Add(ReleaseProcessingStatus.Key);
         keys.Add(EnqueueAuxiliaryWorkflows.Key);
@@ -116,37 +134,32 @@ public class WorkflowEngineCommandRegistrationTests
         return keys;
     }
 
+    /// <summary>
+    /// A process task lifecycle pipeline. Every stage count plans the same command key, so one stage suffices.
+    /// </summary>
+    private static ProcessTaskPipeline CreateLifecyclePipeline() =>
+        new PipelineBuilder.Lifecycle().Stage(_ => Task.FromResult(StageResult.Completed())).ToPipeline();
+
     private static ServiceTaskPipeline CreatePipeline() =>
-        new ServiceTaskPipelineBuilder().Finally(_ => Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success()));
+        new PipelineBuilder.ServiceTask().Stage(_ => Task.FromResult(ServiceTaskResult.Completed())).ToPipeline();
 
     private static ServiceTaskPipeline CreateMailboxPipeline() =>
-        new ServiceTaskPipelineBuilder()
-            .Stage(
-                (_, _) => Task.FromResult(ServiceTaskOpeningStageResult.Completed()),
-                new MailboxOptions { Timeout = TimeSpan.FromDays(1) },
-                out MailboxHandle handle
+        new PipelineBuilder.ServiceTask()
+            .ExternalStage(
+                (_, _) => Task.FromResult(ServiceTaskResult.Completed()),
+                (_, _) => Task.FromResult(ServiceTaskReplyResult.Completed()),
+                TimeSpan.FromDays(1)
             )
-            .ConcludeOnReplies(
-                handle,
-                (_, _) => Task.FromResult<ServiceTaskExchangeResult>(ServiceTaskResult.Success()),
-                (_, _) => Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success())
-            );
+            .ToPipeline();
 
-    private static void CollectCommandKeys(WorkflowCommandSet commandSet, HashSet<string> keys)
+    private static void CollectCommandKeys(WorkflowStepSet stepSet, HashSet<string> keys)
     {
-        IEnumerable<StepRequest> steps = commandSet
-            .Commands.Concat(commandSet.PrimaryPostCommitCommands)
-            .Concat(commandSet.AuxiliaryCommands);
-        foreach (StepRequest step in steps)
+        IEnumerable<PlannedStep> steps = stepSet
+            .LifecycleSteps.Concat(stepSet.PrimaryPostCommitSteps)
+            .Concat(stepSet.AuxiliarySteps);
+        foreach (PlannedStep step in steps)
         {
-            if (step.Command.Type == "app" && step.Command.Data is { } data)
-            {
-                AppCommandData? appData = JsonSerializer.Deserialize<AppCommandData>(data);
-                if (appData is not null)
-                {
-                    keys.Add(appData.CommandKey);
-                }
-            }
+            keys.Add(step.CommandKey);
         }
     }
 

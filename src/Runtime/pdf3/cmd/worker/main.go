@@ -19,6 +19,8 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
+	commontelemetry "altinn.studio/common/telemetry"
 	"altinn.studio/pdf3/internal/appurl"
 	"altinn.studio/pdf3/internal/assert"
 	"altinn.studio/pdf3/internal/config"
@@ -546,9 +548,13 @@ func getTestOutputHandler(logger *slog.Logger) http.HandlerFunc {
 // withServiceOwner resolves the service owner the request is for: configured, this cluster's
 // PDF3_SERVICEOWNER, or else the one the relay sent. It records it on the request's entry span and
 // puts it on the request's context, where the generator decides on PDF/A conversion by it.
-func withServiceOwner(r *http.Request, data *telemetry.RequestAttributes, configured string) *http.Request {
+func withServiceOwner(
+	r *http.Request,
+	data *telemetry.RequestAttributes,
+	configured sharedserviceowner.Code,
+) *http.Request {
 	serviceOwner := serviceowner.Resolve(configured, r.Header.Get(serviceowner.Header))
-	data.SetServiceOwner(serviceOwner)
+	data.SetServiceOwner(serviceOwner.String())
 	return r.WithContext(serviceowner.WithContext(r.Context(), serviceOwner))
 }
 
@@ -587,6 +593,6 @@ func recordPDFError(ctx context.Context, logger *slog.Logger, span trace.Span, p
 	errorType := pdfErr.ErrorType()
 	labeler, _ := otelhttp.LabelerFromContext(ctx)
 	labeler.Add(semconv.ErrorTypeKey.String(errorType))
-	telemetry.SetError(span, errorType, pdfErr)
+	commontelemetry.SetError(span, errorType, pdfErr)
 	logger.ErrorContext(ctx, "PDF generation failed", attr.ErrorType, errorType, attr.Error, pdfErr)
 }

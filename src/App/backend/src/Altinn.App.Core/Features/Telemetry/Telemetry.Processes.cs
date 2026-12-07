@@ -56,13 +56,6 @@ partial class Telemetry
         return activity;
     }
 
-    internal Activity? StartApiProcessCompleteActivity(InstanceIdentifier instanceIdentifier)
-    {
-        var activity = ActivitySource.StartActivity($"{Prefix}.ApiComplete");
-        activity?.SetInstanceId(instanceIdentifier.InstanceGuid);
-        return activity;
-    }
-
     internal Activity? StartProcessHandleEventsActivity(Instance instance)
     {
         var activity = ActivitySource.StartActivity($"{Prefix}.HandleEvents");
@@ -92,7 +85,7 @@ partial class Telemetry
         return activity;
     }
 
-    internal Activity? StartProcessEngineCallbackActivity(Guid instanceGuid, string commandKey)
+    internal Activity? StartProcessCallbackActivity(Guid instanceGuid, string commandKey)
     {
         var activity = ActivitySource.StartActivity($"{Prefix}.Callback");
         activity?.SetInstanceId(instanceGuid);

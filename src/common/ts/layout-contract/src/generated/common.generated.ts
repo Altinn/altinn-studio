@@ -1,10 +1,26 @@
-import { CompExternal } from '@app/layout-contract/generated/components.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { CheckboxesSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Checkboxes/config.generated';
-import { GridSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Grid/config.generated';
-import { MultipleSelectSummaryOverridesWithRef } from '@app/layout-contract/generated/components/MultipleSelect/config.generated';
-import { RepeatingGroupSummaryOverridesWithRef } from '@app/layout-contract/generated/components/RepeatingGroup/config.generated';
-import { SubformSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Subform/config.generated';
+import { CompExternal } from './components.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../expression-types';
+import { AddressSummaryOverridesWithRef } from './components/Address/config.generated';
+import { BrokerFileTransferSummaryOverridesWithRef } from './components/BrokerFileTransfer/config.generated';
+import { CheckboxesSummaryOverridesWithRef } from './components/Checkboxes/config.generated';
+import { DatepickerSummaryOverridesWithRef } from './components/Datepicker/config.generated';
+import { DropdownSummaryOverridesWithRef } from './components/Dropdown/config.generated';
+import { FileUploadSummaryOverridesWithRef } from './components/FileUpload/config.generated';
+import { GridSummaryOverridesWithRef } from './components/Grid/config.generated';
+import { ImageUploadSummaryOverridesWithRef } from './components/ImageUpload/config.generated';
+import { InputSummaryOverridesWithRef } from './components/Input/config.generated';
+import { LikertSummaryOverridesWithRef } from './components/Likert/config.generated';
+import { LikertItemSummaryOverridesWithRef } from './components/LikertItem/config.generated';
+import { ListSummaryOverridesWithRef } from './components/List/config.generated';
+import { MapSummaryOverridesWithRef } from './components/Map/config.generated';
+import { MultipleSelectSummaryOverridesWithRef } from './components/MultipleSelect/config.generated';
+import { OrganizationLookupSummaryOverridesWithRef } from './components/OrganizationLookup/config.generated';
+import { PersonLookupSummaryOverridesWithRef } from './components/PersonLookup/config.generated';
+import { RadioButtonsSummaryOverridesWithRef } from './components/RadioButtons/config.generated';
+import { RepeatingGroupSummaryOverridesWithRef } from './components/RepeatingGroup/config.generated';
+import { SubformSummaryOverridesWithRef } from './components/Subform/config.generated';
+import { TextAreaSummaryOverridesWithRef } from './components/TextArea/config.generated';
+import { TimePickerSummaryOverridesWithRef } from './components/TimePicker/config.generated';
 
 export type AllowedValidationMasks = (
   | 'Schema'
@@ -18,23 +34,22 @@ export type AllowedValidationMasks = (
 )[];
 
 export type AnySummaryOverride =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Address' } & ISummaryOverridesCommon)
+  | AddressSummaryOverridesWithRef
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Alert' } & ISummaryOverridesCommon)
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'AttachmentList' } & ISummaryOverridesCommon)
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Audio' } & ISummaryOverridesCommon)
+  | BrokerFileTransferSummaryOverridesWithRef
   | CheckboxesSummaryOverridesWithRef
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Date' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Datepicker' } & ISummaryOverridesCommon)
+  | DatepickerSummaryOverridesWithRef
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Divider' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Dropdown' } & ISummaryOverridesCommon)
+  | DropdownSummaryOverridesWithRef
+  | FileUploadSummaryOverridesWithRef
   | GridSummaryOverridesWithRef
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Group' } & ISummaryOverridesCommon)
@@ -44,27 +59,20 @@ export type AnySummaryOverride =
   | ({ componentType: 'IFrame' } & ISummaryOverridesCommon)
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Image' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'ImageUpload' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Input' } & ISummaryOverridesCommon)
+  | ImageUploadSummaryOverridesWithRef
+  | InputSummaryOverridesWithRef
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'InstanceInformation' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Likert' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'LikertItem' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'List' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Map' } & ISummaryOverridesCommon)
+  | LikertSummaryOverridesWithRef
+  | LikertItemSummaryOverridesWithRef
+  | ListSummaryOverridesWithRef
+  | MapSummaryOverridesWithRef
   | MultipleSelectSummaryOverridesWithRef
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Number' } & ISummaryOverridesCommon)
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Option' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'OrganizationLookup' } & ISummaryOverridesCommon)
+  | OrganizationLookupSummaryOverridesWithRef
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Panel' } & ISummaryOverridesCommon)
   | ({ componentId: string } & ISummaryOverridesCommon)
@@ -73,20 +81,16 @@ export type AnySummaryOverride =
   | ({ componentType: 'Payment' } & ISummaryOverridesCommon)
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'PaymentDetails' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'PersonLookup' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'RadioButtons' } & ISummaryOverridesCommon)
+  | PersonLookupSummaryOverridesWithRef
+  | RadioButtonsSummaryOverridesWithRef
   | RepeatingGroupSummaryOverridesWithRef
   | SubformSummaryOverridesWithRef
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Tabs' } & ISummaryOverridesCommon)
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Text' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'TextArea' } & ISummaryOverridesCommon)
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'TimePicker' } & ISummaryOverridesCommon)
+  | TextAreaSummaryOverridesWithRef
+  | TimePickerSummaryOverridesWithRef
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Video' } & ISummaryOverridesCommon);
 
@@ -113,10 +117,12 @@ export interface GlobalPageSettingsFromSchema {
   showExpandWidthButton?: boolean;
   expandedWidth?: boolean;
   showProgress?: boolean;
+  hideOptionalIndicator?: boolean;
   autoSaveBehavior?: 'onChangeFormData' | 'onChangePage';
   navigationTitle?: ExprValToActualOrExpr<ExprVal.String>;
   taskNavigation?: (NavigationTaskFromSchema | NavigationReceiptFromSchema)[];
   validationOnNavigation?: PageValidation;
+  validateOnBackToSummary?: PageValidation;
   hideAppNameInPdf?: ExprValToActualOrExpr<ExprVal.Boolean>;
 }
 
@@ -473,6 +479,7 @@ export interface ILayoutFile {
     hidden?: ExprValToActualOrExpr<ExprVal.Boolean>;
     expandedWidth?: boolean;
     validationOnNavigation?: PageValidation;
+    validateOnBackToSummary?: PageValidation;
   };
 }
 
@@ -574,6 +581,10 @@ export interface ITableColumnsTextOverflow {
   maxHeight?: number;
 }
 
+export interface ITableColumnWidth {
+  width?: string;
+}
+
 export interface LabeledComponentProps {
   labelSettings?: ILabelSettings;
 }
@@ -656,4 +667,4 @@ export interface TRBSummarizable {
   summaryAccessibleTitle?: ExprValToActualOrExpr<ExprVal.String>;
 }
 
-// Source hash: 11d787113e78ee8f761e8924db5702b89c932d510ed052f1e6038f920d34e59d
+// Source hash: 84104de81ad12b42648c8ba4722608aea1952b103b65ae4c3155e88fcec5971d

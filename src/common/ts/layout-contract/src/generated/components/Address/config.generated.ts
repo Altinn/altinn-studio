@@ -1,4 +1,4 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -8,11 +8,16 @@ import {
   SaveWhileTyping,
   TRBFormComp,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
+
+export interface AddressSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
 
 export type AddressSummaryOverridesWithRef =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Address' } & ISummaryOverridesCommon);
+  | ({ componentId: string } & AddressSummaryOverrides)
+  | ({ componentType: 'Address' } & AddressSummaryOverrides);
 
 export interface CompAddressExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -67,8 +72,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompAddressExternal;
-  summaryOverrides: ISummaryOverridesCommon;
+  summaryOverrides: AddressSummaryOverrides;
   summaryOverridesWithRef: AddressSummaryOverridesWithRef;
 };
 
-// Source hash: b010eca11081d136ea18f9465fcb7d88b9f837804afa3b6cb0cd16786b0efd08
+// Source hash: 8e729b804ac310502d0edf101fd315a4e00b34e9ba82ee69f7f679e6ce7e7bd5

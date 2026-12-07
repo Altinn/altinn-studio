@@ -1,0 +1,142 @@
+name: Runtime - deploy app chart
+
+# Publishes the app chart and tags it with the release rings. Every app's HelmRelease follows its ring's tag through
+# the OCIRepository app-chart (infra/runtime/syncroot/base/app-chart.yaml), so tagging a ring upgrades every app in
+# its clusters.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - charts/app/**
+      - '!charts/app/README.md'
+      - '!charts/app/test/**'
+      - '!charts/app/Makefile'
+      - .github/workflows/deploy-runtime-app-chart.yaml
+  workflow_dispatch:
+    inputs:
+      environments:
+        description: "Runtime rings to tag. Comma-separated (e.g. at_ring1,at_ring2)."
+        required: false
+        default: "at_ring1"
+      chart-version:
+        description: "A published version to tag instead of this commit's chart, such as 3.13.0+6cb744006b. Moves rings back."
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  CHART_REPOSITORY: altinncr.azurecr.io/studio-apps/app-chart
+  HELM_VERSION: v3.22.1
+
+jobs:
+  construct-rings-array:
+    uses: ./.github/workflows/template-runtime-construct-environments.yaml
+    with:
+      inputs: ${{ toJSON(github.event.inputs) }}
+
+  push-app-chart:
+    name: Push app chart as OCI artifact
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      REGISTRY_NAME: altinncr
+      CHART_VERSION_INPUT: ${{ github.event.inputs.chart-version }}
+    outputs:
+      chart-ref: ${{ steps.version.outputs.chart-ref }}
+    defaults:
+      run:
+        working-directory: charts/app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Helm stores the + of a version's build metadata as _ in the tag.
+      - name: Set version
+        id: version
+        run: |
+          set -euo pipefail
+          if [ -n "$CHART_VERSION_INPUT" ]; then
+            if [[ ! "$CHART_VERSION_INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{10}$ ]]; then
+              echo "::error::chart-version must look like 3.13.0+6cb744006b"
+              exit 1
+            fi
+            version="$CHART_VERSION_INPUT"
+            # From 3.14.0, each app runs as its own ServiceAccount. An older chart deletes it, while the Deployment
+            # keeps running new pods as it, so they never start. Undo such a change with a new chart instead.
+            if [ "$(printf '%s\n' "3.14.0" "${version%%+*}" | sort -V | head -1)" != "3.14.0" ]; then
+              echo "::error::Rings cannot move back to a chart older than 3.14.0, whose apps would lose their ServiceAccount."
+              exit 1
+            fi
+          else
+            version="$(yq '.version' Chart.yaml)+${GITHUB_SHA::10}"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "chart-ref=${CHART_REPOSITORY}/deployment:${version//+/_}" >> "$GITHUB_OUTPUT"
+
+      - name: az login
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID_FC }}
+
+      - name: Install Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Helm registry login
+        run: |
+          az acr login --name "$REGISTRY_NAME" --expose-token --output tsv --query accessToken --only-show-errors |
+            helm registry login "$REGISTRY_NAME.azurecr.io" \
+              --username 00000000-0000-0000-0000-000000000000 \
+              --password-stdin
+
+      - name: Push chart
+        if: ${{ github.event.inputs.chart-version == '' }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          helm package . --version "$VERSION" --destination "$RUNNER_TEMP"
+          helm push "$RUNNER_TEMP/deployment-${VERSION}.tgz" "oci://${CHART_REPOSITORY}"
+
+      - name: Check that the version exists
+        if: ${{ github.event.inputs.chart-version != '' }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: helm show chart "oci://${CHART_REPOSITORY}/deployment" --version "$VERSION"
+
+  tag-app-chart:
+    name: Tag app chart
+    needs: [push-app-chart, construct-rings-array]
+    runs-on: ubuntu-latest
+    environment: ${{ matrix.environment }}
+    strategy:
+      matrix:
+        include: ${{ fromJson(needs.construct-rings-array.outputs.result) }}
+    steps:
+      - name: az login
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID_FC }}
+
+      - name: az acr login
+        run: az acr login --name altinncr
+
+      - name: flux install
+        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
+
+      - name: tag artifact
+        env:
+          CHART_REF: ${{ needs.push-app-chart.outputs.chart-ref }}
+          RING: ${{ matrix.ring }}
+        run: flux tag artifact "oci://${CHART_REF}" --tag "$RING"

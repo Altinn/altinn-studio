@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.IO;
+using System.IO.Pipelines;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -9,6 +11,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web;
 using Altinn.Studio.Designer.Clients.Implementations;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Exceptions.Gitea;
@@ -25,6 +28,8 @@ namespace Designer.Tests.Clients.Gitea;
 
 public class GiteaClientTest
 {
+    private const string Commit = "0123456789abcdef0123456789abcdef01234567";
+
     [Theory]
     [InlineData("Developer", "developer", "/user/repos")]
     [InlineData("developer", "Developer", "/user/repos")]
@@ -128,6 +133,50 @@ public class GiteaClientTest
         // Act
         await Assert.ThrowsAsync<GiteaClientException>(() => sut.CreateBranch("ttd", "apps-test-2021", "master"));
         handlerMock.VerifyAll();
+    }
+
+    [Fact]
+    public async Task GetBranch_Successful_BranchReturned()
+    {
+        GiteaClient sut = GetServiceForTest(
+            CreateHttpClient(
+                new HttpResponseMessage
+                {
+                    StatusCode = HttpStatusCode.OK,
+                    Content = new StringContent(
+                        JsonSerializer.Serialize(new Branch { Name = "feature/new-layout" }),
+                        Encoding.UTF8,
+                        "application/json"
+                    ),
+                }
+            )
+        );
+
+        Branch actual = await sut.GetBranch("ttd", "apps-test-2021", "feature/new-layout");
+
+        Assert.Equal("feature/new-layout", actual.Name);
+    }
+
+    [Fact]
+    public async Task GetBranch_NotFoundFromGitea_ReturnsNull()
+    {
+        GiteaClient sut = GetServiceForTest(
+            CreateHttpClient(new HttpResponseMessage { StatusCode = HttpStatusCode.NotFound })
+        );
+
+        Branch actual = await sut.GetBranch("ttd", "apps-test-2021", "not-shared");
+
+        Assert.Null(actual);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task GetBranch_OtherErrorFromGitea_ThrowsException(HttpStatusCode statusCode)
+    {
+        GiteaClient sut = GetServiceForTest(CreateHttpClient(new HttpResponseMessage { StatusCode = statusCode }));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => sut.GetBranch("ttd", "apps-test-2021", "master"));
     }
 
     [Fact]
@@ -1082,6 +1131,99 @@ public class GiteaClientTest
         handlerMock.VerifyAll();
     }
 
+    [Fact]
+    public async Task GetLatestCommitOnBranch_GivesTheShaOfTheLatestCommitOnTheBranch()
+    {
+        HttpRequestMessage request = null;
+        var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+        handlerMock
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>()
+            )
+            .Callback<HttpRequestMessage, CancellationToken>((r, _) => request = r)
+            .ReturnsAsync(
+                new HttpResponseMessage
+                {
+                    Content = new StringContent($"[{{\"sha\":\"{Commit}\"}}]", Encoding.UTF8, "application/json"),
+                }
+            );
+        var httpClient = new HttpClient(handlerMock.Object)
+        {
+            BaseAddress = new Uri("http://studio.localhost/repos/api/v1/"),
+        };
+        GiteaClient sut = GetServiceForTest(httpClient);
+
+        string sha = await sut.GetLatestCommitOnBranch("ttd", "app", "feature/a&b");
+
+        Assert.Equal(Commit, sha);
+        Assert.EndsWith("/repos/ttd/app/commits", request.RequestUri.AbsolutePath);
+        NameValueCollection query = HttpUtility.ParseQueryString(request.RequestUri.Query);
+        Assert.Equal("feature/a&b", query["sha"]);
+        Assert.Equal("1", query["limit"]);
+    }
+
+    // The release acceptor fails the release on no commit, rather than on Gitea's error.
+    [Fact]
+    public async Task GetLatestCommitOnBranch_GivesNoShaWhenGiteaFails()
+    {
+        GiteaClient sut = GetServiceForTest(CreateHttpClient(new HttpResponseMessage(HttpStatusCode.NotFound)));
+
+        Assert.Null(await sut.GetLatestCommitOnBranch("ttd", "app", "main"));
+    }
+
+    // An archive can be 1 GiB, so the caller reads it as Gitea sends it, and disposing the stream frees the connection.
+    [Fact]
+    public async Task GetArchiveAsync_GivesTheArchiveAsGiteaSendsIt()
+    {
+        var gitea = new Pipe();
+        await gitea.Writer.WriteAsync("the start"u8.ToArray());
+        var content = new TrackedContent(gitea.Reader.AsStream());
+        var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+        handlerMock
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.Is<HttpRequestMessage>(request =>
+                    request.Method == HttpMethod.Get
+                    && request.RequestUri.AbsolutePath.EndsWith(
+                        $"/repos/ttd/app/archive/{Commit}.tar.gz",
+                        StringComparison.Ordinal
+                    )
+                ),
+                ItExpr.IsAny<CancellationToken>()
+            )
+            .ReturnsAsync(new HttpResponseMessage { Content = content });
+        var httpClient = new HttpClient(handlerMock.Object)
+        {
+            BaseAddress = new Uri("http://studio.localhost/repos/api/v1/"),
+        };
+        GiteaClient sut = GetServiceForTest(httpClient);
+
+        Stream archive = await sut.GetArchiveAsync("ttd", "app", Commit).WaitAsync(TimeSpan.FromSeconds(10));
+        byte[] start = new byte[9];
+        await archive.ReadExactlyAsync(start).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal("the start", Encoding.UTF8.GetString(start));
+        Assert.False(content.Disposed);
+        await archive.DisposeAsync();
+        Assert.True(content.Disposed);
+    }
+
+    [Fact]
+    public async Task GetArchiveAsync_FreesTheConnectionWhenGiteaSendsNoArchive()
+    {
+        var content = new TrackedContent(new MemoryStream());
+        GiteaClient sut = GetServiceForTest(
+            CreateHttpClient(new HttpResponseMessage(HttpStatusCode.NotFound) { Content = content })
+        );
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => sut.GetArchiveAsync("ttd", "app", Commit));
+        Assert.True(content.Disposed);
+    }
+
     private static CodeList SetupCodeList()
     {
         Dictionary<string, string> label = new() { { "nb", "tekst" }, { "en", "text" } };
@@ -1098,6 +1240,21 @@ public class GiteaClientTest
         CodeListSource source = new(Name: "test-data-files");
         CodeList codeList = new(Source: source, Codes: listOfCodes, TagNames: ["test-data-category"]);
         return codeList;
+    }
+
+    private static HttpClient CreateHttpClient(HttpResponseMessage response)
+    {
+        var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+        handlerMock
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>()
+            )
+            .ReturnsAsync(response);
+
+        return new HttpClient(handlerMock.Object) { BaseAddress = new Uri("http://studio.localhost/repos/api/v1/") };
     }
 
     private static GiteaClient GetServiceForTest(
@@ -1163,6 +1320,17 @@ public class GiteaClientTest
         }
 
         return null;
+    }
+
+    private sealed class TrackedContent(Stream content) : StreamContent(content)
+    {
+        public bool Disposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
     }
 
     private static SearchOptions GetSearchOptions()

@@ -1,4 +1,4 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -10,7 +10,8 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompInputExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -87,9 +88,13 @@ export interface CompInputExternal
   maxLength?: number;
 }
 
+export interface InputSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
+
 export type InputSummaryOverridesWithRef =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Input' } & ISummaryOverridesCommon);
+  | ({ componentId: string } & InputSummaryOverrides)
+  | ({ componentType: 'Input' } & InputSummaryOverrides);
 
 export const componentConfig = {
   category: CompCategory.Form,
@@ -115,8 +120,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompInputExternal;
-  summaryOverrides: ISummaryOverridesCommon;
+  summaryOverrides: InputSummaryOverrides;
   summaryOverridesWithRef: InputSummaryOverridesWithRef;
 };
 
-// Source hash: ad688706ae4eefb87bf31002ea23e67191c4d3514cb9d5cd5a9a2864dd9c0e98
+// Source hash: 42311d3eab3bd228db7a6f79262c9ca84e40afe3adb8d37ac433f0a874f62328

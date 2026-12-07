@@ -34,6 +34,12 @@ public class ReleaseEntity : BaseEntity
     public string TargetCommitish { get; set; }
 
     /// <summary>
+    /// Name of the branch the release was built from. Not available for releases created before this was tracked.
+    /// </summary>
+    [JsonProperty("branch")]
+    public string Branch { get; set; }
+
+    /// <summary>
     /// Inputs that were used to build the app release.
     /// </summary>
     [JsonProperty("buildInputs")]
@@ -56,4 +62,10 @@ public class ReleaseBuildInputsEntity
     /// </summary>
     [JsonProperty("maskinportenScopes")]
     public List<string> MaskinportenScopes { get; set; }
+
+    /// <summary>
+    /// The record of the accepted release: the labels the build writes on its image, by their names.
+    /// </summary>
+    [JsonProperty("releaseRecord")]
+    public Dictionary<string, string> ReleaseRecord { get; set; }
 }

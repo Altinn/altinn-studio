@@ -9,10 +9,12 @@ public sealed class SuccessfulServiceTask : IServiceTask
 {
     public string Type => "write";
 
-    public Task<ServiceTaskResult> Execute(ServiceTaskContext context)
+    public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
+
+    public Task<ServiceTaskResult> Execute(StageContext context)
     {
         SnapshotLogger.LogInfo("IServiceTask.Execute.Success");
-        ServiceTaskResult result = ServiceTaskResult.Success();
+        ServiceTaskResult result = ServiceTaskResult.Completed();
         return Task.FromResult(result);
     }
 }

@@ -20,22 +20,14 @@ public class ServiceTaskRegistrationValidatorTests
             await Record.ExceptionAsync(() => validator.StartAsync(CancellationToken.None));
     }
 
-    private static Task<ServiceTaskStageResult> NoopStage(ServiceTaskContext context) =>
-        Task.FromResult(ServiceTaskStageResult.Completed());
+    private static Task<ServiceTaskResult> NoopStage(StageContext context) =>
+        Task.FromResult(ServiceTaskResult.Completed());
 
-    private static Task<ServiceTaskResult> NoopFinally(ServiceTaskContext context) =>
-        Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+    private static Task<ServiceTaskResult> NoopSend(StageContext context, ReplyAddress replyAddress) =>
+        Task.FromResult(ServiceTaskResult.Completed());
 
-    private static Task<ServiceTaskOpeningStageResult> NoopSend(
-        ServiceTaskContext context,
-        ServiceTaskMailbox mailbox
-    ) => Task.FromResult(ServiceTaskOpeningStageResult.Completed());
-
-    private static Task<ServiceTaskExchangeResult> NoopMessage(ServiceTaskContext context, ServiceTaskReply reply) =>
-        Task.FromResult<ServiceTaskExchangeResult>(ServiceTaskResult.Success());
-
-    private static Task<ServiceTaskResult> NoopClosed(ServiceTaskContext context, MailboxClosedReason reason) =>
-        Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+    private static Task<ServiceTaskReplyResult> NoopReply(StageContext context, ServiceTaskReply reply) =>
+        Task.FromResult(ServiceTaskReplyResult.Completed());
 
     // ── Well-formed tasks ────────────────────────────────────────────────────────────────────
 
@@ -43,19 +35,21 @@ public class ServiceTaskRegistrationValidatorTests
     {
         public string Type => "simple";
 
-        public Task<ServiceTaskResult> Execute(ServiceTaskContext context) => NoopFinally(context);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
+
+        public Task<ServiceTaskResult> Execute(StageContext context) => NoopStage(context);
     }
 
-    private sealed class GoodPipelineTask : IPipelineServiceTask
+    private sealed class GoodPipelineTask : IServiceTask
     {
         public string Type => "good";
 
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
-            pipeline.Stage(NoopStage).Finally(NoopFinally);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline.Stage(NoopStage).ExternalStage(NoopSend, NoopReply).Stage(NoopStage);
     }
 
     [Fact]
-    public async Task SimpleTask_TheForwardingDefaultPipeline_PassesValidation()
+    public async Task SimpleTask_PassesValidation()
     {
         var exception = await Validate(s => s.AddSingleton<IServiceTask, SimpleTask>());
 
@@ -65,7 +59,7 @@ public class ServiceTaskRegistrationValidatorTests
     [Fact]
     public async Task PipelineTask_PassesValidation()
     {
-        var exception = await Validate(s => s.AddSingleton<IPipelineServiceTask, GoodPipelineTask>());
+        var exception = await Validate(s => s.AddSingleton<IServiceTask, GoodPipelineTask>());
 
         Assert.Null(exception);
     }
@@ -80,142 +74,78 @@ public class ServiceTaskRegistrationValidatorTests
 
     // ── Pipeline definitions ─────────────────────────────────────────────────────────────────
 
-    private sealed class InvalidStageOptionsTask : IPipelineServiceTask
+    private sealed class InvalidStageOptionsTask : IServiceTask
     {
         public string Type => "invalidOptions";
 
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
             pipeline
                 .Stage(NoopStage, new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromSeconds(-5) })
-                .Finally(NoopFinally);
+                .Stage(NoopStage);
     }
 
     [Fact]
     public async Task InvalidPerStageOptions_FailStartup()
     {
-        var exception = await Validate(s => s.AddSingleton<IPipelineServiceTask, InvalidStageOptionsTask>());
+        var exception = await Validate(s => s.AddSingleton<IServiceTask, InvalidStageOptionsTask>());
 
         Assert.NotNull(exception);
         Assert.Contains("defining the pipeline failed", exception.Message);
     }
 
-    private sealed class ThrowingDefineTask : IPipelineServiceTask
+    private sealed class TooLongTimeoutTask : IServiceTask
+    {
+        public string Type => "tooLongTimeout";
+
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline.ExternalStage(NoopSend, NoopReply, timeout: TimeSpan.FromDays(30));
+    }
+
+    [Fact]
+    public async Task AnExternalStageTimeoutPastTheEnginesCap_FailsStartup()
+    {
+        var exception = await Validate(s => s.AddSingleton<IServiceTask, TooLongTimeoutTask>());
+
+        Assert.NotNull(exception);
+        Assert.Contains(typeof(TooLongTimeoutTask).FullName ?? "", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("timeout", exception.Message, StringComparison.Ordinal);
+    }
+
+    private sealed class ThrowingDefineTask : IServiceTask
     {
         public string Type => "throwingDefine";
 
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
             throw new InvalidOperationException("no pipeline for you");
     }
 
     [Fact]
     public async Task DefineThrowing_FailsStartup_WithTheUnderlyingMessage()
     {
-        var exception = await Validate(s => s.AddSingleton<IPipelineServiceTask, ThrowingDefineTask>());
+        var exception = await Validate(s => s.AddSingleton<IServiceTask, ThrowingDefineTask>());
 
         Assert.NotNull(exception);
         Assert.Contains("no pipeline for you", exception.Message);
     }
 
-    private sealed class NullDefineTask : IPipelineServiceTask
+    private sealed class EmptyDefineTask : IServiceTask
     {
-        public string Type => "nullDefine";
+        public string Type => "emptyDefine";
 
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) => null!;
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) { }
     }
 
     [Fact]
-    public async Task DefineReturningNull_FailsStartup()
+    public async Task DefineComposingNoStep_FailsStartup_NamingTheTaskType()
     {
-        var exception = await Validate(s => s.AddSingleton<IPipelineServiceTask, NullDefineTask>());
+        var exception = await Validate(s => s.AddSingleton<IServiceTask, EmptyDefineTask>());
 
         Assert.NotNull(exception);
-        Assert.Contains("Define returned null", exception.Message);
-    }
-
-    // ── The sealed forwarding Define (backstop for the ALTINNAPP0700 analyzer) ──────────────
-
-    private sealed class UnansweredMailboxTask : IPipelineServiceTask
-    {
-        public string Type => "unansweredMailbox";
-
-        // The violation: a stage opens a mailbox and the pipeline ends with Finally, so nothing answers the
-        // messages that come back.
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
-            pipeline
-                .Stage(NoopSend, new MailboxOptions { Timeout = TimeSpan.FromDays(3) }, out MailboxHandle _)
-                .Finally(NoopFinally);
-    }
-
-    [Fact]
-    public async Task PipelineTaskOpeningAMailboxNothingAnswers_FailsStartup()
-    {
-        var exception = await Validate(s => s.AddSingleton<IPipelineServiceTask, UnansweredMailboxTask>());
-
-        Assert.NotNull(exception);
-        Assert.Contains("opened at index 0", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("nothing answers it", exception.Message, StringComparison.Ordinal);
-        // The startup surface points at both handler positions, as the builder's own guidance does.
+        Assert.Contains(typeof(EmptyDefineTask).FullName ?? "", exception.Message, StringComparison.Ordinal);
         Assert.Contains(
-            nameof(ServiceTaskPipelineBuilder.ConcludeOnReplies),
+            "'emptyDefine' service task would have nothing to run",
             exception.Message,
             StringComparison.Ordinal
         );
-        Assert.Contains(nameof(ServiceTaskPipelineBuilder.HandleReplies), exception.Message, StringComparison.Ordinal);
-    }
-
-    private sealed class ForeignMailboxHandleTask : IPipelineServiceTask
-    {
-        public string Type => "foreignMailboxHandle";
-
-        private static readonly MailboxHandle _cached = CacheAHandle();
-
-        private static MailboxHandle CacheAHandle()
-        {
-            new ServiceTaskPipelineBuilder().Stage(
-                NoopSend,
-                new MailboxOptions { Timeout = TimeSpan.FromDays(3) },
-                out MailboxHandle handle
-            );
-            return handle;
-        }
-
-        // The violation: a handle cached from an earlier Define call belongs to that call's builder.
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
-            pipeline
-                .Stage(NoopSend, new MailboxOptions { Timeout = TimeSpan.FromDays(3) }, out MailboxHandle _)
-                .ConcludeOnReplies(_cached, NoopMessage, NoopClosed);
-    }
-
-    [Fact]
-    public async Task PipelineTaskAnsweringAnotherPipelinesMailbox_FailsStartup()
-    {
-        var exception = await Validate(s => s.AddSingleton<IPipelineServiceTask, ForeignMailboxHandleTask>());
-
-        Assert.NotNull(exception);
-        Assert.Contains("belongs to another task's pipeline", exception.Message, StringComparison.Ordinal);
-    }
-
-    private sealed class ReplacedDefineTask : IServiceTask
-    {
-        public string Type => "replacedDefine";
-
-        public Task<ServiceTaskResult> Execute(ServiceTaskContext context) => NoopFinally(context);
-
-        // The violation: an IServiceTask providing its own Define, silently turning Execute into
-        // dead code. (Suppressing the compile-time diagnostic here would be circular — this test
-        // project doesn't run the app-facing analyzer.)
-        ServiceTaskPipeline IPipelineServiceTask.Define(ServiceTaskPipelineBuilder pipeline) =>
-            pipeline.Finally(NoopFinally);
-    }
-
-    [Fact]
-    public async Task ServiceTaskReplacingTheForwardingDefine_FailsStartup()
-    {
-        var exception = await Validate(s => s.AddSingleton<IServiceTask, ReplacedDefineTask>());
-
-        Assert.NotNull(exception);
-        Assert.Contains("replaces", exception.Message);
-        Assert.Contains("would never run", exception.Message);
-        Assert.Contains(nameof(IPipelineServiceTask), exception.Message);
     }
 }

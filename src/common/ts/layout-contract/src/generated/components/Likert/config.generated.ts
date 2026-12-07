@@ -1,4 +1,4 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -8,7 +8,8 @@ import {
   ISummaryOverridesCommon,
   LabeledComponentProps,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompLikertExternal
   extends
@@ -38,9 +39,13 @@ export interface CompLikertExternal
 
 export type ILikertFilter = { key: 'start' | 'stop'; value: string | number }[];
 
+export interface LikertSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
+
 export type LikertSummaryOverridesWithRef =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Likert' } & ISummaryOverridesCommon);
+  | ({ componentId: string } & LikertSummaryOverrides)
+  | ({ componentType: 'Likert' } & LikertSummaryOverrides);
 
 export const componentConfig = {
   category: CompCategory.Container,
@@ -66,8 +71,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompLikertExternal;
-  summaryOverrides: ISummaryOverridesCommon;
+  summaryOverrides: LikertSummaryOverrides;
   summaryOverridesWithRef: LikertSummaryOverridesWithRef;
 };
 
-// Source hash: b6a9af4ddec8143c69ca4387ab35d715ba4159464eec98d2da86e3353f2550c9
+// Source hash: 5a594d37eefed43b2b401d3f6081656eb32209a63e0e787de5e774e17a3f91c3

@@ -3,7 +3,11 @@
 /** @param {string} s */
 export const cssId = (s) => s.replace(/[^a-zA-Z0-9-_]/g, '_');
 
-/** @param {string} s */
+/**
+ * Escape for element content only: quotes stay intact. Use `escAttr()` in an attribute and
+ * `escJsArg()` in an inline handler's argument.
+ * @param {string} s
+ */
 export const esc = (s) => {
     if (!s) return '';
     const d = document.createElement('div');
@@ -40,21 +44,6 @@ export const escJsArg = (s) =>
 export const isAuxiliaryWorkflow = (wf) => wf.isHead === false;
 
 /**
- * Decode a namespace for display. Namespaces are URL-encoded for use as routing
- * path segments (e.g. `ttd%2fworkflow-engine-test`), so decode for human display.
- * Keep the raw value for filtering, data attributes, and API calls.
- * @param {string} ns
- */
-export const fmtNamespace = (ns) => {
-    if (!ns) return ns;
-    try {
-        return decodeURIComponent(ns);
-    } catch {
-        return ns;
-    }
-};
-
-/**
  * Abbreviate GUID runs ("N" format 32-char hex, or dashed "D" format) to their first
  * 8 chars for compact display. Works on bare GUIDs and on strings that embed them
  * (e.g. a collection key like `process-next:<guid>:Form:2`). Keep the full value for
@@ -70,6 +59,36 @@ export const abbrevGuids = (s) =>
                   (m) => `${m.slice(0, 8)}…`,
               )
               .replace(/[0-9a-f]{32}/gi, (m) => `${m.slice(0, 8)}…`);
+
+/**
+ * The host's trace link template from `/dashboard/config`: a URL with `{traceId}` where the trace ID
+ * goes, which the server resolves from `EngineSettings.Dashboard`. Null while the host names no
+ * trace viewer, and then the dashboard draws no trace links.
+ * @type {string | null}
+ */
+let traceUrlTemplate = null;
+
+/** Reads the host's dashboard settings. Call once at startup, before anything renders a card. */
+export const loadDashboardConfig = async () => {
+    try {
+        const res = await fetch('/dashboard/config');
+        if (!res.ok) return;
+        /** @type {{ traceUrlTemplate?: string }} */
+        const config = await res.json();
+        traceUrlTemplate = config.traceUrlTemplate || null;
+    } catch {
+        /* non-critical: the dashboard runs without trace links */
+    }
+};
+
+/**
+ * URL that opens one trace by its ID in the host's trace viewer, or null when the host names none.
+ * Every trace link on the dashboard is built here.
+ * @param {string} traceId
+ * @returns {string | null}
+ */
+export const buildTraceUrl = (traceId) =>
+    traceUrlTemplate ? traceUrlTemplate.replaceAll('{traceId}', encodeURIComponent(traceId)) : null;
 
 /** @param {number} seconds */
 export const formatElapsed = (seconds) => {

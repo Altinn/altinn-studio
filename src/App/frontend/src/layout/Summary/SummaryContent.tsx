@@ -1,10 +1,11 @@
-import React from 'react';
+import type { ElementType } from 'react';
 
 import { CommonExpressions } from '@app/layout-contract/generated/expressions.generated';
 import cn from 'classnames';
 
 import { getComponentDef } from '..';
 
+import { FormStore } from 'src/features/form/FormContext';
 import { Lang } from 'src/features/language/Lang';
 import { useLanguage } from 'src/features/language/useLanguage';
 import { useUnifiedValidationsForNode } from 'src/features/validation/selectors/unifiedValidationsForNode';
@@ -16,7 +17,7 @@ import { useEvalExpression, useEvalOptionalTrb } from 'src/utils/layout/useEvalE
 import type { SummaryRendererProps } from 'src/layout/LayoutComponent';
 
 interface SummaryContentProps extends SummaryRendererProps {
-  RenderSummary: React.ElementType<SummaryRendererProps>;
+  RenderSummary: ElementType<SummaryRendererProps>;
 }
 
 export function SummaryContent({
@@ -38,7 +39,9 @@ export function SummaryContent({
   const title = useEvalOptionalTrb(config, 'title', CommonExpressions.TRBLabel);
 
   const display = overrides?.display;
-  const readOnlyComponent = 'readOnly' in config && readOnly === true;
+  // While the instance is locked, components without a readOnly setting are read-only too
+  const instanceLocked = FormStore.useIsInstanceLocked();
+  const readOnlyComponent = instanceLocked || ('readOnly' in config && readOnly === true);
   const validations = useUnifiedValidationsForNode(targetBaseComponentId);
   const hasErrors = hasValidationErrors(validations);
   const shouldShowChangeButton = !readOnlyComponent && !display?.hideChangeButton;

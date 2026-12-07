@@ -23,6 +23,8 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
+	commontelemetry "altinn.studio/common/telemetry"
 	"altinn.studio/pdf3/internal/assert"
 	"altinn.studio/pdf3/internal/auth"
 	ihttp "altinn.studio/pdf3/internal/http"
@@ -60,18 +62,23 @@ type relay struct {
 	logger *slog.Logger
 	keys   *auth.KeyFile
 	client *http.Client
+	// healthClient checks the shared pdf3, without the telemetry client's instrumentation.
+	healthClient *http.Client
+	healthURL    string
 	// shuttingDown tells whether the relay is shutting down, which also cancels its requests.
 	shuttingDown func() bool
 	upstream     string
-	serviceOwner string
+	serviceOwner sharedserviceowner.Code
 	timeout      time.Duration
 }
 
+// newRelay makes a relay to the shared pdf3's API at baseURL, which takes PDF requests at /generate and answers
+// its health at /health.
 func newRelay(
 	logger *slog.Logger,
-	upstream string,
+	baseURL string,
 	keys *auth.KeyFile,
-	serviceOwner string,
+	serviceOwner sharedserviceowner.Code,
 	shuttingDown func() bool,
 ) *relay {
 	transport := &http.Transport{
@@ -96,7 +103,13 @@ func newRelay(
 			// A redirect is not followed, so the API key is only ever sent to the upstream.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		upstream:     upstream,
+		healthClient: &http.Client{
+			Transport:     transport,
+			Timeout:       healthTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		healthURL:    baseURL + "/health",
+		upstream:     baseURL + "/generate",
 		serviceOwner: serviceOwner,
 		timeout:      upstreamTimeout,
 		shuttingDown: shuttingDown,
@@ -332,7 +345,7 @@ func mediaType(resp *http.Response) string {
 func recordError(ctx context.Context, errorType string, err error) {
 	labeler, _ := otelhttp.LabelerFromContext(ctx)
 	labeler.Add(semconv.ErrorTypeKey.String(errorType))
-	telemetry.SetError(trace.SpanFromContext(ctx), errorType, err)
+	commontelemetry.SetError(trace.SpanFromContext(ctx), errorType, err)
 }
 
 // failure is why the relay failed to pass on the PDF service's response, and how that is reported.
@@ -401,7 +414,7 @@ func (rl *relay) send(ctx context.Context, body []byte, contentType string) (*ht
 		}))
 		req.Header.Set("Content-Type", contentType)
 		req.Header.Set("Authorization", "Bearer "+rl.keys.First())
-		req.Header.Set(serviceowner.Header, rl.serviceOwner)
+		req.Header.Set(serviceowner.Header, rl.serviceOwner.String())
 		req.Header.Set(idempotencyKeyHeader, idempotencyKey)
 
 		resp, err := rl.client.Do(req)

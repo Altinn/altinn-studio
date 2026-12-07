@@ -1,13 +1,11 @@
-import React from 'react';
-
-import { useIsMobile } from '@app/form-component';
-import { CommonExpressions, Expressions } from '@app/layout-contract/generated/expressions.generated';
-import { Table } from '@digdir/designsystemet-react';
+import { BaseTable, useIsMobile } from '@app/form-component';
+import { Expressions } from '@app/layout-contract/generated/expressions.generated';
 import { ExclamationmarkTriangleIcon } from '@navikt/aksel-icons';
 import cn from 'classnames';
-import type { GridCell, GridRows, ITableColumnFormatting } from '@app/layout-contract/generated/common.generated';
+import type { GridCell, ITableColumnFormatting } from '@app/layout-contract/generated/common.generated';
 
 import { Caption } from 'src/components/form/caption/Caption';
+import { LabelContent } from 'src/components/label/LabelContent';
 import { useDisplayData } from 'src/features/displayData/useDisplayData';
 import { FormStore } from 'src/features/form/FormContext';
 import { Lang } from 'src/features/language/Lang';
@@ -21,18 +19,23 @@ import repeatingGroupClasses from 'src/layout/RepeatingGroup/RepeatingGroup.modu
 import classes from 'src/layout/RepeatingGroup/Summary2/RepeatingGroupSummary.module.css';
 import tableClasses from 'src/layout/RepeatingGroup/Summary2/RepeatingGroupTableSummary/RepeatingGroupTableSummary.module.css';
 import { RepeatingGroupTableTitle, useTableTitle } from 'src/layout/RepeatingGroup/Table/RepeatingGroupTableTitle';
-import { useHiddenColumns } from 'src/layout/RepeatingGroup/useHiddenColumns';
 import { useTableComponentIds } from 'src/layout/RepeatingGroup/useTableComponentIds';
 import { RepGroupHooks } from 'src/layout/RepeatingGroup/utils';
 import { EditButtonFirstVisibleAndEditable } from 'src/layout/Summary2/CommonSummaryComponents/EditButton';
+import {
+  useSummaryCaptionProps,
+  useSummaryLabelProps,
+} from 'src/layout/Summary2/CommonSummaryComponents/useSummaryLabelText';
 import { useReportSummaryRender } from 'src/layout/Summary2/isEmpty/EmptyChildrenContext';
 import { ComponentSummary, SummaryContains } from 'src/layout/Summary2/SummaryComponent2/ComponentSummary';
 import utilClasses from 'src/styles/utils.module.css';
 import { getColumnStyles, useColumnStylesRepeatingGroups } from 'src/utils/formComponentUtils';
 import { DataModelLocationProvider } from 'src/utils/layout/DataModelLocation';
+import { useIsHidden } from 'src/utils/layout/hidden';
 import { useComponentConfig, useDataModelBindingsFor } from 'src/utils/layout/hooks';
 import { useComponentIsRequired } from 'src/utils/layout/useComponentIsRequired';
 import { useEvalExpression, useEvalOptionalText } from 'src/utils/layout/useEvalExpression';
+import type { GridRowLayout } from 'src/layout/Grid/useGridRows';
 import type { BaseRow } from 'src/utils/layout/types';
 
 export const RepeatingGroupTableSummary = ({ baseComponentId }: { baseComponentId: string }) => {
@@ -54,13 +57,10 @@ export const RepeatingGroupTableSummary = ({ baseComponentId }: { baseComponentI
   );
 
   const title = summaryTitle || resolvedTitle;
-  const tableIds = useTableComponentIds(baseComponentId);
-  const hiddenColumns = useHiddenColumns(config.tableColumns);
-  const columnSettings = Object.fromEntries(
-    Object.entries(config.tableColumns ?? {}).map(([id, column]) => [
-      id,
-      { ...column, hidden: hiddenColumns.includes(id) },
-    ]),
+  const captionProps = useSummaryCaptionProps(baseComponentId, title);
+  const { columns, hiddenColumns, columnSettings, rowsBefore, rowsAfter } = RepGroupHooks.useTableLayout(
+    baseComponentId,
+    'summary',
   );
   const showEditColumn = !pdfModeActive && !isSmall;
   return (
@@ -68,16 +68,22 @@ export const RepeatingGroupTableSummary = ({ baseComponentId }: { baseComponentI
       className={cn(classes.summaryWrapper)}
       data-testid='summary-repeating-group-component'
     >
-      <Table className={cn({ [tableClasses.mobileTable]: isSmall })}>
-        <Caption title={<Lang id={title} />} />
-        <Table.Body>
-          {renderExtraRows(config.rowsBefore, 'before', showEditColumn)}
-          <Table.Row>
+      <BaseTable
+        stackedRows={isSmall ? 'framed' : undefined}
+        className={cn({ [tableClasses.mobileTable]: isSmall })}
+      >
+        <Caption
+          {...captionProps}
+          title={<Lang id={title} />}
+        />
+        <BaseTable.Body>
+          {renderExtraRows(rowsBefore, 'before', showEditColumn)}
+          <BaseTable.Row>
             <DataModelLocationProvider
               groupBinding={dataModelBindings.group}
               rowIndex={0} // Force the header row to show texts as if it is in the first row
             >
-              {tableIds.map((id) => (
+              {columns.map((id) => (
                 <HeaderCell
                   key={id}
                   baseComponentId={id}
@@ -86,13 +92,13 @@ export const RepeatingGroupTableSummary = ({ baseComponentId }: { baseComponentI
               ))}
             </DataModelLocationProvider>
             {showEditColumn && (
-              <Table.HeaderCell className={tableClasses.narrowLastColumn}>
+              <BaseTable.HeaderCell className={tableClasses.narrowLastColumn}>
                 <span className={utilClasses.visuallyHidden}>
                   <Lang id='general.edit' />
                 </span>
-              </Table.HeaderCell>
+              </BaseTable.HeaderCell>
             )}
-          </Table.Row>
+          </BaseTable.Row>
           {rows.map((row, index) => (
             <DataModelLocationProvider
               groupBinding={dataModelBindings.group}
@@ -103,13 +109,16 @@ export const RepeatingGroupTableSummary = ({ baseComponentId }: { baseComponentI
                 row={row}
                 baseComponentId={baseComponentId}
                 pdfModeActive={pdfModeActive}
+                isSmall={isSmall}
                 columnSettings={columnSettings}
+                columns={columns}
+                hiddenColumns={hiddenColumns}
               />
             </DataModelLocationProvider>
           ))}
-          {renderExtraRows(config.rowsAfter, 'after', showEditColumn)}
-        </Table.Body>
-      </Table>
+          {renderExtraRows(rowsAfter, 'after', showEditColumn)}
+        </BaseTable.Body>
+      </BaseTable>
       <ValidationMessageList
         validations={errors}
         size='sm'
@@ -120,29 +129,32 @@ export const RepeatingGroupTableSummary = ({ baseComponentId }: { baseComponentI
   );
 };
 
-function renderExtraRows(rows: GridRows | undefined, keyPrefix: 'before' | 'after', showEditColumn: boolean) {
-  return rows?.map((row, rowIdx) => (
-    <Table.Row key={`row-${keyPrefix}-${rowIdx}`}>
-      {row.cells.map((cell, cellIdx) => (
-        <ExtraRowCell
-          key={cellIdx}
-          cell={cell}
-          isHeader={!!row.header}
-        />
-      ))}
-      {showEditColumn &&
-        (row.header ? (
-          <Table.HeaderCell className={tableClasses.narrowLastColumn} />
-        ) : (
-          <Table.Cell className={tableClasses.narrowLastColumn} />
-        ))}
-    </Table.Row>
-  ));
+function renderExtraRows(rows: GridRowLayout[], keyPrefix: 'before' | 'after', showEditColumn: boolean) {
+  return rows.map((row, rowIdx) => {
+    const cells = row.cells.map(({ cell, colSpan }, cellIdx) => (
+      <ExtraRowCell
+        key={cellIdx}
+        cell={cell}
+        isHeader={!!row.header}
+        colSpan={colSpan}
+      />
+    ));
+    return (
+      <BaseTable.Row key={`row-${keyPrefix}-${rowIdx}`}>
+        {cells}
+        {showEditColumn &&
+          (row.header ? (
+            <BaseTable.HeaderCell className={tableClasses.narrowLastColumn} />
+          ) : (
+            <BaseTable.Cell className={tableClasses.narrowLastColumn} />
+          ))}
+      </BaseTable.Row>
+    );
+  });
 }
 
-function ExtraRowCell({ cell, isHeader }: { cell: GridCell; isHeader: boolean }) {
-  const CellComponent = isHeader ? Table.HeaderCell : Table.Cell;
-  const colSpan = useEvalExpression(cell?.cellStyle?.colSpan, CommonExpressions.IGridColumnProperties.colSpan);
+function ExtraRowCell({ cell, isHeader, colSpan }: { cell: GridCell; isHeader: boolean; colSpan: number }) {
+  const CellComponent = isHeader ? BaseTable.HeaderCell : BaseTable.Cell;
   const columnStyles = cell ? getColumnStyles(cell) : undefined;
 
   return (
@@ -168,48 +180,58 @@ function HeaderCell({
   columnSettings: ITableColumnFormatting;
 }) {
   const style = useColumnStylesRepeatingGroups(baseComponentId, columnSettings);
-
-  const isHidden = columnSettings[baseComponentId]?.hidden === true;
-  if (isHidden) {
-    return null;
-  }
+  const title = useTableTitle(baseComponentId);
+  const labelProps = useSummaryLabelProps(baseComponentId);
 
   return (
-    <Table.HeaderCell style={style}>
-      <RepeatingGroupTableTitle
-        baseComponentId={baseComponentId}
-        columnSettings={columnSettings}
+    <BaseTable.HeaderCell
+      columnWidth
+      style={style}
+    >
+      <LabelContent
+        {...labelProps}
+        label={
+          <RepeatingGroupTableTitle
+            baseComponentId={baseComponentId}
+            columnSettings={columnSettings}
+          />
+        }
+        helpTitle={title}
       />
-    </Table.HeaderCell>
+    </BaseTable.HeaderCell>
   );
 }
 
 type DataRowProps = {
   row: BaseRow | undefined;
+  columns: string[];
+  hiddenColumns: string[];
   baseComponentId: string;
   pdfModeActive: boolean;
+  isSmall: boolean;
   columnSettings: ITableColumnFormatting;
 };
 
-function DataRow({ row, baseComponentId, pdfModeActive, columnSettings }: DataRowProps) {
+function DataRow({
+  row,
+  baseComponentId,
+  pdfModeActive,
+  isSmall,
+  columnSettings,
+  columns,
+  hiddenColumns,
+}: DataRowProps) {
   const layoutLookups = FormStore.bootstrap.useLayoutLookups();
   const children = RepGroupHooks.useChildIds(baseComponentId);
   const ids = useTableComponentIds(baseComponentId);
-  const visibleIds = ids.filter((id) => columnSettings[id]?.hidden !== true);
   const config = useComponentConfig(baseComponentId, 'RepeatingGroup');
   const editButton = useEvalExpression(config.edit?.editButton, Expressions.RepeatingGroup.edit.editButton);
-  const editableChildren = RepGroupHooks.useEditableChildCandidates(
-    baseComponentId,
-    editButton,
-    Object.entries(columnSettings)
-      .filter(([, column]) => column.hidden === true)
-      .map(([id]) => id),
-  );
+  const editableChildren = RepGroupHooks.useEditableChildCandidates(baseComponentId, editButton, hiddenColumns);
   const editableIds = [...ids, ...children].filter((id) => editableChildren.includes(id));
   const rowErrors = useDeepValidationsForNode(baseComponentId, false, row?.index, true).filter(
     (validation) => validation.severity === 'error',
   );
-  const visibleIdSet = new Set(visibleIds);
+  const visibleIdSet = new Set(columns);
   const errorsByColumnId: Record<string, typeof rowErrors> = {};
   const unmappedRowErrors: typeof rowErrors = [];
   for (const validation of rowErrors) {
@@ -227,23 +249,24 @@ function DataRow({ row, baseComponentId, pdfModeActive, columnSettings }: DataRo
   }
 
   return (
-    <Table.Row>
-      {visibleIds.map((id) =>
+    <BaseTable.Row>
+      {columns.map((id) =>
         layoutLookups.getComponent(id).type === 'Custom' ? (
-          <Table.Cell key={id}>
+          <BaseTable.Cell key={id}>
             <ComponentSummary targetBaseComponentId={id} />
-          </Table.Cell>
+          </BaseTable.Cell>
         ) : (
           <DataCell
             key={id}
             baseComponentId={id}
             columnSettings={columnSettings}
-            errors={errorsByColumnId[id] ?? (id === visibleIds[0] ? unmappedRowErrors : [])}
+            isSmall={isSmall}
+            errors={errorsByColumnId[id] ?? (id === columns[0] ? unmappedRowErrors : [])}
           />
         ),
       )}
       {!pdfModeActive && (
-        <Table.Cell
+        <BaseTable.Cell
           align='right'
           className={tableClasses.buttonCell}
         >
@@ -252,21 +275,48 @@ function DataRow({ row, baseComponentId, pdfModeActive, columnSettings }: DataRo
             ids={editableIds}
             fallback={editButton !== false ? baseComponentId : undefined}
           />
-        </Table.Cell>
+        </BaseTable.Cell>
       )}
-    </Table.Row>
+    </BaseTable.Row>
   );
 }
 
 type DataCellProps = {
   baseComponentId: string;
   columnSettings: ITableColumnFormatting;
+  isSmall: boolean;
   errors: ReturnType<typeof useDeepValidationsForNode>;
 };
 
-function DataCell({ baseComponentId, columnSettings, errors }: DataCellProps) {
+function DataCell({ isSmall, ...props }: DataCellProps) {
+  const hidden = useIsHidden(props.baseComponentId);
+  if (hidden) {
+    return <HiddenDataCell />;
+  }
+  // The header title is only shown in the stacked (small screen) layout. Resolving it in every cell of a large
+  // table is costly, so only do it when it is needed.
+  return isSmall ? <VisibleDataCellWithHeaderTitle {...props} /> : <VisibleDataCell {...props} />;
+}
+
+function VisibleDataCellWithHeaderTitle(props: VisibleDataCellProps) {
   const { langAsString } = useLanguage();
-  const headerTitle = langAsString(useTableTitle(baseComponentId));
+  const headerTitle = langAsString(useTableTitle(props.baseComponentId));
+  return (
+    <VisibleDataCell
+      {...props}
+      headerTitle={headerTitle}
+    />
+  );
+}
+
+function HiddenDataCell() {
+  useReportSummaryRender(SummaryContains.EmptyValueNotRequired);
+  return <BaseTable.Cell />;
+}
+
+type VisibleDataCellProps = Omit<DataCellProps, 'isSmall'> & { headerTitle?: string };
+
+function VisibleDataCell({ baseComponentId, columnSettings, errors, headerTitle }: VisibleDataCellProps) {
   const style = useColumnStylesRepeatingGroups(baseComponentId, columnSettings);
   const displayData = useDisplayData(baseComponentId);
   const config = useComponentConfig(baseComponentId);
@@ -282,12 +332,17 @@ function DataCell({ baseComponentId, columnSettings, errors }: DataCellProps) {
   );
 
   return (
-    <Table.Cell
+    <BaseTable.Cell
       data-header-title={headerTitle}
+      columnWidth
       className={tableClasses.dataCell}
     >
       <span
-        className={cn(repeatingGroupClasses.contentFormatting, tableClasses.cellValue)}
+        className={cn(
+          repeatingGroupClasses.contentFormatting,
+          repeatingGroupClasses.cellContentFormatting,
+          tableClasses.cellValue,
+        )}
         style={style}
       >
         {displayData}
@@ -297,6 +352,6 @@ function DataCell({ baseComponentId, columnSettings, errors }: DataCellProps) {
         size='sm'
         className={cn(classes.errorMessage, tableClasses.cellValidationMessage)}
       />
-    </Table.Cell>
+    </BaseTable.Cell>
   );
 }

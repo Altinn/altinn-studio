@@ -27,11 +27,11 @@ public class CommitProcessStateTests
         CommandSetup setup = CreateCommandSetup(CreateInstance("Task_1"));
         List<StorageInstanceMutationRequest> mutations = CaptureMutations(setup);
 
-        ProcessEngineCommandResult result = await ((IWorkflowEngineCommand)CreateCommand()).Execute(
+        WorkflowEngineCommandResult result = await ((IWorkflowEngineCommand)CreateCommand()).Execute(
             CreateContext(setup.UnitOfWork, CreateProcessStateChangePayload(setup.UnitOfWork.Instance, "Task_2"))
         );
 
-        Assert.IsType<SuccessfulProcessEngineCommandResult>(result);
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         setup.MutationClient.VerifyNoOtherCalls();
         Assert.Equal(WorkflowAggregateSaveOutcome.Saved, await Save(setup));
         StorageInstanceMutationRequest mutation = Assert.Single(mutations);
@@ -83,14 +83,13 @@ public class CommitProcessStateTests
             ],
         };
         Instance instance = CreateInstance("Task_1");
-        var lockedDataElement = new DataElement
+        var dataElement = new DataElement
         {
             Id = Guid.NewGuid().ToString(),
             InstanceGuid = new InstanceIdentifier(instance).InstanceGuid.ToString(),
             DataType = autoDeleteDataType,
-            Locked = true,
         };
-        instance.Data = [lockedDataElement];
+        instance.Data = [dataElement];
         CommandSetup setup = CreateCommandSetup(instance, applicationMetadata);
         List<StorageInstanceMutationRequest> mutations = CaptureMutations(setup);
         var ended = DateTime.UtcNow;
@@ -123,8 +122,7 @@ public class CommitProcessStateTests
         Assert.Equal(ProcessStatus.Processing, dataMutation.ExpectedProcessStatus);
         Assert.Null(dataMutation.ProcessState);
         var delete = Assert.Single(dataMutation.DeleteDataElements);
-        Assert.Equal(Guid.Parse(lockedDataElement.Id), delete.DataElementId);
-        Assert.True(delete.IgnoreLock);
+        Assert.Equal(Guid.Parse(dataElement.Id), delete.DataElementId);
         Assert.Null(dataMutation.DeleteInstance);
 
         StorageInstanceMutationRequest releaseMutation = mutations[2];
@@ -141,10 +139,10 @@ public class CommitProcessStateTests
     {
         CommandSetup setup = CreateCommandSetup(CreateInstance("Task_1"));
 
-        ProcessEngineCommandResult result = await CreateDeleteData()
+        WorkflowEngineCommandResult result = await CreateDeleteData()
             .Execute(CreateContext(setup.UnitOfWork, serializedPayload: null));
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, await Save(setup));
     }
@@ -195,7 +193,6 @@ public class CommitProcessStateTests
                 Id = Guid.NewGuid().ToString(),
                 InstanceGuid = new InstanceIdentifier(instance).InstanceGuid.ToString(),
                 DataType = dataTypeId,
-                Locked = true,
             },
         ];
         CommandSetup setup = CreateCommandSetup(instance, metadata);
@@ -216,10 +213,6 @@ public class CommitProcessStateTests
         // A cleanup step with nothing to delete stages nothing, so it makes no save.
         Assert.Equal(expectedElementDeletes > 0 ? 3 : 2, mutations.Count);
         Assert.Equal(expectedElementDeletes, mutations.Sum(mutation => mutation.DeleteDataElements.Count));
-        Assert.All(
-            mutations.SelectMany(mutation => mutation.DeleteDataElements),
-            delete => Assert.True(delete.IgnoreLock)
-        );
         StorageInstanceMutationRequest release = mutations[^1];
         Assert.Equal(expectedInstanceDelete, release.DeleteInstance?.Hard == true);
         Assert.Equal(ProcessStatus.Processing, release.ExpectedProcessStatus);
@@ -257,7 +250,6 @@ public class CommitProcessStateTests
             Id = Guid.NewGuid().ToString(),
             InstanceGuid = new InstanceIdentifier(instance).InstanceGuid.ToString(),
             DataType = "auto-delete",
-            Locked = true,
         };
         instance.Data = [dataElement];
         ProcessState originalProcess = instance.Process;
@@ -277,17 +269,16 @@ public class CommitProcessStateTests
             }
         );
 
-        ProcessEngineCommandResult result = await ((IWorkflowEngineCommand)command).Execute(
+        WorkflowEngineCommandResult result = await ((IWorkflowEngineCommand)command).Execute(
             CreateContext(setup.UnitOfWork, payload)
         );
 
-        var failure = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failure = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failure.NonRetryable);
         Assert.Equal("InvalidOperationException", failure.ExceptionType);
         Assert.Same(originalProcess, setup.UnitOfWork.Instance.Process);
         Assert.Equal(ProcessStatus.Processing, setup.UnitOfWork.Instance.Process?.Status);
         Assert.Same(dataElement, Assert.Single(setup.UnitOfWork.Instance.Data));
-        Assert.True(dataElement.Locked);
         Assert.Equal(
             WorkflowAggregateSaveOutcome.NothingToSave,
             await setup.UnitOfWork.SaveWorkflowOwnedAggregate(
@@ -308,11 +299,11 @@ public class CommitProcessStateTests
         );
         CommitProcessState command = CreateCommand();
 
-        ProcessEngineCommandResult result = await ((IWorkflowEngineCommand)command).Execute(
+        WorkflowEngineCommandResult result = await ((IWorkflowEngineCommand)command).Execute(
             CreateContext(setup.UnitOfWork, payload)
         );
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("InvalidOperationException", failed.ExceptionType);
         setup.MutationClient.VerifyNoOtherCalls();
@@ -325,9 +316,9 @@ public class CommitProcessStateTests
         var context = CreateContext(Mock.Of<IInstanceDataMutator>(), payload);
         CommitProcessState command = CreateCommand();
 
-        ProcessEngineCommandResult result = await ((IWorkflowEngineCommand)command).Execute(context);
+        WorkflowEngineCommandResult result = await ((IWorkflowEngineCommand)command).Execute(context);
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("InvalidOperationException", failed.ExceptionType);
     }
@@ -347,11 +338,11 @@ public class CommitProcessStateTests
         var mutatorMock = new Mock<IInstanceDataMutator>(MockBehavior.Strict);
         CommitProcessState command = CreateCommand();
 
-        ProcessEngineCommandResult result = await ((IWorkflowEngineCommand)command).Execute(
+        WorkflowEngineCommandResult result = await ((IWorkflowEngineCommand)command).Execute(
             CreateContext(mutatorMock.Object, serializedPayload)
         );
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("CommitProcessState payload is missing or invalid", failed.ErrorMessage);
         Assert.Equal("InvalidPayloadException", failed.ExceptionType);
@@ -373,12 +364,15 @@ public class CommitProcessStateTests
             Data = [],
         };
 
-    private static ProcessEngineCommandContext CreateContext(
+    private static WorkflowEngineCommandContext CreateContext(
         IInstanceDataMutator mutator,
         ProcessStateChangePayload payload
     ) => CreateContext(mutator, CommandPayloadSerializer.Serialize(payload));
 
-    private static ProcessEngineCommandContext CreateContext(IInstanceDataMutator mutator, string? serializedPayload) =>
+    private static WorkflowEngineCommandContext CreateContext(
+        IInstanceDataMutator mutator,
+        string? serializedPayload
+    ) =>
         new()
         {
             StateCarry = new(),
@@ -386,10 +380,10 @@ public class CommitProcessStateTests
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = mutator,
             CancellationToken = CancellationToken.None,
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = CommitProcessState.Key,
-                Actor = new Actor { UserId = 1337 },
                 Payload = serializedPayload,
                 State = "{}",
                 WorkflowId = Guid.NewGuid(),
@@ -441,10 +435,10 @@ public class CommitProcessStateTests
     private static async Task ExecuteAndSave(
         CommandSetup setup,
         IWorkflowEngineCommand command,
-        ProcessEngineCommandContext context
+        WorkflowEngineCommandContext context
     )
     {
-        Assert.IsType<SuccessfulProcessEngineCommandResult>(await command.Execute(context));
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(await command.Execute(context));
         await Save(setup);
     }
 

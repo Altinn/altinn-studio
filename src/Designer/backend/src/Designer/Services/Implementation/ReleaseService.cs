@@ -7,8 +7,7 @@ using System.Net;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Xml;
-using Altinn.Studio.Designer.Clients.Interfaces;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Infrastructure.Models;
@@ -17,6 +16,7 @@ using Altinn.Studio.Designer.Repository;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Repository.Models.AppScope;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Enums;
@@ -24,9 +24,7 @@ using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Models;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Altinn.Studio.Designer.ViewModels.Response;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
 using Microsoft.Rest.TransientFaultHandling;
-using NuGet.Versioning;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
 
@@ -39,12 +37,12 @@ public class ReleaseService : IReleaseService
     private readonly AzureDevOpsSettings _azureDevOpsSettings;
     private readonly IReleaseRepository _releaseRepository;
     private readonly IAppScopesService _appScopesService;
-    private readonly IGiteaClient _giteaClient;
+    private readonly IReleaseAcceptor _releaseAcceptor;
+    private readonly AppContract _contract;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly GeneralSettings _generalSettings;
     private readonly IApiKeyService _apiKeyService;
     private readonly TimeProvider _timeProvider;
-    private readonly ILogger<ReleaseService> _logger;
 
     /// <summary>
     /// Constructor
@@ -54,24 +52,24 @@ public class ReleaseService : IReleaseService
         IAzureDevOpsBuildClient azureDevOpsBuildClient,
         IReleaseRepository releaseRepository,
         IAppScopesService appScopesService,
-        IGiteaClient giteaClient,
+        IReleaseAcceptor releaseAcceptor,
+        AppContract contract,
         AzureDevOpsSettings azureDevOpsOptions,
         GeneralSettings generalSettings,
         IApiKeyService apiKeyService,
-        TimeProvider timeProvider,
-        ILogger<ReleaseService> logger
+        TimeProvider timeProvider
     )
     {
         _azureDevOpsSettings = azureDevOpsOptions;
         _azureDevOpsBuildClient = azureDevOpsBuildClient;
         _releaseRepository = releaseRepository;
         _appScopesService = appScopesService;
-        _giteaClient = giteaClient;
+        _releaseAcceptor = releaseAcceptor;
+        _contract = contract;
         _httpContextAccessor = httpContextAccessor;
         _generalSettings = generalSettings;
         _apiKeyService = apiKeyService;
         _timeProvider = timeProvider;
-        _logger = logger;
     }
 
     /// <inheritdoc/>
@@ -83,16 +81,31 @@ public class ReleaseService : IReleaseService
         release.PopulateBaseProperties(release.Org, release.App, httpContext);
 
         await ValidateUniquenessOfRelease(release, cancellationToken);
+        // The release and its build are of the commit the target names now, also when it names a branch.
+        AcceptedCommit acceptedCommit = await _releaseAcceptor.Accept(
+            release.Org,
+            release.App,
+            release.TargetCommitish,
+            cancellationToken
+        );
+        release.TargetCommitish = acceptedCommit.Commit;
+        AcceptedRelease accepted = acceptedCommit.Release;
+        IReadOnlyDictionary<string, string> record = accepted.Record();
 
         var (deployToken, authHeaderName) = await GetDeployTokenAsync(httpContext);
         string developer = AuthenticationHelper.GetDeveloperUserName(httpContext);
         AppScopesEntity appScopes = await EnsureDefaultMaskinportenScopesForBuild(
             release,
+            accepted,
             developer,
             cancellationToken
         );
         List<string> appMaskinportenScopes = GetMaskinportenScopes(appScopes);
-        release.BuildInputs = new ReleaseBuildInputsEntity { MaskinportenScopes = appMaskinportenScopes };
+        release.BuildInputs = new ReleaseBuildInputsEntity
+        {
+            MaskinportenScopes = appMaskinportenScopes,
+            ReleaseRecord = new Dictionary<string, string>(record),
+        };
 
         QueueBuildParameters queueBuildParameters = new()
         {
@@ -105,6 +118,9 @@ public class ReleaseService : IReleaseService
             AppAuthHeaderName = authHeaderName,
             AltinnStudioHostname = _generalSettings.HostName,
             AppMaskinportenScopes = SerializeAppScopes(appMaskinportenScopes),
+            AppRuntimeVersion = Label(record, _contract.ImageLabels.RuntimeVersion),
+            AppFormsAppLibraryVersion = Label(record, _contract.ImageLabels.FormsAppLibraryVersion),
+            AppSpec = Label(record, _contract.ImageLabels.AppSpec),
         };
 
         // NOTE: these codepaths are sensitive to leaving partial state/progress if the user/caller
@@ -183,7 +199,7 @@ public class ReleaseService : IReleaseService
         string username = AuthenticationHelper.GetDeveloperUserName(httpContext);
         var (rawKey, _) = await _apiKeyService.CreateAsync(
             username,
-            $"release-{_timeProvider.GetUtcNow():yyyyMMddHHmmss}",
+            $"release-{Guid.NewGuid()}",
             Altinn.Studio.Designer.Models.ApiKey.ApiKeyType.System,
             _timeProvider.GetUtcNow().AddHours(1)
         );
@@ -192,6 +208,7 @@ public class ReleaseService : IReleaseService
 
     private async Task<AppScopesEntity> EnsureDefaultMaskinportenScopesForBuild(
         ReleaseEntity release,
+        AcceptedRelease accepted,
         string developer,
         CancellationToken cancellationToken
     )
@@ -202,7 +219,7 @@ public class ReleaseService : IReleaseService
         bool hasDefaultScopes = DefaultMaskinportenScopes.ContainsAll(appScopes?.Scopes);
         activity?.SetTag(ServiceTelemetry.Attributes.Release.MaskinportenDefaultScopesPresent, hasDefaultScopes);
 
-        if (!hasDefaultScopes && await ShouldAddDefaultMaskinportenScopes(release, cancellationToken))
+        if (!hasDefaultScopes && accepted.LibraryVersion is { Major: >= 9 })
         {
             appScopes = await _appScopesService.AddDefaultMaskinportenScopesAsync(
                 AltinnRepoEditingContext.FromOrgRepoDeveloper(release.Org, release.App, developer),
@@ -230,64 +247,9 @@ public class ReleaseService : IReleaseService
 
     private static string SerializeAppScopes(List<string> scopes) => JsonSerializer.Serialize(scopes);
 
-    private async Task<bool> ShouldAddDefaultMaskinportenScopes(
-        ReleaseEntity release,
-        CancellationToken cancellationToken
-    )
-    {
-        FileSystemObject appCsproj;
-        try
-        {
-            appCsproj = await _giteaClient.GetFileAsync(
-                release.Org,
-                release.App,
-                "App/App.csproj",
-                release.TargetCommitish,
-                cancellationToken
-            );
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Activity.Current?.SetTag(ServiceTelemetry.Attributes.Release.MaskinportenAppCsprojFetchFailed, true);
-            _logger.LogWarning(
-                ex,
-                "Could not fetch App.csproj while checking default Maskinporten scopes for {Org}/{App} at {TargetCommitish}.",
-                release.Org,
-                release.App,
-                release.TargetCommitish
-            );
-            return false;
-        }
-
-        if (appCsproj?.Content is null)
-        {
-            return false;
-        }
-
-        try
-        {
-            byte[] csprojContent = Convert.FromBase64String(appCsproj.Content);
-            string[] packageNames = ["Altinn.App.Api", "Altinn.App.Api.Experimental"];
-
-            return PackageVersionHelper.TryGetPackageVersionFromCsprojContent(
-                    csprojContent,
-                    packageNames,
-                    out SemanticVersion version
-                )
-                && version.Major >= 9;
-        }
-        catch (FormatException ex)
-        {
-            Activity.Current?.SetTag(ServiceTelemetry.Attributes.Release.MaskinportenAppCsprojDecodeFailed, true);
-            _logger.LogWarning(ex, "Could not decode App.csproj content while checking default Maskinporten scopes.");
-            return false;
-        }
-        catch (XmlException ex)
-        {
-            _logger.LogWarning(ex, "Could not parse App.csproj while checking default Maskinporten scopes.");
-            return false;
-        }
-    }
+    // The build leaves out a label whose value is empty.
+    private static string Label(IReadOnlyDictionary<string, string> record, string name) =>
+        record.TryGetValue(name, out string value) ? value : string.Empty;
 
     private static Activity StartActivity(string methodName, ReleaseEntity release)
     {

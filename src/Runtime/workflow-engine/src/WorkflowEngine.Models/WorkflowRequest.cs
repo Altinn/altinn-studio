@@ -33,7 +33,9 @@ public sealed record WorkflowRequest
     public DateTimeOffset? StartAt { get; init; }
 
     /// <summary>
-    /// Opaque state passed through from the app. The engine never inspects this.
+    /// Opaque state passed through from the app. The engine never inspects this, and it is not part of the enqueue
+    /// request's idempotency fingerprint: a replay may carry other state and still get the original workflows, which
+    /// keep the state they were created with.
     /// </summary>
     [JsonPropertyName("state")]
     public string? State { get; init; }
@@ -73,9 +75,11 @@ public sealed record WorkflowRequest
     ///   <item><c>true</c> — Force-include: always a head, even if other batch workflows depend on it.</item>
     ///   <item><c>null</c> (default) — Neutral: natural leaf detection applies (head if nothing in the batch depends on it).</item>
     ///   <item><c>false</c> — Force-exclude: never a head, and this workflow's dependency edges do not consume
-    ///         existing heads. This makes it an auxiliary workflow: it leaves the collection's heads unchanged
-    ///         while still participating in execution ordering.</item>
+    ///         existing heads. This makes it an auxiliary workflow: it runs beside the process and leaves the
+    ///         collection's heads unchanged, while still participating in execution ordering.</item>
     /// </list>
+    /// <c>true</c> or <c>null</c> makes the workflow primary. Status reads report the result as
+    /// <see cref="WorkflowStatusResponse.Role"/>.
     /// </summary>
     [JsonPropertyName("isHead")]
     public bool? IsHead { get; init; }

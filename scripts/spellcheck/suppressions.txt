@@ -34,29 +34,51 @@
 # in the contract-adjacent trees. The bare word stays enforced everywhere:
 # prose, comments, docs and any standalone `organisation` variable.
 @identifier-part
-@paths src/App/backend/** src/App/frontend/** src/Designer/backend/** src/Designer/frontend/** src/Runtime/localtest/**
+@paths src/App/backend/** src/App/frontend/** src/Designer/backend/** src/Designer/frontend/** src/Runtime/localtest/** src/platform/storage/**
 Organisation
 organisation
 
 # plural identifier forms derived from the same DTO family (OrganisationNumbers, …)
 @identifier-part
-@paths src/App/backend/** src/Designer/backend/** src/Runtime/localtest/**
+@paths src/App/backend/** src/Designer/backend/** src/Runtime/localtest/** src/platform/storage/**
 Organisations
 
 # Altinn.Platform.Storage.Interface ProcessElementInfo.Occured wire property
 @identifiers Occured
-@paths src/Runtime/localtest/** src/App/backend/**
+@paths src/Runtime/localtest/** src/App/backend/** src/platform/storage/**
 Occured
 
 # Storage InstanceEventType.Submited enum member (instance event wire value)
 @identifiers Submited
-@paths src/App/backend/** src/Runtime/localtest/**
+@paths src/App/backend/** src/Runtime/localtest/** src/platform/storage/**
 Submited
 
 # doc comments quoting the submited instance-event wire value in query examples
 @identifiers submited
-@paths src/Runtime/localtest/**
+@paths src/Runtime/localtest/** src/platform/storage/src/Storage/Controllers/InstanceEventsController.cs
 submited
+
+# ChangableElement, the base class of the models in Altinn.Platform.Storage.Interface
+@identifiers ChangableElement
+@paths src/platform/storage/**
+Changable
+
+# PartyTypesAllowed.Organisation with its `organisation` JSON key, and the PartyType member
+# that Storage parses from the type in an instance owner identifier
+@identifiers Organisation organisation
+@paths src/platform/storage/src/Storage.Interface/Models/PartyTypesAllowed.cs src/platform/storage/src/Storage/Models/PartyType.cs src/platform/storage/src/Storage/Models/InstanceQueryParameters.cs
+Organisation
+organisation
+
+# Storage's convertionStatus table, which a migration that has run in every environment creates
+@identifiers convertionStatus
+@paths src/platform/storage/src/Storage/Migration/**
+convertion
+
+# IFileAnalyser, the interface in the App backend that the doc comment on enabledFileAnalysers names
+@identifiers IFileAnalyser
+@paths src/platform/storage/src/Storage.Interface/Models/DataType.cs
+Analyser
 
 # Storage application metadata wire field
 @identifiers AllowedContributers allowedContributers
@@ -69,6 +91,22 @@ Analysers
 # file-analyzer id that deployed apps reference by name
 @identifiers mimeTypeAnalyser enabledFileAnalysers
 Analyser
+
+# .NET's StringMarshalling, which LibraryImport takes to marshal strings to native code
+@identifiers StringMarshalling
+@paths src/core/preview/**
+Marshalling
+
+# The application metadata's partyTypesAllowed.organisation key, which preview
+# writes into the application metadata the app frontends read
+@identifiers organisation
+@paths src/core/preview/src/Altinn.Studio.Preview/AppApi/MockUser.cs
+organisation
+
+# Storage's InstanceOwner.organisationNumber wire property
+@identifiers OrganisationNumber
+@paths src/core/preview/src/Altinn.Studio.Preview/AppApi/Instance.cs src/core/preview/src/Altinn.Studio.Preview/AppApi/InstanceResponse.cs
+Organisation
 
 # MaskinportenSettings member name apps configure by key
 @identifiers ExhangeToAltinnToken
@@ -125,10 +163,6 @@ fpr
 # botAccount shorthand, and ba inside git SHAs in test fixtures
 @paths src/App/backend/Makefile **/BotAccounts/**
 ba
-
-# "Statistisk sentralbyrå" named in the codelists docs
-@paths src/App/codelists/**
-Statistisk
 
 # --------------- foreign-language content in otherwise-English code ---
 # Only the specific foreign tokens are accepted, and only where they occur
@@ -191,6 +225,24 @@ designet
 # product decision, not a spelling fix. Each family below is part of the
 # app-facing surface (PublicApi snapshots) or mirrors a platform contract.
 
+# The Studio Assistant's skills name the shipped v8 spellings an agent finds in
+# a v8 app, and what v9 renamed them to: IFileAnalyser, the Maskinporten and
+# Correspondence Authorisation members, and the OrganisationLookup component and
+# its text key. Prose in the skills stays enforced through the identifier scope.
+@identifiers CorrespondenceAuthorisation IFileAnalyser OrganisationLookup organisation_lookup_orgnr UseMaskinportenAltinnAuthorisation UseMaskinportenAuthorisation
+@paths src/AI/assistant/agents/skills/**
+Analyser
+Authorisation
+Organisation
+organisation
+
+# The partyTypesAllowed key `organisation` in applicationmetadata.json, and the
+# v8 IFileAnalyser method `Analyse`, which the skills quote as written.
+@identifiers Analyse organisation
+@paths src/AI/assistant/agents/skills/studio-app-settings/SKILL.md src/AI/assistant/agents/skills/studio-app-lib/references/v9.md
+Analyse
+organisation
+
 # The OrganisationOrPersonIdentifier nested record `Organisation`, the
 # SystemUser/MaskinportenTokenRequest `Organisation` properties and their
 # pattern-match locals, the platform Register/Storage members
@@ -200,7 +252,7 @@ designet
 # Gitea Organization model type). Prose in these files stays enforced
 # through the exact-identifier scope.
 @identifiers Organisation organisation
-@paths src/App/backend/src/Altinn.App.Core/Models/OrganisationOrPersonIdentifier.cs src/App/backend/src/Altinn.App.Core/Features/Correspondence/Builder/CorrespondenceNotificationOverrideBuilder.cs src/App/backend/src/Altinn.App.Core/Features/Maskinporten/** src/App/backend/src/Altinn.App.Core/Features/Telemetry/** src/App/backend/src/Altinn.App.Core/Helpers/InstantiationHelper.cs src/App/backend/src/Altinn.App.Core/Internal/AccessManagement/Helpers/AuthorizedPartyMapper.cs src/Runtime/localtest/src/Controllers/AccessManagement/AuthorizedPartiesController.cs src/Runtime/localtest/src/Services/Register/** src/Runtime/localtest/src/Services/TestData/** src/Runtime/localtest/src/Models/Storage/PartyType.cs src/Runtime/localtest/src/Controllers/Storage/InstancesController.cs src/Designer/backend/src/Designer/Controllers/Organisation/** src/Designer/backend/src/Designer/Services/Implementation/Organisation/** src/Designer/backend/src/Designer/Services/Interfaces/Organisation/** src/Designer/backend/src/Designer/Infrastructure/ServiceRegistration.cs src/Designer/backend/src/Designer/Services/Implementation/Preview/PreviewBootstrapService.cs src/Designer/frontend/app-development/features/appSettings/** src/Designer/frontend/packages/shared/src/types/ApplicationMetadata.ts src/App/frontend/src/features/applicationMetadata/types.ts src/App/frontend/src/features/instantiate/containers/NoValidPartiesError.tsx src/App/frontend/src/features/instantiate/containers/PartySelection.tsx
+@paths src/App/backend/src/Altinn.App.Core/Models/OrganisationOrPersonIdentifier.cs src/App/backend/src/Altinn.App.Core/Features/Correspondence/Builder/CorrespondenceNotificationOverrideBuilder.cs src/App/backend/src/Altinn.App.Core/Features/Maskinporten/** src/App/backend/src/Altinn.App.Core/Features/Telemetry/** src/App/backend/src/Altinn.App.Core/Helpers/InstantiationHelper.cs src/App/backend/src/Altinn.App.Core/Internal/AccessManagement/Helpers/AuthorizedPartyMapper.cs src/Runtime/localtest/src/Controllers/AccessManagement/AuthorizedPartiesController.cs src/Runtime/localtest/src/Services/Register/** src/Runtime/localtest/src/Services/TestData/** src/Runtime/localtest/src/Models/Storage/PartyType.cs src/Runtime/localtest/src/Controllers/Storage/InstancesController.cs src/Designer/backend/src/Designer/Controllers/Organisation/** src/Designer/backend/src/Designer/Services/Implementation/Organisation/** src/Designer/backend/src/Designer/Services/Interfaces/Organisation/** src/Designer/backend/src/Designer/Infrastructure/ServiceRegistration.cs src/Designer/backend/src/Designer/Services/Implementation/Preview/PreviewBootstrapService.cs src/Designer/frontend/app-development/features/appSettings/** src/Designer/frontend/packages/shared/src/types/ApplicationMetadata.ts src/Designer/frontend/packages/app-builder/src/utils/submitterUtils.ts src/App/frontend/src/features/applicationMetadata/types.ts src/App/frontend/src/features/instantiate/containers/NoValidPartiesError.tsx src/App/frontend/src/features/instantiate/containers/PartySelection.tsx
 Organisation
 organisation
 
@@ -219,11 +271,26 @@ mis
 @paths src/App/frontend/src/features/devtools/utils/layoutSchemaValidation.ts
 lik
 
+# The Studio Assistant's skills quote Norwegian text verbatim, since agents must
+# match it: Studio's UI texts ("Generer modell"), the chat titles of the skills,
+# docs page titles ("Slik oppgraderer du appen fra v8 til v9").
+@paths src/AI/assistant/agents/skills/studio-app-development/SKILL.md src/AI/assistant/agents/skills/studio-app-lib/SKILL.md src/AI/assistant/agents/skills/studio-app-lib/references/v8.md src/AI/assistant/agents/skills/studio-app-lib/references/v9.md src/AI/assistant/agents/skills/studio-app-settings/references/v9.md src/AI/assistant/agents/skills/studio-data-model/SKILL.md src/AI/assistant/agents/skills/studio-docs/SKILL.md src/AI/assistant/agents/skills/studio-integrations/SKILL.md src/AI/assistant/agents/skills/studio-integrations/references/v8.md src/AI/assistant/agents/skills/studio-integrations/references/v9.md src/AI/assistant/agents/skills/studio-layouts/references/v9.md src/AI/assistant/agents/skills/studio-process/SKILL.md src/AI/assistant/agents/skills/studio-process/references/v9.md
+Lage
+appen
+modell
+prosess
+ser
+
 # Norwegian working notes for the augmenter agent.
 @paths src/AI/augmenter-agent/TODO-coderabbit.md
 foldes
 prosess
 som
+
+# The Studio Assistant's policy skill gives an example rule description in
+# Norwegian, worded like the rules in the app template.
+@paths src/AI/assistant/agents/skills/studio-policy/SKILL.md
+Gir
 
 # The studioctl v8->v9 upgrade renames the SDK's misspelled v8 API names,
 # so the old spellings are its working data: the rename map, the rewrite
@@ -274,7 +341,3 @@ litres
 # login page; no Nordic letter or signal word on the line for the classifier
 @paths src/Designer/development/fake-ansattporten/main.go
 selv
-
-# "det ser rart ut" is a Norwegian request quoted from gates_confidence.jsonl
-@paths src/AI/assistant/agents/prompts/intent_security.md
-ser

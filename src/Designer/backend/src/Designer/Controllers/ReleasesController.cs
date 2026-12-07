@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Filters;
 using Altinn.Studio.Designer.Infrastructure.ApiKeyAuth;
 using Altinn.Studio.Designer.ModelBinding.Constants;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Enums;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Altinn.Studio.Designer.ViewModels.Response;
@@ -18,6 +21,7 @@ namespace Altinn.Studio.Designer.Controllers;
 /// Controller for creating, getting and updating releases
 /// </summary>
 [ApiController]
+[Authorize(Policy = AltinnPolicy.MustHaveOrganizationPermission)]
 [AllowApiKey]
 [Route("/designer/api/{org}/{app:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/releases")]
 [TypeFilter(typeof(ConditionalAntiforgeryFilter))]
@@ -69,7 +73,7 @@ public class ReleasesController : ControllerBase
     /// <param name="createRelease">Release model</param>
     /// <returns>Created release</returns>
     [HttpPost]
-    [Authorize(Policy = AltinnPolicy.MustBelongToOrganization)]
+    [Authorize(Policy = AltinnPolicy.MustHaveGiteaReleasePermission)]
     [ApiConventionMethod(typeof(DefaultApiConventions), nameof(DefaultApiConventions.Post))]
     public async Task<ActionResult<ReleaseEntity>> Create(
         string org,
@@ -86,6 +90,16 @@ public class ReleasesController : ControllerBase
             return BadRequest(ModelState);
         }
 
-        return Created(string.Empty, await _releaseService.CreateAsync(release));
+        try
+        {
+            return Created(string.Empty, await _releaseService.CreateAsync(release));
+        }
+        catch (ReleaseRefusedException ex)
+        {
+            // Without the exception's message, since the frontend words each problem itself.
+            ProblemDetails details = ProblemDetailsUtils.GenerateProblemDetails(ex.Code, HttpStatusCode.BadRequest);
+            details.Extensions.Add("problems", ex.Problems);
+            return BadRequest(details);
+        }
     }
 }

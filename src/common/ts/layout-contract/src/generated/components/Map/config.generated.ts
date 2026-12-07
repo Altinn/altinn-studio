@@ -7,8 +7,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompMapExternal extends ComponentBase, FormComponentProps, LabeledComponentProps {
   type: 'Map';
@@ -45,9 +46,13 @@ export interface Location {
 
 export type MapLayer = MapTileLayer | MapWMSLayer;
 
+export interface MapSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
+
 export type MapSummaryOverridesWithRef =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Map' } & ISummaryOverridesCommon);
+  | ({ componentId: string } & MapSummaryOverrides)
+  | ({ componentType: 'Map' } & MapSummaryOverrides);
 
 export interface MapTileLayer {
   url: string;
@@ -104,8 +109,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompMapExternal;
-  summaryOverrides: ISummaryOverridesCommon;
+  summaryOverrides: MapSummaryOverrides;
   summaryOverridesWithRef: MapSummaryOverridesWithRef;
 };
 
-// Source hash: bdde9704a8bfe5096ae3dd0b2744f2e1b7fd8c43d61bde6770d52523e8a2ed06
+// Source hash: 331dc713881f0b61baf981d2c75b7469d0a79840d94ffcd8a288e679e6db90cb

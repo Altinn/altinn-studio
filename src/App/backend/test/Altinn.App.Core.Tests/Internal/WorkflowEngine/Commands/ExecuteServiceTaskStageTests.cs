@@ -1,6 +1,7 @@
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
@@ -11,33 +12,32 @@ using Moq;
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands;
 
 /// <summary>
-/// The pipeline dispatch of <see cref="ExecuteServiceTask"/> for an
-/// <see cref="IPipelineServiceTask"/>: resolution by item index — the conclusion's included, since it is an
-/// item like any other — stage-result mapping, the plain index-not-found verdict, and the refusal of a
-/// payload naming no item at all. The simple dispatch (an <see cref="IServiceTask"/>, whose pipeline is the
-/// forwarding default <c>Finally(Execute)</c>) is covered by <see cref="ExecuteServiceTaskTests"/>.
+/// The pipeline dispatch of <see cref="ExecuteServiceTask"/> for a multi-stage <see cref="IServiceTask"/>:
+/// resolution by item index, stage-result mapping — carrying on, and ending the task from any stage — the plain
+/// index-not-found verdict, and the refusal of a payload naming no item at all. The dispatch of a one-stage pipeline
+/// is covered by <see cref="ExecuteServiceTaskTests"/>.
 /// </summary>
 public class ExecuteServiceTaskStageTests
 {
     /// <summary>
     /// A send→poll pipeline whose behavior each test scripts via delegates: the stage at item
-    /// index 0 dispatches, and the Finally — item index 1 — awaits the receipt and concludes.
+    /// index 0 dispatches, and the stage at item index 1 awaits the receipt.
     /// </summary>
-    private sealed class ShippingTask : IPipelineServiceTask
+    private sealed class ShippingTask : IServiceTask
     {
         public string Type => "shipping";
 
-        public Func<ServiceTaskContext, Task<ServiceTaskStageResult>> OnSend { get; init; } =
-            _ => Task.FromResult(ServiceTaskStageResult.Completed());
+        public Func<StageContext, Task<ServiceTaskResult>> OnSend { get; init; } =
+            _ => Task.FromResult(ServiceTaskResult.Completed());
 
-        public Func<ServiceTaskContext, Task<ServiceTaskResult>> OnAwait { get; init; } =
-            _ => Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+        public Func<StageContext, Task<ServiceTaskResult>> OnAwait { get; init; } =
+            _ => Task.FromResult(ServiceTaskResult.Completed());
 
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
-            pipeline.Stage(ctx => OnSend(ctx)).Finally(ctx => OnAwait(ctx));
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline.Stage(ctx => OnSend(ctx)).Stage(ctx => OnAwait(ctx));
     }
 
-    private static ExecuteServiceTask CreateCommand(IPipelineServiceTask serviceTask)
+    private static ExecuteServiceTask CreateCommand(IServiceTask serviceTask)
     {
         var services = new ServiceCollection();
         services.AddSingleton<AppImplementationFactory>();
@@ -52,7 +52,7 @@ public class ExecuteServiceTaskStageTests
         );
     }
 
-    private static ProcessEngineCommandContext CreateContext()
+    private static WorkflowEngineCommandContext CreateContext()
     {
         var instance = new Instance
         {
@@ -65,17 +65,17 @@ public class ExecuteServiceTaskStageTests
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
 
-        return new ProcessEngineCommandContext
+        return new WorkflowEngineCommandContext
         {
             StateCarry = new(),
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = mutatorMock.Object,
             CancellationToken = CancellationToken.None,
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = ExecuteServiceTask.Key,
-                Actor = new Actor { UserId = 1337 },
                 ExecutionReferenceTime = new DateTimeOffset(2025, 3, 14, 9, 26, 53, TimeSpan.Zero),
                 State = "{}",
                 WorkflowId = Guid.NewGuid(),
@@ -86,22 +86,22 @@ public class ExecuteServiceTaskStageTests
 
     private static ExecuteServiceTaskPayload Payload(int? itemIndex) => new("shipping", itemIndex);
 
-    /// <summary>The item index of <see cref="ShippingTask"/>'s conclusion.</summary>
-    private const int ConclusionIndex = 1;
+    /// <summary>The item index of <see cref="ShippingTask"/>'s last stage.</summary>
+    private const int LastIndex = 1;
 
     /// <summary>
-    /// The stage-result counterpart of
+    /// The mid-pipeline counterpart of
     /// <c>ExecuteServiceTaskTests.Execute_WhenServiceTaskReturnsAnUnrecognisedResultType_…</c>: a type the
-    /// mapper does not know must fail permanently and name itself, never be concluded as a silent success and
+    /// mapper does not know must fail permanently and name itself, never be taken for a completed stage and
     /// never ride the outer catch's retry ladder.
     /// </summary>
     /// <remarks>
     /// Self-cleaning: closing the copy-constructor route properly stops <c>base(original)</c> compiling, and
     /// this test disappears with the arm it pins.
     /// </remarks>
-    private sealed record RogueStageResult : ServiceTaskStageResult
+    private sealed record RogueStageResult : ServiceTaskResult
     {
-        public RogueStageResult(ServiceTaskStageResult original)
+        public RogueStageResult(ServiceTaskResult original)
             : base(original) { }
     }
 
@@ -110,42 +110,85 @@ public class ExecuteServiceTaskStageTests
     {
         var task = new ShippingTask
         {
-            OnSend = _ =>
-                Task.FromResult<ServiceTaskStageResult>(new RogueStageResult(ServiceTaskStageResult.Completed())),
+            OnSend = _ => Task.FromResult<ServiceTaskResult>(new RogueStageResult(ServiceTaskResult.Completed())),
         };
 
-        ProcessEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(), Payload(0));
+        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(), Payload(0));
 
-        FailedProcessEngineCommandResult failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("ServiceTaskResultUnknown", failed.ExceptionType);
         Assert.Contains(nameof(RogueStageResult), failed.ErrorMessage, StringComparison.Ordinal);
     }
 
+#nullable disable
+    /// <summary>A stage written without nullable annotations, answering null.</summary>
+    private static Task<ServiceTaskResult> AnswerNull() => Task.FromResult<ServiceTaskResult>(null);
+
+#nullable restore
+
     [Fact]
-    public async Task Stage_Completed_DoesNotConcludeTheTask()
+    public async Task Stage_WhenItReturnsNull_FailsPermanentlyWithoutThrowing()
+    {
+        var task = new ShippingTask { OnSend = _ => AnswerNull() };
+
+        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(), Payload(0));
+
+        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
+        Assert.True(failed.NonRetryable);
+        Assert.Equal("ServiceTaskResultUnknown", failed.ExceptionType);
+        Assert.Contains("returned null", failed.ErrorMessage, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A stage is its workflow's last step, so completing it starts the next item's workflow and does not end the
+    /// task.
+    /// </summary>
+    [Fact]
+    public async Task Stage_Completed_StartsTheNextItemsWorkflow_AndDoesNotEndTheTask()
     {
         var command = CreateCommand(new ShippingTask());
 
         var result = await command.Execute(CreateContext(), Payload(0));
 
-        var success = Assert.IsType<SuccessfulProcessEngineCommandResult>(result);
+        var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Null(success.ProcessNextContinuation);
+        var continuing = Assert.IsType<ServiceTaskContinuation.ContinueAfterStage>(success.ServiceTaskContinuation);
+        Assert.Equal(0, continuing.Handover.AfterItemIndex);
+        Assert.Equal(
+            [$"{ExecuteServiceTask.Key}: {LastIndex}"],
+            continuing.Handover.Steps.Select(step => step.OperationId)
+        );
+        Assert.Null(continuing.Handover.Target);
+    }
+
+    [Fact]
+    public async Task Stage_Completed_WithoutAStepId_FailsPermanently()
+    {
+        var command = CreateCommand(new ShippingTask());
+        WorkflowEngineCommandContext context = CreateContext();
+        context = context with { Payload = context.Payload with { StepId = Guid.Empty } };
+
+        var result = await command.Execute(context, Payload(0));
+
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
+        Assert.True(failed.NonRetryable);
+        Assert.Equal("MailboxStepIdMissing", failed.ExceptionType);
     }
 
     [Fact]
     public async Task Stage_Defer_ReturnsDeferredResult()
     {
-        // Any stage may await an async dependency — deferral is not reserved for the conclusion.
+        // Any stage may await an async dependency — deferral is not reserved for the last stage.
         var task = new ShippingTask
         {
-            OnSend = _ => Task.FromResult(ServiceTaskStageResult.Defer(TimeSpan.FromSeconds(30), "queue is saturated")),
+            OnSend = _ => Task.FromResult(ServiceTaskResult.Defer(TimeSpan.FromSeconds(30), "queue is saturated")),
         };
         var command = CreateCommand(task);
 
         var result = await command.Execute(CreateContext(), Payload(0));
 
-        var deferred = Assert.IsType<DeferredProcessEngineCommandResult>(result);
+        var deferred = Assert.IsType<DeferredWorkflowEngineCommandResult>(result);
         Assert.Equal(TimeSpan.FromSeconds(30), deferred.Delay);
         Assert.Equal("queue is saturated", deferred.Reason);
     }
@@ -160,63 +203,111 @@ public class ExecuteServiceTaskStageTests
             OnSend = _ =>
                 Task.FromResult(
                     permanent
-                        ? ServiceTaskStageResult.FailedPermanent("shipment rejected")
-                        : ServiceTaskStageResult.FailedRetryable("shipment service timed out")
+                        ? ServiceTaskResult.FailedPermanent("shipment rejected")
+                        : ServiceTaskResult.FailedRetryable("shipment service timed out")
                 ),
         };
         var command = CreateCommand(task);
 
         var result = await command.Execute(CreateContext(), Payload(0));
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.Equal(permanent, failed.NonRetryable);
         Assert.Contains("Service task 'shipping' failed", failed.ErrorMessage);
     }
 
+    /// <summary>
+    /// The last item has nothing after it, so completing it ends the task with the default flow.
+    /// </summary>
     [Fact]
-    public async Task ConclusionIndex_RunsTheFinally_AndAdvancesTheProcess()
+    public async Task LastStage_Completed_EndsTheTaskWithNoAction()
     {
         var command = CreateCommand(new ShippingTask());
 
-        var result = await command.Execute(CreateContext(), Payload(ConclusionIndex));
+        var result = await command.Execute(CreateContext(), Payload(LastIndex));
 
-        var success = Assert.IsType<SuccessfulProcessEngineCommandResult>(result);
+        var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
+        Assert.Null(success.ProcessNextContinuation.Action);
+        Assert.Null(success.ServiceTaskContinuation);
+    }
+
+    /// <summary>
+    /// However the task ends, a mailbox still carried is closed before the next transition starts. A well-formed
+    /// pipeline closes each external stage's mailbox before the next item runs, so only a reshaped one gets here.
+    /// </summary>
+    [Fact]
+    public async Task LastStage_Completed_WithAMailboxStillCarried_ClosesItBeforeTheNextTransition()
+    {
+        var mailboxId = Guid.NewGuid();
+        WorkflowEngineCommandContext context = CreateContext();
+        context.StateCarry.RecordMailbox(0, mailboxId, DateTimeOffset.UtcNow.AddDays(1));
+
+        var result = await CreateCommand(new ShippingTask()).Execute(context, Payload(LastIndex));
+
+        var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Null(success.ProcessNextContinuation?.Action);
-    }
-
-    [Fact]
-    public async Task Finally_SuccessWithAction_CarriesTheAction()
-    {
-        var task = new ShippingTask
-        {
-            OnAwait = _ => Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success("reject")),
-        };
-        var command = CreateCommand(task);
-
-        var result = await command.Execute(CreateContext(), Payload(ConclusionIndex));
-
-        var success = Assert.IsType<SuccessfulProcessEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
-        Assert.Equal("reject", success.ProcessNextContinuation?.Action);
+        Assert.Equal(
+            mailboxId,
+            Assert.IsType<ServiceTaskContinuation.CloseAndEndTask>(success.ServiceTaskContinuation).MailboxId
+        );
+        Assert.Null(context.StateCarry.OpenMailbox);
     }
 
     [Fact]
-    public async Task Finally_Defer_ReturnsDeferredResult()
+    public async Task LastStage_EndTaskWithAction_CarriesTheAction()
     {
-        // The Finally is where a send-then-poll pipeline waits.
+        var task = new ShippingTask { OnAwait = _ => Task.FromResult(ServiceTaskResult.EndTask("reject")) };
+        var command = CreateCommand(task);
+
+        var result = await command.Execute(CreateContext(), Payload(LastIndex));
+
+        var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        Assert.NotNull(success.ProcessNextContinuation);
+        Assert.Equal("reject", success.ProcessNextContinuation.Action);
+    }
+
+    /// <summary>
+    /// Any stage can end the task: the next transition gets the stage's action, and nothing is handed over, so the
+    /// items composed after it never run.
+    /// </summary>
+    [Fact]
+    public async Task Stage_EndTaskMidPipeline_EndsTheTaskWithTheAction_AndStartsNoLaterItem()
+    {
+        bool awaitRan = false;
         var task = new ShippingTask
         {
+            OnSend = _ => Task.FromResult(ServiceTaskResult.EndTask("reject")),
             OnAwait = _ =>
-                Task.FromResult<ServiceTaskResult>(
-                    ServiceTaskResult.Defer(TimeSpan.FromMinutes(5), "awaiting receipt")
-                ),
+            {
+                awaitRan = true;
+                return Task.FromResult(ServiceTaskResult.Completed());
+            },
         };
         var command = CreateCommand(task);
 
-        var result = await command.Execute(CreateContext(), Payload(ConclusionIndex));
+        var result = await command.Execute(CreateContext(), Payload(0));
 
-        var deferred = Assert.IsType<DeferredProcessEngineCommandResult>(result);
+        var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        Assert.Equal("reject", success.ProcessNextContinuation?.Action);
+        Assert.Null(success.ServiceTaskContinuation);
+        Assert.False(awaitRan);
+    }
+
+    [Fact]
+    public async Task LastStage_Defer_ReturnsDeferredResult()
+    {
+        // The last stage is where a send-then-poll pipeline waits.
+        var task = new ShippingTask
+        {
+            OnAwait = _ => Task.FromResult(ServiceTaskResult.Defer(TimeSpan.FromMinutes(5), "awaiting receipt")),
+        };
+        var command = CreateCommand(task);
+
+        var result = await command.Execute(CreateContext(), Payload(LastIndex));
+
+        var deferred = Assert.IsType<DeferredWorkflowEngineCommandResult>(result);
         Assert.Equal(TimeSpan.FromMinutes(5), deferred.Delay);
         Assert.Equal("awaiting receipt", deferred.Reason);
     }
@@ -229,7 +320,7 @@ public class ExecuteServiceTaskStageTests
 
         var result = await command.Execute(CreateContext(), Payload(0));
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.False(failed.NonRetryable);
         Assert.Equal("shipping exploded", failed.ErrorMessage);
     }
@@ -241,7 +332,7 @@ public class ExecuteServiceTaskStageTests
 
         var result = await command.Execute(CreateContext(), Payload(2));
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("PipelineItemNotFound", failed.ExceptionType);
         Assert.Contains("no pipeline item at index 2", failed.ErrorMessage, StringComparison.Ordinal);
@@ -254,7 +345,7 @@ public class ExecuteServiceTaskStageTests
 
         var result = await command.Execute(CreateContext(), Payload(itemIndex: null));
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("InvalidPayloadException", failed.ExceptionType);
         Assert.Contains("names no pipeline item", failed.ErrorMessage, StringComparison.Ordinal);
@@ -266,58 +357,57 @@ public class ExecuteServiceTaskStageTests
 
         public string Type => "shipping";
 
-        public Task<ServiceTaskResult> Execute(ServiceTaskContext context)
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
+
+        public Task<ServiceTaskResult> Execute(StageContext context)
         {
             Executed = true;
-            return Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            return Task.FromResult(ServiceTaskResult.Completed());
         }
     }
 
     [Fact]
-    public async Task ConcludingIndexAgainstSimpleTask_FailsPermanently_AsItemNotFound()
+    public async Task IndexPastASimpleTasksOnlyStage_FailsPermanently_AsItemNotFound()
     {
-        // Version skew: a workflow enqueued when the task composed a stage — so its conclusion sat at item
-        // index 1 — calling back into an app version where the task is a simple IServiceTask, whose whole
-        // pipeline is the conclusion at index 0.
+        // Version skew: a workflow enqueued when the task composed two stages — so its last sat at item index 1 —
+        // calling back into an app version where the task has one stage, at index 0.
         var simple = new SimpleTask();
         var command = CreateCommand(simple);
 
-        var result = await command.Execute(CreateContext(), Payload(ConclusionIndex));
+        var result = await command.Execute(CreateContext(), Payload(LastIndex));
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("PipelineItemNotFound", failed.ExceptionType);
         Assert.False(simple.Executed);
     }
 
     [Fact]
-    public async Task MockedTaskWhoseDefineReturnsNull_FailsRetryably_WithALegibleMessage()
+    public async Task MockedTaskThatComposesNothing_FailsRetryably_WithALegibleMessage()
     {
-        // Moq bypasses interface defaults: an unstubbed mock returns null from Define. The
-        // dispatch must fail legibly rather than NullReference — the same guard covers a broken
-        // real implementation.
+        // An unstubbed mock composes no step. The dispatch must fail legibly rather than run nothing — the same
+        // guard covers a broken real implementation, which app startup refuses first.
         var mock = new Mock<IServiceTask>();
         mock.Setup(x => x.Type).Returns("shipping");
         var command = CreateCommand(mock.Object);
 
         var result = await command.Execute(CreateContext(), Payload(0));
 
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.False(failed.NonRetryable);
-        Assert.Contains("Define returned null", failed.ErrorMessage);
-        mock.Verify(x => x.Execute(It.IsAny<ServiceTaskContext>()), Times.Never);
+        Assert.Contains("DefineExecute composes no step", failed.ErrorMessage);
     }
 
     [Fact]
     public async Task StageContext_CarriesTheEngineIdentityAndClocks()
     {
-        ServiceTaskContext? observed = null;
+        StageContext? observed = null;
         var task = new ShippingTask
         {
             OnSend = ctx =>
             {
                 observed = ctx;
-                return Task.FromResult(ServiceTaskStageResult.Completed());
+                return Task.FromResult(ServiceTaskResult.Completed());
             },
         };
         var command = CreateCommand(task);
@@ -329,44 +419,5 @@ public class ExecuteServiceTaskStageTests
         Assert.Equal(context.Payload.WorkflowId, observed.WorkflowId);
         Assert.Equal(context.Payload.StepId, observed.StepId);
         Assert.Same(context.InstanceDataMutator, observed.InstanceDataMutator);
-    }
-
-    [Fact]
-    public async Task ItemIndexPointingAtAReplyHandler_WithNoRendezvous_FailsAsReceiptMissing()
-    {
-        var task = new ReplyFirstTask();
-        var command = CreateCommand(task);
-
-        var result = await command.Execute(CreateContext(), Payload(1));
-
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
-        Assert.True(failed.NonRetryable);
-        Assert.Equal("MailboxReceiptMissing", failed.ExceptionType);
-    }
-
-    /// <summary>
-    /// A pipeline whose item 1 is a reply handler rather than a stage — the earliest position a handler
-    /// can occupy, since it names a stage composed before it.
-    /// </summary>
-    private sealed class ReplyFirstTask : IPipelineServiceTask
-    {
-        public string Type => "shipping";
-
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
-            pipeline
-                .Stage(
-                    (_, _) => Task.FromResult(ServiceTaskOpeningStageResult.Completed()),
-                    new MailboxOptions { Timeout = TimeSpan.FromDays(1) },
-                    out MailboxHandle handle
-                )
-                .HandleReplies(
-                    handle,
-                    (_, _) =>
-                        Task.FromResult<ServiceTaskStageExchangeResult>(
-                            ServiceTaskStageExchangeResult.AwaitNextReply()
-                        ),
-                    (_, _) => Task.FromResult(ServiceTaskStageResult.Completed())
-                )
-                .Finally(_ => Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success()));
     }
 }

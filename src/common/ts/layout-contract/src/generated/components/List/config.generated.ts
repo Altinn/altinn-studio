@@ -4,12 +4,14 @@ import {
   IDataModelReference,
   IQueryParameters,
   ISummaryOverridesCommon,
+  ITableColumnWidth,
   LabeledComponentProps,
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompListExternal extends ComponentBase, FormComponentProps, LabeledComponentProps {
   type: 'List';
@@ -21,6 +23,7 @@ export interface CompListExternal extends ComponentBase, FormComponentProps, Lab
   dataModelBindings?: IDataModelBindingsForList;
   deletionStrategy?: 'soft' | 'hard';
   tableHeaders: { [key: string]: string };
+  tableColumns?: { [key: string]: ITableColumnWidth };
   sortableColumns?: string[];
   pagination?: IPagination;
   dataListId: string;
@@ -41,9 +44,13 @@ export interface IPagination {
   default: number;
 }
 
+export interface ListSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
+
 export type ListSummaryOverridesWithRef =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'List' } & ISummaryOverridesCommon);
+  | ({ componentId: string } & ListSummaryOverrides)
+  | ({ componentType: 'List' } & ListSummaryOverrides);
 
 export const componentConfig = {
   category: CompCategory.Form,
@@ -69,8 +76,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompListExternal;
-  summaryOverrides: ISummaryOverridesCommon;
+  summaryOverrides: ListSummaryOverrides;
   summaryOverridesWithRef: ListSummaryOverridesWithRef;
 };
 
-// Source hash: 8b2f8d49812711ce5a2540645fd91d965265991a3cd53a31c28158ca23f0bb88
+// Source hash: 0ecc32e4c7055bd928cc0e07ac4e78fddb10acaeea80a753f9a4b8a993c8e9ac

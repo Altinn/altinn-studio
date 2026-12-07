@@ -25,10 +25,9 @@ namespace Altinn.App.Core.Features.Bootstrap;
 /// </summary>
 internal sealed class FormBootstrapService
 {
-    private static readonly JsonSerializerOptions _jsonSerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    };
+    private static readonly JsonSerializerOptions _jsonSerializerOptions = AppFileJson.CreateSerializerOptions(
+        new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
+    );
 
     private readonly IAppResources _appResources;
     private readonly IAppMetadata _appMetadata;
@@ -140,14 +139,7 @@ internal sealed class FormBootstrapService
         var initialValidations =
             isPdf || taskId == null
                 ? null
-                : await LoadAndPartitionInitialValidations(
-                    dataAccessor,
-                    taskId,
-                    language,
-                    defaultDataType,
-                    dataElementIdOverride,
-                    cancellationToken
-                );
+                : await LoadAndPartitionInitialValidations(dataAccessor, taskId, language, cancellationToken);
         AttachInitialValidationIssues(dataModels, initialValidations?.DataModelIssues);
 
         return new FormBootstrapResponse
@@ -275,7 +267,8 @@ internal sealed class FormBootstrapService
 
             var schema = GetSchema(dataType);
             var formData = await GetFormData(dataAccessor, dataElement, language, cancellationToken);
-            var validationConfig = isPdf || dataElement.Locked ? null : GetValidationConfig(dataType);
+            var writable = dataTypeDef.IsWritableInCurrentTask(dataAccessor.Instance, dataElement);
+            var validationConfig = isPdf || !writable ? null : GetValidationConfig(dataType);
 
             return (
                 dataType,
@@ -285,8 +278,9 @@ internal sealed class FormBootstrapService
                         Schema = schema,
                         InitialData = formData,
                         DataElementId = dataElement.Id,
+                        Writable = writable,
                         ExpressionValidationConfig = validationConfig,
-                        CalculationConfig = isPdf || dataElement.Locked ? null : GetCalculationConfig(dataType),
+                        CalculationConfig = isPdf || !writable ? null : _appResources.GetCalculationConfig(dataType),
                     }
             );
         });
@@ -353,8 +347,9 @@ internal sealed class FormBootstrapService
                     Schema = schema,
                     InitialData = defaultData,
                     DataElementId = null,
+                    Writable = true,
                     ExpressionValidationConfig = validationConfig,
-                    CalculationConfig = GetCalculationConfig(dataType),
+                    CalculationConfig = _appResources.GetCalculationConfig(dataType),
                 };
             }
             catch (Exception ex)
@@ -482,19 +477,9 @@ internal sealed class FormBootstrapService
         IInstanceDataAccessor dataAccessor,
         string taskId,
         string language,
-        string defaultDataType,
-        string? defaultDataElementIdOverride,
         CancellationToken cancellationToken
     )
     {
-        var defaultDataElementId =
-            defaultDataElementIdOverride
-            ?? dataAccessor
-                .Instance.Data.FirstOrDefault(d =>
-                    string.Equals(d.DataType, defaultDataType, StringComparison.OrdinalIgnoreCase)
-                )
-                ?.Id;
-
         _ = cancellationToken;
         var issues = await _validationService.ValidateInstanceAtTask(
             dataAccessor,
@@ -503,12 +488,15 @@ internal sealed class FormBootstrapService
             onlyIncrementalValidators: true,
             language
         );
-        return PartitionInitialValidationIssues(issues, defaultDataElementId);
+        return PartitionInitialValidationIssues(issues);
     }
 
+    /// <summary>
+    /// Puts each issue on the data element its <see cref="ValidationIssue.DataElementId"/> names, and the rest on the
+    /// task. The validation service rejects an issue with a field but no data element.
+    /// </summary>
     private static PartitionedInitialValidations PartitionInitialValidationIssues(
-        List<ValidationIssueWithSource> issues,
-        string? defaultDataElementId
+        List<ValidationIssueWithSource> issues
     )
     {
         var taskIssues = new List<ValidationIssueWithSource>();
@@ -516,53 +504,25 @@ internal sealed class FormBootstrapService
 
         foreach (var issue in issues)
         {
-            if (issue.Field is null && issue.DataElementId is null)
+            if (issue.DataElementId is null)
             {
                 taskIssues.Add(issue);
                 continue;
             }
 
-            var dataElementId = issue.DataElementId ?? defaultDataElementId;
-            if (dataElementId is null)
-            {
-                taskIssues.Add(issue);
-                continue;
-            }
-
-            if (!dataModelIssues.TryGetValue(dataElementId, out var issuesForDataElement))
+            if (!dataModelIssues.TryGetValue(issue.DataElementId, out var issuesForDataElement))
             {
                 issuesForDataElement = [];
-                dataModelIssues[dataElementId] = issuesForDataElement;
+                dataModelIssues[issue.DataElementId] = issuesForDataElement;
             }
 
-            issuesForDataElement.Add(CloneValidationIssue(issue, dataElementId));
+            issuesForDataElement.Add(issue);
         }
 
         return new PartitionedInitialValidations
         {
             TaskIssues = taskIssues.Count == 0 ? null : taskIssues,
             DataModelIssues = dataModelIssues,
-        };
-    }
-
-    private static ValidationIssueWithSource CloneValidationIssue(ValidationIssueWithSource issue, string dataElementId)
-    {
-        return new ValidationIssueWithSource
-        {
-            Severity = issue.Severity,
-            DataElementId = dataElementId,
-            Field = issue.Field,
-            ComponentId = issue.ComponentId,
-            RowIndexes = issue.RowIndexes,
-            Code = issue.Code,
-            Description = issue.Description,
-            Source = issue.Source,
-            NoIncrementalUpdates = issue.NoIncrementalUpdates,
-            CustomTextKey = issue.CustomTextKey,
-#pragma warning disable CS0618
-            CustomTextParams = issue.CustomTextParams,
-#pragma warning restore CS0618
-            CustomTextParameters = issue.CustomTextParameters,
         };
     }
 
@@ -617,15 +577,17 @@ internal sealed class FormBootstrapService
         }
 
         var changes = dataAccessor.GetDataElementChanges(initializeAltinnRowId: false);
-        if (changes.AllChanges.Count == 0)
-        {
-            return;
-        }
+        // The save sends the data values and presentation texts the read hooks changed on the instance, with or
+        // without a form data change.
+        bool hasInstanceFieldChanges = dataAccessor.HasInstanceFieldChanges();
 
         var persistableChanges = changes
-            .AllChanges.Where(c => c is not FormDataChange { Type: ChangeType.Updated, DataElement.Locked: true })
+            .AllChanges.Where(c =>
+                c.DataElement is { } dataElement
+                && c.DataType.IsWritableInCurrentTask(dataAccessor.Instance, dataElement)
+            )
             .ToList();
-        if (persistableChanges.Count == 0)
+        if (persistableChanges.Count == 0 && !hasInstanceFieldChanges)
         {
             return;
         }
@@ -650,21 +612,13 @@ internal sealed class FormBootstrapService
         return _appModel.Create(classRef);
     }
 
-    private object? GetCalculationConfig(string dataType)
-    {
-        var configJson = _appResources.GetCalculationConfiguration(dataType);
-        return string.IsNullOrEmpty(configJson)
-            ? null
-            : JsonSerializer.Deserialize<JsonElement>(configJson, _jsonSerializerOptions);
-    }
-
     private HashSet<string> IncludeCalculationDependencies(HashSet<string> dataTypes)
     {
         var result = new HashSet<string>(dataTypes);
         var pending = new Queue<string>(dataTypes);
         while (pending.TryDequeue(out var dataType))
         {
-            var config = GetCalculationConfig(dataType);
+            var config = _appResources.GetCalculationConfig(dataType);
             if (config is null)
             {
                 continue;

@@ -1,4 +1,5 @@
 ﻿{
+  // App files support comments and trailing commas together.
   "$schema": "http://json-schema.org/schema#",
   "$id": "schema.json",
   "type": "object",
@@ -511,12 +512,16 @@
         "neverValidatedInput": {
           "type": "string"
         },
+        "LanguageFromProcessDataRead": { "type": "string" },
         "CustomSimple": { "type": "string" },
         "CustomNamed": { "type": "string" },
         "CustomSecondary": { "type": "string" },
         "CustomMode": { "type": "string" },
         "ChooseExtraPages": {
           "type": "string"
+        },
+        "FailReferenceOptions": {
+          "type": "boolean"
         },
         "Numeric": {
           "type": "object",
@@ -2821,5 +2826,5 @@
           "Value10": { "type": "string" }
         }
     }
-  }
+  },
 }

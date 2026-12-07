@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
@@ -73,8 +72,8 @@ internal sealed class WorkflowCallbackStateService
             InstanceVersion = instanceVersion,
             ProcessStateVersion = processStateVersion,
             FormData = formData,
-            // A concluded exchange stops traveling: the workflow this blob starts may itself open a mailbox, and a
-            // blob still naming the finished one would make that mint refuse. The carry has already dropped it.
+            // A closed mailbox stops traveling: the workflow this blob starts may itself open a mailbox, and a blob
+            // still naming the closed one would make that mint refuse. The carry has already dropped it.
             Mailboxes = carry?.Mailboxes,
         };
 
@@ -113,12 +112,11 @@ internal sealed class WorkflowCallbackStateService
 
         string? taskId = instance.Process?.CurrentTask?.ElementId;
 
-        InstanceDataUnitOfWork unitOfWork = await _unitOfWorkInitializer.Init(
+        InstanceDataUnitOfWork unitOfWork = await _unitOfWorkInitializer.InitForWorkflowCallback(
             instance,
             versions,
             taskId,
-            language,
-            StorageAuthenticationMethod.ServiceOwner()
+            language
         );
 
         ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;

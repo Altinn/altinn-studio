@@ -1,15 +1,16 @@
 namespace WorkflowEngine.Models.Extensions;
 
 /// <summary>
-/// Helpers for projecting <see cref="Step"/> data into telemetry tags, and for the derived wait values
-/// that depend on engine configuration.
+/// Helpers for the derived retry and wait values of a <see cref="Step"/> that depend on engine configuration.
 /// </summary>
 public static class StepExtensions
 {
     /// <summary>
     /// The instant a step's retry allowance is measured from: the step's last deferral when it has
     /// one (so a long wait does not consume the retry budget), otherwise the previous step's
-    /// completion, otherwise the step's creation. Deliberately never <c>UpdatedAt</c>, which
+    /// completion, otherwise the step's creation, and never earlier than the workflow's last resume,
+    /// since resume clears the step's retries but not the previous step's completion or the step's
+    /// creation. Deliberately never <c>UpdatedAt</c>, which
     /// advances on every write-back and would slide the retry deadline forward per attempt until
     /// <see cref="RetryStrategy.MaxDuration"/> stops binding.
     /// This field-level overload exists so callers that load the anchor inputs without hydrating
@@ -19,17 +20,22 @@ public static class StepExtensions
     public static DateTimeOffset ResolveRetryAnchor(
         DateTimeOffset? lastDeferredAt,
         DateTimeOffset? previousStepUpdatedAt,
-        DateTimeOffset stepCreatedAt
-    ) => lastDeferredAt ?? previousStepUpdatedAt ?? stepCreatedAt;
+        DateTimeOffset stepCreatedAt,
+        DateTimeOffset? workflowResumedAt
+    )
+    {
+        var anchor = lastDeferredAt ?? previousStepUpdatedAt ?? stepCreatedAt;
+        return workflowResumedAt > anchor ? workflowResumedAt.Value : anchor;
+    }
 
     extension(Step step)
     {
         /// <summary>
         /// The instant this step's retry allowance is measured from. See
-        /// <see cref="StepExtensions.ResolveRetryAnchor(DateTimeOffset?, DateTimeOffset?, DateTimeOffset)"/>.
+        /// <see cref="StepExtensions.ResolveRetryAnchor(DateTimeOffset?, DateTimeOffset?, DateTimeOffset, DateTimeOffset?)"/>.
         /// </summary>
-        public DateTimeOffset ResolveRetryAnchor(Step? previousStep) =>
-            ResolveRetryAnchor(step.LastDeferredAt, previousStep?.UpdatedAt, step.CreatedAt);
+        public DateTimeOffset ResolveRetryAnchor(Step? previousStep, DateTimeOffset? workflowResumedAt) =>
+            ResolveRetryAnchor(step.LastDeferredAt, previousStep?.UpdatedAt, step.CreatedAt, workflowResumedAt);
 
         /// <summary>
         /// The step's effective wait budget: its command's <see cref="CommandDefinition.WaitBudget"/>,
@@ -54,25 +60,5 @@ public static class StepExtensions
             step.ExecutionStartedAt is { } startedAt
             && step.ResolveWaitDeadline(settings) is { } deadline
             && startedAt >= deadline;
-
-        /// <summary>
-        /// Step metadata useful for enriching telemetry activities.
-        /// </summary>
-        public (string key, object? value)[] GetActivityTags() =>
-            [
-                ("step.database.id", step.DatabaseId),
-                ("step.operation.id", step.OperationId),
-                ("step.command.type", step.Command.Type),
-            ];
-
-        /// <summary>
-        /// Step metadata useful for enriching telemetry histograms.
-        /// </summary>
-        public (string key, object? value)[] GetHistogramTags() =>
-            [
-                ("operation.type", step.Command.Type),
-                ("operation.id", step.OperationId),
-                ("operation.order", step.ProcessingOrder),
-            ];
     }
 }

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Maskinporten.Models;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Enums;
@@ -514,7 +515,7 @@ public static class TestAuthentication
             { AltinnCoreClaimTypes.AuthenticationLevel, 3 },
         };
 
-        AuthorizationDetailsClaim authorizationDetails = new SystemUserAuthorizationDetailsClaim(
+        var authorizationDetails = new SystemUserAuthorizationDetailsClaim(
             [Guid.Parse(systemUserId)],
             systemId,
             new OrgClaim(
@@ -593,6 +594,37 @@ public static class TestAuthentication
             getPartyList: () => throw new NotImplementedException()
         );
         return Assert.IsType<SystemUser>(auth);
+    }
+
+    public static Authenticated.App GetAppAuthentication(
+        Actor? actor = null,
+        AppIdentifier? appId = null,
+        InstanceIdentifier? instanceId = null,
+        string? token = null,
+        Func<int, Task<UserProfile?>>? getUserProfile = null,
+        ApplicationMetadata? applicationMetadata = null
+    )
+    {
+        applicationMetadata ??= NewApplicationMetadata();
+        token ??= new JwtSecurityTokenHandler().WriteToken(
+            new JwtSecurityToken(claims: [new Claim("jti", (instanceId?.InstanceGuid ?? Guid.NewGuid()).ToString())])
+        );
+        var auth = Authenticated.FromApp(
+            token,
+            null,
+            appId ?? new AppIdentifier(applicationMetadata.Id),
+            instanceId,
+            actor
+                ?? new Actor
+                {
+                    UserId = DefaultUserId,
+                    AuthenticationLevel = DefaultUserAuthenticationLevel,
+                    Language = "nb",
+                },
+            getUserProfile ?? (_ => Task.FromResult<UserProfile?>(null)),
+            applicationMetadata
+        );
+        return Assert.IsType<Authenticated.App>(auth);
     }
 
     public static ApplicationMetadata NewApplicationMetadata(string org = "ttd")

@@ -104,11 +104,6 @@ body {
     filter: drop-shadow(0 0 6px rgba(var(--red-rgb), 0.6));
     animation: none;
 }
-.engine-icon.disabled {
-    color: var(--gray);
-    filter: none;
-    animation: none;
-}
 .engine-icon.queue-full {
     color: var(--red);
     filter: drop-shadow(0 0 6px rgba(var(--red-rgb), 0.6));
@@ -928,7 +923,7 @@ body {
     opacity: 1;
     transition: all 0.15s;
 }
-.grafana-btn svg {
+.trace-btn svg {
     width: 12px;
     height: 12px;
 }
@@ -2117,7 +2112,7 @@ body {
     font-size: 11px;
     margin-left: 8px;
 }
-.modal-grafana-link {
+.modal-trace-link {
     display: inline-block;
     font-size: 12px;
     color: var(--cyan);
@@ -2130,7 +2125,7 @@ body {
         background 0.2s,
         border-color 0.2s;
 }
-.modal-grafana-link:hover {
+.modal-trace-link:hover {
     background: rgba(var(--cyan-rgb), 0.08);
     border-color: var(--cyan);
 }

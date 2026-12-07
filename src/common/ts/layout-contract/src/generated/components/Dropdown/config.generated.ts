@@ -8,8 +8,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompDropdownExternal
   extends ComponentBase, FormComponentProps, ISelectionComponentFull, LabeledComponentProps {
@@ -24,9 +25,13 @@ export interface CompDropdownExternal
   dataModelBindings: IDataModelBindingsOptionsSimple;
 }
 
+export interface DropdownSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
+
 export type DropdownSummaryOverridesWithRef =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Dropdown' } & ISummaryOverridesCommon);
+  | ({ componentId: string } & DropdownSummaryOverrides)
+  | ({ componentType: 'Dropdown' } & DropdownSummaryOverrides);
 
 export const componentConfig = {
   category: CompCategory.Form,
@@ -52,8 +57,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompDropdownExternal;
-  summaryOverrides: ISummaryOverridesCommon;
+  summaryOverrides: DropdownSummaryOverrides;
   summaryOverridesWithRef: DropdownSummaryOverridesWithRef;
 };
 
-// Source hash: 88861f552711a425b00b52cf3fb2f390b17a5a0b379b85e3ab1935a00eaba7ee
+// Source hash: f5d761f318ace5ba0d87bd802c03f6c987da92155a2278f9d379e297534d1624

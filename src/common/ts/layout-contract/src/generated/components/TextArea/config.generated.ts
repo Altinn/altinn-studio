@@ -9,8 +9,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompTextAreaExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -27,9 +28,13 @@ export interface CompTextAreaExternal
   maxLength?: number;
 }
 
+export interface TextAreaSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
+
 export type TextAreaSummaryOverridesWithRef =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'TextArea' } & ISummaryOverridesCommon);
+  | ({ componentId: string } & TextAreaSummaryOverrides)
+  | ({ componentType: 'TextArea' } & TextAreaSummaryOverrides);
 
 export const componentConfig = {
   category: CompCategory.Form,
@@ -55,8 +60,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompTextAreaExternal;
-  summaryOverrides: ISummaryOverridesCommon;
+  summaryOverrides: TextAreaSummaryOverrides;
   summaryOverridesWithRef: TextAreaSummaryOverridesWithRef;
 };
 
-// Source hash: ee9ed1352da63d5af4e91ee7aaa4ded2e6499068a1cb7f51c339ec061703bbe5
+// Source hash: de129cb66b8b7b3587642197eeaa47dd2d3d514a047e6d355f0aabf64821a795
