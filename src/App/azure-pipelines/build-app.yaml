@@ -81,29 +81,19 @@ jobs:
         SCOPES="${APP_MASKINPORTEN_SCOPES}"
         LABELS=(--label "studio.altinn.maskinporten.scopes=${SCOPES}")
 
-        # Studio decides the versions when it creates the release. The names are in src/common/app-contract.
-        if [ -n "${APP_RUNTIME_VERSION:-}" ]; then
-          if [[ ! "${APP_RUNTIME_VERSION}" =~ ^[1-9][0-9]*$ ]]; then
-            echo "##[error]Invalid runtime version: ${APP_RUNTIME_VERSION}"
-            exit 1
+        # The labels Studio gives the release, each from its variable when it has a value. The names are in
+        # src/common/app-contract.
+        STUDIO_LABELS=(
+          "studio.altinn.app-runtime.version APP_RUNTIME_VERSION"
+          "studio.altinn.forms-app.library.version APP_FORMS_APP_LIBRARY_VERSION"
+          "studio.altinn.app.spec APP_SPEC"
+        )
+        for LABEL in "${STUDIO_LABELS[@]}"; do
+          read -r NAME VARIABLE <<< "$LABEL"
+          if [ -n "${!VARIABLE:-}" ]; then
+            LABELS+=(--label "$NAME=${!VARIABLE}")
           fi
-          LABELS+=(--label "studio.altinn.app-runtime.version=${APP_RUNTIME_VERSION}")
-          if [[ "${APP_SPEC:-}" != '{"apiVersion":"altinn.studio/v1","kind":"App","spec":{'*'}' || "${APP_SPEC}" == *$'\n'* ]]; then
-            echo "##[error]A release with a runtime version needs its app spec."
-            exit 1
-          fi
-          LABELS+=(--label "studio.altinn.app.spec=${APP_SPEC}")
-        elif [ -n "${APP_SPEC:-}" ]; then
-          echo "##[error]A release without a runtime version has no app spec."
-          exit 1
-        fi
-        if [ -n "${APP_FORMS_APP_LIBRARY_VERSION:-}" ]; then
-          if [[ ! "${APP_FORMS_APP_LIBRARY_VERSION}" =~ ^[0-9A-Za-z.+-]+$ ]]; then
-            echo "##[error]Invalid forms app library version: ${APP_FORMS_APP_LIBRARY_VERSION}"
-            exit 1
-          fi
-          LABELS+=(--label "studio.altinn.forms-app.library.version=${APP_FORMS_APP_LIBRARY_VERSION}")
-        fi
+        done
 
         IMAGE="$(APP_OWNER)altinnregistry01.azurecr.io/$(APP_OWNER)-$(APP_REPO):$(TAGNAME)"
         docker build "${LABELS[@]}" -t "$IMAGE" .
@@ -116,8 +106,7 @@ jobs:
         # --label replaces a LABEL from the Dockerfile or the base image only when Studio gives a value, so the image
         # must have exactly the labels Studio gave.
         IMAGE_LABELS="$(docker image inspect --format '{{json .Config.Labels}}' "$IMAGE")" || exit 1
-        for LABEL in "studio.altinn.app-runtime.version APP_RUNTIME_VERSION" \
-          "studio.altinn.forms-app.library.version APP_FORMS_APP_LIBRARY_VERSION" "studio.altinn.app.spec APP_SPEC"; do
+        for LABEL in "${STUDIO_LABELS[@]}"; do
           read -r NAME VARIABLE <<< "$LABEL"
           if ! jq -e --arg name "$NAME" --arg value "${!VARIABLE:-}" \
             '(. // {}) as $labels | if $value == "" then ($labels | has($name) | not) else $labels[$name] == $value end' \

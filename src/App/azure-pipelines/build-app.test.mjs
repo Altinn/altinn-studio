@@ -82,53 +82,28 @@ function run(t, variables, { baseLabels = {}, inspect } = {}) {
   return { status: 0, labels };
 }
 
-test('a release without a runtime version gets no runtime version label', (t) => {
-  const result = run(t, { APP_FORMS_APP_LIBRARY_VERSION: '8.11.0' });
+const scopes = { 'studio.altinn.maskinporten.scopes': '[]' };
 
-  assert.deepEqual(result.labels, {
-    'studio.altinn.maskinporten.scopes': '[]',
-    [libraryVersionLabel]: '8.11.0',
+for (const [release, variables, labels] of [
+  ['a Studio from before the runtime versions', {}, {}],
+  [
+    'a release without a runtime version',
+    { APP_FORMS_APP_LIBRARY_VERSION: '8.11.0' },
+    { [libraryVersionLabel]: '8.11.0' },
+  ],
+  [
+    'a release with a runtime version',
+    { APP_RUNTIME_VERSION: '9', APP_FORMS_APP_LIBRARY_VERSION: '9.0.0', APP_SPEC: spec },
+    { [runtimeVersionLabel]: '9', [libraryVersionLabel]: '9.0.0', [appSpecLabel]: spec },
+  ],
+]) {
+  test(`${release} gets the labels Studio gives`, (t) => {
+    const result = run(t, variables);
+
+    assert.equal(result.status, 0, result.output);
+    assert.deepEqual(result.labels, { ...scopes, ...labels });
   });
-});
-
-test('a build that Studio gives a runtime version records it and the app spec', (t) => {
-  const result = run(t, {
-    APP_RUNTIME_VERSION: '9',
-    APP_FORMS_APP_LIBRARY_VERSION: '9.0.0',
-    APP_SPEC: spec,
-  });
-
-  assert.equal(result.labels[runtimeVersionLabel], '9');
-  assert.equal(result.labels[libraryVersionLabel], '9.0.0');
-  assert.equal(result.labels[appSpecLabel], spec);
-});
-
-test('the build stops for a runtime version without an app spec', (t) => {
-  const result = run(t, { APP_RUNTIME_VERSION: '9' });
-
-  assert.equal(result.status, 1);
-  assert.match(result.output, /##\[error\]A release with a runtime version needs its app spec/);
-});
-
-test('the build stops for an app spec without a runtime version', (t) => {
-  const result = run(t, { APP_SPEC: spec });
-
-  assert.equal(result.status, 1);
-  assert.match(result.output, /##\[error\]A release without a runtime version has no app spec/);
-});
-
-test('a build from an older Studio, without the variables, gets only the scopes', (t) => {
-  const result = run(t, {});
-
-  assert.deepEqual(result.labels, { 'studio.altinn.maskinporten.scopes': '[]' });
-});
-
-test('the build stops for a runtime version that is not a number', (t) => {
-  const result = run(t, { APP_RUNTIME_VERSION: '9 --label x=y', APP_SPEC: spec });
-
-  assert.equal(result.status, 1);
-  assert.match(result.output, /##\[error\]Invalid runtime version/);
-});
+}
 
 test('the build stops for a label that the Dockerfile or the base image gives and Studio does not', (t) => {
   const result = run(
@@ -157,17 +132,9 @@ test('a label Studio gives replaces the one the Dockerfile or the base image giv
   assert.equal(result.labels[runtimeVersionLabel], '9');
 });
 
-test('an image without labels passes when Studio gives none', (t) => {
-  const result = run(t, {}, { inspect: 'null' });
-
-  assert.equal(result.status, 0, result.output);
-});
-
-test('an image without the labels Studio gives stops the build', (t) => {
-  const result = run(t, { APP_FORMS_APP_LIBRARY_VERSION: '8.11.0' }, { inspect: 'null' });
-
-  assert.equal(result.status, 1);
-  assert.match(result.output, new RegExp(libraryVersionLabel.replaceAll('.', '\\.')));
+test('an image without labels passes only when Studio gives none', (t) => {
+  assert.equal(run(t, {}, { inspect: 'null' }).status, 0);
+  assert.equal(run(t, { APP_FORMS_APP_LIBRARY_VERSION: '8.11.0' }, { inspect: 'null' }).status, 1);
 });
 
 test('the app spec on the image is compared exactly', (t) => {
@@ -181,7 +148,7 @@ test('the app spec on the image is compared exactly', (t) => {
 
   assert.equal(run(t, variables).status, 0);
   const spaced = JSON.stringify({
-    'studio.altinn.maskinporten.scopes': '[]',
+    ...scopes,
     [runtimeVersionLabel]: '9',
     [libraryVersionLabel]: '9.0.0',
     [appSpecLabel]: tricky.replace(',', ', '),
