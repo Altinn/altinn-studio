@@ -122,9 +122,12 @@ func alongside(t *testing.T, prefix string) (*cluster, published) {
 	defer sharedChart.Unlock()
 	if sharedChart.chart == nil {
 		chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
-		c.followRing(t, "at_ring1", chart)
 		sharedChart.chart = &chart
+	} else {
+		// With -count above 1, the sequential tests of a later round have moved the ring since.
+		writeManifest(t, "at_ring1", readManifest(t, strings.ReplaceAll(sharedChart.chart.version, "+", "_")))
 	}
+	c.followRing(t, "at_ring1", *sharedChart.chart)
 	return c, *sharedChart.chart
 }
 
