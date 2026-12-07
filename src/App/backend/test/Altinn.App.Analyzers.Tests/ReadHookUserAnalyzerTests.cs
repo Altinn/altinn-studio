@@ -130,6 +130,53 @@ public class ReadHookUserAnalyzerTests
     }
 
     [Fact]
+    public async Task Reports_Overrides_Of_Hooks_In_The_Apps_Own_Base_Classes()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                public class BaseProcessor : IDataProcessor
+                {
+                    public virtual Task ProcessDataRead(Instance instance, Guid? dataId, object data, string? language) =>
+                        Task.CompletedTask;
+
+                    public Task ProcessDataWrite(Instance instance, Guid? dataId, object data, object? previousData, string? language) =>
+                        Task.CompletedTask;
+                }
+
+                public sealed class Processor(IAuthenticationContext auth) : BaseProcessor
+                {
+                    public override Task ProcessDataRead(Instance instance, Guid? dataId, object data, string? language)
+                    {
+                        var user = (Authenticated.User)auth.Current;
+                        return Task.CompletedTask;
+                    }
+                }
+
+                public abstract class BaseOptions : IAppOptionsProvider
+                {
+                    public string Id => "options";
+
+                    public abstract Task<AppOptions> GetAppOptions(string? language, Dictionary<string, string> keyValuePairs);
+                }
+
+                public sealed class Options(IAuthenticationContext auth) : BaseOptions
+                {
+                    public override Task<AppOptions> GetAppOptions(string? language, Dictionary<string, string> keyValuePairs)
+                    {
+                        var user = (Authenticated.User)auth.Current;
+                        return Task.FromResult(new AppOptions());
+                    }
+                }
+                """
+        );
+
+        Assert.Equal(2, diagnostics.Count);
+        Assert.Contains("'Processor.ProcessDataRead'", diagnostics[0].GetMessage());
+        Assert.Contains("'Options.GetAppOptions'", diagnostics[1].GetMessage());
+    }
+
+    [Fact]
     public async Task Projects_That_Are_Not_Apps_Are_Not_Analyzed()
     {
         var diagnostics = await Analyze(

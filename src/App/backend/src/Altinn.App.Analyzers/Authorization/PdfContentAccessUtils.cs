@@ -14,7 +14,8 @@ namespace Altinn.App.Analyzers.Authorization;
 /// What a PDF shows follows <c>PdfWrapper</c> and <c>PdfFromLayout</c> in the app frontend: a <c>pdf</c> service
 /// task renders the <c>pdfLayoutName</c> layout of its own UI folder, or else the pages of the tasks in
 /// <c>autoPdfTaskIds</c> without their <c>excludeFromPdf</c> pages and components. A <c>subformPdf</c> service task
-/// renders its subform UI folder the same way. Summary, Summary2 and Subform components add what they show.
+/// renders its subform UI folder the same way, and the automatic PDF adds every top-level subform in a folder.
+/// Summary, Summary2 and Subform components add what they show, without what a Summary2 hides with its overrides.
 /// Components hidden by an expression count, since the expression may show them.
 /// </para>
 /// </summary>
@@ -60,6 +61,7 @@ internal static class PdfContentAccessUtils
                 ? globalSettings.GetPropertyIgnoreCase("hideAppNameInPdf")
                 : null;
 
+        var texts = TextResources.Load(additionalFiles, appRoot, token);
         var metadataFile = MetadataFile.FindSingle(additionalFiles);
         var dataTypes = metadataFile is null ? null : MetadataFile.TryRead(metadataFile, token)?.DataTypes;
         var pdfAction = dataTypes?.Find(PdfDataType)?.ActionRequiredToRead;
@@ -74,7 +76,7 @@ internal static class PdfContentAccessUtils
             {
                 if (dataTypes is not null)
                 {
-                    foreach (var dataTypeId in DataTypesShownBy(shown, dataTypes, pdfTaskId))
+                    foreach (var dataTypeId in DataTypesShownBy(shown, dataTypes, texts, pdfTaskId))
                     {
                         var action = dataTypes.Find(dataTypeId)?.ActionRequiredToRead;
                         if (action is null || string.Equals(action, pdfAction, StringComparison.Ordinal))
@@ -222,7 +224,7 @@ internal static class PdfContentAccessUtils
                 && ownFolder.Pages.TryGetValue(pdfLayoutName, out var pdfLayout)
             )
             {
-                content.AddPage(pdfLayout, applyPdfExclusions: false);
+                content.AddPage(pdfLayout, RenderMode.Page, overrides: null);
             }
             else if (ownFolder?.PdfLayoutName is null)
             {
@@ -230,7 +232,7 @@ internal static class PdfContentAccessUtils
                 {
                     if (taskId != pdfTask.Id && folders.TryGetValue(taskId, out var folder))
                     {
-                        content.AddFolder(folder, applyPdfExclusions: true);
+                        content.AddFolder(folder, RenderMode.Automatic, overrides: null);
                     }
                 }
             }
@@ -263,11 +265,11 @@ internal static class PdfContentAccessUtils
             content.SettingsFolders.Add(folder);
             if (folder.PdfLayoutName is { } pdfLayoutName && folder.Pages.TryGetValue(pdfLayoutName, out var page))
             {
-                content.AddPage(page, applyPdfExclusions: false);
+                content.AddPage(page, RenderMode.Page, overrides: null);
             }
             else
             {
-                content.AddFolder(folder, applyPdfExclusions: true);
+                content.AddFolder(folder, RenderMode.Automatic, overrides: null);
             }
 
             yield return (id, content);
@@ -275,13 +277,14 @@ internal static class PdfContentAccessUtils
     }
 
     /// <summary>
-    /// The data types a component shows data from: the data types of its data model bindings and
-    /// <c>dataModel</c> expressions, where a binding or expression without one reads the UI folder's
-    /// <c>defaultDataType</c>, and the data types of the attachments it lists.
+    /// The data types a component shows data from: the data types of its data model bindings,
+    /// <c>dataModel</c> expressions and the <c>dataModel</c> variables of the texts it uses, where one without a
+    /// data type reads the UI folder's <c>defaultDataType</c>, and the data types of the attachments it lists.
     /// </summary>
     private static IEnumerable<string> DataTypesShownBy(
         ShownComponent shown,
         MetadataDataTypes dataTypes,
+        TextResources texts,
         string pdfTaskId
     )
     {
@@ -320,6 +323,14 @@ internal static class PdfContentAccessUtils
             else if (defaultDataType is not null)
             {
                 result.Add(defaultDataType);
+            }
+        }
+
+        foreach (var dataType in texts.DataTypesReadBy(shown.Component))
+        {
+            if ((dataType ?? defaultDataType) is { } read)
+            {
+                result.Add(read);
             }
         }
 
@@ -414,12 +425,125 @@ internal static class PdfContentAccessUtils
         }
     }
 
+    /// <summary>
+    /// The data types the app's texts read through <c>dataModel</c> variables, by text id, in every language. A null
+    /// data type is <c>dataModel.default</c>, the UI folder's <c>defaultDataType</c>.
+    /// </summary>
+    private sealed class TextResources
+    {
+        private const string DataModelSource = "dataModel.";
+        private readonly Dictionary<string, HashSet<string?>> _dataTypes = new(StringComparer.Ordinal);
+
+        internal static TextResources Load(
+            ImmutableArray<AdditionalText> additionalFiles,
+            string appRoot,
+            CancellationToken token
+        )
+        {
+            var result = new TextResources();
+            var textsRoot = appRoot + "config/texts/resource.";
+            foreach (var file in additionalFiles)
+            {
+                var path = ProcessFile.NormalizedPath(file);
+                if (
+                    !path.StartsWith(textsRoot, StringComparison.Ordinal)
+                    || !path.EndsWith(".json", StringComparison.Ordinal)
+                    || UiFolder.TryParse(file, token) is not { Type: JsonType.Object } texts
+                    || texts.GetProperty("resources") is not { Type: JsonType.Array } resources
+                )
+                {
+                    continue;
+                }
+
+                foreach (var resource in resources.GetArrayValues())
+                {
+                    if (
+                        resource.Type != JsonType.Object
+                        || resource.GetProperty("id") is not { Type: JsonType.String } id
+                        || resource.GetProperty("variables") is not { Type: JsonType.Array } variables
+                    )
+                    {
+                        continue;
+                    }
+
+                    foreach (var variable in variables.GetArrayValues())
+                    {
+                        if (
+                            variable.Type == JsonType.Object
+                            && variable.GetProperty("dataSource") is { Type: JsonType.String } source
+                            && source.GetString().StartsWith(DataModelSource, StringComparison.Ordinal)
+                        )
+                        {
+                            var name = source.GetString().Substring(DataModelSource.Length);
+                            if (!result._dataTypes.TryGetValue(id.GetString(), out var dataTypes))
+                            {
+                                result._dataTypes[id.GetString()] = dataTypes = [];
+                            }
+
+                            dataTypes.Add(name == "default" ? null : name);
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// The data types read by the texts a component names anywhere in its configuration, such as its
+        /// <c>textResourceBindings</c>, the texts in an expression or the cells of a grid.
+        /// </summary>
+        internal IEnumerable<string?> DataTypesReadBy(JsonValue component)
+        {
+            if (_dataTypes.Count == 0)
+            {
+                return [];
+            }
+
+            var result = new HashSet<string?>();
+            var pending = new Stack<JsonValue>();
+            pending.Push(component);
+            while (pending.Count > 0)
+            {
+                var value = pending.Pop();
+                switch (value.Type)
+                {
+                    case JsonType.String:
+                        if (_dataTypes.TryGetValue(value.GetString(), out var dataTypes))
+                        {
+                            result.UnionWith(dataTypes);
+                        }
+                        break;
+                    case JsonType.Array:
+                        foreach (var item in value.GetArrayValues())
+                        {
+                            pending.Push(item);
+                        }
+                        break;
+                    case JsonType.Object:
+                        foreach (var property in value.GetObjectValues())
+                        {
+                            pending.Push(property.Value);
+                        }
+                        break;
+                }
+            }
+
+            return result;
+        }
+    }
+
     /// <summary>The pages and components one PDF shows.</summary>
     private sealed class PdfContent(Dictionary<string, UiFolder> folders)
     {
         private readonly HashSet<(string Folder, string Page, string Id)> _seen = [];
-        private readonly HashSet<(string Folder, string Page, bool ApplyPdfExclusions)> _seenPages = [];
-        private readonly HashSet<string> _seenFolders = new(StringComparer.Ordinal);
+        private readonly HashSet<(
+            string Folder,
+            string Page,
+            RenderMode Mode,
+            SummaryOverrides? Overrides
+        )> _seenPages = [];
+        private readonly HashSet<(string Folder, RenderMode Mode, SummaryOverrides? Overrides)> _seenFolders = [];
 
         internal List<ShownComponent> Components { get; } = [];
         internal List<UiPage> Pages { get; } = [];
@@ -430,32 +554,53 @@ internal static class PdfContentAccessUtils
         /// </summary>
         internal List<UiFolder> SettingsFolders { get; } = [];
 
-        /// <summary>The folder's pages in order, as the automatic PDF and a Summary2 of a whole folder show them.</summary>
-        internal void AddFolder(UiFolder folder, bool applyPdfExclusions)
+        /// <summary>
+        /// The folder's pages in order. The automatic PDF leaves out the pages and top-level components in
+        /// <c>excludeFromPdf</c>, and then summarizes every top-level <c>Subform</c> in the folder whatever its page.
+        /// </summary>
+        internal void AddFolder(UiFolder folder, RenderMode mode, SummaryOverrides? overrides)
         {
-            if (!_seenFolders.Add(folder.Name + (applyPdfExclusions ? "|pdf" : "")))
+            if (!_seenFolders.Add((folder.Name, mode, overrides)))
             {
                 return;
             }
 
             foreach (var pageName in folder.Order)
             {
-                if (applyPdfExclusions && folder.ExcludedPages.Contains(pageName))
+                if (mode == RenderMode.Automatic && folder.ExcludedPages.Contains(pageName))
                 {
                     continue;
                 }
 
                 if (folder.Pages.TryGetValue(pageName, out var page))
                 {
-                    AddPage(page, applyPdfExclusions);
+                    AddPage(page, mode, overrides);
+                }
+            }
+
+            if (mode != RenderMode.Automatic)
+            {
+                return;
+            }
+
+            foreach (var page in folder.Pages.Values)
+            {
+                foreach (var component in page.TopLevelComponents)
+                {
+                    if (component.Type == "Subform")
+                    {
+                        AddSubform(component);
+                    }
                 }
             }
         }
 
-        internal void AddPage(UiPage page, bool applyPdfExclusions)
+        internal void AddPage(UiPage page, RenderMode mode, SummaryOverrides? overrides)
         {
-            // A page the automatic PDF shows without its excludeFromPdf components can still be summarized whole.
-            if (!_seenPages.Add((page.Folder.Name, page.Name, applyPdfExclusions)))
+            if (
+                overrides?.HidesPage(page.Name) == true
+                || !_seenPages.Add((page.Folder.Name, page.Name, mode, overrides))
+            )
             {
                 return;
             }
@@ -465,8 +610,7 @@ internal static class PdfContentAccessUtils
                 Pages.Add(page);
             }
 
-            var excluded = applyPdfExclusions ? page.Folder.ExcludedComponents : null;
-            var suppressed = page.Suppressed(excluded);
+            var suppressed = page.Suppressed(mode, overrides);
             foreach (var component in page.Components)
             {
                 if (!suppressed.Contains(component.Id))
@@ -476,9 +620,9 @@ internal static class PdfContentAccessUtils
             }
         }
 
-        private void AddComponentWithChildren(UiPage page, UiComponent component)
+        private void AddComponentWithChildren(UiPage page, UiComponent component, SummaryOverrides? overrides)
         {
-            var suppressed = page.Suppressed(null);
+            var suppressed = page.Suppressed(RenderMode.Summary, overrides);
             if (suppressed.Contains(component.Id))
             {
                 return;
@@ -505,27 +649,36 @@ internal static class PdfContentAccessUtils
             switch (component.Type)
             {
                 case "Summary2":
-                    AddSummary2Target(page, component.Json.GetProperty("target"));
+                    AddSummary2Target(
+                        page,
+                        component.Json.GetProperty("target"),
+                        SummaryOverrides.Read(component.Json.GetProperty("overrides"))
+                    );
                     break;
                 case "Summary":
                     if (component.Json.GetProperty("componentRef") is { Type: JsonType.String } componentRef)
                     {
-                        AddComponentById(page.Folder, componentRef.GetString());
+                        AddComponentById(page.Folder, componentRef.GetString(), overrides: null);
                     }
                     break;
                 case "Subform":
-                    if (
-                        component.Json.GetProperty("layoutSet") is { Type: JsonType.String } subform
-                        && folders.TryGetValue(subform.GetString(), out var subformFolder)
-                    )
-                    {
-                        AddFolder(subformFolder, applyPdfExclusions: false);
-                    }
+                    AddSubform(component);
                     break;
             }
         }
 
-        private void AddSummary2Target(UiPage page, JsonValue? target)
+        private void AddSubform(UiComponent component)
+        {
+            if (
+                component.Json.GetProperty("layoutSet") is { Type: JsonType.String } subform
+                && folders.TryGetValue(subform.GetString(), out var subformFolder)
+            )
+            {
+                AddFolder(subformFolder, RenderMode.Summary, overrides: null);
+            }
+        }
+
+        private void AddSummary2Target(UiPage page, JsonValue? target, SummaryOverrides? overrides)
         {
             // Like the frontend: no target summarizes the whole folder, and a target with an id but no type a
             // component.
@@ -550,28 +703,93 @@ internal static class PdfContentAccessUtils
             switch (type)
             {
                 case "layoutSet":
-                    AddFolder(folder, applyPdfExclusions: false);
+                    AddFolder(folder, RenderMode.Summary, overrides);
                     break;
                 case "page" when id is not null && folder.Pages.TryGetValue(id, out var targetPage):
-                    AddPage(targetPage, applyPdfExclusions: false);
+                    AddPage(targetPage, RenderMode.Summary, overrides);
                     break;
                 case "component" when id is not null:
-                    AddComponentById(folder, id);
+                    AddComponentById(folder, id, overrides);
                     break;
             }
         }
 
-        private void AddComponentById(UiFolder folder, string id)
+        private void AddComponentById(UiFolder folder, string id, SummaryOverrides? overrides)
         {
             foreach (var page in folder.Pages.Values)
             {
                 if (page.ComponentsById.TryGetValue(id, out var component))
                 {
-                    AddComponentWithChildren(page, component);
+                    AddComponentWithChildren(page, component, overrides);
                     return;
                 }
             }
         }
+    }
+
+    /// <summary>How the PDF renders a page.</summary>
+    private enum RenderMode
+    {
+        /// <summary>As a form page: the <c>pdfLayoutName</c> page.</summary>
+        Page,
+
+        /// <summary>As the automatic PDF of a task.</summary>
+        Automatic,
+
+        /// <summary>As a summary, from a <c>Summary2</c>, a <c>Summary</c> or a subform.</summary>
+        Summary,
+    }
+
+    /// <summary>
+    /// What a <c>Summary2</c> hides with <c>"hidden": true</c> in its <c>overrides</c>: components by id or type, and
+    /// pages by id. Compared by reference, since each Summary2 has its own.
+    /// </summary>
+    private sealed class SummaryOverrides
+    {
+        private readonly HashSet<string> _components = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _types = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _pages = new(StringComparer.Ordinal);
+
+        internal static SummaryOverrides? Read(JsonValue? overrides)
+        {
+            if (overrides?.Type != JsonType.Array)
+            {
+                return null;
+            }
+
+            var result = new SummaryOverrides();
+            foreach (var entry in overrides.GetArrayValues())
+            {
+                if (
+                    entry.Type != JsonType.Object
+                    || entry.GetProperty("hidden") is not { Type: JsonType.Boolean } hidden
+                    || !hidden.GetBool()
+                )
+                {
+                    continue;
+                }
+
+                if (entry.GetProperty("componentId") is { Type: JsonType.String } componentId)
+                {
+                    result._components.Add(componentId.GetString());
+                }
+                else if (entry.GetProperty("componentType") is { Type: JsonType.String } componentType)
+                {
+                    result._types.Add(componentType.GetString());
+                }
+                else if (entry.GetProperty("pageId") is { Type: JsonType.String } pageId)
+                {
+                    result._pages.Add(pageId.GetString());
+                }
+            }
+
+            return result._components.Count + result._types.Count + result._pages.Count == 0 ? null : result;
+        }
+
+        internal bool HidesComponent(UiComponent component) =>
+            _components.Contains(component.Id) || _types.Contains(component.Type);
+
+        internal bool HidesPage(string page) => _pages.Contains(page);
     }
 
     private sealed record ShownComponent(UiPage Page, string Id, string Type, JsonValue Component);
@@ -582,6 +800,42 @@ internal static class PdfContentAccessUtils
     private sealed class UiPage
     {
         private static readonly string[] _childProperties = ["children", "component"];
+
+        // A summary shows nothing for these components, which have no summary of their own.
+        private static readonly HashSet<string> _notInSummary = new(StringComparer.Ordinal)
+        {
+            "ActionButton",
+            "AddToList",
+            "Button",
+            "ButtonGroup",
+            "CustomButton",
+            "InstantiationButton",
+            "Link",
+            "NavigationBar",
+            "NavigationButtons",
+            "PDFPreviewButton",
+            "PrintButton",
+            "SigningActions",
+            "Summary",
+            "Summary2",
+        };
+
+        // The automatic PDF leaves out these top-level components: summaries of the old kind and buttons.
+        private static readonly HashSet<string> _notInAutomaticPdf = new(StringComparer.Ordinal)
+        {
+            "Summary",
+            "ButtonGroup",
+            "ActionButton",
+            "Button",
+            "CustomButton",
+            "InstantiationButton",
+            "Link",
+            "NavigationBar",
+            "NavigationButtons",
+            "PDFPreviewButton",
+            "PrintButton",
+            "SigningActions",
+        };
 
         internal UiPage(UiFolder folder, string name, AdditionalText file, JsonValue data)
         {
@@ -625,6 +879,14 @@ internal static class PdfContentAccessUtils
             {
                 ComponentsById[component.Id] = component;
             }
+
+            var nested = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var component in components)
+            {
+                nested.UnionWith(Descendants(component));
+            }
+
+            TopLevelComponents = components.Where(component => !nested.Contains(component.Id)).ToList();
         }
 
         internal UiFolder Folder { get; }
@@ -634,27 +896,59 @@ internal static class PdfContentAccessUtils
         internal List<UiComponent> Components { get; }
         internal Dictionary<string, UiComponent> ComponentsById { get; }
 
+        /// <summary>The components no other component on the page has as a child.</summary>
+        internal List<UiComponent> TopLevelComponents { get; }
+
         /// <summary>The page's own settings, such as <c>hidden</c>, which hold expressions too.</summary>
         internal List<JsonValue> PageProperties { get; }
 
         /// <summary>
-        /// The components the PDF does not show: those hidden with a plain <c>true</c>, those in
-        /// <paramref name="excluded"/>, and everything inside them.
+        /// The components the PDF does not show, and everything inside them: those hidden with a plain <c>true</c>
+        /// or by <paramref name="overrides"/>. The automatic PDF also leaves out the top-level components in
+        /// <c>components.excludeFromPdf</c>, buttons and old summaries, and renders top-level subforms on its own.
+        /// Like the frontend, it does not apply <c>excludeFromPdf</c> to components inside others. A summary leaves
+        /// out the components that have no summary.
         /// </summary>
-        internal HashSet<string> Suppressed(HashSet<string>? excluded)
+        internal HashSet<string> Suppressed(RenderMode mode, SummaryOverrides? overrides)
         {
             var suppressed = new HashSet<string>(StringComparer.Ordinal);
             foreach (var component in Components)
             {
                 var hidden = component.Json.GetProperty("hidden");
-                if (hidden?.Type == JsonType.Boolean && hidden.GetBool() || excluded?.Contains(component.Id) == true)
+                if (
+                    hidden?.Type == JsonType.Boolean && hidden.GetBool()
+                    || overrides?.HidesComponent(component) == true
+                    || mode == RenderMode.Summary && _notInSummary.Contains(component.Type)
+                )
                 {
-                    suppressed.Add(component.Id);
-                    suppressed.UnionWith(Descendants(component));
+                    Suppress(suppressed, component);
+                }
+            }
+
+            if (mode == RenderMode.Automatic)
+            {
+                foreach (var component in TopLevelComponents)
+                {
+                    var renderAsSummary = component.Json.GetProperty("renderAsSummary");
+                    if (
+                        Folder.ExcludedComponents.Contains(component.Id)
+                        || component.Type == "Subform"
+                        || _notInAutomaticPdf.Contains(component.Type)
+                        || renderAsSummary?.Type == JsonType.Boolean && renderAsSummary.GetBool()
+                    )
+                    {
+                        Suppress(suppressed, component);
+                    }
                 }
             }
 
             return suppressed;
+        }
+
+        private void Suppress(HashSet<string> suppressed, UiComponent component)
+        {
+            suppressed.Add(component.Id);
+            suppressed.UnionWith(Descendants(component));
         }
 
         /// <summary>

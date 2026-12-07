@@ -136,10 +136,18 @@ public sealed class ReadHookUserAnalyzer : DiagnosticAnalyzer
             if (symbol is not IMethodSymbol method || method.ContainingType is not { } type)
                 return null;
 
+            // An override of a base class method that implements the interface runs in its place.
             foreach (var interfaceMethod in interfaceMethods)
             {
-                if (_comparer.Equals(type.FindImplementationForInterfaceMember(interfaceMethod), method))
-                    return method;
+                var implementation = type.FindImplementationForInterfaceMember(interfaceMethod);
+                for (var current = method; current is not null; current = current.OverriddenMethod)
+                {
+                    if (
+                        _comparer.Equals(implementation, current)
+                        || _comparer.Equals(implementation, current.OriginalDefinition)
+                    )
+                        return method;
+                }
             }
 
             for (
