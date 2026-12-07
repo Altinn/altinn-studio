@@ -65,6 +65,27 @@
   gap: var(--ds-size-4);
 }
 
+.dialogAmount {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-2);
+}
+
+/* The button for all of them stands beside the input, under the field's label. */
+.dialogAmountRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ds-size-3);
+}
+
+.dialogAmountRow > :first-child {
+  flex: 0 1 10rem;
+}
+
+.dialogHint {
+  color: var(--ds-color-neutral-text-subtle);
+}
+
 .dialogActions {
   display: flex;
   gap: var(--ds-size-2);

@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useId, useRef, useState } from 'react';
 import type { ChangeEvent, ReactElement } from 'react';
 import {
   StudioAlert,
@@ -9,6 +9,8 @@ import {
   StudioSelect,
   StudioSpinner,
   StudioTable,
+  StudioTextfield,
+  StudioValidationMessage,
 } from '@designer/components';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -17,7 +19,7 @@ import { useResumeFailedWorkflowsMutation } from 'admin/features/apps/hooks/muta
 import type { TaskNameOf } from 'admin/features/apps/hooks/useTaskNames';
 import { useTaskNames } from 'admin/features/apps/hooks/useTaskNames';
 import type { WorkflowFailureGroup } from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
-import type { ResumeScope, ResumeTarget } from 'admin/features/apps/utils/failureGroups';
+import type { ResumeTarget } from 'admin/features/apps/utils/failureGroups';
 import {
   DEFAULT_PER_MINUTE,
   PER_MINUTE_OPTIONS,
@@ -45,6 +47,9 @@ const WATCH_AFTER_RESUME_MS = 120_000;
 
 const UNLIMITED_PACE = 'unlimited';
 
+/** The operator asked for all of the target, however many that is when the groups are read again. */
+const ALL = 'all';
+
 const COLUMN_COUNT = 6;
 
 /** How many of a group's messages are listed before the operator asks for all of them. */
@@ -58,7 +63,8 @@ export type WorkflowFailureGroupsProps = {
 
 /**
  * The app's failed workflows by cause, so that an operator who has fixed a bug in the app can
- * resume the workflows that bug failed, and only those: a few first as a test, then the rest.
+ * resume the workflows that bug failed, and only those: a few first as a test, then as many as
+ * they ask for.
  *
  * Two bugs can fail the same step with the same error type. A group whose failures have more than
  * one message lists them under it, and each message can be resumed on its own.
@@ -90,18 +96,23 @@ export const WorkflowFailureGroups = ({
     return null;
   }
 
-  const handleResume = (target: ResumeTarget, scope: ResumeScope, perMinute?: number) => {
+  const handleResume = (target: ResumeTarget, limit?: number, perMinute?: number) => {
     if (!data) {
       return;
     }
     const stepName = failureGroupStepName(target.group, t, taskNameOf);
     resume(
-      { target, failedBefore: data.evaluatedAt, scope, perMinute },
+      { target, failedBefore: data.evaluatedAt, limit, perMinute },
       {
         onSuccess: (result) => {
           const now = Date.now();
           const lastRelease = result.lastReleaseAt ? new Date(result.lastReleaseAt).getTime() : 0;
-          setLastRun({ stepName, scope, result, releasesLater: lastRelease > now });
+          setLastRun({
+            stepName,
+            partial: limit !== undefined,
+            result,
+            releasesLater: lastRelease > now,
+          });
           setWatchUntil(Math.max(lastRelease || 0, now) + WATCH_AFTER_RESUME_MS);
         },
       },
@@ -129,7 +140,7 @@ export const WorkflowFailureGroups = ({
       evaluatedAt={data?.evaluatedAt}
       isPending={pendingKey === failureGroupKey(target)}
       disabled={isPending}
-      onConfirm={(scope, perMinute) => handleResume(target, scope, perMinute)}
+      onConfirm={(limit, perMinute) => handleResume(target, limit, perMinute)}
     />
   );
 
@@ -340,12 +351,14 @@ type ResumeGroupDialogProps = {
   isPending: boolean;
   /** Another one is being resumed, so this one cannot be started. */
   disabled: boolean;
-  onConfirm: (scope: ResumeScope, perMinute?: number) => void;
+  /** Without a limit, all of the target is resumed. */
+  onConfirm: (limit?: number, perMinute?: number) => void;
 };
 
 /**
- * Says what will be resumed and asks how much of it, before anything is resumed. A target larger
- * than a test starts on the test, so resuming all of it at once is a choice the operator makes.
+ * Says what will be resumed and asks how many of them, before anything is resumed. It proposes a
+ * few, so resuming more of a target than a test is a choice the operator makes. More than a test
+ * is released at a pace.
  */
 const ResumeGroupDialog = ({
   target,
@@ -361,23 +374,36 @@ const ResumeGroupDialog = ({
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
-  const [chosenScope, setChosenScope] = useState<ResumeScope>('test');
+  const amountHintId = useId();
+  const [chosenAmount, setChosenAmount] = useState<string>();
   const [pace, setPace] = useState<string>(String(DEFAULT_PER_MINUTE));
 
   const { group, variant } = target;
   const count = resumeTargetCount(target);
-  const canTest = count > TEST_BATCH_SIZE;
-  const scope: ResumeScope = canTest ? chosenScope : 'all';
+  const amountText =
+    chosenAmount === ALL
+      ? String(count)
+      : (chosenAmount ?? String(Math.min(count, TEST_BATCH_SIZE)));
+  const amount = /^\d+$/.test(amountText) ? Number(amountText) : undefined;
+  const isValidAmount = amount !== undefined && amount >= 1 && amount <= count;
+  const isPaced = isValidAmount && amount > TEST_BATCH_SIZE;
 
   // Cancel takes the focus, as in ConfirmActionDialog: confirming has to be a deliberate move.
   const handleOpen = () => {
+    setChosenAmount(undefined);
     dialogRef.current?.showModal();
     cancelRef.current?.focus();
   };
 
   const handleConfirm = () => {
+    if (!isValidAmount) {
+      return;
+    }
     dialogRef.current?.close();
-    onConfirm(scope, scope === 'all' && pace !== UNLIMITED_PACE ? Number(pace) : undefined);
+    onConfirm(
+      amount < count ? amount : undefined,
+      isPaced && pace !== UNLIMITED_PACE ? Number(pace) : undefined,
+    );
   };
 
   return (
@@ -419,23 +445,42 @@ const ResumeGroupDialog = ({
               })}
             </StudioAlert>
           )}
-          {canTest && (
-            <StudioSelect
-              label={t('admin.workflows.failure_groups.resume.scope')}
-              value={chosenScope}
-              onChange={(event: ChangeEvent<HTMLSelectElement>) =>
-                setChosenScope(event.target.value as ResumeScope)
-              }
-            >
-              <StudioSelect.Option value='test'>
-                {t('admin.workflows.failure_groups.resume.scope.test', { count: TEST_BATCH_SIZE })}
-              </StudioSelect.Option>
-              <StudioSelect.Option value='all'>
-                {t('admin.workflows.failure_groups.resume.scope.all', { count })}
-              </StudioSelect.Option>
-            </StudioSelect>
+          {count > 1 && (
+            <div className={classes.dialogAmount}>
+              <div className={classes.dialogAmountRow}>
+                <StudioTextfield
+                  type='number'
+                  min={1}
+                  max={count}
+                  step={1}
+                  label={t('admin.workflows.failure_groups.resume.scope')}
+                  value={amountText}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                    setChosenAmount(event.target.value)
+                  }
+                  aria-invalid={!isValidAmount || undefined}
+                  aria-describedby={amountHintId}
+                />
+                <StudioButton
+                  variant='secondary'
+                  disabled={amount === count}
+                  onClick={() => setChosenAmount(ALL)}
+                >
+                  {t('admin.workflows.failure_groups.resume.scope.all', { count })}
+                </StudioButton>
+              </div>
+              {isValidAmount ? (
+                <StudioParagraph id={amountHintId} data-size='sm' className={classes.dialogHint}>
+                  {t('admin.workflows.failure_groups.resume.scope.description')}
+                </StudioParagraph>
+              ) : (
+                <StudioValidationMessage id={amountHintId} data-size='sm'>
+                  {t('admin.workflows.failure_groups.resume.scope.error', { count })}
+                </StudioValidationMessage>
+              )}
+            </div>
           )}
-          {scope === 'all' && (
+          {isPaced && (
             <StudioSelect
               label={t('admin.workflows.failure_groups.resume.pace')}
               value={pace}
@@ -453,7 +498,7 @@ const ResumeGroupDialog = ({
           )}
         </StudioDialog.Block>
         <StudioDialog.Block className={classes.dialogActions}>
-          <StudioButton data-size='sm' onClick={handleConfirm}>
+          <StudioButton data-size='sm' disabled={!isValidAmount} onClick={handleConfirm}>
             {t('admin.workflows.failure_groups.resume.confirm')}
           </StudioButton>
           <StudioButton

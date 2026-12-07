@@ -118,6 +118,18 @@ const confirmButton = () =>
 const select = (labelKey: string) =>
   screen.queryByRole('combobox', { name: textMock(labelKey), hidden: true });
 
+const amountField = () =>
+  screen.getByRole('spinbutton', {
+    name: textMock('admin.workflows.failure_groups.resume.scope'),
+    hidden: true,
+  });
+
+const allButton = (count: number) =>
+  screen.getByRole('button', {
+    name: textMock('admin.workflows.failure_groups.resume.scope.all', { count }),
+    hidden: true,
+  });
+
 describe('WorkflowFailureGroups', () => {
   beforeEach(() => {
     vi.mocked(get).mockReset();
@@ -255,6 +267,8 @@ describe('WorkflowFailureGroups', () => {
     await screen.findByRole('cell', { name: 'SendToArchive' });
 
     await openResumeDialog(user);
+    expect(amountField()).toHaveValue(5);
+    expect(select('admin.workflows.failure_groups.resume.pace')).not.toBeInTheDocument();
     await user.click(confirmButton());
 
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
@@ -279,25 +293,108 @@ describe('WorkflowFailureGroups', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        textMock('admin.workflows.failure_groups.result.test', {
+        textMock('admin.workflows.failure_groups.result.queued', {
           count: 5,
           step: 'SendToArchive',
         }),
         { exact: false },
       ),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(textMock('admin.workflows.failure_groups.result.rest', { count: 36 }), {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
   });
 
-  it('warns when a workflow of the test fails again', async () => {
+  it('resumes the number of workflows the operator asks for, at the chosen pace', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([archiveGroup], () => 'Completed');
+    vi.mocked(post).mockResolvedValue({
+      resumedAt: '2026-11-30T10:00:05Z',
+      resumed: Array.from({ length: 20 }, (_, index) => `w${index}`),
+      cascadeResumed: [],
+      lastReleaseAt: '2026-11-30T10:00:15Z',
+      remaining: 21,
+    });
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await openResumeDialog(user);
+    await user.clear(amountField());
+    await user.type(amountField(), '20');
+    await user.selectOptions(select('admin.workflows.failure_groups.resume.pace'), '30');
+    await user.click(confirmButton());
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post).toHaveBeenCalledWith(
+      `${basePath}/resume`,
+      expect.objectContaining({ failedBefore: evaluatedAt, limit: 20, perMinute: 30 }),
+    );
+    expect(
+      await screen.findByText(textMock('admin.workflows.failure_groups.result.rest.succeeded'), {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(textMock('admin.workflows.failure_groups.result.rest', { count: 21 }), {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('does not resume a number of workflows the group does not hold', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([archiveGroup]);
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await openResumeDialog(user);
+    for (const amount of ['42', '0', '']) {
+      await user.clear(amountField());
+      if (amount) {
+        await user.type(amountField(), amount);
+      }
+      expect(
+        screen.getByText(
+          textMock('admin.workflows.failure_groups.resume.scope.error', { count: 41 }),
+        ),
+      ).toBeInTheDocument();
+      expect(confirmButton()).toBeDisabled();
+    }
+
+    await user.type(amountField(), '41');
+    expect(confirmButton()).toBeEnabled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('proposes a few again when the dialog is opened again', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([archiveGroup]);
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await openResumeDialog(user);
+    await user.click(allButton(41));
+    expect(amountField()).toHaveValue(41);
+    await user.click(
+      screen.getByRole('button', { name: textMock('general.cancel'), hidden: true }),
+    );
+
+    await openResumeDialog(user);
+    expect(amountField()).toHaveValue(5);
+  });
+
+  it('warns when a workflow fails again while a rest is left', async () => {
     const user = userEvent.setup();
     respondWithGroups([archiveGroup], (workflowId) =>
       workflowId === 'w1' ? 'Failed' : 'Completed',
     );
     vi.mocked(post).mockResolvedValue({
       resumedAt: '2026-11-30T10:00:05Z',
-      resumed: ['w1', 'w2'],
+      resumed: ['w1', 'w2', 'w3', 'w4', 'w5'],
       cascadeResumed: [],
-      remaining: 39,
+      remaining: 36,
     });
     renderFailureGroups();
     await screen.findByRole('cell', { name: 'SendToArchive' });
@@ -306,7 +403,7 @@ describe('WorkflowFailureGroups', () => {
     await user.click(confirmButton());
 
     expect(
-      await screen.findByText(textMock('admin.workflows.failure_groups.result.test.failed'), {
+      await screen.findByText(textMock('admin.workflows.failure_groups.result.rest.failed'), {
         exact: false,
       }),
     ).toBeInTheDocument();
@@ -331,7 +428,7 @@ describe('WorkflowFailureGroups', () => {
     await screen.findByRole('cell', { name: 'SendToArchive' });
 
     await openResumeDialog(user);
-    await user.selectOptions(select('admin.workflows.failure_groups.resume.scope'), 'all');
+    await user.click(allButton(41));
     await user.click(confirmButton());
 
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
@@ -341,7 +438,7 @@ describe('WorkflowFailureGroups', () => {
     );
     expect(
       await screen.findByText(
-        textMock('admin.workflows.failure_groups.result.all', {
+        textMock('admin.workflows.failure_groups.result.queued', {
           count: 41,
           step: 'SendToArchive',
         }),
@@ -390,7 +487,7 @@ describe('WorkflowFailureGroups', () => {
     await screen.findByRole('cell', { name: 'SendToArchive' });
 
     await openResumeDialog(user);
-    await user.selectOptions(select('admin.workflows.failure_groups.resume.scope'), 'all');
+    await user.click(allButton(41));
     await user.click(confirmButton());
 
     expect(
@@ -403,7 +500,7 @@ describe('WorkflowFailureGroups', () => {
     expect(get).not.toHaveBeenCalledWith(`${basePath}/w0`, expect.anything());
   });
 
-  it('offers no test for a group that is no larger than one', async () => {
+  it('proposes all of a group that is no larger than a test, and releases them at once', async () => {
     const user = userEvent.setup();
     respondWithGroups([smallGroup]);
     vi.mocked(post).mockResolvedValue({
@@ -416,8 +513,8 @@ describe('WorkflowFailureGroups', () => {
     await screen.findByRole('cell', { name: 'EndTask: 0' });
 
     await openResumeDialog(user);
-    expect(select('admin.workflows.failure_groups.resume.scope')).not.toBeInTheDocument();
-    await user.selectOptions(select('admin.workflows.failure_groups.resume.pace'), 'unlimited');
+    expect(amountField()).toHaveValue(3);
+    expect(select('admin.workflows.failure_groups.resume.pace')).not.toBeInTheDocument();
     await user.click(confirmButton());
 
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
@@ -567,11 +664,11 @@ describe('WorkflowFailureGroups', () => {
     ).toBeInTheDocument();
     expect(dialog.getByText(emptySigneeList)).toBeInTheDocument();
     expect(
-      dialog.queryByRole('combobox', {
+      dialog.getByRole('spinbutton', {
         name: textMock('admin.workflows.failure_groups.resume.scope'),
         hidden: true,
       }),
-    ).not.toBeInTheDocument();
+    ).toHaveValue(3);
     await user.click(
       dialog.getByRole('button', {
         name: textMock('admin.workflows.failure_groups.resume.confirm'),

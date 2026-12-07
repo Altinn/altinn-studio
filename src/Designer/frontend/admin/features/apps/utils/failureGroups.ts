@@ -12,7 +12,10 @@ import { stepDisplayName } from './stepNames';
 import { PROCESS_ELEMENT_LABEL } from './workflowPhases';
 import { ACTIVE_WORKFLOW_STATUSES } from './workflowRefetch';
 
-/** How many workflows a test resumes before the operator decides on the rest. */
+/**
+ * How many workflows the dialog proposes: a few, as a test before the operator decides on the rest.
+ * Up to this many are released at once.
+ */
 export const TEST_BATCH_SIZE = 5;
 
 /** The most workflows the engine resumes in one request. A larger group takes several. */
@@ -22,9 +25,6 @@ export const MAX_RESUME_REQUEST_SIZE = 1000;
 export const PER_MINUTE_OPTIONS: readonly number[] = [30, 120, 600];
 
 export const DEFAULT_PER_MINUTE = 120;
-
-/** A test of a few workflows, or every workflow in the group. */
-export type ResumeScope = 'test' | 'all';
 
 export type ResumeGroupResult = {
   /** The workflows that were resumed, in the order the engine releases them. */
@@ -177,9 +177,10 @@ export function failureGroupTask(group: FailedStepRef): string | undefined {
  * Resumes a failure group, or one message variant of it, through `send`, which posts one request
  * to the engine.
  *
- * A test is one request for a few workflows, released at once. Everything else repeats the request
- * until nothing of the group is left, since the engine takes a limited number of workflows per
- * request. Each request continues the pace of the one before it. The loop also ends when a request
+ * It takes `limit` workflows, oldest failure first, and everything of the target when no limit is
+ * given. The engine takes a limited number of workflows per request, so the request is repeated
+ * until that many are taken or nothing is left. Each request continues the pace of the one before
+ * it, and without `perMinute` the workflows are released at once. The loop also ends when a request
  * resumes nothing: what is left is then held by someone else, and asking again would not end.
  *
  * Every request carries the same `failedBefore`, so a workflow that this run resumes and that
@@ -189,13 +190,14 @@ export async function resumeFailureGroup(
   send: (request: ResumeFailedWorkflowsRequest) => Promise<ResumeFailedWorkflowsResponse | null>,
   { group, variant }: ResumeTarget,
   failedBefore: string,
-  scope: ResumeScope,
+  limit?: number,
   perMinute?: number,
 ): Promise<ResumeGroupResult> {
-  const paced = scope === 'all' && perMinute !== undefined;
+  const paced = perMinute !== undefined;
   const result: ResumeGroupResult = { resumed: [], remaining: 0 };
 
   for (;;) {
+    const wanted = limit === undefined ? MAX_RESUME_REQUEST_SIZE : limit - result.resumed.length;
     const response = await send({
       stepOperationId: group.stepOperationId,
       stepLabels: group.stepLabels ?? {},
@@ -203,7 +205,7 @@ export async function resumeFailureGroup(
       errorType: group.errorType ?? null,
       ...(variant ? { normalizedMessage: variant.normalizedMessage } : {}),
       failedBefore,
-      limit: scope === 'test' ? TEST_BATCH_SIZE : MAX_RESUME_REQUEST_SIZE,
+      limit: Math.min(wanted, MAX_RESUME_REQUEST_SIZE),
       ...(paced ? { perMinute } : {}),
       ...(paced && result.lastReleaseAt ? { releaseAfter: result.lastReleaseAt } : {}),
     });
@@ -213,7 +215,8 @@ export async function resumeFailureGroup(
     result.remaining = response?.remaining ?? 0;
     result.lastReleaseAt = response?.lastReleaseAt ?? result.lastReleaseAt;
 
-    if (scope === 'test' || result.remaining === 0 || resumed.length === 0) {
+    const tookTheLimit = limit !== undefined && result.resumed.length >= limit;
+    if (tookTheLimit || result.remaining === 0 || resumed.length === 0) {
       return result;
     }
   }
