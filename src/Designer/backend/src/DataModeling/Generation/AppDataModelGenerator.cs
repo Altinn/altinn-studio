@@ -260,14 +260,11 @@ public sealed class AppDataModelGenerator
     )
     {
         string typeName = modelMetadata.GetRootElement().TypeName;
-        string csharpClasses = _modelMetadataToCsharpConverter.CreateModelFromMetadata(
+        return _modelMetadataToCsharpConverter.CreateModelFromMetadata(
             modelMetadata,
             DataModelClassRef.NeedsSeparateNamespace(dataTypes, typeName),
             useNullableReferenceTypes
         );
-
-        // Only the platform's line break is replaced, so that line breaks in the schema's own text stay as they are.
-        return Environment.NewLine == NewLine ? csharpClasses : csharpClasses.Replace(Environment.NewLine, NewLine);
     }
 
     private static T WithInvariantCulture<T>(Func<T> generate)

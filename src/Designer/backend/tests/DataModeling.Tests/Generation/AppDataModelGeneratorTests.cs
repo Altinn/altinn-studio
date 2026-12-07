@@ -105,6 +105,26 @@ public class AppDataModelGeneratorTests
     }
 
     [Fact]
+    public void Generate_PatternWithALineBreak_KeepsItsLineBreak()
+    {
+        const string JsonSchema = """
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "$id": "model.schema.json",
+              "type": "object",
+              "@xsdRootElement": "model",
+              "properties": { "lines": { "type": "string", "pattern": "^a\r\nb$" } }
+            }
+            """;
+        const string Pattern = "@\"^a\r\nb$\"";
+
+        AppDataModel dataModel = s_generator.Generate(Request([], JsonSchema));
+
+        Assert.Contains(Pattern, dataModel.CsharpClasses);
+        Assert.DoesNotContain('\r', dataModel.CsharpClasses.Replace(Pattern, string.Empty));
+    }
+
+    [Fact]
     public void Generate_NorwegianCulture_SameAsInvariantCulture()
     {
         AppDataModel invariant = WithCulture(
