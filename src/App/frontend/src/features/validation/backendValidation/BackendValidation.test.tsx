@@ -294,6 +294,22 @@ describe('BackendValidation', () => {
       expect(screen.queryByText('Fast task error')).not.toBeInTheDocument();
     });
 
+    it('keeps an error from a validator that does not run on save when the user changes its field', async () => {
+      const { user, mutations } = await renderAndSubmit([...slowIssues, fastTaskIssue]);
+
+      await user.type(screen.getByRole('textbox', { name: 'Phone number' }), '1');
+      await user.tab();
+      await waitFor(() => expect(mutations.doPatchMultipleFormData.mock).toHaveBeenCalledTimes(1));
+      mutations.doPatchMultipleFormData.resolve(
+        httpResponse(makeSaveResponse({ PhoneNumber: '1' }, [{ source: 'FastValidator', issues: [] }])),
+      );
+      // The save is applied when the fast error is gone
+      await waitFor(() => expect(screen.queryByText('Fast task error')).not.toBeInTheDocument());
+
+      // The change may have fixed it, but only the next submit checks it again
+      expect(screen.getAllByText('Slow field error').length).toBeGreaterThan(0);
+    });
+
     it('replaces the task errors from the validators that ran on a save', async () => {
       const { user, mutations } = await renderAndSubmit([fastTaskIssue]);
 
