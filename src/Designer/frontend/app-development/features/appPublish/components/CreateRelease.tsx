@@ -24,6 +24,8 @@ import { useAppVersionQuery } from 'app-shared/hooks/queries';
 import { hasDefaultMaskinportenScopes } from 'app-development/utils/maskinportenScopes';
 import { isVersionAtLeast } from 'app-development/utils/versionUtils';
 import { isServiceOwnerOrg } from 'app-development/utils/serviceOwnerOrgUtils';
+import { isReleaseRefusedError } from 'app-shared/utils/ApiErrorUtils';
+import { ReleaseRefusal } from './ReleaseRefusal';
 
 export type CreateReleaseProps = {
   branchName: string;
@@ -54,13 +56,25 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
       if (isError || !newBranchStatus) {
         return;
       }
-      mutation.mutate({
-        tagName,
-        name: tagName,
-        body,
-        targetCommitish: newBranchStatus.commit.id,
-        branch: branchName,
-      });
+      mutation.mutate(
+        {
+          tagName,
+          name: tagName,
+          body,
+          targetCommitish: newBranchStatus.commit.id,
+          branch: branchName,
+        },
+        {
+          // The form is emptied at once, so that one click builds one version. A refused release gets back what
+          // was written, to build once the files are fixed.
+          onError: (error) => {
+            if (isReleaseRefusedError(error)) {
+              setTagName(tagName);
+              setBody(body);
+            }
+          },
+        },
+      );
       setTagName('');
       setBody('');
     }
@@ -80,6 +94,7 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
 
   return (
     <div className={classes.createReleaseForm}>
+      {isReleaseRefusedError(mutation.error) && <ReleaseRefusal error={mutation.error} />}
       {appValidationResult?.isValid === false && appHasCriticalErrors && (
         <StudioAlert data-color='danger'>
           <StudioHeading data-size='xs'>{t('app_create_release.validation_errors')}</StudioHeading>
