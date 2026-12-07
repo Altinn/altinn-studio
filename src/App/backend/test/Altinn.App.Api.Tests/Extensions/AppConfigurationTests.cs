@@ -122,8 +122,11 @@ public sealed class AppConfigurationTests : IDisposable
     [Fact]
     public async Task A_Changed_File_That_Cannot_Be_Read_Keeps_The_Last_Values()
     {
+        // Each write gets a time of its own, since writes within the file system's clock tick share one, and the
+        // polling watcher sees a change by the time.
         string file = Path.Join(Runtime.RuntimeConfiguration, "20-environment.json");
         File.WriteAllText(file, """{ "Layer": { "A": "before" } }""");
+        File.SetLastWriteTimeUtc(file, KubernetesProjectedVolume.InitialVersionLastWriteTimeUtc);
         IConfigurationRoot configuration = new ConfigurationBuilder()
             .Add(new RuntimeFilesConfigurationSource(Runtime.RuntimeConfiguration, RuntimeLayer.RuntimeConfiguration))
             .Build();
@@ -133,10 +136,12 @@ public sealed class AppConfigurationTests : IDisposable
         provider.ReloadFailed += (_, exception) => failed.TrySetResult(exception);
 
         File.WriteAllText(file, """{ "Layer": { "A": """);
+        File.SetLastWriteTimeUtc(file, KubernetesProjectedVolume.UpdatedVersionLastWriteTimeUtc);
         await failed.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal("before", configuration["Layer:A"]);
 
         File.WriteAllText(file, """{ "Layer": { "A": "after" } }""");
+        File.SetLastWriteTimeUtc(file, KubernetesProjectedVolume.UpdatedVersionLastWriteTimeUtc.AddSeconds(10));
         await Wait.Until(() => configuration["Layer:A"] == "after", TimeSpan.FromSeconds(30));
     }
 
