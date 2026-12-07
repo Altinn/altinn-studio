@@ -178,6 +178,19 @@ public class WorkflowDataEncryptorTests
     }
 
     [Theory]
+    [InlineData("enc.v1.hello")]
+    [InlineData("enc.v1.a.b")]
+    public void Protect_EncryptionOff_ValueThatLooksEncrypted_ReadsBackUnchanged(string plaintext)
+    {
+        WorkflowDataEncryptor encryptor = Create(signing: _current, validation: [_current], encrypt: false);
+
+        string sent = encryptor.Protect(plaintext, WorkflowDataKind.MailboxDelivery);
+
+        Assert.NotEqual(plaintext, sent);
+        Assert.Equal(plaintext, encryptor.Unprotect(sent, WorkflowDataKind.MailboxDelivery));
+    }
+
+    [Theory]
     [InlineData("Production", null, true)]
     [InlineData("prod-norway", null, true)]
     [InlineData("Staging", null, false)]

@@ -67,9 +67,13 @@ internal sealed class WorkflowDataEncryptor
     /// <summary>Whether <see cref="Protect"/> encrypts.</summary>
     public bool EncryptsOnWrite { get; }
 
-    /// <summary>The value to hand the engine: encrypted when <see cref="EncryptsOnWrite"/>, otherwise as it is.</summary>
+    /// <summary>
+    /// The value to hand the engine: encrypted when <see cref="EncryptsOnWrite"/>, otherwise as it is. A value that
+    /// already starts with the <see cref="Marker"/> is always encrypted, so <see cref="Unprotect"/> never mistakes it
+    /// for ciphertext.
+    /// </summary>
     public string Protect(string plaintext, WorkflowDataKind kind) =>
-        EncryptsOnWrite ? Encrypt(plaintext, kind) : plaintext;
+        EncryptsOnWrite || IsEncrypted(plaintext) ? Encrypt(plaintext, kind) : plaintext;
 
     /// <summary>
     /// The plain value of something the engine handed back: decrypted when it carries the <see cref="Marker"/>,

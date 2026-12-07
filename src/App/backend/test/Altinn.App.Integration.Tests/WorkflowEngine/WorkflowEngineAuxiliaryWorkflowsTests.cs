@@ -112,7 +112,7 @@ public class WorkflowEngineAuxiliaryWorkflowsTests(ITestOutputHelper output, App
                 state =>
                     Assert.StartsWith(
                         "enc.v1.",
-                        JsonDocument.Parse(state).RootElement.GetProperty("Payload").GetString(),
+                        JsonDocument.Parse(state).RootElement.GetProperty("payload").GetString(),
                         StringComparison.Ordinal
                     )
             );

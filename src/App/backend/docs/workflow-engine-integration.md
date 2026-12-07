@@ -198,7 +198,8 @@ attempt enqueued, but a user's retried process-next is told its transition was n
 still runs.
 
 Only writing follows the setting. The app recognizes an encrypted value by its `enc.v1.` prefix and reads plain ones
-too, so turning it on or off does not break workflows in flight. This protects data at rest in the engine, not from
+too, so turning it on or off does not break workflows in flight. A plain value that already starts with `enc.v1.` is
+encrypted even with the setting off, so it reads back unchanged. This protects data at rest in the engine, not from
 someone in the cluster, since app pods can read Storage.
 
 A callback token, signed with the newest `WorkflowEngineCallback` app code from the
