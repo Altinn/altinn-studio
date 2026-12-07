@@ -71,10 +71,12 @@ spec:
             - name: http
               containerPort: 5010
               protocol: TCP
-          envFrom:
-            - secretRef:
-                name: storage-settings
           env:
+          - name: kvSetting__SecretUri
+            valueFrom:
+              configMapKeyRef:
+                name: storage-dis-vault
+                key: AkvUri
           - name: ASPNETCORE_URLS
             value: http://+:5010
           - name: ASPNETCORE_ENVIRONMENT
@@ -99,6 +101,14 @@ spec:
           - name: GeneralSettings__Hostname
             value: set-per-environment
           - name: GeneralSettings__OpenIdWellKnownEndpoint
+            value: set-per-environment
+          - name: PostgreSqlSettings__ConnectionString
+            value: set-per-environment
+          - name: AzureStorageConfiguration__BlobEndPoint
+            value: https://{0}.blob.core.windows.net/
+          - name: AzureStorageConfiguration__OrgStorageAccount
+            value: set-per-environment
+          - name: AzureStorageConfiguration__OrgStorageContainer
             value: set-per-environment
           volumeMounts:
             # Altinn.Common.AccessTokenClient reads accesstokencredentials.pfx from this folder.
