@@ -859,6 +859,43 @@ public class WorkflowCallbackStateTests
         return (unitOfWork, formDataElement);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task RestoreState_WhenStorageRefusesTheBlobVersion_ReadsTheElementAsItIsNow(
+        HttpStatusCode versionReadStatus
+    )
+    {
+        byte[] currentBytes = [4, 5, 6];
+        RestoredAttachment restored = await RestoreStateWithAttachment(
+            currentReadStatus: null,
+            capturedBytes: null,
+            currentBytes,
+            versionReadStatus
+        );
+
+        ReadOnlyMemory<byte> bytes = await restored.UnitOfWork.GetBinaryData(restored.Attachment);
+
+        Assert.True(bytes.Span.SequenceEqual(currentBytes));
+    }
+
+    [Fact]
+    public async Task RestoreState_WhenStorageRefusesTheBlobVersionOfAReplacedElement_FailsWithTheConflict()
+    {
+        RestoredAttachment restored = await RestoreStateWithAttachment(
+            HttpStatusCode.PreconditionFailed,
+            capturedBytes: null,
+            versionReadStatus: HttpStatusCode.Forbidden
+        );
+
+        DataElementContentConflictException exception = await Assert.ThrowsAsync<DataElementContentConflictException>(
+            () =>
+                restored.UnitOfWork.GetBinaryData(restored.Attachment)
+        );
+
+        Assert.Equal(Guid.Parse(restored.Attachment.Id), exception.DataElementId);
+    }
+
     private sealed record RestoredAttachment(
         InstanceDataUnitOfWork UnitOfWork,
         DataElement Attachment,
@@ -870,7 +907,8 @@ public class WorkflowCallbackStateTests
     private static async Task<RestoredAttachment> RestoreStateWithAttachment(
         HttpStatusCode? currentReadStatus,
         byte[]? capturedBytes,
-        byte[]? currentBytes = null
+        byte[]? currentBytes = null,
+        HttpStatusCode? versionReadStatus = null
     )
     {
         const int instanceOwnerPartyId = 1337;
@@ -934,18 +972,24 @@ public class WorkflowCallbackStateTests
         {
             currentRead.ReturnsAsync(currentBytes ?? []);
         }
-        metadataClientMock
-            .Setup(x =>
-                x.GetBlobVersionBytes(
-                    instanceOwnerPartyId,
-                    instanceGuid,
-                    attachmentGuid,
-                    attachment.BlobVersionId,
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
+        var versionRead = metadataClientMock.Setup(x =>
+            x.GetBlobVersionBytes(
+                instanceOwnerPartyId,
+                instanceGuid,
+                attachmentGuid,
+                attachment.BlobVersionId,
+                It.IsAny<StorageAuthenticationMethod?>(),
+                It.IsAny<CancellationToken>()
             )
-            .ReturnsAsync(capturedBytes);
+        );
+        if (versionReadStatus is { } versionStatus)
+        {
+            versionRead.ThrowsAsync(await PlatformHttpException.Create(new HttpResponseMessage(versionStatus)));
+        }
+        else
+        {
+            versionRead.ReturnsAsync(capturedBytes);
+        }
         var service = new WorkflowCallbackStateService(
             CreateUnitOfWorkInitializer(appMetadataMock.Object, dataClientMock),
             new ModelSerializationService(Mock.Of<IAppModel>()),
@@ -1347,7 +1391,7 @@ public class WorkflowCallbackStateTests
             Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
-            new ModelSerializationService(appModel!),
+            new ModelSerializationService(appModel ?? Mock.Of<IAppModel>()),
             Mock.Of<IAppResources>(),
             Options.Create(new FrontEndSettings())
         );

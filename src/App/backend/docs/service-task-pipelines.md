@@ -48,7 +48,7 @@ the process comes to rest on the task, and the advance that follows fails with a
 error — so the app refuses to start instead, naming every offending task, the type it declares, and the
 types that are registered.
 
-Two things about that check are worth knowing:
+Worth knowing about that check:
 
 - **The element must match the type.** A task whose type resolves to a service task must be a
   `<bpmn:serviceTask>` element, and every other task a `<bpmn:task>`; the app refuses to start on a mismatch.
@@ -56,6 +56,9 @@ Two things about that check are worth knowing:
   app whose `Type` returns a constant, assuming each is registered under the interface it implements.
 - **The type is matched exactly, including case.** `<altinn:taskType>PDF</altinn:taskType>` does not reach
   a task whose `Type` is `pdf`.
+- **An app task cannot take a built-in task's type.** The app refuses to start if one of its service tasks has
+  the `Type` of any built-in task, such as `pdf` or `signing`, or one of its process tasks has the `Type` of a
+  built-in service task. Give your task its own type.
 
 In v9, `IProcessTask.ValidateConfiguration(ProcessTaskValidationContext)` is an optional app-facing
 hook, inherited by both service-task interfaces. The default returns no findings; existing tasks do

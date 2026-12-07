@@ -1,5 +1,5 @@
-import { AnySummaryOverride, ComponentBase } from '@app/layout-contract/generated/common.generated';
-import { CompCategory } from '@app/layout-contract';
+import { AnySummaryOverride, ComponentBase } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompSummary2External extends ComponentBase {
   type: 'Summary2';
@@ -62,4 +62,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: a1d2a807db6592f0eb82eada4b6f4411efbd0fd8830748322eb4ba7f0ed6da33
+// Source hash: 96db368b5bfc6f2869f1cbbe6b69fba0841998865b18170f46e3d5fc6910583f

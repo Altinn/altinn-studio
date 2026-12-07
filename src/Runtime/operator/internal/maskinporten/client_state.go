@@ -310,6 +310,19 @@ func (s *ClientState) Reconcile(
 
 	commands := make([]Command, 0, 4)
 
+	if s.Crd.DeletionTimestamp != nil && !controllerutil.ContainsFinalizer(s.Crd, FinalizerName) {
+		// Cleanup is done and our finalizer removed, but another finalizer keeps the CRD around.
+		return commands, nil
+	}
+
+	forceRotate := s.Crd.Annotations[AnnotationRotateJwk] == "true"
+	// The branches below that create new keys satisfy a forced rotation request by themselves.
+	removeRotateAnnotation := func() {
+		if forceRotate {
+			commands = append(commands, NewRemoveRotateAnnotationCommand())
+		}
+	}
+
 	// Ensure finalizer is present before any other operations
 	if s.Crd.DeletionTimestamp == nil && !controllerutil.ContainsFinalizer(s.Crd, FinalizerName) {
 		commands = append(commands, NewAddFinalizerCommand())
@@ -325,10 +338,8 @@ func (s *ClientState) Reconcile(
 		}
 		commands = append(commands, NewRemoveFinalizerCommand())
 	} else if s.Api == nil {
-		// The initial case, where we have to create everything
-		// There may be the case that the `api` resource is null,
-		// but the secret output exists, in which case we just overwrite it
-		// TODO: handle if someone deleted the API but the secret exists? I.e. blunder in self-service portal?
+		// The initial case, where we have to create everything.
+		removeRotateAnnotation()
 		req := s.buildApiReq(opCtx)
 		jwks, err := cryptoService.CreateJwks(
 			s.getCertSubject(opCtx),
@@ -359,7 +370,15 @@ func (s *ClientState) Reconcile(
 			secretStateContent.ClientId = resp.Resp.ClientId
 			return nil
 		}))
-		commands = append(commands, NewUpdateSecretContentCommand(secretStateContent))
+		if s.Crd.Status.ClientId != "" {
+			// The app had a client before, for example one deleted in the self-service portal and then
+			// recovered as docs/maintenance.md describes. Apps on app-lib before v8.12.5, which don't
+			// reload the secret, may hold its credentials and need the nightly rollout. The fingerprint
+			// is computed before the client ID is known, but the new key IDs make it unique.
+			commands = append(commands, NewUpdateSecretContentCommandForRotation(secretStateContent))
+		} else {
+			commands = append(commands, NewUpdateSecretContentCommand(secretStateContent))
+		}
 	} else {
 		if s.Secret.Content == nil {
 			// In this case, there are two possible scenarios
@@ -383,6 +402,7 @@ func (s *ClientState) Reconcile(
 				Req:      nil, // signals no update
 				Jwks:     publicJwks,
 			}
+			removeRotateAnnotation()
 			commands = append(commands, NewUpdateClientInApiCommand(apiState))
 			assert.That(len(jwks.Keys) > 0, "JWKS must have at least one key", "appId", s.AppId)
 			secretStateContent := &SecretStateContent{
@@ -391,13 +411,22 @@ func (s *ClientState) Reconcile(
 				Jwks:      jwks,
 				Jwk:       jwks.Keys[0],
 			}
-			commands = append(commands, NewUpdateSecretContentCommand(secretStateContent))
+			// The client's keys are replaced, so apps on app-lib before v8.12.5, which don't reload the
+			// secret, need the nightly rollout.
+			commands = append(commands, NewUpdateSecretContentCommandForRotation(secretStateContent))
+			if !scopesEqual(s.Crd.Spec.Scopes, s.Api.Req.Scopes) {
+				// Update scopes only after the credentials are restored, so that a scope the API
+				// rejects doesn't also leave the app without credentials.
+				commands = append(commands, NewUpdateClientInApiCommand(&ApiState{
+					ClientId: s.Api.ClientId,
+					Req:      s.buildApiReq(opCtx),
+				}))
+			}
 		} else {
 			authorityChanged := EnsureTrailingSlash(
 				configValue.MaskinportenApi.AuthorityUrl,
 			) != s.Secret.Content.Authority
 			scopesChanged := !scopesEqual(s.Crd.Spec.Scopes, s.Api.Req.Scopes)
-			forceRotate := s.Crd.Annotations[AnnotationRotateJwk] == "true"
 
 			needsRotation, err := shouldRotateJwk(
 				clock,
@@ -421,6 +450,14 @@ func (s *ClientState) Reconcile(
 				}
 			}
 			jwksRotated := jwks != nil
+
+			// Consume a forced rotation request before rotating, so that one request rotates at most once.
+			// If the annotation were removed after rotating and that failed, the next reconcile would rotate
+			// again. Maskinporten keeps the newest two keys, so that would drop the key app pods still sign with.
+			// If rotating fails after this, the request is lost and must be made again.
+			if forceRotate && jwksRotated {
+				commands = append(commands, NewRemoveRotateAnnotationCommand())
+			}
 
 			// Check if self service API public JWKS drifted from what we have in secret
 			// (e.g., manual modification via self-service portal)
@@ -485,11 +522,6 @@ func (s *ClientState) Reconcile(
 					commands = append(commands, NewUpdateSecretContentCommand(secretStateContent))
 				}
 			}
-
-			// Remove rotation annotation after successful forced rotation
-			if forceRotate && jwksRotated {
-				commands = append(commands, NewRemoveRotateAnnotationCommand())
-			}
 		}
 	}
 
@@ -545,6 +577,47 @@ func getClientNameServiceOwnerPrefix(context *operatorcontext.Context) string {
 	return fmt.Sprintf("altinnstudiooperator-%s-", context.ServiceOwner.Id)
 }
 
+// ErrDuplicateClientName means several Maskinporten clients have the app's client name.
+var ErrDuplicateClientName = errors.New("several Maskinporten clients have the app's client name")
+
+// FindClientByName returns the client with the given name, or nil if there is none. If several clients
+// have the name, it returns the one with knownClientId, the client the app is known to use, such as
+// the one in status. Otherwise it returns the first of them with ErrDuplicateClientName: the operator
+// can't tell which one the app should use, so outside deletion a person must remove the extra ones.
+func FindClientByName(clients []ClientResponse, name string, knownClientId string) (*ClientResponse, error) {
+	var matches []*ClientResponse
+	for i := range clients {
+		if clients[i].ClientName != nil && *clients[i].ClientName == name {
+			matches = append(matches, &clients[i])
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return nil, nil
+	case 1:
+		return matches[0], nil
+	}
+	ids := make([]string, len(matches))
+	for i, match := range matches {
+		if knownClientId != "" && match.ClientId == knownClientId {
+			return match, nil
+		}
+		ids[i] = match.ClientId
+	}
+	return matches[0], fmt.Errorf("%w: %s: %v", ErrDuplicateClientName, name, ids)
+}
+
+// ClientDescription is the description of the app's client in Maskinporten's self-service UI.
+// docs/maintenance.md says what to do if the client is edited or deleted anyway.
+func ClientDescription(context *operatorcontext.Context, appId string) string {
+	return fmt.Sprintf(
+		"Managed by Altinn Studio Operator for %s/%s/%s. Do not edit or delete.",
+		context.ServiceOwner.Id,
+		context.Environment,
+		appId,
+	)
+}
+
 func GetFullClientName(context *operatorcontext.Context, appId string) string {
 	return getClientNameFullPrefix(context) + appId
 }
@@ -554,12 +627,7 @@ func (s *ClientState) buildApiReq(context *operatorcontext.Context) *AddClientRe
 	appType := ApplicationTypeWeb
 	tokenEndpointMethod := TokenEndpointAuthMethodPrivateKeyJwt
 	clientName := GetFullClientName(context, s.AppId)
-	description := fmt.Sprintf(
-		"Altinn Studio Operator managed client for %s/%s/%s",
-		context.ServiceOwner.Id,
-		context.Environment,
-		s.AppId,
-	)
+	description := ClientDescription(context, s.AppId)
 	return &AddClientRequest{
 		ClientName:  &clientName,
 		Description: &description,
@@ -708,6 +776,7 @@ type UpdateClientInApiCommandResult struct {
 
 type UpdateSecretContentCommandResult struct {
 	Err                 error
+	ClientId            string
 	Authority           string
 	KeyIds              []string
 	RotationFingerprint string

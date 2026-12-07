@@ -7,8 +7,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompImageUploadExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -71,4 +72,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: ImageUploadSummaryOverridesWithRef;
 };
 
-// Source hash: 93afc210d59051eac1324bd063734e8d8187c0e55b1a54b556485931f6a6b926
+// Source hash: 308f4fd92b3f123928cf2057db60ba963d90102bfe2a5b19b84d2ffe5e7e7da0

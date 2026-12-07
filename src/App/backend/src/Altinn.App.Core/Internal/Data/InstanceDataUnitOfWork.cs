@@ -1638,13 +1638,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         if (
             _readsCapturedBlobVersions
             && expectedBlobVersionId is not null
-            && await _dataClient.GetBlobVersionBytes(
-                _instanceOwnerPartyId,
-                _instanceGuid,
-                dataElementIdentifier.Guid,
-                expectedBlobVersionId,
-                authenticationMethod
-            )
+            && await TryGetBlobVersionBytes(dataElementIdentifier, expectedBlobVersionId, authenticationMethod)
                 is { } capturedBytes
         )
         {
@@ -1667,6 +1661,33 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             )
         {
             throw new DataElementContentConflictException(Instance.Id, dataElementIdentifier.Guid, exception);
+        }
+    }
+
+    /// <summary>
+    /// The captured version is a way to read the element as the state lists it, not the only one. When Storage refuses
+    /// to serve it, the element is read as it is now, which works for an element that has not changed and fails as
+    /// before for one that has.
+    /// </summary>
+    private async Task<byte[]?> TryGetBlobVersionBytes(
+        DataElementIdentifier dataElementIdentifier,
+        string blobVersionId,
+        StorageAuthenticationMethod authenticationMethod
+    )
+    {
+        try
+        {
+            return await _dataClient.GetBlobVersionBytes(
+                _instanceOwnerPartyId,
+                _instanceGuid,
+                dataElementIdentifier.Guid,
+                blobVersionId,
+                authenticationMethod
+            );
+        }
+        catch (PlatformHttpException)
+        {
+            return null;
         }
     }
 

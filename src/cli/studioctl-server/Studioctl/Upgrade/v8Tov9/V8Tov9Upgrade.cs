@@ -340,6 +340,9 @@ internal static class V8Tov9Upgrade
         returnCode = CombineExitCodes(returnCode, await WarnCustomTaskTypes(projectFolder));
 
         options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await MigrateRemoveHiddenDataSetting(projectFolder, projectFile));
+
+        options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateFiksArkivSettings(projectFolder));
 
         options.CancellationToken.ThrowIfCancellationRequested();
@@ -2247,26 +2250,27 @@ internal static class V8Tov9Upgrade
     }
 
     /// <summary>
-    /// Job 12: warn about feedback tasks sitting behind service tasks - a v8 waiting pattern the v9
-    /// implicit waiting step makes redundant. Advisory only (never rewrites the process); runs after
+    /// Job 12: warn about feedback tasks: those behind service tasks are a v8 waiting pattern the v9
+    /// implicit waiting step makes redundant, and an instance waiting in one for a receipt at the first
+    /// v9 deploy won't move on. Advisory only (never rewrites the process); runs after
     /// the PDF/eFormidling migrations so service tasks they insert are included in the analysis.
     /// </summary>
     static async Task<int> WarnFeedbackTasksBehindServiceTasks(string projectFolder)
     {
-        UpgradeConsole.BeginStep("Feedback tasks behind service tasks");
+        UpgradeConsole.BeginStep("Feedback tasks");
         try
         {
             var advisor = new ProcessAdvisories.FeedbackAfterServiceTaskAdvisor(projectFolder);
             var result = advisor.Analyze();
             return ReportMigrationResult(
                 result,
-                cleanText: "No feedback tasks behind service tasks found",
+                cleanText: "No feedback tasks found",
                 cleanStatus: UpgradeMessageStatus.Skip
             );
         }
         catch (Exception ex)
         {
-            return Fail("Error checking for feedback tasks behind service tasks", ex);
+            return Fail("Error checking feedback tasks", ex);
         }
     }
 
@@ -2329,6 +2333,30 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error setting onProcessEnd.confirm", ex);
+        }
+    }
+
+    /// <summary>
+    /// Sets AppSettings:RemoveHiddenData to false when the app has not chosen a value and its layouts can
+    /// hide bound data, keeping the v8 behavior. Runs after every step that converts, moves or removes
+    /// layouts, so it judges and names the files v9 reads.
+    /// </summary>
+    static async Task<int> MigrateRemoveHiddenDataSetting(string projectFolder, string projectFile)
+    {
+        UpgradeConsole.BeginStep("Hidden data removal");
+        try
+        {
+            var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
+            var result = await RemoveHiddenDataSettingMigration.Migrate(projectFolder, appFolder);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No hidden fields hold data, or RemoveHiddenData is already set",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error setting RemoveHiddenData", ex);
         }
     }
 

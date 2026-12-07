@@ -111,8 +111,8 @@ state lists, which keeps the data models out of the engine's database. A data mo
 state, since a step that runs again after its save was committed would otherwise read what that save wrote.
 
 Every callback reads this way, not only a step that runs again. If something else replaced the element, the callback's
-save is refused as stale, so it cannot overwrite that change. When Storage does not have the version, the callback
-reads the element as it is now and fails if its content has changed.
+save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or refuses to
+serve it, the callback reads the element as it is now and fails if its content has changed.
 
 Storage keeps a deleted or replaced version for seven days, and the record it replays a committed save from for 48
 hours by default. The engine retries a step for a day by default, which is inside both limits.
