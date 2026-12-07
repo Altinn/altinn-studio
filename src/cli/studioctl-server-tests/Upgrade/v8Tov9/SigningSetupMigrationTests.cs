@@ -1887,10 +1887,46 @@ public sealed class SigningSetupMigrationTests : IDisposable
         );
     }
 
+    private const string RequireTheAction =
+        "The data types a signing task keeps its signatures and signee states in require the action";
+
+    private const string ForBoth =
+        RequireTheAction
+        + " to read and to write, which keeps that data to the app when the policy grants the action to the service "
+        + "owner only. Name an action of their own in actionRequiredToRead and actionRequiredToWrite of those data "
+        + "types. If users are to read the stored data, which holds national identity numbers, name a separate "
+        + "action in actionRequiredToRead and grant that one to those users and the service owner.";
+
+    private const string ForReading =
+        RequireTheAction
+        + " to read, which keeps the stored data to the app when the policy grants the action to the service owner "
+        + "only. The stored data holds national identity numbers. If users are to read it, see that the rule(s) "
+        + "grant the action to those users and the service owner only. If not, name an action of their own in "
+        + "actionRequiredToRead of those data types.";
+
+    private const string ForWriting =
+        RequireTheAction
+        + " to write, which leaves writing that data to the app when the policy grants the action to the service "
+        + "owner only. Name an action of their own in actionRequiredToWrite of those data types.";
+
     [Theory]
-    [InlineData("signature-access", "")]
-    [InlineData("read", "\"actionRequiredToRead\": \"read\", \"actionRequiredToWrite\": \"read\", ")]
-    public async Task ActionThatARuleCanGrantToOthers_GetsATodoThatNamesTheRule(string action, string actions)
+    [InlineData("signature-access", "", ForBoth)]
+    [InlineData("read", "\"actionRequiredToRead\": \"read\", \"actionRequiredToWrite\": \"read\", ", ForBoth)]
+    [InlineData(
+        "read-signatures",
+        "\"actionRequiredToRead\": \"read-signatures\", \"actionRequiredToWrite\": \"signature-access\", ",
+        ForReading
+    )]
+    [InlineData(
+        "write-signatures",
+        "\"actionRequiredToRead\": \"signature-access\", \"actionRequiredToWrite\": \"write-signatures\", ",
+        ForWriting
+    )]
+    public async Task ActionThatARuleCanGrantToOthers_GetsATodoThatNamesTheRuleAndWhatTheActionIsRequiredFor(
+        string action,
+        string actions,
+        string whatToDo
+    )
     {
         _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator, signeeStates: null)));
         var policy = Policy(
@@ -1904,7 +1940,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
                 "2",
                 AnyOf(AllOf(SubjectOrg("ttd"))),
                 AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
-                AnyOf(AllOf(Action(action)))
+                AnyOf(AllOf(Action(action)), AllOf(Action("signature-access")))
             ),
             Rule(
                 "3",
@@ -1927,11 +1963,8 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(policy, _app.Read(PolicyPath));
         Assert.Equal(
             "In policy.xml, rule(s) 'urn:altinn:example:ruleid:1', 'urn:altinn:example:ruleid:4' can grant the "
-                + $"action '{action}' on ttd/myapp to others than the app owner 'ttd'. The data types a signing task "
-                + "keeps its signatures and signee states in require the action, which keeps that data to the app "
-                + "when the policy grants the action to the service owner only. Name an action of their own in "
-                + "actionRequiredToRead and actionRequiredToWrite of those data types.",
-            Assert.Single(result.Todos)
+                + $"action '{action}' on ttd/myapp to others than the app owner 'ttd'. {whatToDo}",
+            Assert.Single(result.Todos, todo => todo.Contains($"'{action}'", StringComparison.Ordinal))
         );
     }
 

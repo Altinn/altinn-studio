@@ -110,10 +110,14 @@ writes that data as the service owner, and users still see who has signed throug
 data holds national identity numbers. An app that hands the stored data itself to users on purpose, such as an
 `AttachmentList` that names the signature data type or code of the app's own that reads it for the user, needs a
 separate action in `actionRequiredToRead`, granted to those users and the service owner. That choice is the
-developer's, so ask instead of picking. If a TODO says a rule can grant the action of those data types to others than
-the app owner, give the data types an action of their own, and grant that action in `policy.xml` to the service owner
-only, since the upgrade has not checked an action you choose. If a TODO says the upgrade could not grant the action to
-the service owner, grant it in `policy.xml`.
+developer's, so ask instead of picking. If a TODO says a rule can grant an action of those data types to others than
+the app owner, it also says whether the data types require the action to read, to write or both. For an action they
+require to write, give the data types an action of their own in `actionRequiredToWrite`, and grant that action in
+`policy.xml` to the service owner only, since the upgrade has not checked an action you choose. For an action they
+require to read, ask the developer first whether those users are to read the stored data: if so, the read action stays
+separate from the write action and granted to those users and the service owner only, and if not, it gets an action of
+its own in the same way. If a TODO says the upgrade could not grant the action to the service owner, grant it in
+`policy.xml`.
 
 Maskinporten needs deliberate handling. A v9 app has **one** Maskinporten identity and never configures its own
 credentials: it reads whatever the platform provisions for it. Deployed, that is the client Studio provisions. On a

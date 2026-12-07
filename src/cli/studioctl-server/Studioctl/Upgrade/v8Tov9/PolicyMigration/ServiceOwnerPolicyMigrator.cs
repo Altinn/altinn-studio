@@ -81,8 +81,11 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// writes those data types as the service owner. Unlike <see cref="Migrate"/>, a policy that could not be
     /// read leaves a to-do, since the data types require the actions whether or not the policy grants them.
     /// </summary>
-    public Task<MigrationResult> GrantSigningDataActions(IReadOnlyList<string> actions) =>
-        Grant(SigningData(actions), () => actions);
+    public Task<MigrationResult> GrantSigningDataActions(IReadOnlyList<SigningDataAction> actions)
+    {
+        var names = actions.Select(action => action.Action).ToList();
+        return Grant(SigningData(actions, names), () => names);
+    }
 
     /// <param name="actions">Read after the application metadata, which <see cref="RequiredActions"/> needs.</param>
     private async Task<MigrationResult> Grant(Purpose purpose, Func<IReadOnlyList<string>> actions)
@@ -157,7 +160,7 @@ internal sealed class ServiceOwnerPolicyMigrator
 
                 _messages.Todo(
                     $"In policy.xml, rule(s) {string.Join(", ", rules)} can grant the action '{action}' on "
-                        + $"{orgValue}/{appValue} to others than the app owner '{orgValue}'. {ownerOnly}"
+                        + $"{orgValue}/{appValue} to others than the app owner '{orgValue}'. {ownerOnly(action)}"
                 );
             }
         }
@@ -265,9 +268,12 @@ internal sealed class ServiceOwnerPolicyMigrator
             + "the service owner rather than in-app as the current user."
     );
 
-    private static Purpose SigningData(IReadOnlyList<string> actions)
+    private static Purpose SigningData(IReadOnlyList<SigningDataAction> actions, IReadOnlyList<string> names)
     {
-        var listed = string.Join(", ", actions);
+        const string require =
+            "The data types a signing task keeps its signatures and signee states in require the action";
+        const string ownerOnly = "when the policy grants the action to the service owner only.";
+        var listed = string.Join(", ", names);
         return new(
             Name: $"granting the service owner the action(s) [{listed}]",
             ManualFix: $"Grant the action(s) [{listed}] to the service owner in policy.xml: the data types a signing "
@@ -275,10 +281,21 @@ internal sealed class ServiceOwnerPolicyMigrator
                 + "data types as the service owner.",
             SkippedLeavesWork: true,
             CompletesAtEndEvent: false,
-            OwnerOnly: "The data types a signing task keeps its signatures and signee states in require the action, "
-                + "which keeps that data to the app when the policy grants the action to the service owner only. "
-                + "Name an action of their own in actionRequiredToRead and actionRequiredToWrite of those data "
-                + "types.",
+            OwnerOnly: name =>
+                actions.First(action => action.Action == name) switch
+                {
+                    { ToWrite: false } => $"{require} to read, which keeps the stored data to the app {ownerOnly} The "
+                        + "stored data holds national identity numbers. If users are to read it, see that the rule(s) "
+                        + "grant the action to those users and the service owner only. If not, name an action of "
+                        + "their own in actionRequiredToRead of those data types.",
+                    { ToRead: false } => $"{require} to write, which leaves writing that data to the app {ownerOnly} "
+                        + "Name an action of their own in actionRequiredToWrite of those data types.",
+                    _ => $"{require} to read and to write, which keeps that data to the app {ownerOnly} Name an "
+                        + "action of their own in actionRequiredToRead and actionRequiredToWrite of those data types. "
+                        + "If users are to read the stored data, which holds national identity numbers, name a "
+                        + "separate action in actionRequiredToRead and grant that one to those users and the service "
+                        + "owner.",
+                },
             Requirement: "which the app needs to read and write the signatures and signee states of its signing tasks",
             Reason: "The data types a signing task keeps its signatures and signee states in require these actions, "
                 + "and the app reads and writes them as the service owner.",
@@ -301,8 +318,8 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// grant that holds in any process state counts.
     /// </param>
     /// <param name="OwnerOnly">
-    /// Why the actions are for the service owner only and what to do when a rule can grant one to others, or null
-    /// when others may have them too.
+    /// Why an action is for the service owner only and what to do when a rule can grant it to others, or null
+    /// when others may have the actions too.
     /// </param>
     /// <param name="Requirement">Ends the request to check a policy with Deny rules by hand.</param>
     /// <param name="Reason">Why the rule was added, for the upgrade's output.</param>
@@ -314,11 +331,14 @@ internal sealed class ServiceOwnerPolicyMigrator
         string ManualFix,
         bool SkippedLeavesWork,
         bool CompletesAtEndEvent,
-        string? OwnerOnly,
+        Func<string, string>? OwnerOnly,
         string Requirement,
         string Reason,
         Func<string, string, IReadOnlyList<string>, string> RuleDescription
     );
+
+    /// <summary>An action that the data types of a signing task require, and what they require it for.</summary>
+    internal sealed record SigningDataAction(string Action, bool ToRead, bool ToWrite);
 
     /// <summary>
     /// The baseline actions, plus <c>delete</c> when the app deletes its instances at process end.

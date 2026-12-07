@@ -171,9 +171,19 @@ internal static class SigningSetupMigration
 
         // Before the data types are written: they require the actions from then on, whatever the policy grants.
         var requiredActions = signingDataTypes
-            .SelectMany(dataType => new[] { dataType.ReadAction?.Action, dataType.WriteAction?.Action })
-            .Select(action => action ?? DefaultAction)
-            .Distinct(StringComparer.Ordinal)
+            .SelectMany(dataType =>
+                new[]
+                {
+                    (Action: dataType.ReadAction?.Action ?? DefaultAction, ToRead: true),
+                    (Action: dataType.WriteAction?.Action ?? DefaultAction, ToRead: false),
+                }
+            )
+            .GroupBy(required => required.Action, StringComparer.Ordinal)
+            .Select(required => new ServiceOwnerPolicyMigrator.SigningDataAction(
+                required.Key,
+                ToRead: required.Any(use => use.ToRead),
+                ToWrite: required.Any(use => !use.ToRead)
+            ))
             .ToList();
         IReadOnlyList<UpgradeMessage> policyMessages =
             requiredActions.Count > 0
