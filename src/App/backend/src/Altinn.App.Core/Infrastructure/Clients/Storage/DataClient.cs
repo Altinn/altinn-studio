@@ -822,10 +822,9 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         }
 
         _logger.LogError(
-            "Storing attachment for instance {InstanceId} failed with status code {StatusCode} - content {Content}",
+            "Storing attachment for instance {InstanceId} failed with status code {StatusCode}",
             instanceId,
-            response.StatusCode,
-            await response.Content.ReadAsStringAsync(cts.Token)
+            response.StatusCode
         );
         throw await PlatformHttpException.Create(response, cts.Token);
     }

@@ -76,9 +76,8 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
 
             _logger.LogError(
                 e,
-                "Failed to send correspondence: status={StatusCode} response={Response}",
-                requestException?.HttpStatusCode.ToString() ?? "Unknown",
-                requestException?.ResponseBody ?? "No response body"
+                "Failed to send correspondence: status={StatusCode}",
+                requestException?.HttpStatusCode.ToString() ?? "Unknown"
             );
 
             activity?.Errored(e, requestException?.ProblemDetails?.Detail);
@@ -120,9 +119,8 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
 
             _logger.LogError(
                 e,
-                "Failed to fetch correspondence status: status={StatusCode} response={Response}",
-                requestException?.HttpStatusCode.ToString() ?? "Unknown",
-                requestException?.ResponseBody ?? "No response body"
+                "Failed to fetch correspondence status: status={StatusCode}",
+                requestException?.HttpStatusCode.ToString() ?? "Unknown"
             );
 
             activity?.Errored(e, requestException?.ProblemDetails?.Detail);
@@ -449,8 +447,6 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
                 responseBody
             );
         }
-
-        _logger.LogDebug("Correspondence request succeeded: {Response}", responseBody);
 
         try
         {

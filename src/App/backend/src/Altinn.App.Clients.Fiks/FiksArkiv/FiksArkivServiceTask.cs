@@ -251,12 +251,10 @@ internal sealed class FiksArkivServiceTask : IServiceTask
     private ServiceTaskResult HandleArchiveError(FiksArkivReceivedMessage message)
     {
         _logger.LogError(
-            "Fiks Arkiv message {MessageType}:{MessageId} is an error response: {MessageContent}",
+            "Fiks Arkiv message {MessageType}:{MessageId} is an error response with {PayloadCount} payload(s)",
             message.MessageType,
             message.MessageId,
-            message.Payloads.Count > 0
-                ? message.Payloads.Select(x => x.Content)
-                : (IEnumerable<string>)["Message contains no content."]
+            message.Payloads.Count
         );
 
         // The archive will not answer differently if asked again, so the task ends down the errorHandling path:
@@ -386,7 +384,7 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         }
         catch (FiksArkivException e)
         {
-            _logger.LogError(e, "{Exception}: {Content}", e.Message, payload);
+            _logger.LogError(e, "Could not read a Fiks Arkiv payload of message type {MessageType}", messageType);
         }
         catch (Exception e)
         {

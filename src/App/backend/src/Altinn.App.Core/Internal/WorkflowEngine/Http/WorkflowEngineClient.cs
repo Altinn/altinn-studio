@@ -55,12 +55,10 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
         using HttpResponseMessage response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            string body = await response.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogError(
-                "Workflow engine enqueue failed with status {StatusCode}. URL: {Url}. Response body: {Body}",
+                "Workflow engine enqueue failed with status {StatusCode}. URL: {Url}",
                 response.StatusCode,
-                url,
-                body
+                url
             );
         }
         response.EnsureSuccessStatusCode();
@@ -278,12 +276,10 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
 
         if (!response.IsSuccessStatusCode)
         {
-            string body = await response.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogError(
-                "Workflow engine mailbox mint failed with status {StatusCode}. URL: {Url}. Response body: {Body}",
+                "Workflow engine mailbox mint failed with status {StatusCode}. URL: {Url}",
                 response.StatusCode,
-                url,
-                body
+                url
             );
         }
         response.EnsureSuccessStatusCode();
@@ -320,12 +316,10 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
 
         if (!response.IsSuccessStatusCode)
         {
-            string body = await response.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogError(
-                "Workflow engine mailbox close failed with status {StatusCode}. URL: {Url}. Response body: {Body}",
+                "Workflow engine mailbox close failed with status {StatusCode}. URL: {Url}",
                 response.StatusCode,
-                url,
-                body
+                url
             );
         }
         response.EnsureSuccessStatusCode();

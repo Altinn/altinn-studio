@@ -356,9 +356,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
             return CreateInstanceResult(createdInstance, response);
         }
 
-        _logger.LogError(
-            $"Unable to create instance {response.StatusCode} - {await response.Content.ReadAsStringAsync(CancellationToken.None)}"
-        );
+        _logger.LogError("Creating an instance failed with status code {StatusCode}", response.StatusCode);
         throw await PlatformHttpException.Create(response, cancellationToken);
     }
 
