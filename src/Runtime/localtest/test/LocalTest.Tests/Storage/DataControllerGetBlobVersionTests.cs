@@ -449,6 +449,7 @@ public sealed class DataControllerGetBlobVersionTests
     private static IAuthorization Authorization(Access access)
     {
         var authorization = new Mock<IAuthorization>(MockBehavior.Strict);
+        authorization.Setup(service => service.IsCalledByApp(It.IsAny<Instance>())).Returns(false);
         authorization
             .Setup(service =>
                 service.AuthorizeInstanceAction(
