@@ -277,6 +277,7 @@ func operatorGraph(projectRoot string, runtime *kind.KindContainerRuntime) (*res
 	}
 	// After what devenv gives apps, whose vault credential has no service principal.
 	bundle, keyVaultTLS, err := keyVaultFake(
+		filepath.Join(projectRoot, ".cache"),
 		envBundle, runtime.ClusterRef(), []resource.ResourceRef{runtime.BaseInfrastructureRef(), runtime.AppsRef()},
 	)
 	if err != nil {

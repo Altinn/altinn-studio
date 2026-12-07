@@ -96,8 +96,10 @@ type Reconciler struct {
 	// started, successful or not. An outcome of a listing that started earlier is dropped.
 	listedAt    time.Time
 	listStarted time.Time
-	runtime     rt.Runtime
-	k8sClient   client.Client
+	// listErr is the error of the listing whose outcome was last kept, if it failed.
+	listErr   error
+	runtime   rt.Runtime
+	k8sClient client.Client
 	// apiReader reads past the manager's cache.
 	apiReader client.Reader
 	newClient ClientFactory
@@ -183,8 +185,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	r.setState(req.NamespacedName, outcome)
 	if err != nil {
 		commontelemetry.SetError(span, errorType(err), err)
-		if errors.Is(err, errDeployment) || errors.Is(err, errNotOwned) || errors.Is(err, errTooLarge) {
-			// Only a new release or a change to the Secret fixes these, and both start a run.
+		if errors.Is(err, errDeployment) || errors.Is(err, errTooLarge) {
+			// Only a new release or a change to the Secret fixes these, and both start a run. A Secret that is not
+			// the operator's is tried again: its deletion starts no run, since the release does not own it.
 			//nolint:wrapcheck // controller-runtime reads a terminal error as it is.
 			return ctrl.Result{}, reconcile.TerminalError(err)
 		}
@@ -197,15 +200,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2.HelmRelease) (state, error) {
 	deployment, err := apprelease.ReadAppReleaseDeployment(release)
 	if err != nil {
-		return stateWaiting, fmt.Errorf("%w: %w", errDeployment, err)
+		return r.stateUnwritten(ctx, release), fmt.Errorf("%w: %w", errDeployment, err)
 	}
 	onVersion, err := deployment.Release(r.contract)
 	if err != nil {
-		return stateWaiting, fmt.Errorf("%w: %w", errDeployment, err)
+		return r.stateUnwritten(ctx, release), fmt.Errorf("%w: %w", errDeployment, err)
 	}
 	files := onVersion.Setup().RuntimeDirectory.AppSecrets.Files
 	if len(files) != 1 {
-		return stateWaiting, fmt.Errorf("%w: runtime version %d", errNoFile, onVersion.RuntimeVersion())
+		return r.stateUnwritten(ctx, release), fmt.Errorf("%w: runtime version %d", errNoFile,
+			onVersion.RuntimeVersion())
 	}
 	key := client.ObjectKey{Namespace: namespace, Name: secretName(deployment.ReleaseName())}
 	span.SetAttributes(attribute.String("altinn.operator.appsecretsync.secret", key.Name))
@@ -233,10 +237,41 @@ func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2
 		return failed, fmt.Errorf("%w: %d bytes", errTooLarge, len(content))
 	}
 	desired := r.desiredSecret(key, release, deployment, files[0].Name, content, deploymentHash)
-	if err := r.apply(ctx, release, current, desired); err != nil {
+	if err := r.apply(ctx, release, current, desired, outcome != stateNoVault); err != nil {
+		if errors.Is(err, errNoCredential) {
+			return stateKept, err
+		}
 		return failed, err
 	}
+	if outcome == stateNoVault {
+		return stateCurrent, nil
+	}
 	return outcome, nil
+}
+
+// stateUnwritten gives the state of an app whose run writes nothing: kept when the release has its Secret, and
+// waiting when it has none.
+func (r *Reconciler) stateUnwritten(ctx context.Context, release *helmv2.HelmRelease) state {
+	if _, found, err := r.releaseSecret(ctx, release); err == nil && found {
+		return stateKept
+	}
+	return stateWaiting
+}
+
+// releaseSecret gives the Secret the release owns under the name the chart mounts, and whether it has one.
+func (r *Reconciler) releaseSecret(ctx context.Context, release *helmv2.HelmRelease) (*corev1.Secret, bool, error) {
+	if release.Spec.ReleaseName == "" {
+		return nil, false, nil
+	}
+	secret := &corev1.Secret{}
+	key := client.ObjectKey{Namespace: namespace, Name: secretName(release.Spec.ReleaseName)}
+	if err := r.k8sClient.Get(ctx, key, secret); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("get the Secret: %w", err)
+	}
+	return secret, metav1.IsControlledBy(secret, release), nil
 }
 
 // content gives the app's file, from the latest listing of the vault, or from a new one when fresh is set.
@@ -250,7 +285,7 @@ func (r *Reconciler) content(
 	listing, err := r.currentListing(ctx, fresh)
 	if errors.Is(err, errNoCredential) && newApp {
 		// Without a vault, the app has no secrets.
-		return []byte("{}"), stateCurrent, nil
+		return []byte("{}"), stateNoVault, nil
 	}
 	if err != nil {
 		return nil, "", err
@@ -269,20 +304,25 @@ func (r *Reconciler) content(
 	return file.Content(), stateIncomplete, nil
 }
 
-// apply creates the Secret, or updates it when its file, deployment hash or labels changed. The labels are how the
-// operator finds the Secret to delete it. An update that conflicts with a change since the Secret was read is tried
-// again on the Secret as the API server has it, as the operator's other controllers do.
+// apply creates the Secret, or updates it when its file, deployment hash or labels changed. An update that conflicts
+// with a change since the Secret was read is tried again on the Secret as the API server has it, as the operator's
+// other controllers do. fromVault is false for the file of a new app without a vault credential, which only a new
+// Secret gets: when the create finds the Secret there already, the cache had not seen it, and it stays as it is.
 func (r *Reconciler) apply(
 	ctx context.Context,
 	release *helmv2.HelmRelease,
 	current *corev1.Secret,
 	desired *corev1.Secret,
+	fromVault bool,
 ) error {
 	key := client.ObjectKeyFromObject(desired)
 	if current == nil {
 		existing, created, err := r.create(ctx, release, desired)
 		if created || err != nil {
 			return err
+		}
+		if !fromVault {
+			return fmt.Errorf("%w, and the app has the Secret %s already", errNoCredential, key.Name)
 		}
 		current = existing
 	}
@@ -403,30 +443,29 @@ func (r *Reconciler) desiredSecret(
 // removeSecret deletes the Secret of a HelmRelease that has no runtime version any more, once the release without
 // one has rolled out, so that no v9 pod still mounts it.
 func (r *Reconciler) removeSecret(ctx context.Context, release *helmv2.HelmRelease) error {
-	if release.Status.ObservedGeneration != release.Generation ||
-		!apimeta.IsStatusConditionTrue(release.Status.Conditions, "Ready") {
+	if !rolledOut(release) {
 		return nil
 	}
-	secrets := &corev1.SecretList{}
-	if err := r.k8sClient.List(ctx, secrets,
-		client.InNamespace(namespace), client.MatchingLabels{managedByLabel: managedBy},
-	); err != nil {
-		return fmt.Errorf("list the operator's Secrets: %w", err)
+	secret, found, err := r.releaseSecret(ctx, release)
+	if err != nil || !found {
+		return err
 	}
-	for i := range secrets.Items {
-		secret := &secrets.Items[i]
-		if !metav1.IsControlledBy(secret, release) {
-			continue
-		}
-		// The UID makes sure the Secret deleted is the one the cache showed, and not another that took its name.
-		err := r.k8sClient.Delete(ctx, secret, client.Preconditions{UID: &secret.UID})
-		if client.IgnoreNotFound(err) != nil {
-			return fmt.Errorf("delete the Secret %s: %w", secret.Name, err)
-		}
-		log.FromContext(ctx).Info("deleted the app secrets of a release without a runtime version",
-			"helmRelease", release.Name, "secret", secret.Name)
+	// The UID makes sure the Secret deleted is the one the cache showed, and not another that took its name.
+	err = r.k8sClient.Delete(ctx, secret, client.Preconditions{UID: &secret.UID})
+	if client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("delete the Secret %s: %w", secret.Name, err)
 	}
+	log.FromContext(ctx).Info("deleted the app secrets of a release without a runtime version",
+		"helmRelease", release.Name, "secret", secret.Name)
 	return nil
+}
+
+// rolledOut tells whether helm-controller has rolled out the release's generation: it is Ready at that generation.
+// A suspended release has not, though helm-controller records its generation as observed and leaves Ready as it was.
+func rolledOut(release *helmv2.HelmRelease) bool {
+	ready := apimeta.FindStatusCondition(release.Status.Conditions, "Ready")
+	return !release.Spec.Suspend && release.Status.ObservedGeneration == release.Generation && ready != nil &&
+		ready.Status == metav1.ConditionTrue && ready.ObservedGeneration == release.Generation
 }
 
 // currentListing gives the poller's latest listing, or lists the vault when fresh is set, or when the latest listing
@@ -447,26 +486,35 @@ func (r *Reconciler) currentListing(ctx context.Context, fresh bool) (*appsecret
 }
 
 // list lists the vault, and keeps the outcome unless a listing that started later already has: a listing for the
-// latest listing, or none after a failure, so that no run writes from a listing the vault has since refused.
+// latest listing, or none after a failure, so that no run writes from a listing the vault has since refused. A listing
+// that a later one replaced gives the later one's outcome instead.
 func (r *Reconciler) list(ctx context.Context, vault *appsecrets.Vault) (*appsecrets.Listing, error) {
 	started := r.runtime.GetClock().Now()
 	listing, err := vault.List(ctx)
 
 	r.mu.Lock()
-	if r.vault == vault && !started.Before(r.listStarted) {
-		r.listStarted = started
+	replaced := r.vault == vault && started.Before(r.listStarted)
+	if r.vault == vault && !replaced {
+		r.listStarted, r.listErr = started, err
 		if err != nil {
 			r.listing = nil
 		} else {
 			r.listing, r.listedAt = listing, started
 		}
 	}
+	latest, latestErr := r.listing, r.listErr
 	r.mu.Unlock()
 
-	if err != nil {
+	switch {
+	case err != nil:
 		return nil, fmt.Errorf("list the vault: %w", err)
+	case replaced && latest != nil:
+		return latest, nil
+	case replaced && latestErr != nil:
+		return nil, fmt.Errorf("list the vault: a later listing failed: %w", latestErr)
+	default:
+		return listing, nil
 	}
-	return listing, nil
 }
 
 // currentVault gives the vault of the cluster's credential. It makes a new client when the credential changes.

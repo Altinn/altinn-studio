@@ -31,4 +31,6 @@ models can't drift apart.
 writes from the service owner's vault. Each case has the vault's secrets, the app's `secrets` setting, the file, the
 configuration a .NET app reads from it, and the listed names the vault does not have. The operator's tests write the
 file, and a .NET test reads it with the JSON configuration provider. The configuration is what the Key Vault
-configuration provider reads from the same vault, so a v9 app gets the keys a v8 app reads from Key Vault.
+configuration provider gives for the secrets the case selects, so the keys convert as the provider converts them. It
+is not what a v8 app reads: a v8 app loads every enabled secret in the vault under its whole name, so its own
+`<app>--Key` is `<app>:Key` there, and `Key` here.

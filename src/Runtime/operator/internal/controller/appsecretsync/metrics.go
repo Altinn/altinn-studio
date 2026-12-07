@@ -23,6 +23,9 @@ const (
 	stateKept state = "kept"
 	// stateWaiting is an app without a Secret, whose pods cannot start.
 	stateWaiting state = "waiting"
+	// stateNoVault is the file of a new app in a cluster without a vault credential, which has no secrets. It is not
+	// recorded: the app is current once its Secret is written.
+	stateNoVault state = "no-vault"
 )
 
 // The operator's dashboard queries these names.

@@ -41,6 +41,12 @@ import (
 	"altinn.studio/operator/internal/operatorcontext"
 )
 
+// The error types the tests expect, as errorType names them.
+const (
+	errorVaultRefused         = "vault_refused"
+	errorDeploymentUnreadable = "app_release_deployment_unreadable"
+)
+
 const (
 	appSecretsName = "ttd-some-app-deployment-app-secrets"
 	fileName       = "secrets.json"
@@ -143,6 +149,24 @@ func helmReleaseOf(t *testing.T, appName, secrets, tag string) *helmv2.HelmRelea
 	return release
 }
 
+// rollout gives the release the status helm-controller records: whether it is suspended, the generation it observed,
+// and the generation its Ready condition is at.
+func (h *harness) rollout(t *testing.T, release *helmv2.HelmRelease, suspend bool, observed, readyObserved int64) {
+	t.Helper()
+	release.Spec.Suspend = suspend
+	if err := h.k8s.Update(t.Context(), release); err != nil {
+		t.Fatal(err)
+	}
+	release.Status.ObservedGeneration = observed
+	release.Status.Conditions = []metav1.Condition{{
+		Type: "Ready", Status: metav1.ConditionTrue, Reason: "Succeeded", LastTransitionTime: metav1.Now(),
+		ObservedGeneration: readyObserved,
+	}}
+	if err := h.k8s.Status().Update(t.Context(), release); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // readyWithoutRuntimeVersion moves the release back to a release without a runtime version, and makes it Ready at
 // its generation, as Flux does once the release has rolled out.
 func (h *harness) readyWithoutRuntimeVersion(t *testing.T, release *helmv2.HelmRelease) *helmv2.HelmRelease {
@@ -161,6 +185,7 @@ func (h *harness) readyWithoutRuntimeVersion(t *testing.T, release *helmv2.HelmR
 	current.Status.ObservedGeneration = current.Generation
 	current.Status.Conditions = []metav1.Condition{{
 		Type: "Ready", Status: metav1.ConditionTrue, Reason: "Succeeded", LastTransitionTime: metav1.Now(),
+		ObservedGeneration: current.Generation,
 	}}
 	if err := h.k8s.Status().Update(t.Context(), current); err != nil {
 		t.Fatal(err)
@@ -347,7 +372,7 @@ func TestReconcile_ForgetsTheListingWhenAPollFails(t *testing.T) {
 
 	err := h.reconcile(t, release)
 
-	if errorType(err) != "vault_refused" {
+	if errorType(err) != errorVaultRefused {
 		t.Errorf("error = %v, want vault_refused", err)
 	}
 	assertFile(t, h.secret(t), `{"ApiKey":"first"}`)
@@ -362,7 +387,7 @@ func TestReconcile_KeepsTheSecretWhenTheVaultFails(t *testing.T) {
 		{
 			name:      "listing refused",
 			fail:      func(v *fakes.FakeKeyVaultClient) { v.SetListError(0, fakes.ForbiddenError()) },
-			errorType: "vault_refused",
+			errorType: errorVaultRefused,
 		},
 		{
 			name:      "no answer",
@@ -451,7 +476,7 @@ func TestReconcile_AsksTheAPIServerBeforeANewAppGetsNoSecrets(t *testing.T) {
 
 	err := h.reconcile(t, release)
 
-	if errorType(err) != "vault_refused" {
+	if errorType(err) != errorVaultRefused {
 		t.Errorf("error = %v, want vault_refused", err)
 	}
 	if h.secret(t) != nil {
@@ -503,8 +528,9 @@ func TestReconcile_LeavesASecretThatIsNotItsOwn(t *testing.T) {
 
 	err := h.reconcile(t, release)
 
-	if !errors.Is(err, reconcile.TerminalError(nil)) || errorType(err) != "secret_not_owned" {
-		t.Errorf("error = %v, want a terminal secret_not_owned", err)
+	// Tried again, since the other Secret's deletion starts no run.
+	if errors.Is(err, reconcile.TerminalError(nil)) || errorType(err) != "secret_not_owned" {
+		t.Errorf("error = %v, want secret_not_owned, tried again", err)
 	}
 	if got := h.secret(t).Data; string(got["other"]) != "data" || len(got) != 1 {
 		t.Errorf("the Secret changed: %v", got)
@@ -530,7 +556,7 @@ func TestReconcile_RefusesADeploymentItCannotRead(t *testing.T) {
 
 	err := h.reconcile(t, release)
 
-	if !errors.Is(err, reconcile.TerminalError(nil)) || errorType(err) != "app_release_deployment_unreadable" {
+	if !errors.Is(err, reconcile.TerminalError(nil)) || errorType(err) != errorDeploymentUnreadable {
 		t.Errorf("error = %v, want a terminal app_release_deployment_unreadable", err)
 	}
 	if h.secret(t) != nil || h.state(release) != stateWaiting {
@@ -557,32 +583,35 @@ func TestReconcile_DeletesTheSecretOnceAReleaseWithoutARuntimeVersionIsReady(t *
 		t.Fatal(err)
 	}
 
-	// While the release without a runtime version rolls out, v9 pods still mount the Secret: the release is not
-	// ready, or is ready only at the generation before.
+	// While the release without a runtime version rolls out, v9 pods still mount the Secret. It has rolled out when
+	// helm-controller has observed its generation and its Ready condition is at that generation. A suspended release
+	// is not rolled out: helm-controller records its generation as observed, and leaves Ready as it was.
 	if err := h.reconcile(t, current); err != nil {
 		t.Fatal(err)
 	}
 	if h.secret(t) == nil {
 		t.Fatal("the Secret was deleted before the release was ready")
 	}
-	current.Status.ObservedGeneration = current.Generation - 1
-	current.Status.Conditions = []metav1.Condition{{
-		Type: "Ready", Status: metav1.ConditionTrue, Reason: "Succeeded", LastTransitionTime: metav1.Now(),
-	}}
-	if err := h.k8s.Status().Update(t.Context(), current); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.reconcile(t, current); err != nil {
-		t.Fatal(err)
-	}
-	if h.secret(t) == nil {
-		t.Fatal("the Secret was deleted while the release was ready only at the generation before")
+	generation := current.Generation
+	for _, notYet := range []struct {
+		name                    string
+		observed, readyObserved int64
+		suspend                 bool
+	}{
+		{name: "ready at the generation before", observed: generation - 1, readyObserved: generation - 1},
+		{name: "ready before, generation observed", observed: generation, readyObserved: generation - 1},
+		{name: "suspended", observed: generation, readyObserved: generation, suspend: true},
+	} {
+		h.rollout(t, current, notYet.suspend, notYet.observed, notYet.readyObserved)
+		if err := h.reconcile(t, current); err != nil {
+			t.Fatal(err)
+		}
+		if h.secret(t) == nil {
+			t.Fatalf("the Secret was deleted while the release was %s", notYet.name)
+		}
 	}
 
-	current.Status.ObservedGeneration = current.Generation
-	if err := h.k8s.Status().Update(t.Context(), current); err != nil {
-		t.Fatal(err)
-	}
+	h.rollout(t, current, false, generation, generation)
 	if err := h.reconcile(t, current); err != nil {
 		t.Fatal(err)
 	}
@@ -797,7 +826,7 @@ func TestReconcile_WaitsOnARuntimeVersionItDoesNotKnow(t *testing.T) {
 
 	err = h.reconcile(t, release)
 
-	if !errors.Is(err, reconcile.TerminalError(nil)) || errorType(err) != "app_release_deployment_unreadable" {
+	if !errors.Is(err, reconcile.TerminalError(nil)) || errorType(err) != errorDeploymentUnreadable {
 		t.Errorf("error = %v, want a terminal app_release_deployment_unreadable", err)
 	}
 	if h.secret(t) != nil || h.state(release) != stateWaiting {
@@ -823,6 +852,113 @@ func TestReconcile_RefusesACredentialSecretWithoutItsKey(t *testing.T) {
 	}
 	if h.clients != 0 {
 		t.Errorf("made %d clients, want none", h.clients)
+	}
+}
+
+// The Secret to delete is the one the chart mounts for the release, found by its name, so a label someone removed does
+// not keep it.
+func TestReconcile_DeletesTheSecretWithoutItsLabel(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+	secret := h.secret(t)
+	delete(secret.Labels, managedByLabel)
+	if err := h.k8s.Update(t.Context(), secret); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.reconcile(t, h.readyWithoutRuntimeVersion(t, release)); err != nil {
+		t.Fatal(err)
+	}
+
+	if h.secret(t) != nil {
+		t.Error("the Secret is still there")
+	}
+}
+
+// Without a credential, only a new app gets an empty file. When the create finds the app's Secret, which the cache had
+// not seen yet, the Secret stays as it is.
+func TestReconcile_KeepsASecretTheCacheHasNotSeenWithoutACredential(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	h.vault.SetSecret("some-app--ApiKey", "first")
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.k8s.Delete(t.Context(), credential()); err != nil {
+		t.Fatal(err)
+	}
+	h.intercept(t, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object,
+			opts ...client.GetOption,
+		) error {
+			if key.Name == appSecretsName {
+				return apierrors.NewNotFound(corev1.Resource("secrets"), key.Name)
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+
+	err := h.reconcile(t, release)
+
+	if errorType(err) != "credential_missing" {
+		t.Errorf("error = %v, want credential_missing", err)
+	}
+	assertFile(t, h.secret(t), `{"ApiKey":"first"}`)
+	if h.state(release) != stateKept {
+		t.Errorf("state = %q, want %q", h.state(release), stateKept)
+	}
+}
+
+// A run that writes nothing keeps the app's Secret, and the gauge counts the app as kept, not as waiting.
+func TestReconcile_KeepsTheSecretOfADeploymentItCannotRead(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+	current := &helmv2.HelmRelease{}
+	if err := h.k8s.Get(t.Context(), client.ObjectKeyFromObject(release), current); err != nil {
+		t.Fatal(err)
+	}
+	current.Annotations[apprelease.AppReleaseDeploymentAnnotation] =
+		`{"apiVersion":"resources.altinn.studio/v2","kind":"AppReleaseDeployment"}`
+	if err := h.k8s.Update(t.Context(), current); err != nil {
+		t.Fatal(err)
+	}
+
+	err := h.reconcile(t, current)
+
+	if errorType(err) != errorDeploymentUnreadable {
+		t.Errorf("error = %v, want app_release_deployment_unreadable", err)
+	}
+	if h.secret(t) == nil || h.state(release) != stateKept {
+		t.Errorf("want the Secret kept, got state %q", h.state(release))
+	}
+}
+
+// A run's own listing that a later failed listing replaced gives that failure: the vault has refused the operator
+// since, so the run writes nothing from it.
+func TestReconcile_WritesNothingFromAListingALaterFailureReplaced(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	h.vault.SetSecret("some-app--ApiKey", "value")
+	h.vault.OnList(func() {
+		h.clock.Advance(time.Second)
+		h.vault.SetListError(0, fakes.ForbiddenError())
+		(&poller{reconciler: h.reconciler}).poll(t.Context())
+		h.vault.SetListError(0, nil)
+	})
+
+	err := h.reconcile(t, release)
+
+	if errorType(err) != errorVaultRefused {
+		t.Errorf("error = %v, want vault_refused", err)
+	}
+	if h.secret(t) != nil {
+		t.Error("a Secret was written from the replaced listing")
 	}
 }
 
