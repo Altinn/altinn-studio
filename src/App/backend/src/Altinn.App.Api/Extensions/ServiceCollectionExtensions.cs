@@ -17,6 +17,7 @@ using Altinn.App.Core.Features.Bootstrap;
 using Altinn.App.Core.Features.Correspondence.Extensions;
 using Altinn.App.Core.Features.Maskinporten.Extensions;
 using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Runtime;
 using Altinn.Common.PEP.Authorization;
 using Altinn.Common.PEP.Clients;
 using Altinn.Studio.Common;
@@ -95,6 +96,7 @@ public static class ServiceCollectionExtensions
             AppConfiguration.Add(configBuilder, env);
         }
         services.AddHostedService<AppConfigurationCheck>();
+        services.AddHostedService<RuntimeConfigurationCheck>();
 
         services.AddMemoryCache();
         services.AddHealthChecks().AddCheck<HealthCheck>("default_health_check");

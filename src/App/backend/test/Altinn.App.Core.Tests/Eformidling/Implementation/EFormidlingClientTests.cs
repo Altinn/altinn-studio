@@ -77,7 +77,9 @@ public class EFormidlingClientTests
         services.AddSingleton(appMetadata.Object);
         services.AddSingleton(accessTokenGenerator.Object);
         services.AddSingleton(tokenResolver.Object);
-        services.AddSingleton(Options.Create(new PlatformSettings { SubscriptionKey = "subscription-key" }));
+        services.AddSingleton(
+            Options.Create(TestRuntimeConfiguration.Fill(new PlatformSettings { SubscriptionKey = "subscription-key" }))
+        );
         services.AddSingleton(Options.Create(new EFormidlingClientSettings { BaseUrl = baseUrl }));
 
         var httpClient = new HttpClient(handler.Object);

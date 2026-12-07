@@ -37,11 +37,13 @@ public class PdfServiceTests
         new() { }
     );
 
-    private readonly IOptions<GeneralSettings> _generalSettingsOptions = Options.Create<GeneralSettings>(
-        new() { HostName = HostName }
+    private readonly IOptions<GeneralSettings> _generalSettingsOptions = Options.Create(
+        TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = HostName })
     );
 
-    private readonly IOptions<PlatformSettings> _platformSettingsOptions = Options.Create<PlatformSettings>(new() { });
+    private readonly IOptions<PlatformSettings> _platformSettingsOptions = Options.Create(
+        TestRuntimeConfiguration.PlatformSettings()
+    );
 
     public PdfServiceTests(ITestOutputHelper outputHelper)
     {

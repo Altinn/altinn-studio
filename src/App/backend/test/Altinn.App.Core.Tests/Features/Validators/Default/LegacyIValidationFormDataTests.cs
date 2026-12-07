@@ -40,7 +40,7 @@ public class LegacyIValidationFormDataTests
 
     public LegacyIValidationFormDataTests()
     {
-        var generalSettings = new GeneralSettings();
+        var generalSettings = TestRuntimeConfiguration.GeneralSettings();
         _validator = new LegacyIInstanceValidatorFormDataValidator(
             Microsoft.Extensions.Options.Options.Create(generalSettings),
             _instanceValidator.Object

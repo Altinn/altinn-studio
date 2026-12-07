@@ -14,17 +14,20 @@ internal class PlatformFrontendSettings
     /// <summary>
     /// URL for the postal codes registry.
     /// </summary>
-    public Uri PostalCodesUrl { get; set; } = new("https://altinncdn.no/postcodes/registry.json");
+    // ! Runtime configuration supplies it, and the libraries refuse to start without it.
+    public Uri PostalCodesUrl { get; set; } = null!;
 
     /// <summary>
     /// URL for the Altinn logo SVG.
     /// </summary>
-    public Uri AltinnLogoUrl { get; set; } = new("https://altinncdn.no/img/Altinn-logo-blue.svg");
+    // ! Runtime configuration supplies it, and the libraries refuse to start without it.
+    public Uri AltinnLogoUrl { get; set; } = null!;
 
     /// <summary>
     /// URL for the help circle illustration SVG.
     /// </summary>
-    public Uri HelpCircleIllustrationUrl { get; set; } = new("https://altinncdn.no/img/illustration-help-circle.svg");
+    // ! Runtime configuration supplies it, and the libraries refuse to start without it.
+    public Uri HelpCircleIllustrationUrl { get; set; } = null!;
 
     /// <summary>
     /// URL that logs the user out of Altinn. Null shows the logout link as not configured.

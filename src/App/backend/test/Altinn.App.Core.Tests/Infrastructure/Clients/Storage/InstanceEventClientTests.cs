@@ -45,11 +45,13 @@ public class InstanceEventClientTests
         var services = new ServiceCollection();
         services.AddSingleton(
             Options.Create(
-                new PlatformSettings
-                {
-                    ApiStorageEndpoint = "https://local.platform.altinn.no/api/storage/",
-                    SubscriptionKey = "test-subscription-key",
-                }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings
+                    {
+                        ApiStorageEndpoint = "https://local.platform.altinn.no/api/storage/",
+                        SubscriptionKey = "test-subscription-key",
+                    }
+                )
             )
         );
         services.AddSingleton(tokenResolver.Object);

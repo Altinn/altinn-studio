@@ -26,7 +26,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
     private static readonly Guid _idempotentKey = Guid.Parse("0f8b8d5e-2b6a-4c3e-9a51-5f0d3c2e7a11");
 
     private readonly IOptions<GeneralSettings> _generalSettings = Microsoft.Extensions.Options.Options.Create(
-        new GeneralSettings()
+        TestRuntimeConfiguration.GeneralSettings()
     );
 
     private static OrganizationNumber GetOrgNumber(int index) =>

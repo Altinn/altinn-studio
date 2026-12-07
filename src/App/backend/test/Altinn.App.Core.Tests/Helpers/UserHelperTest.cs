@@ -17,7 +17,9 @@ public class UserHelperTest
 {
     private sealed record Fixture(WebApplication App) : IAsyncDisposable
     {
-        public readonly IOptions<GeneralSettings> GeneralSettings = Options.Create(new GeneralSettings());
+        public readonly IOptions<GeneralSettings> GeneralSettings = Options.Create(
+            TestRuntimeConfiguration.GeneralSettings()
+        );
         public IProfileClient ProfileClientMock => App.Services.GetRequiredService<IProfileClient>();
         public IAltinnPartyClient AltinnPartyClientMock => App.Services.GetRequiredService<IAltinnPartyClient>();
 

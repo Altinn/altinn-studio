@@ -29,7 +29,9 @@ public class SignClientTests
     public SignClientTests()
     {
         platformSettingsOptions = Options.Create(
-            new PlatformSettings() { ApiStorageEndpoint = apiStorageEndpoint, SubscriptionKey = "test" }
+            TestRuntimeConfiguration.Fill(
+                new PlatformSettings() { ApiStorageEndpoint = apiStorageEndpoint, SubscriptionKey = "test" }
+            )
         );
 
         authenticationTokenResolver = new Mock<IAuthenticationTokenResolver>();

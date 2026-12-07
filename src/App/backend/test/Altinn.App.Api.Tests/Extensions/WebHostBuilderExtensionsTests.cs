@@ -115,7 +115,7 @@ public sealed class WebHostBuilderExtensionsTests
         // The Maskinporten startup check logs, and a container built without a host has no logging of its own.
         services.AddLogging();
         services.Configure<GeneralSettings>(configuration.GetSection("GeneralSettings"));
-        services.Configure<PlatformSettings>(_ => { });
+        services.Configure<PlatformSettings>(settings => TestRuntimeConfiguration.Fill(settings));
         services.AddMaskinportenSettings();
         using ServiceProvider serviceProvider = services.BuildStrictServiceProvider();
 

@@ -81,7 +81,9 @@ public class ProcessNextRequestFactoryTests
         var authContextMock = new Mock<IAuthenticationContext>();
         authContextMock.Setup(x => x.Current).Returns(authentication ?? TestAuthentication.GetUserAuthentication());
 
-        var appSettings = Options.Create(new AppSettings { RegisterEventsWithEventsComponent = registerEvents });
+        var appSettings = Options.Create(
+            TestRuntimeConfiguration.Fill(new AppSettings { RegisterEventsWithEventsComponent = registerEvents })
+        );
 
         var appMetadataMock = new Mock<IAppMetadata>();
         appMetadataMock

@@ -163,7 +163,7 @@ public class NotificationClientExceptionTests
     private static async Task Invoke(string client, HttpMessageHandler handler)
     {
         using var httpClient = new HttpClient(handler);
-        var settings = Microsoft.Extensions.Options.Options.Create(new PlatformSettings());
+        var settings = Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.PlatformSettings());
 
         var appMetadata = new Mock<IAppMetadata>();
         appMetadata.Setup(a => a.ApplicationMetadata).Returns(new ApplicationMetadata("ttd/test-app"));

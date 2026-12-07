@@ -252,7 +252,7 @@ public class EmailNotificationClientTests
         services.AddSingleton<IAppMetadata>(new Mock<IAppMetadata>().Object);
         services.AddSingleton<IAccessTokenGenerator>(new Mock<IAccessTokenGenerator>().Object);
         services.AddSingleton<IOptions<PlatformSettings>>(
-            Microsoft.Extensions.Options.Options.Create(new PlatformSettings())
+            Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.PlatformSettings())
         );
         services.AddLogging(logging =>
         {

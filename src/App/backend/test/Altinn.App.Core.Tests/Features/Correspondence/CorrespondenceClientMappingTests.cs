@@ -572,7 +572,7 @@ public class CorrespondenceClientMappingTests
                 services.AddSingleton(mockHttpClientFactory.Object);
                 services.AddSingleton(mockMaskinportenClient.Object);
                 services.AddSingleton(authenticationContextMock.Object);
-                services.Configure<PlatformSettings>(_ => { });
+                services.Configure<PlatformSettings>(settings => TestRuntimeConfiguration.Fill(settings));
                 services.Configure<GeneralSettings>(options =>
                 {
                     options.HostName = "tt02.altinn.no";

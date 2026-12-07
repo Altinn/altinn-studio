@@ -246,7 +246,7 @@ public class NotificationCancelClientTests
         services.AddSingleton<IAccessTokenGenerator>(accessTokenGenerator.Object);
 
         services.AddSingleton<IOptions<PlatformSettings>>(
-            Microsoft.Extensions.Options.Options.Create(new PlatformSettings())
+            Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.PlatformSettings())
         );
 
         if (withTelemetry)
