@@ -2,4 +2,5 @@
 FROM docker.io/library/busybox:1.37@sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4
 RUN mkdir -p /www && echo Healthy > /www/health
 EXPOSE 5005
-CMD ["httpd", "-f", "-p", "5005", "-h", "/www"]
+# Stops on SIGTERM, as an app does. httpd as PID 1 would ignore it until the grace period ends.
+CMD ["sh", "-c", "httpd -f -p 5005 -h /www & trap 'kill $!; exit 0' TERM; wait"]

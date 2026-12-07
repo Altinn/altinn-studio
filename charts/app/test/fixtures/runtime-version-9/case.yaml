@@ -1,6 +1,9 @@
-# A release of runtime version 9. setupValues stand for what version 9's setup adds to the deploy's values.
+# A release of runtime version 9, which the deploy renders with the renderer from the image's labels. The app spec is
+# what Designer records for an app that autoscales, except in tt02.
 org: ttd
 app: runtime-version-9
-environments: [tt02]
-setupValues:
-  runtimeVersion: 9
+environments: [tt02, production]
+imageLabels:
+  studio.altinn.app-runtime.version: "9"
+  studio.altinn.forms-app.library.version: 9.0.0
+  studio.altinn.app.spec: '{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"autoscaling":{"min":2,"max":8,"cpuUtilization":70}},"vertical":{"fixed":{"requests":{"cpu":"100m"}}}},"secrets":{"names":["shared-api-key"]},"environments":{"tt02":{"scaling":{"horizontal":{"fixed":{"replicas":1}}}}}}}'

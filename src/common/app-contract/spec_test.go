@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"altinn.studio/common/domain/app"
+	"altinn.studio/common/domain/environment"
 )
 
 const (
@@ -61,7 +62,7 @@ func TestReadRecordReadsEachRecord(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertSameJSON(t, settings, spec.ForEnvironment("at22"))
+			assertSameJSON(t, settings, spec.ForEnvironment(environment.MustParse("at22")))
 		})
 	}
 }
@@ -79,8 +80,12 @@ func TestForEnvironmentGivesTheSettingsInTheFixture(t *testing.T) {
 			if err = json.Unmarshal(content, &expected); err != nil {
 				t.Fatal(err)
 			}
-			for environment, settings := range expected {
-				assertSameJSON(t, settings, spec.ForEnvironment(environment))
+			for name, settings := range expected {
+				in, err := environment.ParseRegistryName(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertSameJSON(t, settings, spec.ForEnvironment(in))
 			}
 		})
 	}

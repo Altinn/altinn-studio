@@ -1,4 +1,4 @@
-# One instance, and never two at once, also during a deploy.
+# One instance, which a deploy stops before it starts the new one.
 apiVersion: altinn.studio/v1
 kind: App
 spec:

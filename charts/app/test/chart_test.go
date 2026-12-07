@@ -34,11 +34,10 @@ func TestFixtures(t *testing.T) {
 	for _, fixture := range fixtures {
 		for _, environment := range fixture.Environments {
 			t.Run(fixture.Name+"/"+environment, func(t *testing.T) {
-				helmRelease, err := pipeline.BuildHelmRelease(fixture.In(environment))
+				helmRelease, err := fixture.HelmRelease(pipeline, environment)
 				if err != nil {
 					t.Fatal(err)
 				}
-				fixture.WithSetupValues(helmRelease)
 				manifests, err := deploy.Render(chart, helmRelease)
 				if err != nil {
 					t.Fatal(err)

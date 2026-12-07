@@ -67,10 +67,15 @@ public sealed class AppContractTests
         Assert.Equal([new Port("http", 5005)], setup.Ports);
         Assert.Equal([new Route("/{org}/{app}/", "http")], setup.Routes);
         Assert.Equal(new HealthCheck("http", "/health"), setup.Health.Liveness);
+        StartupValue resourceAttributes = setup.StartupValues.Single(v => v.Name == "OTEL_RESOURCE_ATTRIBUTES");
         StartupValueSource.Attributes attributes = Assert.IsType<StartupValueSource.Attributes>(
-            setup.StartupValues.Single(v => v.Name == "OTEL_RESOURCE_ATTRIBUTES").Deployed
+            resourceAttributes.Deployed
         );
         Assert.Contains(new ResourceAttributeTemplate("k8s.pod.uid", "{instanceId}"), attributes.Values);
+        StartupValueSource.Attributes localAttributes = Assert.IsType<StartupValueSource.Attributes>(
+            resourceAttributes.LocalRun
+        );
+        Assert.Contains(new ResourceAttributeTemplate("service.version", "{appVersion}"), localAttributes.Values);
         Assert.Equal(
             new StartupValue(
                 "ALTINN_ENVIRONMENT",
@@ -78,6 +83,14 @@ public sealed class AppContractTests
                 new StartupValueSource.Fixed("local")
             ),
             setup.StartupValues.Single(v => v.Name == "ALTINN_ENVIRONMENT")
+        );
+        Assert.Equal(
+            new StartupValue(
+                "ALTINN_APP_VERSION",
+                new StartupValueSource.Format("{appVersion}"),
+                new StartupValueSource.Fixed("local")
+            ),
+            setup.StartupValues.Single(v => v.Name == "ALTINN_APP_VERSION")
         );
         Assert.Equal(ConfigurationSource.RuntimeConfiguration, setup.FormsApp.ConfigurationOrder[^1]);
     }

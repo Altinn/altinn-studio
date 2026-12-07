@@ -51,3 +51,18 @@ func (c Code) String() string {
 func (c Code) IsZero() bool {
 	return c.value == ""
 }
+
+// MarshalText writes the code as it is, so JSON holds it as a string.
+func (c Code) MarshalText() ([]byte, error) {
+	return []byte(c.value), nil
+}
+
+// UnmarshalText reads a code as Parse does, and refuses what Parse refuses.
+func (c *Code) UnmarshalText(text []byte) error {
+	code, err := Parse(string(text))
+	if err != nil {
+		return err
+	}
+	*c = code
+	return nil
+}

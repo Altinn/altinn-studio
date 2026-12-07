@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,6 +56,7 @@ var (
 // cluster is devenv's cluster and the repository the tests read the chart, the syncroot and the pipeline from.
 type cluster struct {
 	client   dynamic.Interface
+	context  string
 	root     string
 	pipeline *deploy.Pipeline
 	fixtures map[string]deploy.Fixture
@@ -95,7 +97,43 @@ func connect(t *testing.T) *cluster {
 	for _, fixture := range fixtures {
 		byName[fixture.Name] = fixture
 	}
-	return &cluster{client: client, root: root, pipeline: pipeline, fixtures: byName, image: image}
+	return &cluster{client: client, context: contextName, root: root, pipeline: pipeline, fixtures: byName, image: image}
+}
+
+// sharedChart is this checkout's chart, published once for the tests that run at the same time.
+var sharedChart struct {
+	chart *published
+	sync.Mutex
+}
+
+// alongside runs the test at the same time as the others that call it, after the tests that change what they share:
+// the ring's chart, the proxy's namespace and the runtime configuration. The ring points at this checkout's chart, and
+// the test's apps have names of their own, starting with prefix, so no two tests share a release.
+func alongside(t *testing.T, prefix string) (*cluster, published) {
+	t.Helper()
+	t.Parallel()
+	c := connect(t)
+	for name, fixture := range c.fixtures {
+		fixture.App = prefix + "-" + fixture.App
+		c.fixtures[name] = fixture
+	}
+	c.proxyNamespace(t, true)
+	sharedChart.Lock()
+	defer sharedChart.Unlock()
+	if sharedChart.chart == nil {
+		chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
+		sharedChart.chart = &chart
+	} else {
+		// With -count above 1, the sequential tests of a later round have moved the ring since.
+		writeManifest(t, "at_ring1", readManifest(t, strings.ReplaceAll(sharedChart.chart.version, "+", "_")))
+	}
+	c.followRing(t, "at_ring1", *sharedChart.chart)
+	return c, *sharedChart.chart
+}
+
+// release is the Helm release of the fixture's app.
+func (c *cluster) release(fixture string) string {
+	return c.fixtures[fixture].Org + "-" + c.fixtures[fixture].App
 }
 
 // published is a chart the test pushed: the version it pushed it as, and the digest of its manifest.
@@ -261,7 +299,8 @@ func (c *cluster) apply(t *testing.T, resource schema.GroupVersionResource, obje
 		t.Fatal(err)
 	}
 	force := true
-	_, err = c.client.Resource(resource).Namespace(namespace).Patch(t.Context(), object.GetName(),
+	// Not the test's context, which ends before its cleanup, which applies objects too.
+	_, err = c.client.Resource(resource).Namespace(namespace).Patch(context.Background(), object.GetName(),
 		types.ApplyPatchType, data, metav1.PatchOptions{FieldManager: "app-chart-e2e", Force: &force})
 	if err != nil {
 		t.Fatalf("apply %s %s: %v", resource.Resource, object.GetName(), err)
@@ -426,4 +465,12 @@ func difference(before, after []string) (gone, added []string) {
 		}
 	}
 	return gone, added
+}
+
+func runtimeDefaultConverter(object *unstructured.Unstructured, into any) error {
+	data, err := json.Marshal(object.Object)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, into)
 }

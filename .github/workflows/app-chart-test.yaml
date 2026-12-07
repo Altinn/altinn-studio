@@ -11,6 +11,10 @@ on:
       - 'src/common/go/**'
       - 'infra/runtime/syncroot/**'
       - 'infra/runtime/apps-config/**'
+      - 'src/common/app-contract/**'
+      - 'src/Runtime/operator/cmd/apprelease/**'
+      - 'src/Runtime/operator/internal/apprelease/**'
+      - 'src/Runtime/operator/go.mod'
       - '.github/workflows/app-chart-test.yaml'
       - '!**/README.md'
   workflow_dispatch:

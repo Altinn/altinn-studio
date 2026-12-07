@@ -1,13 +1,18 @@
-// Command compare-fleet renders every app in a checkout of the deployed apps with two versions of the app chart, and
-// reports how the output differs, grouped by the change. The apps' source is private, so it runs locally, not in CI.
+// Command compare-fleet builds every app's HelmRelease in a checkout of the deployed apps with two versions of the
+// deploy pipeline and the app chart, and reports how the HelmRelease and the chart's output differ, grouped by the
+// change, and fails when any app differs. The head deploys an app with the image labels Designer would give its
+// release: an app whose forms app library version the contract gives a runtime version gets that version's setup.
+// The apps' source is private, so it runs locally, not in CI.
 //
 //	go run ./cmd/compare-fleet --apps <dir> --environment <env> --base <chart> [--head <chart>]
-//	  [--base-pipeline <deploy-app.yaml>] [--head-pipeline <deploy-app.yaml>] [--ignore-chart-label] [--out <dir>]
+//	  [--base-pipeline <deploy-app.yaml>] [--head-pipeline <deploy-app.yaml>] [--ignore-chart-label]
+//	  [--ignore-default-strategy] [--out <dir>]
 //
 // --apps is a folder with apps/<org>/<app>/deployment, such as altinn-apps/prod, and --environment the deploy's
 // APP_ENVIRONMENT, such as production. --base and --head are chart folders or packages; --head defaults to
 // charts/app. Each pipeline defaults to src/App/azure-pipelines/deploy-app.yaml. --ignore-chart-label ignores the
-// chart's version in the chart label, which every release changes. --out writes each app's diff.
+// chart's version in the chart label, which every release changes. --ignore-default-strategy ignores the Deployment
+// strategy the API server defaults to, which the chart sets from 3.15.0. --out writes each app's diff.
 package main
 
 import (
@@ -19,16 +24,34 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+
+	"golang.org/x/mod/semver"
+	"sigs.k8s.io/yaml"
+
+	appcontract "altinn.studio/app-contract"
+	"altinn.studio/common/domain/app"
 
 	"altinn.studio/app-chart/test/deploy"
 )
 
-var chartLabel = regexp.MustCompile(`(?m)^(\s*chart: deployment-).*$`)
+var (
+	chartLabel = regexp.MustCompile(`(?m)^(\s*chart: deployment-).*$`)
+	// The strategy the API server defaults a Deployment to, with the chart's comment.
+	defaultStrategy = regexp.MustCompile(`(?m)^(  #[^\n]*\n)*  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n` +
+		`      maxSurge: 25%\n      maxUnavailable: 25%\n`)
+	// The exact version of the forms app library, Altinn.App.Api, that App/App.csproj references, as Designer reads
+	// it.
+	formsAppLibraryReference = regexp.MustCompile(`<PackageReference\s+Include="Altinn\.App\.Api"\s+Version="([^"*\[\]()]+)"`)
+)
+
+// defaultAppSpec is what Designer records for an app without deployment/app.yaml.
+const defaultAppSpec = `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{}}`
 
 type options struct {
 	apps, environment, base, head, basePipeline, headPipeline, out string
-	ignoreChartLabel                                               bool
+	ignoreChartLabel, ignoreDefaultStrategy                        bool
 }
 
 func main() {
@@ -52,6 +75,8 @@ func run() error {
 	flag.StringVar(&opts.basePipeline, "base-pipeline", pipelinePath, "the deploy-app.yaml that builds the base's values")
 	flag.StringVar(&opts.headPipeline, "head-pipeline", pipelinePath, "the deploy-app.yaml that builds the head's values")
 	flag.BoolVar(&opts.ignoreChartLabel, "ignore-chart-label", false, "ignore the chart version in the chart label")
+	flag.BoolVar(&opts.ignoreDefaultStrategy, "ignore-default-strategy", false,
+		"ignore the Deployment strategy the API server defaults to")
 	flag.StringVar(&opts.out, "out", "", "a folder to write each app's diff into")
 	flag.Parse()
 	if opts.apps == "" || opts.environment == "" || opts.base == "" {
@@ -69,6 +94,10 @@ func compare(opts options) error {
 	if err != nil {
 		return err
 	}
+	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
+	if err != nil {
+		return fmt.Errorf("read the contract: %w", err)
+	}
 	appsRoot := filepath.Join(opts.apps, "apps")
 	orgs, err := os.ReadDir(appsRoot)
 	if err != nil {
@@ -77,7 +106,7 @@ func compare(opts options) error {
 
 	groups := map[string][]string{}
 	var failures []string
-	total, identical := 0, 0
+	total, identical, onLibrary9, withRuntimeVersion := 0, 0, 0, 0
 	for _, org := range orgs {
 		apps, err := os.ReadDir(filepath.Join(appsRoot, org.Name()))
 		if err != nil {
@@ -93,8 +122,24 @@ func compare(opts options) error {
 				Dir: filepath.Join(appsRoot, org.Name(), app.Name()), Org: org.Name(), Name: app.Name(),
 				Environment: opts.environment,
 			}
-			base, baseErr := render(basePipeline, opts.base, target, opts.ignoreChartLabel)
-			head, headErr := render(headPipeline, opts.head, target, opts.ignoreChartLabel)
+			headTarget := target
+			libraryVersion, err := formsAppLibraryVersionOf(target.Dir)
+			if err != nil {
+				return err
+			}
+			if semver.Major("v"+libraryVersion) == "v9" {
+				onLibrary9++
+			}
+			headTarget.ImageLabels, err = imageLabels(contract, target.Dir, libraryVersion)
+			if headTarget.ImageLabels[contract.ImageLabels.RuntimeVersion] != "" {
+				withRuntimeVersion++
+			}
+			base, baseErr := render(basePipeline, opts.base, target, contract.ImageLabels.RuntimeVersion)
+			head, headErr := render(headPipeline, opts.head, headTarget, contract.ImageLabels.RuntimeVersion)
+			base, head = opts.normalize(base), opts.normalize(head)
+			if err != nil {
+				headErr = err
+			}
 			if baseErr != nil || headErr != nil {
 				failures = append(failures, fmt.Sprintf("%s\n  base: %v\n  head: %v", name, baseErr, headErr))
 				continue
@@ -124,6 +169,8 @@ func compare(opts options) error {
 
 	fmt.Printf("%s: %d apps, %d render identically, %d differ, %d fail to render\n",
 		opts.environment, total, identical, total-identical-len(failures), len(failures))
+	fmt.Printf("%d apps on version 9 of the forms app library, of which the contract gives %d a runtime version\n",
+		onLibrary9, withRuntimeVersion)
 	for _, failure := range failures {
 		fmt.Printf("\nFails: %s\n", failure)
 	}
@@ -139,22 +186,86 @@ func compare(opts options) error {
 	if len(failures) > 0 {
 		return errors.New("some apps fail to render")
 	}
+	if len(groups) > 0 {
+		return errors.New("some apps render differently")
+	}
 	return nil
 }
 
-func render(pipeline *deploy.Pipeline, chart string, app deploy.App, ignoreChartLabel bool) (string, error) {
-	helmRelease, err := pipeline.BuildHelmRelease(app)
+// formsAppLibraryVersionOf returns the exact version of the forms app library that the app references, or "" for none.
+func formsAppLibraryVersionOf(dir string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "App", "App.csproj"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the app project: %w", err)
+	}
+	if match := formsAppLibraryReference.FindSubmatch(data); match != nil {
+		return string(match[1]), nil
+	}
+	return "", nil
+}
+
+// imageLabels are the labels Designer gives a release of the app: its forms app library version, and the runtime
+// version the contract gives that version, if any, with the app spec. Only Designer reads deployment/app.yaml, so an
+// app with one fails.
+func imageLabels(contract app.Contract, dir, libraryVersion string) (map[string]string, error) {
+	if libraryVersion == "" {
+		return nil, nil
+	}
+	labels := map[string]string{contract.ImageLabels.FormsAppLibraryVersion: libraryVersion}
+	for _, versions := range contract.FormsApp.RuntimeVersions {
+		version := "v" + libraryVersion
+		if semver.Compare(version, "v"+versions.LibraryVersions.From) < 0 ||
+			semver.Compare(version, "v"+versions.LibraryVersions.Before) >= 0 {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, "deployment", "app.yaml")); err == nil {
+			return nil, errors.New("the app has deployment/app.yaml, which only Designer reads")
+		}
+		labels[contract.ImageLabels.RuntimeVersion] = strconv.Itoa(int(versions.RuntimeVersion))
+		labels[contract.ImageLabels.AppSpec] = defaultAppSpec
+	}
+	// The deploy reads the labels as the record of an accepted release, so they have to be one.
+	if _, err := app.ReadReleaseRecord(labels, contract); err != nil {
+		return nil, fmt.Errorf("the labels are not the record of a release: %w", err)
+	}
+	return labels, nil
+}
+
+// render builds the app's HelmRelease, through the renderer for a release with a runtime version, and renders it.
+func render(pipeline *deploy.Pipeline, chart string, app deploy.App, runtimeVersionLabel string) (string, error) {
+	var helmRelease map[string]any
+	var err error
+	if app.ImageLabels[runtimeVersionLabel] != "" {
+		helmRelease, err = deploy.BuildRuntimeHelmRelease(app)
+	} else {
+		helmRelease, err = pipeline.BuildHelmRelease(app)
+	}
 	if err != nil {
 		return "", err
+	}
+	document, err := yaml.Marshal(helmRelease)
+	if err != nil {
+		return "", fmt.Errorf("encode the HelmRelease: %w", err)
 	}
 	manifests, err := deploy.Render(chart, helmRelease)
 	if err != nil {
 		return "", err
 	}
-	if ignoreChartLabel {
-		return chartLabel.ReplaceAllString(string(manifests), "${1}<version>"), nil
+	return "# HelmRelease\n" + string(document) + "---\n" + string(manifests), nil
+}
+
+// normalize removes what the options ignore.
+func (o options) normalize(output string) string {
+	if o.ignoreChartLabel {
+		output = chartLabel.ReplaceAllString(output, "${1}<version>")
 	}
-	return string(manifests), nil
+	if o.ignoreDefaultStrategy {
+		output = defaultStrategy.ReplaceAllString(output, "")
+	}
+	return output
 }
 
 func diff(base, head string) (string, error) {
