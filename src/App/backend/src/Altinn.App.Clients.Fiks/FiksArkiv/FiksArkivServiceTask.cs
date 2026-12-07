@@ -174,11 +174,10 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         }
 
         _logger.LogInformation(
-            "Processing Fiks Arkiv message {MessageType}:{MessageId} with {PayloadCount} payload(s): {Payloads}",
+            "Processing Fiks Arkiv message {MessageType}:{MessageId} with {PayloadCount} payload(s)",
             message.MessageType,
             message.MessageId,
-            message.Payloads.Count,
-            message.Payloads.Select(x => x.Filename)
+            message.Payloads.Count
         );
 
         if (await InvokeMessageHandler(context, message) is { } handlerFailure)
@@ -277,10 +276,10 @@ internal sealed class FiksArkivServiceTask : IServiceTask
             // A failure rather than warn-and-advance: the confirmation record is the artifact this task exists to
             // produce.
             _logger.LogError(
-                "No readable receipt payload found in Fiks Arkiv message {MessageType}:{MessageId}. Payloads were: {Payloads}",
+                "No readable receipt payload found in Fiks Arkiv message {MessageType}:{MessageId} with {PayloadCount} payload(s)",
                 message.MessageType,
                 message.MessageId,
-                message.Payloads.Select(x => x.Filename)
+                message.Payloads.Count
             );
 
             return ServiceTaskResult.FailedPermanent(
