@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -97,6 +98,39 @@ func connect(t *testing.T) *cluster {
 		byName[fixture.Name] = fixture
 	}
 	return &cluster{client: client, context: contextName, root: root, pipeline: pipeline, fixtures: byName, image: image}
+}
+
+// sharedChart is this checkout's chart, published once for the tests that run at the same time.
+var sharedChart struct {
+	chart *published
+	sync.Mutex
+}
+
+// alongside runs the test at the same time as the others that call it, after the tests that change what they share:
+// the ring's chart, the proxy's namespace and the runtime configuration. The ring points at this checkout's chart, and
+// the test's apps have names of their own, starting with prefix, so no two tests share a release.
+func alongside(t *testing.T, prefix string) (*cluster, published) {
+	t.Helper()
+	t.Parallel()
+	c := connect(t)
+	for name, fixture := range c.fixtures {
+		fixture.App = prefix + "-" + fixture.App
+		c.fixtures[name] = fixture
+	}
+	c.proxyNamespace(t, true)
+	sharedChart.Lock()
+	defer sharedChart.Unlock()
+	if sharedChart.chart == nil {
+		chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
+		c.followRing(t, "at_ring1", chart)
+		sharedChart.chart = &chart
+	}
+	return c, *sharedChart.chart
+}
+
+// release is the Helm release of the fixture's app.
+func (c *cluster) release(fixture string) string {
+	return c.fixtures[fixture].Org + "-" + c.fixtures[fixture].App
 }
 
 // published is a chart the test pushed: the version it pushed it as, and the digest of its manifest.

@@ -151,11 +151,8 @@ func TestRuntimeVersion9NeedsThePlatformProxy(t *testing.T) {
 // A release moves from the v8 setup to version 9's and back as Helm upgrades: only the pods change, and the proxy's
 // Secret comes and goes with version 9's setup.
 func TestMoveBetweenSetupsInPlace(t *testing.T) {
-	c := connect(t)
-	c.proxyNamespace(t, true)
-	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
-	c.followRing(t, "at_ring1", chart)
-	const release = "ttd-runtime-version-9"
+	c, chart := alongside(t, "setups")
+	release := c.release("runtime-version-9")
 
 	v8 := c.helmRelease(t, "runtime-version-9", "at22")
 	c.apply(t, helmReleases, v8)
@@ -273,11 +270,8 @@ func (c *cluster) podCount(t *testing.T, release string) int {
 // A release of runtime version 9 moves between a fixed number of replicas and a single instance in place. A single
 // instance has one pod, no autoscaler and no PodDisruptionBudget, and a deploy never runs two of its pods at once.
 func TestMoveBetweenScalingsInPlace(t *testing.T) {
-	c := connect(t)
-	c.proxyNamespace(t, true)
-	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
-	c.followRing(t, "at_ring1", chart)
-	const release = "ttd-runtime-version-9"
+	c, chart := alongside(t, "scalings")
+	release := c.release("runtime-version-9")
 
 	// tt02 has a fixed number of replicas in the fixture's app spec.
 	fixed := c.runtimeHelmRelease(t, "runtime-version-9", "tt02")
@@ -311,11 +305,8 @@ func TestMoveBetweenScalingsInPlace(t *testing.T) {
 
 // A release with no replicas is ready with no pods, and has no autoscaler and no PodDisruptionBudget.
 func TestZeroReplicas(t *testing.T) {
-	c := connect(t)
-	c.proxyNamespace(t, true)
-	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
-	c.followRing(t, "at_ring1", chart)
-	const release = "ttd-runtime-version-9"
+	c, chart := alongside(t, "zero")
+	release := c.release("runtime-version-9")
 
 	helmRelease := c.withSpec(t, "runtime-version-9", "production", `{"scaling":{"horizontal":{"fixed":{"replicas":0}}}}`)
 	c.apply(t, helmReleases, helmRelease)
