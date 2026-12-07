@@ -108,6 +108,7 @@ The runtime gives a deploy of runtime version 9:
   runtime version get them. A change to them reaches apps when their pods restart, without a redeploy.
 - `ALTINN_ENVIRONMENT`, with the name of the app's environment, such as `tt02` or `production`. A local run gets
   `local`.
+- `ALTINN_APP_VERSION`, with the version name of the release that runs. A local run gets `local`.
 - the startup values for the app itself, which say which app, version and running instance the telemetry comes
   from, as [Telemetry](#telemetry) lists. The app gets the instance's id only there, as `k8s.pod.uid`, which the
   collectors use to find it.
