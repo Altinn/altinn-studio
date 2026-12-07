@@ -45,7 +45,7 @@ describe('DeploymentEnvironment', () => {
     expect(screen.getByText(/app_deployment\.last_published.*01\.10\.2026/)).toBeInTheDocument();
   });
 
-  it('offers to undeploy an app that does not run, such as one whose install fails', () => {
+  it('says that a published app does not run, and offers to undeploy it', () => {
     renderEnvironment([
       {
         ...deploy('300', '2026-10-02T12:00:00Z'),
@@ -53,7 +53,7 @@ describe('DeploymentEnvironment', () => {
       },
     ]);
 
-    expect(screen.getByText(textMock('app_deployment.status.none'))).toBeInTheDocument();
+    expect(screen.getByText(textMock('app_deployment.status.not_running'))).toBeInTheDocument();
     expect(getMoreOptionsMenuTrigger()).toBeInTheDocument();
   });
 
@@ -66,6 +66,7 @@ describe('DeploymentEnvironment', () => {
       },
     ]);
 
+    expect(screen.getByText(textMock('app_deployment.status.none'))).toBeInTheDocument();
     expect(queryMoreOptionsMenuTrigger()).not.toBeInTheDocument();
   });
 });

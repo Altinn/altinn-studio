@@ -705,6 +705,7 @@
   "app_deployment.status.inProgress": "Appen oppdateres i miljøet...",
   "app_deployment.status.none": "Appen er ikke publisert i miljøet.",
   "app_deployment.status.not_responding": "Appen svarer ikke i miljøet. Du kan prøve å starte den på nytt.",
+  "app_deployment.status.not_running": "Appen er publisert, men kjører ikke i miljøet.",
   "app_deployment.status.open_app_in_new_window": "Lenken åpner appen i en ny fane",
   "app_deployment.status.restarting": "Appen startes på nytt i miljøet...",
   "app_deployment.status.stuck": "Appen ble ikke ferdig oppdatert i miljøet, men svarer fortsatt som før. Prøv å starte den på nytt. Hvis det ikke hjelper, publiser appen igjen.",

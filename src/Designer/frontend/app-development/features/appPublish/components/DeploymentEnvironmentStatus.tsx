@@ -99,6 +99,22 @@ export const DeploymentEnvironmentStatus = ({
     );
   }
 
+  // The deploy history says the app is in the environment, but the environment finds nothing that runs, such as while
+  // its install fails.
+  if (!runningApp && canUndeploy) {
+    return (
+      <DeploymentStatusAlert
+        {...environment}
+        severity='warning'
+        content={
+          <StudioParagraph className={classes.content} data-size='sm'>
+            {t('app_deployment.status.not_running')}
+          </StudioParagraph>
+        }
+      />
+    );
+  }
+
   if (!runningApp) {
     return (
       <DeploymentStatusAlert
