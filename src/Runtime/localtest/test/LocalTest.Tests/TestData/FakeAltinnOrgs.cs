@@ -21,22 +21,34 @@ internal static class FakeAltinnOrgs
         """;
 
     /// <summary>A client that gets <paramref name="json"/>, or fails as when offline if it is null.</summary>
-    public static AltinnOrgsClient Client(string? json = Json) =>
+    public static AltinnOrgsClient Client(string? json = Json) => Client(json, out _);
+
+    /// <inheritdoc cref="Client(string?)"/>
+    /// <param name="requests">Counts the requests the client sends to the CDN.</param>
+    public static AltinnOrgsClient Client(string? json, out RequestCounter requests) =>
         new(
-            new HttpClient(new Handler(json)),
+            new HttpClient(new Handler(json, requests = new RequestCounter())),
             Options.Create(new GeneralSettings { OrganisationRepositoryLocation = "https://cdn.test/orgs/altinn-orgs.json" }),
             new MemoryCache(new MemoryCacheOptions()),
             NullLogger<AltinnOrgsClient>.Instance
         );
 
-    private sealed class Handler(string? json) : HttpMessageHandler
+    public sealed class RequestCounter
+    {
+        public int Count { get; set; }
+    }
+
+    private sealed class Handler(string? json, RequestCounter requests) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken
-        ) =>
-            json is null
+        )
+        {
+            requests.Count++;
+            return json is null
                 ? throw new HttpRequestException("No network")
                 : Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+        }
     }
 }

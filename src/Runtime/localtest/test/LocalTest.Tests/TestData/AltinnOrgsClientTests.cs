@@ -7,6 +7,7 @@ public class AltinnOrgsClientTests
     [Theory]
     [InlineData("skd", "974761076")]
     [InlineData("digdir", "991825827")]
+    [InlineData("SKD", "974761076")]
     public async Task GetOrgNumberForToken_ServiceOwnerInTheCdn_GetsItsOwnNumber(string org, string expected)
     {
         Assert.Equal(expected, await FakeAltinnOrgs.Client().GetOrgNumberForToken(org));
@@ -31,5 +32,16 @@ public class AltinnOrgsClientTests
     public async Task GetOrgNumberForToken_CdnUnreachable_GetsDigdirsNumber()
     {
         Assert.Equal("991825827", await FakeAltinnOrgs.Client(json: null).GetOrgNumberForToken("skd"));
+    }
+
+    [Fact]
+    public async Task GetCdnOrgs_AfterAFailedDownload_FailsWithoutAskingTheCdnAgain()
+    {
+        var client = FakeAltinnOrgs.Client(json: null, out var requests);
+
+        await Assert.ThrowsAsync<HttpRequestException>(client.GetCdnOrgs);
+        await Assert.ThrowsAsync<HttpRequestException>(client.GetCdnOrgs);
+
+        Assert.Equal(1, requests.Count);
     }
 }

@@ -13,7 +13,12 @@ namespace LocalTest.Clients.CdnAltinnOrgs;
 public class AltinnOrgsClient
 {
     private const string CacheKey = "CDN_ALTINN_ORGS";
+    private const string FailureCacheKey = "CDN_ALTINN_ORGS_FAILED";
     private static readonly TimeSpan _cacheDuration = TimeSpan.FromHours(1);
+    private static readonly TimeSpan _failureCacheDuration = TimeSpan.FromMinutes(1);
+
+    // Test data and tokens wait for the list, and an app gives up on a token after 30 seconds
+    private static readonly TimeSpan _downloadTimeout = TimeSpan.FromSeconds(10);
     private static JsonSerializerOptions JSON_OPTIONS = new JsonSerializerOptions(JsonSerializerDefaults.Web);
     private readonly HttpClient _client;
     private readonly GeneralSettings _authOptions;
@@ -30,7 +35,8 @@ public class AltinnOrgsClient
 
     /// <summary>
     /// The service owners from the CDN. The list changes rarely and test data is built from it often, so it is kept
-    /// for an hour. A failed download is not kept, so the next call tries again.
+    /// for an hour. A failed or slow download is remembered for a minute, in which calls fail at once instead of
+    /// waiting for the CDN again.
     /// </summary>
     public async Task<CdnOrgs> GetCdnOrgs()
     {
@@ -39,10 +45,24 @@ public class AltinnOrgsClient
             return cached;
         }
 
-        var orgsJson = await _client.GetByteArrayAsync(_authOptions.GetOrganisationRepositoryLocation);
-        var orgs = JsonSerializer.Deserialize<CdnOrgs>(orgsJson, JSON_OPTIONS) ?? throw new JsonException("altinn-orgs response was \"null\"");
-        _cache.Set(CacheKey, orgs, _cacheDuration);
-        return orgs;
+        if (_cache.TryGetValue(FailureCacheKey, out Exception? failure) && failure is not null)
+        {
+            throw new HttpRequestException("The CDN's list of service owners could not be downloaded recently.", failure);
+        }
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(_downloadTimeout);
+            var orgsJson = await _client.GetByteArrayAsync(_authOptions.GetOrganisationRepositoryLocation, timeout.Token);
+            var orgs = JsonSerializer.Deserialize<CdnOrgs>(orgsJson, JSON_OPTIONS) ?? throw new JsonException("altinn-orgs response was \"null\"");
+            _cache.Set(CacheKey, orgs, _cacheDuration);
+            return orgs;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            _cache.Set(FailureCacheKey, e, _failureCacheDuration);
+            throw;
+        }
     }
 
     /// <summary>
@@ -66,7 +86,8 @@ public class AltinnOrgsClient
         try
         {
             var orgs = await GetCdnOrgs();
-            if (orgs.Orgs?.TryGetValue(org, out var value) == true && !string.IsNullOrEmpty(value?.Orgnr))
+            // The CDN's codes are lowercase, as the token's org claim is
+            if (orgs.Orgs?.TryGetValue(org.ToLowerInvariant(), out var value) == true && !string.IsNullOrEmpty(value?.Orgnr))
             {
                 return value.Orgnr;
             }
