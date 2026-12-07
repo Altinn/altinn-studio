@@ -37,4 +37,23 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" VersionOverride="4.10.0" />
     <PackageReference Include="PolySharp" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
   </ItemGroup>
+
+  <!--
+    RuntimeContractGenerator reads the contract files with the domain model from src/common, as
+    Altinn.Studio.Common.NetStandard builds it. The compiler loads an analyzer's dependencies only from the analyzer list,
+    so the model's assembly goes out with this project's own to every project that references it as an analyzer.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../../../../common/dotnet/Altinn.Studio.Common.NetStandard/Altinn.Studio.Common.NetStandard.csproj" PrivateAssets="all" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <GetTargetPathDependsOn>$(GetTargetPathDependsOn);AddDomainModelToAnalyzer</GetTargetPathDependsOn>
+  </PropertyGroup>
+
+  <Target Name="AddDomainModelToAnalyzer" DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <TargetPathWithTargetPlatformMoniker Include="@(_ResolvedProjectReferencePaths)" Condition="'%(Filename)' == 'Altinn.Studio.Common.NetStandard'" IncludeRuntimeDependency="false" />
+    </ItemGroup>
+  </Target>
 </Project>
