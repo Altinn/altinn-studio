@@ -1286,9 +1286,14 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         foreach (var formDataChange in changes.FormDataChanges)
         {
+            // A deleted data model that was never read has only an empty stand-in model, which would clear every
+            // field it feeds.
             if (
-                formDataChange.DataElement is not null
-                && processedFormDataElements.Contains(formDataChange.DataElementIdentifier)
+                formDataChange.Type == ChangeType.Deleted
+                || (
+                    formDataChange.DataElement is not null
+                    && processedFormDataElements.Contains(formDataChange.DataElementIdentifier)
+                )
             )
             {
                 continue;
