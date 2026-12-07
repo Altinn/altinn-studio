@@ -9,8 +9,10 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"altinn.studio/devenv/pkg/kubernetes"
 	"altinn.studio/devenv/pkg/projectroot"
 	"altinn.studio/devenv/pkg/resource"
+	"altinn.studio/devenv/pkg/runtimes/kind/manifests"
 )
 
 const (
@@ -22,47 +24,13 @@ const (
 	// AppsEnvironment is the runtime environment whose apps-config the cluster has.
 	AppsEnvironment = "at22"
 
-	appsRuntimeName = "apps-runtime"
-	appsConfigName  = "apps-config"
-	appChartPush    = "oci://localhost:" + registryPort + "/studio-apps/app-chart"
+	appsRuntimeName  = "apps-runtime"
+	appsConfigName   = "apps-config"
+	appsPlatformName = "apps-platform"
+	appChartPush     = "oci://localhost:" + registryPort + "/studio-apps/app-chart"
 )
 
 var errInvalidAppFiles = errors.New("the checkout's files for apps are not as expected")
-
-// appVolumes are what the platform gives apps in a runtime cluster, which the app chart mounts: the keys volume, the
-// access token, and the v8 settings with the service owner's vault credential, here without one.
-const appVolumes = `apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: keys
-  namespace: default
-spec:
-  accessModes: [ReadWriteOnce]
-  resources:
-    requests:
-      storage: 10Mi
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: accesstoken
-  namespace: default
-stringData:
-  token: local
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: altinn-appsettings-secret
-  namespace: default
-stringData:
-  altinn-appsettings-secret.json: "{}"
----
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: runtime-platform-proxy
-`
 
 // AppsRef returns a reference to what apps need in the cluster, which IncludeApps adds. An app's HelmRelease depends on
 // it.
@@ -85,9 +53,10 @@ func (r *KindContainerRuntime) addApps(graph *resource.Graph, baseInfra *resourc
 	return nil
 }
 
-// appsResources gives the cluster what a runtime cluster gives apps, from the checkout at root: the app chart in the
-// registry, followed by the syncroot's OCIRepository, the startup values of runtime version 9, the environment's
-// apps-config, the volumes apps mount, the platform proxy's namespace, and the stand-in app's image.
+// appsResources gives the cluster what a runtime cluster gives apps. From the checkout at root: the app chart in the
+// registry, followed by the syncroot's OCIRepository, the syncroot's startup values of runtime version 9 and platform
+// proxy's namespace, the environment's apps-config, and the stand-in app's image. Besides, what the platform team's
+// cluster configuration gives apps (manifests.BuildAppPlatform).
 func appsResources(
 	root string,
 	cluster resource.ResourceRef,
@@ -123,6 +92,16 @@ func appsResources(
 		Path:      filepath.Join(root, "infra", "runtime", "apps-config", AppsEnvironment),
 		DependsOn: []resource.ResourceRef{resource.Ref(baseInfra)},
 	}
+	platformManifest, err := kubernetes.ObjectsManifest(manifests.BuildAppPlatform())
+	if err != nil {
+		return nil, fmt.Errorf("render what the platform gives apps: %w", err)
+	}
+	platform := &resource.KubernetesObjectSet{
+		Name:      appsPlatformName,
+		Cluster:   cluster,
+		Manifest:  platformManifest,
+		DependsOn: []resource.ResourceRef{resource.Ref(baseInfra)},
+	}
 	manifest, err := appsRuntimeManifest(root, version)
 	if err != nil {
 		return nil, err
@@ -134,15 +113,17 @@ func appsResources(
 		DependsOn: []resource.ResourceRef{
 			resource.Ref(baseInfra),
 			resource.Ref(appsConfig),
+			resource.Ref(platform),
 			resource.Ref(chart),
 			resource.Ref(standInPublished),
 		},
 	}
-	return []resource.Resource{chart, standIn, standInPublished, appsConfig, runtime}, nil
+	return []resource.Resource{chart, standIn, standInPublished, appsConfig, platform, runtime}, nil
 }
 
-// appsRuntimeManifest gives the syncroot's objects for apps, pointed at the chart in the cluster's registry, and the
-// volumes apps mount.
+// appsRuntimeManifest gives the syncroot's objects for apps: the startup values of runtime version 9, the app chart's
+// OCIRepository, pointed at the chart in the cluster's registry, and the platform proxy's namespace, which the chart
+// writes the app's subscription key into.
 func appsRuntimeManifest(root, chartVersion string) (string, error) {
 	syncroot := filepath.Join(root, "infra", "runtime", "syncroot", "base")
 	startupValues, err := os.ReadFile(filepath.Clean(filepath.Join(syncroot, "app-runtime-9.yaml")))
@@ -170,7 +151,28 @@ func appsRuntimeManifest(root, chartVersion string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("write the app chart's OCIRepository: %w", err)
 	}
-	return strings.Join([]string{string(startupValues), string(chartRepository), appVolumes}, "\n---\n"), nil
+	proxyNamespace, err := syncrootObject(filepath.Join(syncroot, "platform-proxy.yaml"), "Namespace")
+	if err != nil {
+		return "", err
+	}
+	return strings.Join([]string{string(startupValues), string(chartRepository), proxyNamespace}, "\n---\n"), nil
+}
+
+// syncrootObject gives the document of the kind in the syncroot's file, which can hold several.
+func syncrootObject(file, kind string) (string, error) {
+	data, err := os.ReadFile(filepath.Clean(file))
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", filepath.Base(file), err)
+	}
+	for document := range strings.SplitSeq(string(data), "\n---\n") {
+		var object struct {
+			Kind string `json:"kind"`
+		}
+		if yaml.Unmarshal([]byte(document), &object) == nil && object.Kind == kind {
+			return document, nil
+		}
+	}
+	return "", fmt.Errorf("%w: %s has no %s", errInvalidAppFiles, filepath.Base(file), kind)
 }
 
 func chartVersion(chartPath string) (string, error) {

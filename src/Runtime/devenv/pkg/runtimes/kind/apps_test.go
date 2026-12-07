@@ -10,7 +10,7 @@ import (
 	"altinn.studio/devenv/pkg/resource"
 )
 
-// The cluster gives apps the syncroot's objects, pointed at the chart in its registry, and what they mount.
+// The cluster gives apps the syncroot's objects, pointed at the chart in its registry.
 func TestAppsRuntimeManifest(t *testing.T) {
 	root, err := projectroot.Find(projectroot.RepositoryMarker)
 	if err != nil {
@@ -27,10 +27,7 @@ func TestAppsRuntimeManifest(t *testing.T) {
 	}
 
 	kinds := manifestObjects(t, manifest)
-	for _, want := range []string{
-		"ConfigMap/app-runtime-9", "OCIRepository/app-chart", "PersistentVolumeClaim/keys", "Secret/accesstoken",
-		"Secret/altinn-appsettings-secret", "Namespace/runtime-platform-proxy",
-	} {
+	for _, want := range []string{"ConfigMap/app-runtime-9", "OCIRepository/app-chart", "Namespace/runtime-platform-proxy"} {
 		if kinds[want] == nil {
 			t.Errorf("no %s", want)
 		}
@@ -48,7 +45,8 @@ func TestAppsRuntimeManifest(t *testing.T) {
 	}
 }
 
-// What apps need depends on the chart and the stand-in being in the registry, and on apps-config.
+// What apps need depends on the chart and the stand-in being in the registry, on apps-config, and on what the
+// platform gives apps.
 func TestAppsResources(t *testing.T) {
 	root, err := projectroot.Find(projectroot.RepositoryMarker)
 	if err != nil {
@@ -59,14 +57,21 @@ func TestAppsResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var runtime *resource.KubernetesObjectSet
+	sets := map[string]*resource.KubernetesObjectSet{}
 	for _, res := range resources {
-		if set, ok := res.(*resource.KubernetesObjectSet); ok && set.Name == appsRuntimeName {
-			runtime = set
+		if set, ok := res.(*resource.KubernetesObjectSet); ok {
+			sets[set.Name] = set
 		}
 	}
-	if runtime == nil || len(runtime.DependsOn) != 4 {
-		t.Fatalf("the apps' object set depends on %v", runtime)
+	runtime, platform := sets[appsRuntimeName], sets[appsPlatformName]
+	if runtime == nil || platform == nil || len(runtime.DependsOn) != 5 {
+		t.Fatalf("the apps' object sets are %v", sets)
+	}
+	objects := manifestObjects(t, platform.Manifest)
+	for _, want := range []string{"PersistentVolumeClaim/keys", "Secret/accesstoken", "Secret/altinn-appsettings-secret"} {
+		if objects[want] == nil {
+			t.Errorf("the platform's objects have no %s", want)
+		}
 	}
 	if (&KindContainerRuntime{}).AppsRef().ID() != runtime.ID() {
 		t.Error("AppsRef does not name the apps' object set")
