@@ -243,6 +243,8 @@ func setupRuntime(
 
 	options := kind.DefaultOptions()
 	options.IncludeMonitoring = includeMonitoring
+	// localtestapp runs on this checkout's app chart, with what a runtime cluster gives apps.
+	options.IncludeApps = true
 	runtime, err := kind.New(variant, filepath.Join(projectRoot, ".cache"), options)
 	if err != nil {
 		return nil, fmt.Errorf("create kind runtime: %w", err)
@@ -403,30 +405,10 @@ func operatorArtifactResources(
 		Revision:  "local",
 		DependsOn: []resource.ResourceRef{runtime.RegistryRef()},
 	}
-	chartCheckout := &resource.GitCheckout{
-		Name:    "helm-chart-deployment",
-		RepoURL: "https://github.com/Altinn/altinn-studio-charts.git",
-		Ref:     "main",
-		Path:    filepath.Join(projectRoot, ".cache", "helm-charts", "deployment"),
-	}
-	chartArtifact := &resource.OCIArtifact{
-		Format: resource.OCIArtifactFormatHelmChart,
-		Name:   "helm-chart-deployment",
-		URL:    "oci://localhost:5001",
-		Path:   filepath.Join(chartCheckout.Path, "charts/deployment"),
-		DependsOn: []resource.ResourceRef{
-			resource.Ref(chartCheckout),
-			runtime.RegistryRef(),
-		},
-	}
-
 	return []resource.Resource{
 		operatorArtifact,
-		chartCheckout,
-		chartArtifact,
 	}, []resource.ResourceRef{
 		resource.Ref(operatorArtifact),
-		resource.Ref(chartArtifact),
 	}, preparedArtifact.Cleanup, nil
 }
 
@@ -478,7 +460,7 @@ func addOperatorDeploymentResources(
 		Name:      "deployment-localtestapp",
 		Cluster:   runtime.ClusterRef(),
 		Path:      filepath.Join(projectRoot, "config/local-minimal/localtestapp.yaml"),
-		DependsOn: publishedDeps,
+		DependsOn: append([]resource.ResourceRef{runtime.AppsRef()}, publishedDeps...),
 		Readiness: []resource.KubernetesReadinessCheck{
 			{
 				Kind:      resource.KubernetesReadinessFluxHelmRelease,
