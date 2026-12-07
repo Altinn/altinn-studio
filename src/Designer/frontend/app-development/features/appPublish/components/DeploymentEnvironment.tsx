@@ -2,7 +2,11 @@ import classes from './DeploymentEnvironment.module.css';
 import { DeploymentEnvironmentStatus } from './DeploymentEnvironmentStatus';
 import { Deploy } from './Deploy';
 import { DeploymentEnvironmentLogList } from './DeploymentEnvironmentLogList';
-import { getDeployStatus, type PipelineDeployment } from 'app-shared/types/api/PipelineDeployment';
+import {
+  canUndeployAfter,
+  getDeployStatus,
+  type PipelineDeployment,
+} from 'app-shared/types/api/PipelineDeployment';
 import type { RunningApp } from 'app-shared/types/api/RunningApp';
 import { BuildResult } from 'app-shared/types/Build';
 
@@ -35,6 +39,7 @@ export const DeploymentEnvironment = ({
           runningApp={runningApp}
           isDeploymentInProgress={isDeploymentInProgress}
           isStatusUnknown={isStatusUnknown}
+          canUndeploy={canUndeployAfter(lastPipelineDeployment)}
           envName={envName}
           isProduction={isProduction}
           urlToApp={urlToApp}

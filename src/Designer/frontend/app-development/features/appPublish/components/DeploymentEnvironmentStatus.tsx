@@ -22,6 +22,8 @@ export interface DeploymentEnvironmentStatusProps {
   /** The environment could not tell what runs, such as when its cluster does not answer. */
   isStatusUnknown?: boolean;
   runningApp?: RunningApp;
+  /** The deploy history leaves the app in the environment, though it may not run, such as while its install fails. */
+  canUndeploy?: boolean;
   envName: string;
   isProduction: boolean;
   urlToApp?: string;
@@ -31,6 +33,7 @@ export const DeploymentEnvironmentStatus = ({
   isDeploymentInProgress,
   isStatusUnknown,
   runningApp,
+  canUndeploy,
   envName,
   isProduction,
   urlToApp,
@@ -63,6 +66,7 @@ export const DeploymentEnvironmentStatus = ({
     envName,
     isProduction,
     runningApp,
+    canUndeploy,
     urlToApp,
   };
 
@@ -182,7 +186,7 @@ export const DeploymentEnvironmentStatus = ({
 
 type DeploymentStatusAlertEnvironment = Pick<
   DeploymentEnvironmentStatusProps,
-  'envName' | 'isProduction' | 'runningApp' | 'urlToApp'
+  'envName' | 'isProduction' | 'runningApp' | 'canUndeploy' | 'urlToApp'
 >;
 
 type DeploymentStatusAlertProps = DeploymentStatusAlertEnvironment & {
@@ -196,6 +200,7 @@ const DeploymentStatusAlert = ({
   envName,
   isProduction,
   runningApp,
+  canUndeploy,
   urlToApp,
   severity,
   content,
@@ -209,7 +214,7 @@ const DeploymentStatusAlert = ({
         {envTitle}
       </StudioHeading>
       {/* Without a tag, such as for an image deployed by digest, the app still runs and can be restarted. */}
-      {runningApp && (
+      {(runningApp || canUndeploy) && (
         <DeployMoreOptionsMenu
           linkToEnv={urlToApp}
           environment={envName}
