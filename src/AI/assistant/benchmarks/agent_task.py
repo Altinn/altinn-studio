@@ -161,8 +161,6 @@ def await_workflow(base_url: str, session_id: str) -> dict:
     return {"status": "timeout"}
 
 
-
-
 @dataclass
 class AgentTask:
     """The experiment task: one dataset item, one agent run, one set of scores."""
