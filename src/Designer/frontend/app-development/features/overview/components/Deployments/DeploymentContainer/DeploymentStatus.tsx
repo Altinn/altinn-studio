@@ -22,6 +22,8 @@ import type { PipelineDeployment } from 'app-shared/types/api/PipelineDeployment
 export type DeploymentStatusProps = {
   runningApp?: RunningApp;
   deploymentType: PipelineDeployment['deploymentType'];
+  /** The deploy history leaves the app in the environment, though it may not run, such as while its install fails. */
+  mayBeInEnvironment?: boolean;
   isDeploymentInProgress?: boolean;
   /** The environment could not tell what runs, such as when its cluster does not answer. */
   isStatusUnknown?: boolean;
@@ -33,6 +35,7 @@ export type DeploymentStatusProps = {
 export const DeploymentStatus = ({
   runningApp,
   deploymentType,
+  mayBeInEnvironment,
   isDeploymentInProgress,
   isStatusUnknown,
   envName,
@@ -95,6 +98,22 @@ export const DeploymentStatus = ({
         severity='warning'
         content={
           <StudioParagraph spacing>{t('app_deployment.status.unavailable')}</StudioParagraph>
+        }
+        footer={
+          <Trans i18nKey='overview.go_to_publish'>
+            <a href={publishPath(org, app)} />
+          </Trans>
+        }
+      />
+    );
+  }
+
+  if (!runningApp && mayBeInEnvironment) {
+    return (
+      <DeploymentStatusAlert
+        severity='warning'
+        content={
+          <StudioParagraph spacing>{t('app_deployment.status.not_running')}</StudioParagraph>
         }
         footer={
           <Trans i18nKey='overview.go_to_publish'>
