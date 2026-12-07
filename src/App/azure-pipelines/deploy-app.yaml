@@ -293,7 +293,8 @@ steps:
 
   - task: Bash@3
     displayName: 'Fail if unsupported templates directory exists'
-    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), ne(variables['APP_OWNER'], 'staf'))
+    # staf's releases without a runtime version deploy their IngressRoute template. Every other release refuses them.
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), or(ne(variables['APP_OWNER'], 'staf'), ne(variables['RUNTIME_VERSION'], '')))
     inputs:
       targetType: inline
       script: |
