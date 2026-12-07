@@ -62,6 +62,14 @@ abstract record AppDescription
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
     public ReleaseDecision AcceptRelease(AppContract contract) => ReleaseDecision.Accept(this, contract);
 
+    /// <summary>
+    /// Decides the runtime version of the app, and with it the setup the runtime gives it, whether or not a release of
+    /// it would be accepted. <see cref="AcceptRelease"/> refuses a release whose runtime version this refuses.
+    /// </summary>
+    /// <param name="contract">The contract, with the runtime versions this build knows.</param>
+    public RuntimeVersionDecision DecideRuntimeVersion(AppContract contract) =>
+        RuntimeVersionDecision.Decide(this, contract);
+
     // What the app has at deployment/app.yaml, or null for an app that cannot have the file.
     internal AppSpecFile? SpecFileOfApp =>
         this switch

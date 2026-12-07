@@ -4,31 +4,37 @@ using System.Linq;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// The runtime version of a release of an app, which accepting the release gives it and records on the app's image.
+/// The runtime version of an app, which decides the setup the runtime gives it, and which accepting a release records
+/// on the app's image.
 /// </summary>
 /// <remarks>
 /// A forms app gets the runtime version the version of its library implies, since the library is what talks to the
 /// runtime, and cannot set another. An app that is not a forms app sets it in <c>deployment/app.yaml</c>. The runtime never
 /// infers the version again, so a runtime version that is not clear refuses the release.
+/// <para>
+/// It does not ask whether the release would be accepted otherwise, which <see cref="ReleaseDecision"/> adds. An
+/// invalid <c>deployment/app.yaml</c> is a file whose content is not known: a forms app that has one still gets the
+/// runtime version of its library, with the default spec, and an app that keeps its runtime version in the file has
+/// none.
+/// </para>
 /// </remarks>
-internal abstract record RuntimeVersionDecision
+public abstract record RuntimeVersionDecision
 {
     private RuntimeVersionDecision() { }
 
-    /// <summary>
-    /// Decides the runtime version of a release of an app whose <c>deployment/app.yaml</c> is not invalid.
-    /// </summary>
+    /// <summary>Decides the runtime version of an app.</summary>
     /// <param name="app">The app.</param>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
-    public static RuntimeVersionDecision Decide(AppDescription app, AppContract contract)
+    internal static RuntimeVersionDecision Decide(AppDescription app, AppContract contract)
     {
         AppSpec? spec = app.SpecFileOfApp is AppSpecFile.Present.Valid valid ? valid.Spec : null;
+        bool hasSpecFile = app.SpecFileOfApp is AppSpecFile.Present;
         if (app.LibraryOfApp is not { } package)
         {
-            return DecideOther(app, spec, contract);
+            return DecideOther(app, spec, hasSpecFile, contract);
         }
 
-        RuntimeVersionDecision decision = DecideFormsApp(package, spec, contract);
+        RuntimeVersionDecision decision = DecideFormsApp(package, spec, hasSpecFile, contract);
 
         // A v9 backend with the frontend of v8 is on no runtime version, and would not work on any.
         return decision is OnRuntimeVersion && app is AppDescription.FormsApp.Inconsistent inconsistent
@@ -36,7 +42,12 @@ internal abstract record RuntimeVersionDecision
             : decision;
     }
 
-    private static RuntimeVersionDecision DecideFormsApp(FormsAppLibrary package, AppSpec? spec, AppContract contract)
+    private static RuntimeVersionDecision DecideFormsApp(
+        FormsAppLibrary package,
+        AppSpec? spec,
+        bool hasSpecFile,
+        AppContract contract
+    )
     {
         if (spec?.RuntimeVersion is { } declared)
         {
@@ -49,14 +60,14 @@ internal abstract record RuntimeVersionDecision
         switch (package.Versions.RelativeTo(first))
         {
             case PackageVersionRange.Side.Below:
-                return spec is null
+                return !hasSpecFile
                     ? new WithoutRuntimeVersion()
                     : new Refused(new RuntimeVersionRefusal.SpecFileBeforeRuntimeVersions(package, first));
 
             // The files cannot tell which side of the first version the app is on. Without deployment/app.yaml it is
             // released without a runtime version and gets the setup v8 apps have, as an app whose version cannot be
             // read does.
-            case PackageVersionRange.Side.Either when spec is null:
+            case PackageVersionRange.Side.Either when !hasSpecFile:
                 return new WithoutRuntimeVersion();
         }
 
@@ -74,9 +85,14 @@ internal abstract record RuntimeVersionDecision
     }
 
     // An app without Altinn.App.
-    private static RuntimeVersionDecision DecideOther(AppDescription app, AppSpec? spec, AppContract contract)
+    private static RuntimeVersionDecision DecideOther(
+        AppDescription app,
+        AppSpec? spec,
+        bool hasSpecFile,
+        AppContract contract
+    )
     {
-        if (spec is null)
+        if (!hasSpecFile)
         {
             return new WithoutRuntimeVersion();
         }
@@ -84,6 +100,11 @@ internal abstract record RuntimeVersionDecision
         if (app is AppDescription.FormsApp formsApp)
         {
             return new Refused(new RuntimeVersionRefusal.LibraryVersionUnknown(formsApp.LibraryReference));
+        }
+
+        if (spec is null)
+        {
+            return new Refused(new RuntimeVersionRefusal.SpecFileNotValid());
         }
 
         if (spec.RuntimeVersion is not { } declared)
@@ -171,4 +192,10 @@ abstract record RuntimeVersionRefusal
     /// app has to.
     /// </summary>
     public sealed record MissingInSpecFile : RuntimeVersionRefusal;
+
+    /// <summary>
+    /// <c>deployment/app.yaml</c> of an app that is not a forms app is not valid, so its runtime version is not known.
+    /// A release is refused for the file first, so only a host that asks for the runtime version alone sees this.
+    /// </summary>
+    public sealed record SpecFileNotValid : RuntimeVersionRefusal;
 }

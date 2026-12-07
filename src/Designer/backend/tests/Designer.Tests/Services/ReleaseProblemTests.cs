@@ -94,6 +94,7 @@ public class ReleaseProblemTests
             new RuntimeVersionRefusal.UnknownForLibrary(library),
             new RuntimeVersionRefusal.UnknownInSpecFile(version),
             new RuntimeVersionRefusal.MissingInSpecFile(),
+            new RuntimeVersionRefusal.SpecFileNotValid(),
         ];
         Assert.Equal(
             typeof(RuntimeVersionRefusal).GetNestedTypes().Select(t => t.Name).Order(),
