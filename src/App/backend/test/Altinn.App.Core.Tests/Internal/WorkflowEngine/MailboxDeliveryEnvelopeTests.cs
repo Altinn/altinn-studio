@@ -236,6 +236,42 @@ public class MailboxDeliveryEnvelopeTests
     }
 
     [Fact]
+    public void Wrap_Encrypted_SameBodyDiffersPerDeliveryAndRepeatsForARetry()
+    {
+        var envelope = new MailboxDeliveryEnvelope(
+            TestMailboxDeliveryEnvelope.CreateSigner(),
+            TestWorkflowDataEncryptor.Create(encrypt: true)
+        );
+
+        string first = Ciphertext(envelope.Wrap("approved", _mailbox, TaskType, Key));
+
+        Assert.Equal(first, Ciphertext(envelope.Wrap("approved", _mailbox, TaskType, Key)));
+        Assert.NotEqual(first, Ciphertext(envelope.Wrap("approved", _otherMailbox, TaskType, Key)));
+        Assert.NotEqual(first, Ciphertext(envelope.Wrap("approved", _mailbox, "other-task", Key)));
+        Assert.NotEqual(first, Ciphertext(envelope.Wrap("approved", _mailbox, TaskType, "other-key")));
+    }
+
+    [Fact]
+    public void Unwrap_CiphertextSignedForAnotherDelivery_Throws()
+    {
+        WorkflowStateSigner signer = TestMailboxDeliveryEnvelope.CreateSigner();
+        var envelope = new MailboxDeliveryEnvelope(signer, TestWorkflowDataEncryptor.Create(encrypt: true));
+        string ciphertext = Ciphertext(envelope.Wrap("approved", _mailbox, TaskType, Key));
+
+        string resigned = signer.Sign(ciphertext, SigningDomain.MailboxDelivery(_otherMailbox, TaskType, Key));
+
+        Assert.Throws<MailboxDeliveryEnvelopeException>(() => envelope.Unwrap(resigned, _otherMailbox, TaskType, Key));
+    }
+
+    private static string Ciphertext(string wrapped)
+    {
+        string? payload = JsonSerializer.Deserialize<SignedWorkflowState>(wrapped)?.Payload;
+        Assert.NotNull(payload);
+        Assert.StartsWith(WorkflowDataEncryptor.Marker, payload, StringComparison.Ordinal);
+        return payload;
+    }
+
+    [Fact]
     public void Verify_DeliveryEnvelopePresentedAsACallbackStateBlob_Throws()
     {
         // The direction that matters most: without the derived key, anyone able to have a message forwarded

@@ -72,14 +72,18 @@ internal sealed class WorkflowDataEncryptor
     /// already starts with the <see cref="Marker"/> is always encrypted, so <see cref="Unprotect"/> never mistakes it
     /// for ciphertext.
     /// </summary>
-    public string Protect(string plaintext, WorkflowDataKind kind) =>
-        EncryptsOnWrite || IsEncrypted(plaintext) ? Encrypt(plaintext, kind) : plaintext;
+    /// <param name="plaintext">The value to protect.</param>
+    /// <param name="kind">What the value is.</param>
+    /// <param name="binding">What the value belongs to, if anything; see <see cref="Encrypt"/>.</param>
+    public string Protect(string plaintext, WorkflowDataKind kind, string? binding = null) =>
+        EncryptsOnWrite || IsEncrypted(plaintext) ? Encrypt(plaintext, kind, binding) : plaintext;
 
     /// <summary>
     /// The plain value of something the engine handed back: decrypted when it carries the <see cref="Marker"/>,
     /// otherwise as it is. Throws <see cref="WorkflowCallbackStateException"/> when an encrypted value cannot be read.
     /// </summary>
-    public string Unprotect(string value, WorkflowDataKind kind) => IsEncrypted(value) ? Decrypt(value, kind) : value;
+    public string Unprotect(string value, WorkflowDataKind kind, string? binding = null) =>
+        IsEncrypted(value) ? Decrypt(value, kind, binding) : value;
 
     public static bool IsEncrypted(string value) => value.StartsWith(Marker, StringComparison.Ordinal);
 
@@ -88,7 +92,14 @@ internal sealed class WorkflowDataEncryptor
     /// the current signing code, with everything before the ciphertext as associated data. The nonce is the first bytes
     /// of an HMAC-SHA256 of the header and plaintext, under a key of its own.
     /// </summary>
-    public string Encrypt(string plaintext, WorkflowDataKind kind)
+    /// <param name="plaintext">The value to encrypt.</param>
+    /// <param name="kind">What the value is.</param>
+    /// <param name="binding">
+    /// What the value belongs to, such as one mailbox delivery. It goes into the nonce and the associated data but not
+    /// the value, so equal plaintexts with other bindings encrypt differently and the value decrypts only with the
+    /// same binding. It must be self-delimiting, like a length-prefixed signing tag.
+    /// </param>
+    public string Encrypt(string plaintext, WorkflowDataKind kind, string? binding = null)
     {
         AppCode code = _secretProvider.GetSigningSecret();
         string header = $"{Marker}{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(code.Id))}.";
@@ -98,7 +109,7 @@ internal sealed class WorkflowDataEncryptor
         Span<byte> nonce = sealedBytes.AsSpan(0, NonceSize);
         Span<byte> ciphertext = sealedBytes.AsSpan(NonceSize, plainBytes.Length);
         Span<byte> tag = sealedBytes.AsSpan(NonceSize + plainBytes.Length, TagSize);
-        byte[] headerBytes = Encoding.UTF8.GetBytes(header);
+        byte[] headerBytes = AssociatedData(header, binding);
 
         using (
             var hmac = IncrementalHash.CreateHMAC(
@@ -124,7 +135,7 @@ internal sealed class WorkflowDataEncryptor
     /// Reverses <see cref="Encrypt"/>. Throws <see cref="WorkflowCallbackStateException"/> on any failure (malformed
     /// value, unknown or expired code, wrong kind, tampering) without saying which.
     /// </summary>
-    public string Decrypt(string value, WorkflowDataKind kind)
+    public string Decrypt(string value, WorkflowDataKind kind, string? binding = null)
     {
         if (!IsEncrypted(value))
             throw new WorkflowCallbackStateException("Workflow data is not encrypted.");
@@ -163,7 +174,7 @@ internal sealed class WorkflowDataEncryptor
                 sealedBytes.AsSpan(NonceSize, ciphertextLength),
                 sealedBytes.AsSpan(NonceSize + ciphertextLength, TagSize),
                 plainBytes,
-                Encoding.UTF8.GetBytes(header)
+                AssociatedData(header, binding)
             );
         }
         catch (AuthenticationTagMismatchException ex)
@@ -173,6 +184,9 @@ internal sealed class WorkflowDataEncryptor
 
         return Encoding.UTF8.GetString(plainBytes);
     }
+
+    private static byte[] AssociatedData(string header, string? binding) =>
+        Encoding.UTF8.GetBytes(binding is null ? header : header + binding);
 
     private AppCode FindValidCode(string codeId)
     {
