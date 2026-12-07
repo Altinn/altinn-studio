@@ -335,13 +335,16 @@ internal static class PdfContentAccessUtils
             foreach (var expression in FindExpressions(property.Value, "dataModel"))
             {
                 var arguments = expression.GetArrayValues().ToList();
-                if (arguments.Count >= 3 && arguments[2].Type == JsonType.String)
+                if (arguments.Count < 3 || arguments[2].Type == JsonType.Null)
                 {
-                    result.Add(arguments[2].GetString());
+                    if (reads is not null)
+                    {
+                        result.Add(reads);
+                    }
                 }
-                else if (reads is not null)
+                else if (ConstantString(arguments[2]) is { } dataType)
                 {
-                    result.Add(reads);
+                    result.Add(dataType);
                 }
             }
         }
@@ -456,6 +459,42 @@ internal static class PdfContentAccessUtils
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The string an expression argument always evaluates to: a string, or a <c>concat</c> of such. <c>null</c> when
+    /// it depends on data or on something else the build cannot know.
+    /// </summary>
+    private static string? ConstantString(JsonValue value)
+    {
+        if (value.Type == JsonType.String)
+        {
+            return value.GetString();
+        }
+
+        if (value.Type != JsonType.Array)
+        {
+            return null;
+        }
+
+        var items = value.GetArrayValues().ToList();
+        if (items.Count == 0 || items[0].Type != JsonType.String || items[0].GetString() != "concat")
+        {
+            return null;
+        }
+
+        var result = new System.Text.StringBuilder();
+        foreach (var item in items.Skip(1))
+        {
+            if (ConstantString(item) is not { } part)
+            {
+                return null;
+            }
+
+            result.Append(part);
+        }
+
+        return result.ToString();
     }
 
     /// <summary>
@@ -657,14 +696,19 @@ internal static class PdfContentAccessUtils
                     break;
                 case JsonType.Array:
                     var items = value.GetArrayValues().ToList();
+                    if (inText && ConstantString(value) is { } computed)
+                    {
+                        keys.Add(computed);
+                    }
+
                     if (
                         items.Count >= 2
                         && items[0].Type == JsonType.String
                         && items[0].GetString() == "text"
-                        && items[1].Type == JsonType.String
+                        && ConstantString(items[1]) is { } key
                     )
                     {
-                        keys.Add(items[1].GetString());
+                        keys.Add(key);
                     }
 
                     foreach (var item in items)

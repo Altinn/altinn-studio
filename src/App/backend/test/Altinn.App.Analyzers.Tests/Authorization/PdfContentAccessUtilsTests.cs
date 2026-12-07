@@ -84,6 +84,8 @@ public class PdfContentAccessUtilsTests
     [InlineData("""["dataModel", "value", "secret"]""", true)]
     [InlineData("""["equals", ["dataModel", "value", "secret"], "yes"]""", true)]
     [InlineData("""["dataModel", "value"]""", false)]
+    [InlineData("""["dataModel", "value", ["concat", "sec", "ret"]]""", true)]
+    [InlineData("""["dataModel", "value", null]""", false)]
     public void DataModel_Expressions_Read_Their_Data_Type(string expression, bool reported)
     {
         var diagnostics = Collect(
@@ -569,6 +571,28 @@ public class PdfContentAccessUtilsTests
         Assert.Equal("secret", DataTypeId(Assert.Single(diagnostics)));
     }
 
+    [Theory]
+    [InlineData("""["text", ["concat", "secret.", "text"]]""")]
+    [InlineData("""["concat", "secret.", "text"]""")]
+    public void Texts_Named_By_Constant_Expressions_Show_Their_Data(string title)
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout(
+                "Task_1",
+                "Page1",
+                $$"""{ "id": "text", "type": "Paragraph", "textResourceBindings": { "title": {{title}} } }"""
+            ),
+            Texts(
+                """{ "id": "secret.text", "value": "{0}", "variables": [{ "key": "value", "dataSource": "dataModel.secret" }] }"""
+            )
+        );
+
+        Assert.Equal("secret", DataTypeId(Assert.Single(diagnostics)));
+    }
+
     [Fact]
     public void Only_Text_Properties_Name_Texts()
     {
@@ -644,6 +668,7 @@ public class PdfContentAccessUtilsTests
 
     [Theory]
     [InlineData("automatic", """ "entryDisplayName": ["text", "secret.text"] """)]
+    [InlineData("automatic", """ "entryDisplayName": ["text", ["concat", "secret.", "text"]] """)]
     [InlineData(
         "page",
         """ "tableColumns": [{ "headerContent": "header", "cellContent": { "query": "value", "default": "secret.text" } }] """
