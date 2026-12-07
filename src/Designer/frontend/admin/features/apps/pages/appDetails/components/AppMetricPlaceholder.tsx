@@ -29,7 +29,7 @@ export const AppMetricPlaceholder = ({ range, metric }: AppMetricPlaceholderProp
   };
 
   const OTelDocs = altinnDocsUrl({
-    relativeUrl: 'altinn-studio/v8/guides/administration/monitor-and-instrument/',
+    relativeUrl: 'altinn-studio/v9/manage-a-service/monitor-and-instrument/',
   });
 
   return (

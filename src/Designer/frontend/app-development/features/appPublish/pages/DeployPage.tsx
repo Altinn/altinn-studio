@@ -42,7 +42,9 @@ export default function DeployPage() {
         <div style={{ paddingTop: '2.4rem' }}>
           <Trans i18nKey={'app_deployment.no_env_2'}>
             <a
-              href={altinnDocsUrl({ relativeUrl: 'altinn-studio/v8/reference/testing/local/' })}
+              href={altinnDocsUrl({
+                relativeUrl: 'altinn-studio/v9/test-a-service/testing/local/',
+              })}
               target='_new'
               rel='noopener noreferrer'
             />

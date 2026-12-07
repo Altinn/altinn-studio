@@ -54,7 +54,10 @@ describe('AccessControlTab', () => {
     expect(link).toBeInTheDocument();
     expect(link).toHaveAttribute(
       'href',
-      altinnDocsUrl({ relativeUrl: 'altinn-studio/v8/reference/logic/instantiation' }),
+      altinnDocsUrl({
+        relativeUrl:
+          'altinn-studio/v9/develop-a-service/reference/configuration/instantiation-validation/',
+      }),
     );
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');

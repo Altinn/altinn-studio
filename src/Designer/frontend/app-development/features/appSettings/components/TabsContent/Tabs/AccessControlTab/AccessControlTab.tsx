@@ -62,7 +62,10 @@ function AccessControlDocumentation(): ReactElement {
         {t('app_settings.access_control_tab_option_access_control_docs_link_text')}
       </StudioParagraph>
       <StudioLink
-        href={altinnDocsUrl({ relativeUrl: 'altinn-studio/v8/reference/logic/instantiation' })}
+        href={altinnDocsUrl({
+          relativeUrl:
+            'altinn-studio/v9/develop-a-service/reference/configuration/instantiation-validation/',
+        })}
         target='_blank'
         rel='noopener noreferrer'
       >

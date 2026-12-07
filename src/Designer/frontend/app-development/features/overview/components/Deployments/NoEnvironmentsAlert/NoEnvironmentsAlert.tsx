@@ -23,7 +23,7 @@ export const NoEnvironmentsAlert = ({ ...rest }: NoEnvironmentsAlertProps) => {
       <StudioParagraph>
         <Trans i18nKey='app_deployment.no_env_2'>
           <a
-            href={altinnDocsUrl({ relativeUrl: 'altinn-studio/v8/reference/testing/local/' })}
+            href={altinnDocsUrl({ relativeUrl: 'altinn-studio/v9/test-a-service/testing/local/' })}
             target='_new'
             rel='noopener noreferrer'
           />

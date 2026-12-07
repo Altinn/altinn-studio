@@ -6,7 +6,7 @@ import type { AboutAssistantDialogTexts } from '../../../types/AssistantTexts';
 import classes from './AboutAssistantDialog.module.css';
 
 export const assistantDocsUrl =
-  'https://docs.altinn.studio/nb/altinn-studio/v8/guides/development/assistant/';
+  'https://docs.altinn.studio/nb/altinn-studio/v9/getting-started/ai/assistant/';
 
 export const hasSeenDialogStorageKey = 'hasSeenAboutAssistantDialog';
 

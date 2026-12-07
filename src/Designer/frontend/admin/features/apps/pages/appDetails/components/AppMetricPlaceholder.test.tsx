@@ -48,7 +48,7 @@ describe('AppMetricPlaceholder', () => {
       name: textMock('admin.metrics.app.no_data_link'),
     });
     const expectedUrl = altinnDocsUrl({
-      relativeUrl: 'altinn-studio/v8/guides/administration/monitor-and-instrument/',
+      relativeUrl: 'altinn-studio/v9/manage-a-service/monitor-and-instrument/',
     });
 
     expect(link).toHaveAttribute('href', expectedUrl);

@@ -54,7 +54,8 @@ export const UndeployDialog = ({
 const Consequences = (): ReactElement => {
   const { t } = useTranslation();
   const changeAccessUrl = altinnDocsUrl({
-    relativeUrl: 'altinn-studio/v8/reference/logic/instantiation/',
+    relativeUrl:
+      'altinn-studio/v9/develop-a-service/reference/configuration/instantiation-validation/',
   });
 
   return (
