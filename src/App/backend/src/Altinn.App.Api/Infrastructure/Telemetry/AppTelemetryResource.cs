@@ -36,7 +36,7 @@ internal static class AppTelemetryResource
             .AddEnvironmentVariableDetector()
             // Except the libraries' own version, which only the libraries know for certain.
             .AddAttributes([
-                new(Core.Features.Telemetry.InternalLabels.AppLibVersion, Core.Features.Telemetry.LibraryVersion),
+                new(Core.Features.Telemetry.InternalLabels.AppLibVersion, Core.Internal.LibraryVersion.Package),
             ]);
     }
 }

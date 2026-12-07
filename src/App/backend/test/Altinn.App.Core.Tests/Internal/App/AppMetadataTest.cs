@@ -428,7 +428,7 @@ public class AppMetadataTest
         var appMetadataObj = appMetadata.ApplicationMetadata;
         string serialized = JsonSerializer.Serialize(appMetadataObj, _jsonSerializerOptions);
         serialized = serialized.Replace(
-            ApplicationMetadata.LibVersion ?? throw new Exception("Couldn't get library version"),
+            Altinn.App.Core.Internal.LibraryVersion.File ?? throw new Exception("Couldn't get library version"),
             "--AltinnNugetVersion--"
         );
 

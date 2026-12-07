@@ -1,7 +1,6 @@
 using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
-using System.Reflection;
 using Altinn.App.Core.Models;
 using Altinn.Studio.Common.Telemetry;
 
@@ -32,14 +31,9 @@ public sealed partial class Telemetry : IDisposable
     /// </summary>
     internal const string LibraryInstrumentationName = "Altinn.App";
 
-    /// <summary>
-    /// The version of the app libraries, as in the app's package reference, such as <c>9.0.0</c>.
-    /// </summary>
-    internal static string LibraryVersion { get; } = ResolveLibraryVersion();
-
     // The libraries' meter for what belongs to the process, not to one host's Telemetry, so that every meter provider
     // in the process, as in tests with several hosts, sees one start time.
-    private static readonly Meter _processMeter = new(LibraryInstrumentationName, LibraryVersion);
+    private static readonly Meter _processMeter = new(LibraryInstrumentationName, Internal.LibraryVersion.Package);
 
     /// <summary>
     /// The <c>altinn.workload.start_time</c> gauge every Studio process reports, from <c>src/common</c>.
@@ -74,8 +68,8 @@ public sealed partial class Telemetry : IDisposable
         var appId = appIdentifier.App;
         ActivitySource = new ActivitySource(appId);
         Meter = new Meter(appId);
-        LibraryActivitySource = new ActivitySource(LibraryInstrumentationName, LibraryVersion);
-        LibraryMeter = new Meter(LibraryInstrumentationName, LibraryVersion);
+        LibraryActivitySource = new ActivitySource(LibraryInstrumentationName, Internal.LibraryVersion.Package);
+        LibraryMeter = new Meter(LibraryInstrumentationName, Internal.LibraryVersion.Package);
 
         _counters = FrozenDictionary<string, Counter<long>>.Empty;
         _histograms = FrozenDictionary<string, Histogram<double>>.Empty;
@@ -414,25 +408,6 @@ public sealed partial class Telemetry : IDisposable
             advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = bucketsInSeconds }
         );
         context.Histograms.Add(name, histogram);
-    }
-
-    private static string ResolveLibraryVersion()
-    {
-        var assembly = typeof(Telemetry).Assembly;
-        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (string.IsNullOrWhiteSpace(version))
-        {
-            version = assembly.GetName().Version?.ToString(3);
-        }
-
-        if (string.IsNullOrWhiteSpace(version))
-        {
-            return "unknown";
-        }
-
-        // The commit after '+' would give every build its own value.
-        int metadata = version.IndexOf('+', StringComparison.Ordinal);
-        return metadata < 0 ? version : version[..metadata];
     }
 
     /// <summary>

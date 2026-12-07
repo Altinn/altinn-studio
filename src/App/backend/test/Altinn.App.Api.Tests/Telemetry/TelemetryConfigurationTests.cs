@@ -135,9 +135,9 @@ public class TelemetryConfigurationTests
         Assert.Equal(appId[1], resource["altinn.app"]);
         Assert.Equal("9", resource["altinn.app_runtime.version"]);
         // The libraries know their own version, so theirs wins.
-        Assert.Equal(Telemetry.LibraryVersion, resource["altinn.app_lib.version"]);
-        Assert.StartsWith("9.", Telemetry.LibraryVersion, StringComparison.Ordinal);
-        Assert.DoesNotContain('+', Telemetry.LibraryVersion);
+        Assert.Equal(Altinn.App.Core.Internal.LibraryVersion.Package, resource["altinn.app_lib.version"]);
+        Assert.StartsWith("9.", Altinn.App.Core.Internal.LibraryVersion.Package, StringComparison.Ordinal);
+        Assert.DoesNotContain('+', Altinn.App.Core.Internal.LibraryVersion.Package);
         Assert.True(Guid.TryParse(resource["service.instance.id"], out _));
 
         // The same resource on every signal.
@@ -212,7 +212,7 @@ public class TelemetryConfigurationTests
 
         Assert.Equal("Altinn.App", telemetry.LibraryActivitySource.Name);
         Assert.Equal("Altinn.App", telemetry.LibraryMeter.Name);
-        Assert.Equal(Telemetry.LibraryVersion, telemetry.LibraryMeter.Version);
+        Assert.Equal(Altinn.App.Core.Internal.LibraryVersion.Package, telemetry.LibraryMeter.Version);
         // The app's own code keeps a source and a meter named after the app.
         Assert.Equal(appName, telemetry.ActivitySource.Name);
         Assert.Equal(appName, telemetry.Meter.Name);
