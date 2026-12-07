@@ -10,7 +10,7 @@ namespace Altinn.App.Integration.Tests.WorkflowEngine;
 
 /// <summary>
 /// A step whose answer is lost after its save, through a real engine and Storage. The second start stage of the
-/// task reads two files, replaces one and removes the other. The scenario answers the engine with a 500 for that
+/// task reads two files and a data model, replaces one file, removes the other and changes the data model. The scenario answers the engine with a 500 for that
 /// stage's first run, after the save. The engine runs the stage again with the state the first run got, and the
 /// transition must still complete.
 /// </summary>
@@ -27,7 +27,7 @@ public class WorkflowEngineStepRerunTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ProcessNext_StageThatReplacedAndRemovedFilesRunsAgainAfterItsSave_Completes(bool cacheFormData)
+    public async Task ProcessNext_StageThatChangedFilesAndADataModelRunsAgainAfterItsSave_Completes(bool cacheFormData)
     {
         await using var fixture = await AppFixture.Create(
             output,
@@ -55,11 +55,11 @@ public class WorkflowEngineStepRerunTests(ITestOutputHelper output)
         AssertInOrder(
             logs,
             "StepRerun.StoreFiles.Run1.Completed",
-            "StepRerun.ReplaceAndRemove.Run1.Read:replaced-v1+removed-v1",
+            "StepRerun.ReplaceAndRemove.Run1.Read:replaced-v1+removed-v1+model-v1",
             "StepRerun.AnswerLost",
-            // The second run reads what the first run read, although Storage has replaced one file and removed the
-            // other since.
-            "StepRerun.ReplaceAndRemove.Run2.Read:replaced-v1+removed-v1"
+            // The second run reads what the first run read, although Storage has replaced one file, removed the
+            // other and saved the changed data model since.
+            "StepRerun.ReplaceAndRemove.Run2.Read:replaced-v1+removed-v1+model-v1"
         );
         Assert.DoesNotContain("StepRerun.StoreFiles.Run2", logs);
         Assert.DoesNotContain("StepRerun.ReplaceAndRemove.Run3", logs);
@@ -70,6 +70,13 @@ public class WorkflowEngineStepRerunTests(ITestOutputHelper output)
         Assert.Equal("replaced.txt", attachment.Filename);
         var content = Assert.Single(download.Data.OfType<InstanceDataDownload.Binary>());
         Assert.Equal("replaced-v2", Encoding.UTF8.GetString(Assert.IsType<byte[]>(content.Data.Data.Model)));
+        // The change is stored once: a second application would have appended to it again.
+        var rerunModel = Assert.IsType<InstanceDataDownload.Form>(
+            Assert.Single(download.Data, d => d.DataType == "rerun-model")
+        );
+        Argon.JToken? storedModel = rerunModel.Data.Data.Model;
+        Assert.NotNull(storedModel);
+        Assert.Equal("model-v1+changed", (string?)storedModel["property3"]);
     }
 
     private static async Task<AppFixture.ReadApiResponse<Instance>> CreateInstance(AppFixture fixture, string token)

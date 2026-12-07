@@ -317,7 +317,8 @@ app does not guard against it. Names would not help either, since a redeploy can
 ## Known gaps
 
 - A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on
-  Storage still having the version the state lists. See [saving to Storage](#saving-to-storage). Once Storage has
+  Storage still having the version the state lists. So does one that reads a data model the lost attempt changed or
+  deleted, when the state does not carry the data models. See [saving to Storage](#saving-to-storage). Once Storage has
   cleaned the version up, the read fails: a 409 for replaced content, and a 500 that the engine retries for a deleted
   element. A workflow resumed more than seven days after the lost attempt meets this. One resumed more than 48 hours
   after it reads the version, but Storage no longer replays the committed save and refuses the new one as stale, which
