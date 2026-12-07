@@ -1,6 +1,7 @@
 // jsdom hides [popover] elements but has no Popover API, so they can never be shown:
 // https://github.com/jsdom/jsdom/issues/3721
-// Open popovers get an attribute that an author stylesheet shows. Toggle events fire as in browsers.
+// Open popovers get an attribute that an author stylesheet shows and that :popover-open matches.
+// Toggle events fire as in browsers.
 const popoverOpenAttribute = 'data-test-popover-open';
 
 type PopoverState = 'open' | 'closed';
@@ -92,6 +93,22 @@ function togglePopover(
   return isOpen(this);
 }
 
+// jsdom never matches :popover-open. Code that reads the state through matches() or closest(),
+// like Designsystemet's Popover, would see every popover as closed and never close it.
+function toPolyfilledSelector(selectors: string): string {
+  return selectors.replaceAll(':popover-open', `[${popoverOpenAttribute}]`);
+}
+
+function installPopoverOpenSelector() {
+  const { matches, closest } = Element.prototype;
+  Element.prototype.matches = function (this: Element, selectors: string) {
+    return matches.call(this, toPolyfilledSelector(selectors));
+  } as Element['matches'];
+  Element.prototype.closest = function (this: Element, selectors: string) {
+    return closest.call(this, toPolyfilledSelector(selectors));
+  } as Element['closest'];
+}
+
 function installPopoverPolyfill() {
   if (typeof HTMLElement.prototype.showPopover === 'function') {
     return;
@@ -125,6 +142,7 @@ function installPopoverPolyfill() {
   HTMLElement.prototype.showPopover = showPopover;
   HTMLElement.prototype.hidePopover = hidePopover;
   HTMLElement.prototype.togglePopover = togglePopover;
+  installPopoverOpenSelector();
 
   const popoverStyle = document.createElement('style');
   popoverStyle.textContent = `[popover][${popoverOpenAttribute}] { display: block !important; }`;
