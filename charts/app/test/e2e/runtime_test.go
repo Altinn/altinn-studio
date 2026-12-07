@@ -50,13 +50,18 @@ func (c *cluster) withSpec(t *testing.T, fixture, environment, spec string) *uns
 
 func (c *cluster) renderedHelmRelease(t *testing.T, app deploy.App) *unstructured.Unstructured {
 	t.Helper()
+	return c.renderedWithImage(t, app, c.image)
+}
+
+func (c *cluster) renderedWithImage(t *testing.T, app deploy.App, ref string) *unstructured.Unstructured {
+	t.Helper()
 	object, err := deploy.BuildRuntimeHelmRelease(app)
 	if err != nil {
 		t.Fatal(err)
 	}
 	values := object["spec"].(map[string]any)["values"].(map[string]any)
 	image := values["image"].(map[string]any)
-	repository, tag, _ := strings.Cut(c.image, ":")
+	repository, tag, _ := strings.Cut(ref, ":")
 	image["repository"], image["tag"] = repository, tag
 	values["ipv6"] = map[string]any{"enabled": false}
 	return &unstructured.Unstructured{Object: object}
@@ -129,7 +134,7 @@ func (c *cluster) proxySecret(t *testing.T, release string) (string, bool) {
 func TestRuntimeVersion9NeedsThePlatformProxy(t *testing.T) {
 	c := connect(t)
 	c.proxyNamespace(t, false)
-	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
+	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.16.0"), "at_ring1")
 	c.followRing(t, "at_ring1", chart)
 
 	helmRelease := c.runtimeHelmRelease(t, "runtime-version-9", "at22")
@@ -320,5 +325,23 @@ func TestZeroReplicas(t *testing.T) {
 		if strings.HasPrefix(kind, "HorizontalPodAutoscaler/") || strings.HasPrefix(kind, "PodDisruptionBudget/") {
 			t.Errorf("a release with no replicas has %s", kind)
 		}
+	}
+}
+
+// Both kinds of image an app on runtime version 9 has start on version 9's setup, as a non-root user with a read-only
+// root file system and no capabilities: Microsoft's Alpine image with the user dotnet, which the v9 previews have, and
+// Microsoft's Chiseled image. Each stand-in is ready only once it has written a temporary file and a key.
+func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
+	for _, kind := range []string{"alpine", "chiseled"} {
+		t.Run(kind, func(t *testing.T) {
+			c, chart := alongside(t, kind)
+			release := c.release("runtime-version-9")
+			helmRelease := c.renderedWithImage(t, c.fixtures["runtime-version-9"].In("at22"), c.dotnetImages[kind])
+			c.apply(t, helmReleases, helmRelease)
+			t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
+			c.runtimeVersion9(t, release)
+			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
+			c.waitForPods(t, release)
+		})
 	}
 }

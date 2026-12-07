@@ -61,6 +61,8 @@ type cluster struct {
 	pipeline *deploy.Pipeline
 	fixtures map[string]deploy.Fixture
 	image    string
+	// The .NET stand-ins for an app on runtime version 9, by the kind of image.
+	dotnetImages map[string]string
 }
 
 func connect(t *testing.T) *cluster {
@@ -97,7 +99,19 @@ func connect(t *testing.T) *cluster {
 	for _, fixture := range fixtures {
 		byName[fixture.Name] = fixture
 	}
-	return &cluster{client: client, context: contextName, root: root, pipeline: pipeline, fixtures: byName, image: image}
+	dotnetImages := map[string]string{
+		"alpine":   os.Getenv("APP_CHART_E2E_ALPINE_IMAGE"),
+		"chiseled": os.Getenv("APP_CHART_E2E_CHISELED_IMAGE"),
+	}
+	for kind, ref := range dotnetImages {
+		if ref == "" {
+			t.Fatalf("no %s image: run the e2e tests with the tester: go run ./cmd/tester test", kind)
+		}
+	}
+	return &cluster{
+		client: client, context: contextName, root: root, pipeline: pipeline, fixtures: byName, image: image,
+		dotnetImages: dotnetImages,
+	}
 }
 
 // sharedChart is this checkout's chart, published once for the tests that run at the same time.
@@ -121,7 +135,7 @@ func alongside(t *testing.T, prefix string) (*cluster, published) {
 	sharedChart.Lock()
 	defer sharedChart.Unlock()
 	if sharedChart.chart == nil {
-		chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
+		chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.16.0"), "at_ring1")
 		sharedChart.chart = &chart
 	} else {
 		// With -count above 1, the sequential tests of a later round have moved the ring since.
