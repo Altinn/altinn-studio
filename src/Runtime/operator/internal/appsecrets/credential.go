@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -61,17 +62,23 @@ func ReadCredential(content []byte) (Credential, error) {
 	}, nil
 }
 
-// NewClient returns a client of the credential's vault, whose requests are in the operator's telemetry.
+// NewClient returns a client of the credential's vault, whose requests, sign-in included, are in the operator's
+// telemetry.
 func NewClient(credential Credential) (*azsecrets.Client, error) {
+	return newClient(credential, http.DefaultTransport)
+}
+
+// newClient is NewClient over the transport base, which tests point at a fake vault.
+func newClient(credential Credential, base http.RoundTripper) (*azsecrets.Client, error) {
+	transport := &http.Client{Transport: otelhttp.NewTransport(base)}
 	tokens, err := azidentity.NewClientSecretCredential(
-		credential.TenantID, credential.ClientID, credential.clientSecret.reveal(), nil,
+		credential.TenantID, credential.ClientID, credential.clientSecret.reveal(),
+		&azidentity.ClientSecretCredentialOptions{ClientOptions: azcore.ClientOptions{Transport: transport}},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCredentialInvalid, err)
 	}
-	client, err := config.NewKeyVaultClient(
-		credential.VaultURL, tokens, &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)},
-	)
+	client, err := config.NewKeyVaultClient(credential.VaultURL, tokens, transport)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCredentialInvalid, err)
 	}

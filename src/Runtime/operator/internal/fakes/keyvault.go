@@ -142,9 +142,28 @@ func (f *FakeKeyVaultClient) get(name string) (*fakeSecret, error) {
 		return nil, NotFoundError(name)
 	}
 	if secret.secret.Disabled {
-		return nil, ForbiddenError()
+		return nil, errSecretDisabled
 	}
 	return secret, nil
+}
+
+// errSecretDisabled is Key Vault's refusal to give the value of a disabled secret.
+var errSecretDisabled = &azcore.ResponseError{StatusCode: http.StatusForbidden, ErrorCode: "Forbidden"}
+
+// page gives the secrets of a page of a listing of the vault as it is now, in the order Key Vault lists them, or the
+// page's error.
+func (f *FakeKeyVaultClient) page(page int) ([]*fakeSecret, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if err := f.listErrors[page]; err != nil {
+		return nil, err
+	}
+	secrets := make([]*fakeSecret, 0, len(f.secrets))
+	for _, secret := range f.secrets {
+		secrets = append(secrets, secret)
+	}
+	slices.SortFunc(secrets, func(a, b *fakeSecret) int { return strings.Compare(a.secret.Name, b.secret.Name) })
+	return secrets, nil
 }
 
 // Client returns the vault as an azsecrets.Client.

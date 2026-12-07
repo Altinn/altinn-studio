@@ -271,9 +271,19 @@ func operatorGraph(projectRoot string, runtime *kind.KindContainerRuntime) (*res
 		return nil, nil, fmt.Errorf("build kind runtime graph: %w", err)
 	}
 
-	bundle, _, err := cabundle.FromEnv()
+	envBundle, _, err := cabundle.FromEnv()
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve CA bundle: %w", err)
+	}
+	// After what devenv gives apps, whose vault credential has no service principal.
+	bundle, keyVaultTLS, err := keyVaultFake(
+		envBundle, runtime.ClusterRef(), []resource.ResourceRef{runtime.BaseInfrastructureRef(), runtime.AppsRef()},
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	if addErr := graph.AddAll(keyVaultTLS); addErr != nil {
+		return nil, nil, fmt.Errorf("add the fake Key Vault's certificate: %w", addErr)
 	}
 	workloads := operatorCABundleWorkloads()
 
@@ -281,7 +291,9 @@ func operatorGraph(projectRoot string, runtime *kind.KindContainerRuntime) (*res
 	if err != nil {
 		return nil, nil, err
 	}
-	publishedDeps := append([]resource.ResourceRef{runtime.BaseInfrastructureRef()}, publishedRefs...)
+	publishedDeps := append(
+		[]resource.ResourceRef{runtime.BaseInfrastructureRef(), resource.Ref(keyVaultTLS)}, publishedRefs...,
+	)
 	if err := addOperatorDeploymentResources(
 		graph,
 		runtime,
