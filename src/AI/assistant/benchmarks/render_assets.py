@@ -1,8 +1,10 @@
 """Make each PDF in assets/ from the HTML file with the same name.
 
-Chromium writes the time into the PDF, so run it only after you change the HTML.
+Chromium writes the time into the PDF, so run it only after you change the HTML. Playwright is not a dependency
+of the project, so add it to the run:
 
-    python -m benchmarks.render_assets
+    uv run --with playwright playwright install chromium   # one time
+    uv run --with playwright python -m benchmarks.render_assets
 """
 
 from __future__ import annotations
@@ -12,9 +14,12 @@ from .planner import ASSETS_DIR
 
 def main() -> int:
     try:
-        from playwright.sync_api import sync_playwright
+        # Not a dependency of the project, so Pyright cannot resolve it.
+        from playwright.sync_api import sync_playwright  # pyright: ignore[reportMissingImports]
     except ImportError as error:
-        raise SystemExit("playwright is not installed (uv sync && uv run playwright install chromium)") from error
+        raise SystemExit(
+            "Playwright is missing. Run: uv run --with playwright python -m benchmarks.render_assets"
+        ) from error
 
     # Leaving the block stops Playwright, which closes the browser.
     with sync_playwright() as playwright:

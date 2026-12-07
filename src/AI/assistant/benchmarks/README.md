@@ -38,8 +38,9 @@ skill. A score is the share of its checks that pass, and its comment names each 
 scores in [evaluators.py](evaluators.py), such as the page count, come with the skill scores. A build that commits no
 app gets `bench_built` 0, with what the assistant said in its comment, and no other scores.
 
-The checks read the files. They do not run the app. A `hidden` expression, a gateway condition and a validation rule
-must read the right fields and name the right answer or limit, but one that compares the wrong way still passes.
+The checks read the files, and the [build check](#build-check) builds them. They do not run the app. A `hidden`
+expression, a gateway condition and a validation rule must read the right fields and name the right answer or limit,
+but one that compares the wrong way still passes.
 
 To see the structural rubric of an app that you know is correct:
 
@@ -55,6 +56,7 @@ python -m benchmarks.runner rubric --from-app /path/to/a/clone
 | The assistant service runs                  | `curl -s http://localhost:8071/health` has `models`                      |
 | `.env` in this folder has the Langfuse keys | see [.env.example](../.env.example)                                      |
 | A Designer API key in `.env`                | `python -m benchmarks.bootstrap_api_key --write-env`                     |
+| Docker runs, for the build check            | `docker info`                                                            |
 | The score configs are in Langfuse           | `python -m benchmarks.runner ensure-configs`                             |
 
 Without `models` in `/health`, the run stops, because it cannot connect the scores to a model. Build the assistant
@@ -70,28 +72,26 @@ python -m benchmarks.runner check --include-e2e --label "what you changed"
 python -m benchmarks.runner check --include-e2e --only Benchmarks/app-v9
 ```
 
-## Render check
+## Build check
 
-The render check opens each page of the form in Studio's app preview with headless Chromium. Studio's preview is off
-for now, so the check is off by default. Set `BENCH_PREVIEW_CHECK=1` to turn it on, and run
-`playwright install chromium` one time. When Playwright or the login is not available, the runner writes a log line
-and sends no render scores.
+The runner builds the app with `dotnet build`, as the deploy build does, and gives it `bench_app_builds`. The build
+runs in Docker, in the .NET SDK image of the build stage in the template's Dockerfile. The app is mounted read-only,
+because MSBuild runs what the project file says, and the assistant can change the project file. The volume
+`assistant-bench-nuget` keeps the NuGet packages between builds.
 
-A page renders when it shows `#finishedLoading`, shows no error page, and throws no exception. App frontend catches a
-component of an unknown type, so an exception on the console is the only sign of it. Other console output goes into
-the comment and does not fail the page.
+The analyzers of the app library run in the build. In v9 they report errors in `applicationmetadata.json`,
+`process.bpmn`, the policy and the configuration of each task, so the score checks more than the C# code. The v8
+library has almost no analyzers. The rules come with the library version of the template, so an update of the template
+can move the score. The comment lists the errors, and the codes of the warnings.
 
-`BENCH_RENDER_FIX=1` sends the failed pages back to the same session, and the runner checks again.
-`bench_renders` and `bench_pages_render` always show the state before a fix, so you can compare runs. Each fix round
-is a full workflow and costs model tokens.
+When Docker, the image or NuGet is not available, the runner writes a log line and sends no build score.
 
-`python -m benchmarks.preview_check --repo <org>/<app> --branch <branch>` checks one branch that is already built.
-It sends nothing to Langfuse.
+`python -m benchmarks.build_check <app folder> --template v9` builds one app on disk. It sends nothing to Langfuse.
+
+No check loads the pages of the app. `build.pages-render` in the manifest is a gap until one does.
 
 ## Troubleshooting
 
 - **The bench app is not created.** The error says what to check. Usually the API key's user is not in a team of
   `BENCH_ORG` that can create repositories.
 - **A new score does not show in Langfuse.** Run `ensure-configs` again.
-- **Each page fails with a login or checkout error.** Delete `benchmarks/.playwright-auth.json`. A stack reset makes
-  the stored session incorrect.

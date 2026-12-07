@@ -37,7 +37,7 @@ def test_an_evaluator_change_invalidates_the_baseline():
         "benchmarks/generation.py",
         "benchmarks/evaluators.py",
         "benchmarks/outputs.py",
-        "benchmarks/preview_check.py",
+        "benchmarks/build_check.py",
     ):
         found = impact.analyze([path])
         assert found.needs_rebaseline, path
@@ -393,9 +393,11 @@ class TestComponentCoverage:
         assert "exercised but never rendered" in lines
         assert "no run loads the page" in lines
 
-    def test_a_rendered_component_is_not_flagged(self):
+    def test_a_rendered_component_is_not_flagged(self, monkeypatch):
+        """No kind renders today. The logic stays for the next render check."""
         from benchmarks import components
 
+        monkeypatch.setattr(components, "RENDERING_KINDS", ("e2e",))
         coverage = components.Coverage(
             universe=("Datepicker",),
             by_dataset={"Benchmarks/app-v9": ("Datepicker",)},

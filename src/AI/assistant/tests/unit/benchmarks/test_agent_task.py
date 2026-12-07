@@ -38,7 +38,7 @@ def task(monkeypatch, tmp_path):
     monkeypatch.setattr(
         agent_task.app_checks, "evaluate", lambda app, rubric: [Score("bench_pages", 1.0, "BOOLEAN", "2/2")]
     )
-    monkeypatch.setattr(agent_task.preview_check, "is_enabled", lambda: False)
+    monkeypatch.setattr(agent_task.build_check, "run", lambda app_dir, template: [])
     return AgentTask(
         agent_base="http://agent",
         assets_dir=tmp_path,
@@ -106,6 +106,20 @@ class TestAnAppThatWasNeverBuilt:
         output = task(item=_item())
 
         assert next(s for s in output[SCORES_KEY] if s.name == "bench_built").value == 1.0
+
+    def test_the_app_is_built_with_its_template(self, task, monkeypatch):
+        built = []
+
+        def build(app_dir, template):
+            built.append(template)
+            return [Score("bench_app_builds", 1.0, "BOOLEAN", "built")]
+
+        monkeypatch.setattr(agent_task.build_check, "run", build)
+
+        output = task(item=_item())
+
+        assert built == ["v9"]
+        assert {"bench_pages", "bench_app_builds"} <= {s.name for s in output[SCORES_KEY]}
 
 
 class TestTheAgentTraceJoinsTheRun:

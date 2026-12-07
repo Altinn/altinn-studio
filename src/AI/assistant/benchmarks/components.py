@@ -16,8 +16,8 @@ LAYOUT_SCHEMA_PATH = (
 # A component type in a layout, or a field type in an extracted spec.
 _TYPE = re.compile(r'\\?"type\\?":\s*\\?"([A-Z][A-Za-z0-9]+)\\?"')
 
-# Kinds whose runs load the result in a browser, so a runtime break is visible.
-RENDERING_KINDS = ("e2e",)
+# Kinds whose runs load the result in a browser, so a runtime break is visible. No kind does today.
+RENDERING_KINDS: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
