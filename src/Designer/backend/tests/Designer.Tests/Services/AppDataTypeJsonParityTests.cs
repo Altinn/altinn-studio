@@ -23,6 +23,20 @@ public class AppDataTypeJsonParityTests
 {
     private const string ModelName = "model";
 
+    // Designer writes its typed model, which also has the properties that are not set. An app reads the same
+    // values when they are missing.
+    private static readonly string[] s_onlyDesignerWrites =
+    [
+        "allowAnonymousOnStateless",
+        "autoDeleteOnProcessEnd",
+        "disallowUserCreate",
+        "disallowUserDelete",
+        "enableFileScan",
+        "validationErrorOnPendingFileScan",
+        "enabledFileAnalysers",
+        "enabledFileValidators",
+    ];
+
     private const string ModelJsonSchema = """
         {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -59,18 +73,21 @@ public class AppDataTypeJsonParityTests
         JsonObject appliedDataType = applicationMetadata["dataTypes"]![0]!.AsObject();
 
         Assert.Equal(isV9OrNewer, !appliedDataType.ContainsKey("enablePdfCreation"));
-        AssertSameValues(appliedDataType, designerDataType);
+        AssertSameValues(appliedDataType, designerDataType, s_onlyDesignerWrites);
     }
 
-    private static void AssertSameValues(JsonObject applied, JsonObject designer)
+    private static void AssertSameValues(JsonObject applied, JsonObject designer, string[] onlyDesignerWrites)
     {
+        Assert.Equal(
+            designer.Select(property => property.Key).Except(onlyDesignerWrites).Order(),
+            applied.Select(property => property.Key).Order()
+        );
         foreach ((string propertyName, JsonNode? appliedValue) in applied)
         {
-            Assert.True(designer.ContainsKey(propertyName), $"Designer does not write '{propertyName}'.");
             JsonNode? designerValue = designer[propertyName];
             if (appliedValue is JsonObject appliedObject)
             {
-                AssertSameValues(appliedObject, designerValue!.AsObject());
+                AssertSameValues(appliedObject, designerValue!.AsObject(), onlyDesignerWrites);
                 continue;
             }
 
