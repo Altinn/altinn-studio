@@ -2,16 +2,17 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
-public sealed class GeneralSettingsHostNameMigrationTests : IDisposable
+public sealed class RuntimeConfigurationKeysMigrationTests : IDisposable
 {
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => GeneralSettingsHostNameMigration.Migrate(Path.Combine(_app.Root, "App"));
+    private Task<MigrationResult> Migrate() =>
+        RuntimeConfigurationKeysMigration.Migrate(Path.Combine(_app.Root, "App"));
 
     [Fact]
-    public async Task Removes_the_host_name_and_keeps_the_rest_of_the_file()
+    public async Task Removes_the_keys_the_contract_names_and_keeps_the_rest_of_the_file()
     {
         _app.Write(
             "appsettings.json",
@@ -19,12 +20,20 @@ public sealed class GeneralSettingsHostNameMigrationTests : IDisposable
             {
               // Local development
               "AppSettings": {
-                "Hostname": "altinn3local.no",
-                "RuntimeCookieName": "AltinnStudioRuntime"
+                "OpenIdWellKnownEndpoint": "http://localhost:5101/authentication/api/v1/openid/",
+                "RuntimeCookieName": "AltinnStudioRuntime",
+                "RegisterEventsWithEventsComponent": false
               },
               "GeneralSettings": {
-                "HostName": "altinn3local.no",
-                "SoftValidationPrefix": "*WARNING*"
+                "SoftValidationPrefix": "*WARNING*",
+                "AltinnPartyCookieName": "AltinnPartyId"
+              },
+              "PlatformSettings": {
+                "ApiStorageEndpoint": "http://localhost:5101/storage/api/v1/",
+                "SubscriptionKey": "retrieved from environment at runtime"
+              },
+              "EFormidlingClientSettings": {
+                "BaseUrl": "http://localhost:9093/api/"
               }
             }
             """
@@ -33,21 +42,70 @@ public sealed class GeneralSettingsHostNameMigrationTests : IDisposable
         var result = await Migrate();
 
         Assert.False(result.RequiresManualFollowUp);
-        Assert.Single(result.Warnings);
         Assert.Equal(
             """
             {
               // Local development
               "AppSettings": {
-                "Hostname": "altinn3local.no",
-                "RuntimeCookieName": "AltinnStudioRuntime"
+                "RegisterEventsWithEventsComponent": false
               },
               "GeneralSettings": {
                 "SoftValidationPrefix": "*WARNING*"
+              },
+              "PlatformSettings": {
+                "SubscriptionKey": "retrieved from environment at runtime"
+              },
+              "EFormidlingClientSettings": {
               }
             }
             """,
             _app.Read("appsettings.json")
+        );
+        // The values v8 gave the app are not the app's own, apart from the eFormidling URL, which v8 never set.
+        Assert.Equal(
+            [
+                "appsettings.json had values of its own for EFormidlingClientSettings:BaseUrl. The runtime's values "
+                    + "replace them, so check that the app does not depend on them.",
+            ],
+            result.Warnings
+        );
+    }
+
+    [Fact]
+    public async Task Names_each_file_with_values_of_its_own()
+    {
+        _app.Write(
+            "appsettings.Development.json",
+            """
+            {
+              "GeneralSettings": {
+                "HostName": "altinn3local.no"
+              },
+              "PlatformSettings": {
+                "ApiAuthenticationEndpoint": "https://platform.tt02.altinn.no/authentication/api/v1/"
+              }
+            }
+            """
+        );
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "GeneralSettings": {
+                "HostName": "local.altinn.cloud"
+              }
+            }
+            """
+        );
+
+        var result = await Migrate();
+
+        var warning = Assert.Single(result.Warnings);
+        Assert.StartsWith(
+            "appsettings.Development.json had values of its own for GeneralSettings:HostName, "
+                + "PlatformSettings:ApiAuthenticationEndpoint.",
+            warning,
+            StringComparison.Ordinal
         );
     }
 
@@ -69,24 +127,31 @@ public sealed class GeneralSettingsHostNameMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Leaves_a_host_name_sharing_its_line_with_a_to_do()
+    public async Task Leaves_a_key_sharing_its_line_with_a_to_do()
     {
         const string content = """{ "GeneralSettings": { "HostName": "altinn3local.no", "A": 1 } }""";
         _app.Write("appsettings.json", content);
 
         var result = await Migrate();
 
-        Assert.True(result.RequiresManualFollowUp);
+        Assert.Equal(
+            [
+                "Remove GeneralSettings:HostName from appsettings.json: the runtime and studioctl supply them, but "
+                    + "they could not be removed automatically.",
+            ],
+            result.Todos
+        );
         Assert.Equal(content, _app.Read("appsettings.json"));
     }
 
     [Fact]
-    public async Task Leaves_host_names_in_other_sections_alone()
+    public async Task Leaves_keys_with_the_same_names_in_other_sections_alone()
     {
         const string content = """
             {
               "MyIntegration": {
-                "HostName": "example.com"
+                "HostName": "example.com",
+                "ApiStorageEndpoint": "https://example.com/"
               },
               "GeneralSettings": { "SoftValidationPrefix": "*WARNING*" }
             }
