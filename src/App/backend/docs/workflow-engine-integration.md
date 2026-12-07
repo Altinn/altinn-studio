@@ -105,10 +105,11 @@ step that runs again after its save was committed gets the state its first attem
 elements as they were before the save, so an element the step deleted or replaced is no longer in Storage as the state
 lists it. The step still reads what its first attempt read, and its save reaches the replay.
 
-The state carries the instance's data models unless `AppSettings.CacheFormDataInWorkflowState` is off, which it is in
-production when not set. Without them, a callback reads each data model it needs the same way, by the blob version the
-state lists, which keeps the data models out of the engine's database. A data model without a blob version stays in the
-state, since a step that runs again after its save was committed would otherwise read what that save wrote.
+The state carries the instance's data models unless `AppSettings.CacheFormDataInWorkflowState` is off. When not set, it
+is on only in development and test environments. Without them, a callback reads each data model it needs the same way,
+by the blob version the state lists, which keeps the data models out of the engine's database. A data model without a
+blob version stays in the state, since a step that runs again after its save was committed would otherwise read what
+that save wrote.
 
 Every callback reads this way, not only a step that runs again. If something else replaced the element, the callback's
 save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or refuses to

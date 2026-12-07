@@ -43,7 +43,9 @@ internal sealed class WorkflowCallbackStateService
         _stateSigner = stateSigner;
         _cacheFormData =
             appSettings.Value.CacheFormDataInWorkflowState
-            ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment) != HostingEnvironment.Production;
+            ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment)
+                is HostingEnvironment.Development
+                    or HostingEnvironment.Staging;
     }
 
     /// <summary>
