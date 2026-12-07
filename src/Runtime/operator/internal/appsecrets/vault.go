@@ -1,0 +1,247 @@
+// Package appsecrets reads a service owner's vault and gives each v9 app the file of the secrets it may read, one JSON
+// document in the shape of appsettings.json. The rules are specified by the fixtures in
+// src/common/app-contract/testdata/app-secrets.
+package appsecrets
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
+)
+
+// SecretsClient is the part of azsecrets.Client that reads a vault.
+type SecretsClient interface {
+	NewListSecretPropertiesPager(
+		options *azsecrets.ListSecretPropertiesOptions,
+	) *runtime.Pager[azsecrets.ListSecretPropertiesResponse]
+	GetSecret(
+		ctx context.Context,
+		name string,
+		version string,
+		options *azsecrets.GetSecretOptions,
+	) (azsecrets.GetSecretResponse, error)
+}
+
+var _ SecretsClient = (*azsecrets.Client)(nil)
+
+// The ways reading a vault fails. An error names the secret and the vault's status and error code, but never carries
+// the vault's response, so that no value can reach it.
+var (
+	// ErrVaultUnreachable is a vault that did not answer, or answered with an error of its own.
+	ErrVaultUnreachable = errors.New("the vault did not answer")
+	// ErrVaultRefused is a vault that refused the operator's credential, or its access to the secrets.
+	ErrVaultRefused = errors.New("the vault refused the operator")
+	// ErrVaultThrottled is a vault that throttled the operator, after the client's own retries.
+	ErrVaultThrottled = errors.New("the vault throttled the operator")
+	// ErrSecretUnreadable is a secret the vault listed but did not give. It wraps one of the errors above too.
+	ErrSecretUnreadable = errors.New("the vault did not give a secret")
+
+	errNoValue = errors.New("the vault gave the secret without a value")
+)
+
+// readParallelism is how many secrets the operator reads from a vault at once. The Key Vault configuration provider
+// reads 32. A vault takes 4,000 requests in 10 seconds.
+const readParallelism = 8
+
+// Vault reads one vault. It keeps the values it has read, and reads a secret again only when its updated time
+// changes, as the Key Vault configuration provider does.
+type Vault struct {
+	client SecretsClient
+	values map[string]cachedValue
+	mu     sync.Mutex
+}
+
+type cachedValue struct {
+	updated time.Time
+	value   Value
+}
+
+// NewVault reads the vault through client.
+func NewVault(client SecretsClient) *Vault {
+	return &Vault{client: client, values: map[string]cachedValue{}}
+}
+
+// Listing is the enabled secrets of a vault at one point, which apps read their secrets from. A secret it fails to
+// read fails every app that reads it, and is not read again from this listing.
+type Listing struct {
+	vault   *Vault
+	failed  map[string]error
+	byName  map[string]listedSecret
+	secrets []listedSecret
+	mu      sync.Mutex
+}
+
+type listedSecret struct {
+	updated time.Time
+	name    string
+}
+
+// List lists the vault's secrets. It leaves out disabled secrets, and those whose enabled attribute is not set, as the
+// Key Vault configuration provider does. It ignores a secret's expiry and not-before times, as the provider does too.
+// A listing is complete or an error, never a part of the vault.
+func (v *Vault) List(ctx context.Context) (*Listing, error) {
+	var secrets []listedSecret
+	pager := v.client.NewListSecretPropertiesPager(nil)
+	for pager.More() {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list the vault's secrets: %w", vaultError(err))
+		}
+		for _, properties := range page.Value {
+			if properties == nil || properties.ID == nil || !enabled(properties.Attributes) {
+				continue
+			}
+			secret := listedSecret{name: properties.ID.Name()}
+			if properties.Attributes.Updated != nil {
+				secret.updated = *properties.Attributes.Updated
+			}
+			secrets = append(secrets, secret)
+		}
+	}
+	slices.SortFunc(secrets, func(a, b listedSecret) int { return strings.Compare(a.name, b.name) })
+
+	// A value whose secret is gone, or disabled, is not kept.
+	byName := make(map[string]listedSecret, len(secrets))
+	for _, secret := range secrets {
+		byName[nameKey(secret.name)] = secret
+	}
+	v.mu.Lock()
+	for name := range v.values {
+		if _, listed := byName[name]; !listed {
+			delete(v.values, name)
+		}
+	}
+	v.mu.Unlock()
+
+	return &Listing{vault: v, secrets: secrets, byName: byName, failed: map[string]error{}}, nil
+}
+
+func enabled(attributes *azsecrets.SecretAttributes) bool {
+	return attributes != nil && attributes.Enabled != nil && *attributes.Enabled
+}
+
+// Names returns the names of the listed secrets, in ordinal order.
+func (l *Listing) Names() []string {
+	names := make([]string, 0, len(l.secrets))
+	for _, secret := range l.secrets {
+		names = append(names, secret.name)
+	}
+	return names
+}
+
+// read gives the values of the listed secrets with the given names. A secret the vault no longer has is left out,
+// since it was deleted after the listing. The error names every secret it could not read.
+func (l *Listing) read(ctx context.Context, names []string) (map[string]Value, error) {
+	values := make(map[string]Value, len(names))
+	var toRead []listedSecret
+	var failures []error
+
+	l.mu.Lock()
+	l.vault.mu.Lock()
+	for _, name := range names {
+		secret, ok := l.byName[nameKey(name)]
+		if !ok {
+			continue
+		}
+		if err, failed := l.failed[nameKey(secret.name)]; failed {
+			failures = append(failures, err)
+			continue
+		}
+		if cached, ok := l.vault.values[nameKey(secret.name)]; ok && cached.updated.Equal(secret.updated) {
+			values[secret.name] = cached.value
+			continue
+		}
+		toRead = append(toRead, secret)
+	}
+	l.vault.mu.Unlock()
+	l.mu.Unlock()
+
+	type result struct {
+		err    error
+		value  Value
+		secret listedSecret
+		found  bool
+	}
+	results := make([]result, len(toRead))
+	limit := make(chan struct{}, readParallelism)
+	var wait sync.WaitGroup
+	for i, secret := range toRead {
+		wait.Go(func() {
+			limit <- struct{}{}
+			defer func() { <-limit }()
+			value, found, err := l.vault.get(ctx, secret.name)
+			results[i] = result{secret: secret, value: value, found: found, err: err}
+		})
+	}
+	wait.Wait()
+
+	l.mu.Lock()
+	l.vault.mu.Lock()
+	for _, result := range results {
+		switch {
+		case result.err != nil:
+			if ctx.Err() == nil {
+				l.failed[nameKey(result.secret.name)] = result.err
+			}
+			failures = append(failures, result.err)
+		case result.found:
+			values[result.secret.name] = result.value
+			l.vault.values[nameKey(result.secret.name)] = cachedValue{
+				updated: result.secret.updated,
+				value:   result.value,
+			}
+		}
+	}
+	l.vault.mu.Unlock()
+	l.mu.Unlock()
+
+	return values, errors.Join(failures...)
+}
+
+// get reads the latest version of a secret. A secret the vault no longer has is not found, and no error.
+func (v *Vault) get(ctx context.Context, name string) (Value, bool, error) {
+	response, err := v.client.GetSecret(ctx, name, "", nil)
+	if err != nil {
+		var responseError *azcore.ResponseError
+		if errors.As(err, &responseError) && responseError.StatusCode == http.StatusNotFound {
+			return Value{}, false, nil
+		}
+		return Value{}, false, fmt.Errorf("%w: %s: %w", ErrSecretUnreadable, name, vaultError(err))
+	}
+	if response.Value == nil {
+		return Value{}, false, fmt.Errorf("%w: %s: %w", ErrSecretUnreadable, name, errNoValue)
+	}
+	return newValue(*response.Value), true, nil
+}
+
+// vaultError tells why a request to the vault failed, by its status and error code only.
+func vaultError(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	var responseError *azcore.ResponseError
+	if !errors.As(err, &responseError) {
+		return fmt.Errorf("%w: %w", ErrVaultUnreachable, err)
+	}
+	status := fmt.Sprintf("status %d %s", responseError.StatusCode, responseError.ErrorCode)
+	switch responseError.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return fmt.Errorf("%w: %s", ErrVaultRefused, status)
+	case http.StatusTooManyRequests:
+		return fmt.Errorf("%w: %s", ErrVaultThrottled, status)
+	default:
+		return fmt.Errorf("%w: %s", ErrVaultUnreachable, status)
+	}
+}
+
+// nameKey is a secret's name as the vault compares names: without regard to case.
+func nameKey(name string) string { return strings.ToLower(name) }

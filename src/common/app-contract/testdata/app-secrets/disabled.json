@@ -1,0 +1,25 @@
+{
+  "app": "myapp",
+  "secrets": {
+    "all": true
+  },
+  "vault": [
+    {
+      "name": "myapp--ApiKey",
+      "value": "own-key",
+      "enabled": false
+    },
+    {
+      "name": "Shared-ApiKey",
+      "value": "shared-key",
+      "enabled": false
+    },
+    {
+      "name": "Enabled-Key",
+      "value": "enabled"
+    }
+  ],
+  "file": {
+    "Enabled-Key": "enabled"
+  }
+}

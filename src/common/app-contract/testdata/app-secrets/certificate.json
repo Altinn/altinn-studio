@@ -1,0 +1,16 @@
+{
+  "app": "myapp",
+  "secrets": {
+    "all": true
+  },
+  "vault": [
+    {
+      "name": "Signing-Certificate",
+      "value": "MIIC",
+      "managed": true
+    }
+  ],
+  "file": {
+    "Signing-Certificate": "MIIC"
+  }
+}

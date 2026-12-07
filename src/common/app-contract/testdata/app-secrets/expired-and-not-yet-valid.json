@@ -1,0 +1,19 @@
+{
+  "app": "myapp",
+  "vault": [
+    {
+      "name": "myapp--Expired",
+      "value": "expired",
+      "expires": "2020-01-01T00:00:00Z"
+    },
+    {
+      "name": "myapp--NotYetValid",
+      "value": "not-yet-valid",
+      "notBefore": "2100-01-01T00:00:00Z"
+    }
+  ],
+  "file": {
+    "Expired": "expired",
+    "NotYetValid": "not-yet-valid"
+  }
+}

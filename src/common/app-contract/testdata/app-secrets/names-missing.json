@@ -1,0 +1,21 @@
+{
+  "app": "myapp",
+  "secrets": {
+    "names": ["Shared-ApiKey", "Not-There", "Disabled-Key"]
+  },
+  "vault": [
+    {
+      "name": "Shared-ApiKey",
+      "value": "shared-key"
+    },
+    {
+      "name": "Disabled-Key",
+      "value": "disabled",
+      "enabled": false
+    }
+  ],
+  "file": {
+    "Shared-ApiKey": "shared-key"
+  },
+  "missing": ["Disabled-Key", "Not-There"]
+}

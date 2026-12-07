@@ -1,0 +1,39 @@
+{
+  "app": "myapp",
+  "vault": [
+    {
+      "name": "myapp--Foo",
+      "value": "foo"
+    },
+    {
+      "name": "myapp--Foo--Bar",
+      "value": "bar"
+    },
+    {
+      "name": "myapp--Foo--Bar--Baz",
+      "value": "baz"
+    },
+    {
+      "name": "myapp--Section--Key",
+      "value": "key"
+    },
+    {
+      "name": "myapp--Section--Key--Child",
+      "value": "child"
+    },
+    {
+      "name": "myapp--Section--Other",
+      "value": "other"
+    }
+  ],
+  "file": {
+    "Foo": "foo",
+    "Foo:Bar": "bar",
+    "Foo:Bar:Baz": "baz",
+    "Section": {
+      "Key": "key",
+      "Key:Child": "child",
+      "Other": "other"
+    }
+  }
+}
