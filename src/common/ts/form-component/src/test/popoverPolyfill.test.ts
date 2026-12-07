@@ -33,16 +33,6 @@ describe('popoverPolyfill', () => {
     expect(child.closest(':popover-open')).toBe(popover);
   });
 
-  it.each([
-    ['a double-quoted attribute value', '[data-label=":popover-open"]'],
-    ['a single-quoted attribute value', "[data-label=':popover-open']"],
-  ])('leaves :popover-open in %s unchanged', (_, selector) => {
-    const element = document.createElement('div');
-    element.setAttribute('data-label', ':popover-open');
-
-    expect(element.matches(selector)).toBe(true);
-  });
-
   it('leaves an escaped :popover-open in a class name unchanged', () => {
     const element = document.createElement('div');
     element.className = 'a:popover-open';

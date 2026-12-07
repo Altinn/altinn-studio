@@ -95,41 +95,12 @@ function togglePopover(
 
 // jsdom never matches :popover-open. Code that reads the state through matches() or closest(),
 // like Designsystemet's Popover, would see every popover as closed and never close it.
-// Only the pseudo-class is replaced: text in quoted strings, escapes and longer names such as
-// :popover-opened stay as they are.
-const popoverOpenPseudoClass = ':popover-open';
-
-function isNameCharacter(character: string | undefined): boolean {
-  return character !== undefined && (/[\w-]/.test(character) || character.charCodeAt(0) > 0x7f);
-}
+// The selector is rewritten the way the popover polyfill in Designsystemet (@oddbird/popover-polyfill)
+// does it. Escaped text and longer names such as :popover-opened stay as they are.
+const popoverOpenPseudoClass = /(^|[^\\]):popover-open(?![\w-])/g;
 
 function toPolyfilledSelector(selectors: string): string {
-  let result = '';
-  let quote: string | null = null;
-  for (let i = 0; i < selectors.length; i++) {
-    const character = selectors[i];
-    if (character === '\\') {
-      result += character + (selectors[i + 1] ?? '');
-      i++;
-    } else if (quote) {
-      result += character;
-      if (character === quote) {
-        quote = null;
-      }
-    } else if (character === '"' || character === "'") {
-      result += character;
-      quote = character;
-    } else if (
-      selectors.startsWith(popoverOpenPseudoClass, i) &&
-      !isNameCharacter(selectors[i + popoverOpenPseudoClass.length])
-    ) {
-      result += `[${popoverOpenAttribute}]`;
-      i += popoverOpenPseudoClass.length - 1;
-    } else {
-      result += character;
-    }
-  }
-  return result;
+  return selectors.replace(popoverOpenPseudoClass, `$1[${popoverOpenAttribute}]`);
 }
 
 function installPopoverOpenSelector() {
