@@ -997,11 +997,11 @@ internal static class PdfContentAccessUtils
         internal List<JsonValue> PageProperties { get; }
 
         /// <summary>
-        /// The components the PDF does not show, and everything inside them: those hidden with a plain <c>true</c>
-        /// or by <paramref name="overrides"/>. A summary shows nothing for the components without a summary of their
-        /// own. The automatic PDF renders every top-level component as a summary, except a <c>Summary2</c> of another
-        /// task, and leaves out the top-level components in <c>components.excludeFromPdf</c> and subforms, which it
-        /// renders on its own. Like the frontend, it does not apply <c>excludeFromPdf</c> to components inside others.
+        /// The components the PDF does not show, and everything inside them: those hidden with a plain <c>true</c>,
+        /// by <paramref name="overrides"/> or by the folder's <c>components.excludeFromPdf</c>, which the frontend
+        /// applies wherever a PDF renders the folder. A summary shows nothing for the components without a summary of
+        /// their own. The automatic PDF renders every top-level component as a summary, except a <c>Summary2</c> of
+        /// the same task, and leaves out subforms, which it renders on its own.
         /// </summary>
         internal HashSet<string> Suppressed(RenderMode mode, SummaryOverrides? overrides)
         {
@@ -1017,6 +1017,7 @@ internal static class PdfContentAccessUtils
                 if (
                     hidden?.Type == JsonType.Boolean && hidden.GetBool()
                     || overrides?.HidesComponent(component) == true
+                    || Folder.ExcludedComponents.Contains(component.Id)
                     || mode == RenderMode.Summary && _notInSummary.Contains(component.Type)
                     || mode == RenderMode.Automatic && !isTopLevel && _notInSummary.Contains(component.Type)
                     || mode == RenderMode.Automatic && isTopLevel && !InAutomaticPdf(component)
@@ -1029,9 +1030,9 @@ internal static class PdfContentAccessUtils
             return suppressed;
         }
 
-        private bool InAutomaticPdf(UiComponent component)
+        private static bool InAutomaticPdf(UiComponent component)
         {
-            if (Folder.ExcludedComponents.Contains(component.Id) || component.Type == "Subform")
+            if (component.Type == "Subform")
             {
                 return false;
             }

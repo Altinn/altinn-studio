@@ -190,13 +190,14 @@ public class PdfContentAccessUtilsTests
     }
 
     [Fact]
-    public void A_Summary2_Of_A_Whole_Task_Shows_All_Its_Pages()
+    public void A_Summary2_Of_A_Whole_Task_Shows_All_Its_Pages_Without_Excluded_Components()
     {
         var diagnostics = Collect(
             Process(PdfTask("PdfTask", "Task_1")),
             Metadata(pdfAction: null),
-            UiFolder("Task_1", "model", order: ["Page1"], excludedComponents: ["excluded"]),
+            UiFolder("Task_1", "model", order: ["Page1", "Page2"], excludedComponents: ["excluded"]),
             Layout("Task_1", "Page1", Component("excluded", "Input", bindings: SecretBinding)),
+            Layout("Task_1", "Page2", Component("shown", "Input", bindings: SecretBinding)),
             UiFolder("PdfTask", null, pdfLayoutName: "Pdf"),
             Layout(
                 "PdfTask",
@@ -205,8 +206,7 @@ public class PdfContentAccessUtilsTests
             )
         );
 
-        // excludeFromPdf applies to the automatic PDF only.
-        Assert.Equal("excluded", ComponentId(Assert.Single(diagnostics)));
+        Assert.Equal("shown", ComponentId(Assert.Single(diagnostics)));
     }
 
     [Fact]
@@ -375,13 +375,15 @@ public class PdfContentAccessUtilsTests
         Assert.Equal("entry", ComponentId(Assert.Single(diagnostics)));
     }
 
-    [Fact]
-    public void The_Automatic_PDF_Excludes_Only_Top_Level_Components()
+    [Theory]
+    [InlineData("nested")]
+    [InlineData("group")]
+    public void Excluded_Components_Are_Left_Out_At_Any_Depth(string excluded)
     {
         var diagnostics = Collect(
             Process(PdfTask("PdfTask", "Task_1")),
             Metadata(pdfAction: null),
-            UiFolder("Task_1", "model", excludedComponents: ["nested"]),
+            UiFolder("Task_1", "model", excludedComponents: [excluded]),
             Layout(
                 "Task_1",
                 "Page1",
@@ -390,7 +392,25 @@ public class PdfContentAccessUtilsTests
             )
         );
 
-        Assert.Equal("nested", ComponentId(Assert.Single(diagnostics)));
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public void A_PDF_Layout_Leaves_Out_Its_Own_Excluded_Components()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask")),
+            Metadata(pdfAction: null),
+            UiFolder("PdfTask", "model", pdfLayoutName: "Pdf", excludedComponents: ["excluded"]),
+            Layout(
+                "PdfTask",
+                "Pdf",
+                Component("excluded", "Input", bindings: SecretBinding),
+                Component("shown", "Input", bindings: SecretBinding)
+            )
+        );
+
+        Assert.Equal("shown", ComponentId(Assert.Single(diagnostics)));
     }
 
     [Fact]
