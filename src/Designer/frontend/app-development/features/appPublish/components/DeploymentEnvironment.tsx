@@ -3,7 +3,7 @@ import { DeploymentEnvironmentStatus } from './DeploymentEnvironmentStatus';
 import { Deploy } from './Deploy';
 import { DeploymentEnvironmentLogList } from './DeploymentEnvironmentLogList';
 import {
-  canUndeployAfter,
+  mayBeInEnvironmentAfter,
   getDeployStatus,
   type PipelineDeployment,
 } from 'app-shared/types/api/PipelineDeployment';
@@ -39,7 +39,7 @@ export const DeploymentEnvironment = ({
           runningApp={runningApp}
           isDeploymentInProgress={isDeploymentInProgress}
           isStatusUnknown={isStatusUnknown}
-          canUndeploy={canUndeployAfter(lastPipelineDeployment)}
+          mayBeInEnvironment={mayBeInEnvironmentAfter(lastPipelineDeployment)}
           envName={envName}
           isProduction={isProduction}
           urlToApp={urlToApp}

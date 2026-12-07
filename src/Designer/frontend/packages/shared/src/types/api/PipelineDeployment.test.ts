@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canUndeployAfter, FailedEventType, SucceededEventType } from './PipelineDeployment';
+import { mayBeInEnvironmentAfter, FailedEventType, SucceededEventType } from './PipelineDeployment';
 import { deployEvent, pipelineDeployment } from '../../mocks/mocks';
 
 const undeploy = (lastEventType?: SucceededEventType | FailedEventType) => ({
@@ -10,27 +10,27 @@ const undeploy = (lastEventType?: SucceededEventType | FailedEventType) => ({
     : [],
 });
 
-describe('canUndeployAfter', () => {
-  it('lets the user undeploy after a deploy, whether or not it succeeded', () => {
-    expect(canUndeployAfter(pipelineDeployment)).toBe(true);
+describe('mayBeInEnvironmentAfter', () => {
+  it('may be in the environment after a deploy, whether or not it succeeded', () => {
+    expect(mayBeInEnvironmentAfter(pipelineDeployment)).toBe(true);
     expect(
-      canUndeployAfter({
+      mayBeInEnvironmentAfter({
         ...pipelineDeployment,
         events: [{ ...deployEvent, eventType: FailedEventType.InstallFailed }],
       }),
     ).toBe(true);
   });
 
-  it('lets the user undeploy again after an undeploy that failed', () => {
-    expect(canUndeployAfter(undeploy(FailedEventType.UninstallFailed))).toBe(true);
+  it('may still be in the environment after an undeploy that failed', () => {
+    expect(mayBeInEnvironmentAfter(undeploy(FailedEventType.UninstallFailed))).toBe(true);
   });
 
-  it('does not let the user undeploy after an undeploy that succeeded or still runs', () => {
-    expect(canUndeployAfter(undeploy(SucceededEventType.UninstallSucceeded))).toBe(false);
-    expect(canUndeployAfter(undeploy())).toBe(false);
+  it('is not in the environment after an undeploy that succeeded or is in progress', () => {
+    expect(mayBeInEnvironmentAfter(undeploy(SucceededEventType.UninstallSucceeded))).toBe(false);
+    expect(mayBeInEnvironmentAfter(undeploy())).toBe(false);
   });
 
-  it('does not let the user undeploy an app that was never deployed', () => {
-    expect(canUndeployAfter(undefined)).toBe(false);
+  it('is not in the environment when it was never deployed there', () => {
+    expect(mayBeInEnvironmentAfter(undefined)).toBe(false);
   });
 });

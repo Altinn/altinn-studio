@@ -45,7 +45,7 @@ describe('DeploymentEnvironment', () => {
     expect(screen.getByText(/app_deployment\.last_published.*01\.10\.2026/)).toBeInTheDocument();
   });
 
-  it('says that a published app does not run, and offers to undeploy it', () => {
+  it('says that the app does not run when the deploy history may leave it there, and offers to undeploy it', () => {
     renderEnvironment([
       {
         ...deploy('300', '2026-10-02T12:00:00Z'),

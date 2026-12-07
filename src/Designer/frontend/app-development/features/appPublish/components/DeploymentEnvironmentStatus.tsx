@@ -23,7 +23,7 @@ export interface DeploymentEnvironmentStatusProps {
   isStatusUnknown?: boolean;
   runningApp?: RunningApp;
   /** The deploy history leaves the app in the environment, though it may not run, such as while its install fails. */
-  canUndeploy?: boolean;
+  mayBeInEnvironment?: boolean;
   envName: string;
   isProduction: boolean;
   urlToApp?: string;
@@ -33,7 +33,7 @@ export const DeploymentEnvironmentStatus = ({
   isDeploymentInProgress,
   isStatusUnknown,
   runningApp,
-  canUndeploy,
+  mayBeInEnvironment,
   envName,
   isProduction,
   urlToApp,
@@ -66,7 +66,7 @@ export const DeploymentEnvironmentStatus = ({
     envName,
     isProduction,
     runningApp,
-    canUndeploy,
+    mayBeInEnvironment,
     urlToApp,
   };
 
@@ -99,9 +99,7 @@ export const DeploymentEnvironmentStatus = ({
     );
   }
 
-  // The deploy history says the app is in the environment, but the environment finds nothing that runs, such as while
-  // its install fails.
-  if (!runningApp && canUndeploy) {
+  if (!runningApp && mayBeInEnvironment) {
     return (
       <DeploymentStatusAlert
         {...environment}
@@ -202,7 +200,7 @@ export const DeploymentEnvironmentStatus = ({
 
 type DeploymentStatusAlertEnvironment = Pick<
   DeploymentEnvironmentStatusProps,
-  'envName' | 'isProduction' | 'runningApp' | 'canUndeploy' | 'urlToApp'
+  'envName' | 'isProduction' | 'runningApp' | 'mayBeInEnvironment' | 'urlToApp'
 >;
 
 type DeploymentStatusAlertProps = DeploymentStatusAlertEnvironment & {
@@ -216,7 +214,7 @@ const DeploymentStatusAlert = ({
   envName,
   isProduction,
   runningApp,
-  canUndeploy,
+  mayBeInEnvironment,
   urlToApp,
   severity,
   content,
@@ -229,8 +227,9 @@ const DeploymentStatusAlert = ({
       <StudioHeading spacing level={2} data-size='xs'>
         {envTitle}
       </StudioHeading>
-      {/* Without a tag, such as for an image deployed by digest, the app still runs and can be restarted. */}
-      {(runningApp || canUndeploy) && (
+      {/* An app that does not run can still be undeployed. Without a tag, such as for an image deployed by digest, a
+      running app can still be restarted. */}
+      {(runningApp || mayBeInEnvironment) && (
         <DeployMoreOptionsMenu
           linkToEnv={urlToApp}
           environment={envName}
