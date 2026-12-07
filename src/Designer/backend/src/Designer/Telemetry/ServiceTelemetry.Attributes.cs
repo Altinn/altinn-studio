@@ -238,8 +238,6 @@ internal static partial class ServiceTelemetry
         {
             private const string Prefix = "altinn.designer.release.";
 
-            public const string MaskinportenAppCsprojDecodeFailed = Prefix + "maskinporten.app_csproj_decode_failed";
-            public const string MaskinportenAppCsprojFetchFailed = Prefix + "maskinporten.app_csproj_fetch_failed";
             public const string MaskinportenDefaultScopesAdded = Prefix + "maskinporten.default_scopes_added";
             public const string MaskinportenDefaultScopesPresent = Prefix + "maskinporten.default_scopes_present";
             public const string TargetCommitish = Prefix + "target_commitish";

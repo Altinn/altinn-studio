@@ -48,6 +48,9 @@
 !cli/Directory.Packages.props
 !cli/common/dotnet/Altinn.Studio.AppDist/**
 !cli/common/dotnet/Directory.Build.props
+!common/app-contract/app-contract.json
+!common/app-contract/app-contract.props
+!common/app-contract/runtime-versions/**
 !common/dotnet/Altinn.Studio.Common.Telemetry/**
 !common/dotnet/Altinn.Studio.Common.Telemetry/Altinn.Studio.Common.Telemetry.csproj
 !common/dotnet/Altinn.Studio.Common.Telemetry/src/**
