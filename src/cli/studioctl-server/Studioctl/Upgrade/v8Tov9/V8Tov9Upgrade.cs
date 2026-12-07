@@ -226,6 +226,9 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, RemoveUnusedApplicationInsightsUsings(scanner));
 
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, RemoveAppConfigurationCalls(scanner));
+
         // Last of the C# rewrites, so the using directives the steps above leave behind are covered
         // too. The rule migration further down generates its code without the redundant usings.
         options.CancellationToken.ThrowIfCancellationRequested();
@@ -759,6 +762,27 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error removing unused Application Insights using directives", ex);
+        }
+    }
+
+    /// <summary>
+    /// Removes <c>LoadAppConfig()</c> and the app's own <c>AddUserSecrets&lt;T&gt;()</c>, which v9 does in their place
+    /// and which would stop a v9 app from compiling or from starting.
+    /// </summary>
+    static int RemoveAppConfigurationCalls(CSharpSourceScanner scanner)
+    {
+        UpgradeConsole.BeginStep("App configuration calls");
+        try
+        {
+            return ReportMigrationResult(
+                new AppConfigurationCallMigration(scanner).Migrate(),
+                cleanText: "No LoadAppConfig() or AddUserSecrets<T>() calls",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error removing app configuration calls", ex);
         }
     }
 
