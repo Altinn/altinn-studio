@@ -29,6 +29,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- `studioctl app run` and `studioctl app env` give the app its login page, `PlatformFrontendSettings:LoginUrl`, on localtest.
 - The notice that a newer `studioctl` is available no longer delays commands. studioctl looks for new releases in the background and shows what it found from the next command. ([#22302](https://github.com/Altinn/altinn-studio/pull/22302))
 - `studioctl app env` and other commands that use Docker or Podman answer faster. ([#22301](https://github.com/Altinn/altinn-studio/pull/22301))
 - `studioctl run` and `studioctl app env` send the app's telemetry to the collector of `studioctl env up --monitoring` while it runs, with metrics every 15 seconds, so Grafana shows the app's traces, metrics and logs. Without the collector, the app gets no OpenTelemetry settings. ([#21524](https://github.com/Altinn/altinn-studio/pull/21524))

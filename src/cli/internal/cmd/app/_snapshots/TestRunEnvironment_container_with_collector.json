@@ -10,6 +10,7 @@
   "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel.local.altinn.cloud:4317",
   "OTEL_METRIC_EXPORT_INTERVAL": "15000",
   "PlatformFrontendSettings__ArbeidsflateInboxUrl": "http://local.altinn.cloud:8000/",
+  "PlatformFrontendSettings__LoginUrl": "http://local.altinn.cloud:8000/authentication/api/v1/authentication?goto={goTo}",
   "PlatformFrontendSettings__LogoutUrl": "http://local.altinn.cloud:8000/",
   "PlatformSettings__ApiAccessManagementEndpoint": "http://local.altinn.cloud:8000/accessmanagement/api/v1/",
   "PlatformSettings__ApiAuthenticationEndpoint": "http://local.altinn.cloud:8000/authentication/api/v1/",
