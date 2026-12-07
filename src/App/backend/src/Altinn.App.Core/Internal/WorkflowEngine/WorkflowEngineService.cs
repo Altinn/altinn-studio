@@ -446,11 +446,11 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// <summary>
     /// Waits until the anchored chain settles, then refetches the instance and classifies the outcome. The wait
     /// decides on each snapshot of the collection's event stream, which <see cref="CollectionEventFollower"/> opens
-    /// again as often as it takes. Two early exits shortcut the full wait: a <em>parked</em> chain — every active
+    /// again after a failed attempt. Two early exits shortcut the full wait: a <em>parked</em> chain — every active
     /// workflow in it is <c>Waiting</c> because a service task deferred, or <c>Held</c> because a mailbox receive
     /// workflow is waiting for its message — is released as a committed, parked success on the first snapshot that
-    /// shows it, and a chain that is neither settled nor parked when <see cref="WorkflowWaitTimeoutMs"/> runs out is
-    /// reported as a <see cref="WorkflowFailureKind.Timeout"/>.
+    /// shows it, and a chain that is neither settled nor parked when <see cref="WorkflowWaitTimeoutMs"/> runs out or
+    /// the stream falls silent a second time is reported as a <see cref="WorkflowFailureKind.Timeout"/>.
     /// </summary>
     private async Task<ProcessNextWorkflowResult> WaitForWorkflowCollectionAndRefetchInstance(
         Instance instance,

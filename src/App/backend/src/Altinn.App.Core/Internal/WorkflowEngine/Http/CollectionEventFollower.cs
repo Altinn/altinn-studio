@@ -7,7 +7,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Http;
 /// <summary>
 /// Follows one workflow collection's event stream across attempts, each through
 /// <see cref="IWorkflowEngineClient.StreamCollectionEvents"/>. It opens the stream again whenever it is refused,
-/// breaks, ends or falls silent.
+/// breaks or ends, and after its first silence.
 /// </summary>
 internal sealed class CollectionEventFollower(
     IWorkflowEngineClient client,
@@ -20,6 +20,10 @@ internal sealed class CollectionEventFollower(
     // The engine sends a snapshot at least once per sweep, 5 seconds by default, so the limit leaves room for two
     // missed sweeps
     private static readonly TimeSpan _silenceLimit = TimeSpan.FromSeconds(15);
+
+    // A new stream gets past a hung replica or connection. A second silence points at what every replica shares, such
+    // as the database, which keeps a new stream as silent as the old one.
+    private const int MaxSilences = 2;
 
     // The cap bounds how late a refused wait sees a slot that has freed up
     private static readonly TimeSpan _firstRetryDelay = TimeSpan.FromMilliseconds(100);
@@ -38,9 +42,11 @@ internal sealed class CollectionEventFollower(
     /// <summary>What went wrong in the last failed attempt.</summary>
     public string? LastFailure { get; private set; }
 
+    private int _silences;
+
     /// <summary>
     /// The collection's snapshots from every attempt in turn. Canceling <paramref name="cancellationToken"/> ends the
-    /// sequence instead of throwing.
+    /// sequence instead of throwing, and so does the stream's second silence.
     /// </summary>
     public async IAsyncEnumerable<WorkflowCollectionDetailResponse> Follow(
         [EnumeratorCancellation] CancellationToken cancellationToken
@@ -75,6 +81,11 @@ internal sealed class CollectionEventFollower(
                 }
             }
 
+            if (_silences == MaxSilences)
+            {
+                yield break;
+            }
+
             // A stream that breaks after a snapshot most likely lost its engine replica, so the next attempt goes out
             // soon. An end the engine made keeps the delays growing: a settled stream ends again at once for as long
             // as the wait cannot decide, and a replica that stops in an orderly way looks the same from here.
@@ -106,6 +117,7 @@ internal sealed class CollectionEventFollower(
         }
         catch (OperationCanceledException exception) when (silence.IsCancellationRequested)
         {
+            _silences++;
             RecordFailure("The stream sent no event within the silence limit.", exception);
             return ReadOutcome.Failed;
         }
@@ -122,8 +134,7 @@ internal sealed class CollectionEventFollower(
         LastFailure = failure;
         logger.LogDebug(
             exception,
-            "An attempt to follow the event stream of workflow collection {CollectionKey} failed. The wait opens it "
-                + "again.",
+            "An attempt to follow the event stream of workflow collection {CollectionKey} failed.",
             collectionKey
         );
     }

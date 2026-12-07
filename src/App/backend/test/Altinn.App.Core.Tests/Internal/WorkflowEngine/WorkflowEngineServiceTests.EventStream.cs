@@ -355,6 +355,32 @@ public partial class WorkflowEngineServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(StreamFault.SilentFromTheStart)]
+    [InlineData(StreamFault.SilentAfterTheFirstEvent)]
+    public async Task ResumeAndWaitForWorkflow_WhenTheStreamFallsSilentTwice_EndsWithTheTimeoutResult(StreamFault fault)
+    {
+        // Arrange: a third stream would settle the chain
+        var wait = ArrangeWait(PersistentItemStatus.Completed);
+        int opened = 0;
+        wait.Client.Setup(c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()))
+            .Returns(
+                (string _, string _, CancellationToken ct) =>
+                    ++opened <= 2
+                        ? FaultyStream(fault, wait.CollectionKey, wait.WorkflowId, ct)
+                        : new[] { wait.Snapshot(PersistentItemStatus.Completed) }.ToAsyncEnumerable()
+            );
+        DateTimeOffset startedAt = wait.Time.GetUtcNow();
+
+        // Act
+        ProcessNextWorkflowResult result = await wait.Run();
+
+        // Assert
+        Assert.Equal(WorkflowFailureKind.Timeout, result.Failure?.WorkflowFailure.Kind);
+        Assert.Equal(2, opened);
+        Assert.InRange(wait.Time.GetUtcNow() - startedAt, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(31));
+    }
+
     [Fact]
     public async Task ResumeAndWaitForWorkflow_WhileAttemptsAreRefused_BacksOffDoublingToAJitteredCap()
     {

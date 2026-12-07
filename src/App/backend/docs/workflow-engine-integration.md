@@ -234,7 +234,9 @@ keeps the wait going.
 - The server logs the detail of a failure. Clients get a generic message and the kind of failure.
 
 When the stream is refused, cannot be opened, breaks, ends before the wait is decided or stays silent for longer
-than a few missed sweeps, the wait opens it again, all within the same time limit.
+than a few missed sweeps, the wait opens it again, all within the same time limit. When the stream falls silent a
+second time, the wait answers 504 at once: a new stream gets past a hung replica or connection, but when the database
+fails every replica goes silent, and the old stream would have resumed as well.
 [`CollectionEventFollower`](../src/Altinn.App.Core/Internal/WorkflowEngine/Http/CollectionEventFollower.cs) holds the
 silence limit and the delays.
 
