@@ -565,6 +565,7 @@ public class WorkflowCallbackStateTests
     [InlineData(null, "Development", true)]
     [InlineData(null, "Staging", true)]
     [InlineData(null, "Production", false)]
+    [InlineData(null, "SomethingElse", false)]
     [InlineData(false, "Development", false)]
     [InlineData(true, "Production", true)]
     public async Task CaptureState_CarriesDataModelsUnlessTheSettingOrProductionLeavesThemOut(
