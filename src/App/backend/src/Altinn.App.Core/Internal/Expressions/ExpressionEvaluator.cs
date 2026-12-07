@@ -858,7 +858,7 @@ public static partial class ExpressionEvaluator
 
     private static double? PrepareNumericArg(ExpressionValue arg)
     {
-        return arg.ValueKind switch
+        double? number = arg.ValueKind switch
         {
             JsonValueKind.True or JsonValueKind.False or JsonValueKind.Array or JsonValueKind.Object =>
                 throw new ExpressionEvaluatorTypeErrorException($"Expected number, got value {arg}"),
@@ -867,6 +867,14 @@ public static partial class ExpressionEvaluator
 
             _ => null,
         };
+
+        if (number is { } value && double.IsInfinity(value))
+        {
+            // A number such as 1e999, which is read as infinity
+            throw new ExpressionEvaluatorTypeErrorException("Arithmetic overflow: The number is too large to be read");
+        }
+
+        return number;
     }
 
     private static double? PrepareNumericArg(JsonNode? arg)

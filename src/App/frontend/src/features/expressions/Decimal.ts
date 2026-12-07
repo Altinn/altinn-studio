@@ -9,30 +9,55 @@ interface DecimalFacade {
   average(numbers: [number, ...number[]]): number;
 }
 
+/** A number or a result outside the range of the decimal type the backend calculates with */
+export class ArithmeticOverflowError extends Error {
+  constructor() {
+    super('Arithmetic overflow: One of the operands or the result of the operation exceeds the supported range');
+  }
+}
+
+/** The largest value of the decimal type in .NET, 2^96 - 1. The smallest is the same number, negative. */
+const MAX_VALUE = new Decimaljs('79228162514264337593543950335');
+
+function inRange(value: Decimaljs): Decimaljs {
+  if (value.abs().greaterThan(MAX_VALUE)) {
+    throw new ArithmeticOverflowError();
+  }
+  return value;
+}
+
+/** Reads the number from its shortest text, as the backend does, so both find the same numbers in range */
+function operand(value: number): Decimaljs {
+  return inRange(new Decimaljs(value));
+}
+
+/** Adds one number at a time, as the backend does, so that a sum that leaves the range on the way fails on both */
+function total(numbers: number[]): Decimaljs {
+  return numbers.reduce((sum, number) => inRange(sum.add(operand(number))), new Decimaljs(0));
+}
+
 export const Decimal: DecimalFacade = class {
   static add(term1: number, term2: number): number {
-    return Decimaljs.add(term1, term2).toNumber();
+    return inRange(operand(term1).add(operand(term2))).toNumber();
   }
 
   static subtract(minuend: number, subtrahend: number): number {
-    return Decimaljs.sub(minuend, subtrahend).toNumber();
+    return inRange(operand(minuend).sub(operand(subtrahend))).toNumber();
   }
 
   static multiply(factor1: number, factor2: number): number {
-    return Decimaljs.mul(factor1, factor2).toNumber();
+    return inRange(operand(factor1).mul(operand(factor2))).toNumber();
   }
 
-  static divide(factor1: number, factor2: number): number {
-    return Decimaljs.div(factor1, factor2).toNumber();
+  static divide(dividend: number, divisor: number): number {
+    return inRange(operand(dividend).div(operand(divisor))).toNumber();
   }
 
   static sum(numbers: number[]): number {
-    return Decimaljs.sum(...numbers, 0).toNumber();
+    return total(numbers).toNumber();
   }
 
   static average(numbers: [number, ...number[]]): number {
-    const total = Decimaljs.sum(...numbers);
-    const count = numbers.length;
-    return Decimaljs.div(total, count).toNumber();
+    return inRange(total(numbers).div(numbers.length)).toNumber();
   }
 };

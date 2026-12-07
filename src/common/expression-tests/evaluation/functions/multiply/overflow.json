@@ -1,0 +1,135 @@
+{
+  "name": "Numbers outside the supported range in arithmetic",
+  "testCases": [
+    {
+      "name": "Should multiply up to the supported range",
+      "expression": ["multiply", 1e14, 1e14],
+      "expects": 1e28
+    },
+    {
+      "name": "Should fail when the product is outside the supported range",
+      "expression": ["multiply", 1e15, 1e14],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when the negative product is outside the supported range",
+      "expression": ["multiply", -1e15, 1e14],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when a factor is outside the supported range, also when the product is not",
+      "expression": ["multiply", 1e29, 0],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when the sum is outside the supported range",
+      "expression": ["plus", 7e28, 7e28],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when the sum is outside the supported range before the last term",
+      "expression": ["plus", 7e28, 7e28, -7e28],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when a term is outside the supported range",
+      "expression": ["plus", 1e29, 0],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should add zero to the largest supported number",
+      "expression": ["plus", 7.922816251426433e28, 0],
+      "expects": 7.922816251426433e28
+    },
+    {
+      "name": "Should fail for the number after the largest supported number",
+      "expression": ["plus", 7.922816251426434e28, 0],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should subtract from the smallest supported number",
+      "expression": ["minus", -7.922816251426433e28, 0],
+      "expects": -7.922816251426433e28
+    },
+    {
+      "name": "Should fail when the difference is outside the supported range",
+      "expression": ["minus", -7e28, 7e28],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when both numbers are outside the supported range, also when the difference is not",
+      "expression": ["minus", 1e29, 1e29],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when the quotient is outside the supported range",
+      "expression": ["divide", 1e20, 1e-10],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when the dividend and the divisor are outside the supported range, also when the quotient is not",
+      "expression": ["divide", 1e29, 1e29],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when the sum of a list is outside the supported range",
+      "expression": ["sum", ["list", 7e28, 7e28]],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when the sum of a list is outside the supported range before the last item",
+      "expression": ["sum", ["list", 7e28, 7e28, -7e28]],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when an item in a summed list is outside the supported range",
+      "expression": ["sum", ["list", 1e29]],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when the sum of an averaged list is outside the supported range, also when the average is not",
+      "expression": ["average", ["list", 7e28, 7e28], 0],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail when an item in an averaged list is outside the supported range",
+      "expression": ["average", ["list", 1e29], 0],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail for a number as a string outside the supported range",
+      "expression": ["plus", "1e29", 0],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should compare numbers outside the range of arithmetic",
+      "expression": ["greaterThan", 1e30, 1e29],
+      "expects": true
+    },
+    {
+      "name": "Should fail for a number too large to be read, in arithmetic",
+      "expression": ["plus", 1e999, 0],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail for a number too large to be read, in a comparison",
+      "expression": ["greaterThan", 1e999, 0],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail for a negative number too large to be read, in a comparison",
+      "expression": ["lessThan", -1e999, 0],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail for a number as a string too large to be read",
+      "expression": ["greaterThan", "1e999", 0],
+      "expectsFailure": "Arithmetic overflow"
+    },
+    {
+      "name": "Should fail for a number too large to be read, when rounding",
+      "expression": ["round", 1e999],
+      "expectsFailure": "Arithmetic overflow"
+    }
+  ]
+}
