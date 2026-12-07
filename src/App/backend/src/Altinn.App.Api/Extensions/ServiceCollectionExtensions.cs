@@ -87,14 +87,14 @@ public static class ServiceCollectionExtensions
         IWebHostEnvironment env
     )
     {
-        // An app started from an IDE or with `dotnet run` gets its environment from studioctl, which ConfigureAppWebHost
-        // would add only after this in the template's order. The services below read it when they are registered, such
-        // as whether to export telemetry. The configuration manager of the app's WebApplicationBuilder takes the source
-        // at once, and the import adds itself once.
+        // The app's configuration, whichever of this and ConfigureAppWebHost the app calls first, since the services
+        // below read it when they are registered, such as whether to export telemetry. The configuration manager of the
+        // app's WebApplicationBuilder takes sources at once.
         if (config is IConfigurationBuilder configBuilder)
         {
-            StudioctlLocalConfiguration.AddIfAvailable(configBuilder, env);
+            AppConfiguration.Add(configBuilder, env);
         }
+        services.AddHostedService<AppConfigurationCheck>();
 
         services.AddMemoryCache();
         services.AddHealthChecks().AddCheck<HealthCheck>("default_health_check");

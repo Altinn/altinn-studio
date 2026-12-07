@@ -263,7 +263,10 @@ public class MaskinportenSettingsTest
                     }
                 }
                 """;
-            var filePath = Path.Join(tempDir, "maskinporten-settings.json");
+            var filePath = Path.Join(
+                RuntimeDirectoryTestEnvironment.ProvisionedSecretsOf(tempDir),
+                "maskinporten-settings.json"
+            );
             await File.WriteAllTextAsync(filePath, json);
 
             var services = new ServiceCollection();
@@ -312,7 +315,10 @@ public class MaskinportenSettingsTest
                     }
                 }
                 """;
-            var filePath = Path.Join(tempDir, "maskinporten-settings.json");
+            var filePath = Path.Join(
+                RuntimeDirectoryTestEnvironment.ProvisionedSecretsOf(tempDir),
+                "maskinporten-settings.json"
+            );
             await File.WriteAllTextAsync(filePath, json);
 
             var services = new ServiceCollection();
@@ -342,17 +348,11 @@ public class MaskinportenSettingsTest
     }
 
     /// <summary>
-    /// The app's configuration as the platform leaves it: where the secrets are, and what it called the
-    /// Maskinporten file. The registration resolves those into the channel, so nothing here names a file the
-    /// libraries would have to be told about twice.
+    /// The app's configuration as the runtime leaves it: where the runtime directory is.
     /// </summary>
-    /// <param name="secretsDirectory">The directory standing in for the platform's secrets mount.</param>
+    /// <param name="secretsDirectory">The directory standing in for the runtime directory.</param>
     private static IConfigurationRoot ProvisionedConfiguration(string secretsDirectory) =>
         new ConfigurationBuilder()
-            .AddInMemoryCollection([
-                new(ProvisionedSecrets.DirectoryKey, secretsDirectory),
-                new(ProvisionedSecretFiles.Maskinporten.FileNameKey, "maskinporten-settings.json"),
-                new(ProvisionedSecretFiles.AppCodes.FileNameKey, "app-codes.json"),
-            ])
+            .AddInMemoryCollection(RuntimeDirectoryTestEnvironment.VariablesFor(secretsDirectory))
             .Build();
 }

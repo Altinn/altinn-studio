@@ -538,10 +538,7 @@ namespace Altinn.App.Core.Extensions
         public static int? GetUserIdAsInt(this System.Security.Claims.ClaimsPrincipal? user) { }
         public static string? GetUserOrOrgId(this System.Security.Claims.ClaimsPrincipal user) { }
     }
-    public static class ConfigurationBuilderExtensions
-    {
-        public static void LoadAppConfig(this Microsoft.Extensions.Configuration.IConfigurationBuilder builder, string[]? args = null) { }
-    }
+    public static class ConfigurationBuilderExtensions { }
     public static class DataProtectionConfiguration
     {
         public static void ConfigureDataProtection(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }

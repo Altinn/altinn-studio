@@ -18,6 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- Breaking: The app reads the values the runtime owns from the runtime directory that `ALTINN_RUNTIME_DIRECTORY` names, and refuses to start without one. Runtime version 9's setup gives it to a deployed app, and studioctl to a local run. Its runtime configuration and the app's secrets override every other source of configuration, and a source the app adds after them stops the app at startup. `appsettings.Local.json` is read only in Development, below environment variables. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - A user who must log in is sent to `PlatformFrontendSettings:LoginUrl`, the login page the frontend also uses, rather than to an address built from `PlatformSettings:ApiAuthenticationEndpoint`, which can point inside the runtime cluster. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Breaking: The `TooFewDataElementsOfType` and `TooManyDataElementsOfType` validation issues no longer have the data type in `field`. It is in `customTextParameters.dataType`. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
@@ -49,6 +50,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Removed
 
 - Breaking: Obsolete unused APIs in `Altinn.App.Core`, such as `MetricsSettings`, `DataModel`, `DataModelWrapper`, `IgnorePropertiesWithPrefix`, `AddAltinn3CodeList`, `IFrontendFeatures.GetFrontendFeatures`, and legacy expression/translation/action overloads, are removed or internal. Use each member's documented v9 replacement instead. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+- Breaking: `LoadAppConfig()` is removed, and so are `RUNTIME_APP_SECRETS_DIR`, its file name variables and the JSON files the app read from that directory. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: The Application Insights SDK is removed, with `AppSettings:UseOpenTelemetry`, `AppSettings:UseOpenTelemetryCollector`, the `ApplicationInsights` settings, `IdentityTelemetryFilter` and `HealthTelemetryFilter`. Record telemetry with `ILogger`, `ActivitySource` or `Meter`, and write a telemetry processor as an OpenTelemetry processor. `studioctl app upgrade v9` removes the settings and reports the code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Security
