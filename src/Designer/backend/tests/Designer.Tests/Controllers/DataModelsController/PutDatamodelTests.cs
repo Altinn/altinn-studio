@@ -289,7 +289,15 @@ public class PutDatamodelTests
         async Task<string> SerializeXml(XmlSchema schema)
         {
             await using var sw = new Utf8StringWriter();
-            await using var xw = XmlWriter.Create(sw, new XmlWriterSettings { Indent = true, Async = true });
+            await using var xw = XmlWriter.Create(
+                sw,
+                new XmlWriterSettings
+                {
+                    Indent = true,
+                    Async = true,
+                    NewLineChars = "\n",
+                }
+            );
             schema.Write(xw);
             return sw.ToString();
         }
