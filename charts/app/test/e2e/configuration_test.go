@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -146,6 +147,8 @@ func TestRuntimeVersion9NeedsItsRuntimeConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Events last about an hour, so only one about this release's pod since the install counts.
+	installed := time.Now().Truncate(time.Second)
 	helmRelease := c.runtimeHelmRelease(t, "runtime-version-9", "at22")
 	c.apply(t, helmReleases, helmRelease)
 	t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
@@ -159,7 +162,11 @@ func TestRuntimeVersion9NeedsItsRuntimeConfiguration(t *testing.T) {
 		for _, event := range list.Items {
 			reason, _, _ := unstructured.NestedString(event.Object, "reason")
 			message, _, _ := unstructured.NestedString(event.Object, "message")
-			if reason == "FailedMount" && strings.Contains(message, want) {
+			pod, _, _ := unstructured.NestedString(event.Object, "involvedObject", "name")
+			last, _, _ := unstructured.NestedString(event.Object, "lastTimestamp")
+			at, err := time.Parse(time.RFC3339, last)
+			if reason == "FailedMount" && strings.Contains(message, want) &&
+				strings.HasPrefix(pod, release+"-deployment-v2-") && err == nil && !at.Before(installed) {
 				return true, nil
 			}
 		}
