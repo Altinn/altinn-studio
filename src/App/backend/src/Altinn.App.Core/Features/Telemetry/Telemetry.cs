@@ -2,10 +2,8 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Reflection;
-using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Models;
 using Altinn.Studio.Common.Telemetry;
-using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Features;
 
@@ -70,14 +68,12 @@ public sealed partial class Telemetry : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="Telemetry"/> class.
     /// </summary>
-    /// <param name="appIdentifier"></param>
-    /// <param name="appSettings"></param>
-    public Telemetry(AppIdentifier appIdentifier, IOptions<AppSettings> appSettings)
+    /// <param name="appIdentifier">The app, whose name the app's own ActivitySource and Meter get.</param>
+    public Telemetry(AppIdentifier appIdentifier)
     {
         var appId = appIdentifier.App;
-        var appVersion = appSettings.Value.AppVersion;
-        ActivitySource = new ActivitySource(appId, appVersion);
-        Meter = new Meter(appId, appVersion);
+        ActivitySource = new ActivitySource(appId);
+        Meter = new Meter(appId);
         LibraryActivitySource = new ActivitySource(LibraryInstrumentationName, LibraryVersion);
         LibraryMeter = new Meter(LibraryInstrumentationName, LibraryVersion);
 

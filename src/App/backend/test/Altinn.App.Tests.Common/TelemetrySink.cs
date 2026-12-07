@@ -3,11 +3,9 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Threading.Channels;
-using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Models;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Tests.Common;
 
@@ -17,7 +15,6 @@ public static class TelemetrySinkDI
         this IServiceCollection services,
         string org = "ttd",
         string name = "test",
-        string version = "v1",
         Func<ActivitySource, bool>? additionalActivitySources = null,
         Func<Meter, bool>? additionalMeters = null,
         Func<Activity, bool>? filterActivities = null,
@@ -32,7 +29,6 @@ public static class TelemetrySinkDI
             sp,
             org,
             name,
-            version,
             telemetry: null,
             additionalActivitySources,
             additionalMeters,
@@ -127,7 +123,6 @@ public sealed record TelemetrySink : IDisposable
         IServiceProvider? serviceProvider = null,
         string org = "ttd",
         string name = "test",
-        string version = "v1",
         Telemetry? telemetry = null,
         Func<ActivitySource, bool>? additionalActivitySources = null,
         Func<Meter, bool>? additionalMeters = null,
@@ -151,9 +146,7 @@ public sealed record TelemetrySink : IDisposable
         _testId = serviceProvider?.GetService<TestId>();
 
         var appId = new AppIdentifier(org, name);
-        var options = new AppSettings { AppVersion = version };
-
-        Object = telemetry ?? new Telemetry(appId, Options.Create(options));
+        Object = telemetry ?? new Telemetry(appId);
 
         ActivityListener = new ActivityListener()
         {

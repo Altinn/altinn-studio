@@ -8,11 +8,6 @@ namespace Altinn.App.Api.Infrastructure.Telemetry;
 internal static class AppTelemetryResource
 {
     /// <summary>
-    /// <c>service.version</c> when the runtime gives the app no version, as in a local run.
-    /// </summary>
-    internal const string LocalServiceVersion = "dev";
-
-    /// <summary>
     /// <c>service.instance.id</c>, unless the deployment sets one: a UUID per process, so a restart in the same pod
     /// gets a new one. It identifies a process, not an Altinn instance.
     /// </summary>
@@ -26,24 +21,13 @@ internal static class AppTelemetryResource
     /// <param name="resource">The SDK's resource builder.</param>
     /// <param name="serviceOwner">The app's org, such as <c>ttd</c>.</param>
     /// <param name="app">The app's name without the org.</param>
-    /// <param name="appVersion">The app's version from the runtime, if any.</param>
-    internal static ResourceBuilder Configure(
-        ResourceBuilder resource,
-        string serviceOwner,
-        string app,
-        string? appVersion
-    )
+    internal static ResourceBuilder Configure(ResourceBuilder resource, string serviceOwner, string app)
     {
         // service.name is the app's name without the org, as v8's Application Insights role name was, so that
         // cloud_RoleName and every query on it stay the same. No service.namespace: Application Insights would then
         // name the role "<namespace>.<name>".
         return resource
-            .AddService(
-                serviceName: app,
-                serviceVersion: string.IsNullOrWhiteSpace(appVersion) ? LocalServiceVersion : appVersion,
-                autoGenerateServiceInstanceId: false,
-                serviceInstanceId: InstanceId
-            )
+            .AddService(serviceName: app, autoGenerateServiceInstanceId: false, serviceInstanceId: InstanceId)
             .AddAttributes([
                 new(Core.Features.Telemetry.InternalLabels.ServiceOwner, serviceOwner),
                 new(Core.Features.Telemetry.InternalLabels.App, app),

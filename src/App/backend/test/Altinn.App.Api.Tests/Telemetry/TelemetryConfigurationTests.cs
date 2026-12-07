@@ -146,6 +146,19 @@ public class TelemetryConfigurationTests
     }
 
     [Fact]
+    public async Task The_Apps_Version_Comes_Only_From_The_Deployment()
+    {
+        await using var app = AppBuilder.Build(configData: [new("AppSettings:AppVersion", "from-appsettings")]);
+
+        var resource = Attributes(app.Services.GetRequiredService<TracerProvider>().GetResource());
+        var telemetry = app.Services.GetRequiredService<Telemetry>();
+
+        Assert.False(resource.ContainsKey("service.version"));
+        Assert.True(string.IsNullOrEmpty(telemetry.ActivitySource.Version));
+        Assert.True(string.IsNullOrEmpty(telemetry.Meter.Version));
+    }
+
+    [Fact]
     public async Task OTEL_SERVICE_NAME_Wins_Over_The_Apps_Name()
     {
         await using var app = AppBuilder.Build(configData: [new("OTEL_SERVICE_NAME", "from-the-deployment")]);

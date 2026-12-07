@@ -155,7 +155,6 @@ public static class ServiceCollectionExtensions
         var appIdParts = StartupHelper.GetApplicationId(env.ContentRootPath).Split("/");
         var org = appIdParts[0];
         var appId = appIdParts[1];
-        var appVersion = config.GetSection("AppSettings").GetValue<string>("AppVersion");
         var isTest = config.GetSection("GeneralSettings").GetValue<bool>("IsTest");
 
         // An app started from an IDE or with `dotnet run` gets its OTEL_* variables from studioctl, through
@@ -173,7 +172,7 @@ public static class ServiceCollectionExtensions
 
         services
             .AddOpenTelemetry()
-            .ConfigureResource(resource => AppTelemetryResource.Configure(resource, org, appId, appVersion))
+            .ConfigureResource(resource => AppTelemetryResource.Configure(resource, org, appId))
             .WithTracing(builder =>
             {
                 // Every trace is kept here, whatever OTEL_TRACES_SAMPLER or the app's settings say: the collectors

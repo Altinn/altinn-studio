@@ -1642,7 +1642,7 @@ namespace Altinn.App.Core.Features
     }
     public sealed class Telemetry : System.IDisposable
     {
-        public Telemetry(Altinn.App.Core.Models.AppIdentifier appIdentifier, Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.AppSettings> appSettings) { }
+        public Telemetry(Altinn.App.Core.Models.AppIdentifier appIdentifier) { }
         public System.Diagnostics.ActivitySource ActivitySource { get; }
         public System.Diagnostics.Metrics.Meter Meter { get; }
         public void Dispose() { }
