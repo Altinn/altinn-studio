@@ -306,7 +306,7 @@ func setupAppSecretSync(
 		setupLog.Error(err, "unable to read the app contract")
 		exitAfterStartupFailure(span, otelShutdown)
 	}
-	if err = appsecretsync.NewReconciler(operator, mgr.GetClient(), contract,
+	if err = appsecretsync.NewReconciler(operator, mgr.GetClient(), mgr.GetAPIReader(), contract,
 		func(credential appsecrets.Credential) (appsecrets.SecretsClient, error) {
 			return appsecrets.NewClient(credential)
 		},

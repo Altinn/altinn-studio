@@ -15,6 +15,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 )
 
@@ -47,6 +48,9 @@ var (
 
 	errNoValue = errors.New("the vault gave the secret without a value")
 )
+
+// secretNotFound is the error code of Key Vault's answer for a secret it does not have.
+const secretNotFound = "SecretNotFound"
 
 // readParallelism is how many secrets the operator reads from a vault at once. The Key Vault configuration provider
 // reads 32. A vault takes 4,000 requests in 10 seconds.
@@ -207,12 +211,14 @@ func (l *Listing) read(ctx context.Context, names []string) (map[string]Value, e
 	return values, errors.Join(failures...)
 }
 
-// get reads the latest version of a secret. A secret the vault no longer has is not found, and no error.
+// get reads the latest version of a secret. A secret the vault no longer has is not found, and no error. Any other
+// 404 is a failure, since it does not say the secret is gone.
 func (v *Vault) get(ctx context.Context, name string) (Value, bool, error) {
 	response, err := v.client.GetSecret(ctx, name, "", nil)
 	if err != nil {
 		var responseError *azcore.ResponseError
-		if errors.As(err, &responseError) && responseError.StatusCode == http.StatusNotFound {
+		if errors.As(err, &responseError) && responseError.StatusCode == http.StatusNotFound &&
+			responseError.ErrorCode == secretNotFound {
 			return Value{}, false, nil
 		}
 		return Value{}, false, fmt.Errorf("%w: %s: %w", ErrSecretUnreadable, name, vaultError(err))
@@ -223,10 +229,21 @@ func (v *Vault) get(ctx context.Context, name string) (Value, bool, error) {
 	return newValue(*response.Value), true, nil
 }
 
-// vaultError tells why a request to the vault failed, by its status and error code only.
+// vaultError tells why a request to the vault failed, by its status and error code only. A failed sign-in says only its
+// status, since its error holds the response of the token endpoint.
 func vaultError(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
+	}
+	if signIn, ok := errors.AsType[*azidentity.AuthenticationFailedError](err); ok {
+		if signIn.RawResponse == nil {
+			return fmt.Errorf("%w: the sign-in got no answer", ErrVaultUnreachable)
+		}
+		status := signIn.RawResponse.StatusCode
+		if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+			return fmt.Errorf("%w: the sign-in failed with status %d", ErrCredentialInvalid, status)
+		}
+		return fmt.Errorf("%w: the sign-in failed with status %d", ErrVaultUnreachable, status)
 	}
 	var responseError *azcore.ResponseError
 	if !errors.As(err, &responseError) {

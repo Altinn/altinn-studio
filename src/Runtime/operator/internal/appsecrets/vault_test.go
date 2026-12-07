@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 
 	"altinn.studio/common/domain/app"
 
@@ -175,6 +177,59 @@ func TestErrors_NeverCarryTheVaultsResponse(t *testing.T) {
 			strings.Contains(fmt.Sprintf("%+v", err), sentinel) {
 			t.Errorf("error %q carries the vault's response", err)
 		}
+	}
+}
+
+// A failed sign-in's error holds the token endpoint's answer. The operator's error says only the sign-in's status:
+// a refusal is the credential's fault, anything else the vault's.
+func TestErrors_SayOnlyTheStatusOfAFailedSignIn(t *testing.T) {
+	for _, tt := range []struct {
+		want   error
+		status int
+	}{
+		{status: http.StatusUnauthorized, want: appsecrets.ErrCredentialInvalid},
+		{status: http.StatusServiceUnavailable, want: appsecrets.ErrVaultUnreachable},
+	} {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			signIn := &azidentity.AuthenticationFailedError{RawResponse: &http.Response{
+				StatusCode: tt.status,
+				Status:     http.StatusText(tt.status),
+				Body:       io.NopCloser(strings.NewReader(`{"error_description":"` + sentinel + `"}`)),
+				Request:    &http.Request{Method: http.MethodPost, URL: mustURL(t)},
+			}}
+			if !strings.Contains(signIn.Error(), sentinel) {
+				t.Fatal("the test's error should carry the token endpoint's answer")
+			}
+			vault := fakes.NewFakeKeyVaultClient()
+			vault.SetListError(0, fmt.Errorf("get a token: %w", signIn))
+
+			_, err := appsecrets.NewVault(vault.Client()).List(t.Context())
+
+			if !errors.Is(err, tt.want) {
+				t.Errorf("error = %v, want %v", err, tt.want)
+			}
+			if err == nil || strings.Contains(fmt.Sprintf("%+v", err), sentinel) {
+				t.Errorf("error %q carries the token endpoint's answer", err)
+			}
+		})
+	}
+}
+
+// Only Key Vault's SecretNotFound says a listed secret is gone. Another 404 fails the apps that read the secret, so
+// that they keep their file.
+func TestFile_FailsOnA404ThatIsNotSecretNotFound(t *testing.T) {
+	vault := fakes.NewFakeKeyVaultClient()
+	vault.SetSecret("myapp--ApiKey", "own")
+	listing, err := appsecrets.NewVault(vault.Client()).List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault.SetError("myapp--ApiKey", &azcore.ResponseError{StatusCode: http.StatusNotFound, ErrorCode: "NotFound"})
+
+	_, err = listing.File(t.Context(), app.MustParseName("myapp"), nil)
+
+	if !errors.Is(err, appsecrets.ErrSecretUnreadable) {
+		t.Errorf("error = %v, want %v", err, appsecrets.ErrSecretUnreadable)
 	}
 }
 

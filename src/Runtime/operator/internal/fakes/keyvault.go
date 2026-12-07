@@ -32,6 +32,7 @@ type FakeKeyVaultClient struct {
 	errors     map[string]error
 	listErrors map[int]error
 	gets       map[string]int
+	onList     func()
 	updated    time.Time
 	mu         sync.RWMutex
 }
@@ -106,6 +107,14 @@ func (f *FakeKeyVaultClient) SetListError(page int, err error) {
 	f.listErrors[page] = err
 }
 
+// OnList runs hook once, in the next listing, after the listing took the vault's secrets and before it gives its first
+// page. It lets a test change the vault or run something else while a listing is under way.
+func (f *FakeKeyVaultClient) OnList(hook func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onList = hook
+}
+
 // Gets returns how many times a secret's value was read.
 func (f *FakeKeyVaultClient) Gets(name string) int {
 	f.mu.RLock()
@@ -175,12 +184,14 @@ func (c *FakeSecretsClient) NewListSecretPropertiesPager(
 	options *azsecrets.ListSecretPropertiesOptions,
 ) *runtime.Pager[azsecrets.ListSecretPropertiesResponse] {
 	f := c.vault
-	f.mu.RLock()
+	f.mu.Lock()
 	secrets := make([]*azsecrets.SecretProperties, 0, len(f.secrets))
 	for _, secret := range f.secrets {
 		secrets = append(secrets, secret.properties())
 	}
-	f.mu.RUnlock()
+	onList := f.onList
+	f.onList = nil
+	f.mu.Unlock()
 	slices.SortFunc(secrets, func(a, b *azsecrets.SecretProperties) int {
 		return strings.Compare(a.ID.Name(), b.ID.Name())
 	})
@@ -191,6 +202,9 @@ func (c *FakeSecretsClient) NewListSecretPropertiesPager(
 			ctx context.Context,
 			previous *azsecrets.ListSecretPropertiesResponse,
 		) (azsecrets.ListSecretPropertiesResponse, error) {
+			if previous == nil && onList != nil {
+				onList()
+			}
 			index := 0
 			if previous != nil {
 				var err error

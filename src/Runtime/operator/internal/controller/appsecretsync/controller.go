@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,9 +55,10 @@ const (
 	credentialSecretName = "altinn-appsettings-secret"      //nolint:gosec // The name of a Secret.
 	credentialSecretKey  = "altinn-appsettings-secret.json" //nolint:gosec // The name of a key in it.
 
-	// secretNameSuffix follows the chart's name for the app's objects, <org>-<app>-deployment, as the operator's other
-	// Secrets for an app do.
-	secretNameSuffix = "-deployment-app-secrets"
+	// The chart mounts the Secret <fullname>-app-secrets, where fullname is <release>-deployment cut to 63 characters.
+	chartName          = "deployment"
+	chartNameMaxLength = 63
+	secretNameSuffix   = "-app-secrets"
 
 	managedByLabel = "app.kubernetes.io/managed-by"
 	managedBy      = "altinn-studio-operator"
@@ -85,9 +87,14 @@ type ClientFactory func(appsecrets.Credential) (appsecrets.SecretsClient, error)
 
 // Reconciler writes each v9 app's Secret of app secrets.
 type Reconciler struct {
-	listedAt  time.Time
-	runtime   rt.Runtime
-	k8sClient client.Client
+	// listedAt is when the current listing started, and listStarted when the listing whose outcome was last kept
+	// started, successful or not. An outcome of a listing that started earlier is dropped.
+	listedAt    time.Time
+	listStarted time.Time
+	runtime     rt.Runtime
+	k8sClient   client.Client
+	// apiReader reads past the manager's cache.
+	apiReader client.Reader
 	newClient ClientFactory
 	events    chan event.TypedGenericEvent[*helmv2.HelmRelease]
 	states    map[types.NamespacedName]state
@@ -99,16 +106,18 @@ type Reconciler struct {
 	mu             sync.Mutex
 }
 
-// NewReconciler makes the controller. newClient is appsecrets.NewClient outside tests.
+// NewReconciler makes the controller. apiReader is the manager's, and newClient is appsecrets.NewClient outside tests.
 func NewReconciler(
 	runtime rt.Runtime,
 	k8sClient client.Client,
+	apiReader client.Reader,
 	contract app.Contract,
 	newClient ClientFactory,
 ) *Reconciler {
 	return &Reconciler{
 		runtime:   runtime,
 		k8sClient: k8sClient,
+		apiReader: apiReader,
 		contract:  contract,
 		newClient: newClient,
 		events:    make(chan event.TypedGenericEvent[*helmv2.HelmRelease], 1024),
@@ -193,7 +202,7 @@ func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2
 	if len(files) != 1 {
 		return stateWaiting, fmt.Errorf("%w: runtime version %d", errNoFile, onVersion.RuntimeVersion())
 	}
-	key := client.ObjectKey{Namespace: namespace, Name: deployment.ReleaseName() + secretNameSuffix}
+	key := client.ObjectKey{Namespace: namespace, Name: secretName(deployment.ReleaseName())}
 	span.SetAttributes(attribute.String("altinn.operator.appsecretsync.secret", key.Name))
 
 	current := &corev1.Secret{}
@@ -255,7 +264,8 @@ func (r *Reconciler) content(
 	return file.Content(), stateIncomplete, nil
 }
 
-// apply creates the Secret, or updates it when its file or deployment hash changed.
+// apply creates the Secret, or updates it when its file, deployment hash or labels changed. The labels are how the
+// operator finds the Secret to delete it.
 func (r *Reconciler) apply(ctx context.Context, current *corev1.Secret, desired *corev1.Secret) error {
 	if current == nil {
 		if err := r.k8sClient.Create(ctx, desired); err != nil {
@@ -264,8 +274,14 @@ func (r *Reconciler) apply(ctx context.Context, current *corev1.Secret, desired 
 		return nil
 	}
 	deploymentHash := desired.Annotations[deploymentHashAnnotation]
+	labelsKept := true
+	for name, value := range desired.Labels {
+		if current.Labels[name] != value {
+			labelsKept = false
+		}
+	}
 	if maps.EqualFunc(current.Data, desired.Data, func(a, b []byte) bool { return string(a) == string(b) }) &&
-		current.Annotations[deploymentHashAnnotation] == deploymentHash {
+		current.Annotations[deploymentHashAnnotation] == deploymentHash && labelsKept {
 		return nil
 	}
 	updated := current.DeepCopy()
@@ -335,7 +351,9 @@ func (r *Reconciler) removeSecret(ctx context.Context, release *helmv2.HelmRelea
 		if !metav1.IsControlledBy(secret, release) {
 			continue
 		}
-		if err := r.k8sClient.Delete(ctx, secret); client.IgnoreNotFound(err) != nil {
+		// The UID makes sure the Secret deleted is the one the cache showed, and not another that took its name.
+		err := r.k8sClient.Delete(ctx, secret, client.Preconditions{UID: &secret.UID})
+		if client.IgnoreNotFound(err) != nil {
 			return fmt.Errorf("delete the Secret %s: %w", secret.Name, err)
 		}
 		log.FromContext(ctx).Info("deleted the app secrets of a release without a runtime version",
@@ -361,16 +379,26 @@ func (r *Reconciler) currentListing(ctx context.Context, fresh bool) (*appsecret
 	return r.list(ctx, vault)
 }
 
+// list lists the vault, and keeps the outcome unless a listing that started later already has: a listing for the
+// latest listing, or none after a failure, so that no run writes from a listing the vault has since refused.
 func (r *Reconciler) list(ctx context.Context, vault *appsecrets.Vault) (*appsecrets.Listing, error) {
+	started := r.runtime.GetClock().Now()
 	listing, err := vault.List(ctx)
+
+	r.mu.Lock()
+	if r.vault == vault && !started.Before(r.listStarted) {
+		r.listStarted = started
+		if err != nil {
+			r.listing = nil
+		} else {
+			r.listing, r.listedAt = listing, started
+		}
+	}
+	r.mu.Unlock()
+
 	if err != nil {
 		return nil, fmt.Errorf("list the vault: %w", err)
 	}
-	r.mu.Lock()
-	if r.vault == vault {
-		r.listing, r.listedAt = listing, r.runtime.GetClock().Now()
-	}
-	r.mu.Unlock()
 	return listing, nil
 }
 
@@ -378,7 +406,12 @@ func (r *Reconciler) list(ctx context.Context, vault *appsecrets.Vault) (*appsec
 func (r *Reconciler) currentVault(ctx context.Context) (*appsecrets.Vault, error) {
 	secret := &corev1.Secret{}
 	key := client.ObjectKey{Namespace: namespace, Name: credentialSecretName}
-	if err := r.k8sClient.Get(ctx, key, secret); apierrors.IsNotFound(err) {
+	err := r.k8sClient.Get(ctx, key, secret)
+	if apierrors.IsNotFound(err) {
+		// The cache can lag behind the API server. Ask it before a new app gets a file without secrets.
+		err = r.apiReader.Get(ctx, key, secret)
+	}
+	if apierrors.IsNotFound(err) {
 		return nil, errNoCredential
 	} else if err != nil {
 		return nil, fmt.Errorf("get the vault credential: %w", err)
@@ -499,6 +532,15 @@ func errorType(err error) string {
 	default:
 		return "write_secret"
 	}
+}
+
+// secretName is the name the chart mounts the app's Secret by.
+func secretName(release string) string {
+	fullName := release + "-" + chartName
+	if len(fullName) > chartNameMaxLength {
+		fullName = fullName[:chartNameMaxLength]
+	}
+	return strings.TrimSuffix(fullName, "-") + secretNameSuffix
 }
 
 func hash(content []byte) string {
