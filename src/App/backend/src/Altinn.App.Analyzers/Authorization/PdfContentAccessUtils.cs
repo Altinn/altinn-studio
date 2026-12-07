@@ -115,15 +115,18 @@ internal static class PdfContentAccessUtils
                     }
                 }
 
-                ReportAuthContext(
-                    diagnostics,
-                    reported,
-                    pdfTaskId,
-                    shown.Page.File,
-                    shown.Page.RelativePath,
-                    $"Component '{shown.Id}'",
-                    shown.Component
-                );
+                foreach (var property in shown.RenderedProperties())
+                {
+                    ReportAuthContext(
+                        diagnostics,
+                        reported,
+                        pdfTaskId,
+                        shown.Page.File,
+                        shown.Page.RelativePath,
+                        $"Component '{shown.Id}'",
+                        property.Value
+                    );
+                }
             }
 
             foreach (var page in content.Pages)
@@ -287,7 +290,8 @@ internal static class PdfContentAccessUtils
     /// The data types a component shows data from: the data types of its data model bindings,
     /// <c>dataModel</c> expressions and the <c>dataModel</c> variables of the texts it uses, where one without a
     /// data type reads the UI folder's <c>defaultDataType</c>, and the data types of the attachments it lists. A
-    /// subform's <c>entryDisplayName</c> and table cells read each entry instead.
+    /// subform's <c>entryDisplayName</c> and table cells read each entry instead, and count only where the PDF shows
+    /// the subform's entries or its table.
     /// </summary>
     private static IEnumerable<string> DataTypesShownBy(
         ShownComponent shown,
@@ -321,7 +325,8 @@ internal static class PdfContentAccessUtils
             }
         }
 
-        foreach (var property in shown.Component.GetObjectValues())
+        var rendered = shown.RenderedProperties().ToList();
+        foreach (var property in rendered)
         {
             var reads =
                 shown.Type == "Subform" && _subformEntryProperties.Contains(property.Key)
@@ -341,7 +346,7 @@ internal static class PdfContentAccessUtils
             }
         }
 
-        foreach (var dataType in texts.DataTypesReadBy(shown.Component))
+        foreach (var dataType in texts.DataTypesReadBy(rendered, subform: shown.Type == "Subform"))
         {
             if ((dataType ?? defaultDataType) is { } read)
             {
@@ -352,6 +357,7 @@ internal static class PdfContentAccessUtils
         // A subform's table columns read each entry by query.
         if (
             shown.EntryDataType is not null
+            && (shown.Views & SubformViews.Table) != 0
             && shown.Component.GetProperty("tableColumns") is { Type: JsonType.Array } columns
             && columns
                 .GetArrayValues()
@@ -542,10 +548,11 @@ internal static class PdfContentAccessUtils
         }
 
         /// <summary>
-        /// The data types read by the texts a component names in its <c>textResourceBindings</c>, expressions there
-        /// included, and in the text properties of grid cells, options and table headers.
+        /// The data types read by the texts a component names in <paramref name="properties"/>: in its
+        /// <c>textResourceBindings</c>, expressions there included, in the text properties of grid cells, options and
+        /// table headers, in <c>text</c> expressions, and in the <c>cellContent.default</c> of a subform's columns.
         /// </summary>
-        internal IEnumerable<string?> DataTypesReadBy(JsonValue component)
+        internal IEnumerable<string?> DataTypesReadBy(IEnumerable<JsonValue.JsonProperty> properties, bool subform)
         {
             if (!_hasVariables)
             {
@@ -553,7 +560,25 @@ internal static class PdfContentAccessUtils
             }
 
             var keys = new HashSet<string>(StringComparer.Ordinal);
-            CollectTextKeys(component, keys, inText: false);
+            foreach (var property in properties)
+            {
+                CollectTextKeys(property.Value, keys, _textProperties.Contains(property.Key));
+                if (subform && property.Key == "tableColumns" && property.Value.Type == JsonType.Array)
+                {
+                    // A column shows its default text when its cell has no value.
+                    foreach (var column in property.Value.GetArrayValues())
+                    {
+                        if (
+                            column.Type == JsonType.Object
+                            && column.GetProperty("cellContent") is { Type: JsonType.Object } cell
+                            && cell.GetProperty("default") is { Type: JsonType.String } fallback
+                        )
+                        {
+                            keys.Add(fallback.GetString());
+                        }
+                    }
+                }
+            }
 
             var result = new HashSet<string?>();
             foreach (var language in _languages)
@@ -581,7 +606,18 @@ internal static class PdfContentAccessUtils
                     keys.Add(value.GetString());
                     break;
                 case JsonType.Array:
-                    foreach (var item in value.GetArrayValues())
+                    var items = value.GetArrayValues().ToList();
+                    if (
+                        items.Count >= 2
+                        && items[0].Type == JsonType.String
+                        && items[0].GetString() == "text"
+                        && items[1].Type == JsonType.String
+                    )
+                    {
+                        keys.Add(items[1].GetString());
+                    }
+
+                    foreach (var item in items)
                     {
                         CollectTextKeys(item, keys, inText);
                     }
@@ -601,7 +637,7 @@ internal static class PdfContentAccessUtils
     /// <summary>The pages and components one PDF shows.</summary>
     private sealed class PdfContent(Dictionary<string, UiFolder> folders)
     {
-        private readonly HashSet<(string Folder, string Page, string Id)> _seen = [];
+        private readonly Dictionary<(string Folder, string Page, string Id), ShownComponent> _seen = [];
         private readonly HashSet<(
             string Folder,
             string Page,
@@ -719,17 +755,17 @@ internal static class PdfContentAccessUtils
                     ? found
                     : null;
 
-            if (_seen.Add((page.Folder.Name, page.Name, component.Id)))
+            if (!_seen.TryGetValue((page.Folder.Name, page.Name, component.Id), out var shown))
             {
-                Components.Add(
-                    new ShownComponent(
-                        page,
-                        component.Id,
-                        component.Type,
-                        component.Json,
-                        subformFolder?.DefaultDataType
-                    )
+                shown = new ShownComponent(
+                    page,
+                    component.Id,
+                    component.Type,
+                    component.Json,
+                    subformFolder?.DefaultDataType
                 );
+                _seen[(page.Folder.Name, page.Name, component.Id)] = shown;
+                Components.Add(shown);
             }
 
             if (!_expanded.Add((page.Folder.Name, page.Name, component.Id, mode, overrides)))
@@ -755,6 +791,7 @@ internal static class PdfContentAccessUtils
                 case "Subform":
                     // On a page, and in a summary that asks for a table, a subform shows its table columns only.
                     var table = mode == RenderMode.Page || overrides?.Display(component) == "table";
+                    shown.Views |= table ? SubformViews.Table : SubformViews.Entries;
                     if (subformFolder is not null && !table)
                     {
                         AddFolder(subformFolder, RenderMode.Summary, overrides: null);
@@ -903,7 +940,41 @@ internal static class PdfContentAccessUtils
         string Type,
         JsonValue Component,
         string? EntryDataType
-    );
+    )
+    {
+        /// <summary>For a subform, whether the PDF shows its entries, its table, or both.</summary>
+        internal SubformViews Views { get; set; }
+
+        /// <summary>
+        /// The component's properties the PDF renders: a subform's <c>entryDisplayName</c> only with its entries, and
+        /// its <c>tableColumns</c> only with its table.
+        /// </summary>
+        internal IEnumerable<JsonValue.JsonProperty> RenderedProperties() =>
+            Component
+                .GetObjectValues()
+                .Where(property =>
+                    Type != "Subform"
+                    || property.Key switch
+                    {
+                        "entryDisplayName" => (Views & SubformViews.Entries) != 0,
+                        "tableColumns" => (Views & SubformViews.Table) != 0,
+                        _ => true,
+                    }
+                );
+    }
+
+    /// <summary>How the PDF shows a subform.</summary>
+    [Flags]
+    private enum SubformViews
+    {
+        None = 0,
+
+        /// <summary>Each entry with its name and pages, as in a summary.</summary>
+        Entries = 1,
+
+        /// <summary>The table columns only, as on a page or with <c>display: "table"</c>.</summary>
+        Table = 2,
+    }
 
     private sealed record UiComponent(string Id, string Type, JsonValue Json);
 

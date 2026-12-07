@@ -215,13 +215,13 @@ public class PdfContentAccessUtilsTests
         var diagnostics = Collect(
             Process(PdfTask("PdfTask", "Task_1")),
             Metadata(pdfAction: null),
-            UiFolder("Task_1", "model", order: ["Page2", "Page1"], excludedComponents: ["excluded"]),
+            UiFolder("Task_1", "model", order: ["Page1", "Page2"], excludedPages: ["Page2"]),
             Layout(
                 "Task_1",
                 "Page1",
                 """{ "id": "summary", "type": "Summary2", "target": { "type": "page", "id": "Page2" } }"""
             ),
-            Layout("Task_1", "Page2", Component("excluded", "Input", bindings: SecretBinding))
+            Layout("Task_1", "Page2", Component("secretField", "Input", bindings: SecretBinding))
         );
 
         Assert.Empty(diagnostics);
@@ -590,25 +590,42 @@ public class PdfContentAccessUtilsTests
     }
 
     [Theory]
-    [InlineData("entryDisplayName", """["dataModel", "value"]""", true)]
-    [InlineData("tableColumns", """[{ "headerContent": "header", "cellContent": { "query": "value" } }]""", true)]
+    [InlineData("entryDisplayName", """["dataModel", "value"]""", "automatic", true)]
+    [InlineData("entryDisplayName", """["dataModel", "value"]""", "page", false)]
+    [InlineData(
+        "tableColumns",
+        """[{ "headerContent": "header", "cellContent": { "query": "value" } }]""",
+        "page",
+        true
+    )]
     [InlineData(
         "tableColumns",
         """[{ "headerContent": "header", "cellContent": { "value": ["dataModel", "value"] } }]""",
+        "page",
         true
     )]
-    [InlineData("hidden", """["dataModel", "value"]""", false)]
-    public void A_Subform_Reads_Each_Entry_For_Its_Name_And_Table(string property, string value, bool readsEntry)
+    [InlineData(
+        "tableColumns",
+        """[{ "headerContent": "header", "cellContent": { "query": "value" } }]""",
+        "automatic",
+        false
+    )]
+    [InlineData("hidden", """["dataModel", "value"]""", "automatic", false)]
+    public void A_Subform_Reads_Each_Entry_For_What_The_PDF_Shows(
+        string property,
+        string value,
+        string view,
+        bool readsEntry
+    )
     {
+        var subform = $$"""{ "id": "entries", "type": "Subform", "layoutSet": "subform", "{{property}}": {{value}} }""";
         var diagnostics = Collect(
             Process(PdfTask("PdfTask", "Task_1")),
             Metadata(pdfAction: null),
             UiFolder("Task_1", "model"),
-            Layout(
-                "Task_1",
-                "Page1",
-                $$"""{ "id": "entries", "type": "Subform", "layoutSet": "subform", "{{property}}": {{value}} }"""
-            ),
+            Layout("Task_1", "Page1", view == "automatic" ? subform : ""),
+            UiFolder("PdfTask", "model", pdfLayoutName: view == "page" ? "Pdf" : null),
+            Layout("PdfTask", "Pdf", view == "page" ? subform : ""),
             UiFolder("subform", "secret"),
             Layout("subform", "Page1")
         );
@@ -623,6 +640,34 @@ public class PdfContentAccessUtilsTests
         {
             Assert.Empty(diagnostics);
         }
+    }
+
+    [Theory]
+    [InlineData("automatic", """ "entryDisplayName": ["text", "secret.text"] """)]
+    [InlineData(
+        "page",
+        """ "tableColumns": [{ "headerContent": "header", "cellContent": { "query": "value", "default": "secret.text" } }] """
+    )]
+    public void A_Subform_Shows_The_Texts_Of_Its_Name_And_Columns(string view, string property)
+    {
+        var subform = $$"""{ "id": "entries", "type": "Subform", "layoutSet": "subform", {{property}} }""";
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout("Task_1", "Page1", view == "automatic" ? subform : ""),
+            UiFolder("PdfTask", "model", pdfLayoutName: view == "page" ? "Pdf" : null),
+            Layout("PdfTask", "Pdf", view == "page" ? subform : ""),
+            UiFolder("subform", "model"),
+            Layout("subform", "Page1"),
+            Texts(
+                """{ "id": "secret.text", "value": "{0}", "variables": [{ "key": "value", "dataSource": "dataModel.secret" }] }"""
+            )
+        );
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("entries", ComponentId(diagnostic));
+        Assert.Equal("secret", DataTypeId(diagnostic));
     }
 
     [Theory]
@@ -671,7 +716,8 @@ public class PdfContentAccessUtilsTests
                 """{ "defaultDataType": "model", "pages": { "groups": [{ "order": ["Page1"] }, { "order": ["Page2"] }] } }"""
             ),
             Layout("Task_1", "Page1"),
-            Layout("Task_1", "Page2", Component("secretField", "Input", bindings: SecretBinding))
+            Layout("Task_1", "Page2", Component("secretField", "Input", bindings: SecretBinding)),
+            Layout("Task_1", "Unlisted", Component("unlisted", "Input", bindings: SecretBinding))
         );
 
         Assert.Equal("secretField", ComponentId(Assert.Single(diagnostics)));
