@@ -26,6 +26,13 @@ internal static class PdfContentAccessUtils
     private const string FromTaskAttachments = "from-task";
     private const string GlobalSettingsPath = "ui/Settings.json";
 
+    // The properties of a subform that it evaluates for each entry, against the entry's data.
+    private static readonly HashSet<string> _subformEntryProperties = new(StringComparer.Ordinal)
+    {
+        "entryDisplayName",
+        "tableColumns",
+    };
+
     private static readonly HashSet<string> _attachmentComponents = new(StringComparer.Ordinal)
     {
         "FileUpload",
@@ -279,7 +286,8 @@ internal static class PdfContentAccessUtils
     /// <summary>
     /// The data types a component shows data from: the data types of its data model bindings,
     /// <c>dataModel</c> expressions and the <c>dataModel</c> variables of the texts it uses, where one without a
-    /// data type reads the UI folder's <c>defaultDataType</c>, and the data types of the attachments it lists.
+    /// data type reads the UI folder's <c>defaultDataType</c>, and the data types of the attachments it lists. A
+    /// subform's <c>entryDisplayName</c> and table cells read each entry instead.
     /// </summary>
     private static IEnumerable<string> DataTypesShownBy(
         ShownComponent shown,
@@ -313,16 +321,23 @@ internal static class PdfContentAccessUtils
             }
         }
 
-        foreach (var expression in FindExpressions(shown.Component, "dataModel"))
+        foreach (var property in shown.Component.GetObjectValues())
         {
-            var arguments = expression.GetArrayValues().ToList();
-            if (arguments.Count >= 3 && arguments[2].Type == JsonType.String)
+            var reads =
+                shown.Type == "Subform" && _subformEntryProperties.Contains(property.Key)
+                    ? shown.EntryDataType
+                    : defaultDataType;
+            foreach (var expression in FindExpressions(property.Value, "dataModel"))
             {
-                result.Add(arguments[2].GetString());
-            }
-            else if (defaultDataType is not null)
-            {
-                result.Add(defaultDataType);
+                var arguments = expression.GetArrayValues().ToList();
+                if (arguments.Count >= 3 && arguments[2].Type == JsonType.String)
+                {
+                    result.Add(arguments[2].GetString());
+                }
+                else if (reads is not null)
+                {
+                    result.Add(reads);
+                }
             }
         }
 
@@ -332,6 +347,22 @@ internal static class PdfContentAccessUtils
             {
                 result.Add(read);
             }
+        }
+
+        // A subform's table columns read each entry by query.
+        if (
+            shown.EntryDataType is not null
+            && shown.Component.GetProperty("tableColumns") is { Type: JsonType.Array } columns
+            && columns
+                .GetArrayValues()
+                .Any(column =>
+                    column.Type == JsonType.Object
+                    && column.GetProperty("cellContent") is { Type: JsonType.Object } cell
+                    && cell.GetProperty("query") is { Type: JsonType.String }
+                )
+        )
+        {
+            result.Add(shown.EntryDataType);
         }
 
         if (_attachmentComponents.Contains(shown.Type))
@@ -426,13 +457,27 @@ internal static class PdfContentAccessUtils
     }
 
     /// <summary>
-    /// The data types the app's texts read through <c>dataModel</c> variables, by text id, in every language. A null
-    /// data type is <c>dataModel.default</c>, the UI folder's <c>defaultDataType</c>.
+    /// The data types the app's texts read through <c>dataModel</c> variables, per language. A null data type is
+    /// <c>dataModel.default</c>, the UI folder's <c>defaultDataType</c>. Like the frontend, a text whose value is the id
+    /// of another text shows that text.
     /// </summary>
     private sealed class TextResources
     {
         private const string DataModelSource = "dataModel.";
-        private readonly Dictionary<string, HashSet<string?>> _dataTypes = new(StringComparer.Ordinal);
+
+        // The properties that name texts: textResourceBindings, grid cells, options and table headers.
+        private static readonly HashSet<string> _textProperties = new(StringComparer.Ordinal)
+        {
+            "textResourceBindings",
+            "text",
+            "label",
+            "description",
+            "helpText",
+            "headerContent",
+        };
+
+        private readonly List<Dictionary<string, TextResource>> _languages = [];
+        private bool _hasVariables;
 
         internal static TextResources Load(
             ImmutableArray<AdditionalText> additionalFiles,
@@ -455,88 +500,115 @@ internal static class PdfContentAccessUtils
                     continue;
                 }
 
+                var language = new Dictionary<string, TextResource>(StringComparer.Ordinal);
                 foreach (var resource in resources.GetArrayValues())
                 {
                     if (
                         resource.Type != JsonType.Object
                         || resource.GetProperty("id") is not { Type: JsonType.String } id
-                        || resource.GetProperty("variables") is not { Type: JsonType.Array } variables
                     )
                     {
                         continue;
                     }
 
-                    foreach (var variable in variables.GetArrayValues())
+                    var dataTypes = new HashSet<string?>();
+                    if (resource.GetProperty("variables") is { Type: JsonType.Array } variables)
                     {
-                        if (
-                            variable.Type == JsonType.Object
-                            && variable.GetProperty("dataSource") is { Type: JsonType.String } source
-                            && source.GetString().StartsWith(DataModelSource, StringComparison.Ordinal)
-                        )
+                        foreach (var variable in variables.GetArrayValues())
                         {
-                            var name = source.GetString().Substring(DataModelSource.Length);
-                            if (!result._dataTypes.TryGetValue(id.GetString(), out var dataTypes))
+                            if (
+                                variable.Type == JsonType.Object
+                                && variable.GetProperty("dataSource") is { Type: JsonType.String } source
+                                && source.GetString().StartsWith(DataModelSource, StringComparison.Ordinal)
+                            )
                             {
-                                result._dataTypes[id.GetString()] = dataTypes = [];
+                                var name = source.GetString().Substring(DataModelSource.Length);
+                                dataTypes.Add(name == "default" ? null : name);
                             }
-
-                            dataTypes.Add(name == "default" ? null : name);
                         }
                     }
+
+                    result._hasVariables |= dataTypes.Count > 0;
+                    var value = resource.GetProperty("value") is { Type: JsonType.String } text
+                        ? text.GetString()
+                        : null;
+                    language[id.GetString()] = new TextResource(value, dataTypes);
                 }
+
+                result._languages.Add(language);
             }
 
             return result;
         }
 
         /// <summary>
-        /// The data types read by the texts a component names anywhere in its configuration, such as its
-        /// <c>textResourceBindings</c>, the texts in an expression or the cells of a grid.
+        /// The data types read by the texts a component names in its <c>textResourceBindings</c>, expressions there
+        /// included, and in the text properties of grid cells, options and table headers.
         /// </summary>
         internal IEnumerable<string?> DataTypesReadBy(JsonValue component)
         {
-            if (_dataTypes.Count == 0)
+            if (!_hasVariables)
             {
                 return [];
             }
 
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            CollectTextKeys(component, keys, inText: false);
+
             var result = new HashSet<string?>();
-            var pending = new Stack<JsonValue>();
-            pending.Push(component);
-            while (pending.Count > 0)
+            foreach (var language in _languages)
             {
-                var value = pending.Pop();
-                switch (value.Type)
+                foreach (var key in keys)
                 {
-                    case JsonType.String:
-                        if (_dataTypes.TryGetValue(value.GetString(), out var dataTypes))
-                        {
-                            result.UnionWith(dataTypes);
-                        }
-                        break;
-                    case JsonType.Array:
-                        foreach (var item in value.GetArrayValues())
-                        {
-                            pending.Push(item);
-                        }
-                        break;
-                    case JsonType.Object:
-                        foreach (var property in value.GetObjectValues())
-                        {
-                            pending.Push(property.Value);
-                        }
-                        break;
+                    var visited = new HashSet<string>(StringComparer.Ordinal);
+                    var current = key;
+                    while (current is not null && visited.Add(current) && language.TryGetValue(current, out var text))
+                    {
+                        result.UnionWith(text.DataTypes);
+                        current = text.Value;
+                    }
                 }
             }
 
             return result;
         }
+
+        private static void CollectTextKeys(JsonValue value, HashSet<string> keys, bool inText)
+        {
+            switch (value.Type)
+            {
+                case JsonType.String when inText:
+                    keys.Add(value.GetString());
+                    break;
+                case JsonType.Array:
+                    foreach (var item in value.GetArrayValues())
+                    {
+                        CollectTextKeys(item, keys, inText);
+                    }
+                    break;
+                case JsonType.Object:
+                    foreach (var property in value.GetObjectValues())
+                    {
+                        CollectTextKeys(property.Value, keys, inText || _textProperties.Contains(property.Key));
+                    }
+                    break;
+            }
+        }
+
+        private sealed record TextResource(string? Value, HashSet<string?> DataTypes);
     }
 
     /// <summary>The pages and components one PDF shows.</summary>
     private sealed class PdfContent(Dictionary<string, UiFolder> folders)
     {
         private readonly HashSet<(string Folder, string Page, string Id)> _seen = [];
+        private readonly HashSet<(
+            string Folder,
+            string Page,
+            string Id,
+            RenderMode Mode,
+            SummaryOverrides? Overrides
+        )> _expanded = [];
         private readonly HashSet<(
             string Folder,
             string Page,
@@ -589,7 +661,7 @@ internal static class PdfContentAccessUtils
                 {
                     if (component.Type == "Subform")
                     {
-                        AddSubform(component);
+                        AddComponent(page, component, RenderMode.Summary, overrides: null);
                     }
                 }
             }
@@ -615,7 +687,7 @@ internal static class PdfContentAccessUtils
             {
                 if (!suppressed.Contains(component.Id))
                 {
-                    AddComponent(page, component);
+                    AddComponent(page, component, mode, overrides);
                 }
             }
         }
@@ -628,24 +700,43 @@ internal static class PdfContentAccessUtils
                 return;
             }
 
-            AddComponent(page, component);
+            AddComponent(page, component, RenderMode.Summary, overrides);
             foreach (var childId in page.Descendants(component))
             {
                 if (!suppressed.Contains(childId) && page.ComponentsById.TryGetValue(childId, out var child))
                 {
-                    AddComponent(page, child);
+                    AddComponent(page, child, RenderMode.Summary, overrides);
                 }
             }
         }
 
-        private void AddComponent(UiPage page, UiComponent component)
+        private void AddComponent(UiPage page, UiComponent component, RenderMode mode, SummaryOverrides? overrides)
         {
-            if (!_seen.Add((page.Folder.Name, page.Name, component.Id)))
+            var subformFolder =
+                component.Type == "Subform"
+                && component.Json.GetProperty("layoutSet") is { Type: JsonType.String } layoutSet
+                && folders.TryGetValue(layoutSet.GetString(), out var found)
+                    ? found
+                    : null;
+
+            if (_seen.Add((page.Folder.Name, page.Name, component.Id)))
+            {
+                Components.Add(
+                    new ShownComponent(
+                        page,
+                        component.Id,
+                        component.Type,
+                        component.Json,
+                        subformFolder?.DefaultDataType
+                    )
+                );
+            }
+
+            if (!_expanded.Add((page.Folder.Name, page.Name, component.Id, mode, overrides)))
             {
                 return;
             }
 
-            Components.Add(new ShownComponent(page, component.Id, component.Type, component.Json));
             switch (component.Type)
             {
                 case "Summary2":
@@ -662,19 +753,13 @@ internal static class PdfContentAccessUtils
                     }
                     break;
                 case "Subform":
-                    AddSubform(component);
+                    // On a page, and in a summary that asks for a table, a subform shows its table columns only.
+                    var table = mode == RenderMode.Page || overrides?.Display(component) == "table";
+                    if (subformFolder is not null && !table)
+                    {
+                        AddFolder(subformFolder, RenderMode.Summary, overrides: null);
+                    }
                     break;
-            }
-        }
-
-        private void AddSubform(UiComponent component)
-        {
-            if (
-                component.Json.GetProperty("layoutSet") is { Type: JsonType.String } subform
-                && folders.TryGetValue(subform.GetString(), out var subformFolder)
-            )
-            {
-                AddFolder(subformFolder, RenderMode.Summary, overrides: null);
             }
         }
 
@@ -741,14 +826,15 @@ internal static class PdfContentAccessUtils
     }
 
     /// <summary>
-    /// What a <c>Summary2</c> hides with <c>"hidden": true</c> in its <c>overrides</c>: components by id or type, and
-    /// pages by id. Compared by reference, since each Summary2 has its own.
+    /// The <c>overrides</c> of a <c>Summary2</c>. Like the frontend, the first entry for a component id, a component type
+    /// or a page id counts, and a component's own entry wins over its type's. Compared by reference, since each
+    /// Summary2 has its own.
     /// </summary>
     private sealed class SummaryOverrides
     {
-        private readonly HashSet<string> _components = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _types = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _pages = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonValue> _components = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonValue> _types = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonValue> _pages = new(StringComparer.Ordinal);
 
         internal static SummaryOverrides? Read(JsonValue? overrides)
         {
@@ -760,39 +846,64 @@ internal static class PdfContentAccessUtils
             var result = new SummaryOverrides();
             foreach (var entry in overrides.GetArrayValues())
             {
-                if (
-                    entry.Type != JsonType.Object
-                    || entry.GetProperty("hidden") is not { Type: JsonType.Boolean } hidden
-                    || !hidden.GetBool()
-                )
+                if (entry.Type != JsonType.Object)
                 {
                     continue;
                 }
 
                 if (entry.GetProperty("componentId") is { Type: JsonType.String } componentId)
                 {
-                    result._components.Add(componentId.GetString());
+                    AddFirst(result._components, componentId.GetString(), entry);
                 }
                 else if (entry.GetProperty("componentType") is { Type: JsonType.String } componentType)
                 {
-                    result._types.Add(componentType.GetString());
+                    AddFirst(result._types, componentType.GetString(), entry);
                 }
                 else if (entry.GetProperty("pageId") is { Type: JsonType.String } pageId)
                 {
-                    result._pages.Add(pageId.GetString());
+                    AddFirst(result._pages, pageId.GetString(), entry);
                 }
             }
 
             return result._components.Count + result._types.Count + result._pages.Count == 0 ? null : result;
         }
 
-        internal bool HidesComponent(UiComponent component) =>
-            _components.Contains(component.Id) || _types.Contains(component.Type);
+        internal bool HidesComponent(UiComponent component) => IsTrue(Effective(component, "hidden"));
 
-        internal bool HidesPage(string page) => _pages.Contains(page);
+        internal string? Display(UiComponent component) =>
+            Effective(component, "display") is { Type: JsonType.String } display ? display.GetString() : null;
+
+        internal bool HidesPage(string page) =>
+            _pages.TryGetValue(page, out var entry) && IsTrue(entry.GetProperty("hidden"));
+
+        private JsonValue? Effective(UiComponent component, string property)
+        {
+            var own = _components.TryGetValue(component.Id, out var entry) ? entry.GetProperty(property) : null;
+            return own
+                ?? (_types.TryGetValue(component.Type, out var typeEntry) ? typeEntry.GetProperty(property) : null);
+        }
+
+        private static bool IsTrue(JsonValue? value) => value?.Type == JsonType.Boolean && value.GetBool();
+
+        private static void AddFirst(Dictionary<string, JsonValue> entries, string key, JsonValue entry)
+        {
+            if (!entries.ContainsKey(key))
+            {
+                entries[key] = entry;
+            }
+        }
     }
 
-    private sealed record ShownComponent(UiPage Page, string Id, string Type, JsonValue Component);
+    /// <summary>
+    /// A component the PDF shows. For a subform, <c>EntryDataType</c> is the data type of its entries.
+    /// </summary>
+    private sealed record ShownComponent(
+        UiPage Page,
+        string Id,
+        string Type,
+        JsonValue Component,
+        string? EntryDataType
+    );
 
     private sealed record UiComponent(string Id, string Type, JsonValue Json);
 
@@ -818,23 +929,6 @@ internal static class PdfContentAccessUtils
             "SigningActions",
             "Summary",
             "Summary2",
-        };
-
-        // The automatic PDF leaves out these top-level components: summaries of the old kind and buttons.
-        private static readonly HashSet<string> _notInAutomaticPdf = new(StringComparer.Ordinal)
-        {
-            "Summary",
-            "ButtonGroup",
-            "ActionButton",
-            "Button",
-            "CustomButton",
-            "InstantiationButton",
-            "Link",
-            "NavigationBar",
-            "NavigationButtons",
-            "PDFPreviewButton",
-            "PrintButton",
-            "SigningActions",
         };
 
         internal UiPage(UiFolder folder, string name, AdditionalText file, JsonValue data)
@@ -904,45 +998,53 @@ internal static class PdfContentAccessUtils
 
         /// <summary>
         /// The components the PDF does not show, and everything inside them: those hidden with a plain <c>true</c>
-        /// or by <paramref name="overrides"/>. The automatic PDF also leaves out the top-level components in
-        /// <c>components.excludeFromPdf</c>, buttons and old summaries, and renders top-level subforms on its own.
-        /// Like the frontend, it does not apply <c>excludeFromPdf</c> to components inside others. A summary leaves
-        /// out the components that have no summary.
+        /// or by <paramref name="overrides"/>. A summary shows nothing for the components without a summary of their
+        /// own. The automatic PDF renders every top-level component as a summary, except a <c>Summary2</c> of another
+        /// task, and leaves out the top-level components in <c>components.excludeFromPdf</c> and subforms, which it
+        /// renders on its own. Like the frontend, it does not apply <c>excludeFromPdf</c> to components inside others.
         /// </summary>
         internal HashSet<string> Suppressed(RenderMode mode, SummaryOverrides? overrides)
         {
             var suppressed = new HashSet<string>(StringComparer.Ordinal);
+            var topLevel = new HashSet<string>(
+                TopLevelComponents.Select(component => component.Id),
+                StringComparer.Ordinal
+            );
             foreach (var component in Components)
             {
                 var hidden = component.Json.GetProperty("hidden");
+                var isTopLevel = topLevel.Contains(component.Id);
                 if (
                     hidden?.Type == JsonType.Boolean && hidden.GetBool()
                     || overrides?.HidesComponent(component) == true
                     || mode == RenderMode.Summary && _notInSummary.Contains(component.Type)
+                    || mode == RenderMode.Automatic && !isTopLevel && _notInSummary.Contains(component.Type)
+                    || mode == RenderMode.Automatic && isTopLevel && !InAutomaticPdf(component)
                 )
                 {
                     Suppress(suppressed, component);
                 }
             }
 
-            if (mode == RenderMode.Automatic)
+            return suppressed;
+        }
+
+        private bool InAutomaticPdf(UiComponent component)
+        {
+            if (Folder.ExcludedComponents.Contains(component.Id) || component.Type == "Subform")
             {
-                foreach (var component in TopLevelComponents)
-                {
-                    var renderAsSummary = component.Json.GetProperty("renderAsSummary");
-                    if (
-                        Folder.ExcludedComponents.Contains(component.Id)
-                        || component.Type == "Subform"
-                        || _notInAutomaticPdf.Contains(component.Type)
-                        || renderAsSummary?.Type == JsonType.Boolean && renderAsSummary.GetBool()
-                    )
-                    {
-                        Suppress(suppressed, component);
-                    }
-                }
+                return false;
             }
 
-            return suppressed;
+            if (component.Type == "Summary2")
+            {
+                return component.Json.GetProperty("target") is { Type: JsonType.Object } target
+                    && target.GetProperty("taskId") is { Type: JsonType.String };
+            }
+
+            var renderAsSummary = component.Json.GetProperty("renderAsSummary");
+            return !_notInSummary.Contains(component.Type)
+                && !(renderAsSummary?.Type == JsonType.Boolean && renderAsSummary.GetBool());
         }
 
         private void Suppress(HashSet<string> suppressed, UiComponent component)
@@ -1026,8 +1128,12 @@ internal static class PdfContentAccessUtils
             PdfLayoutName = NonBlank(
                 pages?.Type == JsonType.Object ? pages.GetPropertyIgnoreCase("pdfLayoutName") : null
             );
-            HideAppNameInPdf = pages?.Type == JsonType.Object ? pages.GetPropertyIgnoreCase("hideAppNameInPdf") : null;
-            Order = StringList(pages?.Type == JsonType.Object ? pages.GetPropertyIgnoreCase("order") : null);
+            HideAppNameInPdf =
+                pages?.Type == JsonType.Object
+                && pages.GetPropertyIgnoreCase("hideAppNameInPdf") is { Type: not JsonType.Null } hideAppName
+                    ? hideAppName
+                    : null;
+            Order = ReadOrder(pages);
             ExcludedPages = new HashSet<string>(
                 StringList(pages?.Type == JsonType.Object ? pages.GetPropertyIgnoreCase("excludeFromPdf") : null),
                 StringComparer.Ordinal
@@ -1132,6 +1238,28 @@ internal static class PdfContentAccessUtils
             {
                 return null;
             }
+        }
+
+        /// <summary><c>pages.order</c>, or else the orders of <c>pages.groups</c> one after the other.</summary>
+        private static List<string> ReadOrder(JsonValue? pages)
+        {
+            if (pages?.Type != JsonType.Object)
+            {
+                return [];
+            }
+
+            if (pages.GetPropertyIgnoreCase("order") is { Type: JsonType.Array } order)
+            {
+                return StringList(order);
+            }
+
+            return pages.GetPropertyIgnoreCase("groups") is { Type: JsonType.Array } groups
+                ? groups
+                    .GetArrayValues()
+                    .Where(group => group.Type == JsonType.Object)
+                    .SelectMany(group => StringList(group.GetPropertyIgnoreCase("order")))
+                    .ToList()
+                : [];
         }
 
         private static string? NonBlank(JsonValue? value) =>

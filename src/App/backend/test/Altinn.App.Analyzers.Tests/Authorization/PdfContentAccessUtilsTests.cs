@@ -210,7 +210,7 @@ public class PdfContentAccessUtilsTests
     }
 
     [Fact]
-    public void A_Summary2_Shows_A_Page_The_Automatic_PDF_Showed_Without_Its_Excluded_Components()
+    public void The_Automatic_PDF_Shows_Nothing_For_A_Summary2_Of_Its_Own_Task()
     {
         var diagnostics = Collect(
             Process(PdfTask("PdfTask", "Task_1")),
@@ -224,7 +224,7 @@ public class PdfContentAccessUtilsTests
             Layout("Task_1", "Page2", Component("excluded", "Input", bindings: SecretBinding))
         );
 
-        Assert.Equal("excluded", ComponentId(Assert.Single(diagnostics)));
+        Assert.Empty(diagnostics);
     }
 
     [Fact]
@@ -317,6 +317,7 @@ public class PdfContentAccessUtilsTests
 
     [Theory]
     [InlineData(null, true)]
+    [InlineData("null", true)]
     [InlineData("false", false)]
     public void AuthContext_In_The_App_Level_Heading_Setting_Is_A_Warning(string? folderSetting, bool reported)
     {
@@ -398,7 +399,7 @@ public class PdfContentAccessUtilsTests
         var diagnostics = Collect(
             Process(PdfTask("PdfTask", "Task_1")),
             Metadata(pdfAction: null),
-            UiFolder("Task_1", "model", order: ["Page1", "Page2"]),
+            UiFolder("Task_1", "model", order: ["Page1", "Page2"], excludedPages: ["Page2"]),
             Layout(
                 "Task_1",
                 "Page1",
@@ -406,12 +407,10 @@ public class PdfContentAccessUtilsTests
                 """{ "id": "button", "type": "Button", "hidden": ["authContext", "write"] }""",
                 """{ "id": "summary", "type": "Summary", "componentRef": "onPage2" }"""
             ),
-            Layout("Task_1", "Page2", Component("onPage2", "Input", bindings: SecretBinding)),
-            UiFolder("PdfTask", null, excludedPages: null)
+            Layout("Task_1", "Page2", Component("onPage2", "Input", bindings: SecretBinding))
         );
 
-        // onPage2 is in the PDF through its own page, not through the summary.
-        Assert.Equal("onPage2", ComponentId(Assert.Single(diagnostics)));
+        Assert.Empty(diagnostics);
     }
 
     [Theory]
@@ -453,6 +452,13 @@ public class PdfContentAccessUtilsTests
     [InlineData("""{ "pageId": "Page1", "hidden": true }""", false)]
     [InlineData("""{ "componentId": "group", "hidden": true }""", false)]
     [InlineData("""{ "componentId": "secretField", "hidden": false }""", true)]
+    [InlineData(
+        """{ "componentType": "Input", "hidden": true }, { "componentId": "secretField", "hidden": false }""",
+        true
+    )]
+    [InlineData("""{ "componentType": "Input", "hidden": true }, { "componentId": "secretField" }""", false)]
+    [InlineData("""{ "componentId": "secretField" }, { "componentId": "secretField", "hidden": true }""", true)]
+    [InlineData("""{ "pageId": "Page1", "hidden": false }, { "pageId": "Page1", "hidden": true }""", true)]
     public void A_Summary2_Leaves_Out_What_Its_Overrides_Hide(string @override, bool reported)
     {
         var diagnostics = Collect(
@@ -521,6 +527,141 @@ public class PdfContentAccessUtilsTests
 
         Assert.Equal("secretField", ComponentId(Assert.Single(diagnostics)));
     }
+
+    [Fact]
+    public void Texts_Follow_Texts_That_Name_Other_Texts()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout(
+                "Task_1",
+                "Page1",
+                """{ "id": "text", "type": "Paragraph", "textResourceBindings": { "title": "alias" } }"""
+            ),
+            Texts(
+                """{ "id": "alias", "value": "secret.text" }""",
+                """{ "id": "secret.text", "value": "{0}", "variables": [{ "key": "value", "dataSource": "dataModel.secret" }] }"""
+            )
+        );
+
+        Assert.Equal("secret", DataTypeId(Assert.Single(diagnostics)));
+    }
+
+    [Fact]
+    public void Only_Text_Properties_Name_Texts()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout(
+                "Task_1",
+                "Page1",
+                Component("secret.text", "Input", bindings: """{ "simpleBinding": "secret.text" }""")
+            ),
+            Texts(
+                """{ "id": "secret.text", "value": "{0}", "variables": [{ "key": "value", "dataSource": "dataModel.secret" }] }"""
+            )
+        );
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Theory]
+    [InlineData("entryDisplayName", """["dataModel", "value"]""", true)]
+    [InlineData("tableColumns", """[{ "headerContent": "header", "cellContent": { "query": "value" } }]""", true)]
+    [InlineData(
+        "tableColumns",
+        """[{ "headerContent": "header", "cellContent": { "value": ["dataModel", "value"] } }]""",
+        true
+    )]
+    [InlineData("hidden", """["dataModel", "value"]""", false)]
+    public void A_Subform_Reads_Each_Entry_For_Its_Name_And_Table(string property, string value, bool readsEntry)
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout(
+                "Task_1",
+                "Page1",
+                $$"""{ "id": "entries", "type": "Subform", "layoutSet": "subform", "{{property}}": {{value}} }"""
+            ),
+            UiFolder("subform", "secret"),
+            Layout("subform", "Page1")
+        );
+
+        if (readsEntry)
+        {
+            var diagnostic = Assert.Single(diagnostics);
+            Assert.Equal("entries", ComponentId(diagnostic));
+            Assert.Equal("secret", DataTypeId(diagnostic));
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+    }
+
+    [Theory]
+    [InlineData("page", false)]
+    [InlineData("table", false)]
+    [InlineData("summary", true)]
+    public void A_Subform_Shown_As_A_Table_Shows_Only_Its_Columns(string how, bool showsEntries)
+    {
+        const string subform = """{ "id": "entries", "type": "Subform", "layoutSet": "subform" }""";
+        var overrides = how == "table" ? """, "overrides": [{ "componentId": "entries", "display": "table" }]""" : "";
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout("Task_1", "Page1", subform),
+            UiFolder("subform", "secret"),
+            Layout("subform", "Page1", Component("entry", "Input", bindings: """{ "simpleBinding": "value" }""")),
+            UiFolder("PdfTask", null, pdfLayoutName: "Pdf"),
+            Layout(
+                "PdfTask",
+                "Pdf",
+                how == "page"
+                    ? subform
+                    : $$"""{ "id": "summary", "type": "Summary2", "target": { "taskId": "Task_1" }{{overrides}} }"""
+            )
+        );
+
+        if (showsEntries)
+        {
+            Assert.Equal("entry", ComponentId(Assert.Single(diagnostics)));
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+    }
+
+    [Fact]
+    public void The_Automatic_PDF_Shows_The_Pages_Of_Page_Groups()
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            new InMemoryAdditionalText(
+                AppRoot + "ui/Task_1/Settings.json",
+                """{ "defaultDataType": "model", "pages": { "groups": [{ "order": ["Page1"] }, { "order": ["Page2"] }] } }"""
+            ),
+            Layout("Task_1", "Page1"),
+            Layout("Task_1", "Page2", Component("secretField", "Input", bindings: SecretBinding))
+        );
+
+        Assert.Equal("secretField", ComponentId(Assert.Single(diagnostics)));
+    }
+
+    private static AdditionalText Texts(params string[] resources) =>
+        new InMemoryAdditionalText(
+            AppRoot + "config/texts/resource.nb.json",
+            $$"""{ "language": "nb", "resources": [{{string.Join(", ", resources)}}] }"""
+        );
 
     private static string DataTypeId(Diagnostic diagnostic)
     {
