@@ -1,0 +1,540 @@
+package appsecretsync
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	helmv2 "github.com/fluxcd/helm-controller/api/v2"
+	"github.com/go-logr/zapr"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	k8sruntime "k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	appcontract "altinn.studio/app-contract"
+	"altinn.studio/common/domain/app"
+	"altinn.studio/common/domain/environment"
+	"altinn.studio/common/domain/serviceowner"
+
+	"altinn.studio/operator/internal"
+	"altinn.studio/operator/internal/apprelease"
+	"altinn.studio/operator/internal/appsecrets"
+	opclock "altinn.studio/operator/internal/clock"
+	"altinn.studio/operator/internal/fakes"
+	"altinn.studio/operator/internal/operatorcontext"
+)
+
+const (
+	secretName = "ttd-some-app-deployment-app-secrets"
+	fileName   = "secrets.json"
+	// sentinel is a value in the vault and the credential's client secret, which must never be printed.
+	sentinel = "sentinel-value-that-must-not-leak"
+)
+
+var credentialJSON = `{"kvSetting":{"SecretUri":"https://ttd.vault.azure.net/","ClientId":"client",` +
+	`"ClientSecret":"` + sentinel + `","TenantId":"tenant"}}`
+
+type harness struct {
+	reconciler *Reconciler
+	k8s        client.Client
+	vault      *fakes.FakeKeyVaultClient
+	clock      *opclock.FakeClock
+	clients    int
+}
+
+func newHarness(t *testing.T, objects ...client.Object) *harness {
+	t.Helper()
+	scheme := k8sruntime.NewScheme()
+	for _, add := range []func(*k8sruntime.Scheme) error{corev1.AddToScheme, helmv2.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k8s := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).
+		WithStatusSubresource(&helmv2.HelmRelease{}).Build()
+	clock := opclock.NewFakeClock()
+	runtime, err := internal.NewRuntime(t.Context(),
+		internal.WithClock(clock),
+		internal.WithOperatorContext(&operatorcontext.Context{Environment: operatorcontext.EnvironmentLocal}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &harness{k8s: k8s, vault: fakes.NewFakeKeyVaultClient(), clock: clock}
+	h.reconciler = NewReconciler(runtime, k8s, contract,
+		func(appsecrets.Credential) (appsecrets.SecretsClient, error) {
+			h.clients++
+			return h.vault.Client(), nil
+		})
+	return h
+}
+
+func credential() *corev1.Secret {
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: credentialSecretName, Namespace: namespace},
+		Data:       map[string][]byte{credentialSecretKey: []byte(credentialJSON)},
+	}
+}
+
+// helmRelease renders the HelmRelease of ttd/some-app on runtime version 9, with the app spec's secrets setting.
+func helmRelease(t *testing.T, secrets string, tag string) *helmv2.HelmRelease {
+	t.Helper()
+	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	appSpec := `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{` + secrets + `}}`
+	record, err := app.ReadReleaseRecord(map[string]string{
+		contract.ImageLabels.RuntimeVersion:         "9",
+		contract.ImageLabels.FormsAppLibraryVersion: "9.0.0",
+		contract.ImageLabels.AppSpec:                appSpec,
+	}, contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	onVersion, ok := record.(app.ReleaseOnRuntimeVersion)
+	if !ok {
+		t.Fatal("the record has no runtime version")
+	}
+	release, err := apprelease.Render(onVersion, apprelease.Deployment{
+		Org:               serviceowner.MustParse("ttd"),
+		App:               app.MustParseName("some-app"),
+		Environment:       environment.MustParse("tt02"),
+		StudioEnvironment: "prod",
+		Image:             apprelease.Image{Repository: "registry/ttd-some-app", Tag: tag},
+		Deploy:            apprelease.Deploy{DeploymentID: "1", BuildID: "2"},
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release.UID = types.UID("helmrelease-uid")
+	return release
+}
+
+func (h *harness) reconcile(t *testing.T, release *helmv2.HelmRelease) error {
+	t.Helper()
+	_, err := h.reconciler.Reconcile(
+		t.Context(),
+		reconcile.Request{NamespacedName: client.ObjectKeyFromObject(release)},
+	)
+	return err
+}
+
+func (h *harness) secret(t *testing.T) *corev1.Secret {
+	t.Helper()
+	secret := &corev1.Secret{}
+	err := h.k8s.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: secretName}, secret)
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secret
+}
+
+func (h *harness) state(release *helmv2.HelmRelease) state {
+	h.reconciler.mu.Lock()
+	defer h.reconciler.mu.Unlock()
+	return h.reconciler.states[client.ObjectKeyFromObject(release)]
+}
+
+func assertFile(t *testing.T, secret *corev1.Secret, want string) {
+	t.Helper()
+	if secret == nil {
+		t.Fatalf("no Secret, want one with %s", want)
+	}
+	if got := string(secret.Data[fileName]); got != want {
+		t.Errorf("%s = %s, want %s", fileName, got, want)
+	}
+}
+
+func TestReconcile_WritesTheSecretOfANewApp(t *testing.T) {
+	release := helmRelease(t, `"secrets":{"names":["Shared-ApiKey"]}`, "v1")
+	h := newHarness(t, credential(), release)
+	h.vault.SetSecret("some-app--ApiKey", "own")
+	h.vault.SetSecret("Shared-ApiKey", "shared")
+	h.vault.SetSecret("Unlisted", "unlisted")
+
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+
+	secret := h.secret(t)
+	assertFile(t, secret, `{"ApiKey":"own","Shared-ApiKey":"shared"}`)
+	if !metav1.IsControlledBy(secret, release) || *secret.OwnerReferences[0].BlockOwnerDeletion {
+		t.Errorf("owners = %v, want the HelmRelease, without blocking its deletion", secret.OwnerReferences)
+	}
+	if secret.Labels[managedByLabel] != managedBy || secret.Labels[appLabel] != "some-app" {
+		t.Errorf("labels = %v", secret.Labels)
+	}
+	if h.state(release) != stateCurrent {
+		t.Errorf("state = %q, want %q", h.state(release), stateCurrent)
+	}
+}
+
+func TestReconcile_WritesTheRestWhenAListedNameIsMissing(t *testing.T) {
+	release := helmRelease(t, `"secrets":{"names":["Shared-ApiKey","Not-There"]}`, "v1")
+	h := newHarness(t, credential(), release)
+	h.vault.SetSecret("Shared-ApiKey", "shared")
+
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+
+	assertFile(t, h.secret(t), `{"Shared-ApiKey":"shared"}`)
+	if h.state(release) != stateIncomplete {
+		t.Errorf("state = %q, want %q", h.state(release), stateIncomplete)
+	}
+}
+
+func TestReconcile_UpdatesTheSecretWhenTheVaultChanges(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	h.vault.SetSecret("some-app--ApiKey", "first")
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+
+	h.vault.SetSecret("some-app--ApiKey", "second")
+	h.vault.SetSecret("some-app--Other", "other")
+	(&poller{reconciler: h.reconciler}).poll(t.Context())
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+
+	assertFile(t, h.secret(t), `{"ApiKey":"second","Other":"other"}`)
+}
+
+func TestReconcile_ReadsTheVaultAgainForANewDeployment(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+	h.vault.SetSecret("some-app--Added", "added")
+
+	// The same deployment uses the latest listing, which does not have the secret yet.
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, h.secret(t), `{}`)
+
+	deployed := helmRelease(t, "", "v2")
+	current := &helmv2.HelmRelease{}
+	if err := h.k8s.Get(t.Context(), client.ObjectKeyFromObject(release), current); err != nil {
+		t.Fatal(err)
+	}
+	current.Annotations = deployed.Annotations
+	if err := h.k8s.Update(t.Context(), current); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.reconcile(t, current); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, h.secret(t), `{"Added":"added"}`)
+}
+
+func TestReconcile_KeepsTheSecretWhenTheVaultFails(t *testing.T) {
+	for _, tt := range []struct {
+		fail      func(*fakes.FakeKeyVaultClient)
+		errorType string
+		name      string
+	}{
+		{
+			name:      "listing refused",
+			fail:      func(v *fakes.FakeKeyVaultClient) { v.SetListError(0, fakes.ForbiddenError()) },
+			errorType: "vault_refused",
+		},
+		{
+			name:      "no answer",
+			fail:      func(v *fakes.FakeKeyVaultClient) { v.SetListError(0, fakes.TransientError()) },
+			errorType: "vault_unreachable",
+		},
+		{
+			name: "one secret unreadable",
+			fail: func(v *fakes.FakeKeyVaultClient) {
+				v.SetSecret("some-app--ApiKey", "second")
+				v.SetError("some-app--ApiKey", fakes.ServerError())
+			},
+			errorType: "secret_unreadable",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			release := helmRelease(t, "", "v1")
+			h := newHarness(t, credential(), release)
+			h.vault.SetSecret("some-app--ApiKey", "first")
+			if err := h.reconcile(t, release); err != nil {
+				t.Fatal(err)
+			}
+
+			tt.fail(h.vault)
+			h.clock.Advance(time.Hour)
+			err := h.reconcile(t, release)
+
+			if err == nil || errorType(err) != tt.errorType {
+				t.Errorf("error = %v (%s), want %s", err, errorType(err), tt.errorType)
+			}
+			assertFile(t, h.secret(t), `{"ApiKey":"first"}`)
+			if h.state(release) != stateKept {
+				t.Errorf("state = %q, want %q", h.state(release), stateKept)
+			}
+		})
+	}
+}
+
+func TestReconcile_WritesNoSecretOfANewAppWhenTheVaultFails(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	h.vault.SetListError(0, fakes.ForbiddenError())
+
+	if err := h.reconcile(t, release); err == nil {
+		t.Fatal("want an error")
+	}
+
+	if h.secret(t) != nil {
+		t.Error("a Secret was written, want none, so that the app's pods wait")
+	}
+	if h.state(release) != stateWaiting {
+		t.Errorf("state = %q, want %q", h.state(release), stateWaiting)
+	}
+}
+
+func TestReconcile_WithoutACredential(t *testing.T) {
+	release := helmRelease(t, `"secrets":{"names":["Shared-ApiKey"]}`, "v1")
+	h := newHarness(t, release)
+
+	// A new app gets an empty file, so that its pods start.
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, h.secret(t), `{}`)
+
+	// An app with a Secret keeps it.
+	secret := h.secret(t)
+	secret.Data[fileName] = []byte(`{"ApiKey":"kept"}`)
+	if err := h.k8s.Update(t.Context(), secret); err != nil {
+		t.Fatal(err)
+	}
+	err := h.reconcile(t, release)
+	if errorType(err) != "credential_missing" {
+		t.Errorf("error = %v, want credential_missing", err)
+	}
+	assertFile(t, h.secret(t), `{"ApiKey":"kept"}`)
+}
+
+func TestReconcile_RefusesACredentialItCannotRead(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	broken := credential()
+	broken.Data[credentialSecretKey] = []byte(`{"kvSetting":{"SecretUri":"https://ttd.vault.azure.net/"}}`)
+	h := newHarness(t, broken, release)
+
+	err := h.reconcile(t, release)
+
+	if errorType(err) != "credential_invalid" || h.secret(t) != nil {
+		t.Errorf("error = %v, Secret %v, want credential_invalid and no Secret", err, h.secret(t))
+	}
+}
+
+func TestReconcile_MakesANewClientWhenTheCredentialChanges(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	for range 2 {
+		if err := h.reconcile(t, release); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rotated := credential()
+	rotated.Data[credentialSecretKey] = []byte(strings.Replace(credentialJSON, sentinel, "rotated", 1))
+	if err := h.k8s.Update(t.Context(), rotated); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+	if h.clients != 2 {
+		t.Errorf("made %d clients, want 2", h.clients)
+	}
+}
+
+func TestReconcile_LeavesASecretThatIsNotItsOwn(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	other := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: namespace},
+		Data:       map[string][]byte{"other": []byte("data")},
+	}
+	h := newHarness(t, credential(), release, other)
+
+	err := h.reconcile(t, release)
+
+	if !errors.Is(err, reconcile.TerminalError(nil)) || errorType(err) != "secret_not_owned" {
+		t.Errorf("error = %v, want a terminal secret_not_owned", err)
+	}
+	if got := h.secret(t).Data; string(got["other"]) != "data" || len(got) != 1 {
+		t.Errorf("the Secret changed: %v", got)
+	}
+}
+
+func TestReconcile_KeepsTheSecretWhenTheFileIsTooLarge(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	h.vault.SetSecret("some-app--Large", strings.Repeat("x", maxSecretSize))
+
+	err := h.reconcile(t, release)
+
+	if errorType(err) != "too_large" || h.secret(t) != nil {
+		t.Errorf("error = %v, want too_large and no Secret", err)
+	}
+}
+
+func TestReconcile_RefusesADeploymentItCannotRead(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	release.Annotations[apprelease.AppReleaseDeploymentAnnotation] = `{"apiVersion":"resources.altinn.studio/v2","kind":"AppReleaseDeployment"}`
+	h := newHarness(t, credential(), release)
+
+	err := h.reconcile(t, release)
+
+	if !errors.Is(err, reconcile.TerminalError(nil)) || errorType(err) != "app_release_deployment_unreadable" {
+		t.Errorf("error = %v, want a terminal app_release_deployment_unreadable", err)
+	}
+	if h.secret(t) != nil || h.state(release) != stateWaiting {
+		t.Errorf("want no Secret and the app waiting, got state %q", h.state(release))
+	}
+}
+
+func TestReconcile_DeletesTheSecretOnceAReleaseWithoutARuntimeVersionIsReady(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+
+	current := &helmv2.HelmRelease{}
+	if err := h.k8s.Get(t.Context(), client.ObjectKeyFromObject(release), current); err != nil {
+		t.Fatal(err)
+	}
+	delete(current.Annotations, apprelease.AppReleaseDeploymentAnnotation)
+	if err := h.k8s.Update(t.Context(), current); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.k8s.Get(t.Context(), client.ObjectKeyFromObject(release), current); err != nil {
+		t.Fatal(err)
+	}
+
+	// While the release without a runtime version rolls out, v9 pods still mount the Secret.
+	if err := h.reconcile(t, current); err != nil {
+		t.Fatal(err)
+	}
+	if h.secret(t) == nil {
+		t.Fatal("the Secret was deleted before the release was ready")
+	}
+
+	current.Status.ObservedGeneration = current.Generation
+	current.Status.Conditions = []metav1.Condition{{
+		Type: "Ready", Status: metav1.ConditionTrue, Reason: "Succeeded", LastTransitionTime: metav1.Now(),
+	}}
+	if err := h.k8s.Status().Update(t.Context(), current); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.reconcile(t, current); err != nil {
+		t.Fatal(err)
+	}
+	if h.secret(t) != nil {
+		t.Error("the Secret is still there")
+	}
+	if h.state(release) != "" {
+		t.Errorf("state = %q, want the app forgotten", h.state(release))
+	}
+}
+
+func TestPoll_RunsEveryReleaseOnARuntimeVersion(t *testing.T) {
+	v9 := helmRelease(t, "", "v1")
+	v8 := &helmv2.HelmRelease{ObjectMeta: metav1.ObjectMeta{Name: "ttd-v8-app-prod", Namespace: namespace}}
+	h := newHarness(t, credential(), v9, v8)
+	h.vault.SetSecret("some-app--ApiKey", "value")
+
+	(&poller{reconciler: h.reconciler}).poll(t.Context())
+
+	if len(h.reconciler.events) != 1 {
+		t.Fatalf("queued %d releases, want 1", len(h.reconciler.events))
+	}
+	if queued := <-h.reconciler.events; queued.Object.Name != v9.Name {
+		t.Errorf("queued %s, want %s", queued.Object.Name, v9.Name)
+	}
+	if h.reconciler.listing == nil || h.reconciler.listedAt.IsZero() {
+		t.Error("the poll kept no listing")
+	}
+}
+
+// TestValues_NeverReachLogsSpansOrErrors runs every outcome with a sentinel as a value in the vault and as the
+// credential's client secret, and checks the logs, the spans and the errors.
+//
+//nolint:paralleltest // The test replaces the global tracer provider.
+func TestValues_NeverReachLogsSpansOrErrors(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+	core, logs := observer.New(zapcore.DebugLevel)
+	ctx := log.IntoContext(t.Context(), zapr.NewLogger(zap.New(core)))
+
+	var errs []error
+	run := func(h *harness, release *helmv2.HelmRelease) {
+		_, err := h.reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(release)})
+		errs = append(errs, err)
+		(&poller{reconciler: h.reconciler}).poll(ctx)
+	}
+
+	release := helmRelease(t, `"secrets":{"names":["Not-There"]}`, "v1")
+	h := newHarness(t, credential(), release)
+	h.vault.SetSecret("some-app--ApiKey", sentinel)
+	run(h, release)
+	h.vault.SetSecret("some-app--ApiKey", sentinel+"2")
+	h.vault.SetError("some-app--ApiKey", fakes.ServerError())
+	run(h, release)
+	h.vault.SetListError(0, fakes.ForbiddenError())
+	run(h, release)
+	h.vault.SetListError(0, nil)
+	h.vault.ClearError("some-app--ApiKey")
+	h.vault.SetSecret("some-app--Large", sentinel+strings.Repeat("x", maxSecretSize))
+	run(h, release)
+
+	broken := credential()
+	broken.Data[credentialSecretKey] = []byte(strings.Replace(credentialJSON, "https://", "http://", 1))
+	run(newHarness(t, broken, release), release)
+
+	var printed strings.Builder
+	for _, err := range errs {
+		fmt.Fprintf(&printed, "%v\n%+v\n", err, err)
+	}
+	for _, entry := range logs.All() {
+		fmt.Fprintf(&printed, "%s %v\n", entry.Message, entry.ContextMap())
+	}
+	for _, span := range recorder.Ended() {
+		fmt.Fprintf(&printed, "%s %v %v %v\n", span.Name(), span.Attributes(), span.Status(), span.Events())
+	}
+	if strings.Contains(printed.String(), sentinel) {
+		t.Errorf("a value was printed:\n%s", printed.String())
+	}
+	if !strings.Contains(printed.String(), "Not-There") || len(recorder.Ended()) < 5 {
+		t.Errorf("the test saw too little:\n%s", printed.String())
+	}
+}

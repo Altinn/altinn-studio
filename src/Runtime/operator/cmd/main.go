@@ -30,10 +30,15 @@ import (
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 	sourcev1 "github.com/fluxcd/source-controller/api/v1"
 
+	appcontract "altinn.studio/app-contract"
+	"altinn.studio/common/domain/app"
 	resourcesv1alpha1 "altinn.studio/operator/api/v1alpha1"
+
 	"altinn.studio/operator/internal"
+	"altinn.studio/operator/internal/appsecrets"
 	"altinn.studio/operator/internal/cnpgapi"
 	"altinn.studio/operator/internal/controller/appcodesync"
+	"altinn.studio/operator/internal/controller/appsecretsync"
 	"altinn.studio/operator/internal/controller/azurekeyvaultsync"
 	"altinn.studio/operator/internal/controller/cnpgsync"
 	"altinn.studio/operator/internal/controller/grafanapolicysync"
@@ -42,6 +47,7 @@ import (
 	"altinn.studio/operator/internal/controller/secretsync"
 	"altinn.studio/operator/internal/grafanaapi"
 	"altinn.studio/operator/internal/operatorcontext"
+	operatorruntime "altinn.studio/operator/internal/runtime"
 	"altinn.studio/operator/internal/telemetry"
 	// +kubebuilder:scaffold:imports
 )
@@ -219,6 +225,7 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "AppCodesSync")
 		exitAfterStartupFailure(span, otelShutdown)
 	}
+	setupAppSecretSync(rt, mgr, span, otelShutdown)
 	// +kubebuilder:scaffold:builder
 
 	grafanaPolicySyncController := grafanapolicysync.NewReconciler(rt, mgr.GetClient())
@@ -284,5 +291,27 @@ func main() {
 		// os.Exit skips the deferred shutdown, which would leave this error unexported.
 		shutdownTelemetry(otelShutdown)
 		os.Exit(1)
+	}
+}
+
+// setupAppSecretSync runs the controller that writes v9 apps' secrets, with the runtime versions of the app contract.
+func setupAppSecretSync(
+	operator operatorruntime.Runtime,
+	mgr ctrl.Manager,
+	span trace.Span,
+	otelShutdown func(context.Context) error,
+) {
+	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
+	if err != nil {
+		setupLog.Error(err, "unable to read the app contract")
+		exitAfterStartupFailure(span, otelShutdown)
+	}
+	if err = appsecretsync.NewReconciler(operator, mgr.GetClient(), contract,
+		func(credential appsecrets.Credential) (appsecrets.SecretsClient, error) {
+			return appsecrets.NewClient(credential)
+		},
+	).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "AppSecretSync")
+		exitAfterStartupFailure(span, otelShutdown)
 	}
 }

@@ -90,3 +90,27 @@ Follow these steps to test the client against the API.
     ```
 
 The command authenticates with the credentials from Key Vault and prints the client list as JSON.
+
+## Fix an app whose secrets the operator cannot write
+
+The operator writes each v9 app's secrets from the service owner's vault into the Secret
+`<org>-<app>-deployment-app-secrets`, and reads the vault with the service principal in
+`default/altinn-appsettings-secret`. When it cannot write the Secret, it leaves it as it is, and a new app's pods wait
+for it. The failed run's `error.type` says why:
+
+- `credential_invalid` or `vault_refused`: the service principal is wrong, or may not list and get the vault's
+  secrets.
+- `vault_unreachable` or `vault_throttled`: the vault did not answer. The next poll tries again.
+- `secret_unreadable`: the vault listed a secret but did not give it. Only the apps that read it wait.
+- `secret_not_owned`: a Secret with the app secrets' name that the operator did not write. Delete it, and the
+  operator writes its own.
+- `too_large`: the app reads more than the 1 MiB a Secret holds, usually with `secrets.all`.
+- `app_release_deployment_unreadable`: the operator cannot read the app release deployment on the app's
+  `HelmRelease`.
+
+To see which keys an app gets, without their values, replace the placeholders and run:
+
+```sh
+kubectl -n default get secret '<org>-<app>-deployment-app-secrets' -o json \
+  | jq -r '.data["secrets.json"] | @base64d | fromjson | [paths(scalars) | map(tostring) | join(":")] | .[]'
+```
