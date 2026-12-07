@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -50,5 +51,24 @@ func TestMustParse(t *testing.T) {
 			}()
 			parse()
 		}()
+	}
+}
+
+// JSON holds a name as a string, and reading one refuses what ParseName refuses.
+func TestNameAsText(t *testing.T) {
+	data, err := json.Marshal(struct {
+		App Name `json:"app"`
+	}{MustParseName("apps-test")})
+	if err != nil || string(data) != `{"app":"apps-test"}` {
+		t.Errorf("marshal: %s, %v", data, err)
+	}
+	var read struct {
+		App Name `json:"app"`
+	}
+	if err := json.Unmarshal(data, &read); err != nil || read.App != MustParseName("apps-test") {
+		t.Errorf("unmarshal: %v, %v", read.App, err)
+	}
+	if err := json.Unmarshal([]byte(`{"app":"datamodels"}`), &read); !errors.Is(err, ErrInvalidName) {
+		t.Errorf("unmarshal datamodels: %v", err)
 	}
 }

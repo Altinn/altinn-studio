@@ -55,3 +55,47 @@ func TestSkippedStepLeavesItsOutputOut(t *testing.T) {
 		t.Errorf("values with the merge step skipped: %v", values)
 	}
 }
+
+// A release refuses deployment/templates, which the chart does not render, unless it is one of staf's releases
+// without a runtime version, whose IngressRoute template the deploy uses.
+func TestTemplatesAreRefusedButStafsWithoutARuntimeVersion(t *testing.T) {
+	step := loadPipeline(t).step("Fail if unsupported templates directory exists")
+	if step == nil {
+		t.Fatal("deploy-app.yaml has no step that refuses templates")
+	}
+	dir := t.TempDir()
+	templates := filepath.Join(dir, "app-commit", "deployment", "templates")
+	if err := os.MkdirAll(templates, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(templates, "ingress.yaml"), []byte("kind: IngressRoute\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, release := range []struct {
+		owner, runtimeVersion string
+		refused               bool
+	}{
+		{"staf", "", false},
+		{"staf", "9", true},
+		{"ttd", "", true},
+		{"ttd", "9", true},
+	} {
+		env := map[string]string{
+			"APP_OWNER": release.owner, "RUNTIME_VERSION": release.runtimeVersion,
+			"APP_COMMIT_ID": "app-commit", "PUSH_APPS_OCI_IMAGE": "true",
+		}
+		holds, err := ConditionHolds(step.Condition, env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused := false
+		if holds {
+			_, err := step.run(dir, env)
+			refused = err != nil
+		}
+		if refused != release.refused {
+			t.Errorf("%s, runtime version %q: refused %v, want %v", release.owner, release.runtimeVersion, refused,
+				release.refused)
+		}
+	}
+}

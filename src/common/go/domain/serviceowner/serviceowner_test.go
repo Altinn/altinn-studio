@@ -1,6 +1,7 @@
 package serviceowner
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -32,4 +33,23 @@ func TestMustParse(t *testing.T) {
 		}
 	}()
 	MustParse("TTD")
+}
+
+// JSON holds a code as a string, and reading one refuses what Parse refuses.
+func TestCodeAsText(t *testing.T) {
+	data, err := json.Marshal(struct {
+		Org Code `json:"org"`
+	}{MustParse("ttd")})
+	if err != nil || string(data) != `{"org":"ttd"}` {
+		t.Errorf("marshal: %s, %v", data, err)
+	}
+	var read struct {
+		Org Code `json:"org"`
+	}
+	if err := json.Unmarshal(data, &read); err != nil || read.Org != MustParse("ttd") {
+		t.Errorf("unmarshal: %v, %v", read.Org, err)
+	}
+	if err := json.Unmarshal([]byte(`{"org":"T-T-D"}`), &read); !errors.Is(err, ErrInvalidCode) {
+		t.Errorf("unmarshal T-T-D: %v", err)
+	}
 }

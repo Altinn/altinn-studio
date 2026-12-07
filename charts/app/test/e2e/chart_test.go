@@ -5,7 +5,6 @@ package e2e
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -22,9 +21,7 @@ func version(t *testing.T, base string) string {
 
 // An app installs from the chart that its ring's tag points at.
 func TestInstallFromTheRingsChart(t *testing.T) {
-	c := connect(t)
-	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.14.0"), "at_ring1")
-	c.followRing(t, "at_ring1", chart)
+	c, chart := alongside(t, "install")
 
 	helmRelease := c.helmRelease(t, "template", "at22")
 	fromRing(helmRelease)
@@ -32,23 +29,20 @@ func TestInstallFromTheRingsChart(t *testing.T) {
 	t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
 
 	c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
-	c.waitForPods(t, "ttd-template-app")
+	c.waitForPods(t, c.release("template"))
 }
 
 // An app that runs chart 3.13.0 from charts.altinn.studio, as every app does today, moves to the ring's chart as a
 // Helm upgrade. The chart adds the app's own ServiceAccount, and a PodDisruptionBudget when the app can run more than
 // one replica, and the pods roll to run as the ServiceAccount. Nothing else is replaced.
 func TestMoveToTheRingsChartInPlace(t *testing.T) {
-	c := connect(t)
+	c, chart := alongside(t, "legacy")
 	c.legacySource(t)
-	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.14.0"), "at_ring1")
-	c.followRing(t, "at_ring1", chart)
 
-	for fixture, release := range map[string]string{
-		"fixed-replicas": "ttd-fixed-replicas",
-		"template":       "ttd-template-app",
-	} {
+	for _, fixture := range []string{"fixed-replicas", "template"} {
+		release := c.release(fixture)
 		t.Run(fixture, func(t *testing.T) {
+			t.Parallel()
 			helmRelease := c.helmRelease(t, fixture, "at22")
 			fromLegacySource(helmRelease)
 			c.apply(t, helmReleases, helmRelease)

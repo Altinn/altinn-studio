@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"altinn.studio/common/domain/environment"
 )
 
 const (
@@ -69,12 +71,83 @@ type VersionRange struct {
 
 // RuntimeVersionSetup is what the runtime gives a deploy of a runtime version.
 type RuntimeVersionSetup struct {
-	RuntimeDirectory RuntimeDirectory `json:"runtimeDirectory"`
-	Health           HealthChecks     `json:"health"`
-	Ports            []Port           `json:"ports"`
-	Routes           []Route          `json:"routes"`
-	StartupValues    []StartupValue   `json:"startupValues"`
-	Version          RuntimeVersion   `json:"-"`
+	// RuntimeConfiguration is the keys of runtime configuration that every app gets, by name.
+	RuntimeConfiguration map[string]ConfigurationKey `json:"runtimeConfiguration"`
+	FormsApp             FormsAppSetup               `json:"formsApp"`
+	RuntimeDirectory     RuntimeDirectory            `json:"runtimeDirectory"`
+	Health               HealthChecks                `json:"health"`
+	Ports                []Port                      `json:"ports"`
+	Routes               []Route                     `json:"routes"`
+	StartupValues        []StartupValue              `json:"startupValues"`
+	Version              RuntimeVersion              `json:"-"`
+}
+
+// FormsAppSetup is what a runtime version has for the forms app library, which other apps can leave alone. This model
+// reads its features and its keys of runtime configuration.
+type FormsAppSetup struct {
+	// Features is what an app can turn on that needs runtime configuration, by name, such as eFormidling.
+	Features map[string]Feature `json:"features"`
+	// RuntimeConfiguration is the keys of runtime configuration that only the library reads, by name.
+	RuntimeConfiguration map[string]ConfigurationKey `json:"runtimeConfiguration"`
+}
+
+// Feature is something an app turns on in its own files, which needs runtime configuration only when it is on.
+type Feature struct {
+	// OnlyIn is the only environments that supply its configuration, or empty when every environment and a local run
+	// do. An app that turns it on elsewhere fails its startup check.
+	OnlyIn []environment.Runtime `json:"onlyIn,omitempty"`
+}
+
+// ConfigurationKey is a key of runtime configuration, such as PlatformSettings:ApiStorageEndpoint, which the runtime
+// supplies and the app does not.
+type ConfigurationKey struct {
+	// Required is when the app's startup check requires it.
+	Required KeyRequirement `json:"required"`
+	// Deployed is the file of runtime-config that supplies it in a deploy, or "" for none.
+	Deployed RuntimeConfigurationFile `json:"deployed,omitempty"`
+	// UnavailableIn is the environments that do not supply it.
+	UnavailableIn []environment.Runtime `json:"unavailableIn,omitempty"`
+	// AppliesWhileRunning is whether a change reaches a running app without a restart.
+	AppliesWhileRunning bool `json:"appliesWhileRunning"`
+	// LocalRun is whether studioctl supplies it in a local run.
+	LocalRun bool `json:"localRun"`
+}
+
+// KeyRequirement is when the startup check requires a key: always, never, or when the app has turned Feature on. The
+// contract writes it as "always", "optional" or {"feature": name}.
+type KeyRequirement struct {
+	Feature string `json:"feature"`
+	Always  bool   `json:"-"`
+}
+
+// RuntimeConfigurationFile is a file of runtime-config that the deploy writes.
+type RuntimeConfigurationFile string
+
+const (
+	// CommonConfiguration is 10-common.json, the same in every environment.
+	CommonConfiguration RuntimeConfigurationFile = "common"
+	// EnvironmentConfiguration is 20-environment.json, for the environment.
+	EnvironmentConfiguration RuntimeConfigurationFile = "environment"
+)
+
+// UnmarshalJSON reads "always", "optional" or {"feature": name}.
+func (r *KeyRequirement) UnmarshalJSON(data []byte) error {
+	var word string
+	if json.Unmarshal(data, &word) == nil {
+		if word != "always" && word != "optional" {
+			return fmt.Errorf("%w: %q is not always, optional or a feature", errInvalidContract, word)
+		}
+		*r = KeyRequirement{Always: word == "always"}
+		return nil
+	}
+	var feature struct {
+		Feature string `json:"feature"`
+	}
+	if err := json.Unmarshal(data, &feature); err != nil || feature.Feature == "" {
+		return fmt.Errorf("%w: a requirement is always, optional or a feature", errInvalidContract)
+	}
+	*r = KeyRequirement{Feature: feature.Feature}
+	return nil
 }
 
 // Port is a port the app listens on. Only apps and services in the runtime reach it, unless a Route leads to it: a
@@ -297,6 +370,27 @@ func (v RuntimeVersionSetup) check() error {
 		for _, file := range directory.Files {
 			if file.Name == "" {
 				return fmt.Errorf("%w: a file in %s has no name", errInvalidContract, directory.Name)
+			}
+		}
+	}
+	return v.checkConfiguration()
+}
+
+// Each key names a file the deploy writes. Only the forms app library has features, so only its keys can depend on
+// one, and only on one it has.
+func (v RuntimeVersionSetup) checkConfiguration() error {
+	for _, section := range []struct {
+		keys     map[string]ConfigurationKey
+		features map[string]Feature
+	}{{v.RuntimeConfiguration, nil}, {v.FormsApp.RuntimeConfiguration, v.FormsApp.Features}} {
+		for name, key := range section.keys {
+			if _, ok := section.features[key.Required.Feature]; key.Required.Feature != "" && !ok {
+				return fmt.Errorf("%w: %s requires %s, which is not a feature here", errInvalidContract, name,
+					key.Required.Feature)
+			}
+			if key.Deployed != "" && key.Deployed != CommonConfiguration && key.Deployed != EnvironmentConfiguration {
+				return fmt.Errorf("%w: %s is deployed in %q, not common or environment", errInvalidContract, name,
+					key.Deployed)
 			}
 		}
 	}

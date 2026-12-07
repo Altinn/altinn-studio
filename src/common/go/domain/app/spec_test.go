@@ -3,6 +3,8 @@ package app
 import (
 	"encoding/json"
 	"testing"
+
+	"altinn.studio/common/domain/environment"
 )
 
 func TestReadRecordRefusesWhatDesignerDoesNotRecord(t *testing.T) {
@@ -34,6 +36,10 @@ func TestReadRecordRefusesWhatDesignerDoesNotRecord(t *testing.T) {
 		"duplicate kind":          `{"apiVersion":"altinn.studio/v1","kind":"App","kind":"App","spec":{}}`,
 		"duplicate environment": `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"environments":{` +
 			`"tt02":{"secrets":{"all":true}},"tt02":{"secrets":{"names":[]}}}}}`,
+		"production as prod": `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"environments":{` +
+			`"prod":{"secrets":{"all":true}}}}}`,
+		"no environment's name": `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"environments":{` +
+			`"Production":{"secrets":{"all":true}}}}}`,
 	}
 	for name, label := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -76,9 +82,9 @@ func TestChangingTheSettingsForAnEnvironmentDoesNotChangeTheSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	spec.ForEnvironment("tt02").Scaling.Horizontal.Fixed.Replicas = 5
+	spec.ForEnvironment(environment.MustParse("tt02")).Scaling.Horizontal.Fixed.Replicas = 5
 
-	if replicas := spec.ForEnvironment("tt02").Scaling.Horizontal.Fixed.Replicas; replicas != 2 {
+	if replicas := spec.ForEnvironment(environment.MustParse("tt02")).Scaling.Horizontal.Fixed.Replicas; replicas != 2 {
 		t.Errorf("the spec has %d replicas after a caller changed its settings", replicas)
 	}
 }
