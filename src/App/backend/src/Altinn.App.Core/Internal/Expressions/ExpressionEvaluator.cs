@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -363,13 +364,13 @@ public static partial class ExpressionEvaluator
         ComponentContext context
     )
     {
-        var parts = new string?[args.Length];
-        for (var i = 0; i < args.Length; i++)
+        var result = new StringBuilder();
+        foreach (var arg in args)
         {
-            parts[i] = IsNaN(args[i]) ? await NotANumberText(state, context) : args[i].ToStringForEquals();
+            result.Append(IsNaN(arg) ? await NotANumberText(state, context) : arg.ToStringForEquals());
         }
 
-        return string.Join("", parts);
+        return result.ToString();
     }
 
     /// <summary>
