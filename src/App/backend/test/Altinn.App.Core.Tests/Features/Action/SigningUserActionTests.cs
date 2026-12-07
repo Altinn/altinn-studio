@@ -22,6 +22,7 @@ using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using static Altinn.App.Core.Features.Signing.Models.Signee;
 using Signee = Altinn.App.Core.Internal.Sign.Signee;
@@ -50,7 +51,8 @@ public class SigningUserActionTests
         Mock<IAppMetadata> AppMetadata,
         Mock<ISignClient> SignClient,
         Mock<IInstanceDataMutator> InstanceDataMutatorMock,
-        SigningUserAction SigningUserAction
+        SigningUserAction SigningUserAction,
+        FakeLogger<SigningUserAction> Logger
     )
     {
         public static Fixture Create(
@@ -131,6 +133,7 @@ public class SigningUserActionTests
             var services = new ServiceCollection();
             services.AddSingleton<ISigningService>(signingServiceMock.Object);
             var serviceProvider = services.BuildServiceProvider();
+            var logger = new FakeLogger<SigningUserAction>();
 
             return new Fixture(
                 _processReader,
@@ -146,8 +149,9 @@ public class SigningUserActionTests
                     appMetadata.Object,
                     signingReceiptService.Object,
                     instanceClientMock.Object,
-                    new NullLogger<SigningUserAction>()
-                )
+                    logger
+                ),
+                logger
             );
         }
     }
@@ -227,6 +231,9 @@ public class SigningUserActionTests
         // Assert
         Assert.Equal(JsonSerializer.Serialize(UserActionResult.SuccessResult()), JsonSerializer.Serialize(result));
         Assert.Equal(dataElementCountBeforeSign + 1, fixture.Instance.Data.Count);
+        var messages = fixture.Logger.Collector.GetSnapshot().Select(record => record.Message).ToList();
+        Assert.Contains("Correspondence a499c3ef-e88a-436b-8650-1c43e5037ada sent to 1 recipients", messages);
+        Assert.DoesNotContain(messages, message => message.Contains("17858296439", StringComparison.Ordinal));
     }
 
     [Fact]

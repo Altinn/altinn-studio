@@ -217,7 +217,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         );
 
         string processStateString = JsonConvert.SerializeObject(processState);
-        _logger.LogInformation($"update process state: {processStateString}");
 
         StringContent httpContent = new(processStateString, Encoding.UTF8, "application/json");
         using HttpResponseMessage response = await _client.PutAsync(
@@ -283,7 +282,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
 
         var update = new ProcessStateUpdate { State = processState, Events = events };
         string updateString = JsonConvert.SerializeObject(update);
-        _logger.LogInformation($"update process state: {updateString}");
 
         StringContent httpContent = new(updateString, Encoding.UTF8, "application/json");
         using HttpResponseMessage response = await SendStorageRequest(

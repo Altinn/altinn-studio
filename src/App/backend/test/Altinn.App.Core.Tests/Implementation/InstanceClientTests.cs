@@ -327,6 +327,51 @@ public sealed class InstanceClientTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateProcessAndEvents_Logs_No_National_Identity_Number_From_The_Events()
+    {
+        // Arrange
+        const string nationalIdentityNumber = "01017512345";
+        Guid instanceGuid = Guid.NewGuid();
+        Instance instance = new Instance
+        {
+            InstanceOwner = new InstanceOwner { PartyId = "1337" },
+            Id = $"1337/{instanceGuid}",
+            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_2" } },
+        };
+        InstanceEvent instanceEvent = new InstanceEvent
+        {
+            EventType = "process_EndTask",
+            User = new PlatformUser { UserId = 1337, NationalIdentityNumber = nationalIdentityNumber },
+        };
+        HttpResponseMessage httpResponseMessage = new HttpResponseMessage
+        {
+            StatusCode = HttpStatusCode.OK,
+            Content = new StringContent(JsonConvert.SerializeObject(instance), Encoding.UTF8, "application/json"),
+        };
+
+        InitializeMocks([httpResponseMessage], ["process/instanceandevents"]);
+        InstanceClient target = CreateTarget(new HttpClient(_handlerMock.Object));
+
+        // Act
+        await target.UpdateProcessAndEvents(instance, [instanceEvent]);
+
+        // Assert
+        _logger.Verify(
+            logger =>
+                logger.Log(
+                    It.IsAny<LogLevel>(),
+                    It.IsAny<EventId>(),
+                    It.Is<It.IsAnyType>(
+                        (state, _) => state.ToString()!.Contains(nationalIdentityNumber, StringComparison.Ordinal)
+                    ),
+                    It.IsAny<Exception>(),
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()
+                ),
+            Times.Never()
+        );
+    }
+
+    [Fact]
     public async Task UpdateProcessAndEventsWithStorageMetadata_SendsInstanceAndProcessPreconditions()
     {
         // Arrange
