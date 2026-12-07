@@ -28,6 +28,9 @@ const (
 	exitCodeCanceled = 130
 	// StandInImage is the image the e2e tests give apps, which kind's nodes pull from devenv's registry.
 	standInImage = "localhost:5001/app-chart-stand-in:latest"
+	// The .NET stand-ins for an app on runtime version 9, one per kind of image such an app has.
+	alpineImage   = "localhost:5001/app-chart-stand-in-alpine:latest"
+	chiseledImage = "localhost:5001/app-chart-stand-in-chiseled:latest"
 )
 
 func main() {
@@ -104,6 +107,8 @@ func test() error {
 	cmd.Env = append(os.Environ(),
 		"APP_CHART_E2E_CONTEXT="+runtime.GetContextName(),
 		"APP_CHART_E2E_IMAGE="+standInImage,
+		"APP_CHART_E2E_ALPINE_IMAGE="+alpineImage,
+		"APP_CHART_E2E_CHISELED_IMAGE="+chiseledImage,
 	)
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
@@ -141,13 +146,32 @@ func setupRuntime() (*kind.KindContainerRuntime, error) {
 		Source:    resource.Ref(image),
 		DependsOn: []resource.ResourceRef{runtime.RegistryRef()},
 	}
+	dotnetApp := filepath.Join(root, chartPath, "test/dotnet-app")
+	alpine := &resource.BuiltImage{
+		ContextPath: dotnetApp,
+		Dockerfile:  filepath.Join(dotnetApp, "alpine.Dockerfile"),
+		Tag:         "app-chart-stand-in-alpine:latest",
+	}
+	chiseled := &resource.BuiltImage{
+		ContextPath: dotnetApp,
+		Dockerfile:  filepath.Join(dotnetApp, "chiseled.Dockerfile"),
+		Tag:         "app-chart-stand-in-chiseled:latest",
+	}
+	resources := []resource.Resource{image, published, alpine, chiseled}
+	for ref, source := range map[string]*resource.BuiltImage{alpineImage: alpine, chiseledImage: chiseled} {
+		resources = append(resources, &resource.PublishedImage{
+			Ref:       ref,
+			Source:    resource.Ref(source),
+			DependsOn: []resource.ResourceRef{runtime.RegistryRef()},
+		})
+	}
 	cluster := &resource.KubernetesObjectSet{
 		Name:      "app-chart-cluster",
 		Cluster:   runtime.ClusterRef(),
 		Path:      filepath.Join(root, chartPath, "test/e2e/cluster"),
 		DependsOn: []resource.ResourceRef{runtime.BaseInfrastructureRef()},
 	}
-	if err := graph.AddAll(image, published, cluster); err != nil {
+	if err := graph.AddAll(append(resources, cluster)...); err != nil {
 		_ = runtime.Close()
 		return nil, fmt.Errorf("add the e2e resources: %w", err)
 	}

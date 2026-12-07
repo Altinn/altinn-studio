@@ -373,3 +373,37 @@ func TestRuntimeVersion9LimitWithoutRequest(t *testing.T) {
 		t.Errorf("resources %+v, want the default CPU request, no memory request and the memory limit", resources)
 	}
 }
+
+// Version 9's container runs as Microsoft's app user with a read-only root file system, no capabilities and the
+// runtime's default seccomp profile. /tmp is the only place it writes besides the keys.
+func TestRuntimeVersion9RunsLocked(t *testing.T) {
+	_, _, manifests := renderRuntime(t)
+	pod := object[appsv1.Deployment](t, manifests, "Deployment").Spec.Template.Spec
+	context := pod.Containers[0].SecurityContext
+	if context == nil || context.RunAsUser == nil || *context.RunAsUser != 1654 ||
+		context.RunAsGroup == nil || *context.RunAsGroup != 1654 ||
+		context.RunAsNonRoot == nil || !*context.RunAsNonRoot ||
+		context.AllowPrivilegeEscalation == nil || *context.AllowPrivilegeEscalation ||
+		context.ReadOnlyRootFilesystem == nil || !*context.ReadOnlyRootFilesystem ||
+		context.Capabilities == nil || !slices.Equal(context.Capabilities.Drop, []corev1.Capability{"ALL"}) ||
+		len(context.Capabilities.Add) != 0 ||
+		context.SeccompProfile == nil || context.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
+		t.Errorf("the container's security context is %+v", context)
+	}
+	// The pod's own settings would reach the containers Linkerd injects too.
+	if pod.SecurityContext != nil && !reflect.DeepEqual(*pod.SecurityContext, corev1.PodSecurityContext{}) {
+		t.Errorf("the pod has a security context: %+v", pod.SecurityContext)
+	}
+	writable := map[string]bool{}
+	for _, mount := range pod.Containers[0].VolumeMounts {
+		writable[mount.MountPath] = !mount.ReadOnly
+	}
+	if !writable["/tmp"] {
+		t.Error("/tmp is not writable")
+	}
+	for _, volume := range pod.Volumes {
+		if volume.Name == "tmp" && (volume.EmptyDir == nil || volume.EmptyDir.Medium != corev1.StorageMediumDefault) {
+			t.Errorf("/tmp is %+v, not an emptyDir on the node's disk", volume.VolumeSource)
+		}
+	}
+}

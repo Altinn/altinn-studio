@@ -159,9 +159,24 @@ spec:
               {{- end }}
             {{- end }}
           securityContext:
+            {{- if $v9 }}
+            # Microsoft's .NET images run as their user app, 1654. The chart names the uid, so that Kubernetes can check
+            # runAsNonRoot also for an image whose USER is a name, such as dotnet.
+            runAsUser: 1654
+            runAsGroup: 1654
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+            {{- else }}
             runAsUser: 1000
             runAsGroup: 3000
             allowPrivilegeEscalation: false
+            {{- end }}
           volumeMounts:
             {{- if $v9 }}
             - name: datakeys
@@ -169,6 +184,9 @@ spec:
             - name: runtime-directory
               mountPath: {{ .Values.runtime.directory }}
               readOnly: true
+            # The root file system is read-only, and .NET and ASP.NET Core write temporary files here.
+            - name: tmp
+              mountPath: /tmp
             {{- else }}
             {{- range $mount := .Values.volumeMounts}}
             - name: {{ $mount.name }}
@@ -241,6 +259,10 @@ spec:
         - name: datakeys
           persistentVolumeClaim:
             claimName: keys
+        # On the node's disk, as the container's writable layer is, so that files there don't count against the
+        # container's memory limit.
+        - name: tmp
+          emptyDir: {}
         - name: runtime-directory
           projected:
             sources:
