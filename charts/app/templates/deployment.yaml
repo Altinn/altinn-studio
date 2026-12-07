@@ -139,12 +139,12 @@ spec:
           {{- end }}
           resources:
             {{- with .Values.resources.requests }}
-            {{- if or .cpu .memory }}
+            {{- if or (hasKey . "cpu") (hasKey . "memory") }}
             requests:
-              {{- if .cpu }}
+              {{- if hasKey . "cpu" }}
               cpu: {{ .cpu }}
               {{- end }}
-              {{- if .memory }}
+              {{- if hasKey . "memory" }}
               memory: {{ .memory }}
               {{- end }}
             {{- end }}
