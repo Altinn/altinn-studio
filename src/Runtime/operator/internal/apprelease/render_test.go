@@ -293,3 +293,57 @@ func TestRenderHorizontalScaling(t *testing.T) {
 		})
 	}
 }
+
+// The app spec's requests and limits reach the chart as they are. A limit without a request removes the chart's default
+// request, so Kubernetes takes the limit as the request instead of a default that could be above it.
+func TestRenderVerticalScaling(t *testing.T) {
+	cases := map[string]struct {
+		want  map[string]any
+		fixed string
+	}{
+		"requests and limits": {
+			fixed: `{"requests":{"cpu":"250m","memory":"384Mi"},"limits":{"cpu":"1","memory":"1Gi"}}`,
+			want: map[string]any{
+				"requests": map[string]any{"cpu": "250m", "memory": "384Mi"},
+				"limits":   map[string]any{"cpu": "1", "memory": "1Gi"},
+			},
+		},
+		"a limit without a request": {
+			fixed: `{"limits":{"memory":"128Mi"}}`,
+			want: map[string]any{
+				"requests": map[string]any{"memory": nil},
+				"limits":   map[string]any{"memory": "128Mi"},
+			},
+		},
+		"a request for another resource": {
+			fixed: `{"requests":{"memory":"64Mi"},"limits":{"cpu":"500m"}}`,
+			want: map[string]any{
+				"requests": map[string]any{"memory": "64Mi", "cpu": nil},
+				"limits":   map[string]any{"cpu": "500m"},
+			},
+		},
+		"requests only": {
+			fixed: `{"requests":{"cpu":"100m"}}`,
+			want:  map[string]any{"requests": map[string]any{"cpu": "100m"}},
+		},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			spec := `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"vertical":{"fixed":` +
+				test.fixed + `}}}}`
+			helmRelease, err := Render(release(t, spec), deployment("tt02"), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var values struct {
+				Resources map[string]any `json:"resources"`
+			}
+			if err := json.Unmarshal(helmRelease.Spec.Values.Raw, &values); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(values.Resources, test.want) {
+				t.Errorf("resources %v, want %v", values.Resources, test.want)
+			}
+		})
+	}
+}

@@ -347,3 +347,29 @@ func TestRuntimeVersion9GivesThePlatformProxyTheKey(t *testing.T) {
 		t.Error("the Deployment holds the key")
 	}
 }
+
+// A limit without a request reaches the Deployment without the chart's default request, which could be above the
+// limit. Kubernetes then takes the limit as the request.
+func TestRuntimeVersion9LimitWithoutRequest(t *testing.T) {
+	chart, _, fixtures := setup(t)
+	app := runtimeFixture(t, fixtures).In("tt02")
+	app.ImageLabels = map[string]string{
+		"studio.altinn.app-runtime.version":       "9",
+		"studio.altinn.forms-app.library.version": "9.0.0",
+		"studio.altinn.app.spec": `{"apiVersion":"altinn.studio/v1","kind":"App",` +
+			`"spec":{"scaling":{"vertical":{"fixed":{"limits":{"memory":"128Mi"}}}}}}`,
+	}
+	helmRelease, err := deploy.BuildRuntimeHelmRelease(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifests, err := deploy.Render(chart, helmRelease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resources := container(t, manifests).Resources
+	if _, ok := resources.Requests[corev1.ResourceMemory]; ok || resources.Requests.Cpu().String() != "50m" ||
+		resources.Limits.Memory().String() != "128Mi" {
+		t.Errorf("resources %+v, want the default CPU request, no memory request and the memory limit", resources)
+	}
+}

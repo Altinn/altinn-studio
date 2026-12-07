@@ -138,9 +138,17 @@ spec:
               name: http
           {{- end }}
           resources:
+            {{- with .Values.resources.requests }}
+            {{- if or .cpu .memory }}
             requests:
-              cpu: {{ .Values.resources.requests.cpu }}
-              memory: {{ .Values.resources.requests.memory }}
+              {{- if .cpu }}
+              cpu: {{ .cpu }}
+              {{- end }}
+              {{- if .memory }}
+              memory: {{ .memory }}
+              {{- end }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.resources.limits }}
             limits:
               {{- if .Values.resources.limits.cpu }}

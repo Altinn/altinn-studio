@@ -316,24 +316,37 @@ func addScaling(result map[string]any, scaling app.Scaling) {
 		result["autoscaling"] = autoscaling
 	}
 	if vertical := scaling.Vertical; vertical != nil && vertical.Fixed != nil {
+		requests, limits := computeResources(vertical.Fixed.Requests), computeResources(vertical.Fixed.Limits)
+		// A limit without a request removes the chart's default request, so Kubernetes takes the limit as the request,
+		// as it does for a container that sets only a limit. The default could be above the limit.
+		for name := range limits {
+			if _, ok := requests[name]; !ok {
+				requests[name] = nil
+			}
+		}
 		resources := map[string]any{}
-		for name, amounts := range map[string]*app.ComputeResources{
-			"requests": vertical.Fixed.Requests, "limits": vertical.Fixed.Limits,
-		} {
-			if amounts == nil {
-				continue
-			}
-			set := map[string]any{}
-			if amounts.CPU != "" {
-				set["cpu"] = amounts.CPU
-			}
-			if amounts.Memory != "" {
-				set["memory"] = amounts.Memory
-			}
-			resources[name] = set
+		if vertical.Fixed.Requests != nil || len(requests) > 0 {
+			resources["requests"] = requests
+		}
+		if vertical.Fixed.Limits != nil {
+			resources["limits"] = limits
 		}
 		result["resources"] = resources
 	}
+}
+
+func computeResources(amounts *app.ComputeResources) map[string]any {
+	set := map[string]any{}
+	if amounts == nil {
+		return set
+	}
+	if amounts.CPU != "" {
+		set["cpu"] = amounts.CPU
+	}
+	if amounts.Memory != "" {
+		set["memory"] = amounts.Memory
+	}
+	return set
 }
 
 // ReadAppReleaseDeployment reads the app release deployment from a HelmRelease that Render wrote.
