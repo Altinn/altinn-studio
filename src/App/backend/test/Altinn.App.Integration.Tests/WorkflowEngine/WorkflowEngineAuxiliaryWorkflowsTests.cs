@@ -98,6 +98,24 @@ public class WorkflowEngineAuxiliaryWorkflowsTests(ITestOutputHelper output, App
                 w => w.OperationId == "Process next: Mark instance as processing"
             );
             Assert.Equal("Completed", acquireWorkflow.OverallStatus);
+
+            // The test app encrypts what it hands the engine, as production does, so every state the engine
+            // stores is a signed envelope around ciphertext. The engine's API does not return command payloads.
+            List<string> storedStates =
+            [
+                .. workflows.Select(w => w.InitialState).OfType<string>(),
+                .. workflows.SelectMany(w => w.Steps).Select(s => s.StateOut).OfType<string>(),
+            ];
+            Assert.NotEmpty(storedStates);
+            Assert.All(
+                storedStates,
+                state =>
+                    Assert.StartsWith(
+                        "enc.v1.",
+                        JsonDocument.Parse(state).RootElement.GetProperty("Payload").GetString(),
+                        StringComparison.Ordinal
+                    )
+            );
             Assert.Equal("AcquireProcessingStatus", Assert.Single(acquireWorkflow.Steps).OperationId);
             Assert.DoesNotContain(serviceTaskPrimary.Steps, s => s.OperationId == "AcquireProcessingStatus");
             // A simple IServiceTask's pipeline is one stage, so its one step names item 0.
@@ -289,13 +307,15 @@ public class WorkflowEngineAuxiliaryWorkflowsTests(ITestOutputHelper output, App
         [property: JsonPropertyName("databaseId")] Guid DatabaseId,
         [property: JsonPropertyName("operationId")] string OperationId,
         [property: JsonPropertyName("overallStatus")] string OverallStatus,
-        [property: JsonPropertyName("steps")] List<EngineStep> Steps
+        [property: JsonPropertyName("steps")] List<EngineStep> Steps,
+        [property: JsonPropertyName("initialState")] string? InitialState
     );
 
     private sealed record EngineStep(
         [property: JsonPropertyName("databaseId")] Guid DatabaseId,
         [property: JsonPropertyName("operationId")] string OperationId,
-        [property: JsonPropertyName("status")] string Status
+        [property: JsonPropertyName("status")] string Status,
+        [property: JsonPropertyName("stateOut")] string? StateOut
     );
 
     /// <summary>One event registration as the scenario's events client saw it.</summary>
