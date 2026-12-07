@@ -97,9 +97,19 @@
       "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to round"
     },
     {
-      "name": "Should fail when NaN is written as text",
+      "name": "Should write NaN as the default text in concat",
       "expression": ["concat", "Result: ", ["divide", 1, 0]],
-      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to concat"
+      "expects": "Result: Ikke et tall"
+    },
+    {
+      "name": "Should write the result of arithmetic with NaN as the default text in concat",
+      "expression": ["concat", ["plus", 1, ["divide", 1, 0]]],
+      "expects": "Ikke et tall"
+    },
+    {
+      "name": "Should fail when NaN is made upper case",
+      "expression": ["upperCase", ["divide", 1, 0]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to upperCase"
     },
     {
       "name": "Should fail when NaN is compared with equals",
@@ -150,11 +160,6 @@
       "name": "Should fail when NaN is a string position",
       "expression": ["stringSlice", "abc", ["divide", 1, 0]],
       "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to stringSlice"
-    },
-    {
-      "name": "Should fail when the result of arithmetic with NaN is written as text",
-      "expression": ["concat", ["plus", 1, ["divide", 1, 0]]],
-      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to concat"
     },
     {
       "name": "Should read the text NaN as a string, not as a number",

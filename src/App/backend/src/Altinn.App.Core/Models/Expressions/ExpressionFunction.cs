@@ -256,4 +256,9 @@ public enum ExpressionFunction
     /// Counts the number of elements in a list
     /// </summary>
     count,
+
+    /// <summary>
+    /// Whether a number is NaN (not a number), which divide returns when the divisor is zero
+    /// </summary>
+    isNaN,
 }

@@ -144,17 +144,28 @@ export function argTypeAt(func: ExprFunctionName, argIndex: number): ExprVal | u
 }
 
 /**
- * NaN is what divide returns when the divisor is zero. The arithmetic functions give NaN when an argument is NaN, and
- * if returns it like any other value. It is an error as an argument to every other function.
+ * NaN is what divide returns when the divisor is zero. The arithmetic functions give NaN when an argument is NaN, if
+ * returns it like any other value, isNaN tells whether a number is NaN, and concat and formatNumber write it as the
+ * text the Number component shows for it. It is an error as an argument to every other function.
  */
-const FUNCTIONS_PROPAGATING_NAN: ReadonlySet<ExprFunctionName> = new Set([
+const FUNCTIONS_ACCEPTING_NAN: ReadonlySet<ExprFunctionName> = new Set([
   'plus',
   'minus',
   'multiply',
   'divide',
   'average',
   'if',
+  'isNaN',
+  'concat',
+  'formatNumber',
 ]);
+
+/** The text the Number component shows for NaN by default, which an app overrides with a text resource of this id */
+export function notANumberText(context: EvaluateExpressionParams): string {
+  return context.dataSources
+    .langToolsSelector(context.dataSources.currentDataModelPath)
+    .langAsNonProcessedString('number.not_a_number');
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function innerEvalExpr(params: EvaluateExpressionParams, currentExpr = params.expr): any {
@@ -167,7 +178,7 @@ function innerEvalExpr(params: EvaluateExpressionParams, currentExpr = params.ex
 
     const paramsWithNewPath = { ...params, path: [...path, `[${realIdx}]`] };
     const argValue = Array.isArray(arg) ? innerEvalExpr(paramsWithNewPath, arg as Expression) : arg;
-    if (Number.isNaN(argValue) && !FUNCTIONS_PROPAGATING_NAN.has(func)) {
+    if (Number.isNaN(argValue) && !FUNCTIONS_ACCEPTING_NAN.has(func)) {
       throw new ExprRuntimeError(
         params.expr,
         paramsWithNewPath.path,
@@ -291,7 +302,7 @@ export const ExprTypes: {
     accepts: [ExprVal.Boolean, ExprVal.String, ExprVal.Number, ExprVal.Any],
     impl(arg) {
       if (Number.isNaN(arg)) {
-        throw new UnexpectedType(this.expr, this.path, 'string', arg);
+        return notANumberText(this);
       }
       if (['number', 'bigint', 'boolean'].includes(typeof arg)) {
         return JSON.stringify(arg);

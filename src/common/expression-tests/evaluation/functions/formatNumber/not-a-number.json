@@ -1,0 +1,16 @@
+{
+  "name": "NaN is written as the text the Number component shows for it",
+  "disabledBackend": true,
+  "testCases": [
+    {
+      "name": "Should format NaN as the default text",
+      "expression": ["formatNumber", ["divide", 1, 0]],
+      "expects": "Ikke et tall"
+    },
+    {
+      "name": "Should format NaN as the default text, without the formatting",
+      "expression": ["formatNumber", ["divide", 1, 0], ["object", "currency", "NOK"]],
+      "expects": "Ikke et tall"
+    }
+  ]
+}

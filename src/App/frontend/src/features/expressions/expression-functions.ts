@@ -4,7 +4,7 @@ import type { IDataModelReference, IFormatting } from '@app/layout-contract/gene
 
 import { SearchParams } from 'src/core/routing/types';
 import { withSchemaProperties } from 'src/features/datamodel/withSchemaProperties';
-import { evalExpr, exprCastValue } from 'src/features/expressions';
+import { evalExpr, exprCastValue, notANumberText } from 'src/features/expressions';
 import { Decimal } from 'src/features/expressions/Decimal';
 import { ExprRuntimeError, NodeRelationNotFound } from 'src/features/expressions/errors';
 import { AverageFunctionEvaluator } from 'src/features/expressions/function-evaluators/AverageFunctionEvaluator';
@@ -300,6 +300,10 @@ export const ExprFunctionDefinitions = {
     args: args(required(ExprVal.List)),
     returns: ExprVal.Number,
   },
+  isNaN: {
+    args: args(required(ExprVal.Number)),
+    returns: ExprVal.Boolean,
+  },
   _experimentalSelectAndMap: {
     args: args(
       required(ExprVal.String),
@@ -584,6 +588,9 @@ export const ExprFunctionImplementations: { [K in ExprFunctionName]: Implementat
     if (number === null) {
       return null;
     }
+    if (Number.isNaN(number)) {
+      return notANumberText(this);
+    }
 
     const text = number.toString();
     try {
@@ -804,6 +811,9 @@ export const ExprFunctionImplementations: { [K in ExprFunctionName]: Implementat
   },
   count(list): number {
     return list?.length || 0;
+  },
+  isNaN(number): boolean {
+    return Number.isNaN(number);
   },
   _experimentalSelectAndMap(path, propertyToSelect, prepend, append, appendToLastElement = true) {
     if (path === null || propertyToSelect == null) {

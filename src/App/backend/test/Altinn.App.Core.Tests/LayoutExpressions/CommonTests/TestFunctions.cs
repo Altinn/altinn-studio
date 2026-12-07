@@ -191,6 +191,10 @@ public class TestFunctions
     public async Task UpperCaseFirst_Theory(string testName, string folder) => await RunTestCase(testName, folder);
 
     [Theory]
+    [SharedTest("isNaN")]
+    public async Task IsNaN_Theory(string testName, string folder) => await RunTestCase(testName, folder);
+
+    [Theory]
     [SharedTest("lowerCaseFirst")]
     public async Task LowerCaseFirst_Theory(string testName, string folder) => await RunTestCase(testName, folder);
 

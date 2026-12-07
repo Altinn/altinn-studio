@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Expressions.FunctionEvaluators;
+using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
@@ -112,7 +113,7 @@ public static partial class ExpressionEvaluator
         for (var i = 0; i < args.Length; i++)
         {
             args[i] = await EvaluateExpression_internal(state, expr.Args[i], context, positionalArguments);
-            if (args[i] is { ValueKind: JsonValueKind.Number, Number: double.NaN } && !PropagatesNaN(expr.Function))
+            if (IsNaN(args[i]) && !AcceptsNaN(expr.Function))
             {
                 throw new ExpressionEvaluatorTypeErrorException(
                     $"Cannot use NaN (the result of dividing by zero) as an argument to {expr.Function}"
@@ -130,7 +131,7 @@ public static partial class ExpressionEvaluator
             ExpressionFunction.formatDate => FormatDate(args, state),
             ExpressionFunction.instanceContext => InstanceContext(state, args),
             ExpressionFunction.frontendSettings => FrontendSetting(state, args),
-            ExpressionFunction.concat => Concat(args),
+            ExpressionFunction.concat => await Concat(args, state, context),
             ExpressionFunction.equals => EqualsImplementation(args),
             ExpressionFunction.notEquals => !EqualsImplementation(args),
             ExpressionFunction.greaterThanEq => GreaterThanEq(args),
@@ -169,6 +170,7 @@ public static partial class ExpressionEvaluator
             ExpressionFunction.sum => Sum(args),
             ExpressionFunction.average => Average(args),
             ExpressionFunction.count => Count(args),
+            ExpressionFunction.isNaN => IsNaNFunction(args),
             ExpressionFunction.INVALID => throw new ExpressionEvaluatorTypeErrorException(
                 $"Function {expr.Args.FirstOrDefault()} not implemented in backend {expr}"
             ),
@@ -179,16 +181,19 @@ public static partial class ExpressionEvaluator
 
     /// <summary>
     /// NaN is what divide returns when the divisor is zero. The arithmetic functions give NaN when an argument is
-    /// NaN, and if returns it like any other value. It is an error as an argument to every other function.
+    /// NaN, if returns it like any other value, isNaN tells whether a number is NaN, and concat writes it as the text
+    /// the Number component shows for it. It is an error as an argument to every other function.
     /// </summary>
-    private static bool PropagatesNaN(ExpressionFunction function) =>
+    private static bool AcceptsNaN(ExpressionFunction function) =>
         function
             is ExpressionFunction.plus
                 or ExpressionFunction.minus
                 or ExpressionFunction.multiply
                 or ExpressionFunction.divide
                 or ExpressionFunction.average
-                or ExpressionFunction.@if;
+                or ExpressionFunction.@if
+                or ExpressionFunction.isNaN
+                or ExpressionFunction.concat;
 
     private static void ValidateExpressionArgs(Expression expr)
     {
@@ -352,9 +357,54 @@ public static partial class ExpressionEvaluator
         return state.CountDataElements(dataType.String);
     }
 
-    private static string Concat(ExpressionValue[] args)
+    private static async Task<string> Concat(
+        ExpressionValue[] args,
+        LayoutEvaluatorState state,
+        ComponentContext context
+    )
     {
-        return string.Join("", args.Select(a => a.ToStringForEquals()));
+        var parts = new string?[args.Length];
+        for (var i = 0; i < args.Length; i++)
+        {
+            parts[i] = IsNaN(args[i]) ? await NotANumberText(state, context) : args[i].ToStringForEquals();
+        }
+
+        return string.Join("", parts);
+    }
+
+    private const string NotANumberTextKey = "number.not_a_number";
+
+    /// <summary>
+    /// The text the frontend shows for NaN, in the Number component and in concat. An app overrides it with a text
+    /// resource with the id number.not_a_number.
+    /// </summary>
+    private static async Task<string> NotANumberText(LayoutEvaluatorState state, ComponentContext context)
+    {
+        var text = await state.TranslateText(NotANumberTextKey, context);
+        if (text != NotANumberTextKey)
+        {
+            return text;
+        }
+
+        return state.GetLanguage() switch
+        {
+            LanguageConst.En => "Not a number",
+            LanguageConst.Nn => "Ikkje eit tal",
+            _ => "Ikke et tall",
+        };
+    }
+
+    private static bool IsNaN(ExpressionValue value) =>
+        value is { ValueKind: JsonValueKind.Number, Number: double.NaN };
+
+    private static bool IsNaNFunction(ExpressionValue[] args)
+    {
+        if (args.Length != 1)
+        {
+            throw new ExpressionEvaluatorTypeErrorException($"Expected 1 argument(s), got {args.Length}");
+        }
+
+        return PrepareNumericArg(args[0]) is double.NaN;
     }
 
     private static bool Contains(ExpressionValue[] args)
