@@ -57,12 +57,13 @@ describe('Decimal', () => {
 
   describe('sum', () => {
     test.each`
-      list          | sum
-      ${[]}         | ${0}
-      ${[1]}        | ${1}
-      ${[1, 2, 3]}  | ${6}
-      ${[1, -2]}    | ${-1}
-      ${[0.1, 0.2]} | ${0.3}
+      list                | sum
+      ${[]}               | ${0}
+      ${[1]}              | ${1}
+      ${[1, 2, 3]}        | ${6}
+      ${[1, -2]}          | ${-1}
+      ${[0.1, 0.2]}       | ${0.3}
+      ${[1e20, 1, -1e20]} | ${1}
     `('sum($list) = $sum', ({ list, sum }) => {
       expect(Decimal.sum(list)).toBe(sum);
     });
@@ -70,12 +71,13 @@ describe('Decimal', () => {
 
   describe('average', () => {
     test.each`
-      list            | average
-      ${[0]}          | ${0}
-      ${[1]}          | ${1}
-      ${[2, 2, 7, 5]} | ${4}
-      ${[1, -2]}      | ${-0.5}
-      ${[0.1, 0.2]}   | ${0.15}
+      list                | average
+      ${[0]}              | ${0}
+      ${[1]}              | ${1}
+      ${[2, 2, 7, 5]}     | ${4}
+      ${[1, -2]}          | ${-0.5}
+      ${[0.1, 0.2]}       | ${0.15}
+      ${[1e20, 3, -1e20]} | ${1}
     `('average($list) = $average', ({ list, average }) => {
       expect(Decimal.average(list)).toBe(average);
     });

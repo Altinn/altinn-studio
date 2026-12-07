@@ -105,6 +105,11 @@
       "name": "Should sum large numbers in array",
       "expression": ["sum", ["list", 900719925474099, 1, 900719925474099]],
       "expects": 1801439850948199
+    },
+    {
+      "name": "Should keep a small number when larger numbers cancel after it",
+      "expression": ["sum", ["list", 1e20, 1, -1e20]],
+      "expects": 1
     }
   ]
 }

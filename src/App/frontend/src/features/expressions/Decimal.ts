@@ -31,9 +31,20 @@ function operand(value: number): Decimaljs {
   return inRange(new Decimaljs(value));
 }
 
-/** Adds one number at a time, as the backend does, so that a sum that leaves the range on the way fails on both */
+/**
+ * Keeps every digit of a sum. A number in range has at most 29 digits before the decimal point and 324 after, so
+ * no sum of them needs more than this.
+ */
+const Exact = Decimaljs.clone({ precision: 400 });
+
+/**
+ * Adds one number at a time, as the backend does, so that a sum that leaves the range on the way fails on both.
+ * The partial sums keep every digit, so terms that cancel later do not take smaller terms with them, and only the
+ * total is rounded.
+ */
 function total(numbers: number[]): Decimaljs {
-  return numbers.reduce((sum, number) => inRange(sum.add(operand(number))), new Decimaljs(0));
+  const exact = numbers.reduce((sum, number) => inRange(sum.add(operand(number))), new Exact(0));
+  return new Decimaljs(exact).toSignificantDigits(Decimaljs.precision);
 }
 
 export const Decimal: DecimalFacade = class {
