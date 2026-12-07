@@ -25,9 +25,12 @@ describe('mayBeInEnvironmentAfter', () => {
     expect(mayBeInEnvironmentAfter(undeploy(FailedEventType.UninstallFailed))).toBe(true);
   });
 
-  it('is not in the environment after an undeploy that succeeded or is in progress', () => {
+  it('may still be in the environment while an undeploy is in progress', () => {
+    expect(mayBeInEnvironmentAfter(undeploy())).toBe(true);
+  });
+
+  it('is not in the environment after an undeploy that succeeded', () => {
     expect(mayBeInEnvironmentAfter(undeploy(SucceededEventType.UninstallSucceeded))).toBe(false);
-    expect(mayBeInEnvironmentAfter(undeploy())).toBe(false);
   });
 
   it('is not in the environment when it was never deployed there', () => {

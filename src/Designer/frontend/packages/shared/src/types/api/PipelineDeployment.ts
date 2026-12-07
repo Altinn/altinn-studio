@@ -69,18 +69,17 @@ export const getDeploymentWarnings = (
 };
 
 /**
- * Whether the app may still be in the environment after its latest deploy or undeploy there, so that undeploying it
- * may remove something. The running app cannot tell, since an app whose install fails is there without running.
+ * Whether the app may still be in the environment after its latest deploy or undeploy there: only an undeploy that
+ * succeeded removes it. The running app cannot tell, since an app whose install fails is there without running.
  */
 export const mayBeInEnvironmentAfter = (
   latestDeployment: PipelineDeployment | undefined,
-): boolean => {
-  if (!latestDeployment) return false;
-  return (
-    latestDeployment.deploymentType === 'Deploy' ||
-    getDeployStatus(latestDeployment) === BuildResult.failed
+): boolean =>
+  latestDeployment !== undefined &&
+  !(
+    latestDeployment.deploymentType === 'Decommission' &&
+    getDeployStatus(latestDeployment) === BuildResult.succeeded
   );
-};
 
 export const getDeployStatus = (deployment: PipelineDeployment | undefined): BuildResult => {
   const lastEvent = deployment?.events[deployment.events.length - 1];
