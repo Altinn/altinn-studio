@@ -783,8 +783,10 @@ public sealed class InstanceClientTests : IDisposable
 
         string urlPart1 =
             "instances?appId=ttd%2Fapps-test&instanceOwner.partyId=1337&status.isArchived=false&status.isSoftDeleted=false";
+        // Storage's address for the next page keeps its path and query, and goes to the Storage endpoint the app was
+        // given rather than to Storage's own host.
         string urlPart2 =
-            "https://platform.altinn.no/storage/api/instances?appId=ttd%2Fapps-test&instanceOwner.partyId=1337&status.isArchived=false&status.isSoftDeleted=false&continuationtoken=abcd";
+            "http://localhost/storage/api/instances?appId=ttd%2Fapps-test&instanceOwner.partyId=1337&status.isArchived=false&status.isSoftDeleted=false&continuationtoken=abcd";
 
         HttpResponseMessage httpResponseMessage1 = new HttpResponseMessage
         {
@@ -818,6 +820,14 @@ public sealed class InstanceClientTests : IDisposable
         // Assert
         Assert.Equal(2, instances.Count);
         _handlerMock.VerifyAll();
+        _handlerMock
+            .Protected()
+            .Verify(
+                "SendAsync",
+                Times.Never(),
+                ItExpr.Is<HttpRequestMessage>(request => request.RequestUri!.Host == "platform.altinn.no"),
+                ItExpr.IsAny<CancellationToken>()
+            );
     }
 
     private static string CreateDummyJwt()
