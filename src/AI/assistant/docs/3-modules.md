@@ -40,7 +40,7 @@ flowchart LR
   C["core/loop.py"] --> AD["core/llm_adapter.py"]
   C --> T["core/tools"]
   T --> AL["agents/altinn"]
-  T --> S["agents/services: git, repo, Designer API, preview"]
+  T --> S["agents/services: git, repo, Designer API"]
 ```
 
 _The loop knows only the adapter and the tool registry. The tools use the domain library and the services._
