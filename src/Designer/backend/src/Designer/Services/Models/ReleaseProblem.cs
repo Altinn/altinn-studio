@@ -19,6 +19,12 @@ public sealed record ReleaseProblem(string Kind, string? Path, IReadOnlyDictiona
     public static ReleaseProblem FileTooLarge(string file, long maxMebibytes) =>
         new(nameof(FileTooLarge), null, ValuesOf(("file", file), ("maxMebibytes", maxMebibytes)));
 
+    /// <summary>
+    /// A path that accepting the release needs is not a regular file in the commit, such as a symbolic link, which
+    /// the build would follow.
+    /// </summary>
+    public static ReleaseProblem NotAFile(string file) => new(nameof(NotAFile), null, ValuesOf(("file", file)));
+
     /// <summary>The app has more files that accepting the release needs than Studio reads.</summary>
     public static ReleaseProblem TooManyFiles(int max) => new(nameof(TooManyFiles), null, ValuesOf(("max", max)));
 

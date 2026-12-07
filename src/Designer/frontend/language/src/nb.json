@@ -272,6 +272,7 @@
   "api_errors.problems.NoneSet": "Legg til minst ett av feltene {{fields}}.",
   "api_errors.problems.NotABoolean": "Verdien må være true eller false, ikke {{value}}.",
   "api_errors.problems.NotACpuQuantity": "{{value}} er ikke en mengde CPU. Skriv millikjerner, for eksempel 250m, eller kjerner, for eksempel 1 eller 0.5.",
+  "api_errors.problems.NotAFile": "{{file}} er en lenke, ikke en fil, så Studio kan ikke lese den. Erstatt lenken med selve filen.",
   "api_errors.problems.NotAList": "Her må det stå en liste.",
   "api_errors.problems.NotAMapping": "Her må det stå felt med verdier, ikke én verdi eller en liste.",
   "api_errors.problems.NotAMemoryQuantity": "{{value}} er ikke en mengde minne. Skriv Mi eller Gi, for eksempel 512Mi eller 1Gi.",

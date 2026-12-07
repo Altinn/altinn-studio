@@ -122,13 +122,15 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                 }
 
                 hasRepository = true;
-                if (
-                    entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)
-                    || !GiteaAppSource.TryPath(relativePath, out AppFilePath? path)
-                    || !reader.Needs(path)
-                )
+                if (!GiteaAppSource.TryPath(relativePath, out AppFilePath? path) || !reader.Needs(path))
                 {
                     continue;
+                }
+
+                // Skipping a file that accepting needs would decide from the rest, as if the app did not have it.
+                if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile))
+                {
+                    throw new ReleaseRefusedException(CodeFor(path), [ReleaseProblem.NotAFile(path.Value)]);
                 }
 
                 if (!seen.Add(path.Value))
@@ -136,13 +138,10 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                     throw new ReleaseArchiveException($"The archive of {commit} has {path.Value} twice.");
                 }
 
-                // Skipping a file that accepting needs would decide from the rest, as if the app did not have it.
                 if (entry.Length > MaxFileSize)
                 {
                     throw new ReleaseRefusedException(
-                        string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal)
-                            ? ReleaseErrorCodes.AppSpecInvalid
-                            : ReleaseErrorCodes.RuntimeVersionUnclear,
+                        CodeFor(path),
                         [ReleaseProblem.FileTooLarge(path.Value, MaxFileSize >> 20)]
                     );
                 }
@@ -189,6 +188,12 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
 
     private static ReleaseRefusedException Refused(IReadOnlyList<ReleaseProblem> problems) =>
         new(ReleaseErrorCodes.RuntimeVersionUnclear, problems);
+
+    // A file that cannot be read leaves unclear what the file decides: the app spec, or the runtime version.
+    private static string CodeFor(AppFilePath path) =>
+        string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal)
+            ? ReleaseErrorCodes.AppSpecInvalid
+            : ReleaseErrorCodes.RuntimeVersionUnclear;
 
     // Gitea's archive has the repository in a folder of the repository's name, whose case Gitea keeps as the
     // repository was created. The path inside it, empty for the folder itself, or null for a name outside it.

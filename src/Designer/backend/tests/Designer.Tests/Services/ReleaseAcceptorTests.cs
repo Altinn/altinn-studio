@@ -455,13 +455,43 @@ public class ReleaseAcceptorTests
         Assert.Equal(1024L, problem.Values["maxMebibytes"]);
     }
 
+    // The build checks out the link and reads the file it points to, which the archive does not say.
     [Fact]
-    public async Task Accept_ReadsOnlyRegularFiles()
+    public async Task Accept_RefusesADeploymentFileThatIsALink()
     {
-        _entries.Add(new PaxTarEntry(TarEntryType.SymbolicLink, "app/App/App.csproj") { LinkName = "../other.csproj" });
-        _entries.Add(new PaxTarEntry(TarEntryType.HardLink, "app/App/Other.csproj") { LinkName = "app/x.csproj" });
+        _files["App/App.csproj"] = Project("9.0.0");
+        _entries.Add(Link("app/deployment/app.yaml", "../settings/app.yaml"));
 
-        Assert.IsType<AcceptedRelease.WithoutRuntimeVersion>(await Accept());
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
+
+        Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
+        ReleaseProblem problem = Assert.Single(ex.Problems);
+        Assert.Equal("NotAFile", problem.Kind);
+        Assert.Equal("deployment/app.yaml", problem.Values["file"]);
+    }
+
+    [Fact]
+    public async Task Accept_RefusesAProjectFileThatIsALink()
+    {
+        _entries.Add(Link("app/App/App.csproj", "../other.csproj"));
+
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
+
+        Assert.Equal(ReleaseErrorCodes.RuntimeVersionUnclear, ex.Code);
+        ReleaseProblem problem = Assert.Single(ex.Problems);
+        Assert.Equal("NotAFile", problem.Kind);
+        Assert.Equal("App/App.csproj", problem.Values["file"]);
+    }
+
+    [Fact]
+    public async Task Accept_SkipsLinksTheAppModelDoesNotNeed()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _entries.Add(Link("app/App/wwwroot/logo.svg", "../../shared/logo.svg"));
+
+        var version = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(await Accept());
+
+        Assert.Equal(9, version.RuntimeVersion.Number);
     }
 
     [Fact]
@@ -554,6 +584,9 @@ public class ReleaseAcceptorTests
 
     private static PaxTarEntry File(string name, string content) =>
         new(TarEntryType.RegularFile, name) { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(content)) };
+
+    private static PaxTarEntry Link(string name, string target) =>
+        new(TarEntryType.SymbolicLink, name) { LinkName = target };
 
     private static MemoryStream Gzip(byte[] tar, CompressionLevel level = CompressionLevel.Fastest)
     {

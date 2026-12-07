@@ -39,6 +39,25 @@ const problemText = (kind: string, values: Record<string, unknown>): string =>
     } as never),
   );
 
+const versionField = () =>
+  screen.getByLabelText(textMock('app_create_release.release_version_number'));
+const descriptionField = () =>
+  screen.getByLabelText(textMock('app_create_release.release_description'));
+const buildButton = () =>
+  screen.getByRole('button', { name: textMock('app_create_release.build_version') });
+
+const refusal = () =>
+  createApiErrorMock(400, 'AppSpecInvalid', undefined, [
+    { kind: 'Empty', path: '/spec', values: {} },
+  ]);
+
+// A release that Studio is still creating, until the test settles it.
+const pendingRelease = () => {
+  const release = Promise.withResolvers<void>();
+  const createRelease = vi.fn().mockReturnValueOnce(release.promise);
+  return { release, createRelease };
+};
+
 const buildVersion = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.type(
     screen.getByLabelText(textMock('app_create_release.release_version_number')),
@@ -230,6 +249,8 @@ describe('CreateRelease', () => {
         branch: branchName,
       });
     });
+    await waitFor(() => expect(inputVersionNumber).toHaveValue(''));
+    expect(descriptionInput).toHaveValue('');
   });
 
   it('does not create a release when the latest commit on the branch cannot be fetched', async () => {
@@ -381,6 +402,67 @@ describe('CreateRelease', () => {
     expect(screen.getByLabelText(textMock('app_create_release.release_description'))).toHaveValue(
       'Ny versjon',
     );
+  });
+
+  it('builds one version at a time', async () => {
+    const user = userEvent.setup();
+    const { createRelease } = pendingRelease();
+    renderCreateRelease({
+      getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+      createRelease,
+    });
+
+    await buildVersion(user);
+    await waitFor(() => expect(createRelease).toHaveBeenCalledTimes(1));
+    await user.clear(versionField());
+    await user.type(versionField(), 'v2');
+
+    expect(buildButton()).toBeDisabled();
+  });
+
+  it('keeps what was written while Studio creates the release, and after it refuses it', async () => {
+    const user = userEvent.setup();
+    const { release, createRelease } = pendingRelease();
+    renderCreateRelease({
+      getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+      createRelease,
+    });
+
+    await buildVersion(user);
+    await waitFor(() => expect(createRelease).toHaveBeenCalledTimes(1));
+    expect(versionField()).toHaveValue('v1');
+    expect(descriptionField()).toHaveValue('Ny versjon');
+
+    release.reject(refusal());
+
+    expect(
+      await screen.findByRole('heading', { name: textMock('api_errors.AppSpecInvalid') }),
+    ).toBeInTheDocument();
+    expect(versionField()).toHaveValue('v1');
+    expect(descriptionField()).toHaveValue('Ny versjon');
+  });
+
+  it('keeps what was typed while Studio creates the release when it refuses it', async () => {
+    const user = userEvent.setup();
+    const { release, createRelease } = pendingRelease();
+    renderCreateRelease({
+      getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+      createRelease,
+    });
+
+    await buildVersion(user);
+    await waitFor(() => expect(createRelease).toHaveBeenCalledTimes(1));
+    await user.clear(versionField());
+    await user.type(versionField(), 'v2');
+    await user.type(descriptionField(), ' med rettelser');
+    release.reject(refusal());
+
+    expect(
+      await screen.findByRole('heading', { name: textMock('api_errors.AppSpecInvalid') }),
+    ).toBeInTheDocument();
+    expect(versionField()).toHaveValue('v2');
+    expect(descriptionField()).toHaveValue('Ny versjon med rettelser');
+    expect(buildButton()).toBeEnabled();
   });
 
   it('shows a refused runtime version until the next attempt', async () => {
