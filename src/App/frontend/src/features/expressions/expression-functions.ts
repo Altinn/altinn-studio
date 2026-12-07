@@ -133,7 +133,7 @@ export const ExprFunctionDefinitions = {
     returns: ExprVal.Number,
   },
   divide: {
-    args: args(required(ExprVal.Number), required(ExprVal.Number)),
+    args: args(required(ExprVal.Number), required(ExprVal.Number), optional(ExprVal.Number)),
     returns: ExprVal.Number,
   },
   concat: {
@@ -383,15 +383,11 @@ export const ExprFunctionImplementations: { [K in ExprFunctionName]: Implementat
   multiply(...factors) {
     return factors.reduce((prev, current) => applyBinaryOperation(Decimal.multiply, [prev, current]), 1);
   },
-  divide(dividend, divisor) {
-    const divideNumbers = (dividendNumber: number, divisorNumber: number): number => {
-      if (divisorNumber === 0) {
-        throw new ExprRuntimeError(this.expr, this.path, 'The second argument is 0, cannot divide by 0');
-      } else {
-        return Decimal.divide(dividendNumber, divisorNumber);
-      }
-    };
-    return applyBinaryOperation(divideNumbers, [dividend, divisor]);
+  divide(dividend, divisor, resultWhenDividingByZero) {
+    if (divisor === null || divisor === 0) {
+      return resultWhenDividingByZero === undefined ? NaN : resultWhenDividingByZero;
+    }
+    return Decimal.divide(dividend ?? 0, divisor);
   },
   concat: (...args) => args.join(''),
   and: (...args) => args.reduce((prev, cur) => prev && !!cur, true),
@@ -1104,7 +1100,8 @@ function applyBinaryOperation(
   operation: (a: number, b: number) => number,
   [a, b]: [number | null, number | null],
 ): number {
-  return operation(a || 0, b || 0);
+  // Not ||, which would turn NaN into 0
+  return operation(a ?? 0, b ?? 0);
 }
 
 function validateDatesForSameDay(this: EvaluateExpressionParams, a: ExprDate, b: ExprDate) {

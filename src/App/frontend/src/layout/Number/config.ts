@@ -24,6 +24,16 @@ export const Config = new CG.component({
   .addProperty(CG.common('forceShowInSummary'))
   .extendTextResources(CG.common('TRBSummarizable'))
   .extendTextResources(CG.common('TRBLabel'))
+  .addTextResource(
+    new CG.trb({
+      name: 'notANumber',
+      title: { en: 'Text when not a number', nb: 'Tekst når verdien ikke er et tall' },
+      description: {
+        en: 'Text shown instead of the number when the value is NaN (not a number), which dividing by zero in an expression gives. “Not a number” is shown by default.',
+        nb: 'Teksten som vises i stedet for tallet når verdien er NaN (ikke et tall), som er resultatet av å dele på null i et uttrykk. «Ikke et tall» vises som standard.',
+      },
+    }),
+  )
   .addProperty(new CG.prop('formatting', CG.common('IFormatting').optional()))
   .addProperty(
     new CG.prop(

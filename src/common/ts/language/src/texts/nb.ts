@@ -149,6 +149,7 @@ export function nb() {
     'form_filler.orgnr': 'organisasjonsnummer',
     'form_filler.name': 'organisasjonsnavn',
     'form_filler.fileTransferId': 'fil',
+    'number.not_a_number': 'Ikke et tall',
     'navigation.main': 'Overordnet',
     'navigation.form': 'Skjemasider',
     'navigation.to_main_content': 'Hopp til hovedinnholdet',

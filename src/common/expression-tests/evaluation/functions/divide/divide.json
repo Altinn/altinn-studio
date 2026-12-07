@@ -12,9 +12,9 @@
       "expects": 0.5
     },
     {
-      "name": "Should throw an exception when both of the arguments are null",
+      "name": "Should return NaN when both of the arguments are null",
       "expression": ["divide", null, null],
-      "expectsFailure": "The second argument is 0, cannot divide by 0"
+      "expectsNaN": true
     },
     {
       "name": "Should return 0 when the dividend is null",
@@ -22,9 +22,9 @@
       "expects": 0
     },
     {
-      "name": "Should throw an exception when the divisor is null",
+      "name": "Should return NaN when the divisor is null",
       "expression": ["divide", 2.1, null],
-      "expectsFailure": "The second argument is 0, cannot divide by 0"
+      "expectsNaN": true
     },
     {
       "name": "Should divide two integers",
@@ -162,8 +162,8 @@
       "expectsFailure": "Invalid"
     },
     {
-      "name": "Should throw exception when more than two arguments are present",
-      "expression": ["divide", 0.1, 0.2, 15, 1.50],
+      "name": "Should throw exception when more than three arguments are present",
+      "expression": ["divide", 0.1, 0.2, 15, 1.5],
       "expectsFailure": "Invalid"
     },
     {
@@ -172,14 +172,54 @@
       "expects": -0.5
     },
     {
-      "name": "Should throw an exception when dividend is null and divisor is zero",
+      "name": "Should return NaN when dividend is null and divisor is zero",
       "expression": ["divide", null, 0],
-      "expectsFailure": "The second argument is 0, cannot divide by 0"
+      "expectsNaN": true
     },
     {
-      "name": "Should throw exception when trying to divide by zero",
+      "name": "Should return NaN when trying to divide by zero",
       "expression": ["divide", 15, 0],
-      "expectsFailure": "The second argument is 0, cannot divide by 0"
+      "expectsNaN": true
+    },
+    {
+      "name": "Should return NaN when the divisor is zero as a string",
+      "expression": ["divide", 15, "0"],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should return the third argument (0) when trying to divide by zero",
+      "expression": ["divide", 15, 0, 0],
+      "expects": 0
+    },
+    {
+      "name": "Should return the third argument (42) when trying to divide by zero",
+      "expression": ["divide", 15, 0, 42],
+      "expects": 42
+    },
+    {
+      "name": "Should return the third argument (null) when trying to divide by zero",
+      "expression": ["divide", 15, 0, null],
+      "expects": null
+    },
+    {
+      "name": "Should return the third argument when the divisor is null",
+      "expression": ["divide", 15, null, -1],
+      "expects": -1
+    },
+    {
+      "name": "Should return the third argument as a number when it is a string",
+      "expression": ["divide", 15, 0, "42.5"],
+      "expects": 42.5
+    },
+    {
+      "name": "Should ignore the third argument when the divisor is not zero",
+      "expression": ["divide", 30, 6, 999],
+      "expects": 5
+    },
+    {
+      "name": "Should fail when the third argument is not a number",
+      "expression": ["divide", 30, 6, "not a number"],
+      "expectsFailure": "Expected number, got value \"not a number\""
     },
     {
       "name": "Should fail with [boolean, integer]",

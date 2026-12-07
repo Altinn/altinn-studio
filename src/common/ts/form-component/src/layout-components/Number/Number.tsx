@@ -14,7 +14,10 @@ export type NumberDirection = LabelAsSpanDirection;
 
 export interface NumberProps {
   componentId: string;
-  value: number;
+  /** Nothing is rendered without a value */
+  value: number | undefined;
+  /** Key of the text shown instead of the value when it is NaN, which dividing by zero in an expression gives */
+  notANumber?: string;
   formatting?: DisplayNumberProps['formatting'];
   title?: string;
   description?: string;
@@ -29,6 +32,7 @@ export interface NumberProps {
 export function Number({
   componentId,
   value,
+  notANumber = 'number.not_a_number',
   formatting,
   title,
   description,
@@ -41,12 +45,14 @@ export function Number({
 }: NumberProps) {
   const { langAsString } = useTranslation();
 
-  if (isNaN(value)) {
+  if (value === undefined) {
     return null;
   }
 
+  const notANumberText = langAsString(notANumber);
+
   if (!title) {
-    return <DisplayNumber value={value} formatting={formatting} />;
+    return <DisplayNumber value={value} notANumberText={notANumberText} formatting={formatting} />;
   }
 
   const labelId = getLabelId(componentId);
@@ -68,6 +74,7 @@ export function Number({
       <ComponentStructure componentId={componentId} innerGrid={innerGrid}>
         <DisplayNumber
           value={value}
+          notANumberText={notANumberText}
           formatting={formatting}
           iconUrl={icon}
           iconAltText={langAsString(title)}

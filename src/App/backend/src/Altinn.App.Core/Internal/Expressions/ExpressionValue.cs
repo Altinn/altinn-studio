@@ -620,7 +620,7 @@ public readonly struct ExpressionValue : IEquatable<ExpressionValue>
                 return true;
             case JsonValueKind.Number when IsSupportedNumericType(underlyingType):
                 return TryConvertNumber(Number, underlyingType, out result);
-            case JsonValueKind.Number when underlyingType == typeof(string):
+            case JsonValueKind.Number when underlyingType == typeof(string) && double.IsFinite(Number):
                 result = Number.ToString(CultureInfo.InvariantCulture);
                 return true;
             case JsonValueKind.String when underlyingType == typeof(string):
@@ -735,7 +735,8 @@ public readonly struct ExpressionValue : IEquatable<ExpressionValue>
     /// </summary>
     private static bool TryConvertNumber(double number, Type numericType, out object? result)
     {
-        if (IsIntegerType(numericType) && !double.IsInteger(number))
+        // NaN, which dividing by zero gives, is not a value JSON can hold, so no type of field takes it
+        if (!double.IsFinite(number) || (IsIntegerType(numericType) && !double.IsInteger(number)))
         {
             result = null;
             return false;
@@ -877,6 +878,10 @@ public readonly struct ExpressionValue : IEquatable<ExpressionValue>
                 break;
             case JsonValueKind.String:
                 writer.WriteStringValue(_stringValueNotNull);
+                break;
+            case JsonValueKind.Number when !double.IsFinite(_numberValue):
+                // JSON has no NaN. The frontend writes it as null too.
+                writer.WriteNullValue();
                 break;
             case JsonValueKind.Number:
                 writer.WriteNumberValue(_numberValue);

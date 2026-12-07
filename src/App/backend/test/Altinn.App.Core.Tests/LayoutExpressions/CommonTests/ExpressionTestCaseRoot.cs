@@ -17,6 +17,7 @@ public class ExpressionTestCaseRoot
         Name = testCaseItem.Name;
         Expression = testCaseItem.Expression;
         Expects = testCaseItem.Expects;
+        ExpectsNaN = testCaseItem.ExpectsNaN;
         ExpectsFailure = testCaseItem.ExpectsFailure;
     }
 
@@ -49,6 +50,9 @@ public class ExpressionTestCaseRoot
     [JsonPropertyName("expects")]
     public JsonElement Expects { get; set; }
 
+    [JsonPropertyName("expectsNaN")]
+    public bool ExpectsNaN { get; set; }
+
     [JsonPropertyName("expectsFailure")]
     public string? ExpectsFailure { get; set; }
 
@@ -65,6 +69,10 @@ public class ExpressionTestCaseRoot
 
         [JsonPropertyName("expects")]
         public JsonElement Expects { get; set; }
+
+        /// <summary>The result is NaN, which JSON cannot hold in expects</summary>
+        [JsonPropertyName("expectsNaN")]
+        public bool ExpectsNaN { get; set; }
 
         [JsonPropertyName("expectsFailure")]
         public string? ExpectsFailure { get; set; }

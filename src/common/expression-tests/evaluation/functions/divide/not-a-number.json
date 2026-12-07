@@ -1,0 +1,165 @@
+{
+  "name": "NaN, the result of dividing by zero, as an argument to other functions",
+  "testCases": [
+    {
+      "name": "Should give NaN when NaN is the dividend",
+      "expression": ["divide", ["divide", 1, 0], 2],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should give NaN when NaN is the divisor, also with a third argument",
+      "expression": ["divide", 2, ["divide", 1, 0], 0],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should return the third argument when NaN is divided by zero",
+      "expression": ["divide", ["divide", 1, 0], 0, 7],
+      "expects": 7
+    },
+    {
+      "name": "Should return NaN as the third argument",
+      "expression": ["divide", 1, 0, ["divide", 2, 0]],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should give NaN when adding to NaN",
+      "expression": ["plus", 1, ["divide", 1, 0], 2],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should give NaN when subtracting NaN",
+      "expression": ["minus", 1, ["divide", 1, 0]],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should give NaN when subtracting from NaN",
+      "expression": ["minus", ["divide", 1, 0], 1],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should give NaN when multiplying with NaN",
+      "expression": ["multiply", 2, ["divide", 1, 0]],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should give NaN when multiplying NaN with zero",
+      "expression": ["multiply", ["divide", 1, 0], 0],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should return NaN as the empty value of average",
+      "expression": ["average", ["list"], ["divide", 1, 0]],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should ignore NaN as the empty value of average when the list is not empty",
+      "expression": ["average", ["list", 1, 3], ["divide", 1, 0]],
+      "expects": 2
+    },
+    {
+      "name": "Should return NaN from if",
+      "expression": ["if", true, ["divide", 1, 0]],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should return NaN from else",
+      "expression": ["if", false, 1, "else", ["divide", 1, 0]],
+      "expectsNaN": true
+    },
+    {
+      "name": "Should not evaluate to NaN when if returns the other value",
+      "expression": ["if", false, ["divide", 1, 0], "else", 1],
+      "expects": 1
+    },
+    {
+      "name": "Should fail when NaN is the condition of if",
+      "expression": ["if", ["divide", 1, 0], "yes", "else", "no"],
+      "expectsFailure": "Expected boolean, got value NaN"
+    },
+    {
+      "name": "Should fail when NaN is put in a list",
+      "expression": ["sum", ["list", 1, ["divide", 1, 0], 3]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to list"
+    },
+    {
+      "name": "Should fail when NaN is put in an object",
+      "expression": ["object", "result", ["divide", 1, 0]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to object"
+    },
+    {
+      "name": "Should fail when NaN is rounded",
+      "expression": ["round", ["divide", 1, 0], 2],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to round"
+    },
+    {
+      "name": "Should fail when NaN is the number of decimals",
+      "expression": ["round", 1.5, ["divide", 1, 0]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to round"
+    },
+    {
+      "name": "Should fail when NaN is written as text",
+      "expression": ["concat", "Result: ", ["divide", 1, 0]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to concat"
+    },
+    {
+      "name": "Should fail when NaN is compared with equals",
+      "expression": ["equals", ["divide", 1, 0], ["divide", 1, 0]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to equals"
+    },
+    {
+      "name": "Should fail when NaN is compared with notEquals",
+      "expression": ["notEquals", ["divide", 1, 0], 1],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to notEquals"
+    },
+    {
+      "name": "Should fail when NaN is compared with greaterThan",
+      "expression": ["greaterThan", ["divide", 1, 0], 0],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to greaterThan"
+    },
+    {
+      "name": "Should fail when NaN is compared with greaterThanEq",
+      "expression": ["greaterThanEq", 0, ["divide", 1, 0]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to greaterThanEq"
+    },
+    {
+      "name": "Should fail when NaN is compared with lessThan",
+      "expression": ["lessThan", ["divide", 1, 0], 0],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to lessThan"
+    },
+    {
+      "name": "Should fail when NaN is compared with lessThanEq",
+      "expression": ["lessThanEq", 0, ["divide", 1, 0]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to lessThanEq"
+    },
+    {
+      "name": "Should fail when NaN is compared with compare",
+      "expression": ["compare", ["divide", 1, 0], "greaterThan", 0],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to compare"
+    },
+    {
+      "name": "Should fail when NaN is used with and",
+      "expression": ["and", true, ["divide", 1, 0]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to and"
+    },
+    {
+      "name": "Should fail when NaN is used with not",
+      "expression": ["not", ["divide", 1, 0]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to not"
+    },
+    {
+      "name": "Should fail when NaN is a string position",
+      "expression": ["stringSlice", "abc", ["divide", 1, 0]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to stringSlice"
+    },
+    {
+      "name": "Should fail when the result of arithmetic with NaN is written as text",
+      "expression": ["concat", ["plus", 1, ["divide", 1, 0]]],
+      "expectsFailure": "Cannot use NaN (the result of dividing by zero) as an argument to concat"
+    },
+    {
+      "name": "Should read the text NaN as a string, not as a number",
+      "expression": ["plus", 1, "NaN"],
+      "expectsFailure": "Expected number, got value \"NaN\""
+    }
+  ]
+}

@@ -438,7 +438,7 @@ describe('calculations in the form store', () => {
     const { store } = await renderCalculations(
       {
         calculations: [
-          { field: 'total', expression: ['divide', 1, 0] },
+          { field: 'total', expression: ['plus', 1, 'not a number'] },
           { field: 'enabled', expression: 'not a boolean' },
           { field: 'label', expression: 'still calculated' },
         ],

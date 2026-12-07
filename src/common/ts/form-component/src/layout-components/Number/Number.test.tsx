@@ -5,8 +5,10 @@ import { screen } from '@testing-library/react';
 import { renderWithTranslations } from '../../test/renderWithTranslations';
 import { Number } from './Number';
 
-const render = (props?: Partial<ComponentProps<typeof Number>>) =>
-  renderWithTranslations(<Number componentId='number-1' value={42} {...props} />);
+const render = (
+  props?: Partial<ComponentProps<typeof Number>>,
+  overrides?: Record<string, string>,
+) => renderWithTranslations(<Number componentId='number-1' value={42} {...props} />, { overrides });
 
 describe('Number', () => {
   it('shows the number value', () => {
@@ -14,9 +16,24 @@ describe('Number', () => {
     expect(screen.getByText('42')).toBeInTheDocument();
   });
 
-  it('renders nothing when the value is NaN', () => {
-    const { container } = render({ value: NaN, title: 'my.title' });
+  it('renders nothing without a value', () => {
+    const { container } = render({ value: undefined, title: 'my.title' });
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows the default text and the title when the value is NaN', () => {
+    render({ value: NaN, title: 'my.title' });
+    expect(screen.getByText('my.title')).toBeInTheDocument();
+    expect(screen.getByText('Not a number')).toBeInTheDocument();
+    expect(screen.queryByText('NaN')).not.toBeInTheDocument();
+  });
+
+  it('shows the given text when the value is NaN', () => {
+    render(
+      { value: NaN, notANumber: 'my.not_a_number', formatting: { number: { suffix: ' kr' } } },
+      { 'my.not_a_number': 'Cannot be calculated' },
+    );
+    expect(screen.getByText('Cannot be calculated')).toBeInTheDocument();
   });
 
   it('shows the title when provided', () => {

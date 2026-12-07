@@ -4,6 +4,8 @@ The JSON tests for expressions that both the App frontend and the App backend ru
 agree. `evaluation` tests expression functions, contexts, invalid input and layout preprocessing. `validation` tests
 expression validation.
 
+A function test expects `"expectsNaN": true` instead of `expects` when the result is NaN, since JSON has no NaN.
+
 A test with `disabledFrontend: true` or `disabledBackend: true` marks a known difference between the two. Remove the
 marker when they agree. `evaluation/functions/gatewayAction/frontend-unavailable.json` is not a difference. It checks
 that the frontend stub throws, and the backend, which supports the function, skips it.

@@ -143,6 +143,19 @@ export function argTypeAt(func: ExprFunctionName, argIndex: number): ExprVal | u
   return undefined;
 }
 
+/**
+ * NaN is what divide returns when the divisor is zero. The arithmetic functions give NaN when an argument is NaN, and
+ * if returns it like any other value. It is an error as an argument to every other function.
+ */
+const FUNCTIONS_PROPAGATING_NAN: ReadonlySet<ExprFunctionName> = new Set([
+  'plus',
+  'minus',
+  'multiply',
+  'divide',
+  'average',
+  'if',
+]);
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function innerEvalExpr(params: EvaluateExpressionParams, currentExpr = params.expr): any {
   const { path } = params;
@@ -154,6 +167,13 @@ function innerEvalExpr(params: EvaluateExpressionParams, currentExpr = params.ex
 
     const paramsWithNewPath = { ...params, path: [...path, `[${realIdx}]`] };
     const argValue = Array.isArray(arg) ? innerEvalExpr(paramsWithNewPath, arg as Expression) : arg;
+    if (Number.isNaN(argValue) && !FUNCTIONS_PROPAGATING_NAN.has(func)) {
+      throw new ExprRuntimeError(
+        params.expr,
+        paramsWithNewPath.path,
+        `Cannot use NaN (the result of dividing by zero) as an argument to ${func}`,
+      );
+    }
     const argType = argTypeAt(func, idx);
     return exprCastValue(argValue, argType, paramsWithNewPath);
   });
@@ -270,6 +290,9 @@ export const ExprTypes: {
     nullable: true,
     accepts: [ExprVal.Boolean, ExprVal.String, ExprVal.Number, ExprVal.Any],
     impl(arg) {
+      if (Number.isNaN(arg)) {
+        throw new UnexpectedType(this.expr, this.path, 'string', arg);
+      }
       if (['number', 'bigint', 'boolean'].includes(typeof arg)) {
         return JSON.stringify(arg);
       }

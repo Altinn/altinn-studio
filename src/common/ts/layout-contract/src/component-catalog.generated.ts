@@ -9707,6 +9707,16 @@ const generatedContract = {
             title: TRBLabel['properties']['title'],
             description: TRBLabel['properties']['description'],
             help: TRBLabel['properties']['help'],
+            notANumber: {
+              type: 'string',
+              expression: true,
+              title: { en: 'Text when not a number', nb: 'Tekst når verdien ikke er et tall' },
+              description: {
+                en: 'Text shown instead of the number when the value is NaN (not a number), which dividing by zero in an expression gives. “Not a number” is shown by default.',
+                nb: 'Teksten som vises i stedet for tallet når verdien er NaN (ikke et tall), som er resultatet av å dele på null i et uttrykk. «Ikke et tall» vises som standard.',
+              },
+              required: false,
+            },
           },
           additionalProperties: false,
           title: { en: 'Text resources', nb: 'Tekstressurser' },

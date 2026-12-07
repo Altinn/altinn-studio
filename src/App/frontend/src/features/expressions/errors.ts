@@ -30,7 +30,11 @@ export class UnknownArgType extends ExprRuntimeError {
 
 export class UnexpectedType extends ExprRuntimeError {
   public constructor(expression: Expression, path: string[], expected: string, actual: unknown) {
-    super(expression, path, `Expected ${expected}, got value ${JSON.stringify(actual)}${numberHint(expected, actual)}`);
+    super(
+      expression,
+      path,
+      `Expected ${expected}, got value ${Number.isNaN(actual) ? 'NaN' : JSON.stringify(actual)}${numberHint(expected, actual)}`,
+    );
   }
 }
 

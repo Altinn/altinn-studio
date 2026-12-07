@@ -96,6 +96,18 @@ The component also supports the [common component properties](../common-properti
         </summary>
         <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Help text shown in a tooltip when clicking the help button</div></div>
       </details>
+
+      <details class="card adocs-expand adocs-expand-small component-property" id="textresourcebindings.notanumber">
+        <summary class="component-property-summary">
+          <span class="component-property-chevron" aria-hidden="true"></span>
+          <span class="component-property-name" title="textResourceBindings.notANumber">textResourceBindings.notANumber</span>
+          <span class="component-property-summary-meta">
+            <span class="component-property-required">Optional</span>
+            <span class="component-property-type" title="string | expression&lt;string&gt;">Type: <span class="component-property-value">string | expression&lt;string&gt;</span></span>
+          </span>
+        </summary>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Text shown instead of the number when the value is NaN (not a number), which dividing by zero in an expression gives. “Not a number” is shown by default.</div></div>
+      </details>
     </div>
 
   </div>

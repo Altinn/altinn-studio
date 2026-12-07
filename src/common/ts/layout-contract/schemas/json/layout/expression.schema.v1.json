@@ -445,10 +445,11 @@
     },
     "func-divide": {
       "title": "Division",
-      "description": "This function returns the quotient of its two arguments, where the first argument is the dividend and the second is the divisor",
+      "description": "This function returns the quotient of its first two arguments, where the first argument is the dividend and the second is the divisor. When the divisor is zero, it returns the optional third argument, or NaN (not a number) without one.",
       "type": "array",
       "items": [
         { "const": "divide" },
+        { "$ref": "#/definitions/number" },
         { "$ref": "#/definitions/number" },
         { "$ref": "#/definitions/number" }
       ],
