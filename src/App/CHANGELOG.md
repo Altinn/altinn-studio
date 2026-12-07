@@ -17,7 +17,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- Hidden data and shadow fields are removed again at task end from data types with `actionRequiredToRead`. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
+- The process again handles data types with `actionRequiredToRead`. At task start, calculations run on the data elements the app creates. At task end, hidden data, shadow fields and `AltinnRowId` are removed, and the `saveToDataType` copy is made. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
 
 ## [9.0.0-preview.17] - 2026-12-03
 
