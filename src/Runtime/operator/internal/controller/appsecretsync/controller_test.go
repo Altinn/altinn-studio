@@ -2,6 +2,7 @@ package appsecretsync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -104,6 +105,12 @@ func credential() *corev1.Secret {
 // helmRelease renders the HelmRelease of ttd/some-app on runtime version 9, with the app spec's secrets setting.
 func helmRelease(t *testing.T, secrets string, tag string) *helmv2.HelmRelease {
 	t.Helper()
+	return helmReleaseOf(t, "some-app", secrets, tag)
+}
+
+// helmReleaseOf renders the HelmRelease of ttd's app on runtime version 9, with the app spec's secrets setting.
+func helmReleaseOf(t *testing.T, appName, secrets, tag string) *helmv2.HelmRelease {
+	t.Helper()
 	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
 	if err != nil {
 		t.Fatal(err)
@@ -123,17 +130,42 @@ func helmRelease(t *testing.T, secrets string, tag string) *helmv2.HelmRelease {
 	}
 	release, err := apprelease.Render(onVersion, apprelease.Deployment{
 		Org:               serviceowner.MustParse("ttd"),
-		App:               app.MustParseName("some-app"),
+		App:               app.MustParseName(appName),
 		Environment:       environment.MustParse("tt02"),
 		StudioEnvironment: "prod",
-		Image:             apprelease.Image{Repository: "registry/ttd-some-app", Tag: tag},
+		Image:             apprelease.Image{Repository: "registry/ttd-" + appName, Tag: tag},
 		Deploy:            apprelease.Deploy{DeploymentID: "1", BuildID: "2"},
 	}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	release.UID = types.UID("helmrelease-uid")
+	release.UID = types.UID("helmrelease-uid-" + appName)
 	return release
+}
+
+// readyWithoutRuntimeVersion moves the release back to a release without a runtime version, and makes it Ready at
+// its generation, as Flux does once the release has rolled out.
+func (h *harness) readyWithoutRuntimeVersion(t *testing.T, release *helmv2.HelmRelease) *helmv2.HelmRelease {
+	t.Helper()
+	current := &helmv2.HelmRelease{}
+	if err := h.k8s.Get(t.Context(), client.ObjectKeyFromObject(release), current); err != nil {
+		t.Fatal(err)
+	}
+	delete(current.Annotations, apprelease.AppReleaseDeploymentAnnotation)
+	if err := h.k8s.Update(t.Context(), current); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.k8s.Get(t.Context(), client.ObjectKeyFromObject(release), current); err != nil {
+		t.Fatal(err)
+	}
+	current.Status.ObservedGeneration = current.Generation
+	current.Status.Conditions = []metav1.Condition{{
+		Type: "Ready", Status: metav1.ConditionTrue, Reason: "Succeeded", LastTransitionTime: metav1.Now(),
+	}}
+	if err := h.k8s.Status().Update(t.Context(), current); err != nil {
+		t.Fatal(err)
+	}
+	return current
 }
 
 func (h *harness) reconcile(t *testing.T, release *helmv2.HelmRelease) error {
@@ -688,6 +720,109 @@ func TestSecretName_IsTheChartsName(t *testing.T) {
 		if got := secretName(release); got != want {
 			t.Errorf("secretName(%q) = %q, want %q", release, got, want)
 		}
+	}
+}
+
+// A release back without a runtime version deletes its own Secret only. The operator's label is also on other apps'
+// Secrets, and on Secrets without an owner, such as apps-runtime-telemetry-env, which secretsync writes for all apps.
+func TestReconcile_DeletesOnlyTheSecretOfTheReleaseWithoutARuntimeVersion(t *testing.T) {
+	moved := helmRelease(t, "", "v1")
+	other := helmReleaseOf(t, "other-app", "", "v1")
+	unowned := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name: "apps-runtime-telemetry-env", Namespace: namespace, Labels: map[string]string{managedByLabel: managedBy},
+	}}
+	h := newHarness(t, credential(), moved, other, unowned)
+	for _, release := range []*helmv2.HelmRelease{moved, other} {
+		if err := h.reconcile(t, release); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := h.reconcile(t, h.readyWithoutRuntimeVersion(t, moved)); err != nil {
+		t.Fatal(err)
+	}
+
+	if h.secret(t) != nil {
+		t.Error("the Secret of the release without a runtime version is still there")
+	}
+	for _, name := range []string{"ttd-other-app-deployment-app-secrets", unowned.Name} {
+		key := client.ObjectKey{Namespace: namespace, Name: name}
+		if err := h.k8s.Get(t.Context(), key, &corev1.Secret{}); err != nil {
+			t.Errorf("the Secret %s: %v", name, err)
+		}
+	}
+}
+
+// An undeployed app's HelmRelease is gone, and Kubernetes deletes its Secret with it. The run forgets the app, so the
+// gauge of apps no longer counts it.
+func TestReconcile_ForgetsAnAppWhoseHelmReleaseIsGone(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.k8s.Delete(t.Context(), release); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+
+	if h.state(release) != "" {
+		t.Errorf("state = %q, want the app forgotten", h.state(release))
+	}
+}
+
+// A release on a runtime version this operator's contract does not have yet, as when the deploy's renderer is newer
+// than the operator, waits without a Secret until a release or the operator changes.
+func TestReconcile_WaitsOnARuntimeVersionItDoesNotKnow(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	var document map[string]any
+	annotation := []byte(release.Annotations[apprelease.AppReleaseDeploymentAnnotation])
+	if err := json.Unmarshal(annotation, &document); err != nil {
+		t.Fatal(err)
+	}
+	spec, ok := document["spec"].(map[string]any)
+	if !ok || spec["runtimeVersion"] == nil {
+		t.Fatalf("the annotation has no runtime version: %v", document)
+	}
+	spec["runtimeVersion"] = 99
+	annotation, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release.Annotations[apprelease.AppReleaseDeploymentAnnotation] = string(annotation)
+	h := newHarness(t, credential(), release)
+
+	err = h.reconcile(t, release)
+
+	if !errors.Is(err, reconcile.TerminalError(nil)) || errorType(err) != "app_release_deployment_unreadable" {
+		t.Errorf("error = %v, want a terminal app_release_deployment_unreadable", err)
+	}
+	if h.secret(t) != nil || h.state(release) != stateWaiting {
+		t.Errorf("want no Secret and the app waiting, got state %q", h.state(release))
+	}
+}
+
+// A credential Secret with the settings under another key, such as appsettings.json, is a credential the operator
+// cannot read. A new app waits, and the run is tried again.
+func TestReconcile_RefusesACredentialSecretWithoutItsKey(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	wrongKey := credential()
+	wrongKey.Data = map[string][]byte{"appsettings.json": []byte(credentialJSON)}
+	h := newHarness(t, wrongKey, release)
+
+	err := h.reconcile(t, release)
+
+	if errorType(err) != "credential_invalid" || errors.Is(err, reconcile.TerminalError(nil)) {
+		t.Errorf("error = %v, want credential_invalid, tried again", err)
+	}
+	if h.secret(t) != nil || h.state(release) != stateWaiting {
+		t.Errorf("want no Secret and the app waiting, got state %q", h.state(release))
+	}
+	if h.clients != 0 {
+		t.Errorf("made %d clients, want none", h.clients)
 	}
 }
 
