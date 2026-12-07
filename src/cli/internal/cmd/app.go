@@ -40,6 +40,8 @@ type AppCommand struct {
 	// environment's OTLP endpoint, empty while no collector runs. Nil skips both checks.
 	probeLocaltest  func(context.Context, envtopology.Local) (string, error)
 	containerClient containerclient.Connect
+	// localRuns decides the setup of a local run, which studioctl-server does with Designer's rules.
+	localRuns localRunAcceptor
 }
 
 const (
@@ -102,6 +104,8 @@ func NewAppCommand(cfg *config.Config, out *ui.Output, containerClient container
 		stop:    newStopCommand(cfg, out, service, containerClient),
 		server:  newStudioctlServerAccess(cfg),
 		service: service,
+
+		localRuns: studioctlserver.NewClient(cfg),
 
 		probeLocaltest: func(ctx context.Context, topology envtopology.Local) (string, error) {
 			return probeLocaltestRuntime(ctx, out, containerClient, topology)
@@ -280,6 +284,8 @@ type appEnvFlags struct {
 	devFrontend    bool
 	jsonOutput     bool
 	randomHostPort bool
+	// runtimeVersion is the runtime version the developer, or the app libraries, name, or zero to ask Studio's rules.
+	runtimeVersion int
 }
 
 func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
@@ -314,6 +320,20 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 			return err
 		}
 	}
+	if c.cfg == nil {
+		return errStudioctlConfigRequired
+	}
+	setup, err := resolveLocalSetup(
+		ctx,
+		c.out,
+		c.localRuns,
+		c.server.ensure,
+		result.AppRoot,
+		flags.runtimeVersion,
+	)
+	if err != nil {
+		return err
+	}
 	spec, err := c.service.BuildDotnetRunSpec(
 		ctx,
 		result.AppRoot,
@@ -324,6 +344,7 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 			OTLPEndpoint:            otlpEndpoint,
 			AppFrontendAssetBaseUrl: appEnvFrontendAssetBaseURL(topology, flags),
 			RandomHostPort:          flags.randomHostPort,
+			Setup:                   setup,
 		},
 	)
 	if err != nil {
@@ -376,6 +397,7 @@ func (c *AppCommand) parseAppEnvFlags(args []string) (appEnvFlags, bool, error) 
 	fs.BoolVar(&flags.devFrontend, "dev-frontend", false, "Use frontend dev server assets")
 	fs.BoolVar(&flags.jsonOutput, "json", false, "Output as JSON")
 	fs.BoolVar(&flags.randomHostPort, "random-host-port", true, "Use a random host port")
+	fs.IntVar(&flags.runtimeVersion, "runtime-version", 0, runtimeVersionFlagUsage)
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -397,7 +419,7 @@ func appEnvFrontendAssetBaseURL(topology envtopology.Local, flags appEnvFlags) s
 func (c *AppCommand) appEnvUsage() string {
 	return joinLines(
 		fmt.Sprintf(
-			"Usage: %s app env [-p PATH] [--project PATH] [--random-host-port] [--dev-frontend] [--json]",
+			"Usage: %s app env [-p PATH] [--project PATH] [--random-host-port] [--dev-frontend] [--runtime-version N] [--json]",
 			osutil.CurrentBin(),
 		),
 		"",
@@ -408,6 +430,7 @@ func (c *AppCommand) appEnvUsage() string {
 		"  --project PATH        App project or directory path",
 		"  --random-host-port    Use a random host port (default: true)",
 		"  --dev-frontend        Use frontend dev server assets",
+		"  --runtime-version N   Give the app runtime version N's setup, instead of the one Studio's rules give it",
 		"  --json                Output as JSON",
 		"  -h, --help            Show this help",
 	)

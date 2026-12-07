@@ -349,6 +349,10 @@ internal sealed class StudioctlAppProcess : IAsyncDisposable
             "process",
             "--detach",
             "--random-host-port",
+            // The test apps reference the libraries as built from this checkout, at a floating version, so Studio's
+            // rules can't tell the runtime version, and the libraries are on runtime version 9.
+            "--runtime-version",
+            "9",
             "--json",
             "--path",
             appDirectory

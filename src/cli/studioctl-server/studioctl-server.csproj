@@ -20,6 +20,12 @@
     <Compile Include="../../Runtime/common/dotnet/Altinn.Studio.Runtime.Common/EnvTopology/**/*.cs" LinkBase="EnvTopology" />
   </ItemGroup>
 
+  <!-- The app model, and the contract it reads, which the upgrade and the local run take their rules from. -->
+  <ItemGroup>
+    <ProjectReference Include="../../common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
+  </ItemGroup>
+  <Import Project="../../common/app-contract/app-contract.props" />
+
   <ItemGroup>
     <PackageReference Include="Acornima" />
     <PackageReference Include="AngleSharp" />

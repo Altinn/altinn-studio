@@ -1,7 +1,4 @@
 {
-  "ALTINN_APP_VERSION": "local",
-  "ALTINN_ENVIRONMENT": "local",
-  "ALTINN_RUNTIME_DIRECTORY": "$STUDIOCTL_HOME/apps/ttd/test-app/runtime",
   "ASPNETCORE_ENVIRONMENT": "Staging",
   "AppSettings__AppFrontendAssetBaseUrl": "http://app-frontend.local.altinn.cloud:8000",
   "AppSettings__OpenIdWellKnownEndpoint": "http://local.altinn.cloud:8000/authentication/api/v1/openid/",

@@ -1,0 +1,16 @@
+{
+  "ALTINN_APP_VERSION": "local",
+  "ALTINN_ENVIRONMENT": "local",
+  "ALTINN_KEYS_DIRECTORY": "$STUDIOCTL_HOME/apps/ttd/test-app/keys",
+  "ALTINN_RUNTIME_DIRECTORY": "$STUDIOCTL_HOME/apps/ttd/test-app/runtime",
+  "ASPNETCORE_ENVIRONMENT": "Development",
+  "Kestrel__EndPoints__Http__Url": "http://127.0.0.1:5005",
+  "OTEL_EXPORTER_OTLP_ENDPOINT": "http://mine:4318",
+  "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
+  "OTEL_METRIC_EXPORT_INTERVAL": "15000",
+  "OTEL_RESOURCE_ATTRIBUTES": "altinn.service_owner=ttd,altinn.app=test-app,service.version=local,altinn.app_runtime.version=9",
+  "OTEL_SERVICE_NAME": "test-app",
+  "PATH": "/usr/bin",
+  "PlatformSettings__ApiStorageEndpoint": "http://storage.example/api/v1/",
+  "STUDIOCTL_APP_RUN": "1"
+}

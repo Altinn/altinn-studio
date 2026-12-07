@@ -12,6 +12,12 @@ import (
 // directory from.
 const EnvKeysDirectory = "ALTINN_KEYS_DIRECTORY"
 
+// Variables studioctl sets on every run, whatever the setup: that studioctl started the app, and where it listens.
+const (
+	envAppRun     = "STUDIOCTL_APP_RUN"
+	envKestrelURL = "Kestrel__EndPoints__Http__Url"
+)
+
 type appEnv struct {
 	values map[string]string
 }
@@ -33,24 +39,37 @@ const (
 	envUseOpenTelemetryCollector = "AppSettings__UseOpenTelemetryCollector"
 )
 
-// newAppRunEnv builds the environment an app is started with. runtimeDir is the runtime directory as the app sees
-// it, and secretsDir its provisioned secrets. secretsDir is required - every run is given a
-// secrets directory, and the caller has created it by now; keysDir is set only where studioctl decides where
-// the data-protection keys go. otlpEndpoint is the environment's collector while it runs, and empty otherwise.
+// newAppRunEnv builds the environment an app without a runtime version is started with: the setup v8 apps have.
+// secretsDir is required - every run is given a secrets directory, and the caller has created it by now; keysDir is
+// set only where studioctl decides where the data-protection keys go. otlpEndpoint is the environment's collector
+// while it runs, and empty otherwise.
 func newAppRunEnv(
 	current []string,
 	kestrelURL string,
 	topology envtopology.Local,
 	appFrontendAssetBaseUrl string,
-	runtimeDir string,
 	secretsDir string,
 	keysDir string,
 	otlpEndpoint string,
 ) []string {
 	env := newAppEnv(current)
-	env.addRunDefaults(kestrelURL, topology, appFrontendAssetBaseUrl, runtimeDir, secretsDir, keysDir)
+	env.addRunDefaults(kestrelURL, secretsDir, keysDir)
+	env.addPlatformDefaults(topology, appFrontendAssetBaseUrl)
 	env.addOTLPDefaults(otlpEndpoint)
 	return env.entries()
+}
+
+// localPlatformValues is the value of each key of runtime configuration that studioctl gives a local run, by the name
+// of the environment variable that sets it in the setup v8 apps have, such as PlatformSettings__ApiStorageEndpoint.
+// A variable from the shell wins, as it does for a v8 app.
+func localPlatformValues(
+	current []string,
+	topology envtopology.Local,
+	appFrontendAssetBaseUrl string,
+) map[string]string {
+	env := newAppEnv(current)
+	env.addPlatformDefaults(topology, appFrontendAssetBaseUrl)
+	return env.values
 }
 
 func newAppEnv(current []string) appEnv {
@@ -67,17 +86,8 @@ func newAppEnv(current []string) appEnv {
 	return appEnv{values: values}
 }
 
-func (e appEnv) addRunDefaults(
-	kestrelURL string,
-	topology envtopology.Local,
-	appFrontendAssetBaseUrl string,
-	runtimeDir string,
-	secretsDir string,
-	keysDir string,
-) {
-	endpoints := newAppEndpointConfig(topology)
-
-	e.values["STUDIOCTL_APP_RUN"] = "1"
+func (e appEnv) addRunDefaults(kestrelURL string, secretsDir string, keysDir string) {
+	e.values[envAppRun] = "1"
 	// Where the app's secrets are and what every file in that directory is called, named for the app exactly
 	// as the platform names them for a deployed app - the same variables the operator's configuration map
 	// sets in every environment (infra/runtime/apps-config/base/apps-runtime-common-env.yaml), because
@@ -90,11 +100,6 @@ func (e appEnv) addRunDefaults(
 	e.values[appsecrets.EnvSecretsDir] = secretsDir
 	e.values[appsecrets.EnvMaskinportenFileName] = appsecrets.MaskinportenFileName
 	e.values[appsecrets.EnvAppCodesFileName] = appsecrets.AppCodesFileName
-	// The runtime directory and the startup values a v9 app gets from runtime version 9's setup. The secrets
-	// directory above is its provisioned secrets, which a v8 app still finds through the variables above.
-	e.values[EnvRuntimeDirectory] = runtimeDir
-	e.values[envEnvironment] = localEnvironment
-	e.values[envAppVersion] = localAppVersion
 	// Where the app persists its data-protection keys, which is the one part a run can leave unsaid: a
 	// native run keeps the app libraries' default, the developer's own home directory, and only a container
 	// run is told a directory, the one studioctl mounts for it, as the platform tells a deployed app.
@@ -102,7 +107,11 @@ func (e appEnv) addRunDefaults(
 		e.values[EnvKeysDirectory] = keysDir
 	}
 	e.setDefault("ASPNETCORE_ENVIRONMENT", "Development")
-	e.setDefault("Kestrel__EndPoints__Http__Url", kestrelURL)
+	e.setDefault(envKestrelURL, kestrelURL)
+}
+
+func (e appEnv) addPlatformDefaults(topology envtopology.Local, appFrontendAssetBaseUrl string) {
+	endpoints := newAppEndpointConfig(topology)
 	if appFrontendAssetBaseUrl != "" {
 		e.values["AppSettings__AppFrontendAssetBaseUrl"] = appFrontendAssetBaseUrl
 	}

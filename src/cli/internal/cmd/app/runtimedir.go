@@ -8,43 +8,20 @@ import (
 	"path/filepath"
 	"strings"
 
-	appcontract "altinn.studio/app-contract"
 	"altinn.studio/common/domain/app"
 
 	"altinn.studio/studioctl/internal/osutil"
 )
 
-// The startup values a local run gets, as runtime version 9's setup gives a deployed app.
-const (
-	EnvRuntimeDirectory = "ALTINN_RUNTIME_DIRECTORY"
-	envEnvironment      = "ALTINN_ENVIRONMENT"
-	envAppVersion       = "ALTINN_APP_VERSION"
-	localEnvironment    = "local"
-	localAppVersion     = "local"
-	// ContainerRuntimeDir is where studioctl mounts the runtime directory when the app runs in a container, where
-	// runtime version 9's setup mounts it in a deployed app.
-	ContainerRuntimeDir = "/mnt/altinn-runtime"
-)
+// ContainerRuntimeDir is where studioctl mounts the runtime directory when the app runs in a container, where a
+// runtime version's setup mounts it in a deployed app.
+const ContainerRuntimeDir = "/mnt/altinn-runtime"
 
-// localRunVersion is the runtime version whose runtime directory a local run gets.
-const localRunVersion app.RuntimeVersion = 9
-
-var errContractWithoutVersion = errors.New("the app contract has no runtime version 9")
-
-// writeRuntimeDirectory writes the runtime directory a v9 app reads in a local run: the runtime configuration
-// studioctl gives the app, taken from the environment it starts the app with, and an empty app secrets file unless
-// there is one. The provisioned secrets are already in it, since the secrets directory is its subdirectory. It is
-// written before every run, since some values, such as the port, differ between runs.
-func writeRuntimeDirectory(dir string, env []string) error {
-	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
-	if err != nil {
-		return fmt.Errorf("read the app contract: %w", err)
-	}
-	setup, ok := contract.Find(localRunVersion)
-	if !ok {
-		return errContractWithoutVersion
-	}
-
+// writeRuntimeDirectory writes the runtime directory an app on a runtime version reads in a local run: the runtime
+// configuration studioctl gives the app, from values, and an empty app secrets file unless there is one. The
+// provisioned secrets are already in it, since the secrets directory is its subdirectory. It is written before every
+// run, since some values, such as the port, differ between runs.
+func writeRuntimeDirectory(dir string, setup app.RuntimeVersionSetup, values map[string]string) error {
 	configDir := filepath.Join(dir, setup.RuntimeDirectory.RuntimeConfiguration.Name)
 	secretsDir := filepath.Join(dir, setup.RuntimeDirectory.AppSecrets.Name)
 	for _, subdirectory := range []string{configDir, secretsDir} {
@@ -53,7 +30,7 @@ func writeRuntimeDirectory(dir string, env []string) error {
 		}
 	}
 
-	files := runtimeConfiguration(setup, newAppEnv(env).values)
+	files := runtimeConfiguration(setup, values)
 	for _, file := range setup.RuntimeDirectory.RuntimeConfiguration.Files {
 		if file.Optional {
 			continue

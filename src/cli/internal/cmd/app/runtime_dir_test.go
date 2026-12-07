@@ -59,6 +59,27 @@ func TestRuntimeDirectoryHasEveryRequiredValueOfALocalRun(t *testing.T) {
 	}
 }
 
+// An app without a runtime version gets the setup v8 apps have, which has no runtime directory to write.
+func TestAV8AppGetsNoRuntimeConfiguration(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	service := appsvc.NewService(&config.Config{Home: home, Version: config.NewVersion("test-version")})
+	appPath := t.TempDir()
+	writeAppMetadata(t, appPath, `{"id":"ttd/test-app"}`)
+	writeAppProject(t, appPath)
+	if _, err := service.BuildDotnetRunSpec(
+		t.Context(), appPath, nil, nil, defaultTopology(), appsvc.DotnetRunOptions{Setup: appsvc.V8Setup()},
+	); err != nil {
+		t.Fatalf("BuildDotnetRunSpec() error = %v", err)
+	}
+
+	runtimeConfig := filepath.Join(home, "apps", "ttd", "test-app", "runtime", "runtime-config")
+	if _, err := os.Stat(runtimeConfig); !os.IsNotExist(err) {
+		t.Errorf("%s exists, which only an app on a runtime version gets", runtimeConfig)
+	}
+}
+
 func writtenRuntimeDirectory(t *testing.T, container bool) map[string]map[string]any {
 	t.Helper()
 
@@ -71,14 +92,19 @@ func writtenRuntimeDirectory(t *testing.T, container bool) map[string]map[string
 			repocontext.Detection{AppRoot: appPath, InAppRepo: true},
 			nil,
 			defaultTopology(),
-			appsvc.DockerRunOptions{},
+			appsvc.DockerRunOptions{Setup: appsvc.RuntimeVersionSetup(9)},
 		); err != nil {
 			t.Fatalf("BuildDockerRunSpec() error = %v", err)
 		}
 	} else {
 		writeAppProject(t, appPath)
 		if _, err := service.BuildDotnetRunSpec(
-			t.Context(), appPath, nil, nil, defaultTopology(), appsvc.DotnetRunOptions{},
+			t.Context(),
+			appPath,
+			nil,
+			nil,
+			defaultTopology(),
+			appsvc.DotnetRunOptions{Setup: appsvc.RuntimeVersionSetup(9)},
 		); err != nil {
 			t.Fatalf("BuildDotnetRunSpec() error = %v", err)
 		}

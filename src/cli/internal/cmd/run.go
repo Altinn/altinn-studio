@@ -116,6 +116,7 @@ func (c *RunCommand) UsageFor(commandPath string) string {
 		"  --image-tag IMAGE     Use a specific app container image tag (container mode)",
 		"  --pull                Pull app container image before start (container mode)",
 		"  --skip-build          Skip building the app before start",
+		"  --runtime-version N   Give the app runtime version N's setup, instead of the one Studio's rules give it",
 		"  --startup-timeout DURATION",
 		fmt.Sprintf("                       Wait duration for app startup (default %s)", defaultAppStartupTimeout),
 		"  --json                Output as JSON (requires --detach)",
@@ -134,6 +135,8 @@ type runFlags struct {
 	devFrontend    bool
 	skipBuild      bool
 	jsonOutput     bool
+	// runtimeVersion is the runtime version the developer names, or zero to ask Studio's rules.
+	runtimeVersion int
 }
 
 type runDetachedOutput struct {
@@ -220,6 +223,7 @@ func (c *RunCommand) parseRunFlags(args []string, commandPath string) (runFlags,
 	fs.BoolVar(&flags.skipBuild, "skip-build", false, "Skip building the app before start")
 	fs.DurationVar(&flags.startupTimeout, "startup-timeout", defaultAppStartupTimeout, "Wait duration for app startup")
 	fs.BoolVar(&flags.jsonOutput, "json", false, "Output as JSON")
+	fs.IntVar(&flags.runtimeVersion, "runtime-version", 0, runtimeVersionFlagUsage)
 
 	var cmdArgs, dotnetArgs []string
 	for i, arg := range args {
@@ -254,6 +258,9 @@ func validateRunFlags(flags runFlags) error {
 	}
 	if flags.startupTimeout < time.Second {
 		return fmt.Errorf("%w: --startup-timeout must be at least 1s", ErrInvalidFlagValue)
+	}
+	if flags.runtimeVersion < 0 {
+		return fmt.Errorf("%w: --runtime-version must be a runtime version, such as 9", ErrInvalidFlagValue)
 	}
 	return nil
 }
@@ -380,6 +387,26 @@ func (c *RunCommand) runTarget(
 	}
 }
 
+// localSetup is the setup the app gets, which a refused app does not get.
+func (c *RunCommand) localSetup(ctx context.Context, appRoot string, flags runFlags) (appsvc.LocalSetup, error) {
+	if c.cfg == nil {
+		return appsvc.LocalSetup{}, errStudioctlConfigRequired
+	}
+	setup, err := resolveLocalSetup(
+		ctx,
+		c.out,
+		studioctlserver.NewClient(c.cfg),
+		ensureStudioctlServer(c.cfg),
+		appRoot,
+		flags.runtimeVersion,
+	)
+	if err != nil {
+		return appsvc.LocalSetup{}, err
+	}
+	c.out.Verbosef("Running the app with %s", setup)
+	return setup, nil
+}
+
 func runAppFrontendAssetBaseUrl(topology envtopology.Local, flags runFlags) string {
 	if !flags.devFrontend {
 		return ""
@@ -405,6 +432,10 @@ func (c *RunCommand) runDotnet(
 	flags runFlags,
 ) error {
 	appPath := target.Detection.AppRoot
+	setup, setupErr := c.localSetup(ctx, appPath, flags)
+	if setupErr != nil {
+		return setupErr
+	}
 	spec, specErr := c.service.BuildDotnetRunSpec(
 		ctx,
 		appPath,
@@ -415,6 +446,7 @@ func (c *RunCommand) runDotnet(
 			OTLPEndpoint:            c.collectorEndpoint(ctx, topology),
 			RandomHostPort:          flags.randomHostPort,
 			AppFrontendAssetBaseUrl: runAppFrontendAssetBaseUrl(topology, flags),
+			Setup:                   setup,
 		},
 	)
 	if specErr != nil {
@@ -1360,11 +1392,16 @@ func (c *RunCommand) runDocker(
 	flags runFlags,
 ) error {
 	result := target.Detection
+	setup, setupErr := c.localSetup(ctx, result.AppRoot, flags)
+	if setupErr != nil {
+		return setupErr
+	}
 	spec, specErr := c.service.BuildDockerRunSpec(result, args, topology, appsvc.DockerRunOptions{
 		OTLPEndpoint:            c.collectorEndpoint(ctx, topology),
 		ImageTag:                flags.imageTag,
 		RandomHostPort:          flags.randomHostPort,
 		AppFrontendAssetBaseUrl: runAppFrontendAssetBaseUrl(topology, flags),
+		Setup:                   setup,
 	})
 	if specErr != nil {
 		return fmt.Errorf("build docker run spec: %w", specErr)

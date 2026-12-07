@@ -30,7 +30,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- `studioctl app run` and `studioctl app env` write the app's runtime directory, with the runtime configuration and app secrets file runtime version 9 has, and name it in `ALTINN_RUNTIME_DIRECTORY`. The Maskinporten client and app codes move into it, and a v8 app still finds them through `RUNTIME_APP_SECRETS_DIR`.
+- `studioctl app run` and `studioctl app env` give the app the setup a deploy of it gets, by the rules Studio releases it by. A v8 app gets the variables it has today. An app on runtime version 9 gets its runtime directory, named in `ALTINN_RUNTIME_DIRECTORY`, with the runtime configuration, and the startup values of version 9 instead. `--runtime-version N` gives an app version N's setup without asking the rules, such as an app that references the libraries from a checkout. studioctl refuses to run an app whose runtime version is not clear, and warns about anything else that would stop Studio from releasing it. The Maskinporten client and app codes move into the runtime directory, where a v8 app still finds them through `RUNTIME_APP_SECRETS_DIR`.
 - `studioctl app run` and `studioctl app env` give the app its login page, `PlatformFrontendSettings:LoginUrl`, on localtest.
 - The notice that a newer `studioctl` is available no longer delays commands. studioctl looks for new releases in the background and shows what it found from the next command. ([#22302](https://github.com/Altinn/altinn-studio/pull/22302))
 - `studioctl app env` and other commands that use Docker or Podman answer faster. ([#22301](https://github.com/Altinn/altinn-studio/pull/22301))
