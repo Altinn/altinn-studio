@@ -50,6 +50,10 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
   const handleBodyChange = (e: ChangeEvent<HTMLTextAreaElement>) => setBody(e.currentTarget.value);
 
   const mutation = useCreateReleaseMutation(org, app);
+  const clearForm = () => {
+    setTagName('');
+    setBody('');
+  };
   const handleBuildVersionClick = async () => {
     if (versionNameValid(releases, tagName) && tagName !== '') {
       const { data: newBranchStatus, isError } = await getBranchStatus();
@@ -65,18 +69,15 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
           branch: branchName,
         },
         {
-          // The form is emptied at once, so that one click builds one version. A refused release gets back what
-          // was written, to build once the files are fixed.
+          // A refused release keeps what was written, to build once the files are fixed.
+          onSuccess: clearForm,
           onError: (error) => {
-            if (isReleaseRefusedError(error)) {
-              setTagName(tagName);
-              setBody(body);
+            if (!isReleaseRefusedError(error)) {
+              clearForm();
             }
           },
         },
       );
-      setTagName('');
-      setBody('');
     }
   };
 
@@ -84,7 +85,8 @@ export function CreateRelease({ branchName }: CreateReleaseProps) {
     Object.keys(appValidationResult?.errors ?? {}),
   );
   const validVersionName = tagName && versionNameValid(releases, tagName);
-  const canBuild = validVersionName;
+  // One build at a time, since the form shows only the latest refusal.
+  const canBuild = validVersionName && !mutation.isPending;
   const shouldShowMaskinportenScopesNotice =
     appVersion !== undefined &&
     repoOwnerIsServiceOwner &&
