@@ -14,7 +14,8 @@ export const NumberComponent = ({ baseComponentId, overrideDisplay }: PropsFromG
   const config = useComponentConfig(baseComponentId, 'Number');
   const value = useEvalExpression(config.value, numberValueDescriptor);
   const notANumber = useEvalOptionalText(
-    config.textResourceBindings?.notANumber,
+    // The schema allows null for a binding that is not set, and null must give the default text too.
+    config.textResourceBindings?.notANumber ?? undefined,
     Expressions.Number.textResourceBindings.notANumber,
   );
   const title = useEvalOptionalText(config.textResourceBindings?.title, Expressions.Number.textResourceBindings.title);

@@ -870,6 +870,8 @@
   "ux_editor.modal_properties_textResourceBindings_noActionRequiredPanelTitleHasSigned_add": "Add title after signing when no further action is required",
   "ux_editor.modal_properties_textResourceBindings_noActionRequiredPanelTitleNotSigned": "Title when the user is not required to sign",
   "ux_editor.modal_properties_textResourceBindings_noActionRequiredPanelTitleNotSigned_add": "Add title when the user is not required to sign",
+  "ux_editor.modal_properties_textResourceBindings_notANumber": "Text when the value is not a number",
+  "ux_editor.modal_properties_textResourceBindings_notANumber_add": "Add text when the value is not a number",
   "ux_editor.modal_properties_textResourceBindings_paginationBackButton": "Pagination back button",
   "ux_editor.modal_properties_textResourceBindings_paginationBackButton_add": "Add text for the pagination back button",
   "ux_editor.modal_properties_textResourceBindings_paginationNextButton": "Pagination next button",

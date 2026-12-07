@@ -203,6 +203,7 @@ export function stripNonProse(value) {
  */
 export const NORWEGIAN_SIGNAL_WORDS = new Set([
   'ikke',
+  'ikkje',
   'som',
   'og',
   'til',

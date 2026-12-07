@@ -33,6 +33,17 @@ describe('NumberComponent', () => {
     expect(screen.queryByText('Ikke et tall')).not.toBeInTheDocument();
   });
 
+  it('shows the default text when the notANumber binding is null', async () => {
+    await render({
+      component: {
+        value: ['divide', 10, 0],
+        textResourceBindings: { title: 'The title', notANumber: null as unknown as undefined },
+      },
+    });
+
+    expect(screen.getByText('Ikke et tall')).toBeInTheDocument();
+  });
+
   it('renders nothing when there is no value', async () => {
     await render({
       component: { value: ['dataModel', 'missing'], textResourceBindings: { title: 'The title', notANumber: 'N/A' } },

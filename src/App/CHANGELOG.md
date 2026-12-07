@@ -18,7 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- Breaking: `["divide"]` returns NaN (not a number) when the divisor is zero, where it failed. `plus`, `minus`, `multiply`, `divide`, `average` and `if` return NaN when they get it, and `concat` and `formatNumber` write it as “Not a number”. Other functions fail, and a calculation does not write it. ([#22346](https://github.com/Altinn/altinn-studio/pull/22346))
+- Breaking: `["divide"]` returns NaN (not a number) when the divisor is zero, where it failed. `plus`, `minus`, `multiply`, `divide`, `average`, `if` and `isNaN` accept NaN as an argument: arithmetic on NaN gives NaN, and `if` returns the value it selects. `concat` and `formatNumber` write NaN as “Not a number”. Every other function fails when it gets NaN, and a calculation does not write it. ([#22346](https://github.com/Altinn/altinn-studio/pull/22346))
 - Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Breaking: The `TooFewDataElementsOfType` and `TooManyDataElementsOfType` validation issues no longer have the data type in `field`. It is in `customTextParameters.dataType`. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 
