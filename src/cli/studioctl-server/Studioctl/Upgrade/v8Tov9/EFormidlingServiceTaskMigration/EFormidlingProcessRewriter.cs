@@ -37,6 +37,9 @@ internal enum EFormidlingInsertResult
 /// </summary>
 internal sealed class EFormidlingProcessRewriter
 {
+    /// <summary>The id of the eFormidling service task the upgrade inserts to send after <paramref name="taskId"/>.</summary>
+    public static string EFormidlingTaskIdFor(string taskId) => $"EFormidlingTask_{taskId}";
+
     private readonly XDocument _doc;
     private readonly string _processFile;
     private readonly XNamespace _altinnNs = "http://altinn.no/process";
@@ -85,7 +88,7 @@ internal sealed class EFormidlingProcessRewriter
 
         var plane = _doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "BPMNPlane");
 
-        var eFormidlingTaskId = $"EFormidlingTask_{sendAfterTaskId}";
+        var eFormidlingTaskId = EFormidlingTaskIdFor(sendAfterTaskId);
         if (process.Elements().Any(e => e.Attribute("id")?.Value == eFormidlingTaskId))
         {
             // Satisfied, not skipped: typically from a previous migration run, so re-running the

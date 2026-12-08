@@ -1,4 +1,6 @@
 using System.Xml.Linq;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessRewiring;
 
@@ -10,7 +12,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessRewiring;
 /// with no action and a failed service task can only be retried, so the <c>reject</c> branch is never taken and the
 /// other one always is. A gateway with just those two branches is removed, and the service task leads straight to
 /// where the other branch went. Any other gateway is left for the developer, who knows which branch the task belongs
-/// on.
+/// on. So is a gateway after a task the upgrade inserted, on this run or an earlier one: it was written for the user
+/// task before it, where its <c>reject</c> branch is the user's choice.
 /// </summary>
 internal static class GatewayActionGatewayMigration
 {
@@ -52,6 +55,18 @@ internal static class GatewayActionGatewayMigration
             }
 
             reported.Add(gatewayId);
+            if (found.InsertedAfter is { } userTask)
+            {
+                messages.Todo(
+                    $"The exclusive gateway '{gatewayId}' routes on [\"gatewayAction\"] right after the "
+                        + $"{found.Type} service task '{ProcessXml.Id(found.Task)}', which the upgrade inserted after "
+                        + $"'{userTask}'. The gateway was written for '{userTask}', where a user chose its branch, and "
+                        + "in v9 the service task ends with no action, so the app does not build (ALTINNAPP1030). "
+                        + "Move the service task onto the branch that needs it, after the gateway."
+                );
+                continue;
+            }
+
             messages.Todo(
                 $"The exclusive gateway '{gatewayId}' routes on [\"gatewayAction\"] right after the "
                     + $"{found.Type} service task '{ProcessXml.Id(found.Task)}'. In v9 that task ends with no action, "
@@ -85,7 +100,7 @@ internal static class GatewayActionGatewayMigration
         "An exclusive gateway that routes on [\"gatewayAction\"] right after a pdf, subformPdf or eFormidling service "
         + "task fails the build (ALTINNAPP1030).";
 
-    private static (XElement Task, string Type, XElement Flow, XElement Gateway)? FindGateway(
+    private static (XElement Task, string Type, XElement Flow, XElement Gateway, string? InsertedAfter)? FindGateway(
         ProcessXml process,
         HashSet<string?> reported
     )
@@ -102,21 +117,46 @@ internal static class GatewayActionGatewayMigration
                     && !reported.Contains(ProcessXml.Id(gateway))
                     && process.RoutesOnGatewayAction(gateway)
                 )
-                    return (task, type, flow, gateway);
+                    return (task, type, flow, gateway, InsertedAfter(process, task, type));
             }
         }
 
         return null;
     }
 
+    /// <summary>
+    /// The task the upgrade inserted <paramref name="task"/> after, by the id it gives the tasks it inserts, or null.
+    /// The id tells them apart on a later run too, when they are in the process the step reads.
+    /// </summary>
+    private static string? InsertedAfter(ProcessXml process, XElement task, string type)
+    {
+        var id = ProcessXml.Id(task) ?? "";
+        foreach (var element in process.Process.Elements())
+        {
+            if (ProcessXml.Id(element) is not { } other || other == id)
+                continue;
+            var inserted = type switch
+            {
+                "pdf" => PdfProcessRewriter.PdfTaskIdFor(other),
+                "eFormidling" => EFormidlingProcessRewriter.EFormidlingTaskIdFor(other),
+                _ => null,
+            };
+            if (inserted == id)
+                return other;
+        }
+        return null;
+    }
+
     private static bool TryRemove(
         ProcessXml process,
-        (XElement Task, string Type, XElement Flow, XElement Gateway) found,
+        (XElement Task, string Type, XElement Flow, XElement Gateway, string? InsertedAfter) found,
         out string removal
     )
     {
         removal = "";
-        var (task, type, flow, gateway) = found;
+        var (task, type, flow, gateway, insertedAfter) = found;
+        if (insertedAfter is not null)
+            return false;
         var outgoing = process.Outgoing(gateway);
         if (process.Incoming(gateway) is not [var only] || only != flow || outgoing.Count != 2)
             return false;

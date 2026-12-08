@@ -235,12 +235,6 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateServiceTaskElements(projectFolder));
 
-        // After the service task elements, so it sees v8's pdf and eFormidling tasks as service tasks, and before the
-        // PDF and eFormidling migrations insert their own. A gateway after an inserted task was written for the user
-        // task before it, and its 'reject' branch is a user's choice there; the build reports it instead.
-        options.CancellationToken.ThrowIfCancellationRequested();
-        returnCode = CombineExitCodes(returnCode, await RemoveGatewayActionGateways(projectFolder));
-
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await CheckMaskinportenSettingsSection(scanner, projectFolder));
 
@@ -338,6 +332,10 @@ internal static class V8Tov9Upgrade
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateInsertedServiceTaskPolicy(projectFolder));
+
+        // After the PDF and eFormidling migrations, so it can name a gateway after a service task they inserted.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await RemoveGatewayActionGateways(projectFolder));
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await RemoveFeedbackTasksAfterFiksArkiv(projectFolder));

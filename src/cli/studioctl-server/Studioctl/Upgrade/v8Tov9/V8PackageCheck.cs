@@ -150,21 +150,28 @@ internal static class V8PackageCheck
         return packages;
     }
 
+    /// <summary>
+    /// Whether the restore asked for the versions the project file now writes. A reference the restore did not see,
+    /// such as one in a Release-only item group, says nothing either way; Altinn.App.Core must be there.
+    /// </summary>
     private static bool AsksForTheProjectsVersions(JsonNode? assets, Dictionary<string, string?> references)
     {
         var frameworks = (assets?["project"]?["frameworks"] as JsonObject)?.Select(f => f.Value).OfType<JsonObject>();
+        var sawCore = false;
         foreach (var framework in frameworks ?? [])
         {
             foreach (var (id, version) in references)
             {
                 if (version is null || !NuGetVersion.TryParse(version, out var written))
                     continue;
-                var asked = framework["dependencies"]?[id]?["version"]?.GetValue<string>();
-                if (asked is null || !VersionRange.TryParse(asked, out var range) || range.MinVersion != written)
+                if (framework["dependencies"]?[id]?["version"]?.GetValue<string>() is not { } asked)
+                    continue;
+                if (!VersionRange.TryParse(asked, out var range) || range.MinVersion != written)
                     return false;
+                sawCore |= string.Equals(id, "Altinn.App.Core", StringComparison.OrdinalIgnoreCase);
             }
         }
 
-        return true;
+        return sawCore || !references.ContainsKey("Altinn.App.Core");
     }
 }

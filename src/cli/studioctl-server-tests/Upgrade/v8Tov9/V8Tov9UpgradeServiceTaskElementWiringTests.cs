@@ -97,15 +97,21 @@ public sealed class V8Tov9UpgradeServiceTaskElementWiringTests : IDisposable
         );
         _app.Write("appsettings.json", """{ "AppSettings": { "EnableEFormidling": true } }""");
 
-        var report = await Upgrade();
+        // A second run sees the inserted task in the process it reads, and must tell it apart all the same.
+        foreach (var _ in new[] { 1, 2 })
+        {
+            var report = await Upgrade();
 
-        var process = _app.Read("config/process/process.bpmn");
-        Assert.Contains("<altinn:taskType>eFormidling</altinn:taskType>", process, StringComparison.Ordinal);
-        Assert.Contains("id=\"Gateway_1\"", process, StringComparison.Ordinal);
-        Assert.Equal(
-            "No gateway routes on gatewayAction after a pdf, subformPdf or eFormidling task",
-            MessagesOf(report, "Gateways after service tasks")
-        );
+            var process = _app.Read("config/process/process.bpmn");
+            Assert.Contains("<bpmn:serviceTask id=\"EFormidlingTask_Task_2\"", process, StringComparison.Ordinal);
+            Assert.Contains("id=\"Gateway_1\"", process, StringComparison.Ordinal);
+            Assert.StartsWith(
+                "The exclusive gateway 'Gateway_1' routes on [\"gatewayAction\"] right after the eFormidling service "
+                    + "task 'EFormidlingTask_Task_2', which the upgrade inserted after 'Task_2'.",
+                MessagesOf(report, "Gateways after service tasks"),
+                StringComparison.Ordinal
+            );
+        }
     }
 
     private void WriteProject() =>
