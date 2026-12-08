@@ -51,8 +51,8 @@ services:
       - |
         # Remove k8s-specific config baked into the image. The entrypoint adds preview's server, without TLS.
         rm -f /etc/nginx/extra-upstreams/* /etc/nginx/extra-locations/* /etc/nginx/extra-servers/* /etc/nginx/ssl/* /etc/nginx/logging/* /etc/nginx/preview-servers-k8s/* /etc/nginx/preview-ssl/*
-        # The container runtime's DNS server, which preview's route asks for preview's address
-        export PREVIEW_RESOLVER="$$(awk '$$1 == "nameserver" && $$2 ~ /^[0-9.]+$$/ { print $$2; exit }' /etc/resolv.conf)"
+        # The container runtime's DNS server, which nginx asks for preview's address
+        export RESOLVER="$$(awk '$$1 == "nameserver" && $$2 ~ /^[0-9.]+$$/ { print $$2; exit }' /etc/resolv.conf)"
         [ "$$DEVELOP_BACKEND" = "1" ] && export DESIGNER_HOST="host.docker.internal:5000"
         # Override SPA hosts and disable rewrite for vite dev servers
         disable_rewrite() { sed -i "s/$$1   *1/$$1   0/" /etc/nginx/nginx.conf.template; }
