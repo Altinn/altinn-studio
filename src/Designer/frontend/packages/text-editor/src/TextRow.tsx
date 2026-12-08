@@ -83,6 +83,13 @@ export const TextRow = ({
             <p>{t('schema_editor.textRow-deletion-text')}</p>
           </AltinnConfirmDialog>
         )}
+        {!showDeleteButton && (
+          <span
+            className={classes.deleteButtonPlaceholder}
+            aria-hidden='true'
+            data-testid='text-row-delete-button-placeholder'
+          />
+        )}
       </StudioTable.Cell>
       {selectedLanguages.map((lang) => {
         let translation = textRowEntries.find((e) => e.lang === lang);
