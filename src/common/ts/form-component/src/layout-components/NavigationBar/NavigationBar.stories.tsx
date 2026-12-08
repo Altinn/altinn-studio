@@ -1,9 +1,9 @@
-import { withComponentGrid } from '@app/form-component/layout-components/common/storybook';
 import { fn } from 'storybook/test';
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { NavigationBar } from './NavigationBar';
+import type { PropCategories } from '../common/storybook';
 import type { NavigationBarProps } from './NavigationBar';
 
 export const NAVIGATION_BAR_PROP_CATEGORIES = {

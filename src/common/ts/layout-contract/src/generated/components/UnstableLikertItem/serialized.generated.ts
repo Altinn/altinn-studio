@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export type CompUnstableLikertItemSerialized = {
   type: 'UnstableLikertItem';
@@ -8,4 +8,4 @@ export type CompUnstableLikertItemSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: b64070d172cc32ced99591c8f9c034716ba2da64f5c1d19f67846caa2466f3c3
+// Source hash: a70b36d773d58aae18611ecae2b8cf26a41aefc3fd231ad213802cb67cb29544

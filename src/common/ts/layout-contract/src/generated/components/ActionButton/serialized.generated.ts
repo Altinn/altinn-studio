@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export type ActionButtonStyle = 'primary' | 'secondary';
 
@@ -11,4 +11,4 @@ export type CompActionButtonSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 5836f28f32ae9a82489830ba746028aded3db40f7d17cebd977ac1677ee9d9c4
+// Source hash: 1b125504000f7a8fcba4ea7ad709c8f641526b8f5487fb4fb38683f9d0e85710

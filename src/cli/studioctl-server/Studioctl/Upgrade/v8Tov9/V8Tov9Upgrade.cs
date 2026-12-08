@@ -4,6 +4,7 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.DatepickerMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.NavigationButtonsMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
@@ -142,6 +143,10 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await RemoveUnusedPdfFormatters(scanner));
 
+        // Also before the other C# rewrites: the scenarios bind against the same v8 compilation.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, ApplyKnownScenarios(scanner));
+
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateOpenApiNamespace(scanner));
 
@@ -192,6 +197,11 @@ internal static class V8Tov9Upgrade
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, MigrateExclusiveGatewaySignature(scanner, options.CancellationToken));
+
+        // Before the lifecycle step, so that it counts a DefineStart, DefineEnd or DefineAbandon this one moved to the
+        // lifecycle builder as the task's own, instead of adding a second.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, MigratePreviewPipelines(scanner, options.CancellationToken));
         returnCode = CombineExitCodes(returnCode, MigrateProcessTaskLifecycle(scanner, options.CancellationToken));
 
         options.CancellationToken.ThrowIfCancellationRequested();
@@ -333,6 +343,9 @@ internal static class V8Tov9Upgrade
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await WarnCustomTaskTypes(projectFolder));
+
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await MigrateRemoveHiddenDataSetting(projectFolder, projectFile));
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateFiksArkivSettings(projectFolder));
@@ -1002,9 +1015,37 @@ internal static class V8Tov9Upgrade
     }
 
     /// <summary>
-    /// Gives app implementations of <c>IProcessTask</c> the <c>DefineStart</c>, <c>DefineEnd</c> and <c>DefineAbandon</c>
-    /// members v9 runs instead of the removed <c>Start</c>, <c>End</c> and <c>Abandon</c>, each running the v8 method
-    /// as one stage, and makes an explicit implementation of a removed member the type's own method.
+    /// Moves pipelines written for an earlier v9 preview to the current API: <c>DefineExecute</c> takes
+    /// <c>PipelineBuilder.ServiceTask</c> and composes <c>Stage</c> and <c>ExternalStage</c>, and <c>DefineStart</c>,
+    /// <c>DefineEnd</c> and <c>DefineAbandon</c> take <c>PipelineBuilder.Lifecycle</c>, all returning nothing.
+    /// </summary>
+    static int MigratePreviewPipelines(CSharpSourceScanner scanner, CancellationToken cancellationToken)
+    {
+        UpgradeConsole.BeginStep("Pipelines from an earlier v9 preview");
+        try
+        {
+            var result = new PreviewPipelineMigration(scanner).Migrate(cancellationToken);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No pipelines from an earlier v9 preview to update",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error migrating pipelines from an earlier v9 preview", ex);
+        }
+    }
+
+    /// <summary>
+    /// Moves app implementations of <c>IProcessTask</c> off the removed <c>Start</c>, <c>End</c> and <c>Abandon</c>:
+    /// removes one that does nothing, and gives one that does work a <c>DefineStart</c>, <c>DefineEnd</c> or
+    /// <c>DefineAbandon</c> beside it that stops the build until the work is ported to stages. An explicit
+    /// implementation of a removed member becomes the type's own method.
     /// </summary>
     static int MigrateProcessTaskLifecycle(CSharpSourceScanner scanner, CancellationToken cancellationToken)
     {
@@ -1163,6 +1204,34 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error removing unused IPdfFormatter implementations", ex);
+        }
+    }
+
+    /// <summary>
+    /// Every scenario binds symbols, so without the app's v8 compilation nothing is checked, and the step says so rather
+    /// than claiming the app is clean.
+    /// </summary>
+    static int ApplyKnownScenarios(CSharpSourceScanner scanner)
+    {
+        UpgradeConsole.BeginStep("Known scenarios");
+        if (!scanner.HasSemanticModels)
+        {
+            UpgradeConsole.Skip("Not checked without the app's v8 compilation");
+            return ExitSuccess;
+        }
+
+        try
+        {
+            var result = new KnownScenarioMigration(scanner).Migrate();
+            return ReportMigrationResult(
+                result,
+                cleanText: "No code matches a known scenario",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error applying known scenarios", ex);
         }
     }
 
@@ -2214,26 +2283,27 @@ internal static class V8Tov9Upgrade
     }
 
     /// <summary>
-    /// Job 12: warn about feedback tasks sitting behind service tasks - a v8 waiting pattern the v9
-    /// implicit waiting step makes redundant. Advisory only (never rewrites the process); runs after
+    /// Job 12: warn about feedback tasks: those behind service tasks are a v8 waiting pattern the v9
+    /// implicit waiting step makes redundant, and an instance waiting in one for a receipt at the first
+    /// v9 deploy won't move on. Advisory only (never rewrites the process); runs after
     /// the PDF/eFormidling migrations so service tasks they insert are included in the analysis.
     /// </summary>
     static async Task<int> WarnFeedbackTasksBehindServiceTasks(string projectFolder)
     {
-        UpgradeConsole.BeginStep("Feedback tasks behind service tasks");
+        UpgradeConsole.BeginStep("Feedback tasks");
         try
         {
             var advisor = new ProcessAdvisories.FeedbackAfterServiceTaskAdvisor(projectFolder);
             var result = advisor.Analyze();
             return ReportMigrationResult(
                 result,
-                cleanText: "No feedback tasks behind service tasks found",
+                cleanText: "No feedback tasks found",
                 cleanStatus: UpgradeMessageStatus.Skip
             );
         }
         catch (Exception ex)
         {
-            return Fail("Error checking for feedback tasks behind service tasks", ex);
+            return Fail("Error checking feedback tasks", ex);
         }
     }
 
@@ -2296,6 +2366,30 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error setting onProcessEnd.confirm", ex);
+        }
+    }
+
+    /// <summary>
+    /// Sets AppSettings:RemoveHiddenData to false when the app has not chosen a value and its layouts can
+    /// hide bound data, keeping the v8 behavior. Runs after every step that converts, moves or removes
+    /// layouts, so it judges and names the files v9 reads.
+    /// </summary>
+    static async Task<int> MigrateRemoveHiddenDataSetting(string projectFolder, string projectFile)
+    {
+        UpgradeConsole.BeginStep("Hidden data removal");
+        try
+        {
+            var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
+            var result = await RemoveHiddenDataSettingMigration.Migrate(projectFolder, appFolder);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No hidden fields hold data, or RemoveHiddenData is already set",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error setting RemoveHiddenData", ex);
         }
     }
 

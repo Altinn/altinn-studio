@@ -1,9 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  IDataModelReference,
-  IRawOption,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, IDataModelReference, IRawOption } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompUnstableLikertExternal extends ComponentBase {
   type: 'UnstableLikert';
@@ -54,4 +51,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 277600733efc8b7b87767ec55374729749392925c0be7b01b78e5178feb2d55b
+// Source hash: 2f3c019f279078ec4eb08a76166e032db04636ae1d26261e5ac03aaf5fa80dcd

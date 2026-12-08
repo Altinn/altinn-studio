@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NpgsqlTypes;
 using WorkflowEngine.Data.Constants;
+using WorkflowEngine.Data.Context;
+using WorkflowEngine.Data.Entities;
 using WorkflowEngine.Models;
 using WorkflowEngine.Telemetry;
 using WorkflowEngine.Telemetry.Extensions;
@@ -238,6 +240,12 @@ internal sealed partial class EngineRepository
             await using var context = await dbContextFactory.CreateDbContextAsync(cancellationToken);
             var normalizedNs = WorkflowNamespace.Normalize(ns);
 
+            // One database snapshot for the heads and their statuses, for the reason GetCollectionDetails gives
+            await using var transaction = await context.Database.BeginTransactionAsync(
+                IsolationLevel.RepeatableRead,
+                cancellationToken
+            );
+
             var entity = await context.WorkflowCollections.FirstOrDefaultAsync(
                 c => c.Key == key && c.Namespace == normalizedNs,
                 cancellationToken
@@ -246,54 +254,9 @@ internal sealed partial class EngineRepository
             if (entity is null)
                 return null;
 
-            // Fetch statuses for the head workflow IDs. The step counts are correlated subqueries
-            // (cheap for a head set) giving consumers a progress indication without a per-workflow
-            // lookup.
-            var headStatuses =
-                entity.Heads.Length > 0
-                    ? await context
-                        .Workflows.Where(w => entity.Heads.Contains(w.Id))
-                        .Select(w => new CollectionHeadStatus
-                        {
-                            DatabaseId = w.Id,
-                            Status = w.Status,
-                            Labels = w.Labels,
-                            StepsCompleted = w.Steps.Count(s => s.Status == PersistentItemStatus.Completed),
-                            StepsTotal = w.Steps.Count,
-                            CreatedAt = w.CreatedAt,
-                            ResumedAt = w.ResumedAt,
-                            WaitingReason =
-                                w.Status == PersistentItemStatus.Waiting
-                                    ? w
-                                        .Steps.Where(s => s.Status == PersistentItemStatus.Waiting)
-                                        .OrderBy(s => s.ProcessingOrder)
-                                        .Select(s => s.LastDeferReason)
-                                        .FirstOrDefault()
-                                    : null,
-                            FailedAttempts =
-                                w.Steps.Where(s => s.Status != PersistentItemStatus.Completed)
-                                    .OrderBy(s => s.ProcessingOrder)
-                                    .Select(s => (int?)s.RequeueCount)
-                                    .FirstOrDefault()
-                                ?? 0,
-                            FirstFailedAt = w
-                                .Steps.Where(s => s.Status != PersistentItemStatus.Completed)
-                                .OrderBy(s => s.ProcessingOrder)
-                                .Select(s => s.FirstFailedAt)
-                                .FirstOrDefault(),
-                        })
-                        .ToListAsync(cancellationToken)
-                    : [];
-
-            return new WorkflowCollectionDetailResponse
-            {
-                Key = entity.Key,
-                Namespace = entity.Namespace,
-                Heads = headStatuses,
-                CurrentTime = timeProvider.GetUtcNow(),
-                CreatedAt = entity.CreatedAt,
-                UpdatedAt = entity.UpdatedAt,
-            };
+            var heads = await GetHeadStatuses(context, entity.Heads, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return ToDetailResponse(entity, heads, timeProvider.GetUtcNow());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -306,6 +269,121 @@ internal sealed partial class EngineRepository
             throw;
         }
     }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyDictionary<CollectionId, WorkflowCollectionDetailResponse>> GetCollectionDetails(
+        IReadOnlyCollection<CollectionId> collections,
+        CancellationToken cancellationToken = default
+    )
+    {
+        using var activity = Metrics.Source.StartActivity(
+            "EngineRepository.GetCollectionDetails",
+            tags: [(TelemetryAttributes.BatchSize, collections.Count)]
+        );
+        using var slot = await limiter.AcquireDbSlot(activity?.Context, cancellationToken);
+
+        try
+        {
+            await using var context = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+            // The heads and their statuses are two statements. Under READ COMMITTED a head could be replaced by a
+            // continuation and complete between them, which would show the collection settled while it still runs.
+            await using var transaction = await context.Database.BeginTransactionAsync(
+                IsolationLevel.RepeatableRead,
+                cancellationToken
+            );
+
+            var (keys, namespaces) = collections.Select(c => (c.Key, c.Namespace)).Distinct().ToArray().Unzip();
+            var entities = await context
+                .WorkflowCollections.FromSql(
+                    $"""
+                    SELECT wc.*
+                    FROM unnest({keys}, {namespaces})
+                        AS t(key, namespace)
+                    JOIN engine.workflow_collections wc USING (key, namespace)
+                    """
+                )
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+
+            var heads = await GetHeadStatuses(context, [.. entities.SelectMany(e => e.Heads)], cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            var now = timeProvider.GetUtcNow();
+            return entities.ToDictionary(
+                e => new CollectionId(e.Namespace, e.Key),
+                e => ToDetailResponse(e, heads, now)
+            );
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            activity?.Errored(ex);
+            logger.FailedToFetchWorkflows(ex.Message, ex);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The step counts are correlated subqueries (cheap for a head set) giving consumers a progress indication
+    /// without a per-workflow lookup.
+    /// </summary>
+    private static async Task<Dictionary<Guid, CollectionHeadStatus>> GetHeadStatuses(
+        EngineDbContext context,
+        Guid[] headIds,
+        CancellationToken cancellationToken
+    ) =>
+        headIds.Length > 0
+            ? await context
+                .Workflows.Where(w => headIds.Contains(w.Id))
+                .Select(w => new CollectionHeadStatus
+                {
+                    DatabaseId = w.Id,
+                    Status = w.Status,
+                    Labels = w.Labels,
+                    StepsCompleted = w.Steps.Count(s => s.Status == PersistentItemStatus.Completed),
+                    StepsTotal = w.Steps.Count,
+                    CreatedAt = w.CreatedAt,
+                    ResumedAt = w.ResumedAt,
+                    WaitingReason =
+                        w.Status == PersistentItemStatus.Waiting
+                            ? w
+                                .Steps.Where(s => s.Status == PersistentItemStatus.Waiting)
+                                .OrderBy(s => s.ProcessingOrder)
+                                .Select(s => s.LastDeferReason)
+                                .FirstOrDefault()
+                            : null,
+                    FailedAttempts =
+                        w.Steps.Where(s => s.Status != PersistentItemStatus.Completed)
+                            .OrderBy(s => s.ProcessingOrder)
+                            .Select(s => (int?)s.RequeueCount)
+                            .FirstOrDefault()
+                        ?? 0,
+                    FirstFailedAt = w
+                        .Steps.Where(s => s.Status != PersistentItemStatus.Completed)
+                        .OrderBy(s => s.ProcessingOrder)
+                        .Select(s => s.FirstFailedAt)
+                        .FirstOrDefault(),
+                })
+                .ToDictionaryAsync(h => h.DatabaseId, cancellationToken)
+            : [];
+
+    private static WorkflowCollectionDetailResponse ToDetailResponse(
+        WorkflowCollectionEntity entity,
+        Dictionary<Guid, CollectionHeadStatus> heads,
+        DateTimeOffset now
+    ) =>
+        new()
+        {
+            Key = entity.Key,
+            Namespace = entity.Namespace,
+            Heads = [.. entity.Heads.Where(heads.ContainsKey).Select(id => heads[id])],
+            CurrentTime = now,
+            CreatedAt = entity.CreatedAt,
+            UpdatedAt = entity.UpdatedAt,
+        };
 
     /// <inheritdoc/>
     public async Task<CursorPaginatedResult> GetActiveWorkflows(
@@ -757,6 +835,84 @@ internal sealed partial class EngineRepository
             logger.SuccessfullyFetchedWorkflows(counts.Sum(x => x.Count));
 
             return new WorkflowStatusCounts(byStatus, scheduled);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            activity?.Errored(ex);
+            logger.FailedToFetchWorkflows(ex.Message, ex);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Each branch reads only the statuses it counts, from <c>ix_workflows_namespace_status_incomplete</c>,
+    /// <c>ix_workflows_namespace_status_failed</c> and the enqueued rows, so the statement grows with the incomplete
+    /// and failed workflows and never reads the completed and abandoned ones that fill the table.
+    /// </summary>
+    /// <remarks>
+    /// Every status is counted by one branch, the enqueued ones split by whether they start in the future, and the
+    /// branches share the statement's snapshot, so a workflow that changes status during the read is counted once.
+    /// </remarks>
+    internal const string IncompleteAndFailedWorkflowCountsSql = $"""
+        SELECT namespace, status, false AS scheduled, COUNT(*)::int
+        FROM engine.workflows
+        WHERE status IN ({PersistentItemStatusMap.IncompleteSqlList})
+          AND status <> {PersistentItemStatusMap.EnqueuedSqlLiteral}
+        GROUP BY namespace, status
+        UNION ALL
+        SELECT namespace, status, false AS scheduled, COUNT(*)::int
+        FROM engine.workflows
+        WHERE status IN ({PersistentItemStatusMap.FailedSqlList})
+        GROUP BY namespace, status
+        UNION ALL
+        SELECT namespace, {PersistentItemStatusMap.EnqueuedSqlLiteral} AS status,
+               COALESCE(start_at > @now, false) AS scheduled, COUNT(*)::int
+        FROM engine.workflows
+        WHERE status = {PersistentItemStatusMap.EnqueuedSqlLiteral}
+        GROUP BY namespace, scheduled
+        """;
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<NamespaceStatusCount>> CountIncompleteAndFailedWorkflowsByNamespace(
+        CancellationToken cancellationToken = default
+    )
+    {
+        using var activity = Metrics.Source.StartActivity(
+            "EngineRepository.CountIncompleteAndFailedWorkflowsByNamespace"
+        );
+        activity?.DontRecord();
+        using var slot = await limiter.AcquireDbSlot(activity?.Context, cancellationToken);
+
+        try
+        {
+            logger.CountingWorkflows("incomplete and failed, per namespace");
+
+            await using var cmd = dataSource.CreateCommand(IncompleteAndFailedWorkflowCountsSql);
+            cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", timeProvider.GetUtcNow()));
+
+            var counts = new List<NamespaceStatusCount>();
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+#pragma warning disable CA1849, S6966 // Synchronous GetFieldValue is intentional - data is already buffered after ReadAsync
+                counts.Add(
+                    new NamespaceStatusCount(
+                        reader.GetString(0),
+                        (PersistentItemStatus)reader.GetInt32(1),
+                        reader.GetBoolean(2),
+                        reader.GetInt32(3)
+                    )
+                );
+#pragma warning restore CA1849, S6966
+            }
+
+            logger.SuccessfullyFetchedWorkflows(counts.Sum(x => x.Count));
+
+            return counts;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

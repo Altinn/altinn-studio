@@ -139,6 +139,7 @@ internal sealed class AccessPackageHarness : IDisposable
             new TenorDataRepository(settings),
             settings,
             new MemoryCache(new MemoryCacheOptions()),
+            LocalTest.Tests.TestData.FakeAltinnOrgs.Client(),
             NullLogger<TestDataService>.Instance
         );
 

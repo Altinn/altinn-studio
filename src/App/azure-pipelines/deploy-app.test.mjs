@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+
+import { LAST_RUNTIME_RING } from '../../../.github/scripts/construct-environments.mjs';
 
 // Run the actual pipeline step, not a second implementation of its merge logic.
 const pipeline = JSON.parse(
@@ -217,7 +219,7 @@ test('reject environment names containing path separators', (t) => {
   assert.match(result.stdout, /Invalid environment name/);
 });
 
-test('pod annotations name the Studio deploy that runs', (t) => {
+function generateOverrides(t) {
   const overridesStep = pipeline.steps.find(
     (step) => step.displayName === 'Generate overrides file.',
   );
@@ -244,12 +246,136 @@ test('pod annotations name the Studio deploy that runs', (t) => {
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
 
-  const overrides = JSON.parse(
+  return JSON.parse(
     execFileSync('yq', ['-o=json', '.', join(artifact, pipeline.variables.OVERRIDES_FILE)]),
   );
+}
+
+test('pod annotations name the Studio deploy that runs', (t) => {
+  const overrides = generateOverrides(t);
   assert.deepEqual(overrides.podAnnotations, {
     'altinn.studio/deployment-id': '42',
     'altinn.studio/build-id': '1234',
     'altinn.studio/source-environment': 'prod',
   });
+});
+
+test('apps read Application Insights from the cluster, not from the deploy', (t) => {
+  const { image } = generateOverrides(t);
+  assert.deepEqual(image.envFrom, [
+    { configMapRef: { name: 'apps-runtime-common-config-env' } },
+    { secretRef: { name: 'apps-runtime-common-secrets-env' } },
+    { secretRef: { name: 'apps-runtime-telemetry-env', optional: true } },
+  ]);
+  // An inline variable would win over the Secret.
+  assert.deepEqual(
+    image.environment.map((variable) => variable.name),
+    [
+      'PlatformSettings__SubscriptionKey',
+      'AppSettings__AppInsightsRoleName',
+      'AppSettings__AppVersion',
+    ],
+  );
+});
+
+test('the runtime version is read from the label the contract names', (t) => {
+  const labelsStep = pipeline.steps.find(
+    (step) => step.displayName === 'Extract app scopes from docker image',
+  );
+  assert.ok(labelsStep?.inputs.inlineScript, 'the step that reads the labels must exist');
+  const contract = JSON.parse(
+    readFileSync(new URL('../../common/app-contract/app-contract.json', import.meta.url), 'utf8'),
+  );
+  const dir = mkdtempSync(join(tmpdir(), 'deployment-labels-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'az'), '#!/bin/sh\n');
+  writeFileSync(
+    join(dir, 'docker'),
+    '#!/bin/sh\n[ "$1" = image ] && printf \'%s\\n\' "$LABELS" || true\n',
+  );
+  chmodSync(join(dir, 'az'), 0o755);
+  chmodSync(join(dir, 'docker'), 0o755);
+
+  const result = spawnSync('bash', ['-c', labelsStep.inputs.inlineScript], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${dir}:${process.env.PATH}`,
+      APP_OWNER: 'ttd',
+      RELEASE_NAME: 'ttd-my-app',
+      TAGNAME: '9cf6fc1',
+      LABELS: JSON.stringify({ [contract.imageLabels.runtimeVersion]: '9' }),
+    },
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /^##vso\[task\.setvariable variable=RUNTIME_VERSION;\]9$/m);
+});
+
+// Runs the render step with a stand-in docker, which records how it was called.
+function render(t, docker) {
+  const renderStep = pipeline.steps.find(
+    (step) => step.displayName === 'Render the HelmRelease of a release with a runtime version',
+  );
+  assert.ok(renderStep?.inputs.script, 'the render step must exist');
+  const dir = mkdtempSync(join(tmpdir(), 'deployment-render-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'bin'));
+  writeFileSync(join(dir, 'bin', 'docker'), `#!/bin/sh\n${docker}\n`);
+  chmodSync(join(dir, 'bin', 'docker'), 0o755);
+  const result = spawnSync('bash', ['-c', renderStep.inputs.script], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      ...pipeline.variables,
+      PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+      CALLS: join(dir, 'calls'),
+      SUBSCRIPTION_KEY: 'the-key',
+      APP_OWNER: 'ttd',
+      APP_REPO: 'my-app',
+      APP_ENVIRONMENT: 'tt02',
+      STUDIO_ENVIRONMENT: 'prod',
+      RELEASE_NAME: 'ttd-my-app',
+      TAGNAME: '9cf6fc1',
+      DEPLOYMENT_ID: '42',
+      BUILD_BUILDID: '1234',
+    },
+  });
+  const calls = readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n');
+  return { ...result, calls };
+}
+
+test("the last ring's renderer renders offline, with the key only in its environment", (t) => {
+  const result = render(
+    t,
+    `echo "$* key=\${SUBSCRIPTION_KEY:-}" >> "$CALLS"
+case "$1" in
+  image) echo "\${APPRELEASE_IMAGE%:*}@sha256:abc" ;;
+  run) mkdir -p "$FLUX_ARTIFACT_DIR" && printf 'spec:\\n  values:\\n    platformProxy:\\n      subscriptionKey: the-key\\n' > "$FLUX_ARTIFACT_DIR/$HELMRELEASE_FILE" ;;
+esac`,
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const image = `ghcr.io/altinn/altinn-studio/runtime-apprelease:${LAST_RUNTIME_RING}`;
+  assert.equal(pipeline.variables.APPRELEASE_IMAGE, image);
+  assert.match(
+    result.stdout,
+    /^Renderer: ghcr\.io\/altinn\/altinn-studio\/runtime-apprelease@sha256:abc$/m,
+  );
+  const run = result.calls.find((call) => call.startsWith('run '));
+  assert.ok(run, result.calls.join('\n'));
+  assert.match(run, new RegExp(` --network none .* --env SUBSCRIPTION_KEY .* ${image} render `));
+  assert.match(run, / key=the-key$/);
+  assert.equal(run.replace(/ key=the-key$/, '').includes('the-key'), false);
+  assert.equal((result.stdout + result.stderr).includes('the-key'), false);
+});
+
+test('before the last ring has a renderer, a release with a runtime version fails and says why', (t) => {
+  const result = render(t, `echo "$*" >> "$CALLS"; [ "$1" != pull ]`);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /is not published\. .* has tagged the last ring\./);
+  assert.equal(
+    result.calls.some((call) => call.startsWith('run ')),
+    false,
+  );
 });

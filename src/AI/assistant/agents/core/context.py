@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from datetime import date
 
 from agents.altinn.app_version import V8_PROFILE, AppVersionProfile
-from shared.config.base_config import get_config
 from shared.utils.spotlight import FORM_SPEC_TAG, wrap_untrusted
 
 _IDENTITY = """\
@@ -29,7 +28,8 @@ _OPERATING_PRINCIPLES = """\
 - **Batch independent work into one turn.**  Reads (`read_file`, `altinn_*`) parallelise — fire all the lookups you'll need at once.  **Writes to DIFFERENT files also batch:** when you're creating `Side1.json`, `Side2.json`, and `resource.nb.json`, emit all three `write_file` calls in the same turn.  Each one targets a different path, so they don't conflict, and you collapse three LLM round-trips into one.  Serialize only when a later write *depends on the result of an earlier one* (e.g. an `edit_file` whose `old_string` was just inserted by another edit, or two edits to the same file).
 - **Act, don't narrate.**  Wall-clock time is dominated by the tokens you emit, and the user is watching a progress indicator while you type.  Keep any text before tool calls to ONE short sentence.  Never draft file contents, JSON, or multi-step plans in prose — decide, then emit the `write_file`/`edit_file` calls directly.  Long explanations belong in the final message only, and even there stay brief.
 - **Don't guess what the user meant.**  Nothing checks a request for clarity before it reaches you.  When the request does not say what to change, and reading the app does not settle it, ask before you edit anything: end the turn with a short message that says what you found and offers the readings you see.  A terse request is clear when the app leaves only one reading: \"gjør feltet obligatorisk\" in an app with one field is clear.
-- **Stop on real blockers.**  If you genuinely cannot accomplish the goal safely (missing context, ambiguous request, conflicting state), say so in a final message instead of guessing."""
+- **Stop on real blockers.**  If you genuinely cannot accomplish the goal safely (missing context, ambiguous request, conflicting state), say so in a final message instead of guessing.
+- **Personal identifiers are masked.**  You see each national identity number, D-number, email address and phone number as a placeholder such as `MASKED_EMAIL_1`.  Write the placeholder where its value belongs, in a tool call or in your answer: the value takes its place before the tool runs and before the user reads the answer.  Don't ask the user for the value behind a placeholder."""
 
 
 _ALTINN_ANATOMY_INTRO = """\
@@ -111,12 +111,6 @@ Before adding or modifying any component in a layout, call `altinn_layout_props(
 - `old_string matches N times` → broaden context or set `replace_all=true`.
 - `verify_changes` flags a rule → targeted `edit_file`, don't blanket-discard.
 - A file went wrong → `discard_file_changes(path)`; other files stay."""
-
-
-# Only when `PREVIEW_CHECK_ENABLED` is on.
-_PREVIEW_CHECK = """\
-## Render check before you finish
-In this deployment, the good ending has one more step: after `commit_session_branch` succeeds, run `preview_render_check` once before the final assistant message.  This replaces "you are done" after the commit in *When you are done*.  Its description says what to do when a page fails."""
 
 
 # A session that starts read-only and then gets permission keeps the
@@ -227,16 +221,13 @@ class SessionContext:
 
 def stable_prefix_sections(profile: AppVersionProfile) -> tuple[str, ...]:
     """The deployment-static part of the actor's system prompt, for one app version."""
-    sections = (
+    return (
         _IDENTITY,
         _OPERATING_PRINCIPLES,
         _altinn_anatomy(profile),
         _critical_rules(profile),
         _TOOL_USE,
     )
-    if get_config().PREVIEW_CHECK_ENABLED:
-        sections += (_PREVIEW_CHECK,)
-    return sections
 
 
 def _altinn_anatomy(profile: AppVersionProfile) -> str:

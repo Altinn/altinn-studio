@@ -368,7 +368,7 @@ public class MaskinportenClientTests
         var request = Assert.Single(requests);
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal(
-            "http://localhost:5101/Home/GetTestOrgToken?org=ttd&orgNumber=991825827&authenticationLevel=3&scopes=a%20b",
+            "http://localhost:5101/Home/GetTestOrgToken?org=ttd&authenticationLevel=3&scopes=a%20b",
             request.RequestUri?.AbsoluteUri
         );
     }

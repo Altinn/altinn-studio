@@ -402,8 +402,7 @@ public class ProcessingStatusAcquirerTests
                 new ModelSerializationService(null!),
                 appMetadata.Object,
                 Mock.Of<IAppModel>(),
-                _signer,
-                Mock.Of<IProcessReader>(r => r.GetProcessTasks() == new List<ProcessTask>())
+                _signer
             );
             WorkflowEngineService
                 .Setup(service =>
@@ -605,12 +604,12 @@ public class ProcessingStatusAcquirerTests
                 {
                     CommandKey = ProcessingStatusAcquirer.Key,
                     Payload = payload,
-                    Actor = new Actor { UserId = PartyId, Language = "nb" },
                     WorkflowId = WorkflowId,
                     StepId = stepId,
                     ExecutionReferenceTime = _executionReferenceTime,
                     State = state,
                 },
+                new Actor { UserId = PartyId, Language = "nb" },
                 state,
                 payload is null ? null : "process-chain",
                 CancellationToken.None

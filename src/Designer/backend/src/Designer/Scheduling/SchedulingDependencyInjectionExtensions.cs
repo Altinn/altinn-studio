@@ -5,6 +5,7 @@ using Altinn.Studio.Designer.Models.ContactPoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Quartz;
+using Quartz.Impl;
 
 namespace Altinn.Studio.Designer.Scheduling;
 
@@ -100,8 +101,10 @@ public static class SchedulingDependencyInjectionExtensions
 
             if (schedulingSettings.RepositoryCleanup.Enabled)
             {
+                // A run killed with its pod, such as by a deploy, runs again on another pod. The rerun scans from the
+                // start, with the full limits and timeout of a run.
                 configure.AddJob<RepositoryCleanupJob>(options =>
-                    options.WithIdentity(RepositoryCleanupJobConstants.JobName)
+                    options.WithIdentity(RepositoryCleanupJobConstants.JobName).RequestRecovery()
                 );
 
                 configure.AddTrigger(options =>
@@ -120,6 +123,9 @@ public static class SchedulingDependencyInjectionExtensions
                 PostgreSQLSettings postgresSettings = configuration
                     .GetSection(nameof(PostgreSQLSettings))
                     .Get<PostgreSQLSettings>();
+                // Every start gets a new instance id, as a killed scheduler's jobs are recovered only once its id
+                // stops checking in. Quartz warns that node affinity needs a stable id; it is not used here.
+                configure.SchedulerId = StdSchedulerFactory.AutoGenerateInstanceId;
                 configure.UsePersistentStore(s =>
                 {
                     s.UseSystemTextJsonSerializer();
@@ -177,6 +183,12 @@ public static class SchedulingDependencyInjectionExtensions
         string sectionPath = $"{nameof(SchedulingSettings)}:{nameof(SchedulingSettings.RepositoryCleanup)}";
         ValidateRange(settings.RetentionDays, MaximumRetentionDays, $"{sectionPath}:{nameof(settings.RetentionDays)}");
         ValidatePositive(settings.MaxRepositoriesPerRun, $"{sectionPath}:{nameof(settings.MaxRepositoriesPerRun)}");
+        ValidatePositive(settings.MaxLeftoversPerRun, $"{sectionPath}:{nameof(settings.MaxLeftoversPerRun)}");
+        ValidateRange(
+            settings.LeftoverGracePeriodHours,
+            MaximumRetentionDays * 24,
+            $"{sectionPath}:{nameof(settings.LeftoverGracePeriodHours)}"
+        );
         ValidatePositive(settings.DeletionRetryAttempts, $"{sectionPath}:{nameof(settings.DeletionRetryAttempts)}");
         ValidatePositive(
             settings.DeletionRetryDelayMilliseconds,

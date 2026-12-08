@@ -1,8 +1,8 @@
-import { withComponentGrid } from '@app/form-component/layout-components/common/storybook';
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Audio } from './Audio';
+import type { PropCategories } from '../common/storybook';
 import type { AudioProps } from './Audio';
 
 export const AUDIO_PROP_CATEGORIES = {

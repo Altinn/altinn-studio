@@ -5423,7 +5423,7 @@
           {
             "name": "dataElementId",
             "in": "query",
-            "description": "The subform data element to preview. Required when previewing a subform PDF service task.",
+            "description": "The subform data element to preview. Required when previewing a subform PDF service task. Without taskId, it selects the subform PDF service task for its data type.",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -8168,52 +8168,10 @@
       },
       "ActionType": {
         "enum": [
-          0,
-          1
+          "ProcessAction",
+          "ServerAction"
         ],
-        "type": "integer",
-        "format": "int32"
-      },
-      "Actor": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "orgId": {
-            "type": "string",
-            "nullable": true
-          },
-          "authenticationLevel": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "nationalIdentityNumber": {
-            "type": "string",
-            "nullable": true
-          },
-          "systemUserId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          },
-          "systemUserOwnerOrgNo": {
-            "type": "string",
-            "nullable": true
-          },
-          "systemUserName": {
-            "type": "string",
-            "nullable": true
-          },
-          "language": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
+        "type": "string"
       },
       "Address": {
         "type": "object",
@@ -8340,7 +8298,6 @@
       },
       "AppCallbackPayload": {
         "required": [
-          "actor",
           "commandKey",
           "executionReferenceTime",
           "stepId",
@@ -8350,9 +8307,6 @@
         "properties": {
           "commandKey": {
             "type": "string"
-          },
-          "actor": {
-            "$ref": "#/components/schemas/Actor"
           },
           "payload": {
             "type": "string",

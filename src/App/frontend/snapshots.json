@@ -160,6 +160,7 @@
       "TestCustomButtonInput": null,
       "TestCustomButtonReadOnlyInput": null,
       "neverValidatedInput": null,
+      "LanguageFromProcessDataRead": null,
       "CustomSimple": null,
       "CustomNamed": null,
       "CustomSecondary": null,

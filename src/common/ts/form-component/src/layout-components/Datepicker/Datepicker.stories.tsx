@@ -1,10 +1,10 @@
-import { withComponentGrid } from '@app/form-component/layout-components/common/storybook';
 import { useArgs } from 'storybook/preview-api';
 import { fn } from 'storybook/test';
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Datepicker } from './Datepicker';
+import type { PropCategories } from '../common/storybook';
 import type { DatepickerProps } from './Datepicker';
 
 /**

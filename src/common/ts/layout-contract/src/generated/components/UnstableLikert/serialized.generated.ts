@@ -1,9 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  IRawDataModelBinding,
-  IRawOption,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, IRawDataModelBinding, IRawOption } from '../../common.generated';
 
 export interface IDataModelBindingsUnstableLikert {
   group: IRawDataModelBinding;
@@ -26,4 +22,4 @@ export type CompUnstableLikertSerialized = {
   children: string[];
 } & ComponentBase;
 
-// Source hash: 3f416da92af720f948b1f82ea316a8a87b0e4d93b62c172643b1b60f5b404879
+// Source hash: f7997dcc765476ce82bd5f6e01eb8ad6ec8b79ad5e7dc92d66301088eaee9b51
