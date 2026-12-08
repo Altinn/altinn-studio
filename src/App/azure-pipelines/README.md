@@ -34,4 +34,4 @@ node --test src/App/azure-pipelines/deploy-app.test.mjs
 
 Run from the repository root. The tests execute the pipeline's shell steps with registry doubles and an unusable
 Docker command. The [app chart tests](../../../charts/app/README.md) additionally compare rendered manifests with
-fixtures; run `make -C charts/app test` with Go and Helm installed.
+fixtures; run `make -C charts/app test` with Go, Helm and `kubectl` installed.
