@@ -139,7 +139,8 @@ state, such as a lease on a completed row to isolate a guard, says why with `[Br
 
 A test uses an engine database when its class takes a fixture that implements `IEngineDatabaseFixture`, such as
 `PostgresFixture` or `EngineAppFixture<Program>`. A test class that starts its own container implements the interface
-itself.
+itself. A test class or fixture that holds a `PostgreSqlContainer` without implementing it fails every test that uses
+it, so a new database cannot go unchecked.
 
 To add an invariant, add its name and query branch to `EngineInvariants`, and a case to `EngineInvariantsTests` that
 breaks it and nothing else. That test fails until the case exists, because a check that never fires passes either way.

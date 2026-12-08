@@ -142,5 +142,6 @@ never breaks a safety promise.
 - Races are covered by tests written for each race we know of, such as `CancellationDeferralRaceTests`. Nothing
   explores interleavings we have not thought of.
 - Liveness is not checked beyond the tests that name it.
-- A test runs the invariant check only when its class, or a fixture it takes, implements `IEngineDatabaseFixture`.
+- The invariant check finds a test's database through `IEngineDatabaseFixture`, and fails a test whose class or fixture
+  holds a `PostgreSqlContainer` without it. A database a test reaches some other way goes unchecked.
 - `IEngineRepository.UpdateWorkflow` writes a status without matching the lease. Only tests call it.

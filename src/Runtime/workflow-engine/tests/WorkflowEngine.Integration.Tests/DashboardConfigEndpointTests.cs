@@ -10,11 +10,13 @@ namespace WorkflowEngine.Integration.Tests;
 /// <summary>
 /// A database for hosts that each test boots with settings of its own.
 /// </summary>
-public sealed class DashboardConfigDatabaseFixture : IAsyncLifetime
+public sealed class DashboardConfigDatabaseFixture : IAsyncLifetime, IEngineDatabaseFixture
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
 
     public string ConnectionString => _postgres.GetConnectionString();
+
+    public string EngineConnectionString => ConnectionString;
 
     public async ValueTask InitializeAsync()
     {

@@ -39,13 +39,15 @@ public sealed class CheckEngineInvariantsAttribute : BeforeAfterTestAttribute
     {
         if (TestContext.Current.TestClassInstance is IEngineDatabaseFixture own)
             return [own];
+        RequireInterfaceIfOwnsDatabase(testClass, testClass);
 
         var fixtureTypes = testClass
             .GetConstructors()
             .SelectMany(c => c.GetParameters())
             .Select(p => p.ParameterType)
-            .Where(typeof(IEngineDatabaseFixture).IsAssignableFrom)
-            .Distinct();
+            .Distinct()
+            .Where(type => !RequireInterfaceIfOwnsDatabase(testClass, type))
+            .Where(typeof(IEngineDatabaseFixture).IsAssignableFrom);
 
         var databases = new List<IEngineDatabaseFixture>();
         foreach (var type in fixtureTypes)
@@ -59,6 +61,27 @@ public sealed class CheckEngineInvariantsAttribute : BeforeAfterTestAttribute
         }
         return databases;
     }
+
+    /// <summary>
+    /// Fails when <paramref name="type"/> starts a PostgreSQL container but does not implement
+    /// <see cref="IEngineDatabaseFixture"/>, so a new database cannot slip past the check unnoticed.
+    /// </summary>
+    /// <returns>False, so it can filter a sequence.</returns>
+    private static bool RequireInterfaceIfOwnsDatabase(Type testClass, Type type)
+    {
+        if (typeof(IEngineDatabaseFixture).IsAssignableFrom(type) || !OwnsPostgresContainer(type))
+            return false;
+
+        throw new InvalidOperationException(
+            $"{type.Name}, used by {testClass.Name}, starts a database but does not implement "
+                + $"{nameof(IEngineDatabaseFixture)}, so the engine invariants cannot be checked on it. Implement it, "
+                + "or mark the tests with [BreaksEngineInvariants]."
+        );
+    }
+
+    private static bool OwnsPostgresContainer(Type type) =>
+        type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Any(f => f.FieldType.FullName == "Testcontainers.PostgreSql.PostgreSqlContainer");
 }
 
 /// <summary>
