@@ -1,0 +1,239 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Altinn.Studio.Designer.Configuration;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
+using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
+using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Services;
+using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.Services.Implementation;
+using Altinn.Studio.Designer.Services.Models;
+using LibGit2Sharp;
+using Medallion.Threading.FileSystem;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Xunit;
+using Commit = LibGit2Sharp.Commit;
+using Signature = LibGit2Sharp.Signature;
+
+namespace Designer.Tests.Services;
+
+public sealed class RepositoryGcServiceTests : IDisposable
+{
+    private readonly string _rootDirectory = Directory.CreateTempSubdirectory().FullName;
+
+    [Fact]
+    public async Task RunGcAsync_PacksAClonePastTheThreshold()
+    {
+        string repositoryPath = CreateRepositoryWithLooseObjects("many-objects", looseObjectsInSample: 2);
+        string headCommit = ReadHeadCommit(repositoryPath);
+        RepositoryGcService service = CreateService(CreateSettings());
+
+        RepositoryGcResult result = await service.RunGcAsync();
+
+        Assert.Equal(new RepositoryGcResult(1, 1, 0, 0, 0), result);
+        Assert.Equal(0, CountLooseObjects(repositoryPath));
+        Assert.Single(Directory.GetFiles(Path.Combine(repositoryPath, ".git", "objects", "pack"), "*.pack"));
+        using var repository = new Repository(repositoryPath);
+        Assert.Equal(headCommit, repository.Head.Tip.Sha);
+        Assert.All(repository.Head.Tip.Tree, entry => Assert.NotNull(((Blob)entry.Target).GetContentText()));
+    }
+
+    [Fact]
+    public async Task RunGcAsync_LeavesAClonePastNeitherThreshold()
+    {
+        string repositoryPath = CreateRepositoryWithLooseObjects("few-objects", looseObjectsInSample: 1);
+        int looseObjects = CountLooseObjects(repositoryPath);
+        RepositoryGcService service = CreateService(CreateSettings());
+
+        RepositoryGcResult result = await service.RunGcAsync();
+
+        Assert.Equal(new RepositoryGcResult(1, 0, 0, 0, 0), result);
+        Assert.Equal(looseObjects, CountLooseObjects(repositoryPath));
+    }
+
+    [Fact]
+    public async Task RunGcAsync_PacksAClonePastThePackLimit()
+    {
+        string repositoryPath = CreateRepositoryWithLooseObjects("many-packs", looseObjectsInSample: 1);
+        SchedulingSettings settings = CreateSettings();
+        for (int pack = 0; pack <= settings.RepositoryCleanup.GcAutoPackLimit; pack++)
+        {
+            AddCommitInItsOwnPack(repositoryPath, pack);
+        }
+        RepositoryGcService service = CreateService(settings);
+
+        RepositoryGcResult result = await service.RunGcAsync();
+
+        Assert.Equal(new RepositoryGcResult(1, 1, 0, 0, 0), result);
+        Assert.Single(Directory.GetFiles(Path.Combine(repositoryPath, ".git", "objects", "pack"), "*.pack"));
+    }
+
+    [Fact]
+    public async Task RunGcAsync_SkipsALockedClone()
+    {
+        string repositoryPath = CreateRepositoryWithLooseObjects("locked", looseObjectsInSample: 2);
+        int looseObjects = CountLooseObjects(repositoryPath);
+        var lockService = new Mock<ILockService>();
+        lockService
+            .Setup(service =>
+                service.AcquireRepoUserWideLockAsync(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(new TimeoutException());
+        RepositoryGcService service = CreateService(CreateSettings(), lockService.Object);
+
+        RepositoryGcResult result = await service.RunGcAsync();
+
+        Assert.Equal(new RepositoryGcResult(1, 0, 0, 1, 0), result);
+        Assert.Equal(looseObjects, CountLooseObjects(repositoryPath));
+    }
+
+    [Fact]
+    public async Task RunGcAsync_CountsClonesPastTheRunLimit()
+    {
+        CreateRepositoryWithLooseObjects("first", looseObjectsInSample: 2);
+        CreateRepositoryWithLooseObjects("second", looseObjectsInSample: 2);
+        SchedulingSettings settings = CreateSettings();
+        settings.RepositoryCleanup.MaxGcPerRun = 1;
+        RepositoryGcService service = CreateService(settings);
+
+        RepositoryGcResult result = await service.RunGcAsync();
+
+        Assert.Equal(new RepositoryGcResult(2, 1, 0, 0, 1), result);
+    }
+
+    [Fact]
+    public async Task RunGcAsync_CountsAFailedGcAndGoesOn()
+    {
+        string brokenRepository = CreateRepositoryWithLooseObjects("broken", looseObjectsInSample: 2);
+        File.AppendAllText(Path.Combine(brokenRepository, ".git", "config"), "\n[[not a section\n");
+        string goodRepository = CreateRepositoryWithLooseObjects("good", looseObjectsInSample: 2);
+        RepositoryGcService service = CreateService(CreateSettings());
+
+        RepositoryGcResult result = await service.RunGcAsync();
+
+        Assert.Equal(new RepositoryGcResult(2, 1, 1, 0, 0), result);
+        Assert.Equal(0, CountLooseObjects(goodRepository));
+    }
+
+    public void Dispose()
+    {
+        Directory.Delete(_rootDirectory, recursive: true);
+    }
+
+    private static SchedulingSettings CreateSettings() =>
+        new()
+        {
+            RepositoryCleanup = new RepositoryCleanupSettings
+            {
+                GcAutoThreshold = 256,
+                GcAutoPackLimit = 3,
+                MaxGcPerRun = 10,
+                GcTimeoutMinutes = 1,
+                LockTimeoutSeconds = 1,
+            },
+        };
+
+    private RepositoryGcService CreateService(SchedulingSettings settings, ILockService lockService = null)
+    {
+        if (lockService is null)
+        {
+            string lockDirectory = Path.Combine(_rootDirectory, ".locks");
+            Directory.CreateDirectory(lockDirectory);
+            lockService = new LockService(new FileDistributedSynchronizationProvider(new DirectoryInfo(lockDirectory)));
+        }
+
+        var candidateSource = new RepositoryCleanupCandidateSource(
+            new ServiceRepositorySettings { RepositoryLocation = _rootDirectory },
+            new CustomTemplateSettings(),
+            new RepositoryFileTimestampScanner(NullLogger<RepositoryFileTimestampScanner>.Instance),
+            NullLogger<RepositoryCleanupCandidateSource>.Instance
+        );
+        return new RepositoryGcService(
+            settings,
+            candidateSource,
+            lockService,
+            new GitCommandLine(),
+            NullLogger<RepositoryGcService>.Instance
+        );
+    }
+
+    /// <summary>
+    /// Commits blobs until the object folder git samples, <c>17</c>, holds the given number of loose objects. Git
+    /// estimates 256 loose objects for each.
+    /// </summary>
+    private string CreateRepositoryWithLooseObjects(string name, int looseObjectsInSample)
+    {
+        string repositoryPath = Path.Combine(_rootDirectory, "test-user", "ttd", name);
+        Repository.Init(repositoryPath);
+        using var repository = new Repository(repositoryPath);
+        var tree = new TreeDefinition();
+        string samplePath = Path.Combine(repositoryPath, ".git", "objects", "17");
+        for (int index = 0; SampledLooseObjects(samplePath) < looseObjectsInSample; index++)
+        {
+            using var content = new MemoryStream(System.Text.Encoding.UTF8.GetBytes($"{name} {index}"));
+            Blob blob = repository.ObjectDatabase.CreateBlob(content);
+            tree.Add($"file-{index}.txt", blob, Mode.NonExecutableFile);
+        }
+
+        CommitTree(repository, tree, "Add files");
+        // The tree and commit can land in the sample folder too.
+        if (SampledLooseObjects(samplePath) < looseObjectsInSample)
+        {
+            throw new InvalidOperationException("The sample folder lost objects.");
+        }
+
+        return repositoryPath;
+    }
+
+    private static void AddCommitInItsOwnPack(string repositoryPath, int index)
+    {
+        using (var repository = new Repository(repositoryPath))
+        {
+            var tree = TreeDefinition.From(repository.Head.Tip);
+            using var content = new MemoryStream(System.Text.Encoding.UTF8.GetBytes($"pack {index}"));
+            tree.Add($"pack-{index}.txt", repository.ObjectDatabase.CreateBlob(content), Mode.NonExecutableFile);
+            CommitTree(repository, tree, $"Pack {index}");
+            repository.ObjectDatabase.Pack(
+                new PackBuilderOptions(Path.Combine(repositoryPath, ".git", "objects", "pack")),
+                builder => builder.AddRecursively(repository.Head.Tip)
+            );
+        }
+    }
+
+    private static void CommitTree(Repository repository, TreeDefinition tree, string message)
+    {
+        var signature = new Signature("test-user", "test-user@example.com", DateTimeOffset.UnixEpoch);
+        Commit[] parents = repository.Head.Tip is null ? [] : [repository.Head.Tip];
+        Commit commit = repository.ObjectDatabase.CreateCommit(
+            signature,
+            signature,
+            message,
+            repository.ObjectDatabase.CreateTree(tree),
+            parents,
+            prettifyMessage: true
+        );
+        repository.Refs.Add(repository.Head.CanonicalName, commit.Id, allowOverwrite: true);
+    }
+
+    private static string ReadHeadCommit(string repositoryPath)
+    {
+        using var repository = new Repository(repositoryPath);
+        return repository.Head.Tip.Sha;
+    }
+
+    private static int SampledLooseObjects(string samplePath) =>
+        Directory.Exists(samplePath) ? Directory.GetFiles(samplePath).Length : 0;
+
+    private static int CountLooseObjects(string repositoryPath) =>
+        Directory
+            .GetDirectories(Path.Combine(repositoryPath, ".git", "objects"))
+            .Where(directory => Path.GetFileName(directory).Length == 2)
+            .Sum(directory => Directory.GetFiles(directory).Length);
+}

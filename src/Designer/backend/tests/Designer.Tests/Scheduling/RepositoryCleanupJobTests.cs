@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
@@ -23,21 +24,25 @@ public class RepositoryCleanupJobTests
     }
 
     [Fact]
-    public async Task Execute_InvokesRepositoryCleanupService()
+    public async Task Execute_DeletesInactiveRepositoriesThenRunsGc()
     {
+        var calls = new List<string>();
         var cleanupService = new Mock<IRepositoryCleanupService>();
         cleanupService
             .Setup(service => service.DeleteInactiveRepositoriesAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("cleanup"))
             .ReturnsAsync(new RepositoryCleanupResult(1, 1, 0, 0, 0, 0));
-        var job = new RepositoryCleanupJob(cleanupService.Object, new SchedulingSettings());
+        var gcService = new Mock<IRepositoryGcService>();
+        gcService
+            .Setup(service => service.RunGcAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("gc"))
+            .ReturnsAsync(new RepositoryGcResult(1, 1, 0, 0, 0));
+        var job = new RepositoryCleanupJob(cleanupService.Object, gcService.Object, new SchedulingSettings());
         var context = new Mock<IJobExecutionContext>();
         context.SetupGet(instance => instance.CancellationToken).Returns(CancellationToken.None);
 
         await job.Execute(context.Object);
 
-        cleanupService.Verify(
-            service => service.DeleteInactiveRepositoriesAsync(It.IsAny<CancellationToken>()),
-            Times.Once
-        );
+        Assert.Equal(["cleanup", "gc"], calls);
     }
 }

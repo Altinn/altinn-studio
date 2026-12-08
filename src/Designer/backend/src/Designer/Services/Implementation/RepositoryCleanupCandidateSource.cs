@@ -89,6 +89,35 @@ internal sealed class RepositoryCleanupCandidateSource
     }
 
     /// <summary>
+    /// Finds every local clone, active or not. <see cref="FindInactiveRepositories"/> warns about folders with invalid
+    /// names, so this skips them silently.
+    /// </summary>
+    public IEnumerable<RepositoryCleanupCandidate> FindRepositories(CancellationToken cancellationToken)
+    {
+        foreach (RepositoryFolder folder in EnumerateRepositoryFolders(cancellationToken))
+        {
+            if (
+                !folder.IsLeftover(out _, out _)
+                && AltinnRepoEditingContext.TryFromOrgRepoDeveloper(
+                    folder.Organization,
+                    folder.Repository,
+                    folder.Developer,
+                    out AltinnRepoEditingContext? editingContext
+                )
+                && IsGitRepository(folder.RepositoryPath)
+            )
+            {
+                yield return new RepositoryCleanupCandidate(
+                    editingContext,
+                    folder.DeveloperPath,
+                    folder.OrganizationPath,
+                    folder.RepositoryPath
+                );
+            }
+        }
+    }
+
+    /// <summary>
     /// Finds leftover repository folders renamed before the cutoff of their kind: a clone renamed for deletion is
     /// deleted once its background deletion has had time to end, and a backup of a replaced clone once it is as old
     /// as an inactive repository.

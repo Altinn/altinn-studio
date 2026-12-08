@@ -204,6 +204,14 @@ public static class SchedulingDependencyInjectionExtensions
             MaximumTimerDelayMinutes,
             $"{sectionPath}:{nameof(settings.JobTimeoutMinutes)}"
         );
+        ValidatePositive(settings.GcAutoThreshold, $"{sectionPath}:{nameof(settings.GcAutoThreshold)}");
+        ValidatePositive(settings.GcAutoPackLimit, $"{sectionPath}:{nameof(settings.GcAutoPackLimit)}");
+        ValidatePositive(settings.MaxGcPerRun, $"{sectionPath}:{nameof(settings.MaxGcPerRun)}");
+        ValidateRange(
+            settings.GcTimeoutMinutes,
+            MaximumTimerDelayMinutes,
+            $"{sectionPath}:{nameof(settings.GcTimeoutMinutes)}"
+        );
         if (!CronExpression.IsValidExpression(settings.CronExpression))
         {
             throw new InvalidOperationException(

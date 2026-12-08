@@ -14,14 +14,17 @@ namespace Altinn.Studio.Designer.Scheduling;
 public class RepositoryCleanupJob : IJob
 {
     private readonly IRepositoryCleanupService _repositoryCleanupService;
+    private readonly IRepositoryGcService _repositoryGcService;
     private readonly SchedulingSettings _schedulingSettings;
 
     public RepositoryCleanupJob(
         IRepositoryCleanupService repositoryCleanupService,
+        IRepositoryGcService repositoryGcService,
         SchedulingSettings schedulingSettings
     )
     {
         _repositoryCleanupService = repositoryCleanupService;
+        _repositoryGcService = repositoryGcService;
         _schedulingSettings = schedulingSettings;
     }
 
@@ -42,8 +45,9 @@ public class RepositoryCleanupJob : IJob
 
         try
         {
-            // The service puts its counts on the job's span.
+            // The services put their counts on the job's span.
             await _repositoryCleanupService.DeleteInactiveRepositoriesAsync(timeoutCancellationTokenSource.Token);
+            await _repositoryGcService.RunGcAsync(timeoutCancellationTokenSource.Token);
         }
         catch (OperationCanceledException exception)
             when (timeoutCancellationTokenSource.IsCancellationRequested

@@ -48,9 +48,27 @@ public class RepositoryCleanupSettings
     public int JobTimeoutMinutes { get; set; } = 120;
     public string CronExpression { get; set; } = "0 0 0 * * ?";
 
+    /// <summary>
+    /// Git's <c>gc.auto</c> for the clones: how many loose objects a clone has before the cleanup runs git gc in it.
+    /// Git's own default, 6700, suits a local disk. On a network share each loose object costs a round trip.
+    /// </summary>
+    public int GcAutoThreshold { get; set; } = 256;
+
+    /// <summary>
+    /// Git's <c>gc.autoPackLimit</c> for the clones: how many packs a clone has before the cleanup runs git gc in it.
+    /// </summary>
+    public int GcAutoPackLimit { get; set; } = 10;
+
+    /// <summary>
+    /// How many clones one run runs git gc in at most.
+    /// </summary>
+    public int MaxGcPerRun { get; set; } = 50;
+    public int GcTimeoutMinutes { get; set; } = 30;
+
     public TimeSpan RetentionPeriod => TimeSpan.FromDays(RetentionDays);
     public TimeSpan LeftoverGracePeriod => TimeSpan.FromHours(LeftoverGracePeriodHours);
     public TimeSpan LockTimeout => TimeSpan.FromSeconds(LockTimeoutSeconds);
     public TimeSpan JobTimeout => TimeSpan.FromMinutes(JobTimeoutMinutes);
     public TimeSpan DeletionRetryDelay => TimeSpan.FromMilliseconds(DeletionRetryDelayMilliseconds);
+    public TimeSpan GcTimeout => TimeSpan.FromMinutes(GcTimeoutMinutes);
 }
