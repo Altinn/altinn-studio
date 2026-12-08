@@ -79,73 +79,64 @@ http {
 
   # nginx's resolver doesn't read /etc/resolv.conf, so RESOLVER names the DNS server: the container runtime's locally,
   # and cluster DNS in the clusters. It doesn't apply the search domains either, so names it resolves in the clusters
-  # are fully qualified.
-  resolver ${RESOLVER} valid=10s ipv6=off;
+  # are fully qualified. valid is shorter than the time Designer keeps serving after it's told to stop, so a stopping
+  # pod leaves the upstreams below before it stops serving.
+  resolver ${RESOLVER} valid=2s ipv6=off;
   resolver_timeout 5s;
 
   # Each browser stays on one Designer pod. Each pod mounts the repository share with its own SMB client, which caches
   # a file's attributes for up to 30 seconds, while libgit2 reads a file by the size it gets from them. A request on
   # another pod right after a write, such as the current branch after a checkout, then fails to read HEAD.
-  # The hash of a random ID in a session cookie picks the pod, the same one for every upstream below, since their
-  # servers are the same pods. In the clusters, DESIGNER_SERVER_PARAMETERS is resolve, which keeps the pods'
-  # addresses current from the headless Service. The hash isn't consistent: nginx hashes consistently to a server name,
-  # and all the pods have one, the Service's. So when a pod comes or goes, browsers on the other pods can move too.
-  map $cookie_AltinnStudioDesignerAffinity $designer_affinity {
-    ""      $request_id;
-    default $cookie_AltinnStudioDesignerAffinity;
-  }
-
-  map $cookie_AltinnStudioDesignerAffinity $designer_affinity_cookie {
-    ""      "AltinnStudioDesignerAffinity=$request_id; Path=/; Secure; HttpOnly; SameSite=Lax";
-    default "";
-  }
-
+  # The cookie names the pod by its address, so it picks the same pod in every upstream below, since their servers are
+  # the same pods. In the clusters, DESIGNER_SERVER_PARAMETERS is resolve, which keeps the pods' addresses current from
+  # the headless Service. max_fails=0 keeps a pod in the upstream when a request to it fails or times out, so that one
+  # slow request doesn't move all of the pod's browsers; a pod that has stopped leaves it through DNS instead.
   upstream designer {
-    zone designer 64k;
-    hash $designer_affinity;
-    server ${DESIGNER_HOST} ${DESIGNER_SERVER_PARAMETERS};
+    zone designer 256k;
+    server ${DESIGNER_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream dashboard {
-    zone dashboard 64k;
-    hash $designer_affinity;
-    server ${DASHBOARD_HOST} ${DESIGNER_SERVER_PARAMETERS};
+    zone dashboard 256k;
+    server ${DASHBOARD_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream editor {
-    zone editor 64k;
-    hash $designer_affinity;
-    server ${EDITOR_HOST} ${DESIGNER_SERVER_PARAMETERS};
+    zone editor 256k;
+    server ${EDITOR_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream preview {
-    zone preview 64k;
-    hash $designer_affinity;
-    server ${PREVIEW_HOST} ${DESIGNER_SERVER_PARAMETERS};
+    zone preview 256k;
+    server ${PREVIEW_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream admin {
-    zone admin 64k;
-    hash $designer_affinity;
-    server ${ADMIN_HOST} ${DESIGNER_SERVER_PARAMETERS};
+    zone admin 256k;
+    server ${ADMIN_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream resourceadm {
-    zone resourceadm 64k;
-    hash $designer_affinity;
-    server ${RESOURCEADM_HOST} ${DESIGNER_SERVER_PARAMETERS};
+    zone resourceadm 256k;
+    server ${RESOURCEADM_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream info {
-    zone info 64k;
-    hash $designer_affinity;
-    server ${INFO_HOST} ${DESIGNER_SERVER_PARAMETERS};
+    zone info 256k;
+    server ${INFO_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream settings {
-    zone settings 64k;
-    hash $designer_affinity;
-    server ${SETTINGS_HOST} ${DESIGNER_SERVER_PARAMETERS};
+    zone settings 256k;
+    server ${SETTINGS_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream repositories {
@@ -197,8 +188,10 @@ http {
     # Like proxy_set_header, proxy_hide_header is only inherited by a location that declares
     # none of its own, so a location that declares one must restate this.
     proxy_hide_header X-Altinn-Route;
-    # Only routing reads it, and nothing logs it, so it needs no consent.
-    add_header Set-Cookie $designer_affinity_cookie always;
+    # A pod that has stopped but is still in DNS may not answer at all. Give up on it soon, and try another pod
+    # only when that happens quickly, so that a slow request isn't sent a second time.
+    proxy_connect_timeout 2s;
+    proxy_next_upstream_timeout 10s;
 
     include /etc/nginx/error-pages/*.conf;
 
