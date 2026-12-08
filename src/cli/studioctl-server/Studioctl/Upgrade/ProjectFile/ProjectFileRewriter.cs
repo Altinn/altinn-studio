@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using NuGet.Versioning;
@@ -8,7 +9,7 @@ namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
 /// <summary>
 /// Upgrade the csproj file
 /// </summary>
-internal sealed class ProjectFileRewriter
+internal sealed partial class ProjectFileRewriter
 {
     private static readonly (string Package, string[] RelPath)[] _packagesInfo =
     {
@@ -107,7 +108,7 @@ internal sealed class ProjectFileRewriter
     )
     {
         var target = NuGetVersion.Parse(_targetVersion);
-        var replaced = new List<PullRequestBuild>();
+        var replaced = new List<(string Package, string? Version, List<string> LeftOut, XElement Into)>();
         foreach (var package in AppPackageReferences().ToList())
         {
             var include = package.Attribute("Include")?.Value ?? "";
@@ -123,12 +124,12 @@ internal sealed class ProjectFileRewriter
                     { } same
                 )
                 {
-                    replaced.Add(new PullRequestBuild(include, VersionOf(package), MoveMetadata(package, same)));
+                    replaced.Add((include, VersionOf(package), MoveMetadata(package, same), same));
                     package.Remove();
                     continue;
                 }
 
-                replaced.Add(new PullRequestBuild(include, VersionOf(package), []));
+                replaced.Add((include, VersionOf(package), [], package));
                 package.SetAttributeValue("Include", name);
                 SetVersion(package, _targetVersion);
                 continue;
@@ -149,7 +150,7 @@ internal sealed class ProjectFileRewriter
         RewriteTargetFramework();
 
         await Save(cancellationToken);
-        return replaced;
+        return replaced.Select(r => new PullRequestBuild(r.Package, r.Version, r.LeftOut, VersionOf(r.Into))).ToList();
     }
 
     /// <summary>Removes every <c>PackageReference</c> to <paramref name="packageName"/>.</summary>
@@ -319,6 +320,10 @@ internal sealed class ProjectFileRewriter
                     var projectReference = new XElement("ProjectReference", new XAttribute("Include", relativePath));
                     if (package.Attribute("Condition") is { } condition)
                         projectReference.Add(new XAttribute("Condition", condition.Value));
+                    foreach (var attribute in package.Attributes().Where(a => IsReferenceMetadata(a.Name.LocalName)))
+                        projectReference.Add(new XAttribute(attribute));
+                    foreach (var element in package.Elements().Where(e => IsReferenceMetadata(e.Name.LocalName)))
+                        projectReference.Add(new XElement(element));
                     package.AddBeforeSelf(projectReference);
                 }
 
@@ -329,6 +334,10 @@ internal sealed class ProjectFileRewriter
         RewriteTargetFramework();
         await Save(cancellationToken);
     }
+
+    /// <summary>Metadata of a package reference that a project reference reads the same way.</summary>
+    private static bool IsReferenceMetadata(string name) =>
+        name is "Aliases" or "PrivateAssets" or "IncludeAssets" or "ExcludeAssets";
 
     private void IgnoreWarnings(params string[] warnings)
     {
@@ -359,7 +368,13 @@ internal sealed class ProjectFileRewriter
     /// <param name="LeftOut">
     /// Metadata of the pull request build that the released reference it was merged into sets to another value.
     /// </param>
-    internal sealed record PullRequestBuild(string Package, string? Version, IReadOnlyList<string> LeftOut);
+    /// <param name="ReleasedVersion">The version of the released reference that took its place.</param>
+    internal sealed record PullRequestBuild(
+        string Package,
+        string? Version,
+        IReadOnlyList<string> LeftOut,
+        string? ReleasedVersion
+    );
 
     /// <summary>The version a package reference names, as a <c>Version</c> attribute or element.</summary>
     internal static string? VersionOf(XElement package) =>
@@ -374,54 +389,64 @@ internal sealed class ProjectFileRewriter
 
     /// <summary>
     /// Moves a reference's metadata, such as <c>PrivateAssets</c>, onto another reference to the same package, where
-    /// that one does not set it. Metadata under a condition of its own is set apart from the same metadata without.
+    /// that one does not set it. Metadata under a condition of its own moves beside the other reference's when the two
+    /// conditions cannot hold at once, as with two values of one property.
     /// </summary>
-    /// <returns>The metadata the other reference sets to another value, which is left out.</returns>
+    /// <returns>The metadata the other reference sets to another value where both apply, which is left out.</returns>
     private static List<string> MoveMetadata(XElement from, XElement to)
     {
         var existing = MetadataOf(to);
         var leftOut = new List<string>();
-        foreach (var (key, value, source) in MetadataOf(from))
+        foreach (var item in MetadataOf(from))
         {
-            if (
-                existing.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase)) is
-                { Source: not null } set
-            )
+            var set = existing.Where(other => string.Equals(other.Name, item.Name, StringComparison.OrdinalIgnoreCase));
+            if (set.Any(other => other.Condition == item.Condition && other.Value == item.Value))
+                continue;
+            if (set.Any(other => !Exclusive(other.Condition, item.Condition)))
             {
-                if (set.Value != value)
-                    leftOut.Add($"{key}={value}");
+                leftOut.Add(
+                    item.Condition is null ? $"{item.Name}={item.Value}" : $"{item.Name}[{item.Condition}]={item.Value}"
+                );
                 continue;
             }
 
-            if (source is XAttribute attribute)
+            if (item.Source is XAttribute attribute)
                 to.SetAttributeValue(attribute.Name, attribute.Value);
             else
-                to.Add(new XElement((XElement)source));
+                to.Add(new XElement((XElement)item.Source));
         }
 
         return leftOut;
     }
 
-    private static List<(string Key, string Value, XObject Source)> MetadataOf(XElement package) =>
+    private static List<(string Name, string? Condition, string Value, XObject Source)> MetadataOf(XElement package) =>
         package
             .Attributes()
             .Where(a => a.Name.LocalName is not ("Include" or "Version" or "Condition"))
-            .Select(a => (a.Name.LocalName, a.Value.Trim(), (XObject)a))
+            .Select(a => (a.Name.LocalName, (string?)null, a.Value.Trim(), (XObject)a))
             .Concat(
                 package
                     .Elements()
                     .Where(e => e.Name.LocalName != "Version")
-                    .Select(e =>
-                        (
-                            e.Attribute("Condition")?.Value.Trim() is { } condition
-                                ? $"{e.Name.LocalName}[{condition}]"
-                                : e.Name.LocalName,
-                            e.Value.Trim(),
-                            (XObject)e
-                        )
-                    )
+                    .Select(e => (e.Name.LocalName, e.Attribute("Condition")?.Value.Trim(), e.Value.Trim(), (XObject)e))
             )
             .ToList();
+
+    [GeneratedRegex(
+        @"^'\$\((?<property>\w+)\)'\s*==\s*'(?<value>[^']*)'$",
+        RegexOptions.None,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex PropertyEquals();
+
+    /// <summary>Whether the two conditions cannot hold at once: each compares the same property to another value.</summary>
+    private static bool Exclusive(string? first, string? second) =>
+        first is not null
+        && second is not null
+        && PropertyEquals().Match(first) is { Success: true } a
+        && PropertyEquals().Match(second) is { Success: true } b
+        && string.Equals(a.Groups["property"].Value, b.Groups["property"].Value, StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(a.Groups["value"].Value, b.Groups["value"].Value, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The conditions on a reference and the elements around it, which decide when it applies.</summary>
     private static string EffectiveCondition(XElement element) =>

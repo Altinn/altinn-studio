@@ -578,6 +578,10 @@ internal sealed class ServiceTaskExecuteMigration
                         MethodDeclarationSyntax method => method.Identifier.ValueText == ResultName,
                         VariableDeclaratorSyntax variable => variable.Identifier.ValueText == ResultName,
                         ParameterSyntax parameter => parameter.Identifier.ValueText == ResultName,
+                        SingleVariableDesignationSyntax designation => designation.Identifier.ValueText == ResultName,
+                        ForEachStatementSyntax loop => loop.Identifier.ValueText == ResultName,
+                        CatchDeclarationSyntax caught => caught.Identifier.ValueText == ResultName,
+                        LocalFunctionStatementSyntax function => function.Identifier.ValueText == ResultName,
                         _ => false,
                     }
                 );

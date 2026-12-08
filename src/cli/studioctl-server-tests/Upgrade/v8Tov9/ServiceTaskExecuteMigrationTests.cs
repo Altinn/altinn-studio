@@ -1110,6 +1110,32 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         Assert.Contains("ServiceTaskResult.FailedAbortProcessNext()", File.ReadAllText(path), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void LeavesAFactoryCallThroughAPatternVariableNamedLikeTheResultWithoutACompilation()
+    {
+        var path = Write(
+            "App/Code/Matcher.cs",
+            """
+            namespace Altinn.App.Code;
+
+            public class AppResult
+            {
+                public object FailedAbortProcessNext() => this;
+            }
+
+            public static class Matcher
+            {
+                public static object Abort(object value) =>
+                    value is AppResult ServiceTaskResult ? ServiceTaskResult.FailedAbortProcessNext() : value;
+            }
+            """
+        );
+
+        Migrate(Scanner(semantic: false));
+
+        Assert.Contains("ServiceTaskResult.FailedAbortProcessNext()", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -71,10 +71,11 @@ internal sealed class ServiceTaskResultApiDetector
         {
             var pristine = _scanner.Files.ToDictionary(static file => file.RelativePath, StringComparer.Ordinal);
             var live = _liveView.Files.ToDictionary(static file => file.RelativePath, StringComparer.Ordinal);
+            var occurrences = new Dictionary<(string, string), (List<int>, List<(int Line, bool Ported)>)>();
             matches = matches
                 .Select(match =>
                     live.TryGetValue(match.RelativePath, out var liveFile)
-                        ? InLiveFile(match, pristine[match.RelativePath], liveFile)
+                        ? InLiveFile(match, pristine[match.RelativePath], liveFile, occurrences)
                         : null
                 )
                 .OfType<CSharpApiMatch>()
@@ -91,11 +92,21 @@ internal sealed class ServiceTaskResultApiDetector
     /// only when all of them were ported. When the rewrite changed their number, the match is kept at its line while
     /// the rewritten file still has the name.
     /// </summary>
-    private static CSharpApiMatch? InLiveFile(CSharpApiMatch match, ScannedCSharpFile pristine, ScannedCSharpFile live)
+    private static CSharpApiMatch? InLiveFile(
+        CSharpApiMatch match,
+        ScannedCSharpFile pristine,
+        ScannedCSharpFile live,
+        Dictionary<(string, string), (List<int>, List<(int Line, bool Ported)>)> occurrences
+    )
     {
         var name = match.Symbol[(match.Symbol.LastIndexOf('.') + 1)..];
-        var liveNames = Occurrences(live, name);
-        var pristineLines = Lines(pristine, name);
+        if (!occurrences.TryGetValue((match.RelativePath, name), out var found))
+        {
+            found = (Lines(pristine, name), Occurrences(live, name));
+            occurrences[(match.RelativePath, name)] = found;
+        }
+
+        var (pristineLines, liveNames) = found;
         if (pristineLines.Count != liveNames.Count || !pristineLines.Contains(match.Line))
             return liveNames.Any(static occurrence => !occurrence.Ported) ? match : null;
 
