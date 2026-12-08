@@ -9,7 +9,6 @@ import { UnstableLikertDef } from 'src/layout/UnstableLikert/config.def.generate
 import { UnstableLikertComponent } from 'src/layout/UnstableLikert/UnstableLikertComponent';
 import { UnstableLikertSummary } from 'src/layout/UnstableLikert/UnstableLikertSummary';
 import { isEveryQuestionAnswered } from 'src/layout/UnstableLikert/unstableLikertUtils';
-import { claimNonRepeatingChildren } from 'src/utils/layout/plugins/claimNonRepeatingChildren';
 import { validateDataModelBindingsAny } from 'src/utils/layout/validation/utils';
 import type { ComponentValidation } from 'src/features/validation';
 import type {
@@ -18,7 +17,6 @@ import type {
   PropsFromGenericComponent,
 } from 'src/layout';
 import type { IDataModelBindings } from 'src/layout/layout';
-import type { ChildClaimerProps } from 'src/layout/LayoutComponent';
 import type { Summary2Props } from 'src/layout/Summary2/SummaryComponent2/types';
 
 export class UnstableLikert extends UnstableLikertDef {
@@ -48,10 +46,6 @@ export class UnstableLikert extends UnstableLikertDef {
     return <UnstableLikertSummary {...props} />;
   }
 
-  claimChildren(props: ChildClaimerProps<'UnstableLikert'>): void {
-    claimNonRepeatingChildren(props, props.item.children, { componentType: 'UnstableLikert' });
-  }
-
   // Required applies to the whole table: every question must be answered.
   validateEmptyField({
     component,
@@ -62,8 +56,7 @@ export class UnstableLikert extends UnstableLikertDef {
       returnType: ExprVal.Boolean,
       defaultValue: false,
     });
-    const lookups = expressionDataSources.layout.getLookups();
-    const questionKeys = component.children.map((id) => lookups?.getComponent(id, 'UnstableLikertItem').key ?? '');
+    const questionKeys = component.questions.map((question) => question.key);
     const list = readDataFromState(formState, component.dataModelBindings?.group);
     if (!required || isEveryQuestionAnswered(list, component.category, questionKeys)) {
       return [];

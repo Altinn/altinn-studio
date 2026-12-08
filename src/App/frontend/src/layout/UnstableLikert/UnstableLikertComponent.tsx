@@ -15,7 +15,6 @@ import { LikertTitle } from 'src/layout/Likert/LikertComponent';
 import classes from 'src/layout/Likert/LikertComponent.module.css';
 import itemClasses from 'src/layout/LikertItem/LikertItemComponent.module.css';
 import { findAnswer, getAnswers } from 'src/layout/UnstableLikert/unstableLikertUtils';
-import { useLikertQuestions } from 'src/layout/UnstableLikert/useLikertQuestions';
 import { useIndexedId } from 'src/utils/layout/DataModelLocation';
 import { useComponentConfig, useDataModelBindingsFor } from 'src/utils/layout/hooks';
 import { useEvalExpression, useEvalOptionalText } from 'src/utils/layout/useEvalExpression';
@@ -56,7 +55,6 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
   );
   const labelId = getLabelId(indexedId);
   const answers = getAnswers(list, config.category);
-  const questions = useLikertQuestions(baseComponentId);
 
   // The question and the answer are saved as the user saw them, in the language they filled in.
   const saveAnswer = (question: SavedQuestion): void => {
@@ -143,40 +141,43 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
           </BaseTable.Row>
         </BaseTable.Head>
         <BaseTable.Body>
-          {questions.map((question) => (
-            <BaseTable.Row key={question.id}>
-              <BaseTable.Cell
-                id={getLabelId(question.id)}
-                role='rowheader'
-              >
-                <Lang id={question.title} />
-              </BaseTable.Cell>
-              {config.options.map((option, index) => (
+          {config.questions.map((question) => {
+            const rowId = `${indexedId}-${question.key}`;
+            return (
+              <BaseTable.Row key={question.key}>
                 <BaseTable.Cell
-                  key={String(option.value)}
-                  className={getDividerClass(config.columns, option.value)}
+                  id={getLabelId(rowId)}
+                  role='rowheader'
                 >
-                  <div className={itemClasses.likertRadioButton}>
-                    <Radio
-                      name={`${indexedId}-${question.id}`}
-                      value={String(option.value)}
-                      checked={answers[question.key] === String(option.value)}
-                      readOnly={readOnly}
-                      aria-labelledby={`${getLabelId(question.id)} ${indexedId}-column-${index}`}
-                      onChange={() =>
-                        saveAnswer({
-                          id: question.key,
-                          text: langAsString(question.title),
-                          answer: String(option.value),
-                          answerText: langAsString(option.label),
-                        })
-                      }
-                    />
-                  </div>
+                  <Lang id={question.title} />
                 </BaseTable.Cell>
-              ))}
-            </BaseTable.Row>
-          ))}
+                {config.options.map((option, index) => (
+                  <BaseTable.Cell
+                    key={String(option.value)}
+                    className={getDividerClass(config.columns, option.value)}
+                  >
+                    <div className={itemClasses.likertRadioButton}>
+                      <Radio
+                        name={rowId}
+                        value={String(option.value)}
+                        checked={answers[question.key] === String(option.value)}
+                        readOnly={readOnly}
+                        aria-labelledby={`${getLabelId(rowId)} ${indexedId}-column-${index}`}
+                        onChange={() =>
+                          saveAnswer({
+                            id: question.key,
+                            text: langAsString(question.title),
+                            answer: String(option.value),
+                            answerText: langAsString(option.label),
+                          })
+                        }
+                      />
+                    </div>
+                  </BaseTable.Cell>
+                ))}
+              </BaseTable.Row>
+            );
+          })}
         </BaseTable.Body>
       </BaseTable>
     </ComponentStructureWrapper>

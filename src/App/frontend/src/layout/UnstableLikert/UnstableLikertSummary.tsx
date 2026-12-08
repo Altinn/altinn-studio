@@ -5,52 +5,34 @@ import { Lang } from 'src/features/language/Lang';
 import { useUnifiedValidationsForNode } from 'src/features/validation/selectors/unifiedValidationsForNode';
 import { validationsOfSeverity } from 'src/features/validation/utils';
 import { SingleValueSummary } from 'src/layout/Summary2/CommonSummaryComponents/SingleValueSummary';
-import { EmptyChildrenBoundary, useReportSummaryRender } from 'src/layout/Summary2/isEmpty/EmptyChildrenContext';
-import { SummaryContains, SummaryFlexForContainer } from 'src/layout/Summary2/SummaryComponent2/ComponentSummary';
+import { SummaryContains, SummaryFlex } from 'src/layout/Summary2/SummaryComponent2/ComponentSummary';
 import { useSummaryProp } from 'src/layout/Summary2/summaryStoreContext';
 import { getAnswers } from 'src/layout/UnstableLikert/unstableLikertUtils';
-import { useLikertQuestions } from 'src/layout/UnstableLikert/useLikertQuestions';
 import { useComponentConfig, useDataModelBindingsFor } from 'src/utils/layout/hooks';
 import { useEvalExpression, useEvalOptionalText } from 'src/utils/layout/useEvalExpression';
 import type { Summary2Props } from 'src/layout/Summary2/SummaryComponent2/types';
 
 /** The heading, and each question with the answer chosen, as the summary page and the PDF show them. */
-export function UnstableLikertSummary(props: Summary2Props) {
-  return (
-    <EmptyChildrenBoundary>
-      <Summary {...props} />
-    </EmptyChildrenBoundary>
-  );
-}
-
-function Summary({ targetBaseComponentId }: Summary2Props) {
+export function UnstableLikertSummary({ targetBaseComponentId }: Summary2Props) {
   const config = useComponentConfig(targetBaseComponentId, 'UnstableLikert');
   const group = useDataModelBindingsFor(targetBaseComponentId, 'UnstableLikert')?.group;
   const answers = getAnswers(FormStore.data.useDebouncedPick(group), config.category);
-  const questions = useLikertQuestions(targetBaseComponentId);
   const isCompact = useSummaryProp('isCompact');
-  const hideEmptyFields = useSummaryProp('hideEmptyFields');
   const errors = validationsOfSeverity(useUnifiedValidationsForNode(targetBaseComponentId), 'error');
+  const required = useEvalExpression(config.required, Expressions.UnstableLikert.required);
   const readOnly = useEvalExpression(config.readOnly, Expressions.UnstableLikert.readOnly);
   const title = useEvalOptionalText(
     config.textResourceBindings?.title,
     Expressions.UnstableLikert.textResourceBindings.title,
   );
-  const required = useEvalExpression(config.required, Expressions.UnstableLikert.required);
-  const answered = questions.filter((question) => answers[question.key]);
-  useReportSummaryRender(
-    answered.length > 0
-      ? SummaryContains.SomeUserContent
-      : required
-        ? SummaryContains.EmptyValueRequired
-        : SummaryContains.EmptyValueNotRequired,
-  );
-  const labelFor = (value: string) => config.options.find((option) => String(option.value) === value)?.label;
+  const answered = config.questions.filter((question) => answers[question.key]);
+  const answerLabel = (value: string) => config.options.find((option) => String(option.value) === value)?.label;
+  const emptyContent = required ? SummaryContains.EmptyValueRequired : SummaryContains.EmptyValueNotRequired;
 
   return (
-    <SummaryFlexForContainer
+    <SummaryFlex
       targetBaseId={targetBaseComponentId}
-      hideWhen={hideEmptyFields}
+      content={answered.length > 0 ? SummaryContains.SomeUserContent : emptyContent}
     >
       <SingleValueSummary
         title={<Lang id={title} />}
@@ -64,14 +46,14 @@ function Summary({ targetBaseComponentId }: Summary2Props) {
           answered.length > 0 &&
           answered.map((question) => (
             <span
-              key={question.id}
+              key={question.key}
               style={{ display: 'block' }}
             >
-              <Lang id={question.title} />: <Lang id={labelFor(answers[question.key])} />
+              <Lang id={question.title} />: <Lang id={answerLabel(answers[question.key])} />
             </span>
           ))
         }
       />
-    </SummaryFlexForContainer>
+    </SummaryFlex>
   );
 }

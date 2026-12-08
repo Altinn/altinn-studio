@@ -1,14 +1,12 @@
 import type { JsonSchema } from 'app-shared/types/JsonSchema';
-import { EDITOR_LANGUAGE, UNSTABLE_LIKERT_ITEM_TYPE, UNSTABLE_LIKERT_TYPE } from '../constants';
-import type { LayoutComponent, PageLayout, PageLayouts, TextsById } from '../types';
-import { findComponent, getChildComponents, insertComponent, withComponents } from './layoutUtils';
-import type { Placement } from './layoutUtils';
+import { EDITOR_LANGUAGE, UNSTABLE_LIKERT_TYPE } from '../constants';
+import type { LayoutComponent, PageLayouts, TextsById } from '../types';
 import { generateComponentId } from './newComponentUtils';
 
 /**
- * A Likert table whose questions are written in the layout, as UnstableLikertItem children. Required
- * is set on the table and applies to every question. The answers are saved in one list that every
- * table shares; see LIKERT_MODEL_FIELD.
+ * A Likert table whose questions are written by the form author and kept in the table, as a static
+ * list. Required is set on the table and applies to every question. The answers are saved in one
+ * list that every table shares; see LIKERT_MODEL_FIELD.
  */
 export function isUnstableLikert(component: Pick<LayoutComponent, 'type'>): boolean {
   return component.type === UNSTABLE_LIKERT_TYPE;
@@ -200,8 +198,14 @@ export function getCategory(likert: LayoutComponent): string {
   return typeof likert.category === 'string' ? likert.category : '';
 }
 
-export function getQuestionKey(question: LayoutComponent): string {
-  return typeof question.key === 'string' ? question.key : '';
+/** A question in a table: the key its answer is saved under, and the text key of its text. */
+export type LikertQuestion = {
+  key: string;
+  title: string;
+};
+
+export function getQuestions(likert: LayoutComponent): LikertQuestion[] {
+  return Array.isArray(likert.questions) ? likert.questions : [];
 }
 
 /** The categories of every Likert table in the app, which must differ to tell the tables apart. */
@@ -243,38 +247,27 @@ const textKeyFor = (pageName: string, componentId: string, name: string): string
 export type NewQuestionsArgs = {
   texts: string[];
   pageName: string;
-  layouts: PageLayouts;
+  likertId: string;
   /** Keys the table already has, which the new questions' keys must differ from. */
   takenKeys?: string[];
-  /** Ids given to other new components, which the new questions' ids must differ from. */
-  takenIds?: string[];
 };
 
 /**
- * Question rows with their texts. A question has no field of its own: the table saves its key,
- * text and answer in the list. The key is made from the text, so the receiver can read it, and it
- * stays when the text is reworded, so the receiver can follow the question over time.
+ * Questions and their texts. The key is made from the text, so the receiver can read it, and it stays
+ * when the text is reworded, so the receiver can follow the question over time.
  */
-export function createQuestions({
-  texts,
-  pageName,
-  layouts,
-  takenKeys = [],
-  takenIds = [],
-}: NewQuestionsArgs): { questions: LayoutComponent[]; texts: TextsById } {
-  const ids = new Set(takenIds);
+export function createQuestions({ texts, pageName, likertId, takenKeys = [] }: NewQuestionsArgs): {
+  questions: LikertQuestion[];
+  texts: TextsById;
+} {
   const keys = [...takenKeys];
   const questionTexts: TextsById = {};
-  const questions = texts.map((text): LayoutComponent => {
-    let id: string;
-    do id = generateComponentId(UNSTABLE_LIKERT_ITEM_TYPE, layouts);
-    while (ids.has(id));
-    ids.add(id);
+  const questions = texts.map((text): LikertQuestion => {
     const key = toSlug(text, keys, 'sporsmal');
     keys.push(key);
-    const titleKey = textKeyFor(pageName, id, 'title');
-    questionTexts[titleKey] = text;
-    return { id, type: UNSTABLE_LIKERT_ITEM_TYPE, key, textResourceBindings: { title: titleKey } };
+    const title = textKeyFor(pageName, likertId, `question.${key}`);
+    questionTexts[title] = text;
+    return { key, title };
   });
   return { questions, texts: questionTexts };
 }
@@ -290,7 +283,6 @@ export type NewLikertValues = {
 
 export type NewLikert = {
   likert: LayoutComponent;
-  questions: LayoutComponent[];
   /** Texts in the edited language. */
   texts: TextsById;
   /** Texts in other languages, for the ready-made scales. */
@@ -304,7 +296,7 @@ export type CreateLikertArgs = {
   dataType?: string;
 };
 
-/** Creates the table, a question row per question and their texts. The data model is not touched. */
+/** Creates the table with its questions, and their texts. The data model is not touched. */
 export function createLikert({ values, pageName, layouts, dataType }: CreateLikertArgs): NewLikert {
   const id = generateComponentId(UNSTABLE_LIKERT_TYPE, layouts);
   const titleKey = textKeyFor(pageName, id, 'title');
@@ -317,8 +309,7 @@ export function createLikert({ values, pageName, layouts, dataType }: CreateLike
   const { questions, texts: questionTexts } = createQuestions({
     texts: values.questions,
     pageName,
-    layouts,
-    takenIds: [id],
+    likertId: id,
   });
   const likert: LayoutComponent = {
     id,
@@ -333,49 +324,11 @@ export function createLikert({ values, pageName, layouts, dataType }: CreateLike
         group: { field: LIKERT_MODEL_FIELD, dataType },
       } as unknown as LayoutComponent['dataModelBindings'],
     }),
-    children: questions.map((question) => question.id),
+    questions,
   };
   return {
     likert,
-    questions,
     texts: { [titleKey]: values.title, ...scaleTexts, ...questionTexts },
     translations,
   };
-}
-
-/** Inserts the table where the user chose, and its questions right after it in the file. */
-export function insertLikert(
-  layout: PageLayout,
-  likert: LayoutComponent,
-  questions: LayoutComponent[],
-  placement: Placement,
-  fixedIds: Set<string>,
-): PageLayout {
-  const withLikert = insertComponent(layout, likert, placement, fixedIds);
-  const components = [...withLikert.data.layout];
-  const likertIndex = components.findIndex(({ id }) => id === likert.id);
-  components.splice(likertIndex + 1, 0, ...questions);
-  return withComponents(withLikert, components);
-}
-
-/** Adds questions last in the table, right after its last question in the file. */
-export function addQuestionsToLikert(
-  layout: PageLayout,
-  likertId: string,
-  questions: LayoutComponent[],
-): PageLayout {
-  const likert = findComponent(layout, likertId);
-  if (!likert) return layout;
-  const lastId = getChildComponents(layout, likert).at(-1)?.id ?? likertId;
-  const components = [...layout.data.layout];
-  components.splice(components.findIndex(({ id }) => id === lastId) + 1, 0, ...questions);
-  const questionIds = questions.map((question) => question.id);
-  return withComponents(
-    layout,
-    components.map((component) =>
-      component.id === likertId
-        ? { ...component, children: [...(component.children ?? []), ...questionIds] }
-        : component,
-    ),
-  );
 }

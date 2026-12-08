@@ -5,11 +5,9 @@ import { Description, getLabelId, OptionalIndicator, RequiredIndicator } from '@
 import { useTranslation as useAppTranslation } from '@app/form-component/LanguageTranslatorProvider';
 import type { LayoutComponent } from '../../types';
 import { getStaticBoolean, getTextKey } from '../../utils/componentUtils';
-import { getChildComponents } from '../../utils/layoutUtils';
-import { hasDividerBefore } from '../../utils/likertUtils';
+import { getQuestions, hasDividerBefore } from '../../utils/likertUtils';
 import { getInlineOptions } from '../../utils/optionUtils';
 import { useAppBuilder } from '../../contexts/AppBuilderContext';
-import { usePageEditing } from '../PageEditing/PageEditingContext';
 import classes from './LikertPreview.module.css';
 
 export type LikertPreviewProps = {
@@ -25,9 +23,8 @@ export type LikertPreviewProps = {
 export function LikertPreview({ component }: LikertPreviewProps): ReactElement {
   const { t } = useTranslation();
   const { lang } = useAppTranslation();
-  const { layout } = usePageEditing();
   const { texts } = useAppBuilder();
-  const questions = getChildComponents(layout, component);
+  const questions = getQuestions(component);
   const options = getInlineOptions(component);
   const dividerClass = (value: unknown): string =>
     cn({ [classes.dividerBefore]: hasDividerBefore(component, value) });
@@ -73,23 +70,20 @@ export function LikertPreview({ component }: LikertPreviewProps): ReactElement {
             </tr>
           </thead>
           <tbody>
-            {questions.map((question) => {
-              const questionKey = getTextKey(question, 'title');
-              return (
-                <tr key={question.id}>
-                  <th scope='row'>{questionKey ? lang(questionKey) : question.id}</th>
-                  {options.map((option) => (
-                    <td key={String(option.value)} className={dividerClass(option.value)}>
-                      <input
-                        type='radio'
-                        name={question.id}
-                        aria-label={texts[option.label] ?? option.label}
-                      />
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
+            {questions.map((question) => (
+              <tr key={question.key}>
+                <th scope='row'>{lang(question.title)}</th>
+                {options.map((option) => (
+                  <td key={String(option.value)} className={dividerClass(option.value)}>
+                    <input
+                      type='radio'
+                      name={`${component.id}-${question.key}`}
+                      aria-label={texts[option.label] ?? option.label}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

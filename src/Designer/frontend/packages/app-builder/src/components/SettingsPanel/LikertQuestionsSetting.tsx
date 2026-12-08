@@ -6,7 +6,6 @@ import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from '@designer/icons
 import { useAppBuilder } from '../../contexts/AppBuilderContext';
 import { useLikertQuestions } from '../../hooks/useLikertQuestions';
 import type { LayoutComponent } from '../../types';
-import { getComponentText, getTextKey } from '../../utils/componentUtils';
 import { toLines } from '../../utils/likertUtils';
 import { usePageEditing } from '../PageEditing/PageEditingContext';
 import { SettingsSection } from './SettingsPanelFrame';
@@ -34,38 +33,37 @@ export function LikertQuestionsSetting({ likert }: LikertQuestionsSettingProps):
     <SettingsSection title={t('app_builder.likert.questions')}>
       <ol className={classes.rows}>
         {questions.map((question, index) => {
-          const textKey = getTextKey(question, 'title');
-          const text = getComponentText(question, texts) ?? '';
+          const text = texts[question.title] ?? '';
           const number = index + 1;
           const actions = [
             {
               icon: <ArrowUpIcon />,
               label: 'move_up',
               disabled: index === 0,
-              onClick: () => moveQuestion(question.id, -1),
+              onClick: () => moveQuestion(index, -1),
             },
             {
               icon: <ArrowDownIcon />,
               label: 'move_down',
               disabled: number === questions.length,
-              onClick: () => moveQuestion(question.id, 1),
+              onClick: () => moveQuestion(index, 1),
             },
             {
               icon: <TrashIcon />,
               label: 'remove_question',
               disabled: false,
-              onClick: () => removeQuestion(question.id),
+              onClick: () => removeQuestion(index),
             },
           ];
           return (
-            <li key={question.id} className={classes.row}>
+            <li key={question.key} className={classes.row}>
               <StudioTextfield
                 key={text}
                 aria-label={t('app_builder.likert.question', { number })}
                 defaultValue={text}
                 onBlur={(event) => {
                   const value = event.target.value.trim();
-                  if (textKey && value && value !== text) saveTexts({ [textKey]: value });
+                  if (value && value !== text) saveTexts({ [question.title]: value });
                 }}
               />
               <div className={classes.rowActions}>

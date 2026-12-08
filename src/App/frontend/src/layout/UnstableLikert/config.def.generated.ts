@@ -1,12 +1,12 @@
 import type { JSX } from 'react';
 
-import { ContainerComponent } from 'src/layout/LayoutComponent';
+import { FormComponent } from 'src/layout/LayoutComponent';
 import type { DataModelBindingValidationContext } from 'src/layout';
 import type { IDataModelBindings } from 'src/layout/layout';
 import type { SummaryRendererProps } from 'src/layout/LayoutComponent';
 import type { Summary2Props } from 'src/layout/Summary2/SummaryComponent2/types';
 
-export abstract class UnstableLikertDef extends ContainerComponent<'UnstableLikert'> {
+export abstract class UnstableLikertDef extends FormComponent<'UnstableLikert'> {
   protected readonly type = 'UnstableLikert';
 
   abstract renderSummary(props: SummaryRendererProps): JSX.Element | null;
@@ -21,4 +21,4 @@ export abstract class UnstableLikertDef extends ContainerComponent<'UnstableLike
   ): string[];
 }
 
-// Source hash: c45286bc62df495a20af241f6fcda5d9d022be2305db6a3aaa2296048d9f0eaf
+// Source hash: dbc7014c5106a3399ce59096ca1a37504d3cee84b87dc17436ac43b3689a3cec

@@ -137,7 +137,7 @@ export const useAddFlow = (): AddFlow => {
    */
   const addLikert = async (values: NewLikertValues): Promise<void> => {
     if (!newQuestion) return;
-    const { likert, questions, texts, translations } = createLikert({
+    const { likert, texts, translations } = createLikert({
       values,
       pageName,
       layouts,
@@ -145,7 +145,6 @@ export const useAddFlow = (): AddFlow => {
     });
     await add({
       component: likert,
-      children: questions,
       texts,
       translations: Object.fromEntries(
         Object.entries(translations).filter(([language]) => languages.includes(language)),

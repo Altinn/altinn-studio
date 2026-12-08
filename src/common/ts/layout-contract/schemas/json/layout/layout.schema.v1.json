@@ -70,7 +70,6 @@
             "TextArea",
             "TimePicker",
             "UnstableLikert",
-            "UnstableLikertItem",
             "Video"
           ]
         }
@@ -800,18 +799,6 @@
           "if": {
             "properties": {
               "type": {
-                "const": "UnstableLikertItem"
-              }
-            }
-          },
-          "then": {
-            "$ref": "#/definitions/CompUnstableLikertItem"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
                 "const": "Video"
               }
             }
@@ -1001,9 +988,6 @@
     },
     "CompUnstableLikert": {
       "$ref": "#/definitions/CompUnstableLikertExternal"
-    },
-    "CompUnstableLikertItem": {
-      "$ref": "#/definitions/CompUnstableLikertItemExternal"
     },
     "CompVideo": {
       "$ref": "#/definitions/CompVideoExternal"
@@ -8263,6 +8247,9 @@
           "$ref": "#/definitions/ComponentBase"
         },
         {
+          "$ref": "#/definitions/FormComponentProps"
+        },
+        {
           "title": "CompUnstableLikertExternal",
           "type": "object",
           "properties": {
@@ -8270,6 +8257,47 @@
               "title": "Component type",
               "description": "Identifies which component type this configuration represents.",
               "const": "UnstableLikert"
+            },
+            "textResourceBindings": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TRBFormComp"
+                },
+                {
+                  "title": "Text resources",
+                  "description": "Connects component texts to text resources or expressions.",
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "title": "Title",
+                      "description": "The title of the table",
+                      "$ref": "expression.schema.v1.json#/definitions/string"
+                    },
+                    "description": {
+                      "title": "Description",
+                      "description": "The description of the table",
+                      "$ref": "expression.schema.v1.json#/definitions/string"
+                    },
+                    "help": {
+                      "title": "Help text",
+                      "description": "Help text shown in a tooltip when clicking the help button",
+                      "$ref": "expression.schema.v1.json#/definitions/string"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "tableTitle": true,
+                    "shortName": true,
+                    "requiredValidation": true,
+                    "title": true,
+                    "description": true,
+                    "help": true
+                  },
+                  "additionalProperties": false
+                }
+              ]
             },
             "required": {
               "title": "Required?",
@@ -8282,29 +8310,6 @@
               "description": "Boolean value or expression indicating if the component should be read only/disabled. Defaults to false. <br /> <i>Please note that even with read-only fields in components, it may currently be possible to update the field by modifying the request sent to the API or through a direct API call.<i/>",
               "default": false,
               "$ref": "expression.schema.v1.json#/definitions/boolean"
-            },
-            "textResourceBindings": {
-              "title": "Text resources",
-              "description": "Connects component texts to text resources or expressions.",
-              "type": "object",
-              "properties": {
-                "title": {
-                  "title": "Title",
-                  "description": "The title of the table",
-                  "$ref": "expression.schema.v1.json#/definitions/string"
-                },
-                "description": {
-                  "title": "Description",
-                  "description": "The description of the table",
-                  "$ref": "expression.schema.v1.json#/definitions/string"
-                },
-                "help": {
-                  "title": "Help text",
-                  "description": "Help text shown in a tooltip when clicking the help button",
-                  "$ref": "expression.schema.v1.json#/definitions/string"
-                }
-              },
-              "additionalProperties": false
             },
             "removeWhenHidden": {
               "title": "Remove fields from component dataModelBindings when hidden expression is true",
@@ -8357,12 +8362,12 @@
                 "additionalProperties": false
               }
             },
-            "children": {
+            "questions": {
               "title": "Questions",
-              "description": "The ids of the UnstableLikertItem questions",
+              "description": "The questions of the table, in order",
               "type": "array",
               "items": {
-                "type": "string"
+                "$ref": "#/definitions/IUnstableLikertQuestion"
               }
             }
           },
@@ -8371,7 +8376,7 @@
             "dataModelBindings",
             "category",
             "options",
-            "children"
+            "questions"
           ]
         },
         {
@@ -8381,16 +8386,17 @@
             "hidden": true,
             "grid": true,
             "pageBreak": true,
+            "showValidations": true,
             "type": true,
+            "textResourceBindings": true,
             "required": true,
             "readOnly": true,
-            "textResourceBindings": true,
             "removeWhenHidden": true,
             "dataModelBindings": true,
             "category": true,
             "options": true,
             "columns": true,
-            "children": true
+            "questions": true
           },
           "required": [
             "id",
@@ -8398,65 +8404,7 @@
             "dataModelBindings",
             "category",
             "options",
-            "children"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
-    "CompUnstableLikertItemExternal": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/ComponentBase"
-        },
-        {
-          "title": "CompUnstableLikertItemExternal",
-          "type": "object",
-          "properties": {
-            "type": {
-              "title": "Component type",
-              "description": "Identifies which component type this configuration represents.",
-              "const": "UnstableLikertItem"
-            },
-            "textResourceBindings": {
-              "title": "Text resources",
-              "description": "Connects component texts to text resources or expressions.",
-              "type": "object",
-              "properties": {
-                "title": {
-                  "title": "Question",
-                  "description": "The question",
-                  "$ref": "expression.schema.v1.json#/definitions/string"
-                }
-              },
-              "additionalProperties": false
-            },
-            "key": {
-              "title": "Key",
-              "description": "Identifies the question in the saved data, also when its text is reworded. Unique in the table.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "key"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "id": true,
-            "hidden": true,
-            "grid": true,
-            "pageBreak": true,
-            "type": true,
-            "textResourceBindings": true,
-            "key": true
-          },
-          "required": [
-            "id",
-            "type",
-            "key"
+            "questions"
           ],
           "additionalProperties": false
         }
@@ -11347,6 +11295,27 @@
           "pattern": "^([0-9]{1,2}%|100%|auto)$"
         }
       },
+      "additionalProperties": false
+    },
+    "IUnstableLikertQuestion": {
+      "title": "IUnstableLikertQuestion",
+      "type": "object",
+      "properties": {
+        "key": {
+          "title": "Key",
+          "description": "Identifies the question in the saved data, also when its text is reworded. Unique in the table.",
+          "type": "string"
+        },
+        "title": {
+          "title": "Question",
+          "description": "The text resource of the question",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "title"
+      ],
       "additionalProperties": false
     },
     "IVideo": {
