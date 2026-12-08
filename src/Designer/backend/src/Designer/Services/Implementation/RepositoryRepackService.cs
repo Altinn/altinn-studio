@@ -145,13 +145,11 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
             return RepackOutcome.Skipped;
         }
 
-        await using (repositoryLock)
+        CancellationToken lockLost = repositoryLock.HandleLostToken;
+        try
         {
             // If the lock's database connection drops, another pod can take the lock, so git stops too.
-            using var lockHeld = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken,
-                repositoryLock.HandleLostToken
-            );
+            using var lockHeld = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lockLost);
             try
             {
                 await _git.RunAsync(
@@ -165,9 +163,7 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
                 return RepackOutcome.Repacked;
             }
             catch (OperationCanceledException exception)
-                when (repositoryLock.HandleLostToken.IsCancellationRequested
-                    && !cancellationToken.IsCancellationRequested
-                )
+                when (lockLost.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 activity?.SetStatus(ActivityStatusCode.Error);
                 activity?.AddException(exception);
@@ -193,6 +189,22 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
                 return RepackOutcome.Failed;
             }
         }
+        finally
+        {
+            await ReleaseAsync(repositoryLock, lockLost);
+        }
+    }
+
+    /// <summary>
+    /// Releasing a lost lock fails, as the connection that held it is gone, and the lock with it.
+    /// </summary>
+    private static async Task ReleaseAsync(IDistributedSynchronizationHandle repositoryLock, CancellationToken lockLost)
+    {
+        try
+        {
+            await repositoryLock.DisposeAsync();
+        }
+        catch (Exception) when (lockLost.IsCancellationRequested) { }
     }
 
     /// <summary>

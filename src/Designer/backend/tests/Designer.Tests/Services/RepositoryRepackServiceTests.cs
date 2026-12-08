@@ -114,11 +114,17 @@ public sealed class RepositoryRepackServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RepackAsync_StopsWhenTheLockIsLost()
+    public async Task RepackAsync_StopsWhenTheLockIsLostAndGoesOn()
     {
         CreateRepositoryWithLooseObjects("lock-lost", looseObjectsInSample: 2);
-        var handle = new Mock<IDistributedSynchronizationHandle>();
-        handle.SetupGet(instance => instance.HandleLostToken).Returns(new CancellationToken(canceled: true));
+        string nextRepository = CreateRepositoryWithLooseObjects("next", looseObjectsInSample: 2);
+        // Releasing a lost lock fails, as the connection that held it is gone.
+        var lostHandle = new Mock<IDistributedSynchronizationHandle>();
+        lostHandle.SetupGet(instance => instance.HandleLostToken).Returns(new CancellationToken(canceled: true));
+        lostHandle
+            .Setup(instance => instance.DisposeAsync())
+            .Returns(ValueTask.FromException(new InvalidOperationException("Connection is not open")));
+        var heldHandle = new Mock<IDistributedSynchronizationHandle>();
         var lockService = new Mock<ILockService>();
         lockService
             .Setup(service =>
@@ -128,12 +134,16 @@ public sealed class RepositoryRepackServiceTests : IDisposable
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(handle.Object);
+            .ReturnsAsync(
+                (AltinnRepoEditingContext context, TimeSpan? _, CancellationToken _) =>
+                    context.Repo == "lock-lost" ? lostHandle.Object : heldHandle.Object
+            );
         RepositoryRepackService service = CreateService(CreateSettings(), lockService.Object);
 
         RepositoryRepackResult result = await service.RepackAsync();
 
-        Assert.Equal(new RepositoryRepackResult(1, 0, 1, 0, 0), result);
+        Assert.Equal(new RepositoryRepackResult(2, 1, 1, 0, 0), result);
+        Assert.Equal(0, CountLooseObjects(nextRepository));
     }
 
     [Fact]
