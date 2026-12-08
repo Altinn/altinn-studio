@@ -221,6 +221,12 @@ public sealed class RepositoryRepackServiceTests : IDisposable
 
     public void Dispose()
     {
+        // Git and libgit2 write objects and packs read-only, which Windows doesn't delete.
+        foreach (string path in Directory.EnumerateFiles(_rootDirectory, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+        }
+
         Directory.Delete(_rootDirectory, recursive: true);
     }
 

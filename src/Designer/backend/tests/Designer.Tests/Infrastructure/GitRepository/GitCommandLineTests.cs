@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
+using Designer.Tests.TestAttributes;
 using LibGit2Sharp;
 using Xunit;
 
@@ -93,7 +94,8 @@ public sealed class GitCommandLineTests : IDisposable
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2));
     }
 
-    [Fact]
+    // Windows has no SIGTERM, so GitCommandLine kills git there.
+    [SkipOnOsPlatformsFact(OsPlatformConsts.Windows)]
     public async Task RunAsync_AsksGitToStopBeforeKillingIt()
     {
         string marker = Path.Combine(_repositoryPath, "terminated");
