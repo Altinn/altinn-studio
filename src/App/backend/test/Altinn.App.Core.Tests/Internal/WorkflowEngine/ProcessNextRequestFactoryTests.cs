@@ -59,6 +59,7 @@ public class ProcessNextRequestFactoryTests
         Action<IServiceCollection>? configureServices = null,
         IWorkflowCallbackTokenGenerator? callbackTokenGenerator = null,
         OnProcessEnd? onProcessEnd = null,
+        WorkflowDataEncryptor? encryptor = null,
         params IServiceTask[] serviceTasks
     )
     {
@@ -95,7 +96,7 @@ public class ProcessNextRequestFactoryTests
             appSettings,
             callbackTokenGenerator ?? CreateSigningTokenGenerator(),
             stepOptionsResolver,
-            TestWorkflowDataEncryptor.Create(),
+            encryptor ?? TestWorkflowDataEncryptor.Create(),
             appMetadataMock.Object
         );
     }
@@ -1786,6 +1787,56 @@ public class ProcessNextRequestFactoryTests
         Assert.NotNull(payload);
         Assert.NotNull(payload.Prefill);
         Assert.Equal("value1", payload.Prefill["key1"]);
+    }
+
+    [Fact]
+    public async Task Create_EncryptionOn_SendsEveryCommandPayloadEncryptedAndBoundToItsInstanceAndCommand()
+    {
+        // Arrange
+        WorkflowDataEncryptor encryptor = TestWorkflowDataEncryptor.Create(encrypt: true);
+        var factory = CreateFactory(encryptor: encryptor);
+        var prefill = new Dictionary<string, string>
+        {
+            ["nationalIdentityNumber"] = "prefill-value-not-for-the-engine",
+        };
+        Guid instanceGuid = new InstanceIdentifier(TestInstance).InstanceGuid;
+
+        // Act
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateInitialTaskStart(),
+            "test-process-next-idempotency-key",
+            SignedTestState,
+            prefill: prefill
+        );
+
+        // Assert
+        List<AppCommandData> appCommands = bundle
+            .Request.Workflows.SelectMany(w => w.Steps)
+            .Where(s => s.Command.Type == "app" && s.Command.Data is not null)
+            .Select(s => JsonSerializer.Deserialize<AppCommandData>(s.Command.Data!.Value)!)
+            .Where(c => c.Payload is not null)
+            .ToList();
+        Assert.NotEmpty(appCommands);
+        Assert.All(appCommands, c => Assert.True(WorkflowDataEncryptor.IsEncrypted(c.Payload!), c.CommandKey));
+        Assert.DoesNotContain("prefill-value-not-for-the-engine", JsonSerializer.Serialize(bundle.Request));
+
+        AppCommandData commonInit = Assert.Single(appCommands, c => c.CommandKey == CommonTaskInitialization.Key);
+        string decrypted = encryptor.Unprotect(
+            commonInit.Payload!,
+            WorkflowDataKind.CommandPayload,
+            WorkflowDataEncryptor.CommandPayloadBinding(instanceGuid, CommonTaskInitialization.Key)
+        );
+        var payload = CommandPayloadSerializer.Deserialize<CommonTaskInitializationPayload>(decrypted);
+        Assert.Equal("prefill-value-not-for-the-engine", payload!.Prefill!["nationalIdentityNumber"]);
+
+        Assert.Throws<WorkflowCallbackStateException>(() =>
+            encryptor.Unprotect(
+                commonInit.Payload!,
+                WorkflowDataKind.CommandPayload,
+                WorkflowDataEncryptor.CommandPayloadBinding(Guid.NewGuid(), CommonTaskInitialization.Key)
+            )
+        );
     }
 
     [Fact]
