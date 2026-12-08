@@ -7,6 +7,7 @@ on:
       - 'src/Runtime/operator/**'
       - 'src/Runtime/devenv/**'
       - 'src/common/go/**'
+      - 'src/common/app-contract/**'
       # The e2e tests run apps on the app chart, with what a runtime cluster gives them.
       - 'charts/app/**'
       - 'infra/runtime/apps-config/**'

@@ -228,6 +228,11 @@ func runUnitTest() int {
 		return 1
 	}
 
+	if moduleErr := runTestModuleTests(ctx, projectRoot); moduleErr != nil {
+		fmt.Fprintf(os.Stderr, "%v\n\n=== Unit Tests FAILED ===\n", moduleErr)
+		return 1
+	}
+
 	stdoutln("\n=== Unit Tests PASSED ===")
 	return 0
 }
@@ -271,9 +276,20 @@ func operatorGraph(projectRoot string, runtime *kind.KindContainerRuntime) (*res
 		return nil, nil, fmt.Errorf("build kind runtime graph: %w", err)
 	}
 
-	bundle, _, err := cabundle.FromEnv()
+	envBundle, _, err := cabundle.FromEnv()
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve CA bundle: %w", err)
+	}
+	// After what devenv gives apps, whose vault credential has no service principal.
+	bundle, keyVaultTLS, err := keyVaultFake(
+		filepath.Join(projectRoot, ".cache"),
+		envBundle, runtime.ClusterRef(), []resource.ResourceRef{runtime.BaseInfrastructureRef(), runtime.AppsRef()},
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	if addErr := graph.AddAll(keyVaultTLS); addErr != nil {
+		return nil, nil, fmt.Errorf("add the fake Key Vault's certificate: %w", addErr)
 	}
 	workloads := operatorCABundleWorkloads()
 
@@ -281,7 +297,9 @@ func operatorGraph(projectRoot string, runtime *kind.KindContainerRuntime) (*res
 	if err != nil {
 		return nil, nil, err
 	}
-	publishedDeps := append([]resource.ResourceRef{runtime.BaseInfrastructureRef()}, publishedRefs...)
+	publishedDeps := append(
+		[]resource.ResourceRef{runtime.BaseInfrastructureRef(), resource.Ref(keyVaultTLS)}, publishedRefs...,
+	)
 	if err := addOperatorDeploymentResources(
 		graph,
 		runtime,
@@ -599,6 +617,24 @@ func runStop() int {
 
 	stdoutln("=== Runtime Stopped ===")
 	return 0
+}
+
+// runTestModuleTests runs the test module's own packages, such as the tester's, besides the e2e tests.
+func runTestModuleTests(ctx context.Context, projectRoot string) error {
+	testModule := filepath.Join(projectRoot, "test")
+	packages, err := listNonE2EPackages(ctx, testModule)
+	if err != nil {
+		return fmt.Errorf("list the test module's packages: %w", err)
+	}
+	//nolint:gosec // The go test arguments are built from a trusted package list under the current repo.
+	cmd := exec.CommandContext(ctx, "go", append([]string{"test", "-count=1"}, packages...)...)
+	cmd.Dir = testModule
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("test the test module: %w", err)
+	}
+	return nil
 }
 
 func runE2ETest() int {
