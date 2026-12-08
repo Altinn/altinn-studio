@@ -995,8 +995,12 @@ public class ProcessControllerTests : ApiTestBase
         _dataProcessorMock.Verify();
     }
 
-    [Fact]
-    public async Task RunProcessNext_ShadowFields_GetsRemoved_WhenTheDataTypeRequiresAnActionTheCallbackLacks()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("copyDataType")]
+    public async Task RunProcessNext_ShadowFields_GetsRemoved_WhenTheDataTypeRequiresAnActionTheCallbackLacks(
+        string? saveToDataType
+    )
     {
         OverrideServicesForThisTest = (services) =>
         {
@@ -1007,7 +1011,18 @@ public class ProcessControllerTests : ApiTestBase
                 {
                     var defaultDataType = appMetadata.DataTypes.Single(dt => dt.Id == "default");
                     defaultDataType.ActionRequiredToRead = "secretRead";
-                    defaultDataType.AppLogic.ShadowFields = new() { Prefix = "SF_" };
+                    defaultDataType.AppLogic.ShadowFields = new() { Prefix = "SF_", SaveToDataType = saveToDataType };
+
+                    if (saveToDataType is not null)
+                        appMetadata.DataTypes.Add(
+                            new DataType()
+                            {
+                                Id = saveToDataType,
+                                TaskIds = ["Task_1"],
+                                ActionRequiredToRead = "secretRead",
+                                AppLogic = new() { ClassRef = defaultDataType.AppLogic.ClassRef },
+                            }
+                        );
                 })
             );
         };
@@ -1054,59 +1069,24 @@ public class ProcessControllerTests : ApiTestBase
         OutputHelper.WriteLine(await nextResponse.Content.ReadAsStringAsync());
         nextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
 
+        if (saveToDataType is not null)
+        {
+            var instance = await Services
+                .GetRequiredService<IInstanceClient>()
+                .GetInstance(
+                    App,
+                    Org,
+                    InstanceOwnerPartyId,
+                    _instanceGuid,
+                    authenticationMethod: null,
+                    CancellationToken.None
+                );
+            var copyDataGuid = Guid.Parse(instance.Data.Single(de => de.DataType == saveToDataType).Id);
+            dataPath = TestData.GetDataBlobPath(Org, App, InstanceOwnerPartyId, _instanceGuid, copyDataGuid);
+        }
+
         (await File.ReadAllTextAsync(dataPath)).Should().NotContain("<SF_test>");
         _dataProcessorMock.Verify();
-    }
-
-    /// <summary>
-    /// The access management of an app whose policy gives users an action, but not the app itself in a workflow
-    /// engine callback.
-    /// </summary>
-    private sealed class CallbackRefusingAuthorizationClient : IAuthorizationClient
-    {
-        private readonly AuthorizationMock _users = new();
-
-        private static bool IsCallback(ClaimsPrincipal user) =>
-            user.Identity?.AuthenticationType == WorkflowCallbackAuthentication.Scheme;
-
-        public Task<List<Altinn.Platform.Register.Models.Party>?> GetPartyList(
-            StorageAuthenticationMethod? authenticationMethod = null,
-            CancellationToken cancellationToken = default
-        ) => _users.GetPartyList(authenticationMethod, cancellationToken);
-
-        public Task<bool?> ValidateSelectedParty(
-            int partyId,
-            StorageAuthenticationMethod? authenticationMethod = null,
-            CancellationToken cancellationToken = default
-        ) => _users.ValidateSelectedParty(partyId, authenticationMethod, cancellationToken);
-
-        public Task<bool> AuthorizeAction(
-            Altinn.App.Core.Models.AppIdentifier appIdentifier,
-            Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier,
-            ClaimsPrincipal user,
-            string action,
-            string? taskId = null,
-            CancellationToken cancellationToken = default
-        ) =>
-            IsCallback(user)
-                ? Task.FromResult(false)
-                : _users.AuthorizeAction(appIdentifier, instanceIdentifier, user, action, taskId, cancellationToken);
-
-        public async Task<Dictionary<string, bool>> AuthorizeActions(
-            Instance instance,
-            ClaimsPrincipal user,
-            List<string> actions,
-            CancellationToken cancellationToken = default
-        ) =>
-            IsCallback(user)
-                ? actions.ToDictionary(action => action, _ => false)
-                : await _users.AuthorizeActions(instance, user, actions, cancellationToken);
-
-        public Task<List<string>> GetKeyRoleOrganizationParties(
-            int userId,
-            List<string> orgNumbers,
-            CancellationToken cancellationToken = default
-        ) => _users.GetKeyRoleOrganizationParties(userId, orgNumbers, cancellationToken);
     }
 
     [Fact]

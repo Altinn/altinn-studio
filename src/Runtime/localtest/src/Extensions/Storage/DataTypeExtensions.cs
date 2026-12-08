@@ -9,6 +9,11 @@ namespace Altinn.Platform.Storage.Extensions;
 
 public static class DataTypeExtensions
 {
+    /// <summary>
+    /// Authorizes the user to read data of this type in the given storage instance. The app that owns the instance
+    /// may always read it (<see cref="IAuthorization.IsCalledByApp"/>).
+    /// </summary>
+    /// <returns>Whether the user may.</returns>
     public static async Task<bool> CanRead(
         this DataType dataType,
         IAuthorization authorizationService,
@@ -33,6 +38,11 @@ public static class DataTypeExtensions
         );
     }
 
+    /// <summary>
+    /// Authorizes the user to write data of this type in the given storage instance. The app that owns the instance
+    /// may always write it (<see cref="IAuthorization.IsCalledByApp"/>).
+    /// </summary>
+    /// <returns>Whether the user may.</returns>
     public static async Task<bool> CanWrite(
         this DataType dataType,
         IAuthorization authorizationService,
