@@ -27,21 +27,22 @@ the workflow changes nothing.
 
 The second promise does not depend on clocks. It holds even when a worker is paused for an hour.
 
-What a lease does **not** promise is that only one worker runs a step. A worker starts a step's command without
-waiting for the write that marks the step started, and learns that it lost its lease from the next write that matches
-nothing: a heartbeat or a write-back. It then cancels the command and discards its result, without writing. So a
-worker that lost its lease stops its command at its first heartbeat that reaches the database: within one
-`HeartbeatInterval` while the database answers. A worker that cannot reach the database, but can still reach the app,
-runs on until it can. A command that ignores cancellation runs to its end, but its result is still discarded. Whether
-two workers ever hold the same workflow at once depends on [time](#clocks-and-pauses).
+What a lease does **not** promise is that only one worker runs a step. A worker starts a step's command without waiting
+for the write that marks the step started, and learns that it lost its lease from the next write that matches nothing: a
+heartbeat or a write-back. It then cancels the command and discards its result, without writing. So a worker that lost
+its lease stops its command at its first heartbeat that reaches the database. That heartbeat starts at most one
+`HeartbeatInterval` after the lease is lost, and the stop also waits for the database to answer it. A worker that cannot
+reach the database, but can still reach the app, runs on until it can. A command that ignores cancellation runs to its
+end, but its result is still discarded. Whether two workers ever hold the same workflow at once depends on
+[time](#clocks-and-pauses).
 
 ### Steps
 
-| Promise                                                                                                   | Checked by                                  |
-| --------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| A workflow runs its steps in order: a completed step has only completed steps before it.                  | `step.completed-in-order`                   |
-| A completed workflow completed every step.                                                                | `workflow.completed-has-completed-steps`    |
-| A step runs its command **at least once**. A retry, a reclaim, a resume and a deferral each run it again. | Not checked: it is what the app must handle |
+| Promise                                                                                                     | Checked by                                  |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| A workflow runs its steps in order: a completed step has only completed steps before it.                    | `step.completed-in-order`                   |
+| A completed workflow completed every step.                                                                  | `workflow.completed-has-completed-steps`    |
+| A step's command can run **more than once**. A retry, a reclaim, a resume and a deferral each run it again. | Not checked: it is what the app must handle |
 
 ### Dependencies
 
@@ -60,10 +61,16 @@ The [mailbox section](technical-guide.md#mailboxes) of the guide gives the reaso
 | Promise                                                                                        | Checked by                                                                                 |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Both logs are gapless, and their counters count them.                                          | `mailbox.deliveries-gapless`, `mailbox.receivers-gapless`                                  |
-| The deadline is fixed at mint and never moves.                                                 | `mailbox.deadline-fixed-at-mint`                                                           |
+| The deadline is fixed at mint and never moves.                                                 | `mailbox.deadline-fixed-at-mint` (state only)                                              |
 | Every receive workflow holds a position in its mailbox, for as long as the mailbox exists.     | `mailbox.receiver-registered`                                                              |
 | A parked receiver has no message at its position, and its mailbox is open.                     | `mailbox.held-receiver-parked`, `mailbox.wake-not-lost`, `mailbox.closure-releases-parked` |
-| A released receiver has either its message or a closed mailbox, and that answer never changes. | `mailbox.released-meaning-frozen`                                                          |
+| A released receiver has either its message or a closed mailbox, and that answer never changes. | `mailbox.released-meaning-frozen`, `mailbox.runnable-receiver-released` (state only)       |
+
+The invariant check sees one state at a time, so for the two promises marked "state only" it checks what each state
+must look like, not that nothing changed between states. It checks that the deadline equals the mint time plus the
+timeout, and that a receiver that can run was released and has its message or a closed mailbox. A write that moved the
+deadline and the timeout together, or that delivered a message after a receiver saw its mailbox closed, would pass.
+Only tests of single cases cover those changes.
 
 ## Liveness
 
@@ -74,7 +81,9 @@ name.
   After `MaxReclaimCount` reclaims the engine fails it instead.
 - A parked receiver is released by its message, or at the latest one `MailboxSweepInterval` after its deadline.
 - A canceled workflow that is running has its command's cancellation token signaled within one
-  `CancellationWatcherInterval`. It stops as fast as the command honors the token. A canceled workflow that is not
+  `CancellationWatcherInterval`. It stops as fast as the command honors the token.
+- Each of these intervals counts from when the loop wakes. The loop's own database work comes on top, and so does
+  its backoff after a failed run, so a slow or failing database stretches every bound. A canceled workflow that is not
   running is marked `Canceled` on the next fetch, once its dependencies are terminal.
 - A workflow in `Waiting` or `Requeued` runs again once its backoff has passed, unless the namespace's circuit breaker
   holds it.
@@ -89,18 +98,21 @@ The worker stamps `heartbeat_at` with its own clock. The maintenance sweep on an
 own clock says the heartbeat is older than `StaleWorkflowThreshold`. Only one worker runs a workflow at a time as
 long as, for every worker:
 
-> the heartbeat interval + the longest pause + the clock skew between pods < `StaleWorkflowThreshold`
+> the heartbeat interval + 2 × the longest heartbeat write + the longest pause + the clock skew between pods <
+> `StaleWorkflowThreshold`
 
-A pause is anything that stops heartbeats from landing while the worker keeps running: a long garbage collection, a
-starved CPU, a lost database connection, or heartbeat writes that fail. The engine only checks that the threshold is
-greater than the interval, so the margin between them is the whole budget for pauses and skew.
+A heartbeat write stamps its time before it waits for a database connection, and keeps that time through retries, so the
+stored time is already old when it lands. The next heartbeat starts one interval after that write returns, and it too is
+old when it lands. Just before it does, the stored time is older than the interval by both writes, which is why the
+longest write counts twice. A pause is anything else that stops heartbeats from landing while the worker keeps running:
+a long garbage collection, a starved CPU, or a lost database connection. The engine only checks that the threshold is
+greater than the interval, so the margin between them is the whole budget for slow writes, pauses and skew.
 
-When the inequality breaks, the sweep reclaims a live worker's workflow and another worker claims it. Both run the
-same step's command, possibly at the same time, until the first worker's next heartbeat finds the lease gone and
-cancels its command. The lease keeps the database consistent, and only one result is
-kept. The command's side effect happens twice, so apps must be safe against that anyway (see [Apps](#apps)). A worker
-that is paused over and over can also be failed as poisoned after `MaxReclaimCount` reclaims, although it never
-crashed.
+When the inequality breaks, the sweep reclaims a live worker's workflow and another worker claims it. Both run the same
+step's command, possibly at the same time, until the first worker's next heartbeat finds the lease gone and cancels its
+command. The lease keeps the database consistent, and only one result is kept. The command's side effect happens twice,
+so apps must be safe against that anyway (see [Apps](#apps)). A worker that is paused over and over can also be failed
+as poisoned after `MaxReclaimCount` reclaims, although it never crashed.
 
 Clocks also decide when a backoff, a deferral, a mailbox deadline or a throttle ends, since the pod that sets a time
 and the pod that compares it can differ. Skew there moves when something happens by as much as the skew. It
@@ -120,13 +132,15 @@ never breaks a safety promise.
 - A command is safe to run more than once for the same step. The callback carries the step's id, which stays the same
   across every attempt and makes a ready idempotency key. A delivery's `idempotencyKey` does the same for a mailbox
   message.
-- An app's callback token outlives the longest a workflow can take, including waits, retries and a resume.
-  `CallbackTokenLifetimeInvariantTests` pins that bound, and the settings that feed it say so.
+- An app's callback token outlives the longest a workflow can take. `CallbackTokenLifetimeInvariantTests` pins the
+  bound for a receive workflow from its own enqueue, including its park, waits, retries and a resume, from the
+  engine's settings. Time spent waiting on dependencies is not in that bound, because the engine sets no limit on it,
+  so a dependent that waits long enough can start with an expired token.
 
 ## What we do not check
 
 - Races are covered by tests written for each race we know of, such as `CancellationDeferralRaceTests`. Nothing
   explores interleavings we have not thought of.
 - Liveness is not checked beyond the tests that name it.
-- Tests that start their own database instead of using a shared fixture do not run the invariant check.
+- A test runs the invariant check only when its class, or a fixture it takes, implements `IEngineDatabaseFixture`.
 - `IEngineRepository.UpdateWorkflow` writes a status without matching the lease. Only tests call it.

@@ -710,10 +710,10 @@ public sealed class WorkflowCrudTests(PostgresFixture fixture) : IAsyncLifetime
         step1b.RequeueCount = 3;
         step1b.StateOut = """{"error":"timeout"}""";
 
-        workflow2.Status = PersistentItemStatus.Failed;
+        workflow2.Status = PersistentItemStatus.Completed;
         workflow2.EngineTraceContext = GetRandomTraceContext();
         var step2a = workflow2.Steps[0];
-        step2a.Status = PersistentItemStatus.Failed;
+        step2a.Status = PersistentItemStatus.Completed;
         step2a.RequeueCount = 1;
         var updates = new List<BatchWorkflowStatusUpdate>
         {
@@ -731,7 +731,7 @@ public sealed class WorkflowCrudTests(PostgresFixture fixture) : IAsyncLifetime
 
         var dbWorkflow2 = await fixture.GetWorkflow(workflow2.DatabaseId);
         Assert.NotNull(dbWorkflow2);
-        Assert.Equal(PersistentItemStatus.Failed, dbWorkflow2.Status);
+        Assert.Equal(PersistentItemStatus.Completed, dbWorkflow2.Status);
         Assert.NotNull(dbWorkflow2.UpdatedAt);
 
         var dbStep1a = await fixture.GetStep(step1a.DatabaseId);
@@ -748,7 +748,7 @@ public sealed class WorkflowCrudTests(PostgresFixture fixture) : IAsyncLifetime
 
         var dbStep2a = await fixture.GetStep(step2a.DatabaseId);
         Assert.NotNull(dbStep2a);
-        Assert.Equal(PersistentItemStatus.Failed, dbStep2a.Status);
+        Assert.Equal(PersistentItemStatus.Completed, dbStep2a.Status);
         Assert.Equal(1, dbStep2a.RequeueCount);
         Assert.NotNull(dbStep2a.UpdatedAt);
     }

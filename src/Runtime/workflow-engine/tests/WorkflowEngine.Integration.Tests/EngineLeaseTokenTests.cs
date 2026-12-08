@@ -111,9 +111,19 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime, IEngineDatabaseFixtu
 
         // The call outlasts the test: only the heartbeat noticing the lost lease can end the attempt in time.
         _wireMock.Reset();
+        var webhookHit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _wireMock
             .Given(Request.Create().WithPath("/slow").UsingAnyMethod())
-            .RespondWith(Response.Create().WithStatusCode(200).WithDelay(TimeSpan.FromMinutes(2)));
+            .RespondWith(
+                Response
+                    .Create()
+                    .WithCallback(async _ =>
+                    {
+                        webhookHit.TrySetResult();
+                        await Task.Delay(TimeSpan.FromMinutes(2), CancellationToken.None);
+                        return new ResponseMessage { StatusCode = 200 };
+                    })
+            );
 
         await using var factory = CreateFactory(builder =>
         {
@@ -128,6 +138,7 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime, IEngineDatabaseFixtu
 
         var workflowId = await EnqueueWorkflow(factory, CreateWebhookStep("/slow"));
         await WaitForStepStarted(workflowId);
+        await webhookHit.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
 
         // Another worker takes the workflow while this one waits on the call.
         await using (var context = CreateDbContext())

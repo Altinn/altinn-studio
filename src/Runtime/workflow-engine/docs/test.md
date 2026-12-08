@@ -131,7 +131,8 @@ public async Task Response_Shape_IsCorrect()
 After every test that uses an engine database, the test fails if the database breaks one of the engine's state
 invariants, such as "a workflow holds a lease exactly while it is `Processing`" or "a released receiver has its message
 or a closed mailbox". `EngineInvariants` in TestKit lists them, as one SQL query. Each must hold in every committed
-state, because the integration tests check while workers still run.
+state, so the check is valid while workers still run. It reads one snapshot after the test, though, so a state that
+broke an invariant and was repaired before the test ended passes.
 
 So a test that seeds rows has to seed a state the engine could have written. A test whose point is an impossible
 state, such as a lease on a completed row to isolate a guard, says why with `[BreaksEngineInvariants("…")]`.

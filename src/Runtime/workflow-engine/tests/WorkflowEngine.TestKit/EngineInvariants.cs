@@ -75,12 +75,21 @@ public static class EngineInvariants
     /// </summary>
     public const string ReleasedMeaningFrozen = "mailbox.released-meaning-frozen";
 
+    /// <summary>
+    /// A receiver that can run has been released, either at enqueue or by leaving <c>Held</c>, so the
+    /// <see cref="ReleasedMeaningFrozen"/> check covers it.
+    /// </summary>
+    public const string RunnableReceiverReleased = "mailbox.runnable-receiver-released";
+
     private const int MaxReported = 20;
 
     private const int Processing = (int)PersistentItemStatus.Processing;
     private const int Completed = (int)PersistentItemStatus.Completed;
     private const int Abandoned = (int)PersistentItemStatus.Abandoned;
     private const int Held = (int)PersistentItemStatus.Held;
+    private const int Enqueued = (int)PersistentItemStatus.Enqueued;
+    private const int Requeued = (int)PersistentItemStatus.Requeued;
+    private const int Waiting = (int)PersistentItemStatus.Waiting;
 
     // Each branch returns (invariant, subject, detail). Gapless means the positions are exactly 0 .. counter - 1:
     // the primary key makes them distinct, so count, min and max pin them down.
@@ -183,6 +192,12 @@ public static class EngineInvariants
         WHERE r.released_at IS NOT NULL
           AND m.status = '{MailboxStatusMap.Open}'
           AND NOT EXISTS (SELECT 1 FROM engine.mailbox_deliveries d WHERE d.mailbox_id = r.mailbox_id AND d.idx = r.seq)
+
+        UNION ALL
+        SELECT '{RunnableReceiverReleased}', w.id::text, 'status=' || w.status || ' released_at=null'
+        FROM engine.workflows w
+        JOIN engine.mailbox_receivers r ON r.workflow_id = w.id
+        WHERE r.released_at IS NULL AND w.status IN ({Enqueued}, {Processing}, {Requeued}, {Waiting})
 
         ORDER BY 1, 2
         """;

@@ -31,11 +31,13 @@ public sealed class CollectionEventsAcrossReplicasTests(CollectionEventsAcrossRe
     private readonly string _collectionKey = $"replicated-{Guid.NewGuid():N}";
 
     /// <summary>One database, and the writing and the subscribing replica on it, shared by the class's tests.</summary>
-    public sealed class Replicas : IAsyncLifetime
+    public sealed class Replicas : IAsyncLifetime, IEngineDatabaseFixture
     {
         private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
 
         public string ConnectionString => _postgres.GetConnectionString();
+
+        public string EngineConnectionString => ConnectionString;
 
         public WireMockServer WireMock { get; private set; } = null!;
 

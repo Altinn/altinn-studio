@@ -541,10 +541,6 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
         return Assert.Single(results).WorkflowIds!;
     }
 
-    /// <summary>
-    /// Enqueues one workflow into <paramref name="collectionKey"/> and sets its row to <paramref name="status"/>,
-    /// with a lease token as a fetched row would carry.
-    /// </summary>
     private static void Complete(Workflow workflow)
     {
         workflow.Status = PersistentItemStatus.Completed;
@@ -552,6 +548,11 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
             step.Status = PersistentItemStatus.Completed;
     }
 
+    /// <summary>
+    /// Enqueues one workflow into <paramref name="collectionKey"/> and sets its row and steps to
+    /// <paramref name="status"/>. Only a <c>Processing</c> row gets a lease token and a heartbeat, as a fetched row
+    /// would carry.
+    /// </summary>
     private async Task<Workflow> EnqueueWithStatus(
         EngineRepository repo,
         string collectionKey,

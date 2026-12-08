@@ -56,6 +56,7 @@ public sealed class EngineInvariantsTests(PostgresFixture fixture) : IAsyncLifet
     [InlineData(EngineInvariants.WakeNotLost)]
     [InlineData(EngineInvariants.ClosureReleasesParked)]
     [InlineData(EngineInvariants.ReleasedMeaningFrozen)]
+    [InlineData(EngineInvariants.RunnableReceiverReleased)]
     public async Task FindViolations_OneInvariantBroken_ReportsOnlyThatInvariant(string invariant)
     {
         // Arrange
@@ -134,6 +135,8 @@ public sealed class EngineInvariantsTests(PostgresFixture fixture) : IAsyncLifet
                 UPDATE engine.mailbox_receivers SET released_at = now() WHERE workflow_id = {s.HeldReceiver};
                 UPDATE engine.workflows SET status = {(int)PersistentItemStatus.Enqueued} WHERE id = {s.HeldReceiver}
                 """,
+            EngineInvariants.RunnableReceiverReleased =>
+                $"UPDATE engine.workflows SET status = {(int)PersistentItemStatus.Enqueued} WHERE id = {s.HeldReceiver}",
             _ => throw new ArgumentOutOfRangeException(nameof(invariant), invariant, "No case breaks this invariant."),
         };
 
