@@ -60,6 +60,8 @@ func BuildSpecForApp(result repocontext.Detection, imageTag string) (BuildSpec, 
 		if err != nil {
 			return BuildSpec{}, err
 		}
+	} else if !hasAppDockerfile(runRepo.AppRoot) {
+		dockerignoreContent = defaultDockerignore
 	}
 
 	if imageTag == "" {
@@ -113,6 +115,9 @@ func dockerBuildInputs(runRepo repoContext) (string, string, string, error) {
 		}
 		if ok {
 			return runRepo.BuildRoot, "", content, nil
+		}
+		if !hasAppDockerfile(runRepo.AppRoot) {
+			return runRepo.BuildRoot, "", string(defaultDockerfile), nil
 		}
 		return runRepo.BuildRoot, filepath.Join(runRepo.AppRoot, "Dockerfile"), "", nil
 	}

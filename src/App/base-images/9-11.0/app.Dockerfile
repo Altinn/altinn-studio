@@ -1,4 +1,4 @@
-# The v9 app template's Dockerfile on the base images, which the smoke test builds the template with.
+# The Dockerfile Studio builds a forms app with when the app has none: the deploy build and studioctl use it.
 FROM ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:9-11.0 AS build
 WORKDIR /App
 

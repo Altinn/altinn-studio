@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +24,7 @@ assert.ok(build?.inputs.script, 'the build step must exist');
 const contract = JSON.parse(
   readFileSync(new URL('../../common/app-contract/app-contract.json', import.meta.url), 'utf8'),
 );
+const baseImages = fileURLToPath(new URL('../base-images', import.meta.url));
 const runtimeVersionLabel = contract.imageLabels.runtimeVersion;
 const libraryVersionLabel = contract.imageLabels.formsAppLibraryVersion;
 const appSpecLabel = contract.imageLabels.appSpec;
@@ -42,17 +51,33 @@ if (command === 'build') {
 `;
 
 // The image gets baseLabels, as from a LABEL in the Dockerfile or the base image, unless inspect gives what docker
-// image inspect prints instead.
-function run(t, variables, { baseLabels = {}, inspect } = {}) {
+// image inspect prints instead. The app's Dockerfile is at its root, in App, or missing (null).
+function run(
+  t,
+  variables,
+  { baseLabels = {}, inspect, dockerfile = 'Dockerfile', dotnet = '11.0' } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), 'build-app-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, 'app'));
-  writeFileSync(join(root, 'app', 'Dockerfile'), 'FROM scratch');
+  mkdirSync(join(root, 'app', 'App'), { recursive: true });
+  writeFileSync(
+    join(root, 'app', 'App', 'App.csproj'),
+    `<Project><PropertyGroup><TargetFramework>net${dotnet}</TargetFramework></PropertyGroup></Project>`,
+  );
+  if (dockerfile) writeFileSync(join(root, 'app', dockerfile), 'FROM scratch');
   writeFileSync(join(root, 'docker'), fakeDocker);
   chmodSync(join(root, 'docker'), 0o755);
+  // The pipeline's checkout of this repository.
+  mkdirSync(join(root, 'workspace', 'studio', 'src', 'App'), { recursive: true });
+  symlinkSync(baseImages, join(root, 'workspace', 'studio', 'src', 'App', 'base-images'));
 
-  const script = build.inputs.script.replace(/\$\(([A-Za-z_.]+)\)/g, (_, name) =>
-    name === 'APP_COMMIT_ID' ? join(root, 'app') : name,
+  const macros = {
+    APP_COMMIT_ID: join(root, 'app'),
+    'Pipeline.Workspace': join(root, 'workspace'),
+  };
+  const script = build.inputs.script.replace(
+    /\$\(([A-Za-z_.]+)\)/g,
+    (_, name) => macros[name] ?? name,
   );
   const result = spawnSync('bash', ['-c', script], {
     encoding: 'utf8',
@@ -79,7 +104,7 @@ function run(t, variables, { baseLabels = {}, inspect } = {}) {
       labels[name] = value.join('=');
     }
   });
-  return { status: 0, labels };
+  return { status: 0, labels, args, output: result.stdout + result.stderr };
 }
 
 const scopes = { 'studio.altinn.maskinporten.scopes': '[]' };
@@ -154,4 +179,48 @@ test('the app spec on the image is compared exactly', (t) => {
     [appSpecLabel]: tricky.replace(',', ', '),
   });
   assert.equal(run(t, variables, { inspect: spaced }).status, 1);
+});
+
+const version9 = {
+  APP_RUNTIME_VERSION: '9',
+  APP_FORMS_APP_LIBRARY_VERSION: '9.0.0',
+  APP_SPEC: spec,
+};
+
+test('an app with its Dockerfile in App builds there', (t) => {
+  const result = run(t, version9, { dockerfile: join('App', 'Dockerfile') });
+
+  assert.equal(result.status, 0, result.output);
+  assert.ok(!result.args.includes('--file'));
+  assert.match(result.output, /Dockerfile in App folder/);
+});
+
+test('an app on a runtime version without a Dockerfile builds with the default for its line', (t) => {
+  const result = run(t, version9, { dockerfile: null });
+
+  assert.equal(result.status, 0, result.output);
+  const file = result.args[result.args.indexOf('--file') + 1];
+  assert.ok(file.endsWith(join('base-images', '9-11.0', 'app.Dockerfile')), file);
+  assert.ok(readFileSync(file, 'utf8').includes('forms-app-dotnet:9-11.0'));
+});
+
+test('an app without a Dockerfile stops the build when Studio has no default for its line', (t) => {
+  const result = run(t, version9, { dockerfile: null, dotnet: '99.0' });
+
+  assert.equal(result.status, 1);
+  assert.match(result.output, /no default one for 9-99\.0/);
+});
+
+test('an app without a runtime version and without a Dockerfile stops the build', (t) => {
+  const result = run(t, { APP_FORMS_APP_LIBRARY_VERSION: '8.11.0' }, { dockerfile: null });
+
+  assert.equal(result.status, 1);
+  assert.match(result.output, /The app has no Dockerfile\./);
+});
+
+test('an app of another kind without a Dockerfile stops the build', (t) => {
+  const result = run(t, { APP_RUNTIME_VERSION: '9', APP_SPEC: spec }, { dockerfile: null });
+
+  assert.equal(result.status, 1);
+  assert.match(result.output, /The app has no Dockerfile\./);
 });

@@ -3,6 +3,10 @@
 Designer queues [build-app.yaml](build-app.yaml) to build an app image and [deploy-app.yaml](deploy-app.yaml) to
 publish its deployment artifacts. Building an app image requires Docker. Deploying an existing release does not.
 
+An app on a runtime version may leave out its Dockerfile. The build then uses the
+[default one](../base-images/README.md) for the app libraries' major and the app's .NET version, from the pipeline's
+own commit.
+
 ## Deploy agent
 
 The deploy pipeline uses a Linux agent with Azure CLI, Bash, Git, curl, jq, Python 3, tar and yq.

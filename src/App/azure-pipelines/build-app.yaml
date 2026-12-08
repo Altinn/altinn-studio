@@ -25,7 +25,12 @@ jobs:
   pool:
     vmImage: 'ubuntu-latest'
   steps:
-  - checkout: none
+  # Only the default Dockerfiles, at the pipeline's own commit, for an app without one.
+  - checkout: self
+    path: studio
+    fetchDepth: 1
+    fetchTags: false
+    sparseCheckoutDirectories: src/App/base-images
 
   - task: CmdLine@2
     displayName: Update build status
@@ -70,12 +75,28 @@ jobs:
     inputs:
       targetType: inline
       script: |
+        DOCKERFILE=()
         if [ -f "$(APP_COMMIT_ID)/Dockerfile" ]; then
           echo "Found Dockerfile on root. Navigating to: $(APP_COMMIT_ID)"
           cd "$(APP_COMMIT_ID)"
-        else
+        elif [ -f "$(APP_COMMIT_ID)/App/Dockerfile" ]; then
           echo "Found Dockerfile in App folder. Navigating to: $(APP_COMMIT_ID)/App"
           cd "$(APP_COMMIT_ID)/App"
+        elif [ -n "${APP_RUNTIME_VERSION:-}" ] && [ -n "${APP_FORMS_APP_LIBRARY_VERSION:-}" ]; then
+          # A forms app on a runtime version may leave out its Dockerfile. It gets the default for its app libraries'
+          # major and .NET version, from src/App/base-images.
+          cd "$(APP_COMMIT_ID)"
+          LINE="${APP_FORMS_APP_LIBRARY_VERSION%%.*}-$(sed -n 's|.*<TargetFramework>net\([0-9.]*\)</TargetFramework>.*|\1|p' App/App.csproj 2>/dev/null | head -n 1)"
+          DEFAULT="$(Pipeline.Workspace)/studio/src/App/base-images/$LINE/app.Dockerfile"
+          if [ ! -f "$DEFAULT" ]; then
+            echo "##[error]The app has no Dockerfile, and Studio has no default one for $LINE (the app libraries' major, then the .NET version). Add a Dockerfile to the app."
+            exit 1
+          fi
+          echo "The app has no Dockerfile. Building it with Studio's default for $LINE."
+          DOCKERFILE=(--file "$DEFAULT")
+        else
+          echo "##[error]The app has no Dockerfile."
+          exit 1
         fi
 
         SCOPES="${APP_MASKINPORTEN_SCOPES}"
@@ -96,7 +117,7 @@ jobs:
         done
 
         IMAGE="$(APP_OWNER)altinnregistry01.azurecr.io/$(APP_OWNER)-$(APP_REPO):$(TAGNAME)"
-        docker build "${LABELS[@]}" -t "$IMAGE" .
+        docker build "${DOCKERFILE[@]}" "${LABELS[@]}" -t "$IMAGE" .
 
         if [ $? -ne 0 ]; then
           echo "Build failed."
