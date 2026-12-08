@@ -173,6 +173,7 @@ internal static class StudioctlLocalConfiguration
     {
         output = string.Empty;
         using Process process = new() { StartInfo = startInfo };
+        long started = Stopwatch.GetTimestamp();
 
         try
         {
@@ -197,7 +198,16 @@ internal static class StudioctlLocalConfiguration
         if (!process.WaitForExit(timeout))
         {
             TryKill(process);
-            failure = $"'studioctl app env' did not finish within {timeout.TotalSeconds} seconds.";
+            failure = TimedOut(timeout);
+            return false;
+        }
+
+        // The streams end when every process holding them has closed them, which a process studioctl started and
+        // left running may not do. The same limit covers that wait.
+        TimeSpan remaining = timeout - Stopwatch.GetElapsedTime(started);
+        if (!Task.WaitAll([standardOutput, standardError], remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero))
+        {
+            failure = TimedOut(timeout);
             return false;
         }
 
@@ -215,6 +225,9 @@ internal static class StudioctlLocalConfiguration
             : $"'studioctl app env' exited with code {process.ExitCode}: {errorOutput}";
         return false;
     }
+
+    private static string TimedOut(TimeSpan timeout) =>
+        $"'studioctl app env' did not finish within {timeout.TotalSeconds} seconds.";
 
     private static string? FindProjectPath(string contentRootPath)
     {

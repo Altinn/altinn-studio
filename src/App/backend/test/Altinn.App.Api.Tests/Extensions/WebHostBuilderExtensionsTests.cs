@@ -238,6 +238,21 @@ public sealed class WebHostBuilderExtensionsTests
     }
 
     [Fact]
+    public void Import_AProcessStudioctlStartedKeepsItsOutputOpen_StopsWaitingAtTheLimit()
+    {
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        StudioctlImport import = StudioctlLocalConfiguration.Import(
+            Shell(unix: "sleep 10 & echo '{}'", windows: "start /b ping -n 11 127.0.0.1 & echo {}"),
+            TimeSpan.FromMilliseconds(500)
+        );
+        stopwatch.Stop();
+
+        Assert.NotNull(import.Failure);
+        Assert.StartsWith("'studioctl app env' did not finish within", import.Failure, StringComparison.Ordinal);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5), $"Import waited {stopwatch.Elapsed}.");
+    }
+
+    [Fact]
     public void Import_StudioctlPrintsSomethingElse_SaysSo()
     {
         StudioctlImport import = StudioctlLocalConfiguration.Import(
