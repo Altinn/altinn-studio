@@ -101,8 +101,10 @@ public static class SchedulingDependencyInjectionExtensions
 
             if (schedulingSettings.RepositoryCleanup.Enabled)
             {
+                // A run killed with its pod, such as by a deploy, runs again on another pod. Each run scans from the
+                // start, so running again only finishes what the killed run left.
                 configure.AddJob<RepositoryCleanupJob>(options =>
-                    options.WithIdentity(RepositoryCleanupJobConstants.JobName)
+                    options.WithIdentity(RepositoryCleanupJobConstants.JobName).RequestRecovery()
                 );
 
                 configure.AddTrigger(options =>
