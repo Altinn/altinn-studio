@@ -73,7 +73,7 @@ func TestFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			file, err := listing.File(t.Context(), fixture.App, fixture.Secrets)
+			file, err := listing.File(fixture.App, fixture.Secrets)
 			if err != nil {
 				t.Fatal(err)
 			}

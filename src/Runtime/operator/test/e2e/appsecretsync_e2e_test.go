@@ -208,7 +208,11 @@ var _ = Describe("appsecretsync", Ordered, func() {
 		release := helmRelease(appName, `"secrets":{"names":["Shared","Missing"]},`)
 		apply(release)
 
-		Expect(file("ttd-" + appName)).To(MatchJSON(`{"Section":{"Key":"own-value-e2e"},"Shared":"shared-value-e2e"}`))
+		// The latest listing can be up to a poll interval old, so the Secret may first lack the secrets put just before
+		// the deploy.
+		Eventually(func() string { return file("ttd-" + appName) }).
+			WithTimeout(vaultTimeout).WithPolling(10 * time.Second).
+			Should(MatchJSON(`{"Section":{"Key":"own-value-e2e"},"Shared":"shared-value-e2e"}`))
 
 		secret := &corev1.Secret{}
 		Expect(k8s.Get(ctx, client.ObjectKey{Namespace: namespace, Name: "ttd-" + appName + "-deployment-app-secrets"},
@@ -251,8 +255,19 @@ var _ = Describe("appsecretsync", Ordered, func() {
 			g.Expect(current.UID).To(Equal(existing.UID))
 			g.Expect(current.Data).To(Equal(existing.Data))
 		}
+		outage := time.Now().UTC().Format(time.RFC3339)
 		vault(http.MethodPut, "list-error", map[string]any{"status": http.StatusServiceUnavailable})
 		putSecret(appName+"--Section--Key", "unseen-value-e2e")
+
+		// Until the operator lists the vault again, a deploy gets the listing from before the outage.
+		By("deploying the new app once the operator has failed to list the vault")
+		Eventually(func(g Gomega) {
+			logs, err := kubectl("-n", "runtime-operator", "logs", "deployment/operator-controller-manager",
+				"--since-time="+outage)
+			g.Expect(err).NotTo(HaveOccurred())
+			g.Expect(logs).To(ContainSubstring("appsecretsync_vault"))
+			g.Expect(logs).To(ContainSubstring("vault_unreachable"))
+		}).WithTimeout(2 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
 		apply(helmRelease(waitingAppName, ""))
 		release := "ttd-" + waitingAppName
 

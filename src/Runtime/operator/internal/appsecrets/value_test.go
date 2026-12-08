@@ -28,7 +28,7 @@ func TestValues_NeverPrint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := listing.File(t.Context(), app.MustParseName("myapp"), nil)
+	file, err := listing.File(app.MustParseName("myapp"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

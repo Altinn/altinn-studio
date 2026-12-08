@@ -62,7 +62,7 @@ func TestList_FailsWhenAPageFails(t *testing.T) {
 	}
 }
 
-func TestFile_ReadsAValueAgainOnlyWhenItChanges(t *testing.T) {
+func TestList_ReadsAValueAgainOnlyWhenItChanges(t *testing.T) {
 	vault := fakes.NewFakeKeyVaultClient()
 	vault.SetSecret("myapp--ApiKey", "first")
 	reader := appsecrets.NewVault(vault.Client())
@@ -81,18 +81,19 @@ func TestFile_ReadsAValueAgainOnlyWhenItChanges(t *testing.T) {
 	}
 }
 
-func TestFile_LeavesOutASecretDeletedAfterTheListing(t *testing.T) {
+// A secret deleted after the listing gave its name, and before its value was read, is not in the listing.
+func TestList_LeavesOutASecretDeletedBeforeItsValueIsRead(t *testing.T) {
 	vault := fakes.NewFakeKeyVaultClient()
 	vault.SetSecret("myapp--ApiKey", "own")
 	vault.SetSecret("Shared-ApiKey", "shared")
+	vault.SetError("myapp--ApiKey", fakes.NotFoundError("myapp--ApiKey"))
+	vault.SetError("Shared-ApiKey", fakes.NotFoundError("Shared-ApiKey"))
 	listing, err := appsecrets.NewVault(vault.Client()).List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	vault.DeleteSecret("myapp--ApiKey")
-	vault.DeleteSecret("Shared-ApiKey")
 
-	file, err := listing.File(t.Context(), app.MustParseName("myapp"), &app.Secrets{Names: []string{"Shared-ApiKey"}})
+	file, err := listing.File(app.MustParseName("myapp"), &app.Secrets{Names: []string{"Shared-ApiKey"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,9 +126,7 @@ func TestFile_FailsOnlyTheAppsThatReadAnUnreadableSecret(t *testing.T) {
 			}
 
 			for range 2 {
-				_, err = listing.File(
-					t.Context(),
-					app.MustParseName("myapp"),
+				_, err = listing.File(app.MustParseName("myapp"),
 					&app.Secrets{Names: []string{"Shared-ApiKey"}},
 				)
 				if !errors.Is(err, appsecrets.ErrSecretUnreadable) || !errors.Is(err, tt.want) {
@@ -135,9 +134,9 @@ func TestFile_FailsOnlyTheAppsThatReadAnUnreadableSecret(t *testing.T) {
 				}
 			}
 			if got := vault.Gets("Shared-ApiKey"); got != 1 {
-				t.Errorf("read the failing secret %d times from one listing, want 1", got)
+				t.Errorf("read the failing secret %d times for one listing, want 1", got)
 			}
-			if _, err := listing.File(t.Context(), app.MustParseName("otherapp"), nil); err != nil {
+			if _, err := listing.File(app.MustParseName("otherapp"), nil); err != nil {
 				t.Errorf("an app that does not read the secret: %v", err)
 			}
 
@@ -167,7 +166,7 @@ func TestErrors_NeverCarryTheVaultsResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = listing.File(t.Context(), app.MustParseName("myapp"), nil)
+	_, err = listing.File(app.MustParseName("myapp"), nil)
 
 	vault.SetListError(0, responseError)
 	_, listErr := appsecrets.NewVault(vault.Client()).List(t.Context())
@@ -217,16 +216,16 @@ func TestErrors_SayOnlyTheStatusOfAFailedSignIn(t *testing.T) {
 
 // Only Key Vault's SecretNotFound says a listed secret is gone. Another 404 fails the apps that read the secret, so
 // that they keep their file.
-func TestFile_FailsOnA404ThatIsNotSecretNotFound(t *testing.T) {
+func TestList_FailsTheSecretOnA404ThatIsNotSecretNotFound(t *testing.T) {
 	vault := fakes.NewFakeKeyVaultClient()
 	vault.SetSecret("myapp--ApiKey", "own")
+	vault.SetError("myapp--ApiKey", &azcore.ResponseError{StatusCode: http.StatusNotFound, ErrorCode: "NotFound"})
 	listing, err := appsecrets.NewVault(vault.Client()).List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	vault.SetError("myapp--ApiKey", &azcore.ResponseError{StatusCode: http.StatusNotFound, ErrorCode: "NotFound"})
 
-	_, err = listing.File(t.Context(), app.MustParseName("myapp"), nil)
+	_, err = listing.File(app.MustParseName("myapp"), nil)
 
 	if !errors.Is(err, appsecrets.ErrSecretUnreadable) {
 		t.Errorf("error = %v, want %v", err, appsecrets.ErrSecretUnreadable)
@@ -239,11 +238,48 @@ func assertFile(t *testing.T, reader *appsecrets.Vault, appName app.Name, secret
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := listing.File(t.Context(), appName, secrets)
+	file, err := listing.File(appName, secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(file.Content(), []byte(want)) {
 		t.Errorf("file = %s, want %s", file.Content(), want)
+	}
+}
+
+// Two listings of a vault that did not change are equal, and a changed value, a new secret or a failed read makes them
+// differ.
+func TestListing_Equal(t *testing.T) {
+	vault := fakes.NewFakeKeyVaultClient()
+	vault.SetSecret("myapp--ApiKey", "first")
+	reader := appsecrets.NewVault(vault.Client())
+	list := func() *appsecrets.Listing {
+		t.Helper()
+		listing, err := reader.List(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return listing
+	}
+	first := list()
+	if !first.Equal(list()) {
+		t.Error("two listings of a vault that did not change differ")
+	}
+	for _, step := range []struct {
+		change func()
+		name   string
+	}{
+		{name: "value", change: func() { vault.SetSecret("myapp--ApiKey", "second") }},
+		{name: "new secret", change: func() { vault.SetSecret("myapp--Other", "other") }},
+		{name: "failed read", change: func() {
+			vault.SetSecret("myapp--Other", "updated")
+			vault.SetError("myapp--Other", fakes.ServerError())
+		}},
+	} {
+		previous := list()
+		step.change()
+		if previous.Equal(list()) {
+			t.Errorf("%s: the listings are equal", step.name)
+		}
 	}
 }

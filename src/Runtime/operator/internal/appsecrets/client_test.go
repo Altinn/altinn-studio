@@ -89,7 +89,7 @@ func TestClient_ReadsTheVault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := listing.File(t.Context(), app.MustParseName("myapp"), &app.Secrets{Names: []string{"Shared"}})
+	file, err := listing.File(app.MustParseName("myapp"), &app.Secrets{Names: []string{"Shared"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,8 +103,11 @@ func TestClient_ReadsTheVault(t *testing.T) {
 			t.Errorf("the file has no %s: %d bytes", want, len(content))
 		}
 	}
-	if strings.Contains(content, "other") || azure.vault.Gets("Other") != 0 || azure.vault.Gets("Disabled") != 0 {
-		t.Error("the vault gave a value the app does not read")
+	if strings.Contains(content, "other") {
+		t.Error("the file has a value the app does not read")
+	}
+	if azure.vault.Gets("Disabled") != 0 {
+		t.Error("the operator read the value of a disabled secret")
 	}
 	if azure.server.TokenRequests() != 1 {
 		t.Errorf("asked for %d tokens, want 1", azure.server.TokenRequests())
@@ -128,26 +131,26 @@ func TestClient_ReadsAValueAgainWhenItIsUpdated(t *testing.T) {
 	}
 }
 
-// What Key Vault answers when a secret changes between the listing and reading it: SecretNotFound leaves it out, and
-// the refusal of a secret disabled since fails the apps that read it.
-func TestClient_SecretsThatChangeAfterTheListing(t *testing.T) {
+// What Key Vault answers for a listed secret whose value it does not give, as when the secret changed after the
+// listing: SecretNotFound leaves it out, and a refusal fails the apps that read it.
+func TestClient_SecretsWhoseValueTheVaultDoesNotGive(t *testing.T) {
 	azure := newFakeAzure(t)
 	azure.vault.SetSecret("myapp--Kept", "kept")
 	azure.vault.SetSecret("myapp--Deleted", "deleted")
-	azure.vault.SetSecret("otherapp--Disabled", "disabled")
+	azure.vault.SetSecret("otherapp--Refused", "refused")
+	azure.vault.SetError("myapp--Deleted", fakes.NotFoundError("myapp--Deleted"))
+	azure.vault.SetError("otherapp--Refused", fakes.ForbiddenError())
 	vault := azure.client(t, clientSecret)
 	listing, err := vault.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	azure.vault.DeleteSecret("myapp--Deleted")
-	azure.vault.PutSecret(fakes.FakeSecret{Name: "otherapp--Disabled", Value: "disabled", Disabled: true})
 
-	file, err := listing.File(t.Context(), app.MustParseName("myapp"), nil)
+	file, err := listing.File(app.MustParseName("myapp"), nil)
 	if err != nil || string(file.Content()) != `{"Kept":"kept"}` {
 		t.Errorf("file = %s, error %v, want only Kept", file.Content(), err)
 	}
-	_, err = listing.File(t.Context(), app.MustParseName("otherapp"), nil)
+	_, err = listing.File(app.MustParseName("otherapp"), nil)
 	if !errors.Is(err, ErrSecretUnreadable) || !errors.Is(err, ErrVaultRefused) {
 		t.Errorf("error = %v, want %v and %v", err, ErrSecretUnreadable, ErrVaultRefused)
 	}
@@ -227,7 +230,7 @@ func assertClientFile(t *testing.T, vault *Vault, want string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := listing.File(t.Context(), app.MustParseName("myapp"), nil)
+	file, err := listing.File(app.MustParseName("myapp"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,8 +2,8 @@ package appsecrets
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -50,36 +50,33 @@ type entry struct {
 
 // File gives the file of the app that secrets let read, which is the app's secrets setting for the environment it runs
 // in. Without the setting, the app reads only its own secrets. The vault's names compare without regard to case, as
-// the vault compares them. When a secret the app reads cannot be read, File gives an error and no file.
-func (l *Listing) File(ctx context.Context, appName app.Name, secrets *app.Secrets) (File, error) {
+// the vault compares them. When the value of a secret the app reads could not be read, File gives an error and no file.
+func (l *Listing) File(appName app.Name, secrets *app.Secrets) (File, error) {
 	entries := l.selectSecrets(appName, secrets)
 
 	var names []string
+	var failures []error
 	for _, entry := range entries {
-		if !slices.Contains(names, entry.name) {
-			names = append(names, entry.name)
+		if slices.Contains(names, entry.name) {
+			continue
+		}
+		names = append(names, entry.name)
+		if err, failed := l.failed[entry.name]; failed {
+			failures = append(failures, err)
 		}
 	}
-	values, err := l.read(ctx, names)
-	if err != nil {
-		return File{}, fmt.Errorf("read %s's secrets: %w", appName, err)
+	if len(failures) > 0 {
+		return File{}, fmt.Errorf("read %s's secrets: %w", appName, errors.Join(failures...))
 	}
 
-	read := entries[:0]
-	for _, entry := range entries {
-		if _, ok := values[entry.name]; ok {
-			read = append(read, entry)
-		}
-	}
-	content, err := render(winners(read), values)
+	content, err := render(winners(entries), l.values)
 	if err != nil {
 		return File{}, err
 	}
-
-	file := File{content: &content, Secrets: len(values)}
+	file := File{content: &content, Secrets: len(names)}
 	if secrets != nil {
 		for _, name := range secrets.Names {
-			if !slices.ContainsFunc(read, func(entry entry) bool { return strings.EqualFold(entry.name, name) }) {
+			if !slices.ContainsFunc(entries, func(entry entry) bool { return strings.EqualFold(entry.name, name) }) {
 				file.Missing = append(file.Missing, name)
 			}
 		}
@@ -95,7 +92,7 @@ func (l *Listing) File(ctx context.Context, appName app.Name, secrets *app.Secre
 func (l *Listing) selectSecrets(appName app.Name, secrets *app.Secrets) []entry {
 	prefix := appName.String() + keySeparator
 	var entries []entry
-	for _, name := range l.Names() {
+	for _, name := range l.names {
 		if len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
 			entries = append(entries, entry{name: name, key: key(name[len(prefix):]), tier: own})
 		}

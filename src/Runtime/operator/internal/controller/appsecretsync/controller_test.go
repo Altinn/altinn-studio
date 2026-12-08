@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -110,9 +112,9 @@ func credential() *corev1.Secret {
 }
 
 // helmRelease renders the HelmRelease of ttd/some-app on runtime version 9, with the app spec's secrets setting.
-func helmRelease(t *testing.T, secrets string, tag string) *helmv2.HelmRelease {
+func helmRelease(t *testing.T, secrets string) *helmv2.HelmRelease {
 	t.Helper()
-	return helmReleaseOf(t, "some-app", secrets, tag)
+	return helmReleaseOf(t, "some-app", secrets, "v1")
 }
 
 // helmReleaseOf renders the HelmRelease of ttd's app on runtime version 9, with the app spec's secrets setting.
@@ -240,9 +242,23 @@ func (h *harness) state(release *helmv2.HelmRelease) state {
 	return h.reconciler.apps.states[client.ObjectKeyFromObject(release)]
 }
 
-// nextPoll moves the clock on by a poll interval, so that the next run lists the vault again.
-func (h *harness) nextPoll() {
-	h.clock.Advance(h.reconciler.pollInterval())
+// refresh lists the vault as the refresher does every poll interval, and publishes the outcome for the runs.
+func (h *harness) refresh(t *testing.T) {
+	t.Helper()
+	h.reconciler.refresher.refresh(t.Context())
+}
+
+// errorTypeOf is the error type of err, or nothing without one.
+func errorTypeOf(err error) string {
+	if err == nil {
+		return ""
+	}
+	return errorType(err)
+}
+
+// vaultErr is why the latest refresh has no listing.
+func (h *harness) vaultErr() error {
+	return h.reconciler.refresher.latest.Load().err
 }
 
 func assertFile(t *testing.T, secret *corev1.Secret, want string) {
@@ -256,12 +272,13 @@ func assertFile(t *testing.T, secret *corev1.Secret, want string) {
 }
 
 func TestReconcile_WritesTheSecretOfANewApp(t *testing.T) {
-	release := helmRelease(t, `"secrets":{"names":["Shared-ApiKey"]}`, "v1")
+	release := helmRelease(t, `"secrets":{"names":["Shared-ApiKey"]}`)
 	h := newHarness(t, credential(), release)
 	h.vault.SetSecret("some-app--ApiKey", "own")
 	h.vault.SetSecret("Shared-ApiKey", "shared")
 	h.vault.SetSecret("Unlisted", "unlisted")
 
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
@@ -280,10 +297,11 @@ func TestReconcile_WritesTheSecretOfANewApp(t *testing.T) {
 }
 
 func TestReconcile_WritesTheRestWhenAListedNameIsMissing(t *testing.T) {
-	release := helmRelease(t, `"secrets":{"names":["Shared-ApiKey","Not-There"]}`, "v1")
+	release := helmRelease(t, `"secrets":{"names":["Shared-ApiKey","Not-There"]}`)
 	h := newHarness(t, credential(), release)
 	h.vault.SetSecret("Shared-ApiKey", "shared")
 
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
@@ -295,16 +313,17 @@ func TestReconcile_WritesTheRestWhenAListedNameIsMissing(t *testing.T) {
 }
 
 func TestReconcile_UpdatesTheSecretWhenTheVaultChanges(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	h := newHarness(t, credential(), release)
 	h.vault.SetSecret("some-app--ApiKey", "first")
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
 
 	h.vault.SetSecret("some-app--ApiKey", "second")
 	h.vault.SetSecret("some-app--Other", "other")
-	h.nextPoll()
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
@@ -312,122 +331,68 @@ func TestReconcile_UpdatesTheSecretWhenTheVaultChanges(t *testing.T) {
 	assertFile(t, h.secret(t), `{"ApiKey":"second","Other":"other"}`)
 }
 
-func TestReconcile_ReadsTheVaultAgainForANewDeployment(t *testing.T) {
-	release := helmRelease(t, "", "v1")
-	h := newHarness(t, credential(), release)
-	if err := h.reconcile(t, release); err != nil {
-		t.Fatal(err)
+// The refresher runs every v9 app again when the vault's outcome changes: its listing, or whether it answered. A
+// refresh that changes nothing runs no app, and a release without a runtime version is never run by it.
+func TestRefresh_RunsEveryAppWhenTheOutcomeChanges(t *testing.T) {
+	v9 := helmRelease(t, "")
+	v8 := &helmv2.HelmRelease{ObjectMeta: metav1.ObjectMeta{Name: "ttd-v8-app-prod", Namespace: namespace}}
+	h := newHarness(t, credential(), v9, v8)
+	queued := func() []string {
+		var names []string
+		for len(h.reconciler.refresher.events) > 0 {
+			names = append(names, (<-h.reconciler.refresher.events).Object.Name)
+		}
+		return names
 	}
-	h.vault.SetSecret("some-app--Added", "added")
 
-	// The same deployment uses the latest listing, which does not have the secret yet.
-	if err := h.reconcile(t, release); err != nil {
-		t.Fatal(err)
-	}
-	assertFile(t, h.secret(t), `{}`)
-
-	if err := h.reconcile(t, h.deploy(t, release, "v2")); err != nil {
-		t.Fatal(err)
-	}
-	assertFile(t, h.secret(t), `{"Added":"added"}`)
-}
-
-// deploy puts a new deployment of the release on its HelmRelease.
-func (h *harness) deploy(t *testing.T, release *helmv2.HelmRelease, tag string) *helmv2.HelmRelease {
-	t.Helper()
-	current := &helmv2.HelmRelease{}
-	if err := h.k8s.Get(t.Context(), client.ObjectKeyFromObject(release), current); err != nil {
-		t.Fatal(err)
-	}
-	current.Annotations = helmRelease(t, "", tag).Annotations
-	if err := h.k8s.Update(t.Context(), current); err != nil {
-		t.Fatal(err)
-	}
-	return current
-}
-
-// The runs share a listing until it is a poll interval old, so the vault is listed once an interval, not once an app.
-// A failed listing is shared too, so no run writes from the listing before it: the vault may have refused the operator
-// since. Only the run that listed the vault fails, and the others run again once the next listing is due.
-func TestReconcile_ListsTheVaultOnceAPollInterval(t *testing.T) {
-	first := helmRelease(t, "", "v1")
-	second := helmReleaseOf(t, "other-app", "", "v1")
-	h := newHarness(t, credential(), first, second)
-	h.vault.SetSecret("some-app--ApiKey", "first")
-	for _, release := range []*helmv2.HelmRelease{first, second} {
-		if err := h.reconcile(t, release); err != nil {
-			t.Fatal(err)
+	for _, step := range []struct {
+		change func()
+		name   string
+		runs   bool
+	}{
+		{name: "the first listing", change: func() {}, runs: true},
+		{name: "nothing changed", change: func() {}},
+		{name: "a value changed", change: func() { h.vault.SetSecret("some-app--ApiKey", "value") }, runs: true},
+		{name: "the vault failed", change: func() { h.vault.SetListError(0, fakes.ForbiddenError()) }, runs: true},
+		{name: "the vault still fails", change: func() {}},
+		{name: "the vault answered", change: func() { h.vault.SetListError(0, nil) }, runs: true},
+		{name: "a value cannot be read", change: func() {
+			h.vault.SetSecret("some-app--ApiKey", "updated")
+			h.vault.SetError("some-app--ApiKey", fakes.ServerError())
+		}, runs: true},
+		{name: "the value still cannot be read", change: func() {}},
+	} {
+		step.change()
+		h.refresh(t)
+		want := []string(nil)
+		if step.runs {
+			want = []string{v9.Name}
+		}
+		if got := queued(); !slices.Equal(got, want) {
+			t.Errorf("%s: queued %v, want %v", step.name, got, want)
 		}
 	}
-	lists := h.vault.Lists()
-
-	h.vault.SetSecret("some-app--ApiKey", "second")
-	h.nextPoll()
-	for _, release := range []*helmv2.HelmRelease{second, first} {
-		if err := h.reconcile(t, release); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := h.vault.Lists() - lists; got != 1 {
-		t.Errorf("listed the vault %d times in a poll interval, want once", got)
-	}
-	assertFile(t, h.secret(t), `{"ApiKey":"second"}`)
-
-	listed := h.reconciler.vault.lastListed.Load()
-	h.vault.SetSecret("some-app--ApiKey", "third")
-	h.vault.SetListError(0, fakes.ForbiddenError())
-	h.nextPoll()
-	if err := h.reconcile(t, second); errorType(err) != errorVaultRefused {
-		t.Errorf("the run that listed the vault: error = %v, want vault_refused", err)
-	}
-	result, err := h.reconciler.Reconcile(t.Context(),
-		reconcile.Request{NamespacedName: client.ObjectKeyFromObject(first)})
-	if err != nil || result.RequeueAfter != h.reconciler.pollInterval() {
-		t.Errorf("the run after it: error = %v, runs again after %s, want no error and the poll interval",
-			err, result.RequeueAfter)
-	}
-	if got := h.vault.Lists() - lists; got != 2 {
-		t.Errorf("listed the vault %d times in two poll intervals, want twice", got)
-	}
-	assertFile(t, h.secret(t), `{"ApiKey":"second"}`)
-	if h.state(first) != stateKept || h.reconciler.vault.lastListed.Load() != listed {
-		t.Errorf("state = %q, and the vault's age restarted, want the app kept and the age from the last success",
-			h.state(first))
-	}
 }
 
-// A failed run is tried again sooner than the default's 16 minutes: within a poll interval, which is how long a
-// listing is kept.
-func TestFailureRateLimiter_WaitsAtMostAPollInterval(t *testing.T) {
-	limiter := failureRateLimiter(time.Minute)
-	request := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: namespace, Name: "app"}}
-	if first := limiter.When(request); first != time.Second {
-		t.Errorf("first wait = %s, want 1s", first)
-	}
-	var last time.Duration
-	for range 20 {
-		last = limiter.When(request)
-	}
-	if last != time.Minute {
-		t.Errorf("wait after 20 failures = %s, want the poll interval", last)
-	}
-}
-
+// When the vault fails, an app keeps its Secret. A failed refresh fails no run: the refresher reports it, and runs the
+// apps again once the vault answers. A secret whose value the vault does not give fails the runs of the apps that read
+// it.
 func TestReconcile_KeepsTheSecretWhenTheVaultFails(t *testing.T) {
 	for _, tt := range []struct {
-		fail      func(*fakes.FakeKeyVaultClient)
-		errorType string
-		name      string
+		fail         func(*fakes.FakeKeyVaultClient)
+		name         string
+		refreshError string
+		runError     string
 	}{
 		{
-			name:      "listing refused",
-			fail:      func(v *fakes.FakeKeyVaultClient) { v.SetListError(0, fakes.ForbiddenError()) },
-			errorType: errorVaultRefused,
+			name:         "listing refused",
+			fail:         func(v *fakes.FakeKeyVaultClient) { v.SetListError(0, fakes.ForbiddenError()) },
+			refreshError: errorVaultRefused,
 		},
 		{
-			name:      "no answer",
-			fail:      func(v *fakes.FakeKeyVaultClient) { v.SetListError(0, fakes.TransientError()) },
-			errorType: "vault_unreachable",
+			name:         "no answer",
+			fail:         func(v *fakes.FakeKeyVaultClient) { v.SetListError(0, fakes.TransientError()) },
+			refreshError: "vault_unreachable",
 		},
 		{
 			name: "one secret unreadable",
@@ -435,23 +400,34 @@ func TestReconcile_KeepsTheSecretWhenTheVaultFails(t *testing.T) {
 				v.SetSecret("some-app--ApiKey", "second")
 				v.SetError("some-app--ApiKey", fakes.ServerError())
 			},
-			errorType: "secret_unreadable",
+			runError: "secret_unreadable",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			release := helmRelease(t, "", "v1")
+			release := helmRelease(t, "")
 			h := newHarness(t, credential(), release)
 			h.vault.SetSecret("some-app--ApiKey", "first")
+			h.refresh(t)
 			if err := h.reconcile(t, release); err != nil {
 				t.Fatal(err)
 			}
 
+			listed := h.reconciler.refresher.latest.Load().lastListed
+			h.clock.Advance(time.Minute)
 			tt.fail(h.vault)
-			h.clock.Advance(time.Hour)
+			h.refresh(t)
 			err := h.reconcile(t, release)
 
-			if err == nil || errorType(err) != tt.errorType {
-				t.Errorf("error = %v (%s), want %s", err, errorType(err), tt.errorType)
+			lastListed := h.reconciler.refresher.latest.Load().lastListed
+			if tt.refreshError != "" && !lastListed.Equal(listed) {
+				t.Errorf("last listed at %s, want the last successful listing's %s", lastListed, listed)
+			}
+
+			if got := errorTypeOf(h.vaultErr()); got != tt.refreshError {
+				t.Errorf("refresh error = %v (%s), want %q", h.vaultErr(), got, tt.refreshError)
+			}
+			if got := errorTypeOf(err); got != tt.runError {
+				t.Errorf("run error = %v (%s), want %q", err, got, tt.runError)
 			}
 			assertFile(t, h.secret(t), `{"ApiKey":"first"}`)
 			if h.state(release) != stateKept {
@@ -461,13 +437,34 @@ func TestReconcile_KeepsTheSecretWhenTheVaultFails(t *testing.T) {
 	}
 }
 
+// A run never calls the vault. Before the refresher's first listing, it writes nothing, and the refresher runs the app
+// again once it has listed the vault.
+func TestReconcile_WritesNothingBeforeTheFirstListing(t *testing.T) {
+	release := helmRelease(t, "")
+	h := newHarness(t, credential(), release)
+	h.vault.SetSecret("some-app--ApiKey", "value")
+
+	if err := h.reconcile(t, release); err != nil {
+		t.Errorf("error = %v, want none", err)
+	}
+
+	if h.secret(t) != nil || h.state(release) != stateWaiting {
+		t.Errorf("want no Secret and the app waiting, got state %q", h.state(release))
+	}
+	if h.vault.Lists() != 0 || h.vault.Gets("some-app--ApiKey") != 0 || h.clients != 0 {
+		t.Errorf("the run called the vault: %d listings, %d reads, %d clients", h.vault.Lists(),
+			h.vault.Gets("some-app--ApiKey"), h.clients)
+	}
+}
+
 func TestReconcile_WritesNoSecretOfANewAppWhenTheVaultFails(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	h := newHarness(t, credential(), release)
 	h.vault.SetListError(0, fakes.ForbiddenError())
+	h.refresh(t)
 
-	if err := h.reconcile(t, release); err == nil {
-		t.Fatal("want an error")
+	if err := h.reconcile(t, release); err != nil {
+		t.Errorf("error = %v, want none, since the refresher reports the vault's", err)
 	}
 
 	if h.secret(t) != nil {
@@ -478,26 +475,31 @@ func TestReconcile_WritesNoSecretOfANewAppWhenTheVaultFails(t *testing.T) {
 	}
 }
 
-// A cluster without a vault credential is broken. Its runs fail: an app keeps its Secret, and a new app waits.
+// A cluster without a vault credential is broken. Its refreshes fail, and its runs write nothing: an app keeps its
+// Secret, and a new app waits.
 func TestReconcile_WritesNothingWithoutACredential(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	newApp := helmReleaseOf(t, "other-app", "", "v1")
 	h := newHarness(t, credential(), release, newApp)
 	h.vault.SetSecret("some-app--ApiKey", "kept")
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.k8s.Delete(t.Context(), credential()); err != nil {
 		t.Fatal(err)
 	}
-	h.nextPoll()
 
+	h.refresh(t)
 	for _, run := range []*helmv2.HelmRelease{release, newApp} {
-		if err := h.reconcile(t, run); errorType(err) != "credential_missing" {
-			t.Errorf("%s: error = %v, want credential_missing", run.Name, err)
+		if err := h.reconcile(t, run); err != nil {
+			t.Errorf("%s: error = %v, want none, since the refresher reports the credential's", run.Name, err)
 		}
 	}
 
+	if got := errorTypeOf(h.vaultErr()); got != "credential_missing" {
+		t.Errorf("refresh error = %v, want credential_missing", h.vaultErr())
+	}
 	assertFile(t, h.secret(t), `{"ApiKey":"kept"}`)
 	key := client.ObjectKey{Namespace: namespace, Name: "ttd-other-app-deployment-app-secrets"}
 	if err := h.k8s.Get(t.Context(), key, &corev1.Secret{}); !apierrors.IsNotFound(err) {
@@ -508,28 +510,29 @@ func TestReconcile_WritesNothingWithoutACredential(t *testing.T) {
 	}
 }
 
-func TestReconcile_RefusesACredentialItCannotRead(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+func TestRefresh_RefusesACredentialItCannotRead(t *testing.T) {
+	release := helmRelease(t, "")
 	broken := credential()
 	broken.Data[credentialSecretKey] = []byte(`{"kvSetting":{"SecretUri":"https://ttd.vault.azure.net/"}}`)
 	h := newHarness(t, broken, release)
 
-	err := h.reconcile(t, release)
+	h.refresh(t)
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
 
-	if errorType(err) != "credential_invalid" || h.secret(t) != nil {
-		t.Errorf("error = %v, Secret %v, want credential_invalid and no Secret", err, h.secret(t))
+	if got := errorTypeOf(h.vaultErr()); got != "credential_invalid" || h.secret(t) != nil {
+		t.Errorf("refresh error = %v, Secret %v, want credential_invalid and no Secret", h.vaultErr(), h.secret(t))
 	}
 }
 
-// A run writes from the vault of the cluster's credential as the run reads it. When the credential changed, the run
-// makes a client of the new one and lists its vault, though the latest listing is not a poll interval old.
-func TestReconcile_MakesANewClientWhenTheCredentialChanges(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+// The refresher reads the credential as the cluster has it at each refresh. A rotated credential gets a client of its
+// own, and the runs write from its vault.
+func TestRefresh_MakesANewClientWhenTheCredentialChanges(t *testing.T) {
+	release := helmRelease(t, "")
 	h := newHarness(t, credential(), release)
 	for range 2 {
-		if err := h.reconcile(t, release); err != nil {
-			t.Fatal(err)
-		}
+		h.refresh(t)
 	}
 	rotated := credential()
 	rotated.Data[credentialSecretKey] = []byte(strings.Replace(credentialJSON, sentinel, "rotated", 1))
@@ -537,9 +540,12 @@ func TestReconcile_MakesANewClientWhenTheCredentialChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.vault.SetSecret("some-app--ApiKey", "from the new credential's vault")
+
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
+
 	if h.clients != 2 {
 		t.Errorf("made %d clients, want 2", h.clients)
 	}
@@ -547,13 +553,14 @@ func TestReconcile_MakesANewClientWhenTheCredentialChanges(t *testing.T) {
 }
 
 func TestReconcile_LeavesASecretThatIsNotItsOwn(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	other := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: appSecretsName, Namespace: namespace},
 		Data:       map[string][]byte{"other": []byte("data")},
 	}
 	h := newHarness(t, credential(), release, other)
 
+	h.refresh(t)
 	err := h.reconcile(t, release)
 
 	// Tried again, since the other Secret's deletion starts no run.
@@ -565,24 +572,27 @@ func TestReconcile_LeavesASecretThatIsNotItsOwn(t *testing.T) {
 	}
 }
 
-// A file larger than a Secret holds is written once the vault's secrets fit, so the run is tried again.
+// A file larger than a Secret holds is not tried again: only a change in the vault, which runs the app again, or a
+// deploy fixes it.
 func TestReconcile_WritesNoSecretWhenTheFileIsTooLarge(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	h := newHarness(t, credential(), release)
 	h.vault.SetSecret("some-app--Large", strings.Repeat("x", maxSecretSize))
 
+	h.refresh(t)
 	err := h.reconcile(t, release)
 
-	if errorType(err) != "too_large" || errors.Is(err, reconcile.TerminalError(nil)) || h.secret(t) != nil {
-		t.Errorf("error = %v, want too_large, tried again, and no Secret", err)
+	if errorType(err) != "too_large" || !errors.Is(err, reconcile.TerminalError(nil)) || h.secret(t) != nil {
+		t.Errorf("error = %v, want a terminal too_large, and no Secret", err)
 	}
 }
 
 func TestReconcile_RefusesADeploymentItCannotRead(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	release.Annotations[apprelease.AppReleaseDeploymentAnnotation] = `{"apiVersion":"resources.altinn.studio/v2","kind":"AppReleaseDeployment"}`
 	h := newHarness(t, credential(), release)
 
+	h.refresh(t)
 	err := h.reconcile(t, release)
 
 	if !errors.Is(err, reconcile.TerminalError(nil)) || errorType(err) != errorDeploymentUnreadable {
@@ -594,8 +604,9 @@ func TestReconcile_RefusesADeploymentItCannotRead(t *testing.T) {
 }
 
 func TestReconcile_DeletesTheSecretOnceAReleaseWithoutARuntimeVersionIsReady(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	h := newHarness(t, credential(), release)
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
@@ -654,6 +665,88 @@ func TestReconcile_DeletesTheSecretOnceAReleaseWithoutARuntimeVersionIsReady(t *
 
 // intercept puts funcs between the reconciler and the API server, whose objects the harness and the reconciler's
 // apiReader still see as they are.
+// A refresh that could not queue the apps queues them at the next refresh, though the vault did not change since.
+func TestRefresh_QueuesTheAppsAgainWhenQueueingFailed(t *testing.T) {
+	release := helmRelease(t, "")
+	h := newHarness(t, credential(), release)
+	k8s, ok := h.k8s.(client.WithWatch)
+	if !ok {
+		t.Fatal("the harness's client cannot be intercepted")
+	}
+	failed := false
+	h.reconciler.refresher.k8sClient = interceptor.NewClient(k8s, interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if !failed {
+				failed = true
+				return apierrors.NewServiceUnavailable("the API server is not ready")
+			}
+			return c.List(ctx, list, opts...)
+		},
+	})
+
+	h.refresh(t)
+	if len(h.reconciler.refresher.events) != 0 {
+		t.Fatal("queued apps, though listing the HelmReleases failed")
+	}
+	h.refresh(t)
+
+	if got := len(h.reconciler.refresher.events); got != 1 {
+		t.Errorf("queued %d apps at the next refresh, want 1", got)
+	}
+}
+
+// The refresher refreshes when it starts, and then every poll interval, until it stops.
+func TestRefresher_RefreshesAtOnceAndEveryPollInterval(t *testing.T) {
+	h := newHarness(t, credential())
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan error, 1)
+	go func() { stopped <- h.reconciler.refresher.Start(ctx) }()
+	waitFor := func(lists int) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); h.vault.Lists() < lists; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("listed the vault %d times, want %d", h.vault.Lists(), lists)
+			}
+		}
+	}
+
+	waitFor(1)
+	h.clock.Advance(h.reconciler.refresher.pollInterval())
+	waitFor(2)
+	cancel()
+
+	if err := <-stopped; err != nil {
+		t.Errorf("Start = %v, want nil once stopped", err)
+	}
+}
+
+// The refresher, the runs and the metrics share nothing a lock guards. Run with the race detector, this test makes
+// them meet.
+func TestRefresher_RunsBesideTheRunsAndTheMetrics(t *testing.T) {
+	release := helmRelease(t, "")
+	h := newHarness(t, credential(), release)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 20 {
+			h.vault.SetSecret("some-app--ApiKey", strconv.Itoa(i))
+			h.reconciler.refresher.refresh(t.Context())
+		}
+	}()
+	for range 20 {
+		if err := h.reconcile(t, release); err != nil {
+			t.Error(err)
+		}
+		for _, count := range h.reconciler.apps.counts {
+			_ = count.Load()
+		}
+		if state := h.reconciler.refresher.latest.Load(); state != nil {
+			_ = state.lastListed
+		}
+	}
+	<-done
+}
+
 func (h *harness) intercept(t *testing.T, funcs interceptor.Funcs) {
 	t.Helper()
 	k8s, ok := h.k8s.(client.WithWatch)
@@ -680,14 +773,15 @@ func TestReconcile_UpdatesAgainAfterAConflict(t *testing.T) {
 		{name: "a conflict every time", conflicts: maxUpdateRetries, wantErr: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			release := helmRelease(t, "", "v1")
+			release := helmRelease(t, "")
 			h := newHarness(t, credential(), release)
 			h.vault.SetSecret("some-app--ApiKey", "first")
+			h.refresh(t)
 			if err := h.reconcile(t, release); err != nil {
 				t.Fatal(err)
 			}
 			h.vault.SetSecret("some-app--ApiKey", "second")
-			h.clock.Advance(time.Hour)
+			h.refresh(t)
 			updates := 0
 			h.intercept(t, interceptor.Funcs{
 				Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
@@ -719,14 +813,15 @@ func TestReconcile_UpdatesAgainAfterAConflict(t *testing.T) {
 
 // When the cache has not seen the app's Secret yet, the create finds it, and the run updates it instead.
 func TestReconcile_UpdatesASecretTheCacheHasNotSeen(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	h := newHarness(t, credential(), release)
 	h.vault.SetSecret("some-app--ApiKey", "first")
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
 	h.vault.SetSecret("some-app--ApiKey", "second")
-	h.clock.Advance(time.Hour)
+	h.refresh(t)
 	h.intercept(t, interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object,
 			opts ...client.GetOption,
@@ -747,8 +842,9 @@ func TestReconcile_UpdatesASecretTheCacheHasNotSeen(t *testing.T) {
 
 // A run gives the Secret the labels it lacks, as when an earlier operator wrote it without them.
 func TestReconcile_PutsBackItsLabels(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	h := newHarness(t, credential(), release)
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
@@ -784,12 +880,13 @@ func TestSecretName_IsTheChartsName(t *testing.T) {
 // A release back without a runtime version deletes its own Secret only. The operator's label is also on other apps'
 // Secrets, and on Secrets without an owner, such as apps-runtime-telemetry-env, which secretsync writes for all apps.
 func TestReconcile_DeletesOnlyTheSecretOfTheReleaseWithoutARuntimeVersion(t *testing.T) {
-	moved := helmRelease(t, "", "v1")
+	moved := helmRelease(t, "")
 	other := helmReleaseOf(t, "other-app", "", "v1")
 	unowned := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
 		Name: "apps-runtime-telemetry-env", Namespace: namespace, Labels: map[string]string{managedByLabel: managedBy},
 	}}
 	h := newHarness(t, credential(), moved, other, unowned)
+	h.refresh(t)
 	for _, release := range []*helmv2.HelmRelease{moved, other} {
 		if err := h.reconcile(t, release); err != nil {
 			t.Fatal(err)
@@ -814,8 +911,9 @@ func TestReconcile_DeletesOnlyTheSecretOfTheReleaseWithoutARuntimeVersion(t *tes
 // An undeployed app's HelmRelease is gone, and Kubernetes deletes its Secret with it. The run forgets the app, so the
 // gauge of apps no longer counts it.
 func TestReconcile_ForgetsAnAppWhoseHelmReleaseIsGone(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	h := newHarness(t, credential(), release)
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
@@ -835,7 +933,7 @@ func TestReconcile_ForgetsAnAppWhoseHelmReleaseIsGone(t *testing.T) {
 // A release on a runtime version this operator's contract does not have yet, as when the deploy's renderer is newer
 // than the operator, waits without a Secret until a release or the operator changes.
 func TestReconcile_WaitsOnARuntimeVersionItDoesNotKnow(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	var document map[string]any
 	annotation := []byte(release.Annotations[apprelease.AppReleaseDeploymentAnnotation])
 	if err := json.Unmarshal(annotation, &document); err != nil {
@@ -853,6 +951,7 @@ func TestReconcile_WaitsOnARuntimeVersionItDoesNotKnow(t *testing.T) {
 	release.Annotations[apprelease.AppReleaseDeploymentAnnotation] = string(annotation)
 	h := newHarness(t, credential(), release)
 
+	h.refresh(t)
 	err = h.reconcile(t, release)
 
 	if !errors.Is(err, reconcile.TerminalError(nil)) || errorType(err) != errorDeploymentUnreadable {
@@ -865,16 +964,19 @@ func TestReconcile_WaitsOnARuntimeVersionItDoesNotKnow(t *testing.T) {
 
 // A credential Secret with the settings under another key, such as appsettings.json, is a credential the operator
 // cannot read. A new app waits, and the run is tried again.
-func TestReconcile_RefusesACredentialSecretWithoutItsKey(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+func TestRefresh_RefusesACredentialSecretWithoutItsKey(t *testing.T) {
+	release := helmRelease(t, "")
 	wrongKey := credential()
 	wrongKey.Data = map[string][]byte{"appsettings.json": []byte(credentialJSON)}
 	h := newHarness(t, wrongKey, release)
 
-	err := h.reconcile(t, release)
+	h.refresh(t)
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
 
-	if errorType(err) != "credential_invalid" || errors.Is(err, reconcile.TerminalError(nil)) {
-		t.Errorf("error = %v, want credential_invalid, tried again", err)
+	if got := errorTypeOf(h.vaultErr()); got != "credential_invalid" {
+		t.Errorf("refresh error = %v, want credential_invalid", h.vaultErr())
 	}
 	if h.secret(t) != nil || h.state(release) != stateWaiting {
 		t.Errorf("want no Secret and the app waiting, got state %q", h.state(release))
@@ -887,8 +989,9 @@ func TestReconcile_RefusesACredentialSecretWithoutItsKey(t *testing.T) {
 // The Secret to delete is the one the chart mounts for the release, found by its name, so a label someone removed does
 // not keep it.
 func TestReconcile_DeletesTheSecretWithoutItsLabel(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	h := newHarness(t, credential(), release)
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
@@ -909,8 +1012,9 @@ func TestReconcile_DeletesTheSecretWithoutItsLabel(t *testing.T) {
 
 // A run that writes nothing keeps the app's Secret, and the gauge counts the app as kept, not as waiting.
 func TestReconcile_KeepsTheSecretOfADeploymentItCannotRead(t *testing.T) {
-	release := helmRelease(t, "", "v1")
+	release := helmRelease(t, "")
 	h := newHarness(t, credential(), release)
+	h.refresh(t)
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
@@ -934,29 +1038,6 @@ func TestReconcile_KeepsTheSecretOfADeploymentItCannotRead(t *testing.T) {
 	}
 }
 
-// A v9 app runs again every poll interval, which lists the vault again. A release without a runtime version does not.
-func TestReconcile_RunsAnAppAgainEveryPollInterval(t *testing.T) {
-	release := helmRelease(t, "", "v1")
-	h := newHarness(t, credential(), release)
-	request := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(release)}
-
-	result, err := h.reconciler.Reconcile(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.RequeueAfter != h.reconciler.pollInterval() {
-		t.Errorf("runs again after %s, want the poll interval %s", result.RequeueAfter, h.reconciler.pollInterval())
-	}
-
-	h.readyWithoutRuntimeVersion(t, release)
-	if result, err = h.reconciler.Reconcile(t.Context(), request); err != nil {
-		t.Fatal(err)
-	}
-	if result.RequeueAfter != 0 {
-		t.Errorf("a release without a runtime version runs again after %s, want never", result.RequeueAfter)
-	}
-}
-
 // TestValues_NeverReachLogsSpansOrErrors runs every outcome with a sentinel as a value in the vault and as the
 // credential's client secret, and checks the logs, the spans and the errors.
 //
@@ -971,12 +1052,12 @@ func TestValues_NeverReachLogsSpansOrErrors(t *testing.T) {
 
 	var errs []error
 	run := func(h *harness, release *helmv2.HelmRelease) {
+		h.reconciler.refresher.refresh(ctx)
 		_, err := h.reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(release)})
-		errs = append(errs, err)
-		h.nextPoll()
+		errs = append(errs, err, h.vaultErr())
 	}
 
-	release := helmRelease(t, `"secrets":{"names":["Not-There"]}`, "v1")
+	release := helmRelease(t, `"secrets":{"names":["Not-There"]}`)
 	h := newHarness(t, credential(), release)
 	h.vault.SetSecret("some-app--ApiKey", sentinel)
 	run(h, release)

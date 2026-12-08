@@ -29,9 +29,6 @@ const (
 	orgLabel       = "altinn.studio/org"
 	appLabel       = "altinn.studio/app"
 
-	// deploymentHashAnnotation is the hash of the app release deployment the Secret was last written for.
-	deploymentHashAnnotation = "altinn.studio/app-release-deployment-hash"
-
 	// maxUpdateRetries is how many times a run updates the Secret when the update conflicts with another change.
 	maxUpdateRetries = 3
 )
@@ -73,7 +70,6 @@ func desiredSecret(
 	deployment apprelease.AppReleaseDeploymentSpec,
 	fileName string,
 	content []byte,
-	deploymentHash string,
 ) *corev1.Secret {
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
@@ -84,7 +80,6 @@ func desiredSecret(
 				orgLabel:       deployment.Org.String(),
 				appLabel:       deployment.App.String(),
 			},
-			Annotations: map[string]string{deploymentHashAnnotation: deploymentHash},
 			// The operator needs no rights on the HelmRelease's finalizers when the owner does not block deletion.
 			OwnerReferences: []metav1.OwnerReference{{
 				APIVersion:         helmv2.GroupVersion.String(),
@@ -123,14 +118,14 @@ func (r *Reconciler) create(ctx context.Context, release *helmv2.HelmRelease, de
 	case !apierrors.IsAlreadyExists(err):
 		return fmt.Errorf("create the Secret: %w", err)
 	}
-	current, err := r.refresh(ctx, release, client.ObjectKeyFromObject(desired))
+	current, err := r.reread(ctx, release, client.ObjectKeyFromObject(desired))
 	if err != nil {
 		return err
 	}
 	return r.update(ctx, release, current, desired)
 }
 
-// update updates the Secret when its file, deployment hash or labels changed. An update that conflicts with a change
+// update updates the Secret when its file or labels changed. An update that conflicts with a change
 // since the Secret was read is tried again on the Secret as the API server has it, as the operator's other controllers
 // do.
 func (r *Reconciler) update(
@@ -153,21 +148,17 @@ func (r *Reconciler) update(
 		}
 		log.FromContext(ctx).Info("conflict updating the app's Secret, retrying",
 			"secret", key.Name, "attempt", attempt+1)
-		if current, err = r.refresh(ctx, release, key); err != nil {
+		if current, err = r.reread(ctx, release, key); err != nil {
 			return err
 		}
 	}
 	return fmt.Errorf("%w: %s after %d attempts", errUpdateRetryExhausted, key.Name, maxUpdateRetries)
 }
 
-// withDesired gives the Secret with the desired file, deployment hash and labels.
+// withDesired gives the Secret with the desired file and labels.
 func withDesired(current *corev1.Secret, desired *corev1.Secret) *corev1.Secret {
 	updated := current.DeepCopy()
 	updated.Data = desired.Data
-	if updated.Annotations == nil {
-		updated.Annotations = map[string]string{}
-	}
-	updated.Annotations[deploymentHashAnnotation] = desired.Annotations[deploymentHashAnnotation]
 	if updated.Labels == nil {
 		updated.Labels = map[string]string{}
 	}
@@ -175,9 +166,9 @@ func withDesired(current *corev1.Secret, desired *corev1.Secret) *corev1.Secret 
 	return updated
 }
 
-// refresh reads the Secret from the API server, since the cache may not have the change that conflicted yet, and
+// reread reads the Secret from the API server, since the cache may not have the change that conflicted yet, and
 // checks it is still the release's.
-func (r *Reconciler) refresh(
+func (r *Reconciler) reread(
 	ctx context.Context,
 	release *helmv2.HelmRelease,
 	key client.ObjectKey,
@@ -192,15 +183,14 @@ func (r *Reconciler) refresh(
 	return current, nil
 }
 
-// upToDate tells whether the Secret has the desired file, deployment hash and labels.
+// upToDate tells whether the Secret has the desired file and labels.
 func upToDate(current *corev1.Secret, desired *corev1.Secret) bool {
 	for name, value := range desired.Labels {
 		if current.Labels[name] != value {
 			return false
 		}
 	}
-	return maps.EqualFunc(current.Data, desired.Data, func(a, b []byte) bool { return string(a) == string(b) }) &&
-		current.Annotations[deploymentHashAnnotation] == desired.Annotations[deploymentHashAnnotation]
+	return maps.EqualFunc(current.Data, desired.Data, func(a, b []byte) bool { return string(a) == string(b) })
 }
 
 // removeSecret deletes the Secret of a HelmRelease that has no runtime version any more, once the release without

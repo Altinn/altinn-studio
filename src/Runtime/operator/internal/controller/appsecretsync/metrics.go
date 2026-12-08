@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sync/atomic"
-	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -89,11 +88,11 @@ func (r *Reconciler) registerMetrics() error {
 		metric.WithUnit("s"),
 		metric.WithDescription("Time since the operator last listed the service owner's vault successfully."),
 		metric.WithFloat64Callback(func(_ context.Context, observer metric.Float64Observer) error {
-			listedAt := r.vault.lastListed.Load()
-			if !telemetry.IsLeader() || listedAt == 0 {
+			state := r.refresher.latest.Load()
+			if !telemetry.IsLeader() || state == nil || state.lastListed.IsZero() {
 				return nil
 			}
-			observer.Observe(r.runtime.GetClock().Now().Sub(time.Unix(0, listedAt)).Seconds())
+			observer.Observe(r.runtime.GetClock().Now().Sub(state.lastListed).Seconds())
 			return nil
 		}),
 	); err != nil {

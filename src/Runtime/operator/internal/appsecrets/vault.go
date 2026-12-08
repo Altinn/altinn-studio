@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -57,7 +58,7 @@ const secretNotFound = "SecretNotFound"
 const readParallelism = 8
 
 // Vault reads one vault. It keeps the values it has read, and reads a secret again only when its updated time
-// changes, as the Key Vault configuration provider does. A Vault and its listings are for one goroutine at a time.
+// changes, as the Key Vault configuration provider does. A Vault is for one goroutine at a time.
 type Vault struct {
 	client SecretsClient
 	values map[string]cachedValue
@@ -73,13 +74,13 @@ func NewVault(client SecretsClient) *Vault {
 	return &Vault{client: client, values: map[string]cachedValue{}}
 }
 
-// Listing is the enabled secrets of a vault at one point, which apps read their secrets from. A secret it fails to
-// read fails every app that reads it, and is not read again from this listing.
+// Listing is the enabled secrets of a vault at one point, with their values. It does not change once List gives it,
+// so any goroutine can read it. A secret whose value List could not read fails every app that reads it.
 type Listing struct {
-	vault   *Vault
-	failed  map[string]error
-	byName  map[string]listedSecret
-	secrets []listedSecret
+	values map[string]Value
+	failed map[string]error
+	// names are the secrets with a value or a failure, in ordinal order.
+	names []string
 }
 
 type listedSecret struct {
@@ -87,9 +88,10 @@ type listedSecret struct {
 	name    string
 }
 
-// List lists the vault's secrets. It leaves out disabled secrets, and those whose enabled attribute is not set, as the
-// Key Vault configuration provider does. It ignores a secret's expiry and not-before times, as the provider does too.
-// A listing is complete or an error, never a part of the vault.
+// List lists the vault's secrets and reads their values. It leaves out disabled secrets, and those whose enabled
+// attribute is not set, as the Key Vault configuration provider does. It ignores a secret's expiry and not-before
+// times, as the provider does too. A listing is complete or an error, never a part of the vault. A secret deleted
+// between the listing and the read of its value is left out.
 func (v *Vault) List(ctx context.Context) (*Listing, error) {
 	var secrets []listedSecret
 	pager := v.client.NewListSecretPropertiesPager(nil)
@@ -106,18 +108,68 @@ func (v *Vault) List(ctx context.Context) (*Listing, error) {
 	}
 	slices.SortFunc(secrets, func(a, b listedSecret) int { return strings.Compare(a.name, b.name) })
 
-	// A value whose secret is gone, or disabled, is not kept.
-	byName := make(map[string]listedSecret, len(secrets))
-	for _, secret := range secrets {
-		byName[nameKey(secret.name)] = secret
+	listing := v.read(ctx, secrets)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("read the vault's secrets: %w", err)
 	}
+
+	// A value whose secret is gone, or disabled, is not kept.
 	for name := range v.values {
-		if _, listed := byName[name]; !listed {
+		if _, listed := listing.values[name]; !listed {
 			delete(v.values, name)
 		}
 	}
+	return listing, nil
+}
 
-	return &Listing{vault: v, secrets: secrets, byName: byName, failed: map[string]error{}}, nil
+// read gives the listing of the secrets with their values. It reads the values it does not have in parallel, each into
+// its own result, and keeps them once the last one is read.
+func (v *Vault) read(ctx context.Context, secrets []listedSecret) *Listing {
+	listing := &Listing{values: map[string]Value{}, failed: map[string]error{}}
+	var toRead []listedSecret
+	for _, secret := range secrets {
+		if cached, ok := v.values[secret.name]; ok && cached.updated.Equal(secret.updated) {
+			listing.values[secret.name] = cached.value
+			continue
+		}
+		toRead = append(toRead, secret)
+	}
+
+	type result struct {
+		err   error
+		value Value
+		found bool
+	}
+	results := make([]result, len(toRead))
+	limit := make(chan struct{}, readParallelism)
+	var wait sync.WaitGroup
+	for i, secret := range toRead {
+		limit <- struct{}{}
+		wait.Go(func() {
+			defer func() { <-limit }()
+			value, found, err := v.get(ctx, secret.name)
+			results[i] = result{value: value, found: found, err: err}
+		})
+	}
+	wait.Wait()
+
+	for i, secret := range toRead {
+		switch result := results[i]; {
+		case result.err != nil:
+			listing.failed[secret.name] = result.err
+		case result.found:
+			listing.values[secret.name] = result.value
+			v.values[secret.name] = cachedValue{updated: secret.updated, value: result.value}
+		}
+	}
+	for _, secret := range secrets {
+		_, read := listing.values[secret.name]
+		_, failed := listing.failed[secret.name]
+		if read || failed {
+			listing.names = append(listing.names, secret.name)
+		}
+	}
+	return listing
 }
 
 // pageSecrets gives the enabled secrets of a page of the listing. Key Vault gives every page a list of secrets, empty
@@ -150,72 +202,19 @@ func enabled(attributes *azsecrets.SecretAttributes) bool {
 
 // Names returns the names of the listed secrets, in ordinal order.
 func (l *Listing) Names() []string {
-	names := make([]string, 0, len(l.secrets))
-	for _, secret := range l.secrets {
-		names = append(names, secret.name)
-	}
-	return names
+	return slices.Clone(l.names)
 }
 
-// read gives the values of the listed secrets with the given names. A secret the vault no longer has is left out,
-// since it was deleted after the listing. The error names every secret it could not read. It reads the secrets it has
-// no value of at once, each into its own result, and keeps their values after the last one is read.
-func (l *Listing) read(ctx context.Context, names []string) (map[string]Value, error) {
-	values := make(map[string]Value, len(names))
-	var toRead []listedSecret
-	var failures []error
+// Failed returns the names of the listed secrets whose value List could not read, in ordinal order.
+func (l *Listing) Failed() []string {
+	return slices.Sorted(maps.Keys(l.failed))
+}
 
-	for _, name := range names {
-		secret, ok := l.byName[nameKey(name)]
-		if !ok {
-			continue
-		}
-		if err, failed := l.failed[nameKey(secret.name)]; failed {
-			failures = append(failures, err)
-			continue
-		}
-		if cached, ok := l.vault.values[nameKey(secret.name)]; ok && cached.updated.Equal(secret.updated) {
-			values[secret.name] = cached.value
-			continue
-		}
-		toRead = append(toRead, secret)
-	}
-
-	type result struct {
-		err    error
-		value  Value
-		secret listedSecret
-		found  bool
-	}
-	results := make([]result, len(toRead))
-	limit := make(chan struct{}, readParallelism)
-	var wait sync.WaitGroup
-	for i, secret := range toRead {
-		wait.Go(func() {
-			limit <- struct{}{}
-			defer func() { <-limit }()
-			value, found, err := l.vault.get(ctx, secret.name)
-			results[i] = result{secret: secret, value: value, found: found, err: err}
-		})
-	}
-	wait.Wait()
-
-	for _, result := range results {
-		switch {
-		case result.err != nil:
-			if ctx.Err() == nil {
-				l.failed[nameKey(result.secret.name)] = result.err
-			}
-			failures = append(failures, result.err)
-		case result.found:
-			values[result.secret.name] = result.value
-			l.vault.values[nameKey(result.secret.name)] = cachedValue{
-				updated: result.secret.updated,
-				value:   result.value,
-			}
-		}
-	}
-	return values, errors.Join(failures...)
+// Equal tells whether the two listings have the same secrets, values and failures, so that a file made from one is the
+// same as from the other.
+func (l *Listing) Equal(other *Listing) bool {
+	return slices.Equal(l.names, other.names) && slices.Equal(l.Failed(), other.Failed()) &&
+		maps.EqualFunc(l.values, other.values, func(a, b Value) bool { return a.reveal() == b.reveal() })
 }
 
 // get reads the latest version of a secret. A secret the vault no longer has is not found, and no error. Any other
@@ -266,6 +265,3 @@ func vaultError(err error) error {
 		return fmt.Errorf("%w: %s", ErrVaultUnreachable, status)
 	}
 }
-
-// nameKey is a secret's name as the vault compares names: without regard to case.
-func nameKey(name string) string { return strings.ToLower(name) }
