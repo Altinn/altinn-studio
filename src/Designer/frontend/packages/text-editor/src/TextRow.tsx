@@ -64,7 +64,7 @@ export const TextRow = ({
 
   return (
     <StudioTable.Row>
-      <StudioTable.Cell>
+      <StudioTable.Cell className={classes.deleteCell}>
         {showDeleteButton && (
           <AltinnConfirmDialog
             open={isConfirmDeleteDialogOpen}
