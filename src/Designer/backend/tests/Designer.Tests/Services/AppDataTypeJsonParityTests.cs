@@ -23,8 +23,8 @@ public class AppDataTypeJsonParityTests
 {
     private const string ModelName = "model";
 
-    // Designer writes its typed model, which also has the properties that are not set. An app reads the same
-    // values when they are missing.
+    // Designer writes its typed model, which also has the properties that are not set. Each must hold the value
+    // an app reads when the property is missing: false, or an empty list.
     private static readonly string[] s_onlyDesignerWrites =
     [
         "allowAnonymousOnStateless",
@@ -82,6 +82,15 @@ public class AppDataTypeJsonParityTests
             designer.Select(property => property.Key).Except(onlyDesignerWrites).Order(),
             applied.Select(property => property.Key).Order()
         );
+        foreach (string propertyName in onlyDesignerWrites.Where(designer.ContainsKey))
+        {
+            JsonNode? designerValue = designer[propertyName];
+            Assert.True(
+                designerValue is JsonArray { Count: 0 } || JsonNode.DeepEquals(designerValue, JsonValue.Create(false)),
+                $"Designer writes '{propertyName}' as {designerValue?.ToJsonString()}, which is not what a missing property means."
+            );
+        }
+
         foreach ((string propertyName, JsonNode? appliedValue) in applied)
         {
             JsonNode? designerValue = designer[propertyName];
