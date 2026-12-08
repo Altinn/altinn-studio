@@ -55,7 +55,6 @@ class TestTheScore:
 
 class TestTheImage:
     def test_the_image_is_the_build_stage_of_the_apps_dockerfile(self, tmp_path):
-        """The deploy builds the app's Dockerfile, so an app that changes the SDK image is built in its own."""
         (tmp_path / "Dockerfile").write_text(
             "FROM sdk:12.0 AS build\nRUN dotnet publish\n\nFROM aspnet:12.0 AS final\n"
         )
