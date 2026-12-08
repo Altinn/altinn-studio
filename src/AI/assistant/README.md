@@ -2,7 +2,7 @@
 
 Studio Assistant is an agent service that changes Altinn apps from instructions in natural language, or answers
 questions about Altinn without changing the app. [Designer](../../Designer/README.md) forwards its users' requests to
-it, with the files of the app. The assistant answers with the changes, and Designer writes them into the app. The
+it, with the files of the app. The assistant sends the changes back, and Designer writes them into the app. The
 [architecture guide](docs/README.md) explains how it works and how it connects to other services.
 
 ## Prerequisites

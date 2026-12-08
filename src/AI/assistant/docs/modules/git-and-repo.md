@@ -14,11 +14,11 @@ sequenceDiagram
   D->>S: Start, with the files of the working copy
   S->>S: git_ops.unpack: git init, commit the baseline
   L->>L: save_changes: git commit
-  L-->>D: Final message with the change set
+  L->>D: POST the change set
 ```
 
 _Files in, change set out. The change set is the difference between the baseline and the last save._
 
-For each file, the change set has the path, the SHA-256 of the baseline version or null for a new file, and the saved content as base64 or null for a deleted file. Designer writes the change set into the working copy. The hash lets Designer find a file that the developer changed while the assistant worked.
+For each file, the change set has the path, the SHA-256 of the baseline version or null for a new file, and the saved content as base64 or null for a deleted file. Designer writes the change set into the working copy, together with `branch`, the branch that Designer sent in the start request. The hash lets Designer find a file that the developer changed while the assistant worked.
 
 `repo_discovery.py` scans the working copy for `scan_repo`. It finds layout files, model files, text resource files and locales.

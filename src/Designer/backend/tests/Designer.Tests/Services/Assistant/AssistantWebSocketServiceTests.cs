@@ -10,14 +10,10 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Hubs.Assistant;
-using Altinn.Studio.Designer.Hubs.EntityUpdate;
-using Altinn.Studio.Designer.Models;
-using Altinn.Studio.Designer.Models.Assistant;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Services.Implementation.Assistant;
 using Altinn.Studio.Designer.Services.Interfaces;
-using Altinn.Studio.Designer.Services.Interfaces.Assistant;
 using Altinn.Studio.Designer.Telemetry;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -37,8 +33,6 @@ public class AssistantWebSocketServiceTests
     private static readonly Guid s_threadId = Guid.NewGuid();
 
     private readonly Mock<IChatService> _chatServiceMock = new();
-    private readonly Mock<IAssistantWorkingCopy> _workingCopyMock = new();
-    private readonly Mock<IEntityUpdateClient> _entityUpdateClientMock = new();
 
     [Fact]
     public async Task TryPersistAssistantMessage_SavesInTheDevelopersThreadWithoutARegisteredSession()
@@ -80,153 +74,6 @@ public class AssistantWebSocketServiceTests
         );
         Assert.Equal(persisted.Id.ToString(), message["data"]!["persistedMessageId"]!.GetValue<string>());
     }
-
-    [Fact]
-    public async Task TryApplyChangeSet_WritesTheChangesIntoTheAppOfTheThreadAndKeepsOnlyThePaths()
-    {
-        SetupThread();
-        SetupApply(new AssistantChangeSetOutcome.Applied());
-        JsonNode message = CreateAnswerWithChanges();
-
-        await CreateService().TryApplyChangeSet(Developer, message);
-
-        _workingCopyMock.Verify(
-            w =>
-                w.Apply(
-                    AltinnRepoEditingContext.FromOrgRepoDeveloper("ttd", "app", Developer),
-                    "master",
-                    It.Is<IReadOnlyList<AssistantFileChange>>(changes =>
-                        changes.Count == 1
-                        && changes[0].Path == "App/a.json"
-                        && changes[0].BaseSha256 == "abc"
-                        && changes[0].Content!.SequenceEqual(new byte[] { 0x7B, 0x7D })
-                    ),
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Once
-        );
-        JsonNode data = message["data"]!;
-        Assert.Null(data["changes"]);
-        Assert.Null(data["branch"]);
-        Assert.Equal(["App/a.json"], data["filesChanged"]!.AsArray().Select(node => node!.GetValue<string>()));
-        Assert.Equal("Ferdig.", data["content"]!.GetValue<string>());
-        _entityUpdateClientMock.Verify(
-            c => c.EntityUpdated(new EntityUpdated(EntityConstants.AppFiles, "ttd", "app")),
-            Times.Once
-        );
-    }
-
-    [Fact]
-    public async Task TryApplyChangeSet_NamesTheFilesThatTheDeveloperChangedWhileTheAssistantWorked()
-    {
-        SetupThread();
-        SetupApply(new AssistantChangeSetOutcome.Conflict(["App/a.json", "App/b.json"]));
-        JsonNode message = CreateAnswerWithChanges();
-
-        await CreateService().TryApplyChangeSet(Developer, message);
-
-        JsonNode data = message["data"]!;
-        Assert.Empty(data["filesChanged"]!.AsArray());
-        Assert.Equal(
-            "Ferdig.\n\nJeg la ikke inn endringene i appen, fordi du endret `App/a.json` og `App/b.json` mens jeg "
-                + "jobbet. Be meg om endringene igjen hvis du fortsatt vil ha dem.",
-            data["content"]!.GetValue<string>()
-        );
-        _entityUpdateClientMock.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task TryApplyChangeSet_SaysSoWhenTheBranchChanged()
-    {
-        SetupThread();
-        SetupApply(new AssistantChangeSetOutcome.BranchChanged());
-        JsonNode message = CreateAnswerWithChanges();
-
-        await CreateService().TryApplyChangeSet(Developer, message);
-
-        Assert.EndsWith("fordi du byttet gren mens jeg jobbet.", message["data"]!["content"]!.GetValue<string>());
-    }
-
-    [Fact]
-    public async Task TryApplyChangeSet_ForwardsTheAnswerWithoutTheChangesWhenTheApplyFails()
-    {
-        SetupThread();
-        _workingCopyMock
-            .Setup(w =>
-                w.Apply(
-                    It.IsAny<AltinnRepoEditingContext>(),
-                    It.IsAny<string>(),
-                    It.IsAny<IReadOnlyList<AssistantFileChange>>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ThrowsAsync(new ArgumentException("The path must be inside the repository."));
-        JsonNode message = CreateAnswerWithChanges();
-
-        await CreateService().TryApplyChangeSet(Developer, message);
-
-        JsonNode data = message["data"]!;
-        Assert.Null(data["changes"]);
-        Assert.Empty(data["filesChanged"]!.AsArray());
-        Assert.EndsWith(
-            "Jeg fikk ikke lagt inn endringene i appen. Prøv igjen om litt.",
-            data["content"]!.GetValue<string>()
-        );
-    }
-
-    [Fact]
-    public async Task TryApplyChangeSet_LeavesAnAnswerWithoutChanges()
-    {
-        JsonNode message = CreateAssistantMessage();
-
-        await CreateService().TryApplyChangeSet(Developer, message);
-
-        Assert.Single(message["data"]!["filesChanged"]!.AsArray());
-        _chatServiceMock.VerifyNoOtherCalls();
-        _workingCopyMock.VerifyNoOtherCalls();
-    }
-
-    private void SetupThread() =>
-        _chatServiceMock
-            .Setup(s => s.GetDeveloperThread(s_threadId, Developer, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-                new ChatThreadEntity
-                {
-                    Id = s_threadId,
-                    Title = "Tråd",
-                    Org = "ttd",
-                    App = "app",
-                    CreatedBy = Developer,
-                    CreatedAt = DateTime.UtcNow,
-                }
-            );
-
-    private void SetupApply(AssistantChangeSetOutcome outcome) =>
-        _workingCopyMock
-            .Setup(w =>
-                w.Apply(
-                    It.IsAny<AltinnRepoEditingContext>(),
-                    It.IsAny<string>(),
-                    It.IsAny<IReadOnlyList<AssistantFileChange>>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(outcome);
-
-    private static JsonNode CreateAnswerWithChanges() =>
-        JsonNode.Parse(
-            $$"""
-            {
-              "type": "assistant_message",
-              "session_id": "{{s_threadId}}",
-              "data": {
-                "content": "Ferdig.",
-                "changes": [{"path": "App/a.json", "baseSha256": "abc", "dataBase64": "e30="}],
-                "branch": "master"
-              }
-            }
-            """
-        )!;
 
     [Fact]
     public async Task TryPersistAssistantMessage_IgnoresOtherEventTypes()
@@ -631,20 +478,14 @@ public class AssistantWebSocketServiceTests
         IHubContext<AssistantProxyHub, IAssistantClient> hubContext = null
     )
     {
-        var entityUpdateClients = new Mock<IHubClients<IEntityUpdateClient>>();
-        entityUpdateClients.Setup(c => c.Group(Developer)).Returns(_entityUpdateClientMock.Object);
-        var entityUpdatedHubContext = new Mock<IHubContext<EntityUpdatedHub, IEntityUpdateClient>>();
-        entityUpdatedHubContext.Setup(h => h.Clients).Returns(entityUpdateClients.Object);
         var services = new ServiceCollection();
         services.AddTransient(_ => _chatServiceMock.Object);
-        services.AddTransient(_ => _workingCopyMock.Object);
         ServiceProvider provider = services.BuildServiceProvider();
 
         return new AssistantWebSocketService(
             NullLogger<AssistantWebSocketService>.Instance,
             Options.Create(new AssistantSettings { AgentUrl = agentUrl }),
             hubContext ?? Mock.Of<IHubContext<AssistantProxyHub, IAssistantClient>>(),
-            entityUpdatedHubContext.Object,
             provider.GetRequiredService<IServiceScopeFactory>()
         );
     }

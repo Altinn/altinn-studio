@@ -11,13 +11,13 @@ Designer code:
 - `src/Designer/frontend/app-development/features/aiAssistant/`
 - `src/Designer/frontend/libs/designer-assistant/`
 
-The browser never calls the assistant service. The Designer backend is between them. The browser sends its commands to `AssistantWorkflowController` and gets events through SignalR (`AssistantProxyHub`). Designer sends commands to the assistant service over HTTP and gets events through one WebSocket for each developer. In Kubernetes, the assistant service is the internal service `altinn-altinity-agents`. It listens on port 80 and sends traffic to the container on port 8071. A NetworkPolicy lets only the Designer pods connect to it.
+The browser never calls the assistant service. The Designer backend is between them. The browser sends its commands to `AssistantWorkflowController` and gets events through SignalR (`AssistantProxyHub`). Designer sends commands to the assistant service over HTTP and gets events through one WebSocket for each developer. When a run ends, the assistant service sends the change set to Designer over HTTP. In Kubernetes, the assistant service is the internal service `altinn-altinity-agents`. It listens on port 80 and sends traffic to the container on port 8071. A NetworkPolicy lets only the Designer pods connect to it.
 
 ```mermaid
 flowchart LR
   B["Browser: Designer frontend"] -->|HTTP and SignalR| D["Designer backend"]
-  D -->|HTTP and WebSocket: app files in, change set out| A["Assistant service"]
-  A -->|data model files, access packages and roles| D
+  D -->|HTTP and WebSocket: app files in, events out| A["Assistant service"]
+  A -->|HTTP: change set, data model files, access packages and roles| D
   A -->|model calls| L["Azure AI models"]
 ```
 
@@ -78,7 +78,7 @@ _The start request returns quickly. The real work happens after the response._
 
 ## Events come back
 
-The assistant service pushes events on the WebSocket. Designer sends each event to the SignalR group of the developer, and the Redis backplane delivers it to tabs on other replicas. Designer also saves the final answer in its own database, so the answer is not lost when no tab is open. If the events move to the socket of another replica when an answer comes, both replicas can save the answer. The database keeps one message for each event id, so the thread shows the answer one time. The browser does not save the answer. It gets the saved answer from Designer. Before Designer saves the answer, it writes the change set into the working copy. If the working copy is on another branch, or a file no longer has the content that the assistant started from, Designer writes nothing and says why at the end of the answer. If a write fails, Designer puts back the files it wrote. Designer removes the change set before the event goes to the browser. Then it tells each tab of the developer that has the app open to get the app data again, through the hub that also tells the tabs about deployments. The next commit in Studio names the assistant as co-author: Designer marks the working copy with the file `.git/studio-assistant-changes`, and adds a `Co-authored-by: Studio Assistant` trailer to the next commit message.
+The assistant service pushes events on the WebSocket. Designer sends each event to the SignalR group of the developer, and the Redis backplane delivers it to tabs on other replicas. Designer also saves the final answer in its own database, so the answer is not lost when no tab is open. If the events move to the socket of another replica when an answer comes, both replicas can save the answer. The database keeps one message for each event id, so the thread shows the answer one time. The browser does not save the answer. It gets the saved answer from Designer.
 
 ```mermaid
 sequenceDiagram
@@ -88,14 +88,37 @@ sequenceDiagram
   participant B as Browser tabs
   A-->>D: status and assistant_message_chunk frames
   D-->>B: ReceiveAgentMessage to the developer group
-  A-->>D: assistant_message with the change set
-  D->>D: Write the change set into the working copy
+  A->>D: POST the change set, see the next section
+  A-->>D: assistant_message with the changed files
   D->>DB: Save the message in the chat thread
   D-->>B: assistant_message with persistedMessageId and the changed files
   A-->>D: done
 ```
 
 _Event flow from the assistant service to the user._
+
+## Changes come back
+
+When a run ends, the assistant service sends the change set to `POST /designer/api/{org}/{app}/assistant/threads/{threadId}/changes` before it sends the final answer. It calls with the API key that Designer made for the run. Designer checks that the developer of the key owns the thread in that app. The other endpoints of `AssistantWorkflowController` refuse API keys, so the key cannot start or steer a run.
+
+Designer writes the change set into the working copy. If the working copy is on another branch, or a file no longer has the content that the assistant started from, Designer writes nothing and answers with a sentence that says why. If a write fails, Designer puts back the files it wrote. When Designer has written the change set, it tells each tab of the developer that has the app open to get the app data again, through the hub that also tells the tabs about deployments. The assistant service puts the files that Designer wrote, or the sentence, in the final answer.
+
+The change set does not go on the WebSocket, because the assistant service sends each event there at most once. A Designer deploy during a run would lose the changes, and the runner deletes the working copy of the turn when the turn ends. The HTTP call gets an answer, so the assistant service sends the change set again for up to five minutes when it cannot reach Designer or Designer fails. Designer finds a change set that it already wrote and gives the same answer, so a second call changes nothing.
+
+```mermaid
+sequenceDiagram
+  participant A as Assistant service
+  participant D as Designer backend
+  participant B as Browser tabs
+  A->>D: POST the change set with the API key of the run
+  D->>D: Check the thread, write the change set into the working copy
+  D-->>B: EntityUpdated: get the app data again
+  D-->>A: The files that Designer wrote, or why it wrote nothing
+```
+
+_The change set of a run. The assistant service sends it again if it gets no answer._
+
+The next commit in Studio names the assistant as co-author: Designer marks the working copy with the file `.git/studio-assistant-changes`, and adds a `Co-authored-by: Studio Assistant` trailer to the next commit message.
 
 ## Permission prompt and cancel
 
@@ -160,11 +183,11 @@ sequenceDiagram
     R->>G: Clone the bench app
     R->>A: POST /api/agent/start with the app files and experiment context
     R->>A: GET /api/agent/status until the run ends
-    R->>R: Apply the change set, and score the app against the rubric
+    R->>R: Apply the change set from the status, and score the app against the rubric
     R->>F: Item scores on the task trace
   end
 ```
 
-_One end to end eval. The runner applies the change set to its own copy of the app, as Designer does._
+_One end to end eval. A run with an `experiment` object has no thread in Designer, so the agent keeps the change set in the session status. The runner applies it to its own copy of the app, as Designer does._
 
 GitHub Actions does not run the benchmark. The workflow `assistant-evals.yaml` only checks if a pull request makes the current baseline invalid. Scores change between runs, and a run costs money and needs secrets. For these reasons, the bench is a local command. [Benchmarks](modules/benchmarks.md) describes the CI gate.

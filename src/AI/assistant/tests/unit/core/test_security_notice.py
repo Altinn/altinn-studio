@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 from typing import cast
@@ -98,8 +99,10 @@ def _completion_events(
         messages=[],
     )
     ctx = SimpleNamespace(extras={"sources": []}, start_commit=None)
-    _emit_workflow_completion(
-        cast(AgentState, state), result, cast(LoopContext, ctx), unsaved_files=list(unsaved_files)
+    asyncio.run(
+        _emit_workflow_completion(
+            cast(AgentState, state), result, cast(LoopContext, ctx), unsaved_files=list(unsaved_files)
+        )
     )
     return sent
 

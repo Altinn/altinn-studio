@@ -259,6 +259,26 @@ class TestSessionStatus:
         assert status["status"] == "done"
         assert status["success"] is False
 
+    def test_a_finished_session_keeps_the_change_set_for_the_bench(self):
+        sink = _sink_with_session()
+        sink.mark_session_started(SESSION_ID)
+        change = {"path": "App/ui/a.json", "baseSha256": "abc", "dataBase64": "e30="}
+
+        sink.record_change_set(SESSION_ID, [change])
+        sink.send(_event("done", success=True))
+
+        status = _session_status(sink)
+        assert status["status"] == "done"
+        assert status["changes"] == [change]
+
+    def test_a_session_without_a_change_set_has_none_in_its_status(self):
+        sink = _sink_with_session()
+        sink.mark_session_started(SESSION_ID)
+
+        sink.send(_event("done", success=True))
+
+        assert "changes" not in _session_status(sink)
+
     def test_cancelled_session_keeps_the_cancelled_status(self):
         sink = _sink_with_session()
         sink.mark_session_started(SESSION_ID)
