@@ -435,10 +435,12 @@ public sealed class InstanceMutationRepositoryTests
     }
 
     [Theory]
-    [InlineData(ProcessStatus.Processing, false)]
-    [InlineData(ProcessStatus.Idle, true)]
-    public async Task Apply_WhenTheInstanceIsHardDeleted_TakesWritesOnlyWhenItsProcessIsIdle(
+    [InlineData(ProcessStatus.Processing, false, false)]
+    [InlineData(ProcessStatus.Idle, false, true)]
+    [InlineData(ProcessStatus.Idle, true, false)]
+    public async Task Apply_WhenTheInstanceIsHardDeleted_TakesWritesOnlyWhenItsProcessIsAndStaysIdle(
         ProcessStatus processStatus,
+        bool claims,
         bool applies
     )
     {
@@ -465,10 +467,16 @@ public sealed class InstanceMutationRepositoryTests
             UpdateDataElements: [],
             DeleteDataElements: [],
             InstanceUpdates: instanceUpdates,
-            InstanceUpdateProperties: [nameof(Instance.PresentationTexts)],
+            InstanceUpdateProperties: claims
+                ? [nameof(Instance.PresentationTexts), nameof(Instance.Process)]
+                : [nameof(Instance.PresentationTexts)],
             ExpectedInstanceVersion: versions.InstanceVersion,
             ExpectedProcessStateVersion: versions.ProcessStateVersion
         );
+        if (claims)
+        {
+            instanceUpdates.Process = new ProcessState { Status = ProcessStatus.Processing };
+        }
 
         Task<InstanceMutationApplyResult> Apply() =>
             storage.MutationRepository.Apply(instanceGuid, 0, mutation, CancellationToken.None);

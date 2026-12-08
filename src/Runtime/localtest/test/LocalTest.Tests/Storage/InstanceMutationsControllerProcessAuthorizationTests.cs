@@ -340,16 +340,30 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
     [InlineData("ttd", false, StatusCodes.Status400BadRequest)]
     [InlineData("other", true, StatusCodes.Status403Forbidden)]
     [InlineData(null, true, StatusCodes.Status403Forbidden)]
+    [InlineData("ttd", true, StatusCodes.Status409Conflict, true)]
     public async Task CommitMutation_DeleteOfAnInstanceAWorkflowHolds_TakesTheServiceOwnerAndVersionFences(
         string? callerOrg,
         bool fenced,
-        int expectedStatus
+        int expectedStatus,
+        bool archived = false
     )
     {
         await using LocalStorageFixture storage = new();
+        Instance created = await storage.CreateInstance();
+        if (archived)
+        {
+            created.Status = new InstanceStatus { IsArchived = true };
+            created = await storage.InstanceRepository.Update(
+                created,
+                [nameof(Instance.Status)],
+                CancellationToken.None
+            );
+        }
+
         Instance instance = await CreateInstanceInTask(
             storage,
             CurrentTaskId,
+            existing: created,
             status: ProcessStatus.Processing
         );
         InstanceVersionResult versions = await storage.InstanceRepository.ReadVersions(

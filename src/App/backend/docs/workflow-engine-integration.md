@@ -291,8 +291,8 @@ the instance again. v8 created the instance within the request and deleted it wh
 - A delete that Storage does not answer may have been applied. The request reads the instance again and reports it
   as deleted when it is gone.
 - The request deletes an instance the workflow holds as the service owner. Storage takes a delete of a `processing`
-  instance from nobody else, and does not ask the app's policy for it. An instance the workflow never claimed is still
-  `idle`, and the request deletes it as its caller, as v8 did.
+  instance from nobody else, and does not ask the app's policy for it. It refuses the delete once the process has
+  ended. An instance the workflow never claimed is still `idle`, and the request deletes it as its caller, as v8 did.
 
 | What happened                                    | Status     | `initializationState`                  | `recommendedAction`     | `instanceDeleted` |
 | ------------------------------------------------ | ---------- | -------------------------------------- | ----------------------- | ----------------- |

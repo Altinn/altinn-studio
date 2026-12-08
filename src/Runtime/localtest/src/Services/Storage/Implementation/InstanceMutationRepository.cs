@@ -132,7 +132,11 @@ public sealed class InstanceMutationRepository(
                 }
             }
 
-            await EnsureNotDeletedWhileAWorkflowHeldIt(instanceGuid, cancellationToken);
+            await EnsureAHardDeletedInstanceTakesTheWrite(
+                instanceGuid,
+                mutation,
+                cancellationToken
+            );
 
             InstanceVersionResult producedVersions;
             if (HasStoredInstanceUpdate(mutation))
@@ -243,12 +247,15 @@ public sealed class InstanceMutationRepository(
     }
 
     /// <summary>
-    /// A hard-deleted instance whose process is idle still takes writes, so that an app that
-    /// hard-deletes on process end can record what follows. One that is not idle was given up
-    /// while a workflow held it, and that workflow must not go on writing to it.
+    /// A hard-deleted instance whose process is idle still takes writes that leave it idle, so that
+    /// an app that hard-deletes on process end can record what follows. One that is not idle was
+    /// given up while a workflow held it, and that workflow must not go on writing to it. No
+    /// workflow may claim a hard-deleted instance either, since none of its later writes could
+    /// follow, its release included.
     /// </summary>
-    private async Task EnsureNotDeletedWhileAWorkflowHeldIt(
+    private async Task EnsureAHardDeletedInstanceTakesTheWrite(
         Guid instanceGuid,
+        InstanceMutationCommit mutation,
         CancellationToken cancellationToken
     )
     {
@@ -258,9 +265,13 @@ public sealed class InstanceMutationRepository(
             cancellationToken
         );
 
+        bool claims =
+            HasProcessUpdate(mutation)
+            && (mutation.InstanceUpdates?.Process?.Status ?? ProcessStatus.Idle)
+                != ProcessStatus.Idle;
         if (
             current?.Status?.IsHardDeleted == true
-            && (current.Process?.Status ?? ProcessStatus.Idle) != ProcessStatus.Idle
+            && ((current.Process?.Status ?? ProcessStatus.Idle) != ProcessStatus.Idle || claims)
         )
         {
             throw new RepositoryException(

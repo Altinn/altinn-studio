@@ -284,6 +284,20 @@ public class InstanceMutationsController(
                     "Instance cannot be deleted yet due to application restrictions."
                 );
             }
+
+            // A hard-deleted instance whose process has ended is removed only once the service
+            // owner has confirmed it as complete, and one deleted while a workflow holds it takes
+            // no more writes, that confirmation included.
+            if (
+                IsWorkflowHeldDelete(mutationRequest)
+                && (instance.Process?.Ended is not null || instance.Status.IsArchived)
+            )
+            {
+                return StatusCode(
+                    409,
+                    "An instance whose process has ended cannot be deleted while a workflow holds it."
+                );
+            }
         }
 
         try
@@ -1257,6 +1271,11 @@ public class InstanceMutationsController(
         return false;
     }
 
+    private static bool IsWorkflowHeldDelete(InstanceMutationRequest request) =>
+        request.DeleteInstance is not null
+        && request.ExpectedProcessStatus == ProcessStatus.Processing
+        && request.ProcessState?.State is null;
+
     private async Task<ActionResult> AuthorizeDeleteInstanceMutation(
         InstanceMutationRequest request,
         Instance instance
@@ -1270,10 +1289,7 @@ public class InstanceMutationsController(
         // An instance that a workflow holds is its service owner's to give up, as it is the service
         // owner's to write to, whether or not the app's policy lets the service owner delete.
         // Nobody else may delete an instance from under a workflow.
-        if (
-            request.ExpectedProcessStatus == ProcessStatus.Processing
-            && request.ProcessState?.State is null
-        )
+        if (IsWorkflowHeldDelete(request))
         {
             return User.GetOrg() == instance.Org ? null : Forbid();
         }
