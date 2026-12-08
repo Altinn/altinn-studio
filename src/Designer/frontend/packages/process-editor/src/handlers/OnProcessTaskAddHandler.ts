@@ -44,7 +44,7 @@ export class OnProcessTaskAddHandler {
     private readonly addLayoutSet: AddLayoutSetMutation,
     private readonly addApplicationPolicyRule: (rule: PolicyRule) => Promise<unknown>,
     private readonly getLatestPolicy: () => Promise<Policy | undefined>,
-    private readonly trackTaskId: (task: TaskElement) => () => string | undefined,
+    private readonly trackTaskId: (task: TaskElement) => () => Promise<string | undefined>,
     private readonly addDataTypeToAppMetadata: (
       data: {
         dataTypeId: string;
@@ -113,8 +113,8 @@ export class OnProcessTaskAddHandler {
       )
         .then(() => this.getLatestPolicy())
         .catch((): undefined => undefined)
-        .then((policy) => {
-          const taskId = getTaskId();
+        .then(async (policy) => {
+          const taskId = await getTaskId();
           if (taskId) addDataTypes(taskId, this.policyGrantsSignatureAccess(policy, taskId));
         });
     }

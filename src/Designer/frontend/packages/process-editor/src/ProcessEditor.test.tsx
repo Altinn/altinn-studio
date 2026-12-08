@@ -93,9 +93,23 @@ describe('ProcessEditor', () => {
         }),
     );
     const addDataTypeToAppMetadata = vi.fn(() => Promise.resolve());
+    const bpmnXmlWithSigningTask = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process">
+  <bpmn:process id="Process_1">
+    <bpmn:task id="Task_1">
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:signatureConfig>
+            <altinn:signatureDataType>signatureInformation-1234</altinn:signatureDataType>
+          </altinn:signatureConfig>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+  </bpmn:process>
+</bpmn:definitions>`;
     (useBpmnContext as Mock).mockReturnValue({ bpmnDetails: null, isEditAllowed: true });
     const { unmount } = renderProcessEditor({
-      bpmnXml: mockBpmnXml,
+      bpmnXml: bpmnXmlWithSigningTask,
       queryClient: queryClientWithAppData(),
       queries: { addAppPolicyRule, addDataTypeToAppMetadata },
       signatureAccessSupported: true,

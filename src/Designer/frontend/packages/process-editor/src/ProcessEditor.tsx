@@ -132,7 +132,7 @@ export const ProcessEditor = ({
       addLayoutSet,
       addApplicationPolicyRule,
       async () => (await refetchPolicy({ throwOnError: true })).data,
-      trackTaskId,
+      (task) => trackTaskId(task, getSavedBpmn),
       addDataTypeToAppMetadata,
     ).handleOnProcessTaskAdd(taskMetadata);
   };

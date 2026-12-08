@@ -27,7 +27,9 @@ const getLatestPolicyMock = vi.fn((): Promise<Policy | undefined> =>
   Promise.resolve({ ...emptyPolicy, rules: [signatureAccessRule] }),
 );
 const getCurrentTaskIdMock = vi.fn((task: { id: string }): string | undefined => task.id);
-const trackTaskIdMock = vi.fn((task: { id: string }) => () => getCurrentTaskIdMock(task));
+const trackTaskIdMock = vi.fn(
+  (task: { id: string }) => async (): Promise<string | undefined> => getCurrentTaskIdMock(task),
+);
 
 const createOnProcessTaskHandler = (
   currentPolicy: Policy | undefined = emptyPolicy,

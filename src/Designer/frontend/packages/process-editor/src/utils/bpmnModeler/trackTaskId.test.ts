@@ -4,68 +4,131 @@ import { trackTaskId } from './trackTaskId';
 import { BpmnModelerInstance } from './BpmnModelerInstance';
 import type { TaskEvent } from '../../types/TaskEvent';
 
-const task = { id: 'Task_1' } as TaskEvent['element'];
+type TaskElement = TaskEvent['element'];
 
-const modelerWith = (registeredTask: unknown): BpmnModeler =>
-  ({ get: () => ({ get: () => registeredTask }) }) as unknown as BpmnModeler;
+const signingTask = (id: string, signatureDataType: string): TaskElement =>
+  ({
+    id,
+    businessObject: {
+      extensionElements: {
+        values: [{ $type: 'altinn:TaskExtension', signatureConfig: { signatureDataType } }],
+      },
+    },
+  }) as unknown as TaskElement;
 
-const openEditor = (modeler: BpmnModeler | null): void => {
+const plainTask = { id: 'Task_1', businessObject: {} } as unknown as TaskElement;
+
+const openEditorWith = (...elements: TaskElement[]): void => {
+  const elementRegistry = {
+    get: (id: string) => elements.find((element) => element.id === id),
+    find: (match: (element: TaskElement) => boolean) => elements.find(match),
+  };
+  const modeler = { get: () => elementRegistry } as unknown as BpmnModeler;
   vi.spyOn(BpmnModelerInstance, 'getExistingInstance').mockReturnValue(modeler);
 };
+
+const closeEditor = (): void => {
+  vi.spyOn(BpmnModelerInstance, 'getExistingInstance').mockReturnValue(null);
+};
+
+const savedBpmnWith = (taskId: string, signatureDataType: string) => (): Promise<string> =>
+  Promise.resolve(`<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process">
+  <bpmn:process id="Process_1">
+    <bpmn:task id="${taskId}">
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>signing</altinn:taskType>
+          <altinn:signatureConfig>
+            <altinn:signatureDataType>${signatureDataType}</altinn:signatureDataType>
+          </altinn:signatureConfig>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+  </bpmn:process>
+</bpmn:definitions>`);
+
+const noSavedBpmn = (): Promise<string> => Promise.reject(new Error('not expected'));
 
 describe('trackTaskId', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('returns the task id without creating a modeler when the editor is closed', () => {
-    BpmnModelerInstance.destroyInstance();
-    const getTaskId = trackTaskId(task);
+  describe('for a signing task', () => {
+    const task = signingTask('Task_1', 'signature-abc');
 
-    expect(getTaskId()).toBe('Task_1');
-    expect(BpmnModelerInstance.getExistingInstance()).toBeNull();
+    it('returns the task id while the task is in the process', async () => {
+      openEditorWith(task);
+
+      expect(await trackTaskId(task, noSavedBpmn)()).toBe('Task_1');
+    });
+
+    it('returns the new id after a rename, also in an editor opened again', async () => {
+      openEditorWith(task);
+      const getTaskId = trackTaskId(task, noSavedBpmn);
+      openEditorWith(signingTask('RenamedTask', 'signature-abc'));
+
+      expect(await getTaskId()).toBe('RenamedTask');
+    });
+
+    it('returns undefined when the task has been removed', async () => {
+      openEditorWith(task);
+      const getTaskId = trackTaskId(task, noSavedBpmn);
+      openEditorWith();
+
+      expect(await getTaskId()).toBeUndefined();
+    });
+
+    it('returns undefined when another task with the same id has replaced it', async () => {
+      openEditorWith(task);
+      const getTaskId = trackTaskId(task, noSavedBpmn);
+      openEditorWith(signingTask('Task_1', 'signature-other'));
+
+      expect(await getTaskId()).toBeUndefined();
+    });
+
+    it('reads the saved process while the editor is closed', async () => {
+      openEditorWith(task);
+      const getTaskId = trackTaskId(task, savedBpmnWith('RenamedTask', 'signature-abc'));
+      closeEditor();
+
+      expect(await getTaskId()).toBe('RenamedTask');
+    });
+
+    it('returns undefined when the saved process no longer has the task', async () => {
+      openEditorWith(task);
+      const getTaskId = trackTaskId(task, savedBpmnWith('Task_1', 'signature-other'));
+      closeEditor();
+
+      expect(await getTaskId()).toBeUndefined();
+    });
+
+    it('returns the last id when the saved process cannot be read', async () => {
+      openEditorWith(task);
+      const getTaskId = trackTaskId(task, noSavedBpmn);
+      closeEditor();
+
+      expect(await getTaskId()).toBe('Task_1');
+    });
   });
 
-  it('returns the task id while the task is in the process', () => {
-    openEditor(modelerWith(task));
+  describe('for a task without a signature data type', () => {
+    it('returns the task id while the same task is in the process', async () => {
+      openEditorWith(plainTask);
 
-    expect(trackTaskId(task)()).toBe('Task_1');
-  });
+      expect(await trackTaskId(plainTask, noSavedBpmn)()).toBe('Task_1');
+    });
 
-  it('returns the renamed id after a rename', () => {
-    const renamedTask = { id: 'Task_1' } as TaskEvent['element'];
-    openEditor(modelerWith(renamedTask));
-    const getTaskId = trackTaskId(renamedTask);
-    renamedTask.id = 'RenamedTask';
+    it('returns undefined when the task has been removed', async () => {
+      openEditorWith();
 
-    expect(getTaskId()).toBe('RenamedTask');
-  });
+      expect(await trackTaskId(plainTask, noSavedBpmn)()).toBeUndefined();
+    });
 
-  it('returns undefined when the task has been removed', () => {
-    openEditor(modelerWith(undefined));
+    it('returns the task id without creating a modeler when the editor is closed', async () => {
+      BpmnModelerInstance.destroyInstance();
 
-    expect(trackTaskId(task)()).toBeUndefined();
-  });
-
-  it('returns undefined when another task with the same id has replaced it', () => {
-    openEditor(modelerWith({ id: 'Task_1' }));
-
-    expect(trackTaskId(task)()).toBeUndefined();
-  });
-
-  it('finds the task by id when the editor has been opened again', () => {
-    openEditor(modelerWith(task));
-    const getTaskId = trackTaskId(task);
-    vi.mocked(BpmnModelerInstance.getExistingInstance).mockReturnValue(
-      modelerWith({ id: 'Task_1' }),
-    );
-
-    expect(getTaskId()).toBe('Task_1');
-  });
-
-  it('returns undefined when the editor has been opened again without the task', () => {
-    openEditor(modelerWith(task));
-    const getTaskId = trackTaskId(task);
-    vi.mocked(BpmnModelerInstance.getExistingInstance).mockReturnValue(modelerWith(undefined));
-
-    expect(getTaskId()).toBeUndefined();
+      expect(await trackTaskId(plainTask, noSavedBpmn)()).toBe('Task_1');
+      expect(BpmnModelerInstance.getExistingInstance()).toBeNull();
+    });
   });
 });
