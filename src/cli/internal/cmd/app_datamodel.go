@@ -168,6 +168,7 @@ func (c *AppCommand) appDatamodelGenerateUsage() string {
 		"<name> is the schema file's name without .schema.json.",
 		"The schema file is also rewritten in Altinn Studio's layout: two-space indents, LF line endings and",
 		"characters outside Latin-1 escaped.",
+		"App/models/<name>.metadata.json is deleted if it exists, as Altinn Studio no longer uses it.",
 		"",
 		"Options:",
 		"  --all                 Generate every data model in App/models",

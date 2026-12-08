@@ -18,8 +18,9 @@ internal sealed class AppDataModelService : IDisposable
     internal const string SettingsFile = ".altinnstudio/settings.json";
     internal const string SchemaNotFoundCode = "SchemaNotFound";
     internal const string GenerationFailedCode = "GenerationFailed";
+    internal const string FileAccessFailedCode = "FileAccessFailed";
 
-    private const string ProjectFile = "App/App.csproj";
+    private const string AppFolder = "App";
     private const string SchemaSuffix = ".schema.json";
     private const string UseNullableReferenceTypesProperty = "useNullableReferenceTypes";
     private static readonly string[] _reservedNameSuffixes = [".json", ".xsd", ".cs"];
@@ -108,7 +109,7 @@ internal sealed class AppDataModelService : IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 results.Add(
                     schemaNames.Contains(name, StringComparer.Ordinal)
-                        ? GenerateModel(app, name)
+                        ? GenerateModelOrFileError(app, name)
                         : DataModelResult.Failed(
                             name,
                             new DataModelingError(
@@ -125,6 +126,21 @@ internal sealed class AppDataModelService : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return AppDataModelGenerateResult.Failed(FileAccessDiagnostics.Describe(ex));
+        }
+    }
+
+    private DataModelResult GenerateModelOrFileError(AppState app, string name)
+    {
+        try
+        {
+            return GenerateModel(app, name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return DataModelResult.Failed(
+                name,
+                new DataModelingError(FileAccessFailedCode, FileAccessDiagnostics.Describe(ex), null)
+            );
         }
     }
 
@@ -199,6 +215,17 @@ internal sealed class AppDataModelService : IDisposable
             files.Add(new DataModelFile(ApplicationMetadataFile, DataModelFileStatus.Updated));
         }
 
+        var link = changes.Select(change => LinkOnPath(app, change.RelativePath)).OfType<string>().FirstOrDefault();
+        if (link is not null)
+            return DataModelResult.Failed(
+                name,
+                new DataModelingError(
+                    FileAccessFailedCode,
+                    $"{link} is a link, and studioctl does not write through links",
+                    null
+                )
+            );
+
         if (!app.DryRun)
             Apply(app, changes);
 
@@ -254,6 +281,31 @@ internal sealed class AppDataModelService : IDisposable
             relativePath,
             original is null ? DataModelFileStatus.Created : DataModelFileStatus.Updated
         );
+    }
+
+    /// <summary>
+    /// Returns the first part of the path, below the project folder, that is a symbolic link or another reparse
+    /// point, or null if there is none. A write through a link could change a file outside the app. The project
+    /// folder itself and its parents may be links.
+    /// </summary>
+    private static string? LinkOnPath(AppState app, string relativePath)
+    {
+        var parts = relativePath.Split('/');
+        for (var count = 1; count <= parts.Length; count++)
+        {
+            var partPath = string.Join('/', parts.Take(count));
+            var info = new FileInfo(app.FullPath(partPath));
+            if (
+                info.LinkTarget is not null
+                || (
+                    (info.Exists || Directory.Exists(info.FullName))
+                    && info.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                )
+            )
+                return partPath;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -358,13 +410,16 @@ internal sealed class AppDataModelService : IDisposable
     /// <summary>
     /// Whether the app uses the v9 app library or newer, as Designer decides it: by the version of the
     /// <c>Altinn.App.Api</c> package. An app that builds the library from source is taken to be on the newest one.
+    /// The project file may have any name, so every project file in <c>App</c> is looked at.
     /// </summary>
     private static bool ReadIsV9OrNewer(string projectFolder)
     {
-        var projectFile = Path.Combine(projectFolder, ProjectFile);
-        if (!File.Exists(projectFile))
-            return false;
+        var appFolder = Path.Combine(projectFolder, AppFolder);
+        return Directory.Exists(appFolder) && Directory.EnumerateFiles(appFolder, "*.csproj").Any(IsV9OrNewerProject);
+    }
 
+    private static bool IsV9OrNewerProject(string projectFile)
+    {
         try
         {
             var checks = new ProjectChecks(projectFile);
@@ -461,7 +516,7 @@ internal sealed record AppDataModelGenerateResult(
     public static AppDataModelGenerateResult Invalid(string message) =>
         new(AppDataModelGenerateResultKind.Invalid, message, false, []);
 
-    /// <summary>A file could not be read or written. Models before it may have been written.</summary>
+    /// <summary>A file the run needs before any model is generated could not be read.</summary>
     public static AppDataModelGenerateResult Failed(string message) =>
         new(AppDataModelGenerateResultKind.Failed, message, false, []);
 

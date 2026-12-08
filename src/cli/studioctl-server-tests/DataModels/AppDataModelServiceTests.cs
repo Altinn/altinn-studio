@@ -219,15 +219,113 @@ public sealed class AppDataModelServiceTests : IDisposable
             File.SetUnixFileMode(metadataPath, UnixFileMode.UserRead);
             Assert.SkipWhen(CanWrite(metadataPath), "File permissions are not enforced for this process.");
 
-            var result = await _app.Generate("model");
+            var model = Assert.Single(Completed(await _app.Generate("model")).Models);
 
-            Assert.Equal(AppDataModelGenerateResultKind.Failed, result.Kind);
+            Assert.Equal(AppDataModelService.FileAccessFailedCode, model.Error?.Code);
+            Assert.Empty(model.Files);
             Assert.All(modelFiles, file => Assert.Equal(before[file], _app.ReadBytes(file)));
         }
         finally
         {
             File.SetUnixFileMode(metadataPath, mode);
         }
+    }
+
+    [Fact]
+    public async Task Generate_FailedWriteOfOneModel_DoesNotStopTheOthers()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Requires Unix file permissions.");
+            return;
+        }
+        _app.WriteSchema("b", DataModelApp.Schema("bee", "name"));
+        Completed(await _app.Generate("b"));
+        _app.WriteSchema("b", DataModelApp.Schema("renamed", "name", "address"));
+        _app.WriteSchema("a", DataModelApp.Schema("ay", "name"));
+        _app.WriteSchema("c", DataModelApp.Schema("cee", "name"));
+        string[] bFiles = ["App/models/b.schema.json", "App/models/b.cs", "App/models/b.xsd"];
+        var before = bFiles.ToDictionary(file => file, _app.ReadBytes, StringComparer.Ordinal);
+        var classRefBefore = (string?)DataType(_app.Metadata(), "b")["appLogic"]?["classRef"];
+        var classPath = _app.FullPath("App/models/b.cs");
+        var mode = File.GetUnixFileMode(classPath);
+        try
+        {
+            File.SetUnixFileMode(classPath, UnixFileMode.UserRead);
+            Assert.SkipWhen(CanWrite(classPath), "File permissions are not enforced for this process.");
+
+            var result = Completed(await _app.Generate("a", "b", "c"));
+
+            Assert.Equal(["a", "b", "c"], result.Models.Select(model => model.Name));
+            Assert.Null(result.Models[0].Error);
+            Assert.Equal(AppDataTypeChange.Added, result.Models[0].DataType?.Status);
+            Assert.Equal(AppDataModelService.FileAccessFailedCode, result.Models[1].Error?.Code);
+            Assert.Contains("App/models/b.cs", result.Models[1].Error?.Message, StringComparison.Ordinal);
+            Assert.Null(result.Models[2].Error);
+            Assert.All(bFiles, file => Assert.Equal(before[file], _app.ReadBytes(file)));
+            Assert.True(_app.Exists("App/models/a.cs"));
+            Assert.True(_app.Exists("App/models/c.cs"));
+            Assert.Equal(classRefBefore, (string?)DataType(_app.Metadata(), "b")["appLogic"]?["classRef"]);
+            Assert.Equal(
+                ["ref-data-as-pdf", "b", "a", "c"],
+                DataTypes(_app.Metadata()).Select(dataType => (string?)dataType["id"])
+            );
+        }
+        finally
+        {
+            File.SetUnixFileMode(classPath, mode);
+        }
+    }
+
+    [Fact]
+    public async Task Generate_ClassFileThatIsALink_IsRefused()
+    {
+        using var outside = new DataModelApp(appLibVersion: null);
+        outside.WriteText("target.cs", "outside");
+        _app.WriteSchema("model", DataModelApp.Schema("model", "name"));
+        if (
+            !TryCreateLink(() =>
+                File.CreateSymbolicLink(_app.FullPath("App/models/model.cs"), outside.FullPath("target.cs"))
+            )
+        )
+            return;
+        var metadataBefore = _app.ReadBytes(MetadataPath);
+
+        var dryRun = Assert.Single(Completed(await _app.DryRun("model")).Models);
+        var model = Assert.Single(Completed(await _app.Generate("model")).Models);
+
+        Assert.Equal(model.Error?.Message, dryRun.Error?.Message);
+        Assert.Equal(AppDataModelService.FileAccessFailedCode, model.Error?.Code);
+        Assert.Equal("App/models/model.cs is a link, and studioctl does not write through links", model.Error?.Message);
+        Assert.Equal("outside", outside.ReadText("target.cs"));
+        Assert.False(_app.Exists("App/models/model.xsd"));
+        Assert.Equal(metadataBefore, _app.ReadBytes(MetadataPath));
+    }
+
+    [Fact]
+    public async Task Generate_ModelsFolderThatIsALink_IsRefused()
+    {
+        using var outside = new DataModelApp(appLibVersion: null);
+        outside.WriteSchema("model", DataModelApp.Schema("model", "name"));
+        var schemaBefore = outside.ReadBytes("App/models/model.schema.json");
+        if (
+            !TryCreateLink(() =>
+                Directory.CreateSymbolicLink(_app.FullPath("App/models"), outside.FullPath("App/models"))
+            )
+        )
+            return;
+        var metadataBefore = _app.ReadBytes(MetadataPath);
+
+        var model = Assert.Single(Completed(await _app.Generate("model")).Models);
+
+        Assert.Equal(AppDataModelService.FileAccessFailedCode, model.Error?.Code);
+        Assert.Equal("App/models is a link, and studioctl does not write through links", model.Error?.Message);
+        Assert.Equal(
+            ["model.schema.json"],
+            Directory.EnumerateFileSystemEntries(outside.FullPath("App/models")).Select(Path.GetFileName)
+        );
+        Assert.Equal(schemaBefore, outside.ReadBytes("App/models/model.schema.json"));
+        Assert.Equal(metadataBefore, _app.ReadBytes(MetadataPath));
     }
 
     [Fact]
@@ -426,6 +524,27 @@ public sealed class AppDataModelServiceTests : IDisposable
         Completed(await _app.Generate("model"));
 
         Assert.False(DataType(_app.Metadata(), "model").ContainsKey("enablePdfCreation"));
+    }
+
+    [Fact]
+    public async Task Generate_RenamedProjectFile_CountsAsV9()
+    {
+        using var app = new DataModelApp(appLibVersion: null);
+        app.WriteText(
+            "App/Renamed.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="9.0.0" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        app.WriteSchema("model", DataModelApp.Schema("model", "name"));
+
+        Completed(await app.Generate("model"));
+
+        Assert.False(DataType(app.Metadata(), "model").ContainsKey("enablePdfCreation"));
     }
 
     [Fact]
@@ -677,6 +796,20 @@ public sealed class AppDataModelServiceTests : IDisposable
     {
         Assert.True(result.Kind == AppDataModelGenerateResultKind.Completed, result.Message);
         return result;
+    }
+
+    private static bool TryCreateLink(Action createLink)
+    {
+        try
+        {
+            createLink();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip($"Symbolic links cannot be created here: {ex.Message}");
+            return false;
+        }
     }
 
     private static bool CanWrite(string path)
