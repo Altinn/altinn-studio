@@ -37,7 +37,7 @@ export function InlineAddButtons({ component }: InlineAddButtonsProps): ReactEle
     component.type !== ComponentType.Dropdown &&
     getOptionSource(component) === 'inline';
 
-  // A question in a Likert table asks for its text first, in the settings, since the text names its field.
+  // A Likert table adds its questions in the settings, where they are listed.
   if (isLikertStatic(component)) {
     return (
       <div ref={ref} className={classes.inlineAddButtons} data-size='sm'>

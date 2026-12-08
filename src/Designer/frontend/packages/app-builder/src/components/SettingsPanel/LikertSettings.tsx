@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import type { ClipboardEvent, FormEvent, PropsWithChildren, ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import cn from 'classnames';
@@ -9,7 +9,8 @@ import { useLanguagesQuery } from '../../hooks/useLanguagesQuery';
 import { useAppBuilder } from '../../contexts/AppBuilderContext';
 import { useLikertQuestions } from '../../hooks/useLikertQuestions';
 import type { LayoutComponent, PageLayout } from '../../types';
-import { getStaticBoolean, getTextKey } from '../../utils/componentUtils';
+import { EDITOR_LANGUAGE } from '../../constants';
+import { getTextKey } from '../../utils/componentUtils';
 import {
   buildScale,
   findScaleChoice,
@@ -182,13 +183,6 @@ function QuestionsSection({ component }: LikertSettingsProps): ReactElement {
   // The last removed question can be brought back until the user does something else.
   const [undo, setUndo] = useState<{ layout: PageLayout; text: string }>();
   const total = likert.questions.length;
-  const requiredCount = likert.questions.filter((q) => getStaticBoolean(q.required)).length;
-  const masterRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (masterRef.current)
-      masterRef.current.indeterminate = requiredCount > 0 && requiredCount < total;
-  }, [requiredCount, total]);
 
   const handleAdd = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -218,23 +212,6 @@ function QuestionsSection({ component }: LikertSettingsProps): ReactElement {
 
   return (
     <SettingsSection title={t('app_builder.likert.questions')}>
-      <div className={classes.columnHead}>
-        <span className={classes.quiet} aria-live='polite'>
-          {requiredCount < total
-            ? t('app_builder.likert.required_summary', { required: requiredCount, total })
-            : ''}
-        </span>
-        <label className={classes.master}>
-          {t('app_builder.likert.required_column')}
-          <input
-            ref={masterRef}
-            type='checkbox'
-            className='ds-input'
-            checked={total > 0 && requiredCount === total}
-            onChange={(event) => likert.setAllRequired(event.target.checked)}
-          />
-        </label>
-      </div>
       <ol className={classes.rows}>
         {likert.questions.map((question, index) => {
           const textKey = getTextKey(question, 'title');
@@ -250,13 +227,6 @@ function QuestionsSection({ component }: LikertSettingsProps): ReactElement {
                   const value = event.target.value.trim();
                   if (textKey && value && value !== text) saveTexts({ [textKey]: value });
                 }}
-              />
-              <input
-                type='checkbox'
-                className='ds-input'
-                checked={getStaticBoolean(question.required)}
-                aria-label={t('app_builder.likert.required_for', { number: index + 1 })}
-                onChange={(event) => likert.setRequired(question.id, event.target.checked)}
               />
               <div className={classes.rowActions}>
                 <StudioButton
@@ -347,9 +317,11 @@ function ReceiverSection({ component }: LikertSettingsProps): ReactElement | nul
     [LIKERT_MODEL_FIELD]: [
       {
         category,
+        language: EDITOR_LANGUAGE,
         questions: likert.questions.slice(0, 2).map((question) => {
           const key = getTextKey(question, 'title');
           return {
+            id: question.id,
             text: (key && texts[key]) || '',
             answer: firstOption ? String(firstOption.value) : '1',
             answerText: firstOption ? (texts[firstOption.label] ?? '') : '',

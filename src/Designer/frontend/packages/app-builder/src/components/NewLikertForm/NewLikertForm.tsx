@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ClipboardEvent, FormEvent, KeyboardEvent, ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,13 +16,10 @@ export type NewLikertFormProps = {
   onCancel: () => void;
 };
 
-type Question = { text: string; required: boolean };
-
 /**
- * Asks only for what has no good default: a heading, a scale and the questions. Every question
- * must be answered until the user says otherwise, and the form says nothing about that default
- * until it is changed. Nothing here names a field: every table saves to the same list in the data
- * model, so the questions can be written and changed freely.
+ * Asks only for what has no good default: a heading, a scale and the questions. The table must be
+ * answered until the user says otherwise on the canvas. Nothing here names a field: every table
+ * saves to the same list in the data model, so the questions can be written and changed freely.
  */
 export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps): ReactElement {
   const { t } = useTranslation();
@@ -30,13 +27,12 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
   const [title, setTitle] = useState<string>('');
   const [choiceId, setChoiceId] = useState<ScaleChoiceId>('agree-dk');
   const [ownOptions, setOwnOptions] = useState<string[]>(['', '']);
-  const [questions, setQuestions] = useState<Question[]>([{ text: '', required: true }]);
+  const [questions, setQuestions] = useState<string[]>(['']);
   const [errors, setErrors] = useState<{ title?: boolean; questions?: boolean }>({});
   // Cancelling a form with questions in it asks first, since nothing typed can be got back.
   const [isConfirmingCancel, setIsConfirmingCancel] = useState<boolean>(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const questionRefs = useRef<(HTMLInputElement | null)[]>([]);
-  const masterRef = useRef<HTMLInputElement>(null);
 
   const choice = scaleChoices.find((c) => c.id === choiceId) ?? scaleChoices[0];
   const optionTexts = getScaleOptionTexts({
@@ -44,14 +40,7 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
     ownOptions: ownOptions.filter(Boolean),
     includeDontKnow: choice.dontKnow,
   });
-  const filled = questions.filter((q) => q.text.trim());
-  const requiredCount = filled.filter((q) => q.required).length;
-  const allRequired = questions.every((q) => q.required);
-  const noneRequired = questions.every((q) => !q.required);
-
-  useEffect(() => {
-    if (masterRef.current) masterRef.current.indeterminate = !allRequired && !noneRequired;
-  }, [allRequired, noneRequired]);
+  const filled = questions.map((q) => q.trim()).filter(Boolean);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -65,36 +54,29 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
       scale: choice.scale,
       ownOptions: ownOptions.map((o) => o.trim()).filter(Boolean),
       includeDontKnow: choice.dontKnow,
-      questions: filled.map((q) => q.text.trim()),
-      required: filled.map((q) => q.required),
+      questions: filled,
     });
   };
 
-  const update = (index: number, change: Partial<Question>): void =>
-    setQuestions((current) => current.map((q, i) => (i === index ? { ...q, ...change } : q)));
+  const update = (index: number, text: string): void =>
+    setQuestions((current) => current.map((q, i) => (i === index ? text : q)));
 
   const addQuestionAfter = (index: number): void => {
     flushSync(() =>
-      setQuestions((current) => [
-        ...current.slice(0, index + 1),
-        { text: '', required: true },
-        ...current.slice(index + 1),
-      ]),
+      setQuestions((current) => [...current.slice(0, index + 1), '', ...current.slice(index + 1)]),
     );
     questionRefs.current[index + 1]?.focus();
   };
 
   const removeQuestion = (index: number): void => {
-    setQuestions((current) =>
-      current.length > 1 ? current.filter((_, i) => i !== index) : [{ text: '', required: true }],
-    );
+    setQuestions((current) => (current.length > 1 ? current.filter((_, i) => i !== index) : ['']));
     questionRefs.current[Math.max(0, index - 1)]?.focus();
   };
 
   const handleQuestionKeyDown = (event: KeyboardEvent<HTMLInputElement>, index: number): void => {
     if (event.key !== 'Enter') return;
     const isLast = index === questions.length - 1;
-    if (isLast && questions[index].text.trim() === '') return;
+    if (isLast && questions[index].trim() === '') return;
     event.preventDefault();
     if (isLast) addQuestionAfter(index);
     else questionRefs.current[index + 1]?.focus();
@@ -111,7 +93,7 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
     flushSync(() =>
       setQuestions((current) => [
         ...current.slice(0, index),
-        ...lines.map((text) => ({ text, required: true })),
+        ...lines,
         ...current.slice(index + 1),
       ]),
     );
@@ -217,22 +199,6 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
         <span id={`${id}-questions-hint`} className={classes.quiet}>
           {t('app_builder.likert.questions_hint')}
         </span>
-        {hasQuestions && (
-          <div className={classes.columnHead}>
-            <label className={classes.master}>
-              {t('app_builder.likert.required_column')}
-              <input
-                ref={masterRef}
-                type='checkbox'
-                className='ds-input'
-                checked={allRequired}
-                onChange={(event) =>
-                  setQuestions((c) => c.map((q) => ({ ...q, required: event.target.checked })))
-                }
-              />
-            </label>
-          </div>
-        )}
         <ol className={classes.rows}>
           {questions.map((question, index) => (
             <li key={index} className={classes.row}>
@@ -244,23 +210,11 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
                 aria-label={t('app_builder.likert.question', { number: index + 1 })}
                 aria-invalid={errors.questions && !hasQuestions && index === 0}
                 aria-describedby={`${id}-questions-hint`}
-                value={question.text}
-                onChange={(event) => update(index, { text: event.target.value })}
+                value={question}
+                onChange={(event) => update(index, event.target.value)}
                 onKeyDown={(event) => handleQuestionKeyDown(event, index)}
                 onPaste={(event) => handlePaste(event, index)}
               />
-              {/* The checkbox appears with the question's text, so it is never there without its column heading. */}
-              {question.text.trim() ? (
-                <input
-                  type='checkbox'
-                  className={cn('ds-input', classes.rowCheck)}
-                  checked={question.required}
-                  aria-label={t('app_builder.likert.required_for', { number: index + 1 })}
-                  onChange={(event) => update(index, { required: event.target.checked })}
-                />
-              ) : (
-                <span aria-hidden />
-              )}
               <StudioButton
                 variant='tertiary'
                 data-size='sm'
@@ -284,15 +238,6 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
           >
             {t('app_builder.likert.add_question')}
           </StudioButton>
-          {/* Said only when it differs from the default, so silence means "all must be answered". */}
-          <span className={classes.quiet} aria-live='polite'>
-            {hasQuestions && requiredCount < filled.length
-              ? t('app_builder.likert.required_summary', {
-                  required: requiredCount,
-                  total: filled.length,
-                })
-              : ''}
-          </span>
         </div>
       </fieldset>
 

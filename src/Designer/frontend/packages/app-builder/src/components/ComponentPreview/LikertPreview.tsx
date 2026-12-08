@@ -3,7 +3,6 @@ import cn from 'classnames';
 import { useTranslation } from 'react-i18next';
 import { Description, getLabelId, OptionalIndicator, RequiredIndicator } from '@app/form-component';
 import { useTranslation as useAppTranslation } from '@app/form-component/LanguageTranslatorProvider';
-import { CANVAS_CONTROL_ATTRIBUTE, INDICATOR_ATTRIBUTE } from '../../constants';
 import type { LayoutComponent } from '../../types';
 import { getStaticBoolean, getTextKey } from '../../utils/componentUtils';
 import { getChildComponents } from '../../utils/layoutUtils';
@@ -13,16 +12,15 @@ import classes from './LikertPreview.module.css';
 
 export type LikertPreviewProps = {
   component: LayoutComponent;
-  /** A selected table is being edited, so each question shows a button for whether it must be answered. */
-  isSelected?: boolean;
 };
 
 /**
  * The Likert table as the app shows it on a large screen: the options as column headings and a row
  * per question. The heading, the options and the questions are app texts, so they are edited where
- * they are. The radio buttons only show the layout and take no input.
+ * they are. The tag after the heading says whether the table must be answered, and opens the same
+ * menu as on other questions. The radio buttons only show the layout and take no input.
  */
-export function LikertPreview({ component, isSelected = false }: LikertPreviewProps): ReactElement {
+export function LikertPreview({ component }: LikertPreviewProps): ReactElement {
   const { t } = useTranslation();
   const { lang } = useAppTranslation();
   const { layout } = usePageEditing();
@@ -38,12 +36,15 @@ export function LikertPreview({ component, isSelected = false }: LikertPreviewPr
   const titleKey = getTextKey(component, 'title');
   const descriptionKey = getTextKey(component, 'description');
   const labelId = getLabelId(component.id);
+  const required = getStaticBoolean(component.required);
 
   return (
     <div className={classes.likert}>
       {titleKey && (
         <p id={labelId} className={classes.title}>
           {lang(titleKey)}
+          <RequiredIndicator required={required} readOnly={false} />
+          <OptionalIndicator required={required} readOnly={false} showOptionalMarking />
         </p>
       )}
       {descriptionKey && (
@@ -80,42 +81,9 @@ export function LikertPreview({ component, isSelected = false }: LikertPreviewPr
           <tbody>
             {questions.map((question) => {
               const questionKey = getTextKey(question, 'title');
-              const required = getStaticBoolean(question.required);
               return (
-                <tr key={question.id} data-question-id={question.id}>
-                  <th scope='row'>
-                    {questionKey ? lang(questionKey) : question.id}
-                    {isSelected ? (
-                      // While the table is edited, the choice is a real button: it is reached with
-                      // Tab, opens the same menu as other questions, and does not look like status.
-                      <button
-                        type='button'
-                        className={cn(classes.requiredButton, { [classes.optional]: !required })}
-                        {...{ [INDICATOR_ATTRIBUTE]: required ? 'required' : 'optional' }}
-                        {...{ [CANVAS_CONTROL_ATTRIBUTE]: '' }}
-                        aria-haspopup='menu'
-                        aria-label={t('app_builder.likert.required_button', {
-                          state: required
-                            ? t('app_builder.required_menu.required')
-                            : t('app_builder.required_menu.optional'),
-                        })}
-                      >
-                        {required
-                          ? t('app_builder.required_menu.required')
-                          : t('app_builder.required_menu.optional')}
-                      </button>
-                    ) : (
-                      // Otherwise the table looks as it does in the app.
-                      <span className={classes.indicator}>
-                        <RequiredIndicator required={required} readOnly={false} />
-                        <OptionalIndicator
-                          required={required}
-                          readOnly={false}
-                          showOptionalMarking
-                        />
-                      </span>
-                    )}
-                  </th>
+                <tr key={question.id}>
+                  <th scope='row'>{questionKey ? lang(questionKey) : question.id}</th>
                   {options.map((option, index) => (
                     <td
                       key={option.value}

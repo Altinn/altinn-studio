@@ -53,9 +53,7 @@ const previews: Partial<Record<string, ComponentType<PreviewProps>>> = {
   Heading: HeadingPreview,
   // Input is not extracted to the shared library yet, so it is put together from shared parts.
   Input: InputPreview,
-  LikertStatic: ({ component, isSelected }: PreviewProps) => (
-    <LikertPreview component={component} isSelected={isSelected} />
-  ),
+  LikertStatic: LikertPreview,
   Paragraph: ParagraphPreview,
   RadioButtons: RadioButtonsPreview,
   TextArea: TextAreaPreview,

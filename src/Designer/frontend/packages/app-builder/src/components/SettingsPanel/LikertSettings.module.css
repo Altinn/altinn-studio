@@ -109,23 +109,8 @@
   padding-top: var(--ds-size-3);
 }
 
-/* Compact rows: text, required, and the row's tools, drawn only for the row in use. */
+/* Compact rows: text and the row's tools, drawn only for the row in use. */
 .quiet {
-  font-size: var(--ds-body-sm-font-size, 0.875rem);
-  color: var(--ds-color-neutral-text-subtle);
-}
-
-.columnHead {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-right: calc(3 * 2.25rem + var(--ds-size-2));
-}
-
-.master {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-size-2);
   font-size: var(--ds-body-sm-font-size, 0.875rem);
   color: var(--ds-color-neutral-text-subtle);
 }
@@ -141,7 +126,7 @@
 
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto calc(3 * 2.25rem);
+  grid-template-columns: minmax(0, 1fr) calc(3 * 2.25rem);
   align-items: center;
   gap: var(--ds-size-2);
 }

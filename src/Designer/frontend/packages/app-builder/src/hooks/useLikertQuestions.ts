@@ -1,13 +1,7 @@
 import { useAppBuilder } from '../contexts/AppBuilderContext';
 import { usePageEditing } from '../components/PageEditing/PageEditingContext';
 import type { LayoutComponent, PageLayout } from '../types';
-import {
-  getChildComponents,
-  moveComponent,
-  removeComponent,
-  setProperty,
-  updateComponent,
-} from '../utils/layoutUtils';
+import { getChildComponents, moveComponent, removeComponent } from '../utils/layoutUtils';
 import { addQuestionToLikert, createQuestion, LIKERT_ITEM_TYPE } from '../utils/likertUtils';
 import { generateComponentId } from '../utils/newComponentUtils';
 
@@ -19,8 +13,6 @@ export type LikertQuestions = {
   removeQuestion: (questionId: string) => PageLayout;
   restoreLayout: (layout: PageLayout) => void;
   moveQuestion: (questionId: string, offset: number) => void;
-  setRequired: (questionId: string, required: boolean) => void;
-  setAllRequired: (required: boolean) => void;
 };
 
 /**
@@ -46,16 +38,11 @@ export function useLikertQuestions(likert: LayoutComponent): LikertQuestions {
       takenIds.add(id);
       const titleKey = `${pageName}.${id}.title`;
       newTexts[titleKey] = text;
-      // New questions start as required, the default everywhere in the table.
-      const question = createQuestion({ id, titleKey, required: true });
-      updated = addQuestionToLikert(updated, likert.id, question);
+      updated = addQuestionToLikert(updated, likert.id, createQuestion(id, titleKey));
     });
     saveTexts(newTexts);
     saveLayout(updated);
   };
-
-  const setRequiredOn = (current: PageLayout, id: string, required: boolean): PageLayout =>
-    updateComponent(current, id, (q) => setProperty(q, 'required', required ? true : undefined));
 
   return {
     questions,
@@ -66,10 +53,5 @@ export function useLikertQuestions(likert: LayoutComponent): LikertQuestions {
     },
     restoreLayout: saveLayout,
     moveQuestion: (questionId, offset) => saveLayout(moveComponent(layout, questionId, offset)),
-    setRequired: (questionId, required) => saveLayout(setRequiredOn(layout, questionId, required)),
-    setAllRequired: (required) =>
-      saveLayout(
-        questions.reduce((current, { id }) => setRequiredOn(current, id, required), layout),
-      ),
   };
 }

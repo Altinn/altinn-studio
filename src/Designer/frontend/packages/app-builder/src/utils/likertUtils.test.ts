@@ -3,6 +3,7 @@ import type { JsonSchema } from 'app-shared/types/JsonSchema';
 import type { PageLayouts } from '../types';
 import {
   createLikert,
+  DONT_KNOW_VALUE,
   getLikertCategories,
   hasLikertModel,
   LIKERT_MODEL_FIELD,
@@ -60,7 +61,6 @@ describe('createLikert', () => {
     ownOptions: [],
     includeDontKnow: true,
     questions: ['Lett å forstå', 'Fikk svar'],
-    required: [true, false],
   };
 
   it('binds the table to the shared list and names it by a free category', () => {
@@ -76,10 +76,20 @@ describe('createLikert', () => {
     });
   });
 
-  it('gives the questions no fields of their own', () => {
-    const { children } = createLikert({ values, pageName: 'side1', layouts: layoutsWith([]) });
+  it('makes the table required, not each question, and gives the questions no fields', () => {
+    const { parent, children } = createLikert({
+      values,
+      pageName: 'side1',
+      layouts: layoutsWith([]),
+    });
+    expect(parent.required).toBe(true);
+    expect(children.map((c) => c.required)).toEqual([undefined, undefined]);
     expect(children.map((c) => c.dataModelBindings)).toEqual([undefined, undefined]);
-    expect(children.map((c) => c.required)).toEqual([true, undefined]);
+  });
+
+  it('gives "Don\'t know" a value that is not a number', () => {
+    const { parent } = createLikert({ values, pageName: 'side1', layouts: layoutsWith([]) });
+    expect(parent.options.at(-1).value).toBe(DONT_KNOW_VALUE);
   });
 });
 

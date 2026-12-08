@@ -9,8 +9,8 @@ export { LIKERT_ITEM_TYPE, LIKERT_STATIC_TYPE };
 
 /**
  * A Likert table whose questions are written in the layout, not read from a list in the data model.
- * Each question is a LikertItem child, so required and hidden work per question. The answers are
- * saved in one list that every table shares; see LIKERT_MODEL_FIELD.
+ * Each question is a LikertItem child. Required is set on the table and applies to every question.
+ * The answers are saved in one list that every table shares; see LIKERT_MODEL_FIELD.
  */
 
 export function isLikertStatic(component: Pick<LayoutComponent, 'type'>): boolean {
@@ -43,6 +43,9 @@ export const dontKnowTexts: Record<'nb' | 'nn' | 'en', string> = {
 
 export const otherLanguages = ['nn', 'en'] as const;
 
+/** "Don't know" is not a number, so a receiver that averages the answers cannot count it in. */
+export const DONT_KNOW_VALUE = 'dontKnow';
+
 /** What the user fills in to add a Likert table. */
 export type NewLikertValues = {
   title: string;
@@ -51,16 +54,14 @@ export type NewLikertValues = {
   ownOptions: string[];
   includeDontKnow: boolean;
   questions: string[];
-  /** Whether each question must be answered, in the same order as the questions. */
-  required: boolean[];
 };
 
 /**
  * Every Likert table saves to the same list in the data model, so the model never depends on what
  * the tables ask. The list is added once, the first time a table is added, and is not changed when
  * questions are written, reworded, moved or removed. Its values are filled in when the form is
- * filled in: one element per table, found by its category, with the question texts and the answers
- * in the language the user filled in.
+ * filled in: one element per table, found by its category, with the language the user filled in,
+ * and each question's id, text and answer.
  */
 export const LIKERT_MODEL_FIELD = 'likert';
 
@@ -69,12 +70,14 @@ const likertDefinitions: Record<string, JsonSchema> = {
     type: 'object',
     properties: {
       category: { type: 'string' },
+      language: { type: 'string' },
       questions: { type: 'array', items: { $ref: '#/$defs/LikertQuestion' } },
     },
   } as JsonSchema,
   LikertQuestion: {
     type: 'object',
     properties: {
+      id: { type: 'string' },
       text: { type: 'string' },
       answer: { type: 'string' },
       answerText: { type: 'string' },
@@ -164,10 +167,11 @@ export function createLikert({ values, pageName, layouts, dataType }: CreateLike
   const translations: NewLikert['translations'] = {};
 
   const optionTexts = getScaleOptionTexts(values);
-  const options = optionTexts.map((text, index) => {
-    const optionKey = key(parentId, `option${index + 1}`);
-    texts[optionKey] = text;
-    return { value: `${index + 1}`, label: optionKey };
+  const options = toOptions(optionTexts.length, values.includeDontKnow, (n) =>
+    key(parentId, `option${n}`),
+  );
+  options.forEach(({ label }, index) => {
+    texts[label] = optionTexts[index];
   });
 
   // A ready-made scale is known in every language, so it is translated as it is added.
@@ -185,6 +189,7 @@ export function createLikert({ values, pageName, layouts, dataType }: CreateLike
     id: parentId,
     type: LIKERT_STATIC_TYPE,
     category: suggestCategory(values.title, getLikertCategories(layouts)),
+    required: true,
     textResourceBindings: { title: key(parentId, 'title') },
     options,
     children: [],
@@ -195,12 +200,10 @@ export function createLikert({ values, pageName, layouts, dataType }: CreateLike
     } as unknown as LayoutComponent['dataModelBindings'];
   }
 
-  if (values.includeDontKnow) {
-    parent.columns = [{ value: `${options.length}`, divider: 'before' }];
-  }
+  if (values.includeDontKnow) parent.columns = dontKnowColumns;
 
   const takenIds = new Set<string>([parentId]);
-  const children = values.questions.map((question, index) => {
+  const children = values.questions.map((question) => {
     let childId: string;
     do {
       childId = generateComponentId(LIKERT_ITEM_TYPE, layouts);
@@ -208,32 +211,35 @@ export function createLikert({ values, pageName, layouts, dataType }: CreateLike
     takenIds.add(childId);
     const titleKey = key(childId, 'title');
     texts[titleKey] = question;
-    return createQuestion({ id: childId, titleKey, required: values.required[index] ?? true });
+    return createQuestion(childId, titleKey);
   });
 
   parent.children = children.map(({ id }) => id);
   return { parent, children, texts, translations };
 }
 
-type CreateQuestionArgs = {
-  id: string;
-  titleKey: string;
-  required: boolean;
-};
-
 /**
- * A question row: its text and whether it must be answered. It has no field of its own; the table
- * saves its text and answer in the list when the form is filled in.
+ * A question row: only its text. It has no field of its own; the table saves its id, text and
+ * answer in the list when the form is filled in.
  */
-export function createQuestion({ id, titleKey, required }: CreateQuestionArgs): LayoutComponent {
-  const child: LayoutComponent = {
-    id,
-    type: LIKERT_ITEM_TYPE,
-    textResourceBindings: { title: titleKey },
-  };
-  if (required) child.required = true;
-  return child;
+export function createQuestion(id: string, titleKey: string): LayoutComponent {
+  return { id, type: LIKERT_ITEM_TYPE, textResourceBindings: { title: titleKey } };
 }
+
+/** Options numbered from 1, with "Don't know" last if chosen. */
+function toOptions(
+  count: number,
+  hasDontKnow: boolean,
+  keyFor: (n: number) => string,
+): { value: string; label: string }[] {
+  return Array.from({ length: count }, (_, i) => ({
+    value: hasDontKnow && i === count - 1 ? DONT_KNOW_VALUE : `${i + 1}`,
+    label: keyFor(i + 1),
+  }));
+}
+
+/** A line before "Don't know" sets it apart from the scale. */
+const dontKnowColumns = [{ value: DONT_KNOW_VALUE, divider: 'before' as const }];
 
 /** Inserts the table where the user chose, and its questions right after it in the file. */
 export function insertLikert(
@@ -288,16 +294,6 @@ export function hasDividerBeforeLast(parent: LayoutComponent): boolean {
   );
 }
 
-export function setDividerBeforeLast(parent: LayoutComponent, isOn: boolean): LayoutComponent {
-  const options: { value: unknown }[] = Array.isArray(parent.options) ? parent.options : [];
-  const last = options[options.length - 1];
-  if (!last || !isOn) {
-    const { columns: _columns, ...rest } = parent;
-    return rest as LayoutComponent;
-  }
-  return { ...parent, columns: [{ value: String(last.value), divider: 'before' }] };
-}
-
 /** The scale and "Don't know" are one choice, since people pick them together. */
 export const scaleChoices = [
   { id: 'agree-dk', scale: 'agree', dontKnow: true },
@@ -326,10 +322,7 @@ export type BuiltScale = {
   texts: Record<'nb' | 'nn' | 'en', Record<string, string>>;
 };
 
-/**
- * The options and texts for a ready-made scale on a table that already exists. Option values are
- * numbered from 1 again, so "Don't know" is always last.
- */
+/** The options and texts for a ready-made scale on a table that already exists. */
 export function buildScale(
   choiceId: Exclude<ScaleChoiceId, 'own'>,
   keyFor: (n: number) => string,
@@ -340,8 +333,7 @@ export function buildScale(
     ...likertScales[scale][language],
     ...(choice.dontKnow ? [dontKnowTexts[language]] : []),
   ];
-  const nb = withDontKnow('nb');
-  const options = nb.map((_, i) => ({ value: `${i + 1}`, label: keyFor(i + 1) }));
+  const options = toOptions(withDontKnow('nb').length, choice.dontKnow, keyFor);
   const texts = Object.fromEntries(
     (['nb', 'nn', 'en'] as const).map((language) => [
       language,
@@ -350,7 +342,7 @@ export function buildScale(
   ) as BuiltScale['texts'];
   return {
     options,
-    columns: choice.dontKnow ? [{ value: `${options.length}`, divider: 'before' }] : undefined,
+    columns: choice.dontKnow ? dontKnowColumns : undefined,
     texts,
   };
 }
