@@ -76,6 +76,40 @@ public sealed class GitCommandLineTests : IDisposable
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10));
     }
 
+    [Fact]
+    public async Task RunAsync_TimesOutWhenAChildOfGitKeepsItsOutputOpen()
+    {
+        var stopwatch = Stopwatch.StartNew();
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            _git.RunAsync(
+                _repositoryPath,
+                ["-c", "alias.orphan=!sleep 3 &", "orphan"],
+                TimeSpan.FromMilliseconds(500),
+                CancellationToken.None
+            )
+        );
+
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task RunAsync_AsksGitToStopBeforeKillingIt()
+    {
+        string marker = Path.Combine(_repositoryPath, "terminated");
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            _git.RunAsync(
+                _repositoryPath,
+                ["-c", $"alias.wait=!trap 'touch {marker}; exit 1' TERM; sleep 30 & wait", "wait"],
+                TimeSpan.FromMilliseconds(500),
+                CancellationToken.None
+            )
+        );
+
+        Assert.True(File.Exists(marker));
+    }
+
     public void Dispose()
     {
         Directory.Delete(_repositoryPath, recursive: true);
