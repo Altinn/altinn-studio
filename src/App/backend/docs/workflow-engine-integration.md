@@ -277,8 +277,9 @@ retention period, which bounds how long a resume is possible.
 Two alerts report failed workflows, to different people:
 
 - The engine's [failure alert](../../../Runtime/workflow-engine/docs/technical-guide.md#alerting-on-terminal-failures)
-  reaches the team that runs the engine. Its metrics name the app but never the instance, so it says which app's
-  workflows fail, not which instances. `is_head="false"` marks an auxiliary workflow.
+  reaches the team that runs the engine. Its metrics name the app but never the instance. The default alert sums
+  over apps, so it says that workflows fail, and the engine's dashboard shows which app. `is_head="false"` marks an
+  auxiliary workflow.
 - The workflow alert, one of the [alerts for apps](../../../Runtime/gateway/README.md#alerts-for-apps), reaches the
   service owner's contact points, with a link to the instance in Studio's admin panel. It reads the callbacks among
   the app's own requests in Application Insights. It fires for an instance when a step gets a permanent failure, or
