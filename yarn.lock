@@ -43,8 +43,8 @@ __metadata:
   dependencies:
     "@designer/ui-test": "workspace:^"
   peerDependencies:
-    react: 18.3.1
-    react-dom: 18.3.1
+    react: 19.3.1
+    react-dom: 19.3.1
     typescript: 6.0.3
   languageName: unknown
   linkType: soft
@@ -58,8 +58,8 @@ __metadata:
     bpmn-js: "npm:18.22.1"
     bpmn-moddle: "npm:9.0.4"
   peerDependencies:
-    react: 18.3.1
-    react-dom: 18.3.1
+    react: 19.3.1
+    react-dom: 19.3.1
     typescript: 6.0.3
   languageName: unknown
   linkType: soft
@@ -73,8 +73,8 @@ __metadata:
     bpmn-js: "npm:18.22.1"
     bpmn-moddle: "npm:9.0.4"
   peerDependencies:
-    react: 18.3.1
-    react-dom: 18.3.1
+    react: 19.3.1
+    react-dom: 19.3.1
     typescript: 6.0.3
   languageName: unknown
   linkType: soft
@@ -86,8 +86,8 @@ __metadata:
     "@designer/ui-test": "workspace:^"
   peerDependencies:
     classnames: 2.5.1
-    react: 18.3.1
-    react-dom: 18.3.1
+    react: 19.3.1
+    react-dom: 19.3.1
   languageName: unknown
   linkType: soft
 
@@ -105,8 +105,8 @@ __metadata:
   dependencies:
     iso-639-1: "npm:3.1.6"
   peerDependencies:
-    react: 18.3.1
-    react-dom: 18.3.1
+    react: 19.3.1
+    react-dom: 19.3.1
     typescript: 6.0.3
   languageName: unknown
   linkType: soft
