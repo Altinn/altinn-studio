@@ -223,7 +223,7 @@ class AgentTask:
 
     def _score_app(self, clone: Path, rubric: Rubric) -> list[Score]:
         scores = app_checks.evaluate(load_app(clone, self.app.template), rubric)
-        return [*scores, *build_check.run(clone, self.app.template)]
+        return [*scores, *build_check.run(clone)]
 
 
 def _built_score(built: bool, status: dict) -> Score:

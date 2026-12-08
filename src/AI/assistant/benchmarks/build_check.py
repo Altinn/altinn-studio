@@ -1,13 +1,13 @@
-"""Builds the app that the assistant made for an e2e item in the SDK image of the deploy build, and gives it a score."""
+"""Builds the app that the assistant made for an e2e item in the SDK image of its Dockerfile, and gives it a score."""
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import uuid
 from pathlib import Path
 
-from .app_templates import template_source
 from .evaluators import Score
 
 SCORE_NAME = "bench_app_builds"
@@ -18,6 +18,8 @@ BUILD_TIMEOUT_SECONDS = 15 * 60
 NUGET_VOLUME = "assistant-bench-nuget"
 # The exit code of `docker run` when Docker, and not the command in the container, failed.
 DOCKER_RUN_FAILED = 125
+# What Docker and Podman write when the image does not exist, which is a fault of the app's Dockerfile.
+IMAGE_MISSING = ("manifest unknown", "requested access to the resource is denied")
 # The exit code that timeout(1) gives. The build check uses it when the build takes too long.
 TIMED_OUT = 124
 # NuGet could not reach a package source, which is not a fault of the app.
@@ -28,29 +30,32 @@ COMMENT_MAX_CHARS = 2000
 BUILD_DIR = "/build/"
 # MSBuild ends each line about the project with the project's path.
 PROJECT_SUFFIX = f" [{BUILD_DIR}App.csproj]"
+# The FROM line of the stage that builds the app. Docker reads its keywords and stage names in any case.
+BUILD_STAGE =re.compile(r"^FROM\s+(\S+)\s+AS\s+build\s*$", re.IGNORECASE | re.MULTILINE)
 
 
 class BuildUnavailable(Exception):
     """Something other than the app under test prevented the build."""
 
 
-def run(app_dir: Path, template: str) -> list[Score]:
+def run(app_dir: Path) -> list[Score]:
     """The build score of the app in `app_dir`, or no score when infrastructure prevented the build."""
+    image = sdk_image(app_dir)
+    if image is None:
+        return [_score(False, "the app has no Dockerfile with a build stage (FROM ... AS build)")]
     try:
-        exit_code, output = build(app_dir, sdk_image(template))
+        exit_code, output = build(app_dir, image)
     except BuildUnavailable as reason:
         print(f"  build check skipped: {reason}", file=sys.stderr)
         return []
     return [build_score(exit_code, output)]
 
 
-def sdk_image(template: str) -> str:
-    """The image of the build stage in the template's Dockerfile, not the app's."""
-    for line in (template_source(template) / "Dockerfile").read_text(encoding="utf-8").splitlines():
-        match line.split():
-            case ["FROM", image, "AS", "build"]:
-                return image
-    raise BuildUnavailable(f"the Dockerfile of the {template} template has no build stage")
+def sdk_image(app_dir: Path) -> str | None:
+    """The image of the build stage in the app's Dockerfile, which the deploy builds with."""
+    dockerfile = app_dir / "Dockerfile"
+    stage = BUILD_STAGE.search(dockerfile.read_text(encoding="utf-8")) if dockerfile.is_file() else None
+    return stage.group(1) if stage else None
 
 
 def build(app_dir: Path, image: str) -> tuple[int, str]:
@@ -72,6 +77,8 @@ def build(app_dir: Path, image: str) -> tuple[int, str]:
         subprocess.run(["docker", "rm", "--force", container], capture_output=True)
         return TIMED_OUT, ""
     if completed.returncode == DOCKER_RUN_FAILED:
+        if any(marker in completed.stderr for marker in IMAGE_MISSING):
+            return DOCKER_RUN_FAILED, completed.stderr
         raise BuildUnavailable(f"docker could not run {image}: {_last_line(completed.stderr)}")
     if completed.returncode != 0 and NUGET_UNREACHABLE in completed.stdout:
         raise BuildUnavailable("NuGet could not reach a package source")
@@ -89,13 +96,19 @@ def build_score(exit_code: int, output: str) -> Score:
         comment = "built"
     elif exit_code == TIMED_OUT:
         comment = f"the build took more than {BUILD_TIMEOUT_SECONDS} s"
+    elif exit_code == DOCKER_RUN_FAILED:
+        comment = f"the image in the Dockerfile does not exist: {_last_line(output)}"
     elif errors := error_lines(output):
         comment = f"{len(errors)} error(s): " + " | ".join(errors)
     else:
         comment = f"the build failed with exit code {exit_code} and no error line: {_last_line(output)}"
+    return _score(exit_code == 0, comment)
+
+
+def _score(built: bool, comment: str) -> Score:
     return Score(
         name=SCORE_NAME,
-        value=1.0 if exit_code == 0 else 0.0,
+        value=1.0 if built else 0.0,
         data_type="BOOLEAN",
         comment=comment[:COMMENT_MAX_CHARS],
     )

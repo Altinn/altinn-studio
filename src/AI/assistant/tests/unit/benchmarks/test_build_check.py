@@ -1,4 +1,4 @@
-"""The build check: a build of the app in the template's SDK image, scored from MSBuild's output."""
+"""The build check: a build of the app in the SDK image of its Dockerfile, scored from MSBuild's output."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from benchmarks import build_check
-from benchmarks.app_templates import template_ids
+from benchmarks.app_templates import template_ids, template_source
 from benchmarks.build_check import BuildUnavailable, build_score, error_lines
 from benchmarks.evaluators import Score
 
@@ -54,21 +54,46 @@ class TestTheScore:
 
 
 class TestTheImage:
+    def test_the_image_is_the_build_stage_of_the_apps_dockerfile(self, tmp_path):
+        """The deploy builds the app's Dockerfile, so an app that changes the SDK image is built in its own."""
+        (tmp_path / "Dockerfile").write_text(
+            "FROM sdk:12.0 AS build\nRUN dotnet publish\n\nFROM aspnet:12.0 AS final\n"
+        )
+
+        assert build_check.sdk_image(tmp_path) == "sdk:12.0"
+
     @pytest.mark.parametrize("template", template_ids())
-    def test_the_image_is_the_sdk_of_the_templates_build_stage(self, template):
-        """The template decides, so the model cannot pick the image by changing the app's Dockerfile."""
-        assert build_check.sdk_image(template).startswith("mcr.microsoft.com/dotnet/sdk:")
+    def test_each_template_has_a_build_stage(self, template):
+        """Each bench app starts as a copy of a template, Dockerfile included."""
+        assert (build_check.sdk_image(template_source(template)) or "").startswith("mcr.microsoft.com/dotnet/sdk:")
+
+    def test_an_app_without_a_build_stage_scores_zero(self, tmp_path):
+        (tmp_path / "Dockerfile").write_text("FROM sdk:12.0\n")
+
+        assert build_check.run(tmp_path) == [
+            Score(
+                "bench_app_builds", 0.0, "BOOLEAN", "the app has no Dockerfile with a build stage (FROM ... AS build)"
+            )
+        ]
 
 
 class TestTheBuild:
-    def _docker(self, monkeypatch, *, returncode: int = 0, stdout: str = "", error: Exception | None = None):
+    def _docker(
+        self,
+        monkeypatch,
+        *,
+        returncode: int = 0,
+        stdout: str = "",
+        stderr: str = "Error: image not known",
+        error: Exception | None = None,
+    ):
         calls: list[list[str]] = []
 
         def run(command, **_kwargs):
             calls.append(command)
             if error and len(calls) == 1:
                 raise error
-            return subprocess.CompletedProcess(command, returncode, stdout, "Error: image not known")
+            return subprocess.CompletedProcess(command, returncode, stdout, stderr)
 
         monkeypatch.setattr(build_check.subprocess, "run", run)
         return calls
@@ -101,6 +126,15 @@ class TestTheBuild:
 
         with pytest.raises(BuildUnavailable, match=reason):
             build_check.build(tmp_path, "sdk:11.0")
+
+    def test_an_image_that_does_not_exist_scores_zero(self, monkeypatch, tmp_path):
+        stderr = "Error: reading manifest 12.0 in mcr.microsoft.com/dotnet/sdk: manifest unknown"
+        self._docker(monkeypatch, returncode=build_check.DOCKER_RUN_FAILED, stderr=stderr)
+
+        score = build_score(*build_check.build(tmp_path, "mcr.microsoft.com/dotnet/sdk:12.0"))
+
+        assert score.value == 0.0
+        assert score.comment == f"the image in the Dockerfile does not exist: {stderr}"
 
     def test_a_build_that_takes_too_long_scores_zero_and_its_container_is_removed(self, monkeypatch, tmp_path):
         calls = self._docker(monkeypatch, error=subprocess.TimeoutExpired("docker", build_check.BUILD_TIMEOUT_SECONDS))

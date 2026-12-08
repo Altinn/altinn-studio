@@ -500,8 +500,8 @@ BEHAVIORS = (
         "app-builds",
         "build",
         text="The generated app builds",
-        checks="dotnet build in Release, with the analyzers of the app library, in the SDK image of the template.",
-        blind="The v8 library has almost no analyzers, and the build does not run the app.",
+        checks="dotnet build in Release, with the analyzers of the app library, in the SDK image of its Dockerfile.",
+        blind="The v8 library has almost no analyzers. The build does not run the app or the rest of its Dockerfile.",
         evaluator="bench_app_builds",
         fix=Fix(
             kind="coverage",

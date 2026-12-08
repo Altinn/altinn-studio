@@ -39,7 +39,7 @@ def task(monkeypatch, tmp_path):
         agent_task.app_checks, "evaluate", lambda app, rubric: [Score("bench_pages", 1.0, "BOOLEAN", "2/2")]
     )
     monkeypatch.setattr(
-        agent_task.build_check, "run", lambda app_dir, template: [Score("bench_app_builds", 1.0, "BOOLEAN", "built")]
+        agent_task.build_check, "run", lambda app_dir: [Score("bench_app_builds", 1.0, "BOOLEAN", "built")]
     )
     return AgentTask(
         agent_base="http://agent",
