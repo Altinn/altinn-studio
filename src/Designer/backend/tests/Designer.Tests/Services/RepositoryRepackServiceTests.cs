@@ -11,6 +11,7 @@ using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Models;
 using LibGit2Sharp;
+using Medallion.Threading;
 using Medallion.Threading.FileSystem;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -110,6 +111,46 @@ public sealed class RepositoryRepackServiceTests : IDisposable
 
         Assert.Equal(new RepositoryRepackResult(1, 0, 0, 1, 0), result);
         Assert.Equal(looseObjects, CountLooseObjects(repositoryPath));
+    }
+
+    [Fact]
+    public async Task RepackAsync_StopsWhenTheLockIsLost()
+    {
+        CreateRepositoryWithLooseObjects("lock-lost", looseObjectsInSample: 2);
+        var handle = new Mock<IDistributedSynchronizationHandle>();
+        handle.SetupGet(instance => instance.HandleLostToken).Returns(new CancellationToken(canceled: true));
+        var lockService = new Mock<ILockService>();
+        lockService
+            .Setup(service =>
+                service.AcquireRepoUserWideLockAsync(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(handle.Object);
+        RepositoryRepackService service = CreateService(CreateSettings(), lockService.Object);
+
+        RepositoryRepackResult result = await service.RepackAsync();
+
+        Assert.Equal(new RepositoryRepackResult(1, 0, 1, 0, 0), result);
+    }
+
+    [Fact]
+    public async Task RepackAsync_SkipsLinkedClones()
+    {
+        string repositoryPath = CreateRepositoryWithLooseObjects("real", looseObjectsInSample: 2);
+        Directory.CreateSymbolicLink(Path.Combine(_rootDirectory, "test-user", "ttd", "linked"), repositoryPath);
+        string otherClone = Path.Combine(_rootDirectory, "test-user", "ttd", "linked-git");
+        Directory.CreateDirectory(otherClone);
+        Directory.CreateSymbolicLink(Path.Combine(otherClone, ".git"), Path.Combine(repositoryPath, ".git"));
+        SchedulingSettings settings = CreateSettings();
+        settings.RepositoryCleanup.MaxRepacksPerRun = 1;
+        RepositoryRepackService service = CreateService(settings);
+
+        RepositoryRepackResult result = await service.RepackAsync();
+
+        Assert.Equal(new RepositoryRepackResult(1, 1, 0, 0, 0), result);
     }
 
     [Fact]

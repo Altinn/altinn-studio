@@ -10,6 +10,7 @@ using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.Telemetry;
+using Medallion.Threading;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
@@ -130,7 +131,7 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
         activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.RepackLooseObjects, looseObjects);
         activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.RepackPacks, packs);
 
-        IAsyncDisposable repositoryLock;
+        IDistributedSynchronizationHandle repositoryLock;
         try
         {
             repositoryLock = await _lockService.AcquireRepoUserWideLockAsync(
@@ -146,6 +147,11 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
 
         await using (repositoryLock)
         {
+            // If the lock's database connection drops, another pod can take the lock, so git stops too.
+            using var lockHeld = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                repositoryLock.HandleLostToken
+            );
             try
             {
                 await _git.RunAsync(
@@ -154,9 +160,24 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
                     // files that serve dumb HTTP clients are left alone.
                     ["repack", "-a", "-d", "-n", "-q", "--keep-unreachable"],
                     _settings.RepackTimeout,
-                    cancellationToken
+                    lockHeld.Token
                 );
                 return RepackOutcome.Repacked;
+            }
+            catch (OperationCanceledException exception)
+                when (repositoryLock.HandleLostToken.IsCancellationRequested
+                    && !cancellationToken.IsCancellationRequested
+                )
+            {
+                activity?.SetStatus(ActivityStatusCode.Error);
+                activity?.AddException(exception);
+                _logger.LogWarning(
+                    "Stopped repacking local repository {Developer}/{Org}/{Repository}, because its lock was lost.",
+                    repository.EditingContext.Developer,
+                    repository.EditingContext.Org,
+                    repository.EditingContext.Repo
+                );
+                return RepackOutcome.Failed;
             }
             catch (Exception exception) when (exception is GitCommandException or TimeoutException)
             {

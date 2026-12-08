@@ -90,7 +90,8 @@ internal sealed class RepositoryCleanupCandidateSource
 
     /// <summary>
     /// Finds every local clone, active or not. <see cref="FindInactiveRepositories"/> warns about folders with invalid
-    /// names, so this skips them silently.
+    /// names, so this skips them silently. It skips a clone whose folder or <c>.git</c> is a link, which could lead to
+    /// another user's clone while the lock is taken for this one.
     /// </summary>
     public IEnumerable<RepositoryCleanupCandidate> FindRepositories(CancellationToken cancellationToken)
     {
@@ -105,6 +106,8 @@ internal sealed class RepositoryCleanupCandidateSource
                     out AltinnRepoEditingContext? editingContext
                 )
                 && IsGitRepository(folder.RepositoryPath)
+                && !IsLinkOrUnreadable(folder.RepositoryPath)
+                && !IsLinkOrUnreadable(Path.Combine(folder.RepositoryPath, ".git"))
             )
             {
                 yield return new RepositoryCleanupCandidate(
