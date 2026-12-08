@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -65,6 +66,45 @@ public class NotificationServiceTests : IDisposable
         _slackClient.Verify(
             c => c.SendMessageAsync(s_internalSlackWebhook, It.IsAny<SlackMessage>(), It.IsAny<CancellationToken>()),
             Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task NotifyInternalAsync_LeavesOutOfSlackALinkThatIsLongerThanSlackAllows()
+    {
+        SlackMessage slackMessage = null;
+        _slackClient
+            .Setup(c => c.SendMessageAsync(It.IsAny<Uri>(), It.IsAny<SlackMessage>(), It.IsAny<CancellationToken>()))
+            .Callback<Uri, SlackMessage, CancellationToken>((_, message, _) => slackMessage = message);
+        var payload = new NotificationPayload(
+            "payload-id-1",
+            "Test notification",
+            [("Label", "Value")],
+            [
+                ("https://grafana.example.com", "Grafana"),
+                ("https://portal.azure.com/#blade/" + new string('a', 3000), "Application Insights"),
+                ("https://altinn.studio/admin", "Studio"),
+            ]
+        );
+
+        await CreateService()
+            .NotifyInternalAsync(
+                "ttd",
+                AltinnEnvironment.FromName("tt02"),
+                NotificationKind.Alert,
+                payload,
+                CancellationToken.None
+            );
+
+        Assert.Equal(
+            ["<https://grafana.example.com|Grafana>", "<https://altinn.studio/admin|Studio>"],
+            slackMessage.Blocks.Last().Elements.Select(element => element.Text)
+        );
+        Assert.All(
+            slackMessage.Blocks.SelectMany(block =>
+                (block.Elements ?? []).Concat(block.Fields ?? []).Append(block.Text).OfType<SlackText>()
+            ),
+            text => Assert.InRange(text.Text.Length, 1, 3000)
         );
     }
 

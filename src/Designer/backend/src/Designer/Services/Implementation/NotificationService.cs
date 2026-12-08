@@ -28,7 +28,7 @@ internal sealed class NotificationService(
     NotificationMetrics metrics
 ) : INotificationService
 {
-    private const int SlackSectionTextLimit = 3000;
+    private const int SlackTextLimit = 3000;
     private const string EmptyCellPlaceholder = "–";
     private const string EmailTableHeaderStyle = "text-align: left; border-bottom: 2px solid #999";
     private const string EmailTableCellStyle = "border-bottom: 1px solid #ddd";
@@ -314,8 +314,11 @@ internal sealed class NotificationService(
             .Fields.Select(f => new SlackText { Type = "mrkdwn", Text = $"{f.Label}: `{f.Value}`" })
             .ToList();
 
+        // Slack refuses the whole message if one text is over its limit, and an Application Insights link can be.
+        // Such a link is left out of Slack, so the message still arrives with the others, and email still has it.
         var linkElements = payload
             .Links.Select(l => new SlackText { Type = "mrkdwn", Text = $"<{l.Url}|{l.Label}>" })
+            .Where(element => element.Text.Length <= SlackTextLimit)
             .ToList();
 
         string fallbackValues = string.Join(" - ", payload.Fields.Select(f => $"`{f.Value}`"));
@@ -380,13 +383,13 @@ internal sealed class NotificationService(
         var section = new StringBuilder();
         foreach (string line in body.Split('\n'))
         {
-            if (section.Length > 0 && section.Length + line.Length + 1 > SlackSectionTextLimit)
+            if (section.Length > 0 && section.Length + line.Length + 1 > SlackTextLimit)
             {
                 yield return section.ToString();
                 section.Clear();
             }
 
-            if (line.Length <= SlackSectionTextLimit)
+            if (line.Length <= SlackTextLimit)
             {
                 if (section.Length > 0)
                 {
@@ -396,14 +399,14 @@ internal sealed class NotificationService(
                 continue;
             }
 
-            for (int offset = 0; offset < line.Length; offset += SlackSectionTextLimit)
+            for (int offset = 0; offset < line.Length; offset += SlackTextLimit)
             {
                 if (section.Length > 0)
                 {
                     yield return section.ToString();
                     section.Clear();
                 }
-                yield return line.Substring(offset, Math.Min(SlackSectionTextLimit, line.Length - offset));
+                yield return line.Substring(offset, Math.Min(SlackTextLimit, line.Length - offset));
             }
         }
 
