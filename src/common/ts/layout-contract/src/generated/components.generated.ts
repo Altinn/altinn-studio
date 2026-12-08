@@ -60,6 +60,8 @@ import type { TypeConfig as TabsTypeConfig } from '@app/layout-contract/generate
 import type { TypeConfig as TextTypeConfig } from '@app/layout-contract/generated/components/Text/config.generated';
 import type { TypeConfig as TextAreaTypeConfig } from '@app/layout-contract/generated/components/TextArea/config.generated';
 import type { TypeConfig as TimePickerTypeConfig } from '@app/layout-contract/generated/components/TimePicker/config.generated';
+import type { TypeConfig as UnstableLikertTypeConfig } from '@app/layout-contract/generated/components/UnstableLikert/config.generated';
+import type { TypeConfig as UnstableLikertItemTypeConfig } from '@app/layout-contract/generated/components/UnstableLikertItem/config.generated';
 import type { TypeConfig as VideoTypeConfig } from '@app/layout-contract/generated/components/Video/config.generated';
 
 export type ComponentTypeConfigs = {
@@ -123,6 +125,8 @@ export type ComponentTypeConfigs = {
   Text: TextTypeConfig;
   TextArea: TextAreaTypeConfig;
   TimePicker: TimePickerTypeConfig;
+  UnstableLikert: UnstableLikertTypeConfig;
+  UnstableLikertItem: UnstableLikertItemTypeConfig;
   Video: VideoTypeConfig;
 };
 
@@ -186,7 +190,9 @@ export type ConfigurableComponent =
   | TextTypeConfig['layout']
   | TextAreaTypeConfig['layout']
   | TimePickerTypeConfig['layout']
+  | UnstableLikertTypeConfig['layout']
+  | UnstableLikertItemTypeConfig['layout']
   | VideoTypeConfig['layout'];
 export type CompExternal = ComponentTypeConfigs[keyof ComponentTypeConfigs]['layout'];
 
-// Source hash: 2108bee1419de7433b91e13d4687d9dd5a9ceccd2d85877c75228aabed686b86
+// Source hash: 19977c25f065b29e25e92daa5f5848c098cff1e3dcadc011f06bd12febbf2e1b

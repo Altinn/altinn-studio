@@ -34,7 +34,7 @@ interface LikertTitleProps {
   labelId: string;
 }
 
-function LikertTitle({ title, description, help, componentId, labelId }: LikertTitleProps) {
+export function LikertTitle({ title, description, help, componentId, labelId }: LikertTitleProps) {
   return (
     <>
       <div className={classes.likertTitleAndHelp}>

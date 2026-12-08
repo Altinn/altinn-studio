@@ -59,6 +59,8 @@ import type { CompTabsSerialized } from '@app/layout-contract/generated/componen
 import type { CompTextSerialized } from '@app/layout-contract/generated/components/Text/serialized.generated';
 import type { CompTextAreaSerialized } from '@app/layout-contract/generated/components/TextArea/serialized.generated';
 import type { CompTimePickerSerialized } from '@app/layout-contract/generated/components/TimePicker/serialized.generated';
+import type { CompUnstableLikertSerialized } from '@app/layout-contract/generated/components/UnstableLikert/serialized.generated';
+import type { CompUnstableLikertItemSerialized } from '@app/layout-contract/generated/components/UnstableLikertItem/serialized.generated';
 import type { CompVideoSerialized } from '@app/layout-contract/generated/components/Video/serialized.generated';
 
 export enum ComponentType {
@@ -121,6 +123,8 @@ export enum ComponentType {
   Text = 'Text',
   TextArea = 'TextArea',
   TimePicker = 'TimePicker',
+  UnstableLikert = 'UnstableLikert',
+  UnstableLikertItem = 'UnstableLikertItem',
   Video = 'Video',
 }
 
@@ -184,6 +188,8 @@ export type SerializedComponent =
   | CompTextSerialized
   | CompTextAreaSerialized
   | CompTimePickerSerialized
+  | CompUnstableLikertSerialized
+  | CompUnstableLikertItemSerialized
   | CompVideoSerialized;
 
-// Source hash: 70b778c90847862de0ae054509c759340d4dab975d11951bd17b1f3406bd0e96
+// Source hash: c81ef3912e998c0e740c9b7d0332990b9e6451bb01bdf60cdcc5adb3068d271c

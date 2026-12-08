@@ -4056,6 +4056,86 @@ export const Expressions = {
       errorIntroText: 'Invalid expression for TimePicker, property maxTime',
     } satisfies ExpressionDescriptor<ExprVal.String>,
   },
+  UnstableLikert: {
+    hidden: {
+      returnType: ExprVal.Boolean,
+      defaultValue: false,
+      errorIntroText: 'Invalid expression for UnstableLikert, property hidden',
+    } satisfies ExpressionDescriptor<ExprVal.Boolean>,
+    pageBreak: {
+      breakBefore: {
+        returnType: ExprVal.String,
+        defaultValue: 'auto',
+        errorIntroText: 'Invalid expression for UnstableLikert, property pageBreak.breakBefore',
+      } satisfies ExpressionDescriptor<ExprVal.String>,
+      breakAfter: {
+        returnType: ExprVal.String,
+        defaultValue: 'auto',
+        errorIntroText: 'Invalid expression for UnstableLikert, property pageBreak.breakAfter',
+      } satisfies ExpressionDescriptor<ExprVal.String>,
+    },
+    required: {
+      returnType: ExprVal.Boolean,
+      defaultValue: false,
+      errorIntroText: 'Invalid expression for UnstableLikert, property required',
+    } satisfies ExpressionDescriptor<ExprVal.Boolean>,
+    readOnly: {
+      returnType: ExprVal.Boolean,
+      defaultValue: false,
+      errorIntroText: 'Invalid expression for UnstableLikert, property readOnly',
+    } satisfies ExpressionDescriptor<ExprVal.Boolean>,
+    textResourceBindings: {
+      title: {
+        returnType: ExprVal.String,
+        defaultValue: undefined,
+        errorIntroText:
+          'Invalid expression for UnstableLikert, property textResourceBindings.title',
+      } satisfies ExpressionDescriptor<ExprVal.String>,
+      description: {
+        returnType: ExprVal.String,
+        defaultValue: undefined,
+        errorIntroText:
+          'Invalid expression for UnstableLikert, property textResourceBindings.description',
+      } satisfies ExpressionDescriptor<ExprVal.String>,
+      help: {
+        returnType: ExprVal.String,
+        defaultValue: undefined,
+        errorIntroText: 'Invalid expression for UnstableLikert, property textResourceBindings.help',
+      } satisfies ExpressionDescriptor<ExprVal.String>,
+    },
+    removeWhenHidden: {
+      returnType: ExprVal.Boolean,
+      defaultValue: true,
+      errorIntroText: 'Invalid expression for UnstableLikert, property removeWhenHidden',
+    } satisfies ExpressionDescriptor<ExprVal.Boolean>,
+  },
+  UnstableLikertItem: {
+    hidden: {
+      returnType: ExprVal.Boolean,
+      defaultValue: false,
+      errorIntroText: 'Invalid expression for UnstableLikertItem, property hidden',
+    } satisfies ExpressionDescriptor<ExprVal.Boolean>,
+    pageBreak: {
+      breakBefore: {
+        returnType: ExprVal.String,
+        defaultValue: 'auto',
+        errorIntroText: 'Invalid expression for UnstableLikertItem, property pageBreak.breakBefore',
+      } satisfies ExpressionDescriptor<ExprVal.String>,
+      breakAfter: {
+        returnType: ExprVal.String,
+        defaultValue: 'auto',
+        errorIntroText: 'Invalid expression for UnstableLikertItem, property pageBreak.breakAfter',
+      } satisfies ExpressionDescriptor<ExprVal.String>,
+    },
+    textResourceBindings: {
+      title: {
+        returnType: ExprVal.String,
+        defaultValue: undefined,
+        errorIntroText:
+          'Invalid expression for UnstableLikertItem, property textResourceBindings.title',
+      } satisfies ExpressionDescriptor<ExprVal.String>,
+    },
+  },
   Video: {
     hidden: {
       returnType: ExprVal.Boolean,
@@ -4576,4 +4656,4 @@ export const CommonExpressions = {
   } satisfies ExpressionDescriptor<ExprVal.Boolean>,
 } as const;
 
-// Source hash: 493c15f7eb72b5ff8add804492180c05df2b4edbe67a591ba8f308992a789ed2
+// Source hash: cfc67714c92cc8fe2cbfaa9ac1c5edbe096d1e166b6b1bcf103592c1993684c3
