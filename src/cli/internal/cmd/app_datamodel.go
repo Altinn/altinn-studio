@@ -166,6 +166,8 @@ func (c *AppCommand) appDatamodelGenerateUsage() string {
 		"Generate the C# class and the XSD of each named data model from App/models/<name>.schema.json, with",
 		"the generator Altinn Studio uses, and update the model's data type in the application metadata.",
 		"<name> is the schema file's name without .schema.json.",
+		"The schema file is also rewritten in Altinn Studio's layout: two-space indents, LF line endings and",
+		"characters outside Latin-1 escaped.",
 		"",
 		"Options:",
 		"  --all                 Generate every data model in App/models",
