@@ -112,7 +112,7 @@ internal sealed class ServiceTaskExecuteMigration
 
             if (methods.Count > 0)
             {
-                root = EnsurePipelineUsing(root, app);
+                root = EnsurePipelineUsing(root, app, methods);
             }
 
             var updated = _scanner.Update(file, root);
@@ -407,18 +407,24 @@ internal sealed class ServiceTaskExecuteMigration
 
     /// <summary>
     /// Adds <c>using Altinn.App.Core.Features.Process;</c> when no using brings the namespace of the stage context
-    /// and builder into scope, either directly or through the v8 namespace, which the IServiceTask namespace rewrite
-    /// moves to it.
+    /// and builder into scope of every ported method, either directly or through the v8 namespace, which the
+    /// IServiceTask namespace rewrite moves to it. A using inside a namespace block counts only for that block.
     /// </summary>
-    private static CompilationUnitSyntax EnsurePipelineUsing(CompilationUnitSyntax root, AppNames app)
+    private static CompilationUnitSyntax EnsurePipelineUsing(
+        CompilationUnitSyntax root,
+        AppNames app,
+        IReadOnlyCollection<MethodDeclarationSyntax> methods
+    )
     {
         var inScope =
             app.GlobalPipelineUsing
-            || root.DescendantNodes()
-                .OfType<UsingDirectiveSyntax>()
-                .Any(static directive =>
-                    directive.Alias is null && directive.Name?.ToString() is V8Namespace or PipelineApi.Namespace
-                );
+            || root.Usings.Any(IsPipelineUsing)
+            || methods.All(static method =>
+                method
+                    .Ancestors()
+                    .OfType<BaseNamespaceDeclarationSyntax>()
+                    .Any(static block => block.Usings.Any(IsPipelineUsing))
+            );
         if (inScope)
         {
             return root;
@@ -429,6 +435,11 @@ internal sealed class ServiceTaskExecuteMigration
             .WithTrailingTrivia(SyntaxFactory.EndOfLine(EndOfLine(root)));
         return root.AddUsings(directive);
     }
+
+    private static bool IsPipelineUsing(UsingDirectiveSyntax directive) =>
+        directive.Alias is null
+        && directive.StaticKeyword.IsKind(SyntaxKind.None)
+        && directive.Name?.ToString() is V8Namespace or PipelineApi.Namespace;
 
     private static string EndOfLine(SyntaxNode root) =>
         root.DescendantTrivia().FirstOrDefault(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia)).ToString()
