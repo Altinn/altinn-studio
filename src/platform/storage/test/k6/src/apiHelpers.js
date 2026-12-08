@@ -8,14 +8,14 @@
 const subscriptionKey = __ENV.apimSubsKey;
 
 export function buildQueryParametersForEndpoint(queryparams) {
-  var query = '?';
+  var query = "?";
   Object.keys(queryparams).forEach(function (key) {
     if (Array.isArray(queryparams[key])) {
       queryparams[key].forEach((value) => {
-        query += key + '=' + value + '&';
+        query += key + "=" + value + "&";
       });
     } else {
-      query += key + '=' + queryparams[key] + '&';
+      query += key + "=" + queryparams[key] + "&";
     }
   });
   query = query.slice(0, -1);
@@ -24,12 +24,12 @@ export function buildQueryParametersForEndpoint(queryparams) {
 
 export function buildHeaderWithBearer(token, options = {}) {
   var headers = {
-    Authorization: 'Bearer ' + token,
-    'Ocp-Apim-Subscription-Key': subscriptionKey,
+    Authorization: "Bearer " + token,
+    "Ocp-Apim-Subscription-Key": subscriptionKey,
   };
 
   if (options.instanceOwnerIdentifier) {
-    headers['X-Ai-InstanceOwnerIdentifier'] = options.instanceOwnerIdentifier;
+    headers["X-Ai-InstanceOwnerIdentifier"] = options.instanceOwnerIdentifier;
   }
 
   return { headers };
@@ -38,7 +38,7 @@ export function buildHeaderWithBearer(token, options = {}) {
 export function buildHeaderWithContentType(contentType) {
   var params = {
     headers: {
-      'Content-Type': contentType,
+      "Content-Type": contentType,
     },
   };
 
@@ -48,9 +48,9 @@ export function buildHeaderWithContentType(contentType) {
 export function buildHeaderWithBearerAndSubscriptionKey(token, apimSubsKey) {
   var params = {
     headers: {
-      Authorization: 'Bearer ' + token,
-      'Ocp-Apim-Subscription-Key': apimSubsKey,
-      'Content-Type': 'application/json',
+      Authorization: "Bearer " + token,
+      "Ocp-Apim-Subscription-Key": apimSubsKey,
+      "Content-Type": "application/json",
     },
   };
 
@@ -60,7 +60,7 @@ export function buildHeaderWithBearerAndSubscriptionKey(token, apimSubsKey) {
 export function buildHeaderWithBasic(token) {
   var params = {
     headers: {
-      Authorization: 'Basic ' + token,
+      Authorization: "Basic " + token,
     },
   };
 
@@ -70,9 +70,9 @@ export function buildHeaderWithBasic(token) {
 export function buildHeaderWithBearerAndContentType(token, contentType) {
   var params = {
     headers: {
-      Authorization: 'Bearer ' + token,
-      'Content-Type': contentType,
-      'Ocp-Apim-Subscription-Key': subscriptionKey,
+      Authorization: "Bearer " + token,
+      "Content-Type": contentType,
+      "Ocp-Apim-Subscription-Key": subscriptionKey,
     },
   };
 
@@ -82,12 +82,13 @@ export function buildHeaderWithBearerAndContentType(token, contentType) {
 export function buildHeaderWithCookie(name, value) {
   var params = {
     headers: {
-      Cookie: name + '=' + value,
-    },
+      Cookie: name + "=" + value,
+    }
   };
 
   return params;
 }
+
 
 //Function to determine the headers for a POST/PUT data based on dataType
 export function buildHeadersForData(isBinaryAttachment, fileType, token) {
@@ -95,18 +96,18 @@ export function buildHeadersForData(isBinaryAttachment, fileType, token) {
   if (isBinaryAttachment) {
     params = {
       headers: {
-        Authorization: 'Bearer ' + token,
-        'Content-Type': `${findContentType(fileType)}`,
-        'Content-Disposition': `attachment; filename=test.${fileType}`,
-        'Ocp-Apim-Subscription-Key': subscriptionKey,
+        Authorization: "Bearer " + token,
+        "Content-Type": `${findContentType(fileType)}`,
+        "Content-Disposition": `attachment; filename=test.${fileType}`,
+        "Ocp-Apim-Subscription-Key": subscriptionKey,
       },
     };
   } else {
     params = {
       headers: {
-        Authorization: 'Bearer ' + token,
-        'Content-Type': 'application/xml',
-        'Ocp-Apim-Subscription-Key': subscriptionKey,
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/xml",
+        "Ocp-Apim-Subscription-Key": subscriptionKey,
       },
     };
   }
@@ -121,17 +122,17 @@ export function buildHeadersForData(isBinaryAttachment, fileType, token) {
 function findContentType(type) {
   var contentType;
   switch (type) {
-    case 'xml':
-      contentType = 'text/xml';
+    case "xml":
+      contentType = "text/xml";
       break;
-    case 'pdf':
-      contentType = 'application/pdf';
+    case "pdf":
+      contentType = "application/pdf";
       break;
-    case 'txt':
-      contentType = 'text/plain';
+    case "txt":
+      contentType = "text/plain";
       break;
     default:
-      contentType = 'application/octet-stream';
+      contentType = "application/octet-stream";
       break;
   }
   return contentType;

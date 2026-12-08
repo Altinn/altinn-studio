@@ -1,10 +1,10 @@
-import http from 'k6/http';
-import encoding from 'k6/encoding';
+import http from "k6/http";
+import encoding from "k6/encoding";
 
-import * as config from '../config.js';
-import * as maskinporten from './maskinporten.js';
-import { stopIterationOnFail } from '../errorhandler.js';
-import * as apiHelpers from '../apiHelpers.js';
+import * as config from "../config.js";
+import * as maskinporten from "./maskinporten.js";
+import { stopIterationOnFail } from "../errorhandler.js";
+import * as apiHelpers from "../apiHelpers.js";
 
 const tokenGeneratorUserName = __ENV.tokenGeneratorUserName;
 const tokenGeneratorUserPwd = __ENV.tokenGeneratorUserPwd;
@@ -18,23 +18,21 @@ export function generateEnterpriseToken(queryParams) {
 }
 
 export function generatePersonalToken() {
+
   var userId = __ENV.userId;
   var partyId = __ENV.partyId;
   var pid = __ENV.pid;
 
-  if (!userId) {
-    stopIterationOnFail('Required environment variable user id (userId) was not provided', false);
+  if(!userId){
+    stopIterationOnFail("Required environment variable user id (userId) was not provided", false);
   }
 
-  if (!partyId) {
-    stopIterationOnFail('Required environment variable party id (partyId) was not provided', false);
+  if(!partyId){
+    stopIterationOnFail("Required environment variable party id (partyId) was not provided", false);
   }
 
-  if (!pid) {
-    stopIterationOnFail(
-      'Required environment variable person number (pid) was not provided',
-      false,
-    );
+  if(!pid){
+    stopIterationOnFail("Required environment variable person number (pid) was not provided", false);
   }
 
   var queryParams = {
@@ -50,7 +48,7 @@ export function generatePersonalToken() {
 
   // tt02 authenticates to the generator via Maskinporten; the AT envs have no
   // Maskinporten configured and keep using Basic auth against the generator.
-  if (environment == 'tt02') {
+  if (environment == "tt02") {
     var mpToken = maskinporten.generateAccessToken(config.maskinporten.personalScope);
     var header = apiHelpers.buildHeaderWithBearer(mpToken);
     return getToken(endpoint, header);
@@ -66,7 +64,7 @@ function basicAuthParams() {
 function getToken(endpoint, params) {
   var response = http.get(endpoint, params);
   if (response.status != 200) {
-    stopIterationOnFail('// Setup // Token generation failed', false, response);
+    stopIterationOnFail("// Setup // Token generation failed", false, response);
   }
   return response.body;
 }

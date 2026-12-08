@@ -52,13 +52,15 @@ export default function () {
   instanceId = '';
 
   //Test to create an instance with storage api and validate the response
-  res = instances.postInstance({
-    token: runtimeToken,
-    partyId: partyId,
-    org: appOwner,
-    app: level2App,
-    serializedInstance: instanceJson,
-  });
+  res = instances.postInstance(
+    {
+      "token": runtimeToken,
+      "partyId": partyId,
+      "org": appOwner,
+      "app": level2App,
+      "serializedInstance": instanceJson
+    }
+  );
   success = check(res, {
     'POST Create Instance status is 201': (r) => r.status === 201,
     'POST Create Instance Instance Id is not null': (r) => JSON.parse(r.body).id != null,
@@ -77,14 +79,7 @@ export default function () {
   addErrorCount(success);
 
   //Test to add an form data to an instance with storage api and validate the response
-  res = instanceData.postData(
-    runtimeToken,
-    partyId,
-    instanceId,
-    'schema_4222_160523_forms_212_20160523',
-    instanceFormDataXml,
-    null,
-  );
+  res = instanceData.postData(runtimeToken, partyId, instanceId, 'schema_4222_160523_forms_212_20160523', instanceFormDataXml, null);
   success = check(res, {
     'POST Create Data status is 201': (r) => r.status === 201,
     'POST Create Instance Data Id is not null': (r) => JSON.parse(r.body).id != null,

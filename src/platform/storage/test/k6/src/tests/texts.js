@@ -10,26 +10,26 @@
 
     For use case tests omit environment variable runFullTestSet or set value to false
 */
-import { check } from 'k6';
-import * as setupToken from '../setup-token.js';
-import { generateReport } from '../report.js';
-import * as textsApi from '../api/texts.js';
-import { addErrorCount } from '../errorhandler.js';
+import { check } from "k6";
+import * as setupToken from "../setup-token.js";
+import { generateReport } from "../report.js";
+import * as textsApi from "../api/texts.js";
+import { addErrorCount } from "../errorhandler.js";
 
 export const options = {
   thresholds: {
-    errors: ['count<1'],
+    errors: ["count<1"],
   },
 };
 
 export function setup() {
-  var scopes = 'altinn:serviceowner';
+  var scopes = "altinn:serviceowner";
   const app = __ENV.app.toLowerCase();
-  const org = 'ttd';
+  const org = "ttd";
   var orgToken = setupToken.getAltinnTokenForOrg(scopes);
 
   const runFullTestSet = __ENV.runFullTestSet
-    ? __ENV.runFullTestSet.toLowerCase().includes('true')
+    ? __ENV.runFullTestSet.toLowerCase().includes("true")
     : false;
 
   var data = {
@@ -61,9 +61,9 @@ export default function (data) {
 function TC01_GetAppTexts(data) {
   var response, success;
 
-  response = textsApi.getTexts(data.orgToken, data.org, data.app, 'nb');
+  response = textsApi.getTexts(data.orgToken, data.org, data.app, "nb");
   success = check(response, {
-    'GET App texts is 200': (r) => r.status === 200,
+    "GET App texts is 200": (r) => r.status === 200,
   });
   addErrorCount(success);
 }
@@ -72,10 +72,16 @@ function TC01_GetAppTexts(data) {
 function TC02_PostNewAppText_Invalid(data) {
   var response, success;
 
-  response = textsApi.postText(data.orgToken, data.org, data.app, JSON.stringify(data.texts));
+  response = textsApi.postText(
+    data.orgToken,
+    data.org,
+    data.app,
+    JSON.stringify(data.texts)
+  );
 
   success = check(response, {
-    'POST new app text missing APIM subscription key . Status is 403': (r) => r.status === 403,
+    "POST new app text missing APIM subscription key . Status is 403": (r) =>
+      r.status === 403,
   });
 
   addErrorCount(success);

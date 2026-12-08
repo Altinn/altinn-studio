@@ -210,9 +210,7 @@ function hasUnsyncedAttempt(run) {
   const stored = stmts.getRunAttempt.get(run.id);
   const attempt = run.run_attempt ?? 1;
   // Runs stored before attempts were tracked count as attempt 1.
-  return (
-    attempt > (stored?.run_attempt ?? 1) || (attempt === stored?.run_attempt && !!stored.needs_jobs)
-  );
+  return attempt > (stored?.run_attempt ?? 1) || (attempt === stored?.run_attempt && !!stored.needs_jobs);
 }
 
 function storeRunJobs(run, jobs, workflowOverride = null) {

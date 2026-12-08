@@ -8,20 +8,20 @@
     -e runFullTestSet=true `
 */
 
-import { check } from 'k6';
-import { generateReport } from '../report.js';
-import * as applicationsApi from '../api/applications.js';
-import { addErrorCount } from '../errorhandler.js';
+import { check } from "k6";
+import { generateReport } from "../report.js";
+import * as applicationsApi from "../api/applications.js";
+import { addErrorCount } from "../errorhandler.js";
 
 export const options = {
   thresholds: {
-    errors: ['count<1'],
+    errors: ["count<1"],
   },
 };
 
 export function setup() {
   const runFullTestSet = __ENV.runFullTestSet
-    ? __ENV.runFullTestSet.toLowerCase().includes('true')
+    ? __ENV.runFullTestSet.toLowerCase().includes("true")
     : false;
 
   var data = {
@@ -35,22 +35,32 @@ export function setup() {
 
 // TC01 POST form data
 function TC01_GetAllAppsForOrg(data) {
-  var res = applicationsApi.getAppsForOrg(data.org);
+  var res = applicationsApi.getAppsForOrg(
+  data.org
+  );
 
   var success = check(res, {
-    'TC01_GetAllAppsForOrg: Get all apps. Status is 200': (r) => r.status === 200,
-    'TC01_GetAllAppsForOrg: Get all apps. Count > 0': (r) => r.json().applications.length > 0,
+    "TC01_GetAllAppsForOrg: Get all apps. Status is 200": (r) =>
+      r.status === 200,
+      "TC01_GetAllAppsForOrg: Get all apps. Count > 0": (r) =>
+      r.json().applications.length > 0
+
   });
   addErrorCount(success);
 }
 
 // TC02_GetApp
 function TC02_GetApp(data) {
-  var res = applicationsApi.getApp(data.org, data.app);
+  var res = applicationsApi.getApp(
+  data.org, data.app
+  );
 
   var success = check(res, {
-    'TC02_GetApp: Get apps. Status is 200': (r) => r.status === 200,
-    'TC02_GetApp: Get apps. Count > 0': (r) => r.json().id == data.org + '/' + data.app,
+    "TC02_GetApp: Get apps. Status is 200": (r) =>
+      r.status === 200,
+      "TC02_GetApp: Get apps. Count > 0": (r) =>
+      r.json().id == data.org + "/" + data.app
+
   });
   addErrorCount(success);
 }
