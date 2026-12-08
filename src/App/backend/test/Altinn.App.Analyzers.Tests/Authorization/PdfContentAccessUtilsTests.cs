@@ -832,6 +832,105 @@ public class PdfContentAccessUtilsTests
         Assert.Equal("secretField", ComponentId(Assert.Single(diagnostics)));
     }
 
+    [Theory]
+    [InlineData("tabs")]
+    [InlineData("summary")]
+    public void Tab_Titles_And_Empty_Field_Texts_Show_Their_Data(string componentId)
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout(
+                "Task_1",
+                "Page1",
+                """{ "id": "tabs", "type": "Tabs", "tabs": [{ "id": "tab", "title": "secret.text", "children": ["field"] }] }""",
+                Component("field", "Input", bindings: """{ "simpleBinding": "value" }""")
+            ),
+            UiFolder("PdfTask", null, pdfLayoutName: "Pdf"),
+            Layout(
+                "PdfTask",
+                "Pdf",
+                """{ "id": "tabsSummary", "type": "Summary2", "target": { "type": "component", "id": "tabs", "taskId": "Task_1" } }""",
+                """{ "id": "summary", "type": "Summary2", "target": { "type": "component", "id": "field", "taskId": "Task_1" }, "overrides": [{ "componentId": "field", "emptyFieldText": "secret.text" }] }"""
+            ),
+            Texts(
+                """{ "id": "secret.text", "value": "{0}", "variables": [{ "key": "value", "dataSource": "dataModel.secret" }] }"""
+            )
+        );
+
+        Assert.Contains(diagnostics, diagnostic => ComponentId(diagnostic) == componentId);
+    }
+
+    [Theory]
+    [InlineData("automatic", "true", false)]
+    [InlineData("component", "true", false)]
+    [InlineData("page", "true", false)]
+    [InlineData("legacy", "true", false)]
+    [InlineData("automatic", """["equals", 1, 1]""", true)]
+    [InlineData("legacy", """["equals", 1, 1]""", true)]
+    public void Components_On_A_Hidden_Page_Are_Not_In_The_PDF(string how, string hidden, bool reported)
+    {
+        var target = how switch
+        {
+            "component" => """{ "type": "component", "id": "secretField", "taskId": "Task_1" }""",
+            _ => """{ "type": "page", "id": "Page1", "taskId": "Task_1" }""",
+        };
+        var diagnostics = how switch
+        {
+            "automatic" => Collect(
+                Process(PdfTask("PdfTask", "Task_1")),
+                Metadata(pdfAction: null),
+                UiFolder("Task_1", "model"),
+                PageLayout("Task_1", "Page1", hidden, Component("secretField", "Input", bindings: SecretBinding))
+            ),
+            "legacy" => Collect(
+                Process(PdfTask("PdfTask")),
+                Metadata(pdfAction: null),
+                UiFolder("PdfTask", "model", pdfLayoutName: "Pdf"),
+                PageLayout("PdfTask", "Page1", hidden, Component("secretField", "Input", bindings: SecretBinding)),
+                Layout("PdfTask", "Pdf", """{ "id": "summary", "type": "Summary", "componentRef": "secretField" }""")
+            ),
+            _ => Collect(
+                Process(PdfTask("PdfTask", "Task_1")),
+                Metadata(pdfAction: null),
+                UiFolder("Task_1", "model"),
+                PageLayout("Task_1", "Page1", hidden, Component("secretField", "Input", bindings: SecretBinding)),
+                UiFolder("PdfTask", null, pdfLayoutName: "Pdf"),
+                Layout("PdfTask", "Pdf", $$"""{ "id": "summary", "type": "Summary2", "target": {{target}} }""")
+            ),
+        };
+
+        Assert.Equal(reported ? 1 : 0, diagnostics.Count);
+    }
+
+    [Theory]
+    [InlineData("field")]
+    [InlineData("inner")]
+    public void A_Legacy_Summary_Leaves_Out_The_Children_It_Excludes(string excluded)
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask")),
+            Metadata(pdfAction: null),
+            UiFolder("PdfTask", "model", pdfLayoutName: "Pdf"),
+            Layout(
+                "PdfTask",
+                "Page1",
+                """{ "id": "group", "type": "Group", "children": ["inner", "other"] }""",
+                """{ "id": "inner", "type": "Group", "children": ["field"] }""",
+                Component("field", "Input", bindings: SecretBinding),
+                Component("other", "Input", bindings: SecretBinding)
+            ),
+            Layout(
+                "PdfTask",
+                "Pdf",
+                $$"""{ "id": "summary", "type": "Summary", "componentRef": "group", "excludedChildren": ["{{excluded}}"] }"""
+            )
+        );
+
+        Assert.Equal("other", ComponentId(Assert.Single(diagnostics)));
+    }
+
     private static AdditionalText Texts(params string[] resources) =>
         new InMemoryAdditionalText(
             AppRoot + "config/texts/resource.nb.json",

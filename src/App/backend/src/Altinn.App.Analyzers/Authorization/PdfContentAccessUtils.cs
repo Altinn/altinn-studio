@@ -506,7 +506,8 @@ internal static class PdfContentAccessUtils
     {
         private const string DataModelSource = "dataModel.";
 
-        // The properties that name texts: textResourceBindings, grid cells, options and table headers.
+        // The properties that name texts: textResourceBindings, grid cells, options, table headers, tab titles and
+        // the empty field texts in Summary2 overrides.
         private static readonly HashSet<string> _textProperties = new(StringComparer.Ordinal)
         {
             "textResourceBindings",
@@ -515,6 +516,8 @@ internal static class PdfContentAccessUtils
             "description",
             "helpText",
             "headerContent",
+            "title",
+            "emptyFieldText",
         };
 
         private readonly List<Dictionary<string, TextResource>> _languages = [];
@@ -801,7 +804,8 @@ internal static class PdfContentAccessUtils
         internal void AddPage(UiPage page, RenderMode mode, SummaryOverrides? overrides)
         {
             if (
-                overrides?.HidesPage(page.Name) == true
+                page.Hidden
+                || overrides?.HidesPage(page.Name) == true
                 || !_seenPages.Add((page.Folder.Name, page.Name, mode, overrides))
             )
             {
@@ -823,11 +827,16 @@ internal static class PdfContentAccessUtils
             }
         }
 
+        /// <summary>
+        /// Adds a summarized component and what it shows inside it, without the children a legacy <c>Summary</c>
+        /// leaves out with <c>excludedChildren</c>, and everything inside those.
+        /// </summary>
         private void AddComponentWithChildren(
             UiPage page,
             UiComponent component,
             SummaryOverrides? overrides,
-            bool legacy
+            bool legacy,
+            List<string>? excludedChildren
         )
         {
             var suppressed = page.Suppressed(RenderMode.Summary, overrides);
@@ -836,8 +845,18 @@ internal static class PdfContentAccessUtils
                 return;
             }
 
+            var descendants = page.Descendants(component);
+            foreach (var excludedId in excludedChildren ?? [])
+            {
+                if (descendants.Contains(excludedId))
+                {
+                    suppressed.Add(excludedId);
+                    suppressed.UnionWith(page.Descendants(page.ComponentsById[excludedId]));
+                }
+            }
+
             AddComponent(page, component, RenderMode.Summary, overrides, legacy);
-            foreach (var childId in page.Descendants(component))
+            foreach (var childId in descendants)
             {
                 if (!suppressed.Contains(childId) && page.ComponentsById.TryGetValue(childId, out var child))
                 {
@@ -892,7 +911,13 @@ internal static class PdfContentAccessUtils
                 case "Summary":
                     if (component.Json.GetProperty("componentRef") is { Type: JsonType.String } componentRef)
                     {
-                        AddComponentById(page.Folder, componentRef.GetString(), overrides: null, legacy: true);
+                        AddComponentById(
+                            page.Folder,
+                            componentRef.GetString(),
+                            overrides: null,
+                            legacy: true,
+                            UiFolder.StringList(component.Json.GetProperty("excludedChildren"))
+                        );
                     }
                     break;
                 case "Subform":
@@ -939,18 +964,24 @@ internal static class PdfContentAccessUtils
                     AddPage(targetPage, RenderMode.Summary, overrides);
                     break;
                 case "component" when id is not null:
-                    AddComponentById(folder, id, overrides, legacy: false);
+                    AddComponentById(folder, id, overrides, legacy: false, excludedChildren: null);
                     break;
             }
         }
 
-        private void AddComponentById(UiFolder folder, string id, SummaryOverrides? overrides, bool legacy)
+        private void AddComponentById(
+            UiFolder folder,
+            string id,
+            SummaryOverrides? overrides,
+            bool legacy,
+            List<string>? excludedChildren
+        )
         {
             foreach (var page in folder.Pages.Values)
             {
                 if (page.ComponentsById.TryGetValue(id, out var component))
                 {
-                    AddComponentWithChildren(page, component, overrides, legacy);
+                    AddComponentWithChildren(page, component, overrides, legacy, excludedChildren);
                     return;
                 }
             }
@@ -1147,6 +1178,7 @@ internal static class PdfContentAccessUtils
 
             Components = components;
             PageProperties = pageProperties;
+            Hidden = data.GetProperty("hidden") is { Type: JsonType.Boolean } hidden && hidden.GetBool();
             ComponentsById = new Dictionary<string, UiComponent>(StringComparer.Ordinal);
             foreach (var component in components)
             {
@@ -1176,8 +1208,14 @@ internal static class PdfContentAccessUtils
         internal List<JsonValue> PageProperties { get; }
 
         /// <summary>
-        /// The components the PDF does not show, and everything inside them: those hidden with a plain <c>true</c>,
-        /// by <paramref name="overrides"/> or by the folder's <c>components.excludeFromPdf</c>, which the frontend
+        /// Whether the page is hidden with a plain <c>true</c>. The frontend then hides its components wherever they
+        /// render, also in summaries.
+        /// </summary>
+        internal bool Hidden { get; }
+
+        /// <summary>
+        /// The components the PDF does not show, and everything inside them: all of them on a hidden page, those
+        /// hidden with a plain <c>true</c>, by <paramref name="overrides"/> or by the folder's <c>components.excludeFromPdf</c>, which the frontend
         /// applies wherever a PDF renders the folder. A summary shows nothing for the components without a summary of
         /// their own. The automatic PDF renders every top-level component as a summary, except a <c>Summary2</c> of
         /// the same task, and leaves out subforms, which it renders on its own.
@@ -1194,7 +1232,8 @@ internal static class PdfContentAccessUtils
                 var hidden = component.Json.GetProperty("hidden");
                 var isTopLevel = topLevel.Contains(component.Id);
                 if (
-                    hidden?.Type == JsonType.Boolean && hidden.GetBool()
+                    Hidden
+                    || hidden?.Type == JsonType.Boolean && hidden.GetBool()
                     || overrides?.HidesComponent(component) == true
                     || Folder.ExcludedComponents.Contains(component.Id)
                     || mode == RenderMode.Summary && _notInSummary.Contains(component.Type)
@@ -1445,7 +1484,7 @@ internal static class PdfContentAccessUtils
         private static string? NonBlank(JsonValue? value) =>
             value?.Type == JsonType.String && !string.IsNullOrWhiteSpace(value.GetString()) ? value.GetString() : null;
 
-        private static List<string> StringList(JsonValue? value) =>
+        internal static List<string> StringList(JsonValue? value) =>
             value?.Type == JsonType.Array
                 ? value.GetArrayValues().Where(v => v.Type == JsonType.String).Select(v => v.GetString()).ToList()
                 : [];
