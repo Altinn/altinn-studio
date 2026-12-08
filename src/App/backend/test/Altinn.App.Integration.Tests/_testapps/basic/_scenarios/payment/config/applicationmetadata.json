@@ -67,7 +67,8 @@
       "maxCount": 1,
       "minCount": 0,
       "taskIds": [
-        "Task_Payment"
+        "Task_Payment",
+        "Task_PaymentWithoutReject"
       ],
       "enableFileScan": false,
       "validationErrorOnPendingFileScan": false,
@@ -85,7 +86,8 @@
       "maxCount": 1,
       "minCount": 0,
       "taskIds": [
-        "Task_Payment"
+        "Task_Payment",
+        "Task_PaymentWithoutReject"
       ],
       "enableFileScan": false,
       "validationErrorOnPendingFileScan": false,

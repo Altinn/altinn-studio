@@ -29,9 +29,16 @@ internal sealed class PaymentTaskValidator : IValidator
     }
 
     /// <summary>
+    /// The validation source, which process next ignores on a reject the bpmn does not list for the task.
+    /// </summary>
+    internal static readonly string Source = $"{typeof(PaymentTaskValidator).FullName}-*";
+
+    /// <summary>
     /// We implement <see cref="ShouldRunForTask"/> instead.
     /// </summary>
     public string TaskId => "*";
+
+    public string ValidationSource => Source;
 
     public bool ShouldRunForTask(string taskId)
     {

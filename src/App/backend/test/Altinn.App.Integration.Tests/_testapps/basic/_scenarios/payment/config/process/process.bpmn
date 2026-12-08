@@ -7,13 +7,23 @@
     <bpmn:task id="Task_1" name="Order">
       <bpmn:incoming>Flow_Start</bpmn:incoming>
       <bpmn:incoming>Flow_Reject</bpmn:incoming>
-      <bpmn:outgoing>Flow_ToPayment</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ToRoute</bpmn:outgoing>
       <bpmn:extensionElements>
         <altinn:taskExtension>
           <altinn:taskType>data</altinn:taskType>
         </altinn:taskExtension>
       </bpmn:extensionElements>
     </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_Route" default="Flow_ToPayment">
+      <bpmn:incoming>Flow_ToRoute</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToPayment</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ToPaymentWithoutReject</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:gatewayExtension>
+          <altinn:connectedDataTypeId>model</altinn:connectedDataTypeId>
+        </altinn:gatewayExtension>
+      </bpmn:extensionElements>
+    </bpmn:exclusiveGateway>
     <bpmn:task id="Task_Payment" name="Pay">
       <bpmn:incoming>Flow_ToPayment</bpmn:incoming>
       <bpmn:outgoing>Flow_ToDecision</bpmn:outgoing>
@@ -32,8 +42,27 @@
         </altinn:taskExtension>
       </bpmn:extensionElements>
     </bpmn:task>
+    <!-- Hand-edited BPMN may leave reject out of a payment task's actions. The app frontend still offers Back. -->
+    <bpmn:task id="Task_PaymentWithoutReject" name="Pay, reject not listed">
+      <bpmn:incoming>Flow_ToPaymentWithoutReject</bpmn:incoming>
+      <bpmn:outgoing>Flow_WithoutRejectToDecision</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>payment</altinn:taskType>
+          <altinn:actions>
+            <altinn:action>pay</altinn:action>
+            <altinn:action>confirm</altinn:action>
+          </altinn:actions>
+          <altinn:paymentConfig>
+            <altinn:paymentDataType>paymentInformation</altinn:paymentDataType>
+            <altinn:paymentReceiptPdfDataType>paymentReceipt</altinn:paymentReceiptPdfDataType>
+          </altinn:paymentConfig>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
     <bpmn:exclusiveGateway id="Gateway_Decision" default="Flow_End">
       <bpmn:incoming>Flow_ToDecision</bpmn:incoming>
+      <bpmn:incoming>Flow_WithoutRejectToDecision</bpmn:incoming>
       <bpmn:outgoing>Flow_Reject</bpmn:outgoing>
       <bpmn:outgoing>Flow_End</bpmn:outgoing>
     </bpmn:exclusiveGateway>
@@ -41,7 +70,12 @@
       <bpmn:incoming>Flow_End</bpmn:incoming>
     </bpmn:endEvent>
     <bpmn:sequenceFlow id="Flow_Start" sourceRef="StartEvent_1" targetRef="Task_1" />
-    <bpmn:sequenceFlow id="Flow_ToPayment" sourceRef="Task_1" targetRef="Task_Payment" />
+    <bpmn:sequenceFlow id="Flow_ToRoute" sourceRef="Task_1" targetRef="Gateway_Route" />
+    <bpmn:sequenceFlow id="Flow_ToPayment" sourceRef="Gateway_Route" targetRef="Task_Payment" />
+    <bpmn:sequenceFlow id="Flow_ToPaymentWithoutReject" sourceRef="Gateway_Route" targetRef="Task_PaymentWithoutReject">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">["equals",["dataModel","property1"],"reject-not-listed"]</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_WithoutRejectToDecision" sourceRef="Task_PaymentWithoutReject" targetRef="Gateway_Decision" />
     <bpmn:sequenceFlow id="Flow_ToDecision" sourceRef="Task_Payment" targetRef="Gateway_Decision" />
     <bpmn:sequenceFlow id="Flow_Reject" sourceRef="Gateway_Decision" targetRef="Task_1">
       <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">["equals",["gatewayAction"],"reject"]</bpmn:conditionExpression>

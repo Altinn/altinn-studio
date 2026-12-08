@@ -17,7 +17,8 @@ namespace Altinn.App.Integration.Tests.ProcessFlow;
 /// <summary>
 /// A payment task through the real process, Storage and PDF generator, against a fake payment provider that the
 /// test completes payments at, as the payer would. The order is 200 NOK plus 25% VAT, 250 NOK, per item in
-/// <c>quantity</c>. Task_Payment can be rejected back to Task_1.
+/// <c>quantity</c>. Task_Payment can be rejected back to Task_1. When <c>property1</c> is
+/// <c>reject-not-listed</c>, Task_1 leads to Task_PaymentWithoutReject instead, whose BPMN does not list reject.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection(WorkflowEngineTestCollection.Name)]
@@ -152,6 +153,26 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         Assert.Equal(PaymentStatus.Paid, (await session.Get<PaymentInformation>("payment")).Ok().Status);
         Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
         Assert.Single((await session.Reload()).Data, d => d.DataType == ReceiptDataType);
+    }
+
+    [Fact]
+    public async Task Reject_NotListedForTheTask_StillLeavesAnUnpaidPayment()
+    {
+        await using var fixtureScope = await GetFixture();
+        var fixture = fixtureScope.Fixture;
+        await ResetProvider(fixture);
+        using var session = await InstanceSession.Start(fixture);
+        (await session.Patch(("quantity", 1), ("property1", "reject-not-listed"))).Ok();
+        Assert.Equal("Task_PaymentWithoutReject", (await session.Next()).Ok().CurrentTask?.ElementId);
+        (await session.PostAction<UserActionResponse>("pay")).Ok();
+        AssertRefusedAsUnpaid(await session.Next("confirm"), "Created");
+
+        // The app frontend offers Back while the payment is open, whether or not the task lists reject.
+        AppProcessState rejected = (await session.Next("reject")).Ok();
+
+        Assert.Equal("Task_1", rejected.CurrentTask?.ElementId);
+        Assert.Equal(["integration-payment-1"], (await GetProvider(fixture)).Terminated);
+        Assert.DoesNotContain((await session.Reload()).Data, d => d.DataType == PaymentDataType);
     }
 
     [Fact]
