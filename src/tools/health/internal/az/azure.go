@@ -12,10 +12,26 @@ var errClusterMissingSubscriptionID = errors.New("cluster has no subscription ID
 var errInvalidDiscoveryResponse = errors.New("invalid Resource Graph response")
 
 type Cluster struct {
-	Name           string `json:"name"`
-	ResourceGroup  string `json:"resourceGroup"`
-	Location       string `json:"location"`
-	SubscriptionID string `json:"subscriptionId"`
+	Name              string            `json:"name"`
+	ResourceGroup     string            `json:"resourceGroup"`
+	Location          string            `json:"location"`
+	SubscriptionID    string            `json:"subscriptionId"`
+	PublicFQDNEnabled resourceGraphBool `json:"publicFqdnEnabled"`
+}
+
+// Resource Graph can return a projected boolean as a JSON number.
+type resourceGraphBool bool
+
+func (b *resourceGraphBool) UnmarshalJSON(data []byte) error {
+	switch string(data) {
+	case "1", "true":
+		*b = true
+	case "0", "false", "null":
+		*b = false
+	default:
+		return fmt.Errorf("%w: unexpected boolean value %q", errInvalidDiscoveryResponse, data)
+	}
+	return nil
 }
 
 //nolint:tagliatelle // Azure CLI emits snake_case keys, unlike the Resource Graph REST API.
@@ -28,7 +44,10 @@ type resourceGraphResponse struct {
 
 // ListClusters queries AKS clusters across accessible subscriptions using Azure Resource Graph.
 func ListClusters() ([]Cluster, error) {
-	query := "resources | where type =~ 'microsoft.containerservice/managedclusters' | project id, name, resourceGroup, location, subscriptionId"
+	const query = `resources
+| where type =~ 'microsoft.containerservice/managedclusters'
+| project id, name, resourceGroup, location, subscriptionId,
+          publicFqdnEnabled = tobool(properties.apiServerAccessProfile.enablePrivateClusterPublicFQDN)`
 
 	var allClusters []Cluster
 	var skipToken string
@@ -111,6 +130,9 @@ func EnsureCredentials(cluster *Cluster, kubeconfigPath string) error {
 		"--overwrite-existing",
 		"--file", kubeconfigPath,
 		"--subscription", cluster.SubscriptionID,
+	}
+	if cluster.PublicFQDNEnabled {
+		args = append(args, "--public-fqdn")
 	}
 
 	//nolint:gosec // The executable is fixed to az; only its arguments vary.

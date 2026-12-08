@@ -1,5 +1,5 @@
-import { useTranslation } from '@app/form-component/LanguageTranslatorProvider';
-import { IndicatorTag } from '@app/form-component/layout-components/common/IndicatorTag';
+import { useTranslation } from '../../../LanguageTranslatorProvider';
+import { IndicatorTag } from '../IndicatorTag';
 
 export interface IRequiredIndicatorProps {
   required?: boolean;
@@ -13,7 +13,7 @@ export const RequiredIndicator = ({ required, readOnly }: IRequiredIndicatorProp
   }
 
   return (
-    <IndicatorTag color='warning'>
+    <IndicatorTag kind='required'>
       {langAsNonProcessedString('form_filler.required_label')}
     </IndicatorTag>
   );

@@ -1,10 +1,11 @@
-import { useState } from 'react';
-
 import { fn } from 'storybook/test';
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { renderWithImmediateArgs } from '../../../.storybook/renderWithImmediateArgs';
+import { withComponentGrid } from '../common/storybook';
 import { TextAreaLayout } from './TextAreaLayout';
+import type { StoryArgsProps } from '../../../.storybook/renderWithImmediateArgs';
+import type { PropCategories } from '../common/storybook';
 import type { TextAreaLayoutProps } from './TextAreaLayout';
 
 /**
@@ -31,9 +32,22 @@ export const TEXT_AREA_PROP_CATEGORIES = {
   validationMessages: 'runtime',
 } satisfies PropCategories<TextAreaLayoutProps>;
 
+function StatefulTextAreaLayout({ args, updateArgs }: StoryArgsProps<TextAreaLayoutProps>) {
+  return (
+    <TextAreaLayout
+      {...args}
+      onChange={(newValue) => {
+        args.onChange?.(newValue);
+        updateArgs({ value: newValue });
+      }}
+    />
+  );
+}
+
 const meta = {
   title: 'LayoutComponents/TextArea',
   component: TextAreaLayout,
+  decorators: [withComponentGrid],
   excludeStories: ['TEXT_AREA_PROP_CATEGORIES'],
   parameters: { layout: 'padded' },
   args: {
@@ -42,19 +56,7 @@ const meta = {
     onChange: fn(),
     onBlur: fn(),
   },
-  render: function Render({ value: initialValue, onChange, ...args }) {
-    const [value, setValue] = useState(initialValue);
-    return (
-      <TextAreaLayout
-        {...args}
-        value={value}
-        onChange={(newValue) => {
-          onChange?.(newValue);
-          setValue(newValue);
-        }}
-      />
-    );
-  },
+  render: renderWithImmediateArgs(StatefulTextAreaLayout),
 } satisfies Meta<typeof TextAreaLayout>;
 
 export default meta;
@@ -81,5 +83,24 @@ export const WithValidationMessages: Story = {
   args: {
     title: 'Kommentar',
     validationMessages: 'Du må fylle ut dette feltet.',
+  },
+};
+
+/** Label on its own line below `sm` (600px), beside the text area from there. */
+export const LabelBeside: Story = {
+  args: {
+    title: 'Kommentar',
+    description: 'Skriv din kommentar her.',
+    labelGrid: { xs: 12, sm: 4 },
+    innerGrid: { xs: 12, sm: 8 },
+  },
+};
+
+/** Full width below `md` (1024px), half width from there. */
+export const HalfWidth: Story = {
+  parameters: { componentGrid: { size: { xs: 12, md: 6 } } },
+  args: {
+    title: 'Kommentar',
+    description: 'Skriv din kommentar her.',
   },
 };

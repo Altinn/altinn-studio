@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DeployMoreOptionsMenu } from './DeployMoreOptionsMenu';
-import { textMock } from '@studio/testing/mocks/i18nMock';
+import { textMock } from '@designer/testing/mocks/i18nMock';
 import { renderWithProviders } from '../../../../test/testUtils';
 import { APP_DEVELOPMENT_BASENAME } from 'app-shared/constants';
-import { app, org } from '@studio/testing/testids';
+import { app, org } from '@designer/testing/testids';
 import type { RunningApp } from 'app-shared/types/api/RunningApp';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
 import { QueryKey } from 'app-shared/types/QueryKey';
@@ -163,6 +163,14 @@ describe('DeployMoreOptionsMenu', () => {
     expect(queryRestartButton()).not.toBeInTheDocument();
   });
 
+  it('offers to undeploy, but not to restart, an app that does not run', async () => {
+    renderMenu({ runningApp: null, permissions: [environment] });
+    await openMenu();
+
+    expect(getMenuUndeployButton()).toBeInTheDocument();
+    expect(queryRestartButton()).not.toBeInTheDocument();
+  });
+
   it('does not offer a restart when the user may not deploy to the environment', async () => {
     renderMenu({ runningApp: restartableApp, permissions: ['production'] });
     await openMenu();
@@ -172,7 +180,8 @@ describe('DeployMoreOptionsMenu', () => {
 });
 
 type RenderMenuOptions = {
-  runningApp?: RunningApp;
+  /** Null for an app that does not run. */
+  runningApp?: RunningApp | null;
   permissions?: string[];
 };
 
@@ -187,7 +196,7 @@ function renderMenu({
       linkToEnv={linkToEnv}
       environment={environment}
       envTitle='TT02'
-      runningApp={runningApp}
+      runningApp={runningApp ?? undefined}
     />,
     { queryClient, startUrl: `${APP_DEVELOPMENT_BASENAME}/${org}/${app}/deploy` },
   );

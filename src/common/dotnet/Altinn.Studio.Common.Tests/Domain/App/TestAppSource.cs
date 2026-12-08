@@ -1,0 +1,41 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
+using Altinn.Studio.Common.Domain.App;
+
+namespace Altinn.Studio.Common.Tests.Domain.App;
+
+/// <summary>An app whose files a test makes up.</summary>
+internal sealed class TestAppSource : AppSource
+{
+    public static AppFilePath Path(string relativePath) =>
+        TryPath(relativePath, out AppFilePath? path)
+            ? path
+            : throw new ArgumentException($"'{relativePath}' is not a path inside an app.", nameof(relativePath));
+
+    public static bool TryPath(string? relativePath, [NotNullWhen(true)] out AppFilePath? path) =>
+        TryCreatePath(relativePath, out path);
+
+    /// <summary>Describes an app from the files given, as the reader reads them.</summary>
+    public static AppDescription Describe(params (string Path, string Content)[] files)
+    {
+        var reader = new AppDescriptionReader();
+        foreach ((string path, string content) in files)
+        {
+            AppFilePath parsed = Path(path);
+            if (reader.Needs(parsed))
+            {
+                reader.Read(parsed, new ReadOnlyMemory<byte>(System.Text.Encoding.UTF8.GetBytes(content)));
+            }
+        }
+
+        return reader.Build();
+    }
+
+    /// <summary>What an app with only this <c>deployment/app.yaml</c> has there.</summary>
+    public static AppSpecFile.Present SpecFile(string content) =>
+        Xunit.Assert.IsType<AppDescription.CustomApp>(Describe((AppSpec.FilePath, content))).SpecFile;
+
+    /// <summary>The spec of an app with only this valid <c>deployment/app.yaml</c>.</summary>
+    public static AppSpec Spec(string content) =>
+        Xunit.Assert.IsType<AppSpecFile.Present.Valid>(SpecFile(content)).Spec;
+}

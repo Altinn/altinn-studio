@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, TRBSummarizable } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, TRBSummarizable } from '../../common.generated';
 
 export interface CardConfig {
   media?: string;
@@ -26,4 +26,4 @@ export type CompCardsSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: cc3dcf5b02608eedddacea38f556518ea2162fc1510434ef577bbe760bcc62fd
+// Source hash: 377355fcbe388209d3880ac4f70758c046bfd3fd50cc7b17a5919464b74ccc9a

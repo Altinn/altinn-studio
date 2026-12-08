@@ -121,6 +121,29 @@ public class WorkflowHandlerTests
             Steps = [.. steps],
         };
 
+    private static Workflow CreateWorkflowWithFailedDependency(Step step) =>
+        new()
+        {
+            OperationId = "test-op",
+            IdempotencyKey = "test-key",
+            Namespace = "test-ns",
+            Context = JsonSerializer.SerializeToElement(new { }),
+            Status = PersistentItemStatus.Processing,
+            Steps = [step],
+            Dependencies =
+            [
+                new Workflow
+                {
+                    OperationId = "dep-op",
+                    IdempotencyKey = "dep-key",
+                    Namespace = "test-ns",
+                    Context = JsonSerializer.SerializeToElement(new { }),
+                    Status = PersistentItemStatus.Failed,
+                    Steps = [],
+                },
+            ],
+        };
+
     private static Step CreateStep(
         string operationId = "step",
         int processingOrder = 0,
@@ -358,27 +381,7 @@ public class WorkflowHandlerTests
         var executor = MockExecutor();
         var handler = CreateHandler(executor.Object);
         var step = CreateStep();
-        var workflow = new Workflow
-        {
-            OperationId = "test-op",
-            IdempotencyKey = "test-key",
-            Namespace = "test-ns",
-            Context = JsonSerializer.SerializeToElement(new { }),
-            Status = PersistentItemStatus.Processing,
-            Steps = [step],
-            Dependencies =
-            [
-                new Workflow
-                {
-                    OperationId = "dep-op",
-                    IdempotencyKey = "dep-key",
-                    Namespace = "test-ns",
-                    Context = JsonSerializer.SerializeToElement(new { }),
-                    Status = PersistentItemStatus.Failed,
-                    Steps = [],
-                },
-            ],
-        };
+        var workflow = CreateWorkflowWithFailedDependency(step);
 
         await handler.Handle(workflow, CancellationToken.None);
 
@@ -388,6 +391,57 @@ public class WorkflowHandlerTests
             e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
+    }
+
+    public static TheoryData<string> StepFailures => ["critical", "retries_exhausted", "invalid_defer", "wait_expired"];
+
+    [Theory]
+    [MemberData(nameof(StepFailures))]
+    public async Task Handle_StepFails_FailureCountersCarryTheNamespace(string failure)
+    {
+        using var counters = new CounterCollector(
+            "altinn.workflow_engine.step.execution.failed",
+            "altinn.workflow_engine.workflow.execution.failed"
+        );
+        var result = failure switch
+        {
+            "critical" => ExecutionResult.CriticalError("fatal"),
+            "retries_exhausted" => ExecutionResult.RetryableError("transient"),
+            "invalid_defer" => ExecutionResult.Defer(TimeSpan.Zero),
+            "wait_expired" => ExecutionResult.Defer(TimeSpan.FromMinutes(5)),
+            _ => throw new ArgumentOutOfRangeException(nameof(failure)),
+        };
+        var handler = CreateHandler(MockExecutor(result).Object);
+        var step = CreateStep();
+        if (failure == "wait_expired")
+            step.FirstDeferredAt = DateTimeOffset.UtcNow - TimeSpan.FromDays(2);
+        var workflow = CreateWorkflow(step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PersistentItemStatus.Failed, workflow.Status);
+        Assert.Equal(
+            ["altinn.workflow_engine.step.execution.failed", "altinn.workflow_engine.workflow.execution.failed"],
+            counters.Measurements.Select(m => m.Instrument).Order(StringComparer.Ordinal)
+        );
+        Assert.All(
+            counters.Measurements,
+            m => Assert.Equal("test-ns", m.Tags.Single(t => t.Key == TelemetryAttributes.Namespace).Value)
+        );
+    }
+
+    [Fact]
+    public async Task Handle_DependencyFailed_FailureCounterCarriesTheNamespace()
+    {
+        using var counters = new CounterCollector("altinn.workflow_engine.workflow.execution.failed");
+        var handler = CreateHandler(MockExecutor().Object);
+        var workflow = CreateWorkflowWithFailedDependency(CreateStep());
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        var failed = Assert.Single(counters.Measurements);
+        Assert.Equal("dependency_failed", failed.Tags.Single(t => t.Key == TelemetryAttributes.Reason).Value);
+        Assert.Equal("test-ns", failed.Tags.Single(t => t.Key == TelemetryAttributes.Namespace).Value);
     }
 
     [Fact]
@@ -1235,6 +1289,47 @@ public class WorkflowHandlerTests
         Assert.Equal(_t0 + maxDuration, workflow.ThrottledUntil);
     }
 
+    [Theory]
+    [InlineData(false, PersistentItemStatus.Failed)]
+    [InlineData(true, PersistentItemStatus.Requeued)]
+    public async Task Handle_RetryableFailure_AfterResume_MeasuresRetryAllowanceFromResume(
+        bool resumed,
+        PersistentItemStatus expectedStepStatus
+    )
+    {
+        // Resume clears the failed step's retries but leaves the completed previous step's UpdatedAt,
+        // so without the resume as anchor a step whose budget ran out in the original run would fail
+        // again on its first error after the resume.
+        var executor = MockExecutor(ExecutionResult.RetryableError("storage blip"));
+        var settings = _defaultSettings with
+        {
+            DefaultStepRetryStrategy = RetryStrategy.Constant(
+                TimeSpan.FromSeconds(1),
+                maxDuration: TimeSpan.FromMinutes(1)
+            ),
+        };
+        var handler = CreateHandler(executor.Object, settings, timeProvider: new FakeTimeProvider(_t0));
+
+        var previous = CreateStep("previous", processingOrder: 0);
+        previous.Status = PersistentItemStatus.Completed;
+        previous.UpdatedAt = _t0.AddDays(-1);
+        var step = CreateStep("current", processingOrder: 1);
+        var workflow = new Workflow
+        {
+            OperationId = "test-op",
+            IdempotencyKey = "test-key",
+            Namespace = "test-ns",
+            Context = JsonSerializer.SerializeToElement(new { }),
+            Status = PersistentItemStatus.Processing,
+            Steps = [previous, step],
+            ResumedAt = resumed ? _t0 : null,
+        };
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectedStepStatus, step.Status);
+    }
+
     [Fact]
     public void ParkIfNamespaceThrottled_DeadlineAtOrPassed_DoesNotStamp()
     {
@@ -1395,34 +1490,38 @@ public class WorkflowHandlerTests
     }
 
     /// <summary>
-    /// Captures the errors counter in the creating test's async flow, like <see cref="WorkflowDurationCollector"/>.
+    /// Captures the named counters in the creating test's async flow, like <see cref="WorkflowDurationCollector"/>.
     /// </summary>
-    private sealed class ErrorsCollector : IDisposable
+    private sealed class CounterCollector : IDisposable
     {
-        private static readonly AsyncLocal<ErrorsCollector?> _current = new();
+        private static readonly AsyncLocal<CounterCollector?> _current = new();
 
         private readonly MeterListener _listener;
 
-        public ConcurrentBag<(long Value, KeyValuePair<string, object?>[] Tags)> Measurements { get; } = [];
+        public ConcurrentBag<(
+            string Instrument,
+            long Value,
+            KeyValuePair<string, object?>[] Tags
+        )> Measurements { get; } = [];
 
-        public ErrorsCollector()
+        public CounterCollector(params string[] instrumentNames)
         {
             _current.Value = this;
 
             _listener = new MeterListener();
             _listener.InstrumentPublished = (instrument, listener) =>
             {
-                if (instrument.Meter.Name == Metrics.Meter.Name && instrument.Name == "altinn.workflow_engine.errors")
+                if (instrument.Meter.Name == Metrics.Meter.Name && instrumentNames.Contains(instrument.Name))
                 {
                     listener.EnableMeasurementEvents(instrument);
                 }
             };
             _listener.SetMeasurementEventCallback<long>(
-                (_, measurement, tags, _) =>
+                (instrument, measurement, tags, _) =>
                 {
                     if (ReferenceEquals(_current.Value, this))
                     {
-                        Measurements.Add((measurement, tags.ToArray()));
+                        Measurements.Add((instrument.Name, measurement, tags.ToArray()));
                     }
                 }
             );
@@ -1763,7 +1862,7 @@ public class WorkflowHandlerTests
         using var listener = ListenToEngineSpans();
         var spans = new CapturedSpans();
         using var logs = new TraceCapturingLoggerProvider();
-        using var errors = new ErrorsCollector();
+        using var errors = new CounterCollector("altinn.workflow_engine.errors");
         var writeBackFailure = new TimeoutException("final write-back failed");
         var settings = _defaultSettings with
         {

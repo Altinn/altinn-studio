@@ -1,5 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export type ActionButtonStyle = 'primary' | 'secondary';
 
@@ -38,4 +39,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 36949e20149564671e08d7f6796bbf13f5cedb0198c7c0d1e7d3fc5b8d092162
+// Source hash: 75c82d039b23f2dfa22cf37cadfbab384dfd7a65884d8922873150881b7ef66a

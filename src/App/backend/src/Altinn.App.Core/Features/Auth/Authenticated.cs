@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Language;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Models;
@@ -108,7 +109,8 @@ public abstract class Authenticated
     /// <summary>
     /// The caller is the app itself — its own machinery (the workflow engine invoking a process callback via
     /// the <c>WorkflowEngineCallback</c> scheme) authenticated by an app-minted token. Carries the app
-    /// identity and, when the callback targets a specific instance, the identifier for that instance.
+    /// identity, the client the callback acts for and, when the callback targets a specific instance, the
+    /// identifier for that instance.
     /// </summary>
     public sealed class App : Authenticated
     {
@@ -122,11 +124,22 @@ public abstract class Authenticated
         /// </summary>
         public InstanceIdentifier? InstanceId { get; }
 
-        internal App(AppIdentifier appId, InstanceIdentifier? instanceId, ref ParseContext context)
+        /// <summary>
+        /// The client whose request started the work this callback runs.
+        /// </summary>
+        public InitiatingClient OnBehalfOf { get; }
+
+        internal App(
+            AppIdentifier appId,
+            InstanceIdentifier? instanceId,
+            InitiatingClient onBehalfOf,
+            ref ParseContext context
+        )
             : base(ref context)
         {
             AppId = appId;
             InstanceId = instanceId;
+            OnBehalfOf = onBehalfOf;
         }
     }
 
@@ -817,20 +830,23 @@ public abstract class Authenticated
 
     /// <summary>
     /// Builds the authentication info for an app process callback (the workflow engine invoking the
-    /// <c>WorkflowEngineCallback</c> scheme). The principal carries no Altinn user/org identity, so it maps
-    /// directly to <see cref="App"/> instead of being run through the standard token classification.
-    /// <paramref name="appId"/> identifies the targeted app (resolved from the request route), and
-    /// <paramref name="instanceId"/> is the instance the callback targets, when instance-scoped.
+    /// <c>WorkflowEngineCallback</c> scheme). The principal carries no Altinn user/org identity, only the
+    /// <paramref name="actor"/> its token was minted for, so it maps directly to <see cref="App"/> instead of being run
+    /// through the standard token classification. <paramref name="appId"/> identifies the targeted app (resolved from
+    /// the request route), and <paramref name="instanceId"/> is the instance the callback targets, when instance-scoped.
     /// </summary>
     internal static Authenticated FromApp(
         string tokenStr,
         JwtSecurityToken? parsedToken,
         AppIdentifier appId,
         InstanceIdentifier? instanceId,
+        Actor actor,
+        Func<int, Task<UserProfile?>> getUserProfile,
         ApplicationMetadata appMetadata
     )
     {
-        // The callback principal has no user/party/profile dimension, so the lookup delegates are never invoked.
+        // Nothing looks up a user, party or profile through the callback principal itself. The profile of the user it
+        // acts for is looked up through OnBehalfOf.
         var context = new ParseContext(
             tokenStr,
             true,
@@ -855,7 +871,7 @@ public abstract class Authenticated
             context.ResolveIssuer();
         }
 
-        return new App(appId, instanceId, ref context);
+        return new App(appId, instanceId, InitiatingClient.From(actor, getUserProfile), ref context);
     }
 
     internal static Authenticated From(

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Claims;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
@@ -1505,6 +1506,23 @@ public class SourceControlServiceTest : IDisposable
         Assert.Equal(new FolderHistory("alice", HistoryTime(1)), history["first"]);
         Assert.Equal(new FolderHistory("alice", HistoryTime(4)), history["second"]);
         Assert.Equal(new FolderHistory("carol", HistoryTime(3)), history["third"]);
+    }
+
+    [Fact]
+    public void GetTopLevelFolderHistory_CancelledToken_ThrowsOperationCanceledException()
+    {
+        // Arrange
+        AltinnRepoEditingContext context = CreateEmptyTestRepository();
+        using (Repository repo = new(_repoDir))
+        {
+            CommitFiles(repo, "alice", HistoryTime(1), "first/first_resource.json");
+            SetRemoteDefaultBranch(repo, repo.Head.Tip);
+        }
+
+        // Act and assert
+        Assert.Throws<OperationCanceledException>(() =>
+            _sourceControlService.GetTopLevelFolderHistory(context, new CancellationToken(canceled: true))
+        );
     }
 
     [Fact]

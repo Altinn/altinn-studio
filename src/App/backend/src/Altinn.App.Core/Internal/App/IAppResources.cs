@@ -1,4 +1,5 @@
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Calculation;
 using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
 
@@ -47,16 +48,6 @@ public interface IAppResources
     /// <param name="dataType">The datatype</param>
     /// <returns>Returns the class ref for a given datatype. An empty string is returned if no match is found.</returns>
     string GetClassRefForLogicDataType(string dataType);
-
-    /// <summary>
-    /// Gets the the layout sets
-    /// </summary>
-    /// <returns>The layout sets</returns>
-    [Obsolete(
-        "There is no mapping between task and layout folder anymore, all folders are named the same as the task ID.",
-        error: true
-    )]
-    string? GetLayoutSetsString();
 
     /// <summary>
     /// Get the layout set definition. Return null if no layout sets exists
@@ -156,13 +147,13 @@ public interface IAppResources
     string? GetXsdSchema(string dataTypeId);
 
     /// <summary>
-    /// Gets the calculation configuration for a given data type
-    /// </summary>
-    /// <returns>The calculation configuration in JSON format represented as string</returns>
-    string? GetCalculationConfiguration(string dataTypeId);
-
-    /// <summary>
     /// Gets the global UI settings (App/ui/Settings.json)
     /// </summary>
     public GlobalPageSettings? GetGlobalUiSettings();
+
+    /// <summary>
+    /// Gets the parsed calculation configuration for a given data type
+    /// </summary>
+    /// <returns>The calculation configuration, or null if the data type has no calculation configuration file</returns>
+    CalculationConfig? GetCalculationConfig(string dataTypeId);
 }

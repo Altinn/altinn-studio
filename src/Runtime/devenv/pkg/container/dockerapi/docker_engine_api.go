@@ -38,8 +38,12 @@ var (
 // Client implements ContainerClient over the Docker Engine API.
 // It can also connect to Podman's Docker-compatible API socket.
 type Client struct {
-	api       *engine
-	toolchain types.ContainerToolchain
+	api *engine
+	// details is what Details fetched on first use, guarded by detailsMu.
+	details       types.RuntimeDetails
+	toolchain     types.ContainerToolchain
+	detailsMu     sync.Mutex
+	detailsLoaded bool
 }
 
 // New creates a client from DOCKER_HOST, DOCKER_API_VERSION and the DOCKER_CERT_PATH settings.
@@ -61,23 +65,16 @@ func NewWithHost(ctx context.Context, host string, toolchain types.ContainerTool
 }
 
 // connect negotiates the API version, so that a daemon older than minAPIVersion fails here
-// instead of on a later request.
+// instead of on a later request. It asks the daemon nothing else: a command that only inspects
+// containers should not wait for /version and /info, which take tens of milliseconds each.
 func connect(ctx context.Context, api *engine, toolchain types.ContainerToolchain) (*Client, error) {
 	if err := api.negotiate(ctx); err != nil {
 		api.close()
 		return nil, fmt.Errorf("failed to connect to docker daemon: %w", err)
 	}
-	c := &Client{api: api}
-	// ClientVersion is the negotiated Docker API version; ServerVersion is the daemon version.
+	// ClientVersion is the negotiated Docker API version.
 	toolchain.ClientVersion = api.version
-	if version, err := c.serverVersion(ctx); err == nil {
-		toolchain.ServerVersion = version.Version
-	}
-	if info, err := c.info(ctx); err == nil {
-		toolchain.SELinux = infoHasSELinux(info)
-	}
-	c.toolchain = toolchain
-	return c, nil
+	return &Client{api: api, toolchain: toolchain}, nil
 }
 
 func normalizeToolchain(toolchain types.ContainerToolchain, socketPath string) types.ContainerToolchain {
@@ -109,6 +106,24 @@ func DetectPlatformWithHost(ctx context.Context, host string) (types.ContainerPl
 // Toolchain returns the resolved platform and access mode metadata.
 func (c *Client) Toolchain() types.ContainerToolchain {
 	return c.toolchain
+}
+
+// Details asks the daemon for its version and security options on the first call, best effort.
+func (c *Client) Details(ctx context.Context) types.RuntimeDetails {
+	c.detailsMu.Lock()
+	defer c.detailsMu.Unlock()
+	if c.detailsLoaded {
+		return c.details
+	}
+	if version, err := c.serverVersion(ctx); err == nil {
+		c.details.ServerVersion = version.Version
+	}
+	if info, err := c.info(ctx); err == nil {
+		c.details.SELinux = infoHasSELinux(info)
+	}
+	// A canceled caller learns nothing about the daemon; the next caller asks again.
+	c.detailsLoaded = ctx.Err() == nil
+	return c.details
 }
 
 // Close releases idle connections held by the client.
@@ -406,6 +421,10 @@ func detectPlatform(ctx context.Context, api *engine, hostHint string) (types.Co
 
 	if err := api.negotiate(ctx); err != nil {
 		return types.PlatformUnknown, fmt.Errorf("failed to connect to docker daemon: %w", err)
+	}
+	// The ping already names Podman, which answers /version slowest of the runtimes: it gathers host details.
+	if api.libpod {
+		return types.PlatformPodman, nil
 	}
 
 	c := &Client{api: api}

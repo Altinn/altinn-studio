@@ -30,6 +30,8 @@ const (
 
 	// dummyHost is the HTTP host of requests over a socket or pipe, as moby's client sends it.
 	dummyHost = "api.moby.localhost"
+	// pingPath is the unversioned endpoint that negotiation reads the daemon's API version from.
+	pingPath = "/_ping"
 	// The connection settings are those of moby's client.
 	dialTimeout      = 10 * time.Second
 	maxIdleConns     = 6
@@ -88,6 +90,8 @@ type engine struct {
 	basePath  string
 	version   string
 	userAgent string
+	// libpod is whether the daemon's ping named a Libpod API, which only Podman serves.
+	libpod bool
 }
 
 // newEngineFromEnv reads DOCKER_HOST, DOCKER_API_VERSION, DOCKER_CERT_PATH and DOCKER_TLS_VERIFY.
@@ -207,22 +211,28 @@ func (e *engine) negotiate(ctx context.Context) error {
 // ping reads the daemon's API version with HEAD /_ping, and retries with GET as moby's client does,
 // since only a GET response has a body to explain an error.
 func (e *engine) ping(ctx context.Context) (string, error) {
-	resp, err := e.roundTrip(ctx, http.MethodHead, "/_ping", nil, nil) //nolint:bodyclose // drainAndClose closes it.
+	resp, err := e.roundTrip(ctx, http.MethodHead, pingPath, nil, nil) //nolint:bodyclose // drainAndClose closes it.
 	if err == nil {
 		drainAndClose(resp.Body)
 		if resp.StatusCode == http.StatusOK {
-			return resp.Header.Get("Api-Version"), nil
+			return e.readPing(resp.Header), nil
 		}
 	}
 	//nolint:bodyclose // drainAndClose closes it.
-	if resp, err = e.roundTrip(ctx, http.MethodGet, "/_ping", nil, nil); err != nil {
+	if resp, err = e.roundTrip(ctx, http.MethodGet, pingPath, nil, nil); err != nil {
 		return "", err
 	}
 	defer drainAndClose(resp.Body)
 	if err := checkStatus(resp); err != nil {
 		return "", err
 	}
-	return resp.Header.Get("Api-Version"), nil
+	return e.readPing(resp.Header), nil
+}
+
+// readPing records whether the daemon is Podman and returns its API version.
+func (e *engine) readPing(header http.Header) string {
+	e.libpod = header.Get("Libpod-Api-Version") != ""
+	return header.Get("Api-Version")
 }
 
 // parseAPIVersion reads major.minor as moby's client does: 1.041 is 1.41, and 1.41.0 is invalid.
@@ -254,7 +264,7 @@ func compareNumbers(a, b string) int {
 }
 
 func (e *engine) url(apiPath string, query url.Values) string {
-	if apiPath != "/_ping" {
+	if apiPath != pingPath {
 		apiPath = "/v" + e.version + apiPath
 	}
 	u := url.URL{Scheme: e.scheme, Host: e.host, Path: pathpkg.Join(e.basePath, apiPath), RawQuery: query.Encode()}
