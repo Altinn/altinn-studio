@@ -114,21 +114,21 @@ internal sealed class ProjectFileRewriter
             var name = AppPackageName(include) ?? include;
             if (!string.Equals(include, name, StringComparison.OrdinalIgnoreCase))
             {
-                replaced.Add(new PullRequestBuild(include, VersionOf(package)));
-                // A pull request build's version does not exist for the released package, so it always moves. It goes
-                // only where a released reference already applies, under the same conditions and with the same metadata.
+                // A pull request build's version does not exist for the released package, so it always moves. Where a
+                // released reference applies under the same conditions, the two become one, as restore allows one
+                // reference to a package.
                 if (
                     GetPackageReferenceElement(name)
-                        ?.Any(released =>
-                            EffectiveCondition(released) == EffectiveCondition(package)
-                            && Metadata(released) == Metadata(package)
-                        ) == true
+                        ?.FirstOrDefault(released => EffectiveCondition(released) == EffectiveCondition(package)) is
+                    { } same
                 )
                 {
+                    replaced.Add(new PullRequestBuild(include, VersionOf(package), MoveMetadata(package, same)));
                     package.Remove();
                     continue;
                 }
 
+                replaced.Add(new PullRequestBuild(include, VersionOf(package), []));
                 package.SetAttributeValue("Include", name);
                 SetVersion(package, _targetVersion);
                 continue;
@@ -356,7 +356,10 @@ internal sealed class ProjectFileRewriter
     }
 
     /// <summary>A pull request build of an Altinn.App package the project referenced.</summary>
-    internal sealed record PullRequestBuild(string Package, string? Version);
+    /// <param name="LeftOut">
+    /// Metadata of the pull request build that the released reference it was merged into sets to another value.
+    /// </param>
+    internal sealed record PullRequestBuild(string Package, string? Version, IReadOnlyList<string> LeftOut);
 
     /// <summary>The version a package reference names, as a <c>Version</c> attribute or element.</summary>
     internal static string? VersionOf(XElement package) =>
@@ -370,28 +373,55 @@ internal sealed class ProjectFileRewriter
     }
 
     /// <summary>
-    /// A package reference's metadata, such as <c>PrivateAssets</c>, other than its name, version and condition. A
-    /// metadata element's own condition is part of it.
+    /// Moves a reference's metadata, such as <c>PrivateAssets</c>, onto another reference to the same package, where
+    /// that one does not set it. Metadata under a condition of its own is set apart from the same metadata without.
     /// </summary>
-    private static string Metadata(XElement package) =>
-        string.Join(
-            ";",
-            package
-                .Attributes()
-                .Where(a => a.Name.LocalName is not ("Include" or "Version" or "Condition"))
-                .Select(a => $"{a.Name.LocalName}={a.Value.Trim()}")
-                .Concat(
-                    package
-                        .Elements()
-                        .Where(e => e.Name.LocalName != "Version")
-                        .Select(e =>
+    /// <returns>The metadata the other reference sets to another value, which is left out.</returns>
+    private static List<string> MoveMetadata(XElement from, XElement to)
+    {
+        var existing = MetadataOf(to);
+        var leftOut = new List<string>();
+        foreach (var (key, value, source) in MetadataOf(from))
+        {
+            if (
+                existing.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase)) is
+                { Source: not null } set
+            )
+            {
+                if (set.Value != value)
+                    leftOut.Add($"{key}={value}");
+                continue;
+            }
+
+            if (source is XAttribute attribute)
+                to.SetAttributeValue(attribute.Name, attribute.Value);
+            else
+                to.Add(new XElement((XElement)source));
+        }
+
+        return leftOut;
+    }
+
+    private static List<(string Key, string Value, XObject Source)> MetadataOf(XElement package) =>
+        package
+            .Attributes()
+            .Where(a => a.Name.LocalName is not ("Include" or "Version" or "Condition"))
+            .Select(a => (a.Name.LocalName, a.Value.Trim(), (XObject)a))
+            .Concat(
+                package
+                    .Elements()
+                    .Where(e => e.Name.LocalName != "Version")
+                    .Select(e =>
+                        (
                             e.Attribute("Condition")?.Value.Trim() is { } condition
-                                ? $"{e.Name.LocalName}[{condition}]={e.Value.Trim()}"
-                                : $"{e.Name.LocalName}={e.Value.Trim()}"
+                                ? $"{e.Name.LocalName}[{condition}]"
+                                : e.Name.LocalName,
+                            e.Value.Trim(),
+                            (XObject)e
                         )
-                )
-                .Order(StringComparer.OrdinalIgnoreCase)
-        );
+                    )
+            )
+            .ToList();
 
     /// <summary>The conditions on a reference and the elements around it, which decide when it applies.</summary>
     private static string EffectiveCondition(XElement element) =>

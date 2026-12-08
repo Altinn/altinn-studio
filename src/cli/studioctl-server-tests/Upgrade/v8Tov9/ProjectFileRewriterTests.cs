@@ -427,7 +427,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
     }
 
     [Fact]
-    public async Task Upgrade_KeepsAPullRequestBuildWithOtherMetadata()
+    public async Task Upgrade_MovesAPullRequestBuildsMetadataOntoTheReleasedReference()
     {
         var path = _app.Write(
             "App.csproj",
@@ -441,18 +441,20 @@ public sealed class ProjectFileRewriterTests : IDisposable
             """
         );
 
-        await new ProjectFileRewriter(path, targetVersion: "9.0.0-preview.16", targetFramework: "net11.0").Upgrade(
-            cancellationToken: TestContext.Current.CancellationToken
-        );
+        var builds = await new ProjectFileRewriter(
+            path,
+            targetVersion: "9.0.0-preview.16",
+            targetFramework: "net11.0"
+        ).Upgrade(cancellationToken: TestContext.Current.CancellationToken);
 
-        var references = XDocument.Load(path).Descendants("PackageReference").ToList();
-        Assert.Equal(2, references.Count);
-        Assert.Equal("all", references[1].Attribute("PrivateAssets")?.Value);
-        Assert.All(references, reference => Assert.Equal("Altinn.App.Api", reference.Attribute("Include")?.Value));
+        var reference = Assert.Single(XDocument.Load(path).Descendants("PackageReference"));
+        Assert.Equal("Altinn.App.Api", reference.Attribute("Include")?.Value);
+        Assert.Equal("all", reference.Attribute("PrivateAssets")?.Value);
+        Assert.Empty(Assert.Single(builds).LeftOut);
     }
 
     [Fact]
-    public async Task Upgrade_KeepsAPullRequestBuildWhoseMetadataHasAnotherCondition()
+    public async Task Upgrade_MovesMetadataUnderAnotherConditionOntoTheReleasedReference()
     {
         var path = _app.Write(
             "App.csproj",
@@ -474,13 +476,37 @@ public sealed class ProjectFileRewriterTests : IDisposable
             cancellationToken: TestContext.Current.CancellationToken
         );
 
-        var references = XDocument.Load(path).Descendants("PackageReference").ToList();
-        Assert.Equal(2, references.Count);
-        Assert.Contains(
-            references,
-            reference =>
-                reference.Element("PrivateAssets")?.Attribute("Condition")?.Value == "'$(TargetFramework)' == 'net11.0'"
+        var reference = Assert.Single(XDocument.Load(path).Descendants("PackageReference"));
+        Assert.Equal(
+            ["'$(TargetFramework)' == 'net10.0'", "'$(TargetFramework)' == 'net11.0'"],
+            reference.Elements("PrivateAssets").Select(e => e.Attribute("Condition")?.Value)
         );
+    }
+
+    [Fact]
+    public async Task Upgrade_LeavesOutMetadataTheReleasedReferenceSetsOtherwise()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.12.18" Aliases="Released" />
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.1" Aliases="Preview" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        var builds = await new ProjectFileRewriter(
+            path,
+            targetVersion: "9.0.0-preview.16",
+            targetFramework: "net11.0"
+        ).Upgrade(cancellationToken: TestContext.Current.CancellationToken);
+
+        var reference = Assert.Single(XDocument.Load(path).Descendants("PackageReference"));
+        Assert.Equal("Released", reference.Attribute("Aliases")?.Value);
+        Assert.Equal(["Aliases=Preview"], Assert.Single(builds).LeftOut);
     }
 
     [Fact]

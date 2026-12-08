@@ -643,6 +643,82 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void ReportsATaskThatRunsAnotherTasksExecuteThroughAnyReceiver(bool semantic)
+    {
+        Write(
+            "App/Code/Composites.cs",
+            $$"""
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class FieldTask(IServiceTask inner) : IServiceTask
+            {
+                private readonly IServiceTask _inner = inner;
+
+                public string Type => "field";
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) => this._inner.Execute(context);
+            }
+
+            public class AllTask(IEnumerable<IServiceTask> tasks) : IServiceTask
+            {
+                public string Type => "all";
+
+                public async Task<ServiceTaskResult> Execute(ServiceTaskContext context)
+                {
+                    foreach (var task in tasks)
+                        await task.Execute(context);
+                    return ServiceTaskResult.Success();
+                }
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic));
+
+        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.StartsWith(
+            "App/Code/Composites.cs:13, App/Code/Composites.cs:23: creates a ServiceTaskContext",
+            todo,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void LeavesAnExecuteCallOnTheAppsOwnTypeWithoutACompilation()
+    {
+        Write(
+            "App/Code/Runner.cs",
+            $$"""
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class Job
+            {
+                public void Execute(string input) { }
+            }
+
+            public class Runner
+            {
+                public void Register(IServiceTask task) { }
+
+                public void Run(Job task, string context) => task.Execute(context);
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic: false));
+
+        Assert.Empty(Texts(result, UpgradeMessageStatus.Todo));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void ReportsATaskThatCreatesAContext(bool semantic)
     {
         Write(
@@ -1004,6 +1080,195 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         Assert.DoesNotContain(
             Texts(result, UpgradeMessageStatus.Warning),
             text => text.Contains("Results.cs", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public void LeavesAFactoryCallThroughAMemberNamedLikeTheResultWithoutACompilation()
+    {
+        var path = Write(
+            "App/Code/Holder.cs",
+            """
+            namespace Altinn.App.Code;
+
+            public class AppResult
+            {
+                public object FailedAbortProcessNext() => this;
+            }
+
+            public class Holder
+            {
+                public AppResult ServiceTaskResult { get; } = new();
+
+                public object Abort() => ServiceTaskResult.FailedAbortProcessNext();
+            }
+            """
+        );
+
+        Migrate(Scanner(semantic: false));
+
+        Assert.Contains("ServiceTaskResult.FailedAbortProcessNext()", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MovesAQualifiedResultFactoryCallToV9(bool semantic)
+    {
+        var path = Write(
+            "App/Code/QualifiedTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+
+            namespace Altinn.App.Code;
+
+            public class QualifiedTask : {{V8Namespace}}.IServiceTask
+            {
+                public string Type => "qualified";
+
+                public Task<{{V8Namespace}}.ServiceTaskResult> Execute({{V8Namespace}}.ServiceTaskContext context) =>
+                    Task.FromResult<{{V8Namespace}}.ServiceTaskResult>({{V8Namespace}}.ServiceTaskResult.Success());
+            }
+            """
+        );
+        var scanner = Scanner(semantic);
+
+        Migrate(scanner);
+
+        Assert.DoesNotContain(V8Namespace, File.ReadAllText(path), StringComparison.Ordinal);
+        RunFollowingSteps(scanner);
+        AssertCompilesAgainstV9();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NamesTheStageContextInFullWhenTheAppHasAnAliasOfThatName(bool semantic)
+    {
+        Write("App/Code/Aliases.cs", "global using StageContext = System.String;\n");
+        var path = Write(
+            "App/Code/PlainTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class PlainTask : IServiceTask
+            {
+                public string Type => "plain";
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+            """
+        );
+        var scanner = Scanner(semantic);
+
+        Migrate(scanner);
+
+        Assert.Contains(
+            "Execute(global::Altinn.App.Core.Features.Process.StageContext context)",
+            File.ReadAllText(path),
+            StringComparison.Ordinal
+        );
+        RunFollowingSteps(scanner);
+        AssertCompilesAgainstV9();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LeavesATaskWithAnAbortCallUnderIf(bool semantic)
+    {
+        var path = Write(
+            "App/Code/DebugTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class DebugTask : IServiceTask
+            {
+                public string Type => "debug";
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context)
+                {
+            #if NOT_DEFINED
+                    return Task.FromResult<ServiceTaskResult>(ServiceTaskResult.FailedAbortProcessNext());
+            #endif
+                    return Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+                }
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic));
+
+        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.Contains("under #if", todo, StringComparison.Ordinal);
+        Assert.DoesNotContain("DefineExecute", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReportsTheContextInCodeUnderIfOutsideATask(bool semantic)
+    {
+        Write(
+            "App/Code/Helper.cs",
+            $$"""
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public static class Helper
+            {
+            #if NOT_DEFINED
+                public static object Copy(ServiceTaskContext context) => context;
+            #endif
+                public static object Same(ServiceTaskContext context) => context;
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic));
+
+        Assert.Contains(
+            Texts(result, UpgradeMessageStatus.Todo),
+            todo => todo.StartsWith("App/Code/Helper.cs:8: code under #if", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public void TheResultDetectorReportsAnAbortCallLeftBesideAPortedOneOnItsLine()
+    {
+        Write("App/Code/FailServiceTask.cs", FailServiceTask);
+        var scanner = Scanner(semantic: true);
+        Write(
+            "App/Code/Excluded.cs",
+            $$"""
+            using {{V8Namespace}};
+            using static {{V8Namespace}}.ServiceTaskResult;
+
+            namespace Altinn.App.Code;
+
+            public static class Excluded
+            {
+                public static object Both() => Pick(ServiceTaskResult.FailedAbortProcessNext(), FailedAbortProcessNext());
+
+                private static object Pick(object first, object second) => first;
+            }
+            """
+        );
+
+        Migrate(scanner);
+        var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
+
+        Assert.Contains(
+            Texts(result, UpgradeMessageStatus.Warning),
+            text => text.Contains("App/Code/Excluded.cs:8: FailedAbortProcessNext", StringComparison.Ordinal)
         );
     }
 

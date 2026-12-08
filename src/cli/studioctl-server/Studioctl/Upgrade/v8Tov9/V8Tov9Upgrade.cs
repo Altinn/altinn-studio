@@ -549,7 +549,7 @@ internal static class V8Tov9Upgrade
         )
         {
             UpgradeConsole.Todo(
-                $"Altinn.App references in Directory.Build.props have incompatible or unknown versions. Set compatible exact v9 versions at least {MinimumPackageVersion} there manually before updating the app's target framework, Dockerfile, and dependent projects."
+                $"Altinn.App references in Directory.Build.props have incompatible or unknown versions, or are pull request builds (.Experimental). Set the released packages at compatible exact v9 versions at least {MinimumPackageVersion} there manually before updating the app's target framework, Dockerfile, and dependent projects."
             );
             return ExitManualActionRequired;
         }
@@ -599,16 +599,23 @@ internal static class V8Tov9Upgrade
                 {
                     var name = ProjectFileRewriter.AppPackageName(build.Package);
                     var after = PinnedPackageVersion.Parse(build.Version) is { } version && version > target;
-                    UpgradeConsole.Warning(
-                        after
-                            ? $"{build.Package} {build.Version} is a pull request build of a version after {targetVersion}. "
-                                + $"Replaced it with the released {name} {targetVersion}, which does not have that pull "
-                                + "request's changes. Set a release that has them, if the app needs them."
-                            : $"{build.Package} {build.Version} is a pull request build. Replaced it with the released "
-                                + $"{name} {targetVersion}, which has that pull request's changes only if it was merged "
-                                + "before that release."
-                    );
+                    var replacedText = after
+                        ? $"{build.Package} {build.Version} is a pull request build of a version after {targetVersion}. "
+                            + $"Replaced it with the released {name} {targetVersion}, which does not have that pull "
+                            + "request's changes. Set a release that has them, if the app needs them."
+                        : $"{build.Package} {build.Version} is a pull request build. Replaced it with the released "
+                            + $"{name} {targetVersion}, which has that pull request's changes only if it was merged "
+                            + "before that release.";
+                    if (build.LeftOut.Count > 0)
+                    {
+                        replacedText +=
+                            $" Its {string.Join(", ", build.LeftOut)} was left out, as the {name} reference sets that "
+                            + "to another value. Set it there if the app needs it.";
+                    }
+
+                    UpgradeConsole.Warning(replacedText);
                 }
+
                 UpgradeConsole.Ok(
                     $"Altinn.App packages are at least {targetVersion}, target framework {frameworkPlan.TargetFramework}"
                 );

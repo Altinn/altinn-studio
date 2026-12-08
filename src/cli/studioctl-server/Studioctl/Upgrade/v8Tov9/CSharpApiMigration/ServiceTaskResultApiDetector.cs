@@ -87,18 +87,24 @@ internal sealed class ServiceTaskResultApiDetector
     /// <summary>
     /// The match at its line in the rewritten file, or null when the migration ported it. The name's occurrences are
     /// paired in order, which the rewrite keeps, counting each <c>FailedAbortProcessNext()</c> call the migration made
-    /// a <c>FailedPermanent</c> call where it was. When the rewrite changed their number, the match is kept at its line
-    /// while the rewritten file still has the name.
+    /// a <c>FailedPermanent</c> call where it was. A match stands for every occurrence on its line, and is left out
+    /// only when all of them were ported. When the rewrite changed their number, the match is kept at its line while
+    /// the rewritten file still has the name.
     /// </summary>
     private static CSharpApiMatch? InLiveFile(CSharpApiMatch match, ScannedCSharpFile pristine, ScannedCSharpFile live)
     {
         var name = match.Symbol[(match.Symbol.LastIndexOf('.') + 1)..];
         var liveNames = Occurrences(live, name);
         var pristineLines = Lines(pristine, name);
-        var index = pristineLines.IndexOf(match.Line);
-        if (index >= 0 && pristineLines.Count == liveNames.Count)
-            return liveNames[index].Ported ? null : match with { Line = liveNames[index].Line };
-        return liveNames.Any(static occurrence => !occurrence.Ported) ? match : null;
+        if (pristineLines.Count != liveNames.Count || !pristineLines.Contains(match.Line))
+            return liveNames.Any(static occurrence => !occurrence.Ported) ? match : null;
+
+        var left = Enumerable
+            .Range(0, pristineLines.Count)
+            .Where(index => pristineLines[index] == match.Line && !liveNames[index].Ported)
+            .Select(index => liveNames[index].Line)
+            .ToList();
+        return left.Count == 0 ? null : match with { Line = left[0] };
     }
 
     private static List<int> Lines(ScannedCSharpFile file, string name) =>
