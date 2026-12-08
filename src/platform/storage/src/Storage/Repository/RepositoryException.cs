@@ -87,6 +87,19 @@ public sealed class DataElementLockedException : RepositoryException
 }
 
 /// <summary>
+/// Exception thrown when the idempotency key was already used for a mutation of another instance.
+/// </summary>
+public sealed class IdempotencyKeyInstanceMismatchException : RepositoryException
+{
+    /// <summary>
+    /// Create IdempotencyKeyInstanceMismatchException with the conflict status.
+    /// </summary>
+    public IdempotencyKeyInstanceMismatchException()
+        : base("Idempotency key was already used for another instance.", HttpStatusCode.Conflict)
+    { }
+}
+
+/// <summary>
 /// Exception thrown when a data element blob version precondition does not match.
 /// </summary>
 public class DataElementBlobVersionMismatchException : RepositoryException

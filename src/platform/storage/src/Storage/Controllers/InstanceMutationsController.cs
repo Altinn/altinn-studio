@@ -95,20 +95,27 @@ public class InstanceMutationsController(
     /// (400). A data-element create, update, or delete of a data type with <c>taskIds</c> returns 409
     /// unless the instance's current task is in <c>taskIds</c>; once the process has ended, elements
     /// of a data type with <c>autoDeleteOnProcessEnd</c> may still be deleted.
+    /// A request with no operations and an idempotency key is a lookup that commits nothing and needs
+    /// only <c>write</c> on the instance. When a mutation is committed under the key it returns that
+    /// mutation's replay, 412 when the instance has moved past the version the mutation produced or
+    /// the expected instance version is not the one it was committed on, or 409 when the key belongs
+    /// to another instance. When no mutation is committed under the key it returns 204 if the version
+    /// preconditions hold, and 412 otherwise.
     /// </remarks>
     /// <param name="instanceOwnerPartyId">The party id of the instance owner.</param>
     /// <param name="instanceGuid">The id of the instance that should be mutated.</param>
     /// <param name="cancellationToken">CancellationToken</param>
     /// <param name="ifInstanceVersionMatch">Optional expected aggregate instance version.</param>
     /// <param name="ifProcessStateVersionMatch">Optional expected process-state version.</param>
-    /// <param name="idempotencyKeyHeader">Optional idempotency key. Requires an expected instance version, and is required with a caller result.</param>
-    /// <returns>The updated instance, including current blob version ids on its data elements.</returns>
+    /// <param name="idempotencyKeyHeader">Optional idempotency key. Requires an expected instance version, and is required with a caller result. With no operations in the request, the key is looked up and nothing is committed.</param>
+    /// <returns>The updated instance, including current blob version ids on its data elements. No content when a lookup finds no mutation committed under the key.</returns>
     [Authorize]
     [HttpPost]
     [DisableFormValueModelBinding]
     [RequestSizeLimit(_requestSizeLimit)]
     [Consumes("application/json", "multipart/form-data")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status400BadRequest,
@@ -182,6 +189,7 @@ public class InstanceMutationsController(
             return Problem(requestProblem);
         }
 
+        bool isReplayLookup = !HasMutationOperations(mutationRequest);
         ProblemDetails requestValidationProblem = ValidateMutationRequest(
             mutationRequest,
             preconditions,
@@ -227,10 +235,10 @@ public class InstanceMutationsController(
 
         ActionResult<InstanceMutationResponse> replayResponse =
             await TryBuildReplayMutationResponse(
-                instanceGuid,
-                snapshotVersions,
+                instance,
                 preconditions,
                 idempotencyKey,
+                isReplayLookup,
                 cancellationToken
             );
         if (replayResponse is not null)
@@ -268,6 +276,11 @@ public class InstanceMutationsController(
                     )
                 )
             );
+        }
+
+        if (isReplayLookup)
+        {
+            return NoContent();
         }
 
         ProblemDetails authorizationProblem = await AuthorizeMutationRequest(
@@ -327,17 +340,21 @@ public class InstanceMutationsController(
     }
 
     private async Task<ActionResult<InstanceMutationResponse>> TryBuildReplayMutationResponse(
-        Guid instanceGuid,
-        StorageVersions currentVersions,
+        InstanceInternal snapshot,
         VersionPreconditions preconditions,
         Guid? idempotencyKey,
+        bool isReplayLookup,
         CancellationToken cancellationToken
     )
     {
+        // A mutation with operations at the current version finds its replay when it is applied.
         if (
             idempotencyKey is null
             || preconditions.InstanceVersion is null
-            || preconditions.InstanceVersion.Value == currentVersions.InstanceVersion
+            || (
+                !isReplayLookup
+                && preconditions.InstanceVersion.Value == snapshot.Versions.InstanceVersion
+            )
         )
         {
             return null;
@@ -345,20 +362,22 @@ public class InstanceMutationsController(
 
         try
         {
-            InstanceMutationApplyResult replayAdmission =
-                await instanceMutationRepository.TryReplayAdmission(
-                    instanceGuid,
+            InstanceMutationApplyResult committedMutation =
+                await instanceMutationRepository.FindCommittedMutation(
+                    snapshot,
                     preconditions.InstanceVersion.Value,
-                    currentVersions.InstanceVersion,
-                    currentVersions.ProcessStateVersion,
                     idempotencyKey.Value,
                     cancellationToken
                 );
+            if (committedMutation is null)
+            {
+                return null;
+            }
 
             return BuildMutationResponse(
-                replayAdmission.Instance,
-                replayAdmission.CreatedDataElementIds,
-                replayAdmission.CallerResult,
+                committedMutation.Instance,
+                committedMutation.CreatedDataElementIds,
+                committedMutation.CallerResult,
                 replayed: true
             );
         }
@@ -1669,7 +1688,7 @@ public class InstanceMutationsController(
         Guid instanceGuid
     )
     {
-        if (!HasMutationOperations(request))
+        if (!HasMutationOperations(request) && idempotencyKey is null)
         {
             return InvalidMutationRequest(
                 "The mutation request must contain at least one operation."

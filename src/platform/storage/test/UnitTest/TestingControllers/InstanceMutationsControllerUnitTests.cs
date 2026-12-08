@@ -207,11 +207,9 @@ public class InstanceMutationsControllerUnitTests
         );
         fixture
             .MutationRepository.Setup(repository =>
-                repository.TryReplayAdmission(
-                    instanceGuid,
+                repository.FindCommittedMutation(
+                    fixture.InstanceInternal,
                     12,
-                    13,
-                    9,
                     idempotencyKey,
                     It.IsAny<CancellationToken>()
                 )
@@ -261,7 +259,7 @@ public class InstanceMutationsControllerUnitTests
     }
 
     [Fact]
-    public async Task CommitMutation_IdempotencyKeyWithMatchingVersion_SkipsReplayAdmissionAndUsesApplySnapshot()
+    public async Task CommitMutation_IdempotencyKeyWithMatchingVersion_SkipsFindCommittedMutationAndUsesApplySnapshot()
     {
         Guid instanceGuid = Guid.NewGuid();
         Guid idempotencyKey = Guid.NewGuid();
@@ -303,10 +301,8 @@ public class InstanceMutationsControllerUnitTests
         Assert.Equal(idempotencyKey, capturedMutation.IdempotencyKey);
         fixture.MutationRepository.Verify(
             repository =>
-                repository.TryReplayAdmission(
-                    It.IsAny<Guid>(),
-                    It.IsAny<int>(),
-                    It.IsAny<int>(),
+                repository.FindCommittedMutation(
+                    It.IsAny<InstanceInternal>(),
                     It.IsAny<int>(),
                     It.IsAny<Guid>(),
                     It.IsAny<CancellationToken>()
@@ -2242,11 +2238,9 @@ public class InstanceMutationsControllerUnitTests
         );
         fixture
             .MutationRepository.Setup(repository =>
-                repository.TryReplayAdmission(
-                    instanceGuid,
+                repository.FindCommittedMutation(
+                    fixture.InstanceInternal,
                     12,
-                    13,
-                    9,
                     idempotencyKey,
                     It.IsAny<CancellationToken>()
                 )
@@ -2270,11 +2264,9 @@ public class InstanceMutationsControllerUnitTests
         Assert.Equal("EndEvent_1", response.Instance.Process.EndEvent);
         fixture.MutationRepository.Verify(
             repository =>
-                repository.TryReplayAdmission(
-                    instanceGuid,
+                repository.FindCommittedMutation(
+                    fixture.InstanceInternal,
                     12,
-                    13,
-                    9,
                     idempotencyKey,
                     It.IsAny<CancellationToken>()
                 ),
@@ -2738,11 +2730,9 @@ public class InstanceMutationsControllerUnitTests
         InstanceMutationApplyResult replay = new(true, [], fixture.InstanceInternal, "committed");
         fixture
             .MutationRepository.Setup(repository =>
-                repository.TryReplayAdmission(
-                    instanceGuid,
+                repository.FindCommittedMutation(
+                    fixture.InstanceInternal,
                     12,
-                    13,
-                    9,
                     idempotencyKey,
                     It.IsAny<CancellationToken>()
                 )
@@ -2762,6 +2752,167 @@ public class InstanceMutationsControllerUnitTests
         InstanceMutationResponse response = Assert.IsType<InstanceMutationResponse>(ok.Value);
         Assert.True(response.Replayed);
         Assert.Equal("committed", response.CallerResult);
+    }
+
+    [Fact]
+    public async Task CommitMutation_NoOperationsUnderACommittedKey_ReturnsTheReplay()
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        Guid idempotencyKey = Guid.NewGuid();
+        AggregateMutationFixture fixture = CreateAggregateMutationFixture(
+            instanceGuid,
+            CreateAggregateInstanceInternal(instanceGuid, [], new StorageVersions(13, 9)),
+            CreateAggregateApplication(),
+            "{}"
+        );
+        fixture
+            .MutationRepository.Setup(repository =>
+                repository.FindCommittedMutation(
+                    fixture.InstanceInternal,
+                    13,
+                    idempotencyKey,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                new InstanceMutationApplyResult(true, [], fixture.InstanceInternal, "committed")
+            );
+
+        ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
+            555,
+            instanceGuid,
+            CancellationToken.None,
+            ifInstanceVersionMatch: "13",
+            idempotencyKeyHeader: idempotencyKey.ToString()
+        );
+
+        OkObjectResult ok = Assert.IsType<OkObjectResult>(result.Result);
+        InstanceMutationResponse response = Assert.IsType<InstanceMutationResponse>(ok.Value);
+        Assert.True(response.Replayed);
+        Assert.Equal("committed", response.CallerResult);
+        InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
+    }
+
+    [Fact]
+    public async Task CommitMutation_NoOperationsUnderAnUncommittedKeyAtTheExpectedVersion_ReturnsNoContent()
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        Guid idempotencyKey = Guid.NewGuid();
+        AggregateMutationFixture fixture = CreateAggregateMutationFixture(
+            instanceGuid,
+            CreateAggregateInstanceInternal(instanceGuid, [], new StorageVersions(13, 9)),
+            CreateAggregateApplication(),
+            "{}"
+        );
+        SetupNothingCommittedUnderKey(fixture, 13, idempotencyKey);
+
+        ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
+            555,
+            instanceGuid,
+            CancellationToken.None,
+            ifInstanceVersionMatch: "13",
+            ifProcessStateVersionMatch: "9",
+            idempotencyKeyHeader: idempotencyKey.ToString()
+        );
+
+        Assert.IsType<NoContentResult>(result.Result);
+        VerifyFindCommittedMutationOnce(fixture, 13, idempotencyKey);
+        InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{ "dataValues": { "status": "updated" } }""")]
+    public async Task CommitMutation_UncommittedKeyAfterTheInstanceMoved_ReturnsInstanceVersionMismatch(
+        string mutationJson
+    )
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        Guid idempotencyKey = Guid.NewGuid();
+        AggregateMutationFixture fixture = CreateAggregateMutationFixture(
+            instanceGuid,
+            CreateAggregateInstanceInternal(instanceGuid, [], new StorageVersions(13, 9)),
+            CreateAggregateApplication(),
+            mutationJson
+        );
+        SetupNothingCommittedUnderKey(fixture, 12, idempotencyKey);
+
+        ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
+            555,
+            instanceGuid,
+            CancellationToken.None,
+            ifInstanceVersionMatch: "12",
+            idempotencyKeyHeader: idempotencyKey.ToString()
+        );
+
+        ObjectResult preconditionFailed = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status412PreconditionFailed, preconditionFailed.StatusCode);
+        ProblemDetails problem = Assert.IsType<ProblemDetails>(preconditionFailed.Value);
+        Assert.Equal("instance_version_mismatch", problem.Type);
+        Assert.Equal("Instance version did not match expected version.", problem.Title);
+        Assert.Equal("13", fixture.HttpContext.Response.Headers[StorageHeaders.InstanceVersion]);
+        Assert.Equal("9", fixture.HttpContext.Response.Headers[StorageHeaders.ProcessStateVersion]);
+        VerifyFindCommittedMutationOnce(fixture, 12, idempotencyKey);
+        InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
+    }
+
+    [Fact]
+    public async Task CommitMutation_NoOperationsUnderAnUncommittedKeyAfterTheProcessStateMoved_ReturnsProcessStateVersionMismatch()
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        Guid idempotencyKey = Guid.NewGuid();
+        AggregateMutationFixture fixture = CreateAggregateMutationFixture(
+            instanceGuid,
+            CreateAggregateInstanceInternal(instanceGuid, [], new StorageVersions(13, 9)),
+            CreateAggregateApplication(),
+            "{}"
+        );
+        SetupNothingCommittedUnderKey(fixture, 13, idempotencyKey);
+
+        ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
+            555,
+            instanceGuid,
+            CancellationToken.None,
+            ifInstanceVersionMatch: "13",
+            ifProcessStateVersionMatch: "8",
+            idempotencyKeyHeader: idempotencyKey.ToString()
+        );
+
+        ObjectResult preconditionFailed = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status412PreconditionFailed, preconditionFailed.StatusCode);
+        ProblemDetails problem = Assert.IsType<ProblemDetails>(preconditionFailed.Value);
+        Assert.Equal("process_state_version_mismatch", problem.Type);
+        Assert.Equal("13", fixture.HttpContext.Response.Headers[StorageHeaders.InstanceVersion]);
+        Assert.Equal("9", fixture.HttpContext.Response.Headers[StorageHeaders.ProcessStateVersion]);
+        VerifyFindCommittedMutationOnce(fixture, 13, idempotencyKey);
+        InstanceMutationAsserts.VerifyApplyNever(fixture.MutationRepository);
+    }
+
+    [Fact]
+    public async Task CommitMutation_NoOperationsWithoutAnIdempotencyKey_ReturnsBadRequest()
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        AggregateMutationFixture fixture = CreateAggregateMutationFixture(
+            instanceGuid,
+            CreateAggregateInstanceInternal(instanceGuid, [], new StorageVersions(13, 9)),
+            CreateAggregateApplication(),
+            "{}"
+        );
+
+        ActionResult<InstanceMutationResponse> result = await fixture.Sut.CommitMutation(
+            555,
+            instanceGuid,
+            CancellationToken.None,
+            ifInstanceVersionMatch: "13"
+        );
+
+        await AssertMutationProblemAsync(
+            result.Result,
+            StatusCodes.Status400BadRequest,
+            "invalid_mutation_request",
+            "The mutation request must contain at least one operation."
+        );
+        fixture.MutationRepository.VerifyNoOtherCalls();
     }
 
     public static TheoryData<bool, string, string> InvalidCallerResults()
@@ -3278,11 +3429,9 @@ public class InstanceMutationsControllerUnitTests
         fixture.Pdp.SetupPermitAction("sign", false);
         fixture
             .MutationRepository.Setup(repository =>
-                repository.TryReplayAdmission(
-                    instanceGuid,
+                repository.FindCommittedMutation(
+                    fixture.InstanceInternal,
                     12,
-                    13,
-                    9,
                     idempotencyKey,
                     It.IsAny<CancellationToken>()
                 )
@@ -3303,11 +3452,9 @@ public class InstanceMutationsControllerUnitTests
         Assert.True(response.Replayed);
         fixture.MutationRepository.Verify(
             repository =>
-                repository.TryReplayAdmission(
-                    instanceGuid,
+                repository.FindCommittedMutation(
+                    fixture.InstanceInternal,
                     12,
-                    13,
-                    9,
                     idempotencyKey,
                     It.IsAny<CancellationToken>()
                 ),
@@ -3807,11 +3954,9 @@ public class InstanceMutationsControllerUnitTests
         );
         fixture
             .MutationRepository.Setup(repository =>
-                repository.TryReplayAdmission(
-                    instanceGuid,
+                repository.FindCommittedMutation(
+                    fixture.InstanceInternal,
                     12,
-                    13,
-                    9,
                     idempotencyKey,
                     It.IsAny<CancellationToken>()
                 )
@@ -6267,6 +6412,42 @@ public class InstanceMutationsControllerUnitTests
         Mock<IPDP> Pdp,
         Mock<IProcessAuthorizer> ProcessAuthorizer
     );
+
+    private static void SetupNothingCommittedUnderKey(
+        AggregateMutationFixture fixture,
+        int expectedInstanceVersion,
+        Guid idempotencyKey
+    )
+    {
+        fixture
+            .MutationRepository.Setup(repository =>
+                repository.FindCommittedMutation(
+                    fixture.InstanceInternal,
+                    expectedInstanceVersion,
+                    idempotencyKey,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync((InstanceMutationApplyResult)null);
+    }
+
+    private static void VerifyFindCommittedMutationOnce(
+        AggregateMutationFixture fixture,
+        int expectedInstanceVersion,
+        Guid idempotencyKey
+    )
+    {
+        fixture.MutationRepository.Verify(
+            repository =>
+                repository.FindCommittedMutation(
+                    fixture.InstanceInternal,
+                    expectedInstanceVersion,
+                    idempotencyKey,
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+    }
 
     private static async Task AssertMutationProblemAsync(
         IActionResult result,
