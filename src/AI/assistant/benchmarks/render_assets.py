@@ -13,13 +13,7 @@ from .planner import ASSETS_DIR
 
 
 def main() -> int:
-    try:
-        # Not a dependency of the project, so Pyright cannot resolve it.
-        from playwright.sync_api import sync_playwright  # pyright: ignore[reportMissingImports]
-    except ImportError as error:
-        raise SystemExit(
-            "Playwright is missing. Run: uv run --with playwright python -m benchmarks.render_assets"
-        ) from error
+    from playwright.sync_api import sync_playwright  # pyright: ignore[reportMissingImports]
 
     # Leaving the block stops Playwright, which closes the browser.
     with sync_playwright() as playwright:

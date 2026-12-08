@@ -500,16 +500,8 @@ BEHAVIORS = (
         "app-builds",
         "build",
         text="The generated app builds",
-        checks=(
-            "dotnet build of the app, in the .NET SDK image of the template's Dockerfile. The analyzers of the app "
-            "library run in the build. In v9 they report errors in applicationmetadata.json, process.bpmn, the "
-            "policy and the configuration of each task."
-        ),
-        blind=(
-            "The v8 library has almost no analyzers, so a v8 build checks little more than the C# code. The rules "
-            "come with the library version of the template, so a template update can move this score. The build "
-            "does not run the app."
-        ),
+        checks="dotnet build of the app, with the analyzers of the app library, in the SDK image of the template.",
+        blind="The v8 library has almost no analyzers, and the build does not run the app.",
         evaluator="bench_app_builds",
         fix=Fix(
             kind="coverage",

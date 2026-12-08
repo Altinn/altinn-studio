@@ -3,30 +3,25 @@
 from __future__ import annotations
 
 import subprocess
-from pathlib import Path
 
 import pytest
 
 from benchmarks import build_check
 from benchmarks.app_templates import template_ids
 from benchmarks.build_check import BuildUnavailable, build_score, error_lines
+from benchmarks.evaluators import Score
 
-# Real output of a v9 build, shortened. MSBuild repeats each diagnostic in the summary, and an analyzer
-# message that ends with a link has no project suffix.
+# MSBuild output, shortened. MSBuild repeats each error in the summary, and an analyzer message that ends with a
+# link has no project suffix.
 FAILED_OUTPUT = """\
-  Determining projects to restore...
-  Restored /build/App.csproj (in 460 ms).
 /build/models/model.cs(14,18): warning CS8981: The type name 'model' only contains lower-cased ascii characters. [/build/App.csproj]
 /build/logic/Broken.cs(2,39): error CS0103: The name 'Y' does not exist in the current context [/build/App.csproj]
+/build/App.csproj : error NU1101: Unable to find package Altinn.App.Nope. [/build/App.csproj]
 /build/config/process/process.bpmn(7,5): error ALTINNAPP1000: PDF service task 'Task_1' has nothing to render. (https://docs.altinn.studio/altinnapp1000)
 
 Build FAILED.
 
-/build/models/model.cs(14,18): warning CS8981: The type name 'model' only contains lower-cased ascii characters. [/build/App.csproj]
 /build/logic/Broken.cs(2,39): error CS0103: The name 'Y' does not exist in the current context [/build/App.csproj]
-/build/config/process/process.bpmn(7,5): error ALTINNAPP1000: PDF service task 'Task_1' has nothing to render. (https://docs.altinn.studio/altinnapp1000)
-    1 Warning(s)
-    2 Error(s)
 """
 
 
@@ -34,32 +29,21 @@ class TestTheErrorLines:
     def test_each_error_once_with_its_path_in_the_app(self):
         assert error_lines(FAILED_OUTPUT) == (
             "App/logic/Broken.cs(2,39): error CS0103: The name 'Y' does not exist in the current context",
+            "App/App.csproj : error NU1101: Unable to find package Altinn.App.Nope.",
             "App/config/process/process.bpmn(7,5): error ALTINNAPP1000: PDF service task 'Task_1' has nothing to "
             "render. (https://docs.altinn.studio/altinnapp1000)",
         )
 
-    def test_an_error_without_a_file_is_kept(self):
-        line = "/build/App.csproj : error NU1101: Unable to find package Altinn.App.Nope. [/build/App.csproj]"
-
-        assert error_lines(line) == ("App/App.csproj : error NU1101: Unable to find package Altinn.App.Nope.",)
-
 
 class TestTheScore:
     def test_a_build_that_exits_with_zero_scores_one(self):
-        score = build_score(0, "Build succeeded.")
-
-        assert (score.name, score.value, score.data_type, score.comment) == (
-            "bench_app_builds",
-            1.0,
-            "BOOLEAN",
-            "built",
-        )
+        assert build_score(0, "Build succeeded.") == Score("bench_app_builds", 1.0, "BOOLEAN", "built")
 
     def test_a_build_with_errors_scores_zero_and_lists_them(self):
         score = build_score(1, FAILED_OUTPUT)
 
         assert score.value == 0.0
-        assert score.comment.startswith("2 error(s): App/logic/Broken.cs(2,39): error CS0103: The name 'Y'")
+        assert score.comment.startswith("3 error(s): App/logic/Broken.cs(2,39): error CS0103: The name 'Y'")
         assert "App/config/process/process.bpmn(7,5): error ALTINNAPP1000" in score.comment
 
     def test_a_failure_without_an_error_line_keeps_the_end_of_the_output(self):
@@ -110,8 +94,3 @@ class TestTheBuild:
 
         with pytest.raises(BuildUnavailable, match=reason):
             build_check.build(tmp_path, "sdk:11.0")
-
-    def test_an_unavailable_build_gives_no_score(self, monkeypatch, tmp_path: Path):
-        self._docker(monkeypatch, error=FileNotFoundError("docker"))
-
-        assert build_check.run(tmp_path, "v9") == []

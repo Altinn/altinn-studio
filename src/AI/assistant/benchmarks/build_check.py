@@ -52,19 +52,9 @@ def sdk_image(template: str) -> str:
 
 def build(app_dir: Path, image: str) -> tuple[int, str]:
     """The exit code and the output of the build."""
-    command = [
-        "docker",
-        "run",
-        "--rm",
-        "--volume",
-        f"{app_dir.resolve()}:/src:ro",
-        "--volume",
-        f"{NUGET_VOLUME}:/root/.nuget/packages",
-        image,
-        "sh",
-        "-c",
-        f"cp -r /src/App {BUILD_DIR} && dotnet build {BUILD_DIR}App.csproj --nologo -tl:off",
-    ]
+    mounts = ["--volume", f"{app_dir.resolve()}:/src:ro", "--volume", f"{NUGET_VOLUME}:/root/.nuget/packages"]
+    script = f"cp -r /src/App {BUILD_DIR} && dotnet build {BUILD_DIR}App.csproj --nologo -tl:off"
+    command = ["docker", "run", "--rm", *mounts, image, "sh", "-c", script]
     try:
         completed = subprocess.run(command, capture_output=True, text=True, timeout=BUILD_TIMEOUT_SECONDS)
     except FileNotFoundError as error:
