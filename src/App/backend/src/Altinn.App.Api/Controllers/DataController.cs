@@ -904,6 +904,13 @@ public class DataController : ControllerBase
             throw;
         }
 
+        if (string.IsNullOrEmpty(dataElement.Filename))
+        {
+            // File(...) only sends Content-Disposition when there is a filename. Always send it,
+            // so browsers never render a stored element inline.
+            Response.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment").ToString();
+        }
+
         return File(dataStream, dataElement.ContentType, dataElement.Filename);
     }
 
