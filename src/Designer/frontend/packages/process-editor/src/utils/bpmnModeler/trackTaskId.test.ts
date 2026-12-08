@@ -21,7 +21,7 @@ const plainTask = { id: 'Task_1', businessObject: {} } as unknown as TaskElement
 const openEditorWith = (...elements: TaskElement[]): void => {
   const elementRegistry = {
     get: (id: string) => elements.find((element) => element.id === id),
-    find: (match: (element: TaskElement) => boolean) => elements.find(match),
+    filter: (match: (element: TaskElement) => boolean) => elements.filter(match),
   };
   const modeler = { get: () => elementRegistry } as unknown as BpmnModeler;
   vi.spyOn(BpmnModelerInstance, 'getExistingInstance').mockReturnValue(modeler);
@@ -82,6 +82,25 @@ describe('trackTaskId', () => {
       openEditorWith(task);
       const getTaskId = trackTaskId(task, noSavedBpmn);
       openEditorWith(signingTask('Task_1', 'signature-other'));
+
+      expect(await getTaskId()).toBeUndefined();
+    });
+
+    it('returns its own id when a copy of it is in the process', async () => {
+      const copy = signingTask('Task_2', 'signature-abc');
+      openEditorWith(task, copy);
+
+      expect(await trackTaskId(task, noSavedBpmn)()).toBe('Task_1');
+      expect(await trackTaskId(copy, noSavedBpmn)()).toBe('Task_2');
+    });
+
+    it('returns undefined when it cannot tell the task from a copy', async () => {
+      openEditorWith(task);
+      const getTaskId = trackTaskId(task, noSavedBpmn);
+      openEditorWith(
+        signingTask('Task_1', 'signature-abc'),
+        signingTask('Task_2', 'signature-abc'),
+      );
 
       expect(await getTaskId()).toBeUndefined();
     });

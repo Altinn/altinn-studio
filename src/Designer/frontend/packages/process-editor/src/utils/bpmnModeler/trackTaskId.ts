@@ -18,7 +18,8 @@ const getSignatureDataType = (
 /**
  * Returns a function that gives the task's id when it is called, or undefined once the task has been removed. A signing
  * task is found by its signature data type, which is generated for it, so it is found after a rename and after the
- * editor has been closed or opened again. While the editor is closed, the saved process is read.
+ * editor has been closed or opened again. While the editor is closed, the saved process is read. A pasted task keeps
+ * the signature data type of the task it was copied from, so when several tasks have it, none of them is chosen.
  */
 export function trackTaskId(
   task: TaskElement,
@@ -34,9 +35,11 @@ export function trackTaskId(
     }
     if (modeler) {
       const elementRegistry: ElementRegistry = modeler.get('elementRegistry');
-      return elementRegistry.find(
+      if (elementRegistry.get(task.id) === task) return task.id;
+      const matches = elementRegistry.filter(
         (element) => getSignatureDataType(element.businessObject) === signatureDataType,
-      )?.id;
+      );
+      return matches.length === 1 ? matches[0].id : undefined;
     }
     const savedBpmn = await getSavedBpmn().catch((): undefined => undefined);
     return savedBpmn === undefined
@@ -50,10 +53,11 @@ function findTaskIdBySignatureDataType(
   signatureDataType: string,
 ): string | undefined {
   const document = new DOMParser().parseFromString(bpmnXml, 'application/xml');
-  const match = Array.from(document.getElementsByTagNameNS('*', 'signatureDataType')).find(
+  const matches = Array.from(document.getElementsByTagNameNS('*', 'signatureDataType')).filter(
     (element) => element.textContent?.trim() === signatureDataType,
   );
-  let element = match?.parentElement;
+  if (matches.length !== 1) return undefined;
+  let element = matches[0].parentElement;
   while (element && element.localName !== 'task') element = element.parentElement;
   return element?.getAttribute('id') ?? undefined;
 }
