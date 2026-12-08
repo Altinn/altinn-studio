@@ -21,7 +21,7 @@ export class PaymentPolicyBuilder {
   }
 
   // Saving in the Policy tab rewrites rule ids to "urn:altinn:example:ruleid:<last segment>", so match the ending.
-  // The resource check keeps a task whose id ends with "-service-owner" from matching another task's rule.
+  // Only a rule that names the task as a resource belongs to it.
   public isPolicyRuleForTask(
     rule: Pick<PolicyRule, 'ruleId' | 'resources'>,
     taskId: string,
@@ -48,8 +48,10 @@ export class PaymentPolicyBuilder {
     return `urn:altinn:resource:app_${this.org}_${this.app}:policyid:1${ruleIdTaskSegment}${taskId}`;
   }
 
+  // A task id cannot contain "@", so this id cannot equal the rule id of another task. The Policy tab keeps it whole,
+  // since it keeps everything after the last ":".
   private buildServiceOwnerRuleId(taskId: string): string {
-    return `${this.buildRuleId(taskId)}-service-owner`;
+    return `${this.buildRuleId(taskId)}@service-owner`;
   }
 
   private buildResources(taskId: string): string[] {

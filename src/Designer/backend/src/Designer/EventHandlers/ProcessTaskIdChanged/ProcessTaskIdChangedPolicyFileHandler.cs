@@ -14,9 +14,9 @@ namespace Altinn.Studio.Designer.EventHandlers.ProcessTaskIdChanged;
 
 public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<ProcessTaskIdChangedEvent>
 {
-    // PaymentPolicyBuilder ends the ids of a task's rules with ":ruleid:{taskId}" and ":ruleid:{taskId}-service-owner".
+    // PaymentPolicyBuilder ends the ids of a task's rules with ":ruleid:{taskId}" and ":ruleid:{taskId}@service-owner".
     private const string RuleIdTaskSegmentPrefix = ":ruleid:";
-    private const string ServiceOwnerRuleIdSuffix = "-service-owner";
+    private const string ServiceOwnerRuleIdSuffix = "@service-owner";
 
     private readonly IFileSyncHandlerExecutor _fileSyncHandlerExecutor;
     private readonly IRepository _repository;
@@ -114,8 +114,8 @@ public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<Proces
         return hasChanges;
     }
 
-    // Only a rule that names the task as a resource belongs to it. Without this check, renaming a task called
-    // "A-service-owner" or "signature-access" would also rename the rule of task A or the signature-access rule.
+    // Only a rule that names the task as a resource belongs to it. Without this check, renaming a task would also
+    // rename any other rule whose id happens to end with the task id.
     private static string RenameTaskRuleId(PolicyRule rule, string oldId, string newId)
     {
         if (rule.RuleId is null || rule.Resources?.Exists(r => r.Contains($"urn:altinn:task:{oldId}")) != true)

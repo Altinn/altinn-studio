@@ -69,7 +69,7 @@ public class PolicyFileSyncTaskIdTests
         );
 
         Assert.Contains($"urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:{newId}", ruleIds);
-        Assert.Contains($"urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:{newId}-service-owner", ruleIds);
+        Assert.Contains($"urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:{newId}@service-owner", ruleIds);
         Assert.Contains(descriptions, description => description.EndsWith($"when it is in {newId}"));
 
         Assert.Contains("urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:Task_10", ruleIds);
@@ -86,7 +86,7 @@ public class PolicyFileSyncTaskIdTests
         List<string> ruleIds = rules.ConvertAll(RuleId);
         Assert.Contains("urn:altinn:example:ruleid:Task_2", ruleIds);
         Assert.Contains("urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:Task_1", ruleIds);
-        Assert.Contains("urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:Task_1-service-owner", ruleIds);
+        Assert.Contains("urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:Task_1@service-owner", ruleIds);
         AssertEveryRuleIdEndsWithItsTask(rules);
     }
 
@@ -145,7 +145,7 @@ public class PolicyFileSyncTaskIdTests
             string ruleId = RuleId(rule);
             Assert.True(
                 ruleId.EndsWith($":ruleid:{task}", StringComparison.Ordinal)
-                    || ruleId.EndsWith($":ruleid:{task}-service-owner", StringComparison.Ordinal),
+                    || ruleId.EndsWith($":ruleid:{task}@service-owner", StringComparison.Ordinal),
                 $"{ruleId} does not end with its task {task}"
             );
         }

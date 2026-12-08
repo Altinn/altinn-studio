@@ -13,7 +13,7 @@ describe('PaymentPolicyBuilder', () => {
       rules: [
         {
           ruleId:
-            'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testTaskId-service-owner',
+            'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testTaskId@service-owner',
           description:
             'Rule that lets the service owner confirm a completed payment for testOrg/testApp when it is in payment task',
           subject: [serviceOwnerSubject],
@@ -34,6 +34,15 @@ describe('PaymentPolicyBuilder', () => {
   it('builds no rule for anyone but the service owner', () => {
     const { rules } = new PaymentPolicyBuilder(org, app).getDefaultPaymentPolicy(taskId);
     rules.forEach((rule) => expect(rule.subject).toEqual([serviceOwnerSubject]));
+  });
+
+  it('gives the service-owner rule an id that no rule of another task can have', () => {
+    const paymentPolicyBuilder = new PaymentPolicyBuilder(org, app);
+    const [serviceOwnerRule] = paymentPolicyBuilder.getDefaultPaymentPolicy(taskId).rules;
+
+    expect(paymentPolicyBuilder.getPolicyRuleIds(`${taskId}-service-owner`)).not.toContain(
+      serviceOwnerRule.ruleId,
+    );
   });
 
   it('gives the ids of the rules it builds and of the end-user rule older apps have', () => {

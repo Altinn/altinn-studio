@@ -111,7 +111,7 @@
       </xacml:AnyOf>
     </xacml:Target>
   </xacml:Rule>
-  <xacml:Rule RuleId="urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:Task_1-service-owner" Effect="Permit">
+  <xacml:Rule RuleId="urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:Task_1@service-owner" Effect="Permit">
     <xacml:Description>Rule that lets the service owner confirm a completed payment for ttd/empty-app when it is in payment task</xacml:Description>
     <xacml:Target>
       <xacml:AnyOf>
