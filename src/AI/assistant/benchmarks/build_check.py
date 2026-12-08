@@ -1,9 +1,10 @@
-"""Builds the app that the assistant made for an e2e item, as the deploy build does, and gives the build a score."""
+"""Builds the app that the assistant made for an e2e item in the SDK image of the deploy build, and gives it a score."""
 
 from __future__ import annotations
 
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 from .app_templates import template_source
@@ -17,6 +18,8 @@ BUILD_TIMEOUT_SECONDS = 15 * 60
 NUGET_VOLUME = "assistant-bench-nuget"
 # The exit code of `docker run` when Docker, and not the command in the container, failed.
 DOCKER_RUN_FAILED = 125
+# The exit code that timeout(1) gives. The build check uses it when the build takes too long.
+TIMED_OUT = 124
 # NuGet could not reach a package source, which is not a fault of the app.
 NUGET_UNREACHABLE = "NU1301"
 COMMENT_MAX_CHARS = 2000
@@ -52,15 +55,20 @@ def sdk_image(template: str) -> str:
 
 def build(app_dir: Path, image: str) -> tuple[int, str]:
     """The exit code and the output of the build."""
+    container = f"assistant-bench-build-{uuid.uuid4().hex}"
     mounts = ["--volume", f"{app_dir.resolve()}:/src:ro", "--volume", f"{NUGET_VOLUME}:/root/.nuget/packages"]
     script = f"cp -r /src/App {BUILD_DIR} && dotnet build {BUILD_DIR}App.csproj --nologo -tl:off"
-    command = ["docker", "run", "--rm", *mounts, image, "sh", "-c", script]
+    command = ["docker", "run", "--rm", "--name", container, *mounts, image, "sh", "-c", script]
     try:
-        completed = subprocess.run(command, capture_output=True, text=True, timeout=BUILD_TIMEOUT_SECONDS)
+        completed = subprocess.run(
+            command, capture_output=True, encoding="utf-8", errors="replace", timeout=BUILD_TIMEOUT_SECONDS
+        )
     except FileNotFoundError as error:
         raise BuildUnavailable("docker is not installed") from error
-    except subprocess.TimeoutExpired as error:
-        raise BuildUnavailable(f"the build took more than {BUILD_TIMEOUT_SECONDS} s") from error
+    except subprocess.TimeoutExpired:
+        # The timeout stops only the docker client, so the container is still building.
+        subprocess.run(["docker", "rm", "--force", container], capture_output=True)
+        return TIMED_OUT, ""
     if completed.returncode == DOCKER_RUN_FAILED:
         raise BuildUnavailable(f"docker could not run {image}: {_last_line(completed.stderr)}")
     if completed.returncode != 0 and NUGET_UNREACHABLE in completed.stdout:
@@ -77,6 +85,8 @@ def error_lines(output: str) -> tuple[str, ...]:
 def build_score(exit_code: int, output: str) -> Score:
     if exit_code == 0:
         comment = "built"
+    elif exit_code == TIMED_OUT:
+        comment = f"the build took more than {BUILD_TIMEOUT_SECONDS} s"
     elif errors := error_lines(output):
         comment = f"{len(errors)} error(s): " + " | ".join(errors)
     else:

@@ -66,7 +66,7 @@ class TestTheBuild:
 
         def run(command, **_kwargs):
             calls.append(command)
-            if error:
+            if error and len(calls) == 1:
                 raise error
             return subprocess.CompletedProcess(command, returncode, stdout, "Error: image not known")
 
@@ -85,7 +85,7 @@ class TestTheBuild:
         ("docker", "reason"),
         [
             ({"error": FileNotFoundError("docker")}, "docker is not installed"),
-            ({"returncode": 125}, "docker could not run sdk:11.0: Error: image not known"),
+            ({"returncode": build_check.DOCKER_RUN_FAILED}, "docker could not run sdk:11.0: Error: image not known"),
             ({"returncode": 1, "stdout": "App.csproj : error NU1301: Unable to load the service index"}, "NuGet"),
         ],
     )
@@ -94,3 +94,13 @@ class TestTheBuild:
 
         with pytest.raises(BuildUnavailable, match=reason):
             build_check.build(tmp_path, "sdk:11.0")
+
+    def test_a_build_that_takes_too_long_scores_zero_and_its_container_is_removed(self, monkeypatch, tmp_path):
+        calls = self._docker(monkeypatch, error=subprocess.TimeoutExpired("docker", build_check.BUILD_TIMEOUT_SECONDS))
+
+        score = build_score(*build_check.build(tmp_path, "sdk:11.0"))
+
+        container = calls[0][calls[0].index("--name") + 1]
+        assert calls[1] == ["docker", "rm", "--force", container]
+        assert score.value == 0.0
+        assert score.comment == "the build took more than 900 s"
