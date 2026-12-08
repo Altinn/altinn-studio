@@ -100,7 +100,8 @@ for it. The failed run's `error.type` says why:
 
 - `credential_invalid` or `vault_refused`: the service principal is wrong, or may not list and get the vault's
   secrets.
-- `vault_unreachable` or `vault_throttled`: the vault did not answer. The next poll tries again.
+- `vault_unreachable`: the vault did not answer. The next poll tries again.
+- `vault_throttled`: the vault limited the operator's requests. The next poll tries again.
 - `credential_changed`: the credential changed while the operator listed the vault. The run tries again with the new
   one.
 - `secret_unreadable`: the vault listed a secret but did not give it. Only the apps that read it wait.
@@ -110,7 +111,8 @@ for it. The failed run's `error.type` says why:
 - `app_release_deployment_unreadable`: the operator cannot read the app release deployment on the app's
   `HelmRelease`.
 
-To see which keys an app gets, without their values, replace the placeholders and run:
+To see which keys an app gets, without their values, replace the placeholders and run the command below. For a long
+release name, the Secret's name is cut like the chart's names, and the app's pod template has it.
 
 ```sh
 kubectl -n default get secret '<org>-<app>-deployment-app-secrets' -o json \
