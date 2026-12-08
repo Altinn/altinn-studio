@@ -274,17 +274,17 @@ spec:
         # Our metrics go to Victoria only, not to Application Insights.
         metrics/studio:
           receivers: [routing/metrics]
-          processors: [resource/route, filter/metrics_allowlist, batch]
+          processors: [resource/route, filter/metrics_allowlist, batch/metrics]
           exporters: [otlp_http/victoria]
         # Apps' metrics go to the service owner's Application Insights, all of them, as the
         # .NET exporter sends them today, and an allowlist of them to Victoria.
         metrics/apps:
           receivers: [routing/metrics]
-          processors: [resource/route, interval/apps, cumulative_to_delta/apps, batch]
+          processors: [resource/route, interval/apps, cumulative_to_delta/apps, batch/metrics]
           exporters: [azure_monitor/apps]
         metrics/apps_victoria:
           receivers: [routing/metrics]
-          processors: [resource/route, filter/apps_metrics_allowlist, transform/apps_metrics, batch]
+          processors: [resource/route, filter/apps_metrics_allowlist, transform/apps_metrics, batch/metrics]
           exporters: [otlp_http/apps_victoria]
         metrics/unrouted:
           receivers: [routing/metrics]

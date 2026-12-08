@@ -94,13 +94,9 @@ def task_for(
         from .planner import ITEM_EVALUATORS as PLANNER_EVALUATORS
         from .planner import PlannerTask
 
-        model = args.model or role_model("planner")
+        model = role_model("planner")
         entry = registry.by_name(dataset.name)
-        task = PlannerTask(
-            prompt_name=entry.prompt_name,
-            model=model,
-            user_template=entry.user_template,
-        )
+        task = PlannerTask(prompt_name=entry.prompt_name, user_template=entry.user_template)
         return (
             task,
             PLANNER_EVALUATORS,
@@ -113,15 +109,14 @@ def task_for(
         from .decisions import SCORE_NAMES as DECISION_SCORE_NAMES
         from .decisions import DecisionTask
 
-        # --model does not apply, see DECISION_MODEL.
         model = role_model("decision")
         return DecisionTask(model=model), DECISION_EVALUATORS, list(DECISION_SCORE_NAMES), model
 
     if dataset.kind == "prompt":
         raise SystemExit(f"{dataset.name}: nothing runs a prompt eval")
 
-    task = GenerationTask(role=args.role, max_tokens=args.max_tokens, model=args.model)
-    model = args.model or role_model(args.role)
+    task = GenerationTask(role=args.role, max_tokens=args.max_tokens)
+    model = role_model(args.role)
     return task, ITEM_EVALUATORS, list(GENERATION_SCORE_NAMES), model
 
 
@@ -129,13 +124,7 @@ def role_model(role: str) -> str:
     """The model the role resolves to, so a run is attributable without a stack."""
     from shared.config.base_config import resolved_role_models
 
-    resolved = resolved_role_models()
-    if role in resolved:
-        return resolved[role]
-
-    from agents.core.llm_adapter import build_adapter
-
-    return build_adapter(role).model
+    return resolved_role_models()[role]
 
 
 def _item_id(item: object, index: int) -> str:

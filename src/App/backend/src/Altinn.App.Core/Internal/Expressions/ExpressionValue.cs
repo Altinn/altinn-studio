@@ -219,24 +219,6 @@ public readonly struct ExpressionValue : IEquatable<ExpressionValue>
     }
 
     /// <summary>
-    /// Convert the value to the relevant CLR type
-    /// </summary>
-    [Obsolete(
-        "ToObject is not type safe and should be avoided. Use the type-specific properties or TryDeserialize<T> instead.",
-        error: false
-    )]
-    public object? ToObject() =>
-        ValueKind switch
-        {
-            JsonValueKind.Null => null,
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.String => String,
-            JsonValueKind.Number => Number,
-            _ => throw new InvalidOperationException("Invalid value kind"),
-        };
-
-    /// <summary>
     /// Get the type of json value this represents
     /// </summary>
     public JsonValueKind ValueKind { get; }

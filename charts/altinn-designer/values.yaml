@@ -99,6 +99,10 @@ environmentVariables:
       value: "90"
     - name: SchedulingSettings__RepositoryCleanup__MaxRepositoriesPerRun
       value: "200"
+    - name: SchedulingSettings__RepositoryCleanup__MaxLeftoversPerRun
+      value: "2000"
+    - name: SchedulingSettings__RepositoryCleanup__LeftoverGracePeriodHours
+      value: "24"
     - name: SchedulingSettings__RepositoryCleanup__DeletionRetryAttempts
       value: "3"
     - name: SchedulingSettings__RepositoryCleanup__DeletionRetryDelayMilliseconds
@@ -199,6 +203,10 @@ environmentVariables:
       value: "90"
     - name: SchedulingSettings__RepositoryCleanup__MaxRepositoriesPerRun
       value: "200"
+    - name: SchedulingSettings__RepositoryCleanup__MaxLeftoversPerRun
+      value: "1500"
+    - name: SchedulingSettings__RepositoryCleanup__LeftoverGracePeriodHours
+      value: "24"
     - name: SchedulingSettings__RepositoryCleanup__DeletionRetryAttempts
       value: "3"
     - name: SchedulingSettings__RepositoryCleanup__DeletionRetryDelayMilliseconds
@@ -297,6 +305,10 @@ environmentVariables:
       value: "90"
     - name: SchedulingSettings__RepositoryCleanup__MaxRepositoriesPerRun
       value: "200"
+    - name: SchedulingSettings__RepositoryCleanup__MaxLeftoversPerRun
+      value: "1500"
+    - name: SchedulingSettings__RepositoryCleanup__LeftoverGracePeriodHours
+      value: "24"
     - name: SchedulingSettings__RepositoryCleanup__DeletionRetryAttempts
       value: "3"
     - name: SchedulingSettings__RepositoryCleanup__DeletionRetryDelayMilliseconds

@@ -47,7 +47,7 @@ index's schema.
 
 ```sh
 fleet query "SELECT org, app FROM prod.apps p JOIN tt02.apps t USING (org, app)
-             WHERE p.contract = 'v8' AND t.contract = 'v9'"
+             WHERE p.generation = 'v8' AND t.generation = 'v9'"
 ```
 
 In an Agent, the copies are in `/home/agent/code/.reference/altinn-apps/prod` and `tt02`, as old as the Agent. Their

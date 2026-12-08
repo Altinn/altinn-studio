@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -252,7 +253,7 @@ func mustKeyVaultClient(vaultURL string) *azsecrets.Client {
 		failf("Failed to get Azure credentials: %v\n", err)
 	}
 
-	client, err := azsecrets.NewClient(vaultURL, cred, nil)
+	client, err := config.NewKeyVaultClient(vaultURL, cred)
 	if err != nil {
 		failf("Failed to create Key Vault client: %v\n", err)
 	}
@@ -478,8 +479,8 @@ func createClient() {
 }
 
 func createJwk() {
-	// Create a new flag set for the create jwk subcommand
 	fs := flag.NewFlagSet("create jwk", flag.ExitOnError)
+	alg := fs.String("alg", crypto.DefaultSignatureAlgorithmName(), "Signature algorithm (RS256, RS384, or RS512)")
 	var certOrg string
 	var certOU string
 	var certCN string
@@ -503,7 +504,19 @@ func createJwk() {
 
 	notAfter := parseNotAfter(notAfterStr)
 
-	_, cryptoService := setupBaseServices()
+	var certAlgo x509.SignatureAlgorithm
+	switch *alg {
+	case string(jose.RS256):
+		certAlgo = x509.SHA256WithRSA
+	case string(jose.RS384):
+		certAlgo = x509.SHA384WithRSA
+	case string(jose.RS512):
+		certAlgo = x509.SHA512WithRSA
+	default:
+		fmt.Fprintf(os.Stderr, "Invalid -alg %q: expected RS256, RS384, or RS512\n", *alg)
+		os.Exit(1)
+	}
+	cryptoService := crypto.NewService(opclock.NewRealClock(), rand.Reader, certAlgo, crypto.DefaultKeySizeBits)
 
 	certSubject := crypto.CertSubject{
 		Organization:       certOrg,
@@ -514,8 +527,8 @@ func createJwk() {
 	// Print crypto constants if verbose
 	if verbose {
 		fmt.Fprintf(os.Stderr, "Crypto configuration:\n")
-		fmt.Fprintf(os.Stderr, "Signature Algorithm: %s\n", crypto.DefaultSignatureAlgorithmName())
-		fmt.Fprintf(os.Stderr, "X.509 Signature Algorithm: %v\n", crypto.DefaultX509SignatureAlgo)
+		fmt.Fprintf(os.Stderr, "Signature Algorithm: %s\n", *alg)
+		fmt.Fprintf(os.Stderr, "X.509 Signature Algorithm: %v\n", certAlgo)
 		fmt.Fprintf(os.Stderr, "Key Size (bits): %d\n", crypto.DefaultKeySizeBits)
 		fmt.Fprintf(os.Stderr, "Certificate Subject: O=%s, OU=%s, CN=%s\n", certOrg, certOU, certCN)
 		fmt.Fprintf(os.Stderr, "Certificate Not After: %s\n", notAfter.Format(time.RFC3339))
@@ -758,7 +771,7 @@ func setupMaskinportenClient(env, envFile string, withCrypto bool) (*setupResult
 		return nil, fmt.Errorf("failed to discover operator context: %w", err)
 	}
 
-	clock, cryptoService := setupBaseServices()
+	clock := opclock.NewRealClock()
 	client, err := maskinporten.NewHttpApiClient(cfg, operatorCtx, clock)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Maskinporten client: %w", err)
@@ -771,14 +784,8 @@ func setupMaskinportenClient(env, envFile string, withCrypto bool) (*setupResult
 	}
 
 	if withCrypto {
-		result.cryptoService = cryptoService
+		result.cryptoService = crypto.NewDefaultService(clock, rand.Reader)
 	}
 
 	return result, nil
-}
-
-func setupBaseServices() (opclock.Clock, *crypto.CryptoService) {
-	clock := opclock.NewRealClock()
-	cryptoService := crypto.NewDefaultService(clock, rand.Reader)
-	return clock, cryptoService
 }

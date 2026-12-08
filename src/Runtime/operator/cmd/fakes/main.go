@@ -234,13 +234,14 @@ func validateTokenRequest(w http.ResponseWriter, r *http.Request) (string, bool)
 		w.WriteHeader(http.StatusNotFound)
 		return "", false
 	}
-	if r.URL.Query().Get("grant_type") != "urn:ietf:params:oauth:grant-type:jwt-bearer" {
+	// Only the form body counts, so the e2e tests fail if the operator puts the assertion in the URL again.
+	if r.PostFormValue("grant_type") != "urn:ietf:params:oauth:grant-type:jwt-bearer" {
 		w.WriteHeader(http.StatusBadRequest)
 		log.Printf("invalid grant_type")
 		return "", false
 	}
 
-	assertion := r.URL.Query().Get("assertion")
+	assertion := r.PostFormValue("assertion")
 	if assertion == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		log.Printf("missing assertion")

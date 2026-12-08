@@ -531,6 +531,32 @@ public class GiteaClient(
     }
 
     /// <inheritdoc/>
+    public async Task<Stream> GetArchiveAsync(
+        string org,
+        string repository,
+        string commit,
+        CancellationToken cancellationToken = default
+    )
+    {
+        string url = $"repos/{org}/{repository}/archive/{Uri.EscapeDataString(commit)}.tar.gz";
+        HttpResponseMessage response = await httpClient.GetAsync(
+            url,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken
+        );
+        try
+        {
+            response.EnsureSuccessStatusCode();
+            return new ResponseStream(response, await response.Content.ReadAsStreamAsync(cancellationToken));
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
+
+    /// <inheritdoc/>
     public async Task<List<FileSystemObject>> GetDirectoryAsync(
         string org,
         string app,

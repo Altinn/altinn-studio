@@ -162,6 +162,7 @@ class FakeAdapter(LLMAdapter):
         *,
         on_text_delta: Any = None,
         on_tool_use_start: Any = None,
+        generation: Any = None,
     ) -> AssistantMessage:
         self.calls.append(
             {

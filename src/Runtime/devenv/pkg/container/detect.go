@@ -206,7 +206,6 @@ func (d *detector) detectAutoToolchain(ctx context.Context) (ContainerToolchain,
 			AccessMode: AccessPodmanCLI,
 			Source:     SourcePodmanCLI,
 			SocketPath: "",
-			SELinux:    false,
 		}, nil
 	}
 
@@ -248,7 +247,6 @@ func (d *detector) detectPodmanCLIToolchain() (ContainerToolchain, bool) {
 		AccessMode: AccessPodmanCLI,
 		Source:     SourcePodmanCLI,
 		SocketPath: "",
-		SELinux:    false,
 	}, true
 }
 
@@ -451,7 +449,6 @@ func (d *detector) newToolchain(
 		AccessMode: accessMode,
 		Source:     source,
 		SocketPath: socketPath,
-		SELinux:    false,
 	}
 }
 
