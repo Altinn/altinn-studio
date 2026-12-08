@@ -588,7 +588,14 @@ internal static class V8Tov9Upgrade
             );
             if (sourceRoot is not null)
             {
-                await rewriter.ConvertToProjectReferences(sourceRoot, options.CancellationToken);
+                var leftOut = await rewriter.ConvertToProjectReferences(sourceRoot, options.CancellationToken);
+                if (leftOut.Count > 0)
+                {
+                    UpgradeConsole.Warning(
+                        $"Left out {string.Join(", ", leftOut)}: the project reference that took the place of both "
+                            + "package references sets that to another value. Set it there if the app needs it."
+                    );
+                }
                 UpgradeConsole.Ok($"Altinn.App package references replaced with project references into {sourceRoot}");
             }
             else if (targetVersion is not null)
