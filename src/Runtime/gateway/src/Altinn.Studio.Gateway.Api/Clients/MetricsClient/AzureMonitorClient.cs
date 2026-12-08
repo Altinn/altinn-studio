@@ -74,6 +74,7 @@ internal sealed class AzureMonitorClient(
                 [
                     "POST WorkflowEngineCallback/ExecuteCommand [app/commandKey/instanceGuid/instanceOwnerPartyId/org]",
                     "POST {org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/workflow-engine-callbacks/{commandKey}",
+                    "POST /{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/workflow-engine-callbacks/{commandKey}",
                 ],
                 LowestFailedStatusCode: 400,
                 CountsInstances: true

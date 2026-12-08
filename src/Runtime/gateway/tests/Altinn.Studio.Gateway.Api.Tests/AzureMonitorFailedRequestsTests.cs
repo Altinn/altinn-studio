@@ -19,6 +19,8 @@ public sealed class AzureMonitorFailedRequestsTests
         "POST WorkflowEngineCallback/ExecuteCommand [app/commandKey/instanceGuid/instanceOwnerPartyId/org]";
     private const string OpenTelemetryCallbackOperation =
         "POST {org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/workflow-engine-callbacks/{commandKey}";
+    private const string CollectorCallbackOperation =
+        "POST /{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/workflow-engine-callbacks/{commandKey}";
 
     private static readonly DateTimeOffset _laterBucket = new(2026, 6, 30, 4, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset _earlierBucket = _laterBucket.AddHours(-14);
@@ -143,7 +145,7 @@ public sealed class AzureMonitorFailedRequestsTests
 
         string query = Assert.Single(logsQueryClient.Queries);
         Assert.Contains(
-            $"OperationName in ('{ClassicCallbackOperation}', '{OpenTelemetryCallbackOperation}'), '{WorkflowCallback}'",
+            $"OperationName in ('{ClassicCallbackOperation}', '{OpenTelemetryCallbackOperation}', '{CollectorCallbackOperation}'), '{WorkflowCallback}'",
             query,
             StringComparison.Ordinal
         );
@@ -170,7 +172,7 @@ public sealed class AzureMonitorFailedRequestsTests
 
         string query = Assert.Single(logsQueryClient.Queries);
         Assert.Contains(
-            $"(toint(ResultCode) >= 400 and OperationName in ('{ClassicCallbackOperation}', '{OpenTelemetryCallbackOperation}'))",
+            $"(toint(ResultCode) >= 400 and OperationName in ('{ClassicCallbackOperation}', '{OpenTelemetryCallbackOperation}', '{CollectorCallbackOperation}'))",
             query,
             StringComparison.Ordinal
         );
@@ -252,7 +254,7 @@ public sealed class AzureMonitorFailedRequestsTests
         );
 
         Assert.Contains(
-            $"| where operation_Name in ('{ClassicCallbackOperation}', '{OpenTelemetryCallbackOperation}') |",
+            $"| where operation_Name in ('{ClassicCallbackOperation}', '{OpenTelemetryCallbackOperation}', '{CollectorCallbackOperation}') |",
             FilterWhereClauseOf(logsQuery),
             StringComparison.Ordinal
         );
