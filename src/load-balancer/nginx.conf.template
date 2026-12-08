@@ -77,36 +77,75 @@ http {
     default                                  "/repos/*";
   }
 
+  # nginx's resolver doesn't read /etc/resolv.conf, so RESOLVER names the DNS server: the container runtime's locally,
+  # and cluster DNS in the clusters. It doesn't apply the search domains either, so names it resolves in the clusters
+  # are fully qualified.
+  resolver ${RESOLVER} valid=10s ipv6=off;
+  resolver_timeout 5s;
+
+  # Each browser stays on one Designer pod. Each pod mounts the repository share with its own SMB client, which caches
+  # a file's attributes for up to 30 seconds, while libgit2 reads a file by the size it gets from them. A request on
+  # another pod right after a write, such as the current branch after a checkout, then fails to read HEAD.
+  # The hash of a random ID in a session cookie picks the pod, the same one for every upstream below, since their
+  # servers are the same pods. In the clusters, DESIGNER_SERVER_PARAMETERS is resolve, which keeps the pods'
+  # addresses current from the headless Service. The hash isn't consistent: nginx hashes consistently to a server name,
+  # and all the pods have one, the Service's. So when a pod comes or goes, browsers on the other pods can move too.
+  map $cookie_AltinnStudioDesignerAffinity $designer_affinity {
+    ""      $request_id;
+    default $cookie_AltinnStudioDesignerAffinity;
+  }
+
+  map $cookie_AltinnStudioDesignerAffinity $designer_affinity_cookie {
+    ""      "AltinnStudioDesignerAffinity=$request_id; Path=/; Secure; HttpOnly; SameSite=Lax";
+    default "";
+  }
+
   upstream designer {
-    server ${DESIGNER_HOST};
+    zone designer 64k;
+    hash $designer_affinity;
+    server ${DESIGNER_HOST} ${DESIGNER_SERVER_PARAMETERS};
   }
 
   upstream dashboard {
-    server ${DASHBOARD_HOST};
+    zone dashboard 64k;
+    hash $designer_affinity;
+    server ${DASHBOARD_HOST} ${DESIGNER_SERVER_PARAMETERS};
   }
 
   upstream editor {
-    server ${EDITOR_HOST};
+    zone editor 64k;
+    hash $designer_affinity;
+    server ${EDITOR_HOST} ${DESIGNER_SERVER_PARAMETERS};
   }
 
   upstream preview {
-    server ${PREVIEW_HOST};
+    zone preview 64k;
+    hash $designer_affinity;
+    server ${PREVIEW_HOST} ${DESIGNER_SERVER_PARAMETERS};
   }
 
   upstream admin {
-    server ${ADMIN_HOST};
+    zone admin 64k;
+    hash $designer_affinity;
+    server ${ADMIN_HOST} ${DESIGNER_SERVER_PARAMETERS};
   }
 
   upstream resourceadm {
-    server ${RESOURCEADM_HOST};
+    zone resourceadm 64k;
+    hash $designer_affinity;
+    server ${RESOURCEADM_HOST} ${DESIGNER_SERVER_PARAMETERS};
   }
 
   upstream info {
-    server ${INFO_HOST};
+    zone info 64k;
+    hash $designer_affinity;
+    server ${INFO_HOST} ${DESIGNER_SERVER_PARAMETERS};
   }
 
   upstream settings {
-    server ${SETTINGS_HOST};
+    zone settings 64k;
+    hash $designer_affinity;
+    server ${SETTINGS_HOST} ${DESIGNER_SERVER_PARAMETERS};
   }
 
   upstream repositories {
@@ -158,6 +197,8 @@ http {
     # Like proxy_set_header, proxy_hide_header is only inherited by a location that declares
     # none of its own, so a location that declares one must restate this.
     proxy_hide_header X-Altinn-Route;
+    # Only routing reads it, and nothing logs it, so it needs no consent.
+    add_header Set-Cookie $designer_affinity_cookie always;
 
     include /etc/nginx/error-pages/*.conf;
 
