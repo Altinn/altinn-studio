@@ -112,6 +112,46 @@ public class ProcessingStatusAcquirerTests
         }
     }
 
+    public static TheoryData<string, string?> ActorsAndPerformedBy() =>
+        new()
+        {
+            { "user", "1337" },
+            { "systemUser", "310000000" },
+            { "serviceOwner", null },
+        };
+
+    [Theory]
+    [MemberData(nameof(ActorsAndPerformedBy))]
+    public async Task Acquire_SendsTheUserOrSystemUserItActsForAsPerformedBy(string actorKind, string? performedBy)
+    {
+        var setup = new Setup();
+        Instance returned = setup.CreateInstance(ProcessStatus.Processing);
+        StorageInstanceMutationRequest? sentMutation = null;
+        setup.SetupCommit(
+            (mutation, _, _) =>
+            {
+                sentMutation = mutation;
+                return Task.FromResult(
+                    new InstanceMutationWithStorageMetadata(
+                        returned,
+                        new StorageVersionMetadata(InstanceVersion: 13, ProcessStateVersion: 9)
+                    )
+                );
+            }
+        );
+        Actor actor = actorKind switch
+        {
+            "user" => new Actor { UserId = PartyId },
+            "systemUser" => new Actor { SystemUserId = Guid.NewGuid(), SystemUserOwnerOrgNo = "310000000" },
+            _ => new Actor { OrgId = "ttd" },
+        };
+
+        await setup.Acquire(null, Guid.NewGuid(), actor: actor);
+
+        Assert.NotNull(sentMutation);
+        Assert.Equal(performedBy, sentMutation.PerformedBy);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.PreconditionFailed, true)]
     [InlineData(HttpStatusCode.PreconditionFailed, false)]
@@ -580,7 +620,8 @@ public class ProcessingStatusAcquirerTests
         public Task<ProcessingStatusAcquisition> Acquire(
             string? payload,
             Guid stepId,
-            Action<Instance>? configureSnapshot = null
+            Action<Instance>? configureSnapshot = null,
+            Actor? actor = null
         )
         {
             Instance snapshot = CreateInstance(ProcessStatus.Idle);
@@ -609,7 +650,7 @@ public class ProcessingStatusAcquirerTests
                     ExecutionReferenceTime = _executionReferenceTime,
                     State = state,
                 },
-                new Actor { UserId = PartyId, Language = "nb" },
+                actor ?? new Actor { UserId = PartyId, Language = "nb" },
                 state,
                 payload is null ? null : "process-chain",
                 CancellationToken.None

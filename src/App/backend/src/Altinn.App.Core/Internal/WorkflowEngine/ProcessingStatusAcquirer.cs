@@ -88,6 +88,7 @@ internal sealed class ProcessingStatusAcquirer
         {
             ExpectedProcessStatus = ProcessStatus.Idle,
             ProcessState = new StorageInstanceMutationProcessStateUpdate { State = processingState, Events = [] },
+            PerformedBy = StoragePerformedBy.For(actor),
         };
 
         InstanceMutationWithStorageMetadata result;

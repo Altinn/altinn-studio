@@ -284,6 +284,7 @@ public class CommitProcessStateTests
             await setup.UnitOfWork.SaveWorkflowOwnedAggregate(
                 setup.UnitOfWork.GetDataElementChanges(false),
                 Guid.NewGuid().ToString(),
+                new Actor { UserId = 1337 },
                 CancellationToken.None
             )
         );
@@ -446,6 +447,7 @@ public class CommitProcessStateTests
         setup.UnitOfWork.SaveWorkflowOwnedAggregate(
             setup.UnitOfWork.GetDataElementChanges(false),
             Guid.NewGuid().ToString(),
+            new Actor { UserId = 1337 },
             CancellationToken.None
         );
 

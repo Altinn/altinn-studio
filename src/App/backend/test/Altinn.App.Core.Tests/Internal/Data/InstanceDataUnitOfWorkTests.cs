@@ -14,6 +14,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.Validation;
+using Altinn.App.Tests.Common.Auth;
 using Altinn.App.Tests.Common.Fixtures;
 using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
@@ -28,6 +29,8 @@ namespace Altinn.App.Core.Tests.Internal.Data;
 
 public sealed class InstanceDataUnitOfWorkTests
 {
+    private static readonly Actor _callbackActor = new() { UserId = 1337, AuthenticationLevel = 2 };
+
     [Fact]
     public async Task UpdateBinaryDataElement_RegistersUpdatedBinaryChange_AndReturnsUpdatedBytes()
     {
@@ -615,6 +618,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome firstOutcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "delete-cached-form",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -636,6 +640,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome secondOutcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             new DataElementChanges([]),
             "after-cached-form-deletion",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1297,6 +1302,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-data-values-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1320,9 +1326,8 @@ public sealed class InstanceDataUnitOfWorkTests
     [InlineData("user", "1337")]
     [InlineData("systemUser", "310000000")]
     [InlineData("serviceOwner", null)]
-    [InlineData(null, null)]
     public async Task SaveWorkflowOwnedAggregate_SendsTheUserOrSystemUserItActsForAsPerformedBy(
-        string? actingFor,
+        string actingFor,
         string? expectedPerformedBy
     )
     {
@@ -1333,7 +1338,7 @@ public sealed class InstanceDataUnitOfWorkTests
             blobVersionId: BlobVersion(1)
         );
         setup.DataMutator.UpdateInstanceDataValue("caseNumber", "2026-1");
-        Actor? actor = actingFor switch
+        Actor actor = actingFor switch
         {
             "user" => new Actor { UserId = 1337, AuthenticationLevel = 2 },
             "systemUser" => new Actor
@@ -1342,15 +1347,14 @@ public sealed class InstanceDataUnitOfWorkTests
                 SystemUserOwnerOrgNo = "310000000",
                 AuthenticationLevel = 3,
             },
-            "serviceOwner" => new Actor { OrgId = "ttd", AuthenticationLevel = 3 },
-            _ => null,
+            _ => new Actor { OrgId = "ttd", AuthenticationLevel = 3 },
         };
 
         await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-performed-by-key",
-            CancellationToken.None,
-            actor
+            actor,
+            CancellationToken.None
         );
 
         RequestResponse mutationRequest = Assert.Single(
@@ -1365,6 +1369,44 @@ public sealed class InstanceDataUnitOfWorkTests
             expectedPerformedBy is not null,
             mutationRequest.RequestBody!.Contains("\"performedBy\"", StringComparison.Ordinal)
         );
+    }
+
+    [Fact]
+    public async Task SaveWorkflowOwnedAggregate_WhenADataTypeDemandsACustomToken_LeavesOutPerformedBy()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            "initial"u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1)
+        );
+        JwtToken customToken = JwtToken.Parse(TestAuthentication.GetOrgToken());
+        setup.DataMutator.OverrideAuthenticationMethod(
+            setup.DataMutator.DataTypes.Single(dataType => dataType.Id == setup.DataElement.DataType),
+            StorageAuthenticationMethod.Custom(() => Task.FromResult(customToken))
+        );
+        setup.DataMutator.UpdateBinaryDataElement(
+            setup.DataElement,
+            setup.DataElement.ContentType!,
+            "updated"u8.ToArray()
+        );
+
+        WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
+            setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
+            "workflow-custom-token-key",
+            new Actor { UserId = 1337, AuthenticationLevel = 2 },
+            CancellationToken.None
+        );
+
+        RequestResponse mutationRequest = Assert.Single(
+            setup.Services.Storage.RequestsResponses,
+            request =>
+                request.RequestMethod == HttpMethod.Post
+                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        );
+        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Null(DeserializeMutationRequest(mutationRequest.RequestBody!).PerformedBy);
+        Assert.DoesNotContain("\"performedBy\"", mutationRequest.RequestBody!, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1405,6 +1447,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-save-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1461,6 +1504,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-save-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1525,6 +1569,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-process-state-status-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1575,6 +1620,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-keep-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1607,6 +1653,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-confirm-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1687,6 +1734,7 @@ public sealed class InstanceDataUnitOfWorkTests
             setup.DataMutator.SaveWorkflowOwnedAggregate(
                 setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
                 "workflow-user-auth-key",
+                _callbackActor,
                 CancellationToken.None
             )
         );
@@ -1740,6 +1788,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-release-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1764,6 +1813,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome secondOutcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-release-after-success-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1798,6 +1848,7 @@ public sealed class InstanceDataUnitOfWorkTests
             setup.DataMutator.SaveWorkflowOwnedAggregate(
                 setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
                 Guid.NewGuid().ToString(),
+                _callbackActor,
                 CancellationToken.None
             )
         );
@@ -1843,6 +1894,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             Guid.NewGuid().ToString(),
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1876,6 +1928,7 @@ public sealed class InstanceDataUnitOfWorkTests
         await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             Guid.NewGuid().ToString(),
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1892,6 +1945,7 @@ public sealed class InstanceDataUnitOfWorkTests
         await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             Guid.NewGuid().ToString(),
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -1932,7 +1986,12 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElementChanges changes = setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false);
 
         InstanceDataStaleException exception = await Assert.ThrowsAsync<InstanceDataStaleException>(() =>
-            setup.DataMutator.SaveWorkflowOwnedAggregate(changes, "stale-workflow-save", CancellationToken.None)
+            setup.DataMutator.SaveWorkflowOwnedAggregate(
+                changes,
+                "stale-workflow-save",
+                _callbackActor,
+                CancellationToken.None
+            )
         );
 
         PlatformHttpException innerException = Assert.IsType<PlatformHttpException>(exception.InnerException);
@@ -2005,11 +2064,17 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElementChanges changes = unitOfWork.GetDataElementChanges(initializeAltinnRowId: false);
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            unitOfWork.SaveWorkflowOwnedAggregate(changes, "workflow-release-retry-key", CancellationToken.None)
+            unitOfWork.SaveWorkflowOwnedAggregate(
+                changes,
+                "workflow-release-retry-key",
+                _callbackActor,
+                CancellationToken.None
+            )
         );
         WorkflowAggregateSaveOutcome retryOutcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             changes,
             "workflow-release-retry-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -2050,6 +2115,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             changes,
             "empty-callback-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -2131,6 +2197,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             changes,
             "workflow-derived-fields-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -2201,6 +2268,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             changes,
             "unchanged-callback-key",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -2313,6 +2381,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             changes,
             "callback-step-id",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -2323,6 +2392,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome secondOutcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             unitOfWork.GetDataElementChanges(initializeAltinnRowId: false),
             "callback-step-id-after-save",
+            _callbackActor,
             CancellationToken.None
         );
         Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, secondOutcome);
@@ -2426,6 +2496,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             unitOfWork.GetDataElementChanges(initializeAltinnRowId: false),
             "callback-step-id",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -2521,6 +2592,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             changes,
             "callback-delete-step-id",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -2537,6 +2609,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome secondOutcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             unitOfWork.GetDataElementChanges(initializeAltinnRowId: false),
             "callback-delete-step-id-after-save",
+            _callbackActor,
             CancellationToken.None
         );
         Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, secondOutcome);
@@ -2681,7 +2754,7 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElementChanges changes = unitOfWork.GetDataElementChanges(initializeAltinnRowId: false);
 
         await Assert.ThrowsAsync<InstanceMutationReplayedException>(() =>
-            unitOfWork.SaveWorkflowOwnedAggregate(changes, "callback-step-id", CancellationToken.None)
+            unitOfWork.SaveWorkflowOwnedAggregate(changes, "callback-step-id", _callbackActor, CancellationToken.None)
         );
 
         Assert.Equal(authoritativeDataElementId.ToString(), Assert.Single(unitOfWork.Instance.Data).Id);
@@ -2694,6 +2767,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome replayRebuildOutcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             unitOfWork.GetDataElementChanges(initializeAltinnRowId: false),
             "callback-step-id-after-replay",
+            _callbackActor,
             CancellationToken.None
         );
         Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, replayRebuildOutcome);
@@ -2819,6 +2893,7 @@ public sealed class InstanceDataUnitOfWorkTests
             setup.UnitOfWork.SaveWorkflowOwnedAggregate(
                 changes,
                 "workflow-mixed-authentication",
+                _callbackActor,
                 CancellationToken.None
             )
         );
@@ -2927,6 +3002,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.UnitOfWork.SaveWorkflowOwnedAggregate(
             new DataElementChanges([]),
             "workflow-default-authentication",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -3110,7 +3186,12 @@ public sealed class InstanceDataUnitOfWorkTests
         await setup.DataMutator.GetBinaryData(setup.DataElement);
         setup.DataMutator.UpdateBinaryDataElement(setup.DataElement, setup.DataElement.ContentType!, updatedBytes);
         DataElementChanges changes = setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false);
-        await setup.DataMutator.SaveWorkflowOwnedAggregate(changes, "previous-data-loaded", CancellationToken.None);
+        await setup.DataMutator.SaveWorkflowOwnedAggregate(
+            changes,
+            "previous-data-loaded",
+            _callbackActor,
+            CancellationToken.None
+        );
 
         ReadOnlyMemory<byte> previousBytes = await setup
             .DataMutator.GetPreviousDataAccessor()
@@ -3137,6 +3218,7 @@ public sealed class InstanceDataUnitOfWorkTests
         await setup.DataMutator.SaveWorkflowOwnedAggregate(
             changes,
             "previous-data-unavailable",
+            _callbackActor,
             CancellationToken.None
         );
 
@@ -3277,7 +3359,12 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElementChanges changes = unitOfWork.GetDataElementChanges(initializeAltinnRowId: false);
 
         await Assert.ThrowsAsync<InstanceMutationReplayedException>(() =>
-            unitOfWork.SaveWorkflowOwnedAggregate(changes, "previous-data-replay-loaded", CancellationToken.None)
+            unitOfWork.SaveWorkflowOwnedAggregate(
+                changes,
+                "previous-data-replay-loaded",
+                _callbackActor,
+                CancellationToken.None
+            )
         );
 
         ReadOnlyMemory<byte> previousBytes = await unitOfWork.GetPreviousDataAccessor().GetBinaryData(dataElement);
@@ -3295,7 +3382,12 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElementChanges changes = unitOfWork.GetDataElementChanges(initializeAltinnRowId: false);
 
         await Assert.ThrowsAsync<InstanceMutationReplayedException>(() =>
-            unitOfWork.SaveWorkflowOwnedAggregate(changes, "previous-data-replay-unavailable", CancellationToken.None)
+            unitOfWork.SaveWorkflowOwnedAggregate(
+                changes,
+                "previous-data-replay-unavailable",
+                _callbackActor,
+                CancellationToken.None
+            )
         );
 
         await AssertPreviousBinaryDataUnavailable(unitOfWork, dataElement);

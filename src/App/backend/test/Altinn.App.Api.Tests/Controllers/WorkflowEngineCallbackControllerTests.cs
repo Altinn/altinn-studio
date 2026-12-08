@@ -589,6 +589,48 @@ public class WorkflowEngineCallbackControllerTests
         Assert.False(mutationRequest.RequestHeaders.Contains("Altinn-Storage-Lock-Token"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteCommand_WorkflowOwnedSave_TellsStorageTheUserOrSystemUserItActsFor(bool systemUser)
+    {
+        await using ControllerSetup setup = CreateSetup(
+            new AddBinaryDataCommand(),
+            (_, instance) => instance.Process!.Status = ProcessStatus.Processing
+        );
+        Actor actor = systemUser
+            ? new Actor
+            {
+                SystemUserId = Guid.NewGuid(),
+                SystemUserOwnerOrgNo = "310000000",
+                Language = "nb",
+            }
+            : DefaultActor;
+
+        IActionResult result = await setup.Execute(AddBinaryDataCommand.Key, Guid.NewGuid(), actor: actor);
+
+        Assert.IsType<OkObjectResult>(result);
+        var mutationRequest = Assert.Single(GetMutationRequests(setup.Services));
+        StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
+        Assert.Equal(systemUser ? "310000000" : "42", mutation.PerformedBy);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_AcquireProcessingStatus_TellsStorageTheUserItActsFor()
+    {
+        await using ControllerSetup setup = CreateSetup(
+            _ => { },
+            (_, instance) => instance.Process!.Status = ProcessStatus.Idle
+        );
+
+        IActionResult result = await setup.Execute(ProcessingStatusAcquirer.Key, Guid.NewGuid());
+
+        Assert.IsType<OkObjectResult>(result);
+        var mutationRequest = Assert.Single(GetMutationRequests(setup.Services));
+        StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
+        Assert.Equal("42", mutation.PerformedBy);
+    }
+
     [Fact]
     public async Task ExecuteCommand_PassesExactCallbackMetadataToServiceTaskAndWorkflowOwnedSave()
     {

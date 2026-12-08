@@ -11,6 +11,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -337,6 +338,7 @@ public class FiksArkivMessageSenderTest
         WorkflowAggregateSaveOutcome saveOutcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             changes,
             "d483baea-587c-47cf-beca-1d1a4e3849b1",
+            new Actor { UserId = 1337 },
             CancellationToken.None
         );
 

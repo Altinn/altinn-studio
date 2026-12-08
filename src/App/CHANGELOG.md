@@ -19,7 +19,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
-- Data and PDFs that a process step saves are recorded as changed by the user or system user who moved the process, not by the service owner, as in v8. They no longer show as unread for the instance owner. This needs a Storage release that accepts it. ([#22258](https://github.com/Altinn/altinn-studio/issues/22258))
+- Moving the process on, and data and PDFs a process step saves, are recorded as changed by the user or system user who moved the process, not by the service owner, as in v8. They no longer show as unread for the instance owner. This needs a Storage release that accepts it. ([#22258](https://github.com/Altinn/altinn-studio/issues/22258))
 
 ### Removed
 

@@ -775,20 +775,21 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             _defaultAuthenticationMethod,
             GetTaskBoundWritePreconditions(),
             expectedProcessStatus: null,
+            performedBy: null,
             CancellationToken.None
         );
     }
 
     /// <param name="changes">The changes to save.</param>
     /// <param name="idempotencyKey">The key that stops Storage from applying the save twice.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
     /// <param name="actingFor">The client whose work the save carries on. Storage records it, not the service
     /// owner whose token the save uses, as the creator and last changer of what it writes.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     internal async Task<WorkflowAggregateSaveOutcome> SaveWorkflowOwnedAggregate(
         DataElementChanges changes,
         string idempotencyKey,
-        CancellationToken cancellationToken,
-        Actor? actingFor = null
+        Actor actingFor,
+        CancellationToken cancellationToken
     )
     {
         if (string.IsNullOrWhiteSpace(idempotencyKey))
@@ -802,8 +803,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             StorageAuthenticationMethod.ServiceOwner(),
             GetWorkflowOwnedWritePreconditions(_storageVersions, idempotencyKey),
             expectedProcessStatus: ProcessStatus.Processing,
-            cancellationToken,
-            GetPerformedBy(actingFor)
+            StoragePerformedBy.For(actingFor),
+            cancellationToken
         );
 
         if (outcome == WorkflowAggregateSaveOutcome.Saved)
@@ -831,8 +832,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         StorageAuthenticationMethod defaultAuthenticationMethod,
         StorageWritePreconditions preconditions,
         ProcessStatus? expectedProcessStatus,
-        CancellationToken cancellationToken,
-        string? performedBy = null
+        string? performedBy,
+        CancellationToken cancellationToken
     )
     {
         ValidateCanSaveChangesOrThrow(workflowOwned);
@@ -912,18 +913,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         ClearStagedInstanceMutations();
         return WorkflowAggregateSaveOutcome.Saved;
     }
-
-    /// <summary>
-    /// The user id or organization number Storage records for a save made for <paramref name="actingFor"/>, in the
-    /// format of <c>lastChangedBy</c>. Null for a service owner, which the service owner token already names.
-    /// </summary>
-    private static string? GetPerformedBy(Actor? actingFor) =>
-        actingFor switch
-        {
-            { UserId: int userId } => userId.ToString(CultureInfo.InvariantCulture),
-            { SystemUserId: not null, SystemUserOwnerOrgNo: { } orgNo } => orgNo,
-            _ => null,
-        };
 
     private void ValidateCanSaveChangesOrThrow(bool workflowOwned)
     {
