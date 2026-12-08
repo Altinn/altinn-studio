@@ -22,6 +22,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl run` and `studioctl app env` send the app's telemetry to the collector of `studioctl env up --monitoring` while it runs, with metrics every 15 seconds, so Grafana shows the app's traces, metrics and logs. Without the collector, the app gets no OpenTelemetry settings. ([#21524](https://github.com/Altinn/altinn-studio/pull/21524))
 - `studioctl app upgrade v9` tells you to remove a feedback task after a Fiks Arkiv task, as it already did after an eFormidling task. ([#21261](https://github.com/Altinn/altinn-studio/pull/21261))
 
+### Fixed
+
+- Service tasks and PDFs in local runs no longer fail when your app's `testData.json` replaces the built-in test users. Localtest knows every service owner as a party and gives a service owner's token the org's own organization number. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
+
 ## [0.1.0-preview.35] - 2026-11-30
 
 ### Added
