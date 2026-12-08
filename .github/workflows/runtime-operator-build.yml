@@ -12,6 +12,7 @@ on:
       - 'infra/runtime/apps-config/**'
       - 'infra/runtime/syncroot/base/app-chart.yaml'
       - 'infra/runtime/syncroot/base/app-runtime-9.yaml'
+      - 'infra/runtime/syncroot/base/platform-proxy.yaml'
       - '.github/workflows/runtime-operator-build.yml'
       - 'src/App/azure-pipelines/deploy-app.yaml'
       - '!**/AGENTS.md'
