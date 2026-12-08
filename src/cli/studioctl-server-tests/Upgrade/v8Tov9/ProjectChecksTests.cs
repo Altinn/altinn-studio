@@ -222,6 +222,21 @@ public sealed class ProjectChecksTests : IDisposable
         Assert.True(checks.HasInheritedAltinnPackageReferences());
     }
 
+    [Fact]
+    public void ChecksAFiksReferenceInDirectoryBuildProps()
+    {
+        var path = CreateTempProject("8.12.18");
+        _app.Write(
+            "../Directory.Build.props",
+            """<Project><ItemGroup><PackageReference Include="Altinn.App.Clients.Fiks" Version="8.12.18" /></ItemGroup></Project>"""
+        );
+        var checks = new ProjectChecks(path);
+
+        Assert.True(checks.ReferencesFiksClient());
+        Assert.True(checks.HasInheritedAltinnPackageReferences());
+        Assert.True(checks.HasUnsupportedInheritedPackageVersions("9.0.0-preview.8"));
+    }
+
     [Theory]
     [InlineData(
         "<ProjectReference Include=\"../Library/Altinn.App.Api.csproj\" Condition=\"'$(UseLocalAltinn)' == 'true'\" />",

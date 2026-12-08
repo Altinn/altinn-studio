@@ -379,8 +379,9 @@ public sealed class ProjectFileRewriterTests : IDisposable
 
         Assert.Equal(
             ["Altinn.App.Api.Experimental", "Altinn.App.Core.Experimental", "Altinn.App.Clients.Fiks.Experimental"],
-            replaced
+            replaced.Select(build => build.Package)
         );
+        Assert.All(replaced, build => Assert.Equal(prBuild, build.Version));
         var doc = XDocument.Load(path);
         Assert.Equal("9.0.0-preview.16", VersionOf(doc, "Altinn.App.Api"));
         Assert.Equal("9.0.0-preview.16", VersionOf(doc, "Altinn.App.Core"));
@@ -396,6 +397,62 @@ public sealed class ProjectFileRewriterTests : IDisposable
             )
         );
         Assert.Equal(rewritten, _app.ReadBytes("App.csproj"));
+    }
+
+    [Fact]
+    public async Task Upgrade_KeepsAPullRequestBuildThatAppliesWhereTheReleasedOneDoesNot()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+                <PackageReference Include="Altinn.App.Api" Version="8.12.18" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(Configuration)' == 'Release'">
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.6845.pdf-preview-v8.e2930d84" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        await new ProjectFileRewriter(path, targetVersion: "9.0.0-preview.16", targetFramework: "net11.0").Upgrade(
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        var references = XDocument.Load(path).Descendants("PackageReference").ToList();
+        Assert.Equal(2, references.Count);
+        Assert.All(references, reference => Assert.Equal("Altinn.App.Api", reference.Attribute("Include")?.Value));
+        Assert.All(references, reference => Assert.Equal("9.0.0-preview.16", reference.Attribute("Version")?.Value));
+    }
+
+    [Fact]
+    public async Task Upgrade_SetsAVersionWrittenAsAnElement()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.12.18" />
+                <PackageReference Include="Altinn.App.Clients.Fiks.Experimental">
+                  <Version>8.12.18-pr.1</Version>
+                </PackageReference>
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        await new ProjectFileRewriter(path, targetVersion: "9.0.0-preview.16", targetFramework: "net11.0").Upgrade(
+            preserveNewerPackageVersions: true,
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        var fiks = Assert.Single(
+            XDocument.Load(path).Descendants("PackageReference"),
+            reference => reference.Attribute("Include")?.Value == "Altinn.App.Clients.Fiks"
+        );
+        Assert.Equal("9.0.0-preview.16", fiks.Element("Version")?.Value);
     }
 
     [Fact]

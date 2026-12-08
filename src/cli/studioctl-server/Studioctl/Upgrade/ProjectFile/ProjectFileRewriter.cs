@@ -100,42 +100,44 @@ internal sealed class ProjectFileRewriter
     /// target version, and a pull request build (<c>Altinn.App.Api.Experimental</c>) moves to the released package
     /// of that name.
     /// </summary>
-    /// <returns>The pull request builds that were moved to the released package.</returns>
-    public async Task<IReadOnlyList<string>> Upgrade(
+    /// <returns>The pull request builds that were moved to the released package, with the versions they had.</returns>
+    public async Task<IReadOnlyList<PullRequestBuild>> Upgrade(
         bool preserveNewerPackageVersions = false,
         CancellationToken cancellationToken = default
     )
     {
         var target = NuGetVersion.Parse(_targetVersion);
-        var replaced = new List<string>();
+        var replaced = new List<PullRequestBuild>();
         foreach (var package in AppPackageReferences().ToList())
         {
             var include = package.Attribute("Include")?.Value ?? "";
             var name = AppPackageName(include) ?? include;
             if (!string.Equals(include, name, StringComparison.OrdinalIgnoreCase))
             {
-                replaced.Add(include);
+                replaced.Add(new PullRequestBuild(include, VersionOf(package)));
                 // A pull request build's version does not exist for the released package, so it always moves.
-                if (GetPackageReferenceElement(name) is { Count: > 0 })
+                if (
+                    GetPackageReferenceElement(name)
+                        ?.Any(released => EffectiveCondition(released) == EffectiveCondition(package)) == true
+                )
                 {
                     package.Remove();
                     continue;
                 }
 
                 package.SetAttributeValue("Include", name);
-                package.Attribute("Version")?.SetValue(_targetVersion);
+                SetVersion(package, _targetVersion);
                 continue;
             }
 
-            var attribute = package.Attribute("Version");
             if (
                 preserveNewerPackageVersions
-                && attribute is { Value: var value }
+                && VersionOf(package) is { } value
                 && PinnedPackageVersion.Parse(value) is { } version
                 && version >= target
             )
                 continue;
-            attribute?.SetValue(_targetVersion);
+            SetVersion(package, _targetVersion);
         }
 
         IgnoreWarnings("1591", "1998"); // Require xml doc and await in async methods
@@ -368,6 +370,27 @@ internal sealed class ProjectFileRewriter
                 break;
         }
     }
+
+    /// <summary>A pull request build of an Altinn.App package the project referenced.</summary>
+    internal sealed record PullRequestBuild(string Package, string? Version);
+
+    /// <summary>The version a package reference names, as a <c>Version</c> attribute or element.</summary>
+    internal static string? VersionOf(XElement package) =>
+        package.Attribute("Version")?.Value ?? package.Element("Version")?.Value;
+
+    /// <summary>Sets the version where the reference names it: the attribute, the element, or both.</summary>
+    private static void SetVersion(XElement package, string version)
+    {
+        package.Attribute("Version")?.SetValue(version);
+        package.Element("Version")?.SetValue(version);
+    }
+
+    /// <summary>The conditions on a reference and the elements around it, which decide when it applies.</summary>
+    private static string EffectiveCondition(XElement element) =>
+        string.Join(
+            " and ",
+            element.AncestorsAndSelf().Select(e => e.Attribute("Condition")?.Value.Trim()).OfType<string>().Reverse()
+        );
 
     private IEnumerable<XElement> AppPackageReferences() =>
         (_doc.Root?.Elements("ItemGroup").Elements("PackageReference") ?? []).Where(x =>

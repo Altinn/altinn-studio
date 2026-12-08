@@ -463,6 +463,254 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
     }
 
     [Fact]
+    public void DoesNotReportATaskThatInheritsAPortedExecute()
+    {
+        Write(
+            "App/Code/Tasks.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class TaskBase : IServiceTask
+            {
+                public virtual string Type => "base";
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+
+            public class DerivedTask : TaskBase, IServiceTask
+            {
+                public override string Type => "derived";
+            }
+            """
+        );
+        var scanner = Scanner(semantic: true);
+
+        var result = Migrate(scanner);
+
+        Assert.Empty(Texts(result, UpgradeMessageStatus.Todo));
+        RunFollowingSteps(scanner);
+        AssertCompilesAgainstV9();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void KeepsTheDocCommentOfAnExplicitExecuteWithAnAttributeOnce(bool semantic)
+    {
+        var path = Write(
+            "App/Code/ExplicitTask.cs",
+            $$"""
+            using System;
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class ExplicitTask : IServiceTask
+            {
+                public string Type => "explicit";
+
+                /// <summary>Does the work.</summary>
+                [Obsolete("Use the pipeline.")]
+                Task<ServiceTaskResult> IServiceTask.Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+            """
+        );
+
+        Migrate(Scanner(semantic));
+
+        Assert.Contains(
+            """
+                /// <summary>Does the work.</summary>
+                [Obsolete("Use the pipeline.")]
+                private Task<ServiceTaskResult> Execute(StageContext context) =>
+            """,
+            File.ReadAllText(path).ReplaceLineEndings("\n"),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void KeepsAnAliasOfTheContext(bool semantic)
+    {
+        Write(
+            "App/Code/AliasTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class AliasTask : IServiceTask
+            {
+                public string Type => "alias";
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) => AliasHelper.Run(context);
+            }
+            """
+        );
+        Write(
+            "App/Code/AliasHelper.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+            using ServiceTaskContext = {{V8Namespace}}.ServiceTaskContext;
+
+            namespace Altinn.App.Code;
+
+            public static class AliasHelper
+            {
+                public static Task<ServiceTaskResult> Run(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+            """
+        );
+        var scanner = Scanner(semantic);
+
+        Migrate(scanner);
+
+        RunFollowingSteps(scanner);
+        AssertCompilesAgainstV9();
+    }
+
+    [Fact]
+    public void LeavesAPropertyNamedLikeTheContextWithoutACompilation()
+    {
+        var path = Write(
+            "App/Code/Holder.cs",
+            $$"""
+            using System.Threading;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class Holder(ServiceTaskContext context)
+            {
+                private ServiceTaskContext ServiceTaskContext { get; } = context;
+
+                public CancellationToken Token => ServiceTaskContext.CancellationToken;
+            }
+            """
+        );
+
+        Migrate(Scanner(semantic: false));
+
+        var text = File.ReadAllText(path);
+        Assert.Contains("private StageContext ServiceTaskContext { get; }", text, StringComparison.Ordinal);
+        Assert.Contains("=> ServiceTaskContext.CancellationToken;", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReportsATaskThatRunsAnotherTasksExecute(bool semantic)
+    {
+        Write(
+            "App/Code/CompositeTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class CompositeTask(IServiceTask inner) : IServiceTask
+            {
+                public string Type => "composite";
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    inner.Execute(new ServiceTaskContext { InstanceDataMutator = context.InstanceDataMutator });
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic));
+
+        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.StartsWith("App/Code/CompositeTask.cs:11: creates a ServiceTaskContext", todo, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LeavesAPartialTaskWithAnExecuteInEachPart(bool semantic)
+    {
+        var path = Write(
+            "App/Code/PartialTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public partial class PartialTask : IServiceTask
+            {
+                public string Type => "partial";
+
+                Task<ServiceTaskResult> IServiceTask.Execute(ServiceTaskContext context) => Run();
+            }
+
+            public partial class PartialTask
+            {
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) => Run();
+
+                private static Task<ServiceTaskResult> Run() =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic));
+
+        Assert.Contains(
+            Texts(result, UpgradeMessageStatus.Todo),
+            todo => todo.Contains("more than one Execute with one parameter", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain("DefineExecute", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NamesTheBuilderInFullWhenTheAppHasAPipelineBuilder()
+    {
+        var path = Write(
+            "App/Code/ShadowedTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class PipelineBuilder;
+
+            public class ShadowedTask : IServiceTask
+            {
+                public string Type => "shadowed";
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+            """
+        );
+        var scanner = Scanner(semantic: true);
+
+        Migrate(scanner);
+
+        Assert.Contains(
+            "DefineExecute(global::Altinn.App.Core.Features.Process.PipelineBuilder.ServiceTask pipeline)",
+            File.ReadAllText(path),
+            StringComparison.Ordinal
+        );
+        RunFollowingSteps(scanner);
+        AssertCompilesAgainstV9();
+    }
+
+    [Fact]
     public void TheResultDetectorReportsOnlyWhatThePortLeft()
     {
         Write(
