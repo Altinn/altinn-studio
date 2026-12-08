@@ -98,6 +98,13 @@ public class EndpointNameSyncEligibilityEvaluator : IRepoUserSyncEligibilityEval
                 nameof(LayoutController.ModifyPage)
             )
         },
+        {
+            TrimmedControllerName(nameof(OptionsController)),
+            GenerateFrozenSet(
+                nameof(OptionsController.UpdateOptionsListId),
+                nameof(OptionsController.DeleteOptionsList)
+            )
+        },
     }.ToFrozenDictionary();
 
     private static FrozenSet<string> GenerateFrozenSet(params string[] actions)
