@@ -410,14 +410,13 @@ internal sealed class ServiceTaskRelay
 
         var context = new AppWorkflowContext
         {
-            Actor = request.Payload.Actor,
             Org = request.AppId.Org,
             App = request.AppId.App,
             InstanceOwnerPartyId = request.InstanceId.InstanceOwnerPartyId,
             InstanceGuid = request.InstanceId.InstanceGuid,
             CallbackToken = _callbackTokenGenerator.GenerateToken(
                 request.InstanceId.InstanceGuid,
-                request.Payload.Actor,
+                request.Actor,
                 [workflow]
             ),
         };
@@ -482,7 +481,7 @@ internal sealed class ServiceTaskRelay
     private Task EnqueueAfterWorkflow(ServiceTaskRelayRequest request, CancellationToken cancellationToken) =>
         _processEngine.EnqueueProcessNext(
             request.DataAccessor,
-            request.Payload.Actor,
+            request.Actor,
             request.Payload.WorkflowId,
             // Derived, not read from the Collection-Key header: a header the engine forgot must not decide
             // whether the process advances.
@@ -504,6 +503,11 @@ internal readonly record struct ServiceTaskRelayRequest
     public required InstanceIdentifier InstanceId { get; init; }
 
     public required AppCallbackPayload Payload { get; init; }
+
+    /// <summary>
+    /// The actor the callback acts for, from its token.
+    /// </summary>
+    public required Actor Actor { get; init; }
 
     public required IInstanceDataAccessor DataAccessor { get; init; }
 

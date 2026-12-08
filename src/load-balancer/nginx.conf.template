@@ -44,6 +44,13 @@ http {
   }
   otel_span_name $span_method;
 
+  # The TLS version as the semantic conventions' tls.protocol.version gives it, such as 1.3, for the
+  # TLS servers' spans (k8s/ssl/ssl.conf). Empty over plain HTTP.
+  map $ssl_protocol $tls_protocol_version {
+    "~^TLSv(?<tls_version>.+)$" $tls_version;
+    default                     "";
+  }
+
   # Designer names its responses' routes in X-Altinn-Route, the route template of the endpoint
   # that handled the request, such as /designer/api/{org}/{app}/validation. Spans for locations
   # proxied to Designer are named after it, as Designer's own span is. Where it's missing, such

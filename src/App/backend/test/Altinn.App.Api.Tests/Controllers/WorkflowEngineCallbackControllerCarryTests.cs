@@ -110,7 +110,6 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
         var payload = new AppCallbackPayload
         {
             CommandKey = CarryProbeCommand.Key,
-            Actor = new Actor { Language = "nb" },
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
             WorkflowId = Guid.NewGuid(),
             StepId = Guid.NewGuid(),

@@ -338,6 +338,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
     /// <summary>
     /// Gets a service owner token for the app's org from localtest. Localtest has no endpoint to exchange a
     /// Maskinporten token, so a local run gets its token this way, and needs no Maskinporten client for it.
+    /// Localtest gives the token the org's organization number, as Altinn Authentication does.
     /// </summary>
     private async Task<JwtToken> GetLocaltestServiceOwnerToken(
         MaskinportenTokenRequest request,
@@ -355,7 +356,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
         string org = _appMetadata.ApplicationMetadata.AppIdentifier.Org;
         string url =
             $"{_runtimeEnvironment.GetPlatformBaseUrl()}/Home/GetTestOrgToken?org={Uri.EscapeDataString(org)}"
-            + $"&orgNumber=991825827&authenticationLevel=3&scopes={Uri.EscapeDataString(request.FormattedScopes)}";
+            + $"&authenticationLevel=3&scopes={Uri.EscapeDataString(request.FormattedScopes)}";
 
         _logger.LogDebug("Getting a service owner token from localtest for scopes: {Scopes}", request.FormattedScopes);
 

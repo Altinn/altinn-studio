@@ -1,9 +1,11 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
@@ -218,7 +220,6 @@ internal sealed class ProcessNextRequestFactory
         ];
         var context = new AppWorkflowContext
         {
-            Actor = actor,
             Org = _appIdentifier.Org,
             App = _appIdentifier.App,
             InstanceOwnerPartyId = instanceId.InstanceOwnerPartyId,
@@ -366,7 +367,6 @@ internal sealed class ProcessNextRequestFactory
         ];
         var context = new AppWorkflowContext
         {
-            Actor = resolvedActor,
             Org = _appIdentifier.Org,
             App = _appIdentifier.App,
             InstanceOwnerPartyId = instanceId.InstanceOwnerPartyId,
@@ -657,7 +657,7 @@ internal sealed class ProcessNextRequestFactory
     /// The language the caller chose in the app, sent with process/next or instantiation, or null when the request
     /// has none. Every callback of the chain restores its data mutator in the actor's language, so the caller's
     /// profile language (nb for anyone but a user) is only the fallback. Like the rest of the actor it
-    /// rides in the context, outside the engine's idempotency hash and the callback token's actor hash.
+    /// rides in the callback token, in the context that the engine leaves out of its idempotency hash.
     /// </param>
     private async Task<Actor> ExtractActor(string? language)
     {
@@ -677,8 +677,10 @@ internal sealed class ProcessNextRequestFactory
         string resolvedLanguage = await currentAuth.GetLanguage(language);
         return currentAuth switch
         {
-            // Organization authentication currently emits an empty PlatformUser in process events.
-            Authenticated.Org => new Actor { Language = resolvedLanguage },
+            Authenticated.Org => throw new ServiceException(
+                HttpStatusCode.Forbidden,
+                "An organization that is not a service owner cannot create instances or move the process. Use a system user."
+            ),
             Authenticated.ServiceOwner serviceOwner => new Actor
             {
                 OrgId = serviceOwner.Name,

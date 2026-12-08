@@ -9,6 +9,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/discovery/cached/memory"
+	fakediscovery "k8s.io/client-go/discovery/fake"
+	fakedynamic "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/restmapper"
+	clienttesting "k8s.io/client-go/testing"
 )
 
 func TestObjectsManifestRendersTypedAndUnstructuredObjects(t *testing.T) {
@@ -52,5 +58,44 @@ func TestObjectToUnstructuredRejectsNil(t *testing.T) {
 
 	if _, err := ObjectToUnstructured(nil); err == nil || !errors.Is(err, errObjectRequired) {
 		t.Fatalf("ObjectToUnstructured(nil) error = %v, want %v", err, errObjectRequired)
+	}
+}
+
+// Applying the fixture again puts back the fields a test applied as another field manager: devenv applies with force.
+// Without it, the API server answers a conflict, and the cluster does not start again.
+func TestApplyUnstructuredTakesBackTheFixturesFields(t *testing.T) {
+	gvr := schema.GroupVersionResource{Group: "source.toolkit.fluxcd.io", Version: "v1", Resource: "ocirepositories"}
+	discovery := &fakediscovery.FakeDiscovery{Fake: &clienttesting.Fake{Resources: []*metav1.APIResourceList{{
+		GroupVersion: gvr.GroupVersion().String(),
+		APIResources: []metav1.APIResource{{Name: gvr.Resource, Kind: "OCIRepository", Namespaced: true}},
+	}}}}
+	dynamicClient := fakedynamic.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{gvr: "OCIRepositoryList"})
+	var options []metav1.PatchOptions
+	dynamicClient.PrependReactor("patch", "ocirepositories",
+		func(action clienttesting.Action) (bool, runtime.Object, error) {
+			patch, ok := action.(clienttesting.PatchActionImpl)
+			if !ok {
+				t.Fatalf("action %T is not a patch", action)
+			}
+			options = append(options, patch.PatchOptions)
+			return true, &unstructured.Unstructured{}, nil
+		})
+	client := &KubernetesClient{
+		dynamicClient: dynamicClient,
+		mapper:        restmapper.NewDeferredDiscoveryRESTMapper(memory.NewMemCacheClient(discovery)),
+	}
+	object := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": gvr.GroupVersion().String(), "kind": "OCIRepository",
+		"metadata": map[string]any{"name": "app-chart", "namespace": "default"},
+	}}
+
+	if _, err := client.applyUnstructured(t.Context(), object); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(options) != 1 || options[0].FieldManager != fixtureFieldManager || options[0].Force == nil ||
+		!*options[0].Force {
+		t.Errorf("applied with %+v, want the fixture's field manager, forced", options)
 	}
 }

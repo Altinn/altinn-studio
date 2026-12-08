@@ -8,7 +8,7 @@ Code: `src/AI/assistant/agents/services/events/jobs.py`, `src/AI/assistant/agent
 
 ```mermaid
 flowchart LR
-  N["Graph nodes and event bridge"] --> S["EventSink.send"]
+  N["Steps and event bridge"] --> S["EventSink.send"]
   P["PermissionBroker"] --> S
   S -->|"drop progress events if cancelled"| B["Developer buffer"]
   B --> W["WebSocket handler"]

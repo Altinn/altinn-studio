@@ -25,7 +25,7 @@
     "@types/json-schema": "7.0.15",
     "classnames": "2.5.1",
     "date-fns": "4.4.0",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "html-react-parser": "6.1.8",
     "marked": "17.0.6",
     "marked-mangle": "1.1.14",

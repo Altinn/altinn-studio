@@ -17,6 +17,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -149,6 +150,12 @@ public class ServiceTaskRelayFrontierTests
                     CreatedAt = DateTimeOffset.UtcNow,
                 }
             );
+
+        public IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamCollectionEvents(
+            string ns,
+            string key,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
 
         public Task<IReadOnlyList<WorkflowStatusResponse>> ListWorkflows(
             string ns,
@@ -312,7 +319,13 @@ public class ServiceTaskRelayFrontierTests
             TestWorkflowDataEncryptor.Create(),
             Mock.Of<IAppMetadata>()
         );
-        return new(factory, collection, Mock.Of<IInstanceClientWithStorageMetadata>(), new AppIdentifier(Org, App));
+        return new(
+            factory,
+            collection,
+            Mock.Of<IInstanceClientWithStorageMetadata>(),
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
+        );
     }
 
     private static ServiceTaskRelayRequest CreateRequest(
@@ -324,10 +337,10 @@ public class ServiceTaskRelayFrontierTests
         {
             AppId = new AppIdentifier(Org, App),
             InstanceId = new InstanceIdentifier(1337, _instanceGuid),
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = ExecuteServiceTask.Key,
-                Actor = new Actor { UserId = 1337 },
                 ExecutionReferenceTime = new DateTimeOffset(2026, 8, 19, 10, 0, 0, TimeSpan.Zero),
                 WorkflowId = runningWorkflowId,
                 StepId = stepId,

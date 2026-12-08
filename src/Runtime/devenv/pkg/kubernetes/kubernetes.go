@@ -59,6 +59,9 @@ const (
 )
 
 // KubernetesClient wraps client-go operations for a specific context.
+// fixtureFieldManager is the field manager devenv applies the fixture's objects as.
+const fixtureFieldManager = "runtime-fixture"
+
 type KubernetesClient struct {
 	clientset       *kubernetes.Clientset
 	apiextClientset *apiextensionsclientset.Clientset
@@ -150,8 +153,11 @@ func (c *KubernetesClient) applyUnstructured(ctx context.Context, obj *unstructu
 		dr = c.dynamicClient.Resource(mapping.Resource)
 	}
 
+	// The fixture declares what the cluster has, so applying it again puts back the fields a test changed, though
+	// the test applied them as another field manager.
+	force := true
 	_, err = dr.Patch(ctx, obj.GetName(), types.ApplyPatchType, data,
-		metav1.PatchOptions{FieldManager: "runtime-fixture"})
+		metav1.PatchOptions{FieldManager: fixtureFieldManager, Force: &force})
 	if err != nil {
 		return "", fmt.Errorf("failed to apply %s/%s: %w", gvk.Kind, obj.GetName(), err)
 	}

@@ -65,10 +65,10 @@ public class ConfirmCompleteOnProcessEndTests
             InstanceId = new InstanceIdentifier(mutator.Instance),
             InstanceDataMutator = mutator,
             CancellationToken = CancellationToken.None,
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = ConfirmCompleteOnProcessEnd.Key,
-                Actor = new Actor { UserId = 1337 },
                 State = "{}",
                 WorkflowId = Guid.Empty,
                 StepId = Guid.NewGuid(),
