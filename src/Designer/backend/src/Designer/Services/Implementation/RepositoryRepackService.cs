@@ -21,9 +21,18 @@ namespace Altinn.Studio.Designer.Services.Implementation;
 /// round trip.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Git stores each commit, tree and file version as an object. A loose object is a file of its own under
+/// <c>.git/objects/xx/</c>. A pack holds many objects in one file, <c>.git/objects/pack/pack-*.pack</c>, compressed
+/// and stored as deltas against similar objects, with a <c>.idx</c> index to find each one and a <c>.rev</c> reverse
+/// index. Reading from a pack is a few large reads of a few files, where loose objects take an open, a read and a
+/// close each.
+/// </para>
+/// <para>
 /// It runs <c>git repack</c> rather than <c>git gc</c>, which also rewrites refs and reflogs: git killed while it
 /// holds a ref's lock leaves the lock file behind, and no commit to that branch works until it's removed. A repack
 /// only writes new packs and deletes the loose objects and packs they replace.
+/// </para>
 /// </remarks>
 internal sealed class RepositoryRepackService : IRepositoryRepackService
 {
@@ -154,8 +163,20 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
             {
                 await _git.RunAsync(
                     repository.RepositoryPath,
-                    // Everything goes into one pack. Unreachable objects are packed too rather than dropped, and the
-                    // files that serve dumb HTTP clients are left alone.
+                    // git repack writes the objects into a new pack with git pack-objects, under a temporary name it
+                    // renames once the pack is complete, so anything reading the clone meanwhile sees either the old
+                    // objects or the whole new pack.
+                    // -a: pack every object reachable from the refs, reflogs and index, those in older packs too, so
+                    //     that the clone ends with one pack.
+                    // -d: then delete the packs the new one replaces, and the loose objects it holds
+                    //     (git prune-packed).
+                    // --keep-unreachable: pack the objects nothing refers to as well, rather than drop those in older
+                    //     packs. A repack moves objects and never deletes one.
+                    // -n: skip git update-server-info, which writes .git/info/refs and .git/objects/info/packs for
+                    //     clients that download a repository from a plain web server. Nothing reads the clones that
+                    //     way, and without them a repack only writes in .git/objects/pack, which the deletion of
+                    //     inactive clones doesn't count as activity.
+                    // -q: no progress output.
                     ["repack", "-a", "-d", "-n", "-q", "--keep-unreachable"],
                     _settings.RepackTimeout,
                     lockHeld.Token
