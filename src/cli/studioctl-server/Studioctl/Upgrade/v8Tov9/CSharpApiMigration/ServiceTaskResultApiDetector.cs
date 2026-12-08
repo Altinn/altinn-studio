@@ -52,8 +52,8 @@ internal sealed class ServiceTaskResultApiDetector
 
     /// <param name="scanner">The view to detect in: the pristine view, so that the v8 compilation binds the names.</param>
     /// <param name="liveView">
-    /// The rewritten source, when it differs from <paramref name="scanner"/>. A match whose name the rewritten file no
-    /// longer has was ported by <see cref="ServiceTaskExecuteMigration"/>, and is not reported.
+    /// The rewritten source, when it differs from <paramref name="scanner"/>. A match whose method or type name the
+    /// rewritten file no longer has was ported by <see cref="ServiceTaskExecuteMigration"/>, and is not reported.
     /// </param>
     public ServiceTaskResultApiDetector(CSharpSourceScanner scanner, CSharpSourceScanner? liveView = null)
     {
@@ -79,7 +79,8 @@ internal sealed class ServiceTaskResultApiDetector
                 StringComparer.Ordinal
             );
             matches = matches.Where(match =>
-                liveNames.TryGetValue(match.RelativePath, out var names) && names.Contains(match.Symbol)
+                liveNames.TryGetValue(match.RelativePath, out var names)
+                && names.Contains(match.Symbol[(match.Symbol.LastIndexOf('.') + 1)..])
             );
         }
 

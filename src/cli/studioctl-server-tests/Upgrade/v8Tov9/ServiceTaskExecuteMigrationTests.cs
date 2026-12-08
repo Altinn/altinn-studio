@@ -710,6 +710,73 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         AssertCompilesAgainstV9();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AddsTheUsingWhenOnlyAnotherNamespaceBlockHasIt(bool semantic)
+    {
+        var path = Write(
+            "Code/Tasks.cs",
+            $$"""
+            using System.Threading.Tasks;
+
+            namespace Altinn.App.Helpers
+            {
+                using {{V8Namespace}};
+
+                public static class Results
+                {
+                    public static ServiceTaskResult Done() => ServiceTaskResult.Success();
+                }
+            }
+
+            namespace Altinn.App.Code
+            {
+                public class QualifiedTask : {{V8Namespace}}.IServiceTask
+                {
+                    public string Type => "qualified";
+
+                    public Task<{{V8Namespace}}.ServiceTaskResult> Execute({{V8Namespace}}.ServiceTaskContext context) =>
+                        Task.FromResult(Altinn.App.Helpers.Results.Done());
+                }
+            }
+            """
+        );
+        Migrate(Scanner(semantic));
+
+        Assert.StartsWith(
+            $"using System.Threading.Tasks;\nusing {V9Namespace};\n",
+            File.ReadAllText(path),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void TheResultDetectorReportsAQualifiedFailedCallInAFileOutsideTheCompilation()
+    {
+        Write("App/Code/FailServiceTask.cs", FailServiceTask);
+        var scanner = Scanner(semantic: true);
+        Write(
+            "App/Code/Excluded.cs",
+            """
+            namespace Altinn.App.Code;
+
+            public static class Excluded
+            {
+                public static object Retry() => ServiceTaskResult.Failed(new ServiceTaskErrorHandling());
+            }
+            """
+        );
+
+        Migrate(scanner);
+        var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
+
+        Assert.Contains(
+            Texts(result, UpgradeMessageStatus.Warning),
+            text => text.Contains("App/Code/Excluded.cs:5: ServiceTaskResult.Failed", StringComparison.Ordinal)
+        );
+    }
+
     [Fact]
     public void TheResultDetectorReportsOnlyWhatThePortLeft()
     {
