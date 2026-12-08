@@ -13,13 +13,33 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Added
 
 - Build check `ALTINNAPP1031` (warning) reports a signing task that requires no signature of its own: no `minCount` above 0 on the signature data type applies in the task, or an earlier task uses the same signature data type. An instance can then leave the task unsigned. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
-- Repeating group rows show an icon for their most severe validation message. The icon lists the row's messages, each leading to its field, and rows edited in the table show them in a panel below the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853), [#19946](https://github.com/Altinn/altinn-studio/issues/19946))
-- `Authenticated.App.OnBehalfOf` tells code that runs in a process hook or service task who started the work: a user, a system user or a service owner. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 
 ### Changed
 
 - Breaking: A signing or payment task whose signature, signee state or payment data type is not app-owned now fails the build with error `ALTINNAPP1016`, which was a warning. So does the signature data type of any other task with a `signatureConfig`. Set `allowedContributors` to `["app:owned"]` on the data type. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - Breaking: A signing task whose signature or signee state data type lacks `actionRequiredToRead` or `actionRequiredToWrite` fails the build with the new error `ALTINNAPP1032`. So does the signature data type of any other task with a `signatureConfig`. Set both to an action only the service owner has, such as `signature-access`. Users may get a read action of their own. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
+- Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
+- Breaking: The `TooFewDataElementsOfType` and `TooManyDataElementsOfType` validation issues no longer have the data type in `field`. It is in `customTextParameters.dataType`. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
+- Moving the process to the next task, instantiating and resuming a failed task respond as soon as the work behind them has finished, also when that work takes more than a few seconds.
+
+### Fixed
+
+- In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
+- Signing no longer fails in a task with `uniqueFromSignaturesInDataTypes` when a signature data type it names has `actionRequiredToRead`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
+
+### Removed
+
+- Breaking: Obsolete unused APIs in `Altinn.App.Core`, such as `MetricsSettings`, `DataModel`, `DataModelWrapper`, `IgnorePropertiesWithPrefix`, `AddAltinn3CodeList`, `IFrontendFeatures.GetFrontendFeatures`, and legacy expression/translation/action overloads, are removed or internal. Use each member's documented v9 replacement instead. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+
+## [9.0.0-preview.17] - 2026-12-03
+
+### Added
+
+- Repeating group rows show an icon for their most severe validation message. The icon lists the row's messages, each leading to its field, and rows edited in the table show them in a panel below the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853), [#19946](https://github.com/Altinn/altinn-studio/issues/19946))
+- `Authenticated.App.OnBehalfOf` tells code that runs in a process hook or service task who started the work: a user, a system user or a service owner. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
+
+### Changed
+
 - Repeating group rows with errors keep their configured edit-button text. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 - Validations on the data object of a repeating group row, such as `Pets[2]`, now show on that row and in the error summary, and stop **Next** and saving the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 - Breaking: the app no longer starts if an `IServiceTask` has a built-in task's type, such as `signing` or `pdf`, or an `IProcessTask` has a built-in service task's type. Give the task its own type and use it in `process.bpmn`. ([#20919](https://github.com/Altinn/altinn-studio/issues/20919))
@@ -29,8 +49,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- Submitting no longer fails without a visible message when a validator reports an error on a field without its data element. The error is shown in the error report. ([#22250](https://github.com/Altinn/altinn-studio/pull/22250))
 - A workflow step reads a file as it is now when Storage refuses to serve it by the version the step's state lists. Since 9.0.0-preview.16 the step failed then, also for a file that had not changed. ([#22233](https://github.com/Altinn/altinn-studio/pull/22233))
-- Signing no longer fails in a task with `uniqueFromSignaturesInDataTypes` when a signature data type it names has `actionRequiredToRead`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - `UserProfile` prefill fills its fields again when a task starts, and when a process hook calls `IPrefill.PrefillDataModel`. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 
 ### Security
@@ -131,7 +151,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- Breaking: “Back to summary” and “Back to page” now follow “Next” validation by default. Set `validateOnBackToSummary` to `{ "page": "current", "show": [] }` to skip return validation. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/#returknapper-følger-valideringen-for-neste), [Altinn/app-frontend-react#1862](https://github.com/Altinn/app-frontend-react/issues/1862))
+- Breaking: “Back to summary” and “Back to page” now follow “Next” validation by default. Set `validateOnBackToSummary` to `{ "page": "current", "show": [] }` to skip return validation. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#returknapper-følger-valideringen-for-neste), [Altinn/app-frontend-react#1862](https://github.com/Altinn/app-frontend-react/issues/1862))
 
 ### Fixed
 
@@ -154,7 +174,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Changed
 
 - Breaking: Async methods, local functions and lambdas in the app that return `void`, such as `items.ForEach(async x => ...)`, now fail the build with error `ALTINNAPP0502`. Return `Task` and await it instead. `studioctl app upgrade` does not make this change for you. ([ALTINNAPP0502](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp0502), [#19788](https://github.com/Altinn/altinn-studio/issues/19788))
-- Breaking: In v9, explicit validation on NavigationButtons, NavigationBar and CustomButton actions configured in layouts takes precedence over inherited settings. Review conflicting rules before deploying. Remove an explicit rule to restore its previous behavior. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/#navigasjonskomponenter-bruker-egne-valideringsinnstillinger), [#21845](https://github.com/Altinn/altinn-studio/pull/21845), [#21848](https://github.com/Altinn/altinn-studio/pull/21848))
+- Breaking: In v9, explicit validation on NavigationButtons, NavigationBar and CustomButton actions configured in layouts takes precedence over inherited settings. Review conflicting rules before deploying. Remove an explicit rule to restore its previous behavior. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#navigasjonskomponenter-bruker-egne-valideringsinnstillinger), [#21845](https://github.com/Altinn/altinn-studio/pull/21845), [#21848](https://github.com/Altinn/altinn-studio/pull/21848))
 - The app libraries are built with the stable .NET 11 release. Install .NET SDK 11.0.100 or newer; new apps pin it in `global.json` and no longer allow prerelease SDKs. ([#21863](https://github.com/Altinn/altinn-studio/pull/21863))
 - Breaking: `calculations` in `models/<dataType>.calculation.json` is now a list of `{"field": ..., "expression": ...}` items, run in list order. An app with a file in the old object format does not start; the message says to run `studioctl app upgrade v9`. ([#21928](https://github.com/Altinn/altinn-studio/pull/21928), [Altinn/app-lib-dotnet#1821](https://github.com/Altinn/app-lib-dotnet/pull/1821))
 

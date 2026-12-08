@@ -118,6 +118,7 @@ innloggingsmetode
 innloggingsmetoden
 innsendingsknapp
 innsendingsrett
+innstillingsfiler
 instansier
 instansiering
 instansieringer
@@ -140,6 +141,7 @@ medlemsprofil
 meldingsboks
 metadataene
 migreringsverktøyene
+millikjerner
 minimumshøyde
 målgren
 navigasjonsfelt

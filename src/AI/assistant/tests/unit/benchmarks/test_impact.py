@@ -37,7 +37,7 @@ def test_an_evaluator_change_invalidates_the_baseline():
         "benchmarks/generation.py",
         "benchmarks/evaluators.py",
         "benchmarks/outputs.py",
-        "benchmarks/preview_check.py",
+        "benchmarks/build_check.py",
     ):
         found = impact.analyze([path])
         assert found.needs_rebaseline, path
@@ -357,7 +357,7 @@ class TestTheCommandCatalogue:
 
 
 class TestComponentCoverage:
-    """Cover the component space and let a generic render check find what is wrong."""
+    """Which component types the items exercise."""
 
     def test_the_universe_comes_from_the_schemas_in_this_repo(self):
         from benchmarks import components
@@ -378,38 +378,12 @@ class TestComponentCoverage:
         assert set(coverage.exercised) <= set(coverage.universe)
         assert set(coverage.never_exercised).isdisjoint(coverage.exercised)
 
-    def test_a_component_exercised_only_by_a_replay_is_flagged(self):
-        """The shape of the defect that shipped: scored by a replay, never rendered."""
-        from benchmarks import components
-
-        coverage = components.Coverage(
-            universe=("Datepicker", "Input"),
-            by_dataset={"Loop/traces": ("Datepicker", "Input")},
-            unavailable=("Benchmarks/app-v9",),
-        )
-        assert coverage.rendered == ()
-        assert coverage.replay_only == ("Datepicker", "Input")
-        lines = "\n".join(components.render(coverage))
-        assert "exercised but never rendered" in lines
-        assert "no run loads the page" in lines
-
-    def test_a_rendered_component_is_not_flagged(self):
-        from benchmarks import components
-
-        coverage = components.Coverage(
-            universe=("Datepicker",),
-            by_dataset={"Benchmarks/app-v9": ("Datepicker",)},
-            unavailable=(),
-        )
-        assert coverage.rendered == ("Datepicker",)
-        assert coverage.replay_only == ()
-
     def test_no_schemas_degrades_rather_than_crashing(self, monkeypatch):
         from benchmarks import components
 
         monkeypatch.setattr(components, "LAYOUT_SCHEMA_PATH", pathlib_path_that_does_not_exist())
         assert components.universe() == ()
-        coverage = components.Coverage(universe=(), by_dataset={}, unavailable=())
+        coverage = components.Coverage(universe=(), exercised=(), unavailable=())
         assert "cannot be computed" in components.render(coverage)[0]
 
     def test_new_components_are_discovered_from_the_layout_contract(self, monkeypatch, tmp_path):
@@ -507,7 +481,7 @@ def test_documentation_beside_a_prompt_is_not_a_prompt():
 
 
 def test_a_prompt_itself_still_moves_the_axis():
-    hits = impact.analyze(["src/AI/assistant/agents/prompts/goal_suggestions.md"]).hits
+    hits = impact.analyze(["src/AI/assistant/agents/prompts/spec_extraction.md"]).hits
 
     assert [h.axis for h in hits] == ["prompts"]
 
@@ -646,7 +620,7 @@ def run(args):
 
     def test_the_gate_never_compares_a_markdown_file_as_code(self):
         found = impact.analyze(
-            ["agents/prompts/goal_suggestions.md"],
+            ["agents/prompts/spec_extraction.md"],
             before=lambda _path: "same",
             after=lambda _path: "same",
         )

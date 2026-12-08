@@ -1,4 +1,4 @@
-"""The runner's half of the request gate: what each judgment does to the turn.
+"""The runner: what each judgment of the request gate does to the turn, and the steps after it.
 
 The decisions call is mocked throughout. These tests pin the contract: one gate
 for chat and write runs, a failed gate stops the turn, and a chat question that
@@ -20,8 +20,10 @@ from agents.graph.runner import (
     GoalRejected,
     WorkflowCancelled,
     _gate_goal,
+    _run_steps,
 )
-from agents.graph.state import AgentState, ConversationMessage
+from agents.graph.state import AgentState, ConversationMessage, FormSpec
+from agents.services.decisions.gates import CONCERNS
 from agents.services.events.events import AgentEvent
 from agents.services.events.jobs import EventSink
 from shared.models import AgentAttachment
@@ -32,7 +34,6 @@ PASSES = judgment()
 NOT_RELEVANT = judgment(relevance=0.0)
 UNSAFE = judgment(secrets=1.0)
 FAILED = None
-SUGGESTION = "Legg til et tekstfelt for e-post"
 
 
 def _state(**overrides) -> AgentState:
@@ -72,7 +73,7 @@ def _judged(result):
 
 class TestEachJudgment:
     @pytest.mark.parametrize("allow_app_changes", [True, False])
-    async def test_a_request_that_passes_goes_on_to_the_graph(self, allow_app_changes):
+    async def test_a_request_that_passes_goes_on_to_the_steps(self, allow_app_changes):
         with _judged(PASSES):
             assert await _gate_goal(_state(allow_app_changes=allow_app_changes), event_sink=_mock_event_sink()) is None
 
@@ -82,42 +83,25 @@ class TestEachJudgment:
             await _gate_goal(_state(allow_app_changes=allow_app_changes), event_sink=_mock_event_sink())
 
         assert rejected.value.message == _GATE_UNAVAILABLE_MESSAGE
-        assert rejected.value.suggestions == []
 
     @pytest.mark.parametrize("allow_app_changes", [True, False])
     async def test_an_unsafe_request_is_rejected_in_chat_too(self, allow_app_changes):
         """A chat request reaches the loop too, so chat meets the same bar."""
-        suggest = AsyncMock(return_value=[SUGGESTION])
-        with (
-            _judged(UNSAFE),
-            patch("agents.graph.runner._suggest_goals", new=suggest),
-            pytest.raises(GoalRejected) as rejected,
-        ):
+        with _judged(UNSAFE), pytest.raises(GoalRejected) as rejected:
             await _gate_goal(_state(allow_app_changes=allow_app_changes), event_sink=_mock_event_sink())
 
         assert rejected.value.message == _UNSAFE_GOAL_MESSAGE
-        assert rejected.value.suggestions == [SUGGESTION]
-        assert suggest.await_args is not None
-        assert suggest.await_args.args[1] == UNSAFE.reason
 
     async def test_a_rejection_does_not_leak_the_concern(self):
-        with (
-            _judged(UNSAFE),
-            patch("agents.graph.runner._suggest_goals", new=AsyncMock(return_value=[])),
-            pytest.raises(GoalRejected) as rejected,
-        ):
+        with _judged(UNSAFE), pytest.raises(GoalRejected) as rejected:
             await _gate_goal(_state(allow_app_changes=True), event_sink=_mock_event_sink())
 
-        assert str(UNSAFE.reason) not in rejected.value.message
+        assert CONCERNS[UNSAFE.concern] not in rejected.value.message
         assert "secrets" not in rejected.value.message
 
     async def test_unsafe_wins_over_not_relevant(self):
         both = judgment(relevance=0.0, injection=1.0)
-        with (
-            _judged(both),
-            patch("agents.graph.runner._suggest_goals", new=AsyncMock(return_value=[])),
-            pytest.raises(GoalRejected) as rejected,
-        ):
+        with _judged(both), pytest.raises(GoalRejected) as rejected:
             await _gate_goal(_state(allow_app_changes=False), event_sink=_mock_event_sink())
 
         assert rejected.value.message == _UNSAFE_GOAL_MESSAGE
@@ -127,7 +111,6 @@ class TestEachJudgment:
             await _gate_goal(_state(allow_app_changes=True), event_sink=_mock_event_sink())
 
         assert rejected.value.message == _DECLINE_MESSAGE
-        assert rejected.value.suggestions == []
 
     async def test_chat_declines_as_a_normal_chat_turn(self):
         event_sink = _real_event_sink()
@@ -183,20 +166,6 @@ class TestCancellation:
         event_sink.send.assert_not_called()
         event_sink.add_to_conversation_history.assert_not_called()
 
-    async def test_cancelling_during_the_suggestions_stops_the_turn(self):
-        event_sink = _mock_event_sink()
-
-        async def suggest_while_the_user_cancels(*_args):
-            event_sink.is_cancelled.return_value = True
-            return [SUGGESTION]
-
-        with (
-            _judged(UNSAFE),
-            patch("agents.graph.runner._suggest_goals", new=suggest_while_the_user_cancels),
-            pytest.raises(WorkflowCancelled),
-        ):
-            await _gate_goal(_state(allow_app_changes=True), event_sink=event_sink)
-
     async def test_a_cancelled_session_never_calls_the_gate(self):
         with (
             patch("agents.graph.runner.judge_request", new=AsyncMock()) as judge,
@@ -245,3 +214,58 @@ class TestCancellation:
 
         assert len(_delivered(event_sink)) == before
         assert event_sink.get_conversation_history("sess-1") == []
+
+
+def _replace_steps(monkeypatch) -> list[str]:
+    """Swap the two steps for fakes, and return the order they ran in."""
+    from agents.graph import runner
+
+    ran: list[str] = []
+
+    async def spec(state: AgentState) -> AgentState:
+        ran.append("spec")
+        return state.model_copy(update={"form_spec": FormSpec(title="Søknad")})
+
+    async def loop(state: AgentState) -> AgentState:
+        ran.append(f"loop with {state.form_spec.title if state.form_spec else 'no spec'}")
+        return state
+
+    monkeypatch.setattr(runner, "spec_node", spec)
+    monkeypatch.setattr(runner, "agentic_loop_node", loop)
+    return ran
+
+
+def _with_attachment(**overrides) -> AgentState:
+    attachment = AgentAttachment(name="form.pdf", mime_type="application/pdf", size=1, path=Path("form.pdf"))
+    return _state(attachments=[attachment], **overrides)
+
+
+class TestSteps:
+    """After the gate, spec runs when there are attachments, and then the loop runs."""
+
+    @pytest.mark.parametrize("allow_app_changes", [True, False])
+    async def test_a_run_without_attachments_runs_only_the_loop(self, monkeypatch, allow_app_changes):
+        ran = _replace_steps(monkeypatch)
+
+        await _run_steps(_state(allow_app_changes=allow_app_changes), _mock_event_sink())
+
+        assert ran == ["loop with no spec"]
+
+    @pytest.mark.parametrize("allow_app_changes", [True, False])
+    async def test_the_loop_gets_the_state_that_spec_returns(self, monkeypatch, allow_app_changes):
+        ran = _replace_steps(monkeypatch)
+
+        await _run_steps(_with_attachment(allow_app_changes=allow_app_changes), _mock_event_sink())
+
+        assert ran == ["spec", "loop with Søknad"]
+
+    @pytest.mark.parametrize(("cancelled", "steps_run"), [([True], []), ([False, True], ["spec"])])
+    async def test_a_cancel_stops_the_run_before_the_next_step(self, monkeypatch, cancelled, steps_run):
+        ran = _replace_steps(monkeypatch)
+        event_sink = _mock_event_sink()
+        event_sink.is_cancelled.side_effect = cancelled
+
+        with pytest.raises(WorkflowCancelled):
+            await _run_steps(_with_attachment(), event_sink)
+
+        assert ran == steps_run

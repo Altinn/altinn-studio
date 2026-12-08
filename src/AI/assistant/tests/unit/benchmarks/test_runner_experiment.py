@@ -69,7 +69,6 @@ def _item(item_id="item-1", status="ACTIVE"):
 def _args(**overrides):
     defaults = {
         "role": "actor",
-        "model": None,
         "max_tokens": None,
         "max_concurrency": 5,
         "assets_dir": None,

@@ -280,7 +280,6 @@ func TestEffectsApplyApiCommands(t *testing.T) {
 		{"delete", mpdomain.NewDeleteClientInApiCommand("client-1"), "", []string{"DeleteClient"}},
 		{"create", mpdomain.NewCreateClientInApiCommand(
 			&mpdomain.ApiState{Req: req, Jwks: jwks},
-			func(any) error { return nil },
 		), "", []string{"CreateClient"}},
 	}
 	for _, c := range cases {
@@ -299,9 +298,7 @@ func TestEffectsApplyApiCommands(t *testing.T) {
 			}
 			g.Expect(err).NotTo(HaveOccurred())
 			if _, ok := c.cmd.Data.(*mpdomain.CreateClientInApiCommand); ok {
-				g.Expect(resp).To(Equal(&mpdomain.CreateClientInApiCommandResponse{
-					Resp: &mpdomain.ClientResponse{ClientId: "client-1"},
-				}))
+				g.Expect(resp).To(Equal(&mpdomain.ClientResponse{ClientId: "client-1"}))
 			}
 		})
 	}

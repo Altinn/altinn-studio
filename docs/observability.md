@@ -323,7 +323,7 @@ section.
 - The gateway samples traces, as [Sampling](#sampling) describes. A service sets `altinn.sampling` only to mark a
   trace to be kept.
 
-The pipeline doesn't derive metrics from spans. A service emits the metrics it needs itself.
+A service emits the metrics it needs itself.
 
 ## Querying
 
@@ -408,3 +408,4 @@ The team decides in review.
 | Service             | Rule                                          | Instead                                                                                             | Why                                                                                             |
 | ------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | observability-proxy | Metrics over OTLP, named `altinn.<service>.…` | vmagent scrapes its metrics every 30 s, under Prometheus names, and writes them directly to storage | OTLP from the proxy goes through the proxy itself, so a broken proxy would hide its own metrics |
+| load balancer       | A service emits its own metrics               | The Studio gateway makes its `http.server.request.duration` from its spans                          | nginx's OpenTelemetry module exports traces, not metrics                                        |

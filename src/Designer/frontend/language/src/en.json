@@ -590,7 +590,6 @@
   "sync_header.data_model_missing": "Data model missing",
   "sync_header.data_model_missing_helper": "It is recommended to upload a data model before cloning the app repo.",
   "sync_header.data_model_missing_link": "Go to the data model page",
-  "sync_header.describe_and_validate": "Describe and validate the changes you have done",
   "sync_header.describe_and_validate_btnText": "Validate changes",
   "sync_header.describe_and_validate_sub_message": "Good descriptions about what has been changed might make it easier to find previous versions of your app.",
   "sync_header.favorite_tool": "Work using your favourite development tool.",

@@ -1,4 +1,4 @@
-"""Tests for the agentic_loop_node and its graph wiring.
+"""Tests for the agentic_loop_node.
 
 `run_loop` and `build_adapter` are monkeypatched so the node runs end-to-end
 without a real LLM.
@@ -18,9 +18,7 @@ from agents.core import (
     DiscardFileChangesTool,
     LoopContext,
     LoopResult,
-    PreviewRenderCheckTool,
     TerminationReason,
-    ToolRegistry,
     ToolResult,
     VerifyChangesTool,
     discover_skills,
@@ -38,15 +36,8 @@ from agents.graph.nodes.agentic_loop_node import (
 )
 from agents.graph.state import AgentState
 from agents.services.git import git_ops
-from shared.config.base_config import BaseConfig
 
 from .git_repo import create_committed_repo, git, write_files
-
-
-@pytest.fixture(autouse=True)
-def _render_check_off(monkeypatch):
-    """A test that wants the render check turns it on.  The flag in `.env` does not count."""
-    monkeypatch.setattr(BaseConfig, "PREVIEW_CHECK_ENABLED", False)
 
 
 def _state(**overrides: Any) -> AgentState:
@@ -89,13 +80,6 @@ class TestBuildRegistry:
         registry = _build_registry(discover_skills())
         assert "skill" in registry
         assert "studio-policy" in registry.get("skill").description
-
-    def test_render_check_registered_only_when_enabled(self, monkeypatch):
-        monkeypatch.setattr(BaseConfig, "PREVIEW_CHECK_ENABLED", False)
-        assert "preview_render_check" not in _build_registry([])
-
-        monkeypatch.setattr(BaseConfig, "PREVIEW_CHECK_ENABLED", True)
-        assert "preview_render_check" in _build_registry([])
 
 
 class TestEventBridge:
@@ -761,7 +745,6 @@ async def _handle_events(
     allow_app_changes: bool = True,
     pushed: bool = True,
     pushes: tuple[bool | Exception, ...] = (),
-    render_checks: list[ToolResult] | None = None,
     remote: _Remote | None = None,
 ):
     """Run `handle` and return the final state, and the data of the final message and of `done`.
@@ -775,16 +758,6 @@ async def _handle_events(
     monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.sink.send", events.append)
     if remote is None:
         _use_remote(monkeypatch, repo, *(pushes or (pushed,)))
-    if render_checks is not None:
-        monkeypatch.setattr(BaseConfig, "PREVIEW_CHECK_ENABLED", True)
-        checks = list(render_checks)
-
-        # The registry of `handle` accepts only a real tool, not a `_CheckStub`.
-        async def render_check(_self, _args, _ctx):
-            return checks.pop(0)
-
-        monkeypatch.setattr(node.PreviewRenderCheckTool, "run", render_check)
-
     state = await handle(_state(allow_app_changes=allow_app_changes, repo_path=str(repo)))
 
     message = next(e for e in events if e.type == "assistant_message")
@@ -796,21 +769,6 @@ async def _finish(monkeypatch, repo: Path, fake_run_loop, **kwargs):
     """Run `handle` and return the final state, message and `done` success."""
     state, message, done = await _handle_events(monkeypatch, repo, fake_run_loop, **kwargs)
     return state, message["content"], done["success"]
-
-
-def _repair_run(*, second_round: dict, second_reason: TerminationReason):
-    """The model commits `a.json`. The render check fails. Then a repair round runs."""
-    rounds = {"n": 0}
-
-    async def fake_run_loop(**kwargs):
-        rounds["n"] += 1
-        if rounds["n"] == 1:
-            await _run_steps(kwargs["ctx"], edits=("App/ui/a.json",), model_commits=True)
-            return LoopResult(reason=TerminationReason.COMPLETED, messages=[], final_text="Ferdig.", turns=3)
-        await _run_steps(kwargs["ctx"], **second_round)
-        return LoopResult(reason=second_reason, messages=[], turns=20)
-
-    return fake_run_loop
 
 
 _A = "App/ui/a.json"
@@ -1040,21 +998,6 @@ class TestSuccessRequiresSavedChanges:
         assert state.assistant_response is not None
         assert state.assistant_response["commit"] == _head(repo)
 
-    async def test_a_page_that_still_fails_to_render_keeps_its_notes(self, monkeypatch, repo):
-        monkeypatch.setattr(node, "MAX_RENDER_REPAIR_ROUNDS", 1)
-        fake_run_loop = _repair_run(second_round={"edits": (_B,)}, second_reason=TerminationReason.COMPLETED)
-
-        state, _, success = await _finish(
-            monkeypatch,
-            repo,
-            fake_run_loop,
-            render_checks=[_outcome(is_error=True), _outcome(is_error=True)],
-        )
-
-        assert success is False
-        assert state.verify_notes[0].startswith("A page still fails to render")
-        assert any("never committed" in note for note in state.verify_notes)
-
 
 class TestCompletedAnswerReportsUnsavedChanges:
     """The model can say that a change is done when the app does not have it.
@@ -1127,30 +1070,6 @@ class TestStoppedRunReportsWhatIsSaved:
         _, content, _ = await _finish(monkeypatch, repo, _loop_ending(TerminationReason.STUCK, undone=(_A,)))
 
         assert _NOTHING_CHANGED in content
-
-    async def test_a_repair_round_without_edits_keeps_the_saved_changes(self, monkeypatch, repo):
-        monkeypatch.setattr(node, "MAX_RENDER_REPAIR_ROUNDS", 1)
-
-        _, content, _ = await _finish(
-            monkeypatch,
-            repo,
-            _repair_run(second_round={}, second_reason=TerminationReason.STUCK),
-            render_checks=[_outcome(is_error=True), _outcome(is_error=True)],
-        )
-
-        assert _SAVED in content
-
-    async def test_a_repair_round_names_only_the_files_it_did_not_save(self, monkeypatch, repo):
-        monkeypatch.setattr(node, "MAX_RENDER_REPAIR_ROUNDS", 1)
-
-        _, content, _ = await _finish(
-            monkeypatch,
-            repo,
-            _repair_run(second_round={"invalid_edits": (_B,)}, second_reason=TerminationReason.MAX_TURNS),
-            render_checks=[_outcome(is_error=True), _outcome(is_error=True)],
-        )
-
-        assert "Endringene i `App/ui/b.json` er ikke lagret." in content
 
     async def test_a_rejected_push_names_only_the_files_that_the_remote_does_not_have(self, monkeypatch, repo):
         fake_run_loop = _loop_ending(TerminationReason.MAX_TURNS, **_LATER_PUSH_REJECTED)
@@ -1231,246 +1150,6 @@ class TestPushedBranchInFinalMessage:
         )
 
         assert message["pushedBranch"] == _SESSION_BRANCH
-
-
-class TestGraphBuilder:
-    def test_build_graph_has_agentic_nodes_only(self):
-        from agents.graph.runner import build_graph
-
-        compiled = build_graph()
-        node_names = set(getattr(compiled, "nodes", {}).keys())
-        assert {"spec", "agentic_loop"}.issubset(node_names)
-        for legacy in ("intake", "planner", "actor", "verifier", "reviewer", "scan", "planning_tool"):
-            assert legacy not in node_names
-
-    @pytest.mark.parametrize("allow_app_changes", [True, False])
-    def test_a_run_without_attachments_starts_in_the_loop(self, allow_app_changes):
-        from agents.graph.runner import _route_entry
-
-        assert _route_entry(_state(allow_app_changes=allow_app_changes)) == "agentic_loop"
-
-    @pytest.mark.parametrize("allow_app_changes", [True, False])
-    def test_a_run_with_attachments_starts_with_spec(self, allow_app_changes):
-        from agents.graph.runner import _route_entry
-        from shared.models import AgentAttachment
-
-        attachment = AgentAttachment(name="form.pdf", mime_type="application/pdf", size=1, path=Path("form.pdf"))
-        state = _state(allow_app_changes=allow_app_changes, attachments=[attachment])
-        assert _route_entry(state) == "spec"
-
-
-class _CheckStub:
-    def __init__(self, outcomes):
-        self._outcomes = list(outcomes)
-        self.calls = 0
-
-    @property
-    def input_schema(self):
-        class _Args:
-            @staticmethod
-            def model_validate(_):
-                return object()
-
-        return _Args
-
-    async def run(self, _args, _ctx):
-        self.calls += 1
-        return self._outcomes.pop(0)
-
-
-def _outcome(*, is_error: bool, unavailable: bool = False, content: str = "render report"):
-    return ToolResult(
-        content=content,
-        is_error=is_error,
-        metadata={"unavailable": True} if unavailable else {"passed": not is_error},
-    )
-
-
-def _committed_ctx(tmp_path):
-    ctx = LoopContext(session_id="sess-1", repo_path=str(tmp_path), allow_app_changes=True)
-    ctx.extras["session_pushed"] = True
-    return ctx
-
-
-def _loop_result():
-    return LoopResult(reason=TerminationReason.COMPLETED, messages=[], final_text="Ferdig.", turns=1)
-
-
-def _registry_with_check() -> ToolRegistry:
-    """`_repair_render_failures` runs the check only if the loop offered it to the model."""
-    registry = ToolRegistry()
-    registry.register(PreviewRenderCheckTool())
-    return registry
-
-
-async def _repair(
-    state: AgentState, ctx: LoopContext, result: LoopResult | None = None, registry: ToolRegistry | None = None
-) -> LoopResult:
-    return await node._repair_render_failures(
-        state,
-        result or _loop_result(),
-        ctx,
-        registry=_registry_with_check() if registry is None else registry,
-        adapter=None,
-        system_prompt="",
-        on_event=None,
-    )
-
-
-class TestEnforcedRenderCheck:
-    def _use_check(self, monkeypatch, *outcomes: ToolResult) -> _CheckStub:
-        check = _CheckStub(outcomes)
-        monkeypatch.setattr(node, "PreviewRenderCheckTool", lambda: check)
-        monkeypatch.setattr(node, "MAX_RENDER_REPAIR_ROUNDS", 1)
-        return check
-
-    async def test_a_check_the_loop_did_not_offer_does_not_run(self, tmp_path, monkeypatch):
-        check = self._use_check(monkeypatch, _outcome(is_error=True))
-        reran = self._use_loop(monkeypatch)
-
-        await _repair(_state(), _committed_ctx(tmp_path), registry=ToolRegistry())
-
-        assert check.calls == 0
-        assert reran == []
-
-    def _use_loop(self, monkeypatch, result: LoopResult | None = None, edits: tuple[str, ...] = ()) -> list:
-        """Replace the loop of the repair round. The model writes `edits` and does not commit them."""
-        reran: list = []
-
-        async def fake_run_loop(**kwargs):
-            reran.append(kwargs)
-            for path in edits:
-                _edit(kwargs["ctx"], path)
-            return result or _loop_result()
-
-        monkeypatch.setattr(node, "run_loop", fake_run_loop)
-        return reran
-
-    async def test_passing_check_does_not_re_enter_the_loop(self, tmp_path, monkeypatch):
-        check = self._use_check(monkeypatch, _outcome(is_error=False))
-        reran = self._use_loop(monkeypatch)
-
-        result = await _repair(_state(), _committed_ctx(tmp_path))
-
-        assert check.calls == 1
-        assert reran == []
-        assert result.reason is TerminationReason.COMPLETED
-
-    async def test_unavailable_check_is_not_treated_as_a_failure(self, tmp_path, monkeypatch):
-        self._use_check(monkeypatch, _outcome(is_error=True, unavailable=True))
-        reran = self._use_loop(monkeypatch)
-
-        await _repair(_state(), _committed_ctx(tmp_path))
-
-        assert reran == []
-
-    async def test_a_persistent_failure_repairs_only_the_configured_rounds(self, tmp_path, monkeypatch):
-        """Two failing checks, one repair: the second check verifies the fix
-        rather than triggering another."""
-        check = self._use_check(monkeypatch, _outcome(is_error=True), _outcome(is_error=True))
-        reran = self._use_loop(monkeypatch)
-        state = _state()
-
-        await _repair(state, _committed_ctx(tmp_path))
-
-        assert len(reran) == node.MAX_RENDER_REPAIR_ROUNDS
-        assert check.calls == node.MAX_RENDER_REPAIR_ROUNDS + 1
-        assert state.tests_passed is False
-        assert state.verify_notes
-
-    async def test_a_repair_that_works_is_confirmed_by_a_final_check(self, tmp_path, monkeypatch):
-        check = self._use_check(monkeypatch, _outcome(is_error=True), _outcome(is_error=False))
-        reran = self._use_loop(monkeypatch)
-
-        await _repair(_state(), _committed_ctx(tmp_path))
-
-        assert len(reran) == 1
-        assert check.calls == 2
-
-    async def test_a_repair_that_never_commits_still_runs_the_bounded_check(self, repo, monkeypatch):
-        check = self._use_check(monkeypatch, _outcome(is_error=True), _outcome(is_error=True))
-        self._use_loop(monkeypatch, edits=(_A,))
-        state = _state(repo_path=str(repo))
-
-        await _repair(state, _committed_ctx(repo))
-
-        assert check.calls == node.MAX_RENDER_REPAIR_ROUNDS + 1
-        assert state.tests_passed is False
-        assert any("never committed" in note for note in state.verify_notes)
-
-    async def test_a_cancelled_repair_is_not_checked_again(self, tmp_path, monkeypatch):
-        check = self._use_check(monkeypatch, _outcome(is_error=True), _outcome(is_error=True))
-        self._use_loop(monkeypatch, LoopResult(reason=TerminationReason.CANCELLED, messages=[], turns=1))
-
-        await _repair(_state(), _committed_ctx(tmp_path))
-
-        assert check.calls == 1
-
-    async def test_a_session_that_pushed_nothing_is_not_checked(self, tmp_path, monkeypatch):
-        check = self._use_check(monkeypatch, _outcome(is_error=False))
-        ctx = LoopContext(session_id="sess-1", repo_path=str(tmp_path), allow_app_changes=True)
-
-        await _repair(_state(), ctx)
-
-        assert check.calls == 0
-
-    async def test_a_session_with_unsaved_edits_is_not_checked(self, repo, monkeypatch):
-        """The check renders the remote branch, which does not have the edit."""
-        check = self._use_check(monkeypatch, _outcome(is_error=False))
-        ctx = _committed_ctx(repo)
-        _edit(ctx, _A)
-
-        await _repair(_state(repo_path=str(repo)), ctx)
-
-        assert check.calls == 0
-
-    async def test_cancelled_run_is_left_alone(self, tmp_path, monkeypatch):
-        check = self._use_check(monkeypatch, _outcome(is_error=False))
-        cancelled = LoopResult(reason=TerminationReason.CANCELLED, messages=[], final_text="", turns=1)
-
-        await _repair(_state(), _committed_ctx(tmp_path), cancelled)
-
-        assert check.calls == 0
-
-    async def test_handle_enforces_the_check_after_a_write_run(self, monkeypatch, repo):
-        called: list[str] = []
-
-        async def fake_run_loop(**kwargs):
-            return LoopResult(reason=TerminationReason.COMPLETED, messages=[], final_text="done", turns=1)
-
-        async def fake_repair(state, result, ctx, **kwargs):
-            called.append(state.session_id)
-            return result
-
-        monkeypatch.setattr(node, "run_loop", fake_run_loop)
-        monkeypatch.setattr(node, "build_adapter", lambda role: object())
-        monkeypatch.setattr(node, "_repair_render_failures", fake_repair)
-        monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.sink.send", lambda evt: None)
-        monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.sink.is_cancelled", lambda sid: False)
-
-        await handle(_state(repo_path=str(repo)))
-
-        assert called == ["sess-1"]
-
-    async def test_handle_skips_the_check_in_read_only_mode(self, monkeypatch):
-        called: list[str] = []
-
-        async def fake_run_loop(**kwargs):
-            return LoopResult(reason=TerminationReason.COMPLETED, messages=[], final_text="done", turns=1)
-
-        async def fake_repair(state, result, ctx, **kwargs):
-            called.append(state.session_id)
-            return result
-
-        monkeypatch.setattr(node, "run_loop", fake_run_loop)
-        monkeypatch.setattr(node, "build_adapter", lambda role: object())
-        monkeypatch.setattr(node, "_repair_render_failures", fake_repair)
-        monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.sink.send", lambda evt: None)
-        monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.sink.is_cancelled", lambda sid: False)
-
-        await handle(_state(allow_app_changes=False))
-
-        assert called == []
 
 
 class TestCurrentRequestFraming:

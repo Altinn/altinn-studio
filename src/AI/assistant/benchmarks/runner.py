@@ -8,9 +8,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from shared.config.base_config import DEFAULT_ROLE, ROLE_MODEL_CONFIG_KEYS
+from shared.config.base_config import ROLE_MODEL_CONFIG_KEYS
 
-from . import app_checks, impact, manifest, preview_check, runstore
+from . import app_checks, build_check, impact, manifest, runstore
 from .lf_api import LangfuseApi
 from .rubric import build_rubric_from_dir
 
@@ -22,17 +22,7 @@ SCORE_CONFIG_SPECS: dict[str, dict] = {
     "bench_built": {"dataType": "BOOLEAN"},
     "bench_pages": {"dataType": "BOOLEAN"},
     "bench_navigation": {"dataType": "BOOLEAN"},
-}
-
-PREVIEW_SCORE_CONFIG_SPECS: dict[str, dict] = {
-    preview_check.RENDERS_SCORE_NAME: {"dataType": "BOOLEAN"},
-    preview_check.PAGES_RENDER_SCORE_NAME: {"dataType": "NUMERIC", "minValue": 0, "maxValue": 1},
-    preview_check.RENDER_FIX_ROUNDS_SCORE_NAME: {"dataType": "NUMERIC", "minValue": 0},
-    preview_check.PAGES_RENDER_AFTER_FIX_SCORE_NAME: {
-        "dataType": "NUMERIC",
-        "minValue": 0,
-        "maxValue": 1,
-    },
+    build_check.SCORE_NAME: {"dataType": "BOOLEAN"},
 }
 
 
@@ -265,7 +255,7 @@ def cmd_baseline(args: argparse.Namespace) -> None:
 def cmd_ensure_configs(_: argparse.Namespace) -> None:
     lf = LangfuseApi()
     existing = lf.score_configs_by_name()
-    for name, spec in {**SCORE_CONFIG_SPECS, **PREVIEW_SCORE_CONFIG_SPECS}.items():
+    for name, spec in SCORE_CONFIG_SPECS.items():
         if name in existing:
             print(f"exists: {name}")
             continue
@@ -569,9 +559,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     check_parser.add_argument("--out")
     check_parser.add_argument("--max-concurrency", type=int, default=5)
-    # An unknown role would run on the default model without saying so.
-    check_parser.add_argument("--role", default="actor", choices=(*ROLE_MODEL_CONFIG_KEYS, DEFAULT_ROLE))
-    check_parser.add_argument("--model", default=None)
+    check_parser.add_argument("--role", default="actor", choices=tuple(ROLE_MODEL_CONFIG_KEYS))
     check_parser.add_argument("--max-tokens", type=int, default=None)
     check_parser.add_argument("--assets-dir", help="where the e2e PDFs live, default benchmarks/assets")
     check_parser.add_argument("--run-name", help="the Langfuse run name for an e2e build")
