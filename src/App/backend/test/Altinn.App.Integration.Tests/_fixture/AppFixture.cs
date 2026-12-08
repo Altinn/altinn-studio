@@ -430,7 +430,7 @@ public sealed partial class AppFixture : IAsyncDisposable
     public Task<string> GetLocaltestStorageDirectory(CancellationToken cancellationToken = default) =>
         _studioctlEnvironmentLease.GetLocaltestStorageDirectory(cancellationToken);
 
-    private string ResolveAppEndpoint(string endpoint)
+    internal string ResolveAppEndpoint(string endpoint)
     {
         if (endpoint.StartsWith(OriginalAppPath, StringComparison.Ordinal))
             return AppPath + endpoint[OriginalAppPath.Length..];

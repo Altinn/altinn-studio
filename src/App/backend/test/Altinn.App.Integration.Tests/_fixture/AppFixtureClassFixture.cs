@@ -34,6 +34,7 @@ public sealed class AppFixtureClassFixture : IAsyncLifetime
     private readonly SemaphoreSlim _testLock = new(1, 1);
     private string? _app;
     private string? _scenario;
+    private IReadOnlyDictionary<string, string>? _environmentVariables;
     private AppFixture? _appFixture;
 
     // AppFixture needs the current test's ITestOutputHelper, so creation is delayed until Get.
@@ -45,7 +46,8 @@ public sealed class AppFixtureClassFixture : IAsyncLifetime
     public async Task<AppFixtureScope> Get(
         ITestOutputHelper output,
         string app = TestApps.Basic,
-        string scenario = "default"
+        string scenario = "default",
+        IReadOnlyDictionary<string, string>? environmentVariables = null
     )
     {
         // The reused app process has mutable fixture configuration, so tests sharing it must be serialized.
@@ -56,7 +58,14 @@ public sealed class AppFixtureClassFixture : IAsyncLifetime
             {
                 _app = app;
                 _scenario = scenario;
-                _appFixture = await AppFixture.Create(output, _app, _scenario, isClassFixture: true);
+                _environmentVariables = environmentVariables;
+                _appFixture = await AppFixture.Create(
+                    output,
+                    _app,
+                    _scenario,
+                    isClassFixture: true,
+                    environmentVariables
+                );
             }
             else
             {
@@ -68,6 +77,10 @@ public sealed class AppFixtureClassFixture : IAsyncLifetime
                 if (_scenario != scenario)
                     throw new InvalidOperationException(
                         $"Cannot change scenario from '{_scenario}' to '{scenario}' between test methods in the same class"
+                    );
+                if (!SameEnvironment(_environmentVariables, environmentVariables))
+                    throw new InvalidOperationException(
+                        "Cannot change environment variables between test methods in the same class"
                     );
 
                 // The app process stays up; per-test state is reset by reloading fixture configuration.
@@ -82,6 +95,15 @@ public sealed class AppFixtureClassFixture : IAsyncLifetime
             throw;
         }
     }
+
+    private static bool SameEnvironment(
+        IReadOnlyDictionary<string, string>? current,
+        IReadOnlyDictionary<string, string>? requested
+    ) =>
+        (current?.Count ?? 0) == (requested?.Count ?? 0)
+        && (requested ?? new Dictionary<string, string>()).All(pair =>
+            current is not null && current.TryGetValue(pair.Key, out var value) && value == pair.Value
+        );
 
     public async Task DisposeAsync()
     {

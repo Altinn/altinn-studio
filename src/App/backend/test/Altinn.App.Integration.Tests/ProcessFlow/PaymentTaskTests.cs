@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Features.Payment.Models;
@@ -25,12 +27,26 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
     private const string Scenario = "payment";
     private const string PaymentDataType = "paymentInformation";
     private const string ReceiptDataType = "paymentReceipt";
+    private const string WebhookCode = "integration-payments-callback-code";
     private static readonly JsonSerializerOptions _webOptions = new(JsonSerializerDefaults.Web);
+
+    // The Nets webhook endpoint exists only when Nets is configured, and it checks the secret derived from the
+    // payments callback code. No payment goes to Nets: every payment uses the fake provider.
+    private static readonly Dictionary<string, string> _netsConfigured = new()
+    {
+        ["NetsPaymentSettings__SecretApiKey"] = "unused",
+        ["NetsPaymentSettings__BaseUrl"] = "https://nets.example.test/",
+        ["NetsPaymentSettings__TermsUrl"] = "https://example.test/terms",
+        ["AppCodes__PaymentsCallback__0__Id"] = "integration-payments-callback",
+        ["AppCodes__PaymentsCallback__0__Code"] = WebhookCode,
+        ["AppCodes__PaymentsCallback__0__IssuedAt"] = "2026-01-01T00:00:00Z",
+        ["AppCodes__PaymentsCallback__0__ExpiresAt"] = "2099-01-01T00:00:00Z",
+    };
 
     [Fact]
     public async Task PayThenConfirm_StoresThePaidPaymentAndOneReceipt()
     {
-        await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, scenario: Scenario);
+        await using var fixtureScope = await GetFixture();
         var fixture = fixtureScope.Fixture;
         await ResetProvider(fixture);
         using var session = await EnterPayment(fixture, quantity: 3);
@@ -83,7 +99,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
     [Fact]
     public async Task PayTwice_TerminatesTheFirstPaymentBeforeStartingTheSecond()
     {
-        await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, scenario: Scenario);
+        await using var fixtureScope = await GetFixture();
         var fixture = fixtureScope.Fixture;
         await ResetProvider(fixture);
         using var session = await EnterPayment(fixture, quantity: 2);
@@ -113,7 +129,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
     [Fact]
     public async Task Reject_TerminatesTheOpenPayment_AndTheNextVisitChargesTheNewTotal()
     {
-        await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, scenario: Scenario);
+        await using var fixtureScope = await GetFixture();
         var fixture = fixtureScope.Fixture;
         await ResetProvider(fixture);
         using var session = await EnterPayment(fixture, quantity: 2);
@@ -145,7 +161,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
     [Fact]
     public async Task FreeOrder_SkipsTheProviderAndEndsWithoutAReceipt()
     {
-        await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, scenario: Scenario);
+        await using var fixtureScope = await GetFixture();
         var fixture = fixtureScope.Fixture;
         await ResetProvider(fixture);
         using var session = await EnterPayment(fixture, quantity: 0);
@@ -166,7 +182,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
     [Fact]
     public async Task Confirm_BeforeThePaymentIsCompleted_IsRefusedAndTheUserCanStillPay()
     {
-        await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, scenario: Scenario);
+        await using var fixtureScope = await GetFixture();
         var fixture = fixtureScope.Fixture;
         await ResetProvider(fixture);
         using var session = await EnterPayment(fixture, quantity: 1);
@@ -185,6 +201,76 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         await CompleteAtProvider(fixture, "integration-payment-1");
         Assert.Equal(PaymentStatus.Paid, (await session.Get<PaymentInformation>("payment")).Ok().Status);
         Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
+    }
+
+    [Fact]
+    public async Task NetsWebhook_EndsTheTaskOnceThePaymentIsPaid_WhenThePayerNeverReturns()
+    {
+        await using var fixtureScope = await GetFixture();
+        var fixture = fixtureScope.Fixture;
+        await ResetProvider(fixture);
+        using var session = await EnterPayment(fixture, quantity: 2);
+        (await session.PostAction<UserActionResponse>("pay")).Ok();
+
+        using (var forged = await PostNetsWebhook(fixture, session, "integration-payment-1", "not-the-secret"))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, forged.StatusCode);
+        }
+
+        // A webhook for a payment still open at the provider records its status and leaves the task open.
+        using (var early = await PostNetsWebhook(fixture, session, "integration-payment-1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, early.StatusCode);
+        }
+        Instance stillPaying = await session.Reload();
+        Assert.Equal("Task_Payment", stillPaying.Process.CurrentTask?.ElementId);
+        Assert.Equal(ProcessStatus.Idle, stillPaying.Process.Status);
+        Assert.Equal(PaymentStatus.Created, (await ReadStoredPayment(session)).Status);
+
+        // The payer completes at the provider and closes the window, so only the webhook tells the app.
+        await CompleteAtProvider(fixture, "integration-payment-1");
+        using (var completed = await PostNetsWebhook(fixture, session, "integration-payment-1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        }
+
+        Instance final = await session.Reload();
+        Assert.Null(final.Process.CurrentTask);
+        Assert.Equal("EndEvent_1", final.Process.EndEvent);
+        Assert.Single(final.Data, d => d.DataType == ReceiptDataType);
+        Assert.Equal(PaymentStatus.Paid, (await ReadStoredPayment(session)).Status);
+        Assert.Single((await GetProvider(fixture)).Started);
+    }
+
+    private Task<AppFixtureScope> GetFixture() =>
+        classFixture.Get(output, TestApps.Basic, scenario: Scenario, environmentVariables: _netsConfigured);
+
+    private static async Task<HttpResponseMessage> PostNetsWebhook(
+        AppFixture fixture,
+        InstanceSession session,
+        string paymentId,
+        string? authorization = null
+    )
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            fixture.ResolveAppEndpoint($"{session.InstancePath}/payment/nets-webhook-listener")
+        );
+        request.Headers.TryAddWithoutValidation(
+            "Authorization",
+            authorization ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(WebhookCode)))
+        );
+        request.Content = JsonContent.Create(
+            new
+            {
+                id = Guid.NewGuid().ToString("N"),
+                merchantId = 1,
+                timestamp = DateTimeOffset.UtcNow,
+                @event = "payment.checkout.completed",
+                data = new { paymentId },
+            }
+        );
+        return await fixture.GetAppClient().SendAsync(request);
     }
 
     private static void AssertRefusedAsUnpaid(ApiResult<AppProcessState> refused, string storedStatus)
