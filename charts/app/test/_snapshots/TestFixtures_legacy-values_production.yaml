@@ -6,7 +6,7 @@ metadata:
   name: ttd-legacy-values-deployment
   labels:
     app: ttd-legacy-values-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-legacy-values
     heritage: Helm
 spec:
@@ -24,7 +24,7 @@ metadata:
   name: ttd-legacy-values-deployment
   labels:
     app: ttd-legacy-values-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-legacy-values
     heritage: Helm
 ---
@@ -37,7 +37,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-legacy-values-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-legacy-values
     heritage: Helm
 type: Opaque
@@ -50,7 +50,7 @@ metadata:
   name: ttd-legacy-values-deployment
   labels:
     app: ttd-legacy-values-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-legacy-values
     heritage: Helm
 spec:
@@ -76,7 +76,7 @@ metadata:
   name: ttd-legacy-values-deployment-v2
   labels:
     app: ttd-legacy-values-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-legacy-values
     heritage: Helm
 spec:
@@ -250,7 +250,7 @@ metadata:
   name: ttd-legacy-values-deployment
   labels:
     app: ttd-legacy-values-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-legacy-values
     heritage: Helm
 spec:
@@ -268,7 +268,7 @@ metadata:
   name: ttd-legacy-values-deployment
   labels:
     app: ttd-legacy-values-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-legacy-values
     heritage: Helm
 spec:

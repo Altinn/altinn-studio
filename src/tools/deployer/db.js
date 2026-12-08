@@ -61,9 +61,7 @@ function initDb(dbPath = DB_PATH) {
     /* column already exists */
   }
 
-  if (
-    !db.prepare("SELECT 1 FROM pragma_table_info('run_attempts') WHERE name = 'needs_jobs'").get()
-  ) {
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('run_attempts') WHERE name = 'needs_jobs'").get()) {
     db.exec(`
       BEGIN;
       ALTER TABLE run_attempts ADD COLUMN needs_jobs INTEGER NOT NULL DEFAULT 0;

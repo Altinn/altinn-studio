@@ -6,7 +6,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
@@ -24,7 +24,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-runtime-version-9
     heritage: Helm
 ---
@@ -50,7 +50,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-runtime-version-9
     heritage: Helm
 type: Opaque
@@ -63,7 +63,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
@@ -89,7 +89,7 @@ metadata:
   name: ttd-runtime-version-9-deployment-v2
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
@@ -159,15 +159,27 @@ spec:
               cpu: 100m
               memory: 256Mi
           securityContext:
-            runAsUser: 1000
-            runAsGroup: 3000
+            # Microsoft's .NET images run as their user app, 1654. The chart names the uid, so that Kubernetes can check
+            # runAsNonRoot also for an image whose USER is a name, such as dotnet.
+            runAsUser: 1654
+            runAsGroup: 1654
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
           volumeMounts:
             - name: datakeys
               mountPath: /mnt/keys
             - name: runtime-directory
               mountPath: /mnt/altinn-runtime
               readOnly: true
+            # The root file system is read-only, and .NET and ASP.NET Core write temporary files here.
+            - name: tmp
+              mountPath: /tmp
           startupProbe:
             httpGet:
               path: /health
@@ -196,6 +208,10 @@ spec:
         - name: datakeys
           persistentVolumeClaim:
             claimName: keys
+        # On the node's disk, as the container's writable layer is, so that files there don't count against the
+        # container's memory limit.
+        - name: tmp
+          emptyDir: {}
         - name: runtime-directory
           projected:
             sources:
@@ -296,7 +312,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
@@ -314,7 +330,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.15.0
+    chart: deployment-3.16.0
     release: ttd-runtime-version-9
     heritage: Helm
 spec:

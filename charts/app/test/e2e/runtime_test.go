@@ -50,13 +50,18 @@ func (c *cluster) withSpec(t *testing.T, fixture, environment, spec string) *uns
 
 func (c *cluster) renderedHelmRelease(t *testing.T, app deploy.App) *unstructured.Unstructured {
 	t.Helper()
+	return c.renderedWithImage(t, app, c.image)
+}
+
+func (c *cluster) renderedWithImage(t *testing.T, app deploy.App, ref string) *unstructured.Unstructured {
+	t.Helper()
 	object, err := deploy.BuildRuntimeHelmRelease(app)
 	if err != nil {
 		t.Fatal(err)
 	}
 	values := object["spec"].(map[string]any)["values"].(map[string]any)
 	image := values["image"].(map[string]any)
-	repository, tag, _ := strings.Cut(c.image, ":")
+	repository, tag, _ := strings.Cut(ref, ":")
 	image["repository"], image["tag"] = repository, tag
 	values["ipv6"] = map[string]any{"enabled": false}
 	return &unstructured.Unstructured{Object: object}
@@ -129,7 +134,7 @@ func (c *cluster) proxySecret(t *testing.T, release string) (string, bool) {
 func TestRuntimeVersion9NeedsThePlatformProxy(t *testing.T) {
 	c := connect(t)
 	c.proxyNamespace(t, false)
-	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
+	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.16.0"), "at_ring1")
 	c.followRing(t, "at_ring1", chart)
 
 	helmRelease := c.runtimeHelmRelease(t, "runtime-version-9", "at22")
@@ -256,15 +261,25 @@ func (c *cluster) isSingleInstance(t *testing.T, release string) {
 	}
 }
 
-// podCount counts the release's pods, those shutting down included.
-func (c *cluster) podCount(t *testing.T, release string) int {
+// livePods lists the release's pods that may still run a container, those shutting down included, by name and phase.
+// It leaves out a pod in the phase Succeeded or Failed, whose containers have all stopped: Recreate starts the new pod
+// as soon as the old one reaches such a phase, which is before the kubelet removes it.
+func (c *cluster) livePods(t *testing.T, release string) []string {
 	t.Helper()
 	list, err := c.client.Resource(pods).Namespace(namespace).List(t.Context(),
 		metav1.ListOptions{LabelSelector: "app=" + release + "-deployment"})
 	if err != nil {
 		t.Fatalf("list the pods: %v", err)
 	}
-	return len(list.Items)
+	var live []string
+	for _, pod := range list.Items {
+		phase, _, _ := unstructured.NestedString(pod.Object, "status", "phase")
+		if phase == string(corev1.PodSucceeded) || phase == string(corev1.PodFailed) {
+			continue
+		}
+		live = append(live, pod.GetName()+" ("+phase+")")
+	}
+	return live
 }
 
 // A release of runtime version 9 moves between a fixed number of replicas and a single instance in place. A single
@@ -290,11 +305,15 @@ func TestMoveBetweenScalingsInPlace(t *testing.T) {
 
 	// A deploy of a single instance stops the running pod before it starts the new one.
 	c.apply(t, helmReleases, withDeploymentID(c.withSpec(t, "runtime-version-9", "tt02", singleInstance), "single-2"))
-	most := 0
-	c.waitForRevision(t, fixed.GetName(), 3, func() { most = max(most, c.podCount(t, release)) })
+	var most []string
+	c.waitForRevision(t, fixed.GetName(), 3, func() {
+		if live := c.livePods(t, release); len(live) > len(most) {
+			most = live
+		}
+	})
 	c.waitForPods(t, release)
-	if most > 1 {
-		t.Errorf("the single instance ran %d pods at once during a deploy", most)
+	if len(most) > 1 {
+		t.Errorf("the single instance ran %d pods at once during a deploy: %v", len(most), most)
 	}
 
 	c.apply(t, helmReleases, c.runtimeHelmRelease(t, "runtime-version-9", "tt02"))
@@ -313,12 +332,30 @@ func TestZeroReplicas(t *testing.T) {
 	t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
 	c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
 
-	if count := c.podCount(t, release); count != 0 {
-		t.Errorf("a release with no replicas has %d pods", count)
+	if live := c.livePods(t, release); len(live) != 0 {
+		t.Errorf("a release with no replicas has the pods %v", live)
 	}
 	for _, kind := range c.objects(t, release) {
 		if strings.HasPrefix(kind, "HorizontalPodAutoscaler/") || strings.HasPrefix(kind, "PodDisruptionBudget/") {
 			t.Errorf("a release with no replicas has %s", kind)
 		}
+	}
+}
+
+// Both kinds of image an app on runtime version 9 has start on version 9's setup, as a non-root user with a read-only
+// root file system and no capabilities: Microsoft's Alpine image with the user dotnet, which the v9 previews have, and
+// Microsoft's Chiseled image. Each stand-in is ready only once it has written a temporary file and a key.
+func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
+	for _, kind := range []string{"alpine", "chiseled"} {
+		t.Run(kind, func(t *testing.T) {
+			c, chart := alongside(t, kind)
+			release := c.release("runtime-version-9")
+			helmRelease := c.renderedWithImage(t, c.fixtures["runtime-version-9"].In("at22"), c.dotnetImages[kind])
+			c.apply(t, helmReleases, helmRelease)
+			t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
+			c.runtimeVersion9(t, release)
+			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
+			c.waitForPods(t, release)
+		})
 	}
 }

@@ -9,6 +9,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [0.1.0-preview.36] - 2026-12-08
+
 ### Added
 
 - `studioctl app upgrade v9` tells you to deploy the first v9 version at a quiet time when the app has a feedback task, since v9 won't move on instances waiting there for an eFormidling or Fiks Arkiv receipt. ([#21261](https://github.com/Altinn/altinn-studio/pull/21261))
@@ -25,6 +27,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
+- Service tasks and PDFs in local runs no longer fail when your app's `testData.json` replaces the built-in test users. Localtest knows every service owner as a party and gives a service owner's token the org's own organization number. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 
 ## [0.1.0-preview.35] - 2026-11-30
 

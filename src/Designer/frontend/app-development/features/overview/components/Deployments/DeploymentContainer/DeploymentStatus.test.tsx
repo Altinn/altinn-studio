@@ -54,6 +54,12 @@ describe('DeploymentStatus', () => {
     expect(screen.getByText(textMock('app_deployment.status.none'))).toBeInTheDocument();
   });
 
+  it('warns that the app does not run when the deploy history may leave it in the environment', async () => {
+    render({ mayBeInEnvironment: true });
+
+    expect(screen.getByText(textMock('app_deployment.status.not_running'))).toBeInTheDocument();
+  });
+
   it('shows alert when no app is deployed when app is decommissioned', async () => {
     render({
       ...runningApp,

@@ -11,23 +11,23 @@
     -e apimSblSubsKey=*** `
     -e runFullTestSet=true
 */
-import { check } from 'k6';
-import * as cleanup from '../cleanup.js';
-import * as setupToken from '../setup-token.js';
-import * as setupData from '../setup-data.js';
-import * as msgboxApi from '../api/msgboxinstances.js';
-import { generateReport } from '../report.js';
-import { addErrorCount } from '../errorhandler.js';
+import { check } from "k6";
+import * as cleanup from "../cleanup.js";
+import * as setupToken from "../setup-token.js";
+import * as setupData from "../setup-data.js";
+import * as msgboxApi from "../api/msgboxinstances.js";
+import { generateReport } from "../report.js";
+import { addErrorCount } from "../errorhandler.js";
 
 export const options = {
   thresholds: {
-    errors: ['count<1'],
+    errors: ["count<1"],
   },
 };
 
 export function setup() {
   const runFullTestSet = __ENV.runFullTestSet
-    ? __ENV.runFullTestSet.toLowerCase().includes('true')
+    ? __ENV.runFullTestSet.toLowerCase().includes("true")
     : false;
 
   const org = __ENV.org;
@@ -38,7 +38,7 @@ export function setup() {
   var userToken = setupToken.authenticateWithMockporten();
 
   if (!partyId) {
-    partyId = setupToken.getAltinnClaimFromToken(userToken, 'partyid');
+    partyId = setupToken.getAltinnClaimFromToken(userToken, "partyid");
   }
 
   const instanceId = setupData.getInstanceForTest(userToken, partyId, org, app);
@@ -60,9 +60,10 @@ function TC01_GetInstanceById(data) {
   var res = msgboxApi.getInstanceById(data.userToken, data.instanceId);
   var instance = JSON.parse(res.body);
   var success = check([res, instance], {
-    'TC01_GetInstanceById: Get instance by id. Status is 200': (r) => r[0].status === 200,
-    'TC01_GetInstanceById: Get instance by id. InstanceId is a match': (r) =>
-      r[1].instanceOwnerId + '/' + r[1].id === data.instanceId,
+    "TC01_GetInstanceById: Get instance by id. Status is 200": (r) =>
+      r[0].status === 200,
+    "TC01_GetInstanceById: Get instance by id. InstanceId is a match": (r) =>
+      r[1].instanceOwnerId + "/" + r[1].id === data.instanceId,
   });
   addErrorCount(success);
 }
@@ -70,22 +71,21 @@ function TC01_GetInstanceById(data) {
 //  TC02 - POST search active instances
 function TC02_SearchActiveInstances(data) {
   var queryModel = {
-    language: 'nb',
-    appId: data.org + '/' + data.app,
+    language: "nb",
+    appId: data.org + "/" + data.app,
     instanceOwnerPartyIdList: [data.partyId],
-    includeActive: 'true',
-    filterMigrated: 'true',
+    includeActive: "true",
+    filterMigrated: "true",
   };
   var res = msgboxApi.searchInstances(data.userToken, queryModel);
 
   var instances = JSON.parse(res.body);
   var success = check([res, instances], {
-    'TC02_SearchActiveInstances: POST search active instances by appId. Status is 200': (r) =>
-      r[0].status === 200,
-    'TC02_SearchActiveInstances: POST search active instances by appId. Count is more than 0': (
-      r,
-    ) => r[1].length > 0,
-    'TC02_SearchActiveInstances: Post search active instances by appId. Only active instances retrieved':
+    "TC02_SearchActiveInstances: POST search active instances by appId. Status is 200":
+      (r) => r[0].status === 200,
+    "TC02_SearchActiveInstances: POST search active instances by appId. Count is more than 0":
+      (r) => r[1].length > 0,
+    "TC02_SearchActiveInstances: Post search active instances by appId. Only active instances retrieved":
       (r) => {
         return (
           instances.every((instance) => instance.archivedDateTime === null) &&
@@ -99,23 +99,25 @@ function TC02_SearchActiveInstances(data) {
 //  TC03 - POST search  instances
 function TC03_SearchInstances(data) {
   var queryModel = {
-    language: 'nb',
+    language: "nb",
     instanceOwnerPartyIdList: [data.partyId],
     fromCreated: setupData.todayDateInISO(),
-    toCreated: '9999-12-31T23:59:59Z',
+    toCreated: "9999-12-31T23:59:59Z",
   };
 
   var res = msgboxApi.searchInstances(data.userToken, queryModel);
   var instances = JSON.parse(res.body);
 
   var success = check([res, instances], {
-    'TC03_SearchInstances: POST search instances created today. Status is 200': (r) =>
-      r[0].status === 200,
-    'TC03_SearchInstances: POST search instances created today. Count is more than 0': (r) =>
-      r[1].length > 0,
-    'TC03_SearchInstances: POST search instances created today. Created date is greater than today':
+    "TC03_SearchInstances: POST search instances created today. Status is 200":
+      (r) => r[0].status === 200,
+    "TC03_SearchInstances: POST search instances created today. Count is more than 0":
+      (r) => r[1].length > 0,
+    "TC03_SearchInstances: POST search instances created today. Created date is greater than today":
       (r) => {
-        return r[1].every((instance) => instance.createdDateTime > setupData.todayDateInISO());
+        return r[1].every(
+          (instance) => instance.createdDateTime > setupData.todayDateInISO()
+        );
       },
   });
   addErrorCount(success);
@@ -123,21 +125,25 @@ function TC03_SearchInstances(data) {
   //Test to search instances based on filter parameters: search string (app title) from storage: SBL and validate the response
   queryModel = {
     instanceOwnerPartyIdList: [data.partyId],
-    searchString: 'storage-end-to-end',
-    language: 'nb',
+    searchString: "storage-end-to-end",
+    language: "nb",
   };
 
   res = msgboxApi.searchInstances(data.userToken, queryModel);
 
   var instances = JSON.parse(res.body);
   var success = check([res, instances], {
-    'TC03_SearchInstances: POST search instance (app title). Status is 200': (r) =>
-      r[0].status === 200,
-    'TC03_SearchInstances: POST search instances (app title). Count is more than 0': (r) =>
-      r[1].length > 0,
-    'TC03_SearchInstances: POST search instance (app title). App title matches': (r) => {
-      return r[1].every((instance) => instance.title.includes('storage-end-to-end'));
-    },
+    "TC03_SearchInstances: POST search instance (app title). Status is 200": (
+      r
+    ) => r[0].status === 200,
+    "TC03_SearchInstances: POST search instances (app title). Count is more than 0":
+      (r) => r[1].length > 0,
+    "TC03_SearchInstances: POST search instance (app title). App title matches":
+      (r) => {
+        return r[1].every((instance) =>
+          instance.title.includes("storage-end-to-end")
+        );
+      },
   });
   addErrorCount(success);
 }
@@ -148,11 +154,13 @@ function TC04_GetInstanceEvents(data) {
   var events = JSON.parse(res.body);
 
   var success = check([res, events], {
-    'TC04_GetInstanceEvents: Get instance events. Status is 200': (r) => r[0].status === 200,
-    'TC04_GetInstanceEvents: Get instance events. List contains at least 1 element': (r) =>
-      r[1].length != 0,
-    'TC04_GetInstanceEvents: Get instance events. Contains a created event': (r) =>
-      r[1].some((event) => event.eventType === 'Created'),
+    "TC04_GetInstanceEvents: Get instance events. Status is 200": (r) =>
+      r[0].status === 200,
+    "TC04_GetInstanceEvents: Get instance events. List contains at least 1 element":
+      (r) => r[1].length != 0,
+    "TC04_GetInstanceEvents: Get instance events. Contains a created event": (
+      r
+    ) => r[1].some((event) => event.eventType === "Created"),
   });
   addErrorCount(success);
 }
@@ -161,7 +169,8 @@ function TC04_GetInstanceEvents(data) {
 function TC05_SoftDeleteInstance(data) {
   var res = msgboxApi.deleteInstance(data.userToken, data.instanceId, false);
   var success = check([res], {
-    'TC05_SoftDeleteInstance: Soft delete instance. Status is 200': (r) => r[0].status === 200,
+    "TC05_SoftDeleteInstance: Soft delete instance. Status is 200": (r) =>
+      r[0].status === 200,
   });
   addErrorCount(success);
 }
@@ -170,8 +179,9 @@ function TC05_SoftDeleteInstance(data) {
 function TC06_UndeleteInstance(data) {
   var res = msgboxApi.undeleteInstance(data.userToken, data.instanceId);
   var success = check(res, {
-    'TC06_UndeleteInstance: Undelete instance. Status is 200': (r) => r.status === 200,
-    'TC06_UndeleteInstance: Response is true': (r) => r.body === 'true',
+    "TC06_UndeleteInstance: Undelete instance. Status is 200": (r) =>
+      r.status === 200,
+    "TC06_UndeleteInstance: Response is true": (r) => r.body === "true",
   });
   addErrorCount(success);
 }
@@ -180,7 +190,8 @@ function TC06_UndeleteInstance(data) {
 function TC07_HardDeleteInstance(data) {
   var res = msgboxApi.deleteInstance(data.userToken, data.instanceId, true);
   var success = check([res], {
-    'TC07_HardDeleteInstance: Hard delete instance. Status is 200': (r) => r[0].status === 200,
+    "TC07_HardDeleteInstance: Hard delete instance. Status is 200": (r) =>
+      r[0].status === 200,
   });
   addErrorCount(success);
 }

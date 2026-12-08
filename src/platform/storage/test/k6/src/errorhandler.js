@@ -1,7 +1,7 @@
-import { Counter } from 'k6/metrics';
-import { fail } from 'k6';
+import { Counter } from "k6/metrics";
+import { fail } from "k6";
 
-let ErrorCount = new Counter('errors');
+let ErrorCount = new Counter("errors");
 
 //Adds a count to the error counter when value of success is false
 export function addErrorCount(success) {
@@ -18,7 +18,7 @@ export function addErrorCount(success) {
  */
 export function stopIterationOnFail(testName, success, res) {
   if (!success && res != null) {
-    fail(testName + ': Response code: ' + res.status + '. Response message: ' + res.body);
+    fail(testName + ": Response code: " + res.status + ". Response message: " + res.body);
   } else if (!success) {
     fail(testName);
   }

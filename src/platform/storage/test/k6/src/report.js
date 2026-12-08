@@ -1,9 +1,9 @@
 var replacements = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  "'": '&#39;',
-  '"': '&quot;',
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  "'": "&#39;",
+  '"': "&quot;",
 };
 
 function escapeHTML(str) {
@@ -21,7 +21,9 @@ function checksToTestcase(checks, failures) {
       } else {
         failures++;
         testCases.push(
-          `<testcase name="${escapeHTML(check.name)}"><failure message="failed"/></testcase>`,
+          `<testcase name="${escapeHTML(
+            check.name
+          )}"><failure message="failed"/></testcase>`
         );
       }
     });
@@ -36,9 +38,12 @@ function checksToTestcase(checks, failures) {
  * @returns junit xml string
  */
 export function generateReport(data, testsuite) {
-  const formattedDate = new Date().toISOString().replace(/[-T:]/g, '_').slice(0, -5);
+  const formattedDate = new Date()
+    .toISOString()
+    .replace(/[-T:]/g, "_")
+    .slice(0, -5);
 
-  const fileName = formattedDate + '.xml';
+  const fileName = formattedDate + ".xml";
 
   let result = {};
   result[reportPath(fileName)] = generateJUnitXML(data, testsuite);
@@ -58,17 +63,20 @@ export function generateJUnitXML(data, suiteName) {
     testSubset = [];
   var time = data.state.testRunDurationMs ? data.state.testRunDurationMs : 0;
 
-  if (data.root_group.hasOwnProperty('groups') && data.root_group.groups.length > 0) {
+  if (
+    data.root_group.hasOwnProperty("groups") &&
+    data.root_group.groups.length > 0
+  ) {
     var groups = data.root_group.groups;
     groups.forEach((group) => {
       var testSubset = [];
-      if (group.hasOwnProperty('checks'))
+      if (group.hasOwnProperty("checks"))
         [testSubset, failures] = checksToTestcase(group.checks, failures);
       allTests.push(...testSubset);
     });
   }
 
-  if (data.root_group.hasOwnProperty('checks'))
+  if (data.root_group.hasOwnProperty("checks"))
     [testSubset, failures] = checksToTestcase(data.root_group.checks, failures);
   allTests.push(...testSubset);
 
@@ -79,7 +87,7 @@ export function generateJUnitXML(data, suiteName) {
       allTests.length
     }" failures="${failures}" ` +
     `time="${time}" timestamp="${new Date().toISOString()}">\n` +
-    `${allTests.join('\n')}\n</testsuite>\n</testsuites>`
+    `${allTests.join("\n")}\n</testsuite>\n</testsuites>`
   );
 }
 

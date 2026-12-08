@@ -1070,10 +1070,10 @@ Some settings constrain each other:
 - **Mailbox flush concurrency.** The close buffer flushes one batch at a time, because a close locks mailbox rows and
   their receivers' workflow rows. The delivery buffer's concurrency is low on purpose, since a storm aimed at one
   mailbox queues on that mailbox's row lock anyway.
-- **The collection events sweep.** The app backend opens an event stream again when it stays silent for longer than
-  its [silence limit](../../../App/backend/src/Altinn.App.Core/Internal/WorkflowEngine/Http/CollectionEventFollower.cs),
-  which leaves room for missed sweeps at the default `CollectionEvents.SweepInterval`. Raising the interval towards
-  that limit makes quiet streams reconnect for nothing.
+- **The collection events sweep.** The sweep is the event stream's keepalive (see
+  [collection events](#collection-events)), and a client opens a stream again when it stays silent for longer than its
+  own limit. Keep `CollectionEvents.SweepInterval` well below that limit, so that it leaves room for missed sweeps.
+  Raising the interval towards the limit makes quiet streams reconnect for nothing.
 - **Throttling** ships off. The App host turns it on (see
   [its README](../../workflow-engine-app/README.md#namespace-circuit-breaker)).
 

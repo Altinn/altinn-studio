@@ -64,13 +64,13 @@ export default function (data) {
       appId: appIds,
     };
 
-    instanceIds = getInstanceIds(runtimeToken, filters);
+    instanceIds = getInstanceIds(runtimeToken, filters)
     do {
       if (instanceIds.length > 0) {
         sbl.hardDeleteManyInstances(runtimeToken, instanceIds);
 
         //Find more instances to loop through
-        instanceIds = getInstanceIds(runtimeToken, filters);
+        instanceIds = getInstanceIds(runtimeToken, filters)
       }
     } while (instanceIds.length > 0);
 
