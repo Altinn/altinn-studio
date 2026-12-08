@@ -56,6 +56,6 @@ public class WorkflowEngineInstantiationDataCreationFailureTests(
             "IInstantiationProcessor.DataCreation failed for data type",
             lastError.GetProperty("message").GetString()
         );
-        Assert.Contains("Scenario data creation threw.", lastError.GetProperty("message").GetString());
+        Assert.DoesNotContain("Scenario data creation threw.", readProblem.Data.Body!);
     }
 }

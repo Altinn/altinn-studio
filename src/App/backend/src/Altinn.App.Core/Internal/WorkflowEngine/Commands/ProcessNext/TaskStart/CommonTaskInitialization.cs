@@ -90,7 +90,7 @@ internal sealed class CommonTaskInitialization : WorkflowEngineCommandBase<Commo
                 return FailedWorkflowEngineCommandResult.Permanent(
                     exception,
                     $"{nameof(IInstantiationProcessor)}.{nameof(IInstantiationProcessor.DataCreation)} failed for "
-                        + $"data type '{dataType.Id}': {exception.Message}"
+                        + $"data type '{dataType.Id}'. See the app's log for the exception."
                 );
             }
 
