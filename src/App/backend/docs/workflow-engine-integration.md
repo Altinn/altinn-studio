@@ -195,9 +195,12 @@ The same plaintext encrypts to the same value under the same app code, so a retr
 fingerprint the engine stored for its idempotency key. Encryption uses the newest app code only once it has been issued
 for an hour, so every pod has loaded it and all pods switch at the same moment. A retry can still land on a pod that
 encrypts differently: across that switch, or during a deploy that changes the setting. When the engine refuses a
-process-next as a conflict, the app rebuilds the request as such a pod would have built it, under each recent code and
-in plain form, and joins the workflow whose request one of them reproduces. A callback's enqueue finds the workflow the
-first attempt enqueued by its labels instead.
+user's process-next as a conflict, the app rebuilds the request under each recent code and joins the workflow whose
+request one of them reproduces. It never rebuilds in plain form, so a retry whose first attempt was written plain,
+before a deploy turned encryption on, is refused as before. If a rebuild gets no answer, the outcome is unknown, and
+the user's next retry joins the workflow if it was accepted. A service task step that enqueues its successor finds an
+earlier attempt by the step's id, which is its idempotency key. A process-next a callback enqueues finds one by its
+idempotency key, labels and the workflow it depends on.
 
 Only writing follows the setting. The app recognizes an encrypted value by its `enc.v1.` prefix and reads plain ones
 too, so turning it on or off does not break workflows in flight. A plain value that already starts with `enc.v1.` is

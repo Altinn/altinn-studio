@@ -120,9 +120,9 @@ public class AppSettings
     /// <summary>
     /// Whether the app encrypts the callback state, command payloads and forwarded mailbox messages it hands the
     /// workflow engine, so the engine's database does not hold them in readable form. The request context, including
-    /// the acting user, stays readable. The key is derived from the app code that signs the callback token. Only
-    /// writing follows this setting: the app reads both encrypted and plain values, so changing it does not break
-    /// running workflows. When not set, it is off in development and staging environments and on in every other,
+    /// the acting user, stays readable. The key is derived from the app's <c>WorkflowEngineCallback</c> codes: the
+    /// newest one issued at least an hour ago, so every pod has loaded it. Only writing follows this setting: the app
+    /// reads both encrypted and plain values, so changing it does not break running workflows. When not set, it is off in development and staging environments and on in every other,
     /// including one whose name the app does not recognize.
     /// </summary>
     public bool? EncryptWorkflowEngineData { get; set; }

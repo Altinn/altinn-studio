@@ -502,11 +502,15 @@ public class WorkflowEngineServiceTests
         Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
     }
 
-    [Fact]
-    public async Task EnqueueAndWaitForProcessNext_ConflictThenAFailedRebuildUnderAnotherCode_StaysNotAccepted()
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(null)]
+    public async Task EnqueueAndWaitForProcessNext_ConflictThenARebuildWithoutAnAnswer_IsUnknown(
+        HttpStatusCode? rebuildFailure
+    )
     {
-        // The rebuild that looks for an earlier attempt fails without an answer. That says nothing about the earlier
-        // attempt, so the conflict stays the answer instead of becoming an unknown outcome.
+        // A rebuild that fails without an answer, such as one whose response is lost, may have been the one that
+        // matched the accepted attempt, so the conflict no longer says the transition was not accepted.
         var instance = CreateInstance(Guid.NewGuid());
         var versions = new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4);
         int enqueues = 0;
@@ -523,9 +527,9 @@ public class WorkflowEngineServiceTests
             )
             .Returns(() =>
                 Task.FromException<WorkflowEnqueueResponse.Accepted>(
-                    ++enqueues == 1
-                        ? new HttpRequestException("idempotency conflict", null, HttpStatusCode.Conflict)
-                        : new HttpRequestException("unavailable", null, HttpStatusCode.ServiceUnavailable)
+                    ++enqueues == 2
+                        ? new HttpRequestException("no answer", null, rebuildFailure)
+                        : new HttpRequestException("idempotency conflict", null, HttpStatusCode.Conflict)
                 )
             );
         var service = CreateService(client, Mock.Of<IInstanceClientWithStorageMetadata>());
@@ -540,9 +544,8 @@ public class WorkflowEngineServiceTests
             )
         );
 
-        Assert.Equal(2, enqueues);
-        Assert.Equal(WorkflowSubmissionFailureKind.NotAccepted, exception.Kind);
-        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+        Assert.True(enqueues >= 2);
+        Assert.Equal(WorkflowSubmissionFailureKind.Unknown, exception.Kind);
     }
 
     [Fact]
@@ -742,11 +745,11 @@ public class WorkflowEngineServiceTests
         Assert.All(requests, request => Assert.False(request.Context!.Value.TryGetProperty("lockToken", out _)));
     }
 
-    public static TheoryData<string> EarlierAttemptWriters => ["before-rotation", "setting-off", "setting-on"];
+    public static TheoryData<string> EarlierAttemptWriters => ["before-rotation", "switch-during-retry", "setting-off"];
 
     /// <summary>
     /// The first attempt is accepted but its answer is lost, and the retry runs on a pod that encrypts differently:
-    /// after the code rotated, or with the setting the other way during a deploy. The engine refuses any request under
+    /// after the code rotated, or with the setting turned off during a deploy. The engine refuses any request under
     /// the key whose commands differ from the first, as it fingerprints them, so the retry must reproduce them.
     /// </summary>
     [Theory]
@@ -779,15 +782,17 @@ public class WorkflowEngineServiceTests
             IssuedAt = now - WorkflowDataEncryptor.CodeSettleTime - TimeSpan.FromSeconds(1),
             ExpiresAt = now.AddDays(364),
         };
-        WorkflowDataEncryptor retryingPod = CreateEncryptor([newCode, previousCode], encrypt: true, now);
+        var retryingClock = new FakeTimeProvider(earlierAttempt == "switch-during-retry" ? now.AddSeconds(-2) : now);
+        WorkflowDataEncryptor retryingPod = CreateEncryptor([newCode, previousCode], encrypt: true, retryingClock);
         WorkflowDataEncryptor firstPod = earlierAttempt switch
         {
             "before-rotation" => CreateEncryptor([newCode, previousCode], encrypt: true, now.AddSeconds(-2)),
-            "setting-off" => CreateEncryptor([newCode, previousCode], encrypt: false, now),
-            "setting-on" => CreateEncryptor([newCode, previousCode], encrypt: true, now),
+            // The retry is built under the previous code, and its conflict arrives after the switch.
+            "switch-during-retry" => CreateEncryptor([newCode, previousCode], encrypt: true, now),
+            "setting-off" => CreateEncryptor([newCode, previousCode], encrypt: true, now),
             _ => throw new ArgumentOutOfRangeException(nameof(earlierAttempt)),
         };
-        if (earlierAttempt == "setting-on")
+        if (earlierAttempt == "setting-off")
             retryingPod = CreateEncryptor([newCode, previousCode], encrypt: false, now);
 
         string? acceptedCommands = null;
@@ -806,7 +811,8 @@ public class WorkflowEngineServiceTests
             .Returns<string, string, string?, WorkflowEnqueueRequest, CancellationToken>(
                 (_, _, _, request, _) =>
                 {
-                    enqueues++;
+                    if (++enqueues == 2)
+                        retryingClock.SetUtcNow(now);
                     string commands = JsonSerializer.Serialize(
                         request.Workflows.SelectMany(w => w.Steps).Select(s => s.Command)
                     );
@@ -885,7 +891,89 @@ public class WorkflowEngineServiceTests
         Assert.True(enqueues - beforeRetry > 1, "The retry's own request should differ from the first attempt's.");
     }
 
-    private static WorkflowDataEncryptor CreateEncryptor(IReadOnlyList<AppCode> codes, bool encrypt, DateTimeOffset now)
+    [Fact]
+    public async Task EnqueueAndWaitForProcessNext_RetryAfterEncryptionWasTurnedOn_NeverSendsAPlainPayload()
+    {
+        // The first attempt was written plain and accepted with its answer lost. Reproducing it would store plain
+        // payloads where this pod encrypts, so the retry is refused as the conflict it got.
+        Guid instanceGuid = Guid.NewGuid();
+        var instance = CreateInstance(instanceGuid);
+        var versions = new StorageVersionMetadata(InstanceVersion: 17, ProcessStateVersion: 5);
+        ProcessStateChange transition = CreateProcessStateChange(instance);
+        DateTimeOffset now = new(2026, 12, 8, 12, 0, 0, TimeSpan.Zero);
+        AppCode code = new()
+        {
+            Id = "code",
+            Code = "code-long-enough-for-hmac",
+            IssuedAt = now.AddDays(-2),
+            ExpiresAt = now.AddDays(300),
+        };
+        var payloadsSent = new List<string>();
+        string? acceptedCommands = null;
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c =>
+                c.EnqueueWorkflows(
+                    Namespace,
+                    It.IsAny<string>(),
+                    instanceGuid.ToString(),
+                    It.IsAny<WorkflowEnqueueRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Returns<string, string, string?, WorkflowEnqueueRequest, CancellationToken>(
+                (_, _, _, request, _) =>
+                {
+                    string commands = JsonSerializer.Serialize(
+                        request.Workflows.SelectMany(w => w.Steps).Select(s => s.Command)
+                    );
+                    if (acceptedCommands is null)
+                    {
+                        acceptedCommands = commands;
+                        return Task.FromException<WorkflowEnqueueResponse.Accepted>(
+                            new HttpRequestException("Response lost")
+                        );
+                    }
+                    payloadsSent.AddRange(
+                        request
+                            .Workflows.SelectMany(w => w.Steps)
+                            .Select(s => s.Command.Data?.Deserialize<AppCommandData>()?.Payload)
+                            .OfType<string>()
+                    );
+                    return Task.FromException<WorkflowEnqueueResponse.Accepted>(
+                        new HttpRequestException("idempotency conflict", null, HttpStatusCode.Conflict)
+                    );
+                }
+            );
+        Task<ProcessNextWorkflowResult> Submit(bool encrypt) =>
+            CreateService(
+                    client,
+                    Mock.Of<IInstanceClientWithStorageMetadata>(),
+                    encryptor: CreateEncryptor([code], encrypt, now)
+                )
+                .EnqueueAndWaitForProcessNext(instance, versions, "state", transition, language: null);
+
+        await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() => Submit(encrypt: false));
+        WorkflowSubmissionFailedException retry = await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
+            Submit(encrypt: true)
+        );
+
+        Assert.Equal(WorkflowSubmissionFailureKind.NotAccepted, retry.Kind);
+        Assert.NotEmpty(payloadsSent);
+        Assert.All(payloadsSent, payload => Assert.True(WorkflowDataEncryptor.IsEncrypted(payload)));
+    }
+
+    private static WorkflowDataEncryptor CreateEncryptor(
+        IReadOnlyList<AppCode> codes,
+        bool encrypt,
+        DateTimeOffset now
+    ) => CreateEncryptor(codes, encrypt, new FakeTimeProvider(now));
+
+    private static WorkflowDataEncryptor CreateEncryptor(
+        IReadOnlyList<AppCode> codes,
+        bool encrypt,
+        TimeProvider timeProvider
+    )
     {
         var secretProvider = new Mock<IWorkflowCallbackSecretProvider>(MockBehavior.Strict);
         secretProvider.Setup(x => x.GetSigningSecret()).Returns(codes[0]);
@@ -894,7 +982,7 @@ public class WorkflowEngineServiceTests
             secretProvider.Object,
             Options.Create(new AppSettings { EncryptWorkflowEngineData = encrypt }),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development),
-            new FakeTimeProvider(now)
+            timeProvider
         );
     }
 

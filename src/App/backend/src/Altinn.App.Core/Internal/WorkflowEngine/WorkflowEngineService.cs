@@ -407,11 +407,11 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
 
     /// <summary>
     /// Enqueues the request. On a conflict, an earlier attempt under the same key may have been accepted with its
-    /// answer lost, from a pod that encrypted the payloads under another code or with the setting the other way, which
-    /// the engine fingerprints as a different request. The request is then rebuilt as each such pod would have built
-    /// it, and the one that reproduces the earlier attempt joins its workflow. A conflict none of them reproduces is a
-    /// different transition and is rethrown. So is the conflict when a rebuild or its enqueue fails for any other
-    /// reason: that answers nothing about the earlier attempt, and the conflict is the one definite answer there is.
+    /// answer lost, from a pod that encrypted the payloads under another code, which the engine fingerprints as a
+    /// different request. The request is then rebuilt under each recent code, and the one that reproduces the earlier
+    /// attempt joins its workflow. A conflict none of them reproduces is a different transition, or an earlier attempt
+    /// written plain, and the conflict is rethrown only when every rebuild got one. A rebuild that fails
+    /// without that answer may have been the one that matched, so the outcome is then unknown.
     /// </summary>
     private async Task<Guid> EnqueueOrJoinAnEarlierAttempt(
         WorkflowEnqueueEnvelope bundle,
@@ -426,19 +426,28 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         }
         catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
         {
-            try
+            Exception? inconclusive = null;
+            foreach (ProcessNextRequestFactory earlierWriter in _processNextRequestFactory.EarlierWriters())
             {
-                foreach (ProcessNextRequestFactory earlierWriter in _processNextRequestFactory.EarlierWriters())
+                try
                 {
                     WorkflowEnqueueEnvelope rebuilt = await createEnvelope(earlierWriter);
-                    try
-                    {
-                        return (await EnqueueWorkflowEnvelope(rebuilt, collectionKey, cancellationToken)).WorkflowId;
-                    }
-                    catch (HttpRequestException again) when (again.StatusCode == HttpStatusCode.Conflict) { }
+                    return (await EnqueueWorkflowEnvelope(rebuilt, collectionKey, cancellationToken)).WorkflowId;
+                }
+                catch (HttpRequestException again) when (again.StatusCode == HttpStatusCode.Conflict) { }
+                catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
+                {
+                    inconclusive ??= failure;
                 }
             }
-            catch (Exception) when (!cancellationToken.IsCancellationRequested) { }
+            if (inconclusive is not null)
+            {
+                throw new HttpRequestException(
+                    "The engine refused the request as a conflict, and could not be asked whether an earlier attempt "
+                        + "under the same key was accepted.",
+                    inconclusive
+                );
+            }
             throw;
         }
     }

@@ -37,7 +37,7 @@ internal enum WorkflowDataKind
 /// <para>
 /// So that a retry also encrypts under the same code, encryption uses the newest code that has been issued for at
 /// least <see cref="CodeSettleTime"/>, by which time every pod has loaded it, and all pods switch at the same moment.
-/// A retry that still crosses the switch, or a change of the setting, is answered by
+/// A retry that still crosses the switch, or a change of the setting from on to off, is answered by
 /// <see cref="EarlierWriters"/>.
 /// </para>
 /// </remarks>
@@ -126,27 +126,23 @@ internal sealed class WorkflowDataEncryptor
         string.Create(CultureInfo.InvariantCulture, $"{instanceGuid:N}:{commandKey.Length}:{commandKey}");
 
     /// <summary>
-    /// Encryptors that write as another pod of this app may have written a few minutes ago: under another recent code,
-    /// or with the setting the other way. Rebuilding a request with each of them reproduces the bytes an earlier
-    /// attempt sent, so a retry the engine refused as a conflict can be matched to it.
+    /// Encryptors that write as another pod of this app may have written a few minutes ago: under each recent code.
+    /// Rebuilding a request with each of them reproduces the bytes an earlier attempt sent, so a retry the engine
+    /// refused as a conflict can be matched to it. None writes plain values, so a rebuild never stores in readable form
+    /// what this pod would encrypt.
     /// </summary>
     public IEnumerable<WorkflowDataEncryptor> EarlierWriters()
     {
-        AppCode? current = EncryptsOnWrite ? CurrentCode() : null;
-        if (current is not null)
-            yield return new WorkflowDataEncryptor(_secretProvider, _timeProvider, encryptsOnWrite: false, null);
-
+        // Every recent code, the current one included: the code this request was built with may not be current any
+        // more by the time its conflict arrives.
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        IEnumerable<AppCode> recent = _secretProvider
+        return _secretProvider
             .GetValidationSecrets()
             .Where(c => c.ExpiresAt > now)
             .OrderByDescending(c => c.IssuedAt)
-            .Take(CodesAnEarlierWriterMayHaveUsed);
-        foreach (AppCode code in recent)
-        {
-            if (code.Id != current?.Id)
-                yield return new WorkflowDataEncryptor(_secretProvider, _timeProvider, encryptsOnWrite: true, code);
-        }
+            .Take(CodesAnEarlierWriterMayHaveUsed)
+            .Select(code => new WorkflowDataEncryptor(_secretProvider, _timeProvider, encryptsOnWrite: true, code))
+            .ToList();
     }
 
     /// <summary>

@@ -221,17 +221,15 @@ public class WorkflowDataEncryptorTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void EarlierWriters_IncludeEveryOtherWayARecentPodWrote(bool encrypt)
+    public void EarlierWriters_EncryptUnderEveryRecentCode_AndNeverWritePlain(bool encrypt)
     {
         WorkflowDataEncryptor encryptor = Create(
             signing: _current,
             validation: [_current, _previous],
             encrypt: encrypt
         );
-        string mine = encryptor.Protect(Plaintext, WorkflowDataKind.CommandPayload);
-        string[] others =
+        string[] expected =
         [
-            Plaintext,
             Create(signing: _current, validation: [_current]).Encrypt(Plaintext, WorkflowDataKind.CommandPayload),
             Create(signing: _previous, validation: [_previous]).Encrypt(Plaintext, WorkflowDataKind.CommandPayload),
         ];
@@ -241,8 +239,7 @@ public class WorkflowDataEncryptorTests
             .. encryptor.EarlierWriters().Select(w => w.Protect(Plaintext, WorkflowDataKind.CommandPayload)),
         ];
 
-        Assert.DoesNotContain(mine, written);
-        Assert.Equal(others.Where(o => o != mine).Order(StringComparer.Ordinal), written.Order(StringComparer.Ordinal));
+        Assert.Equal(expected.Order(StringComparer.Ordinal), written.Order(StringComparer.Ordinal));
     }
 
     [Theory]
