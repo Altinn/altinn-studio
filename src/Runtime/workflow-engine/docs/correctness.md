@@ -78,7 +78,8 @@ These promises say that something eventually happens. Nothing proves them, and t
 name.
 
 - A workflow whose worker dies is put back in the queue after `StaleWorkflowThreshold`, plus up to one
-  `MaintenanceInterval`. A worker then claims it at its next fetch with a free slot, so a busy engine adds to the wait.
+  `MaintenanceInterval`. A later fetch claims it once it is eligible and picked: a fetch takes a limited batch and
+  skips locked rows, so a busy engine, a backoff or a namespace throttle can delay the claim.
   After `MaxReclaimCount` reclaims the engine fails it instead.
 - A parked receiver is released by its message, or at the latest one `MailboxSweepInterval` after its deadline.
 - A canceled workflow that is running has its command's cancellation token signaled within one
