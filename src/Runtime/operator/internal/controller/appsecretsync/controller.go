@@ -79,12 +79,9 @@ func NewReconciler(
 
 // SetupWithManager runs the controller on the apps' HelmReleases and their Secrets, and the refresher on the leader.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
-	inNamespace := predicate.NewPredicateFuncs(func(object client.Object) bool {
-		return object.GetNamespace() == namespace
-	})
 	if err := ctrl.NewControllerManagedBy(mgr).
 		Named(controllerName).
-		For(&helmv2.HelmRelease{}, builder.WithPredicates(inNamespace)).
+		For(&helmv2.HelmRelease{}, builder.WithPredicates(releaseChanges)).
 		Owns(&corev1.Secret{}, builder.WithPredicates(inNamespace)).
 		WatchesRawSource(
 			source.Channel(r.refresher.events, &handler.TypedEnqueueRequestForObject[*helmv2.HelmRelease]{}),
@@ -97,6 +94,21 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	return nil
 }
+
+var inNamespace = predicate.NewPredicateFuncs(func(object client.Object) bool {
+	return object.GetNamespace() == namespace
+})
+
+// releaseChanges are the changes to a HelmRelease that start a run: a v9 release's spec or annotations, which hold all
+// a run reads. helm-controller writes a release's status on each of its own runs, which changes neither.
+var releaseChanges = predicate.And(
+	inNamespace,
+	predicate.NewPredicateFuncs(func(object client.Object) bool {
+		_, v9 := object.GetAnnotations()[apprelease.AppReleaseDeploymentAnnotation]
+		return v9
+	}),
+	predicate.Or(predicate.GenerationChangedPredicate{}, predicate.AnnotationChangedPredicate{}),
+)
 
 // Reconcile writes the Secret of a v9 app's HelmRelease from the refresher's latest listing. A Secret goes with its
 // HelmRelease, and a release back on v8 keeps it until then.
