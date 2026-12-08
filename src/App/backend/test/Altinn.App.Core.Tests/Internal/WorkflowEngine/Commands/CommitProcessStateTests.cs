@@ -380,10 +380,10 @@ public class CommitProcessStateTests
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = mutator,
             CancellationToken = CancellationToken.None,
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = CommitProcessState.Key,
-                Actor = new Actor { UserId = 1337 },
                 Payload = serializedPayload,
                 State = "{}",
                 WorkflowId = Guid.NewGuid(),

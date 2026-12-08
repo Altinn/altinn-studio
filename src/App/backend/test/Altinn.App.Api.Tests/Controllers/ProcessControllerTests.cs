@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -1085,6 +1086,22 @@ public class ProcessControllerTests : ApiTestBase
     }
 
     [Fact]
+    public async Task NextElement_ForAnOrganizationThatIsNotAServiceOwner_ReturnsForbidden()
+    {
+        using var client = GetRootedClient(Org, App);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            AuthorizationSchemes.Bearer,
+            TestAuthentication.GetOrgToken()
+        );
+
+        using var response = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Contains("Use a system user", problem.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
     public async Task RunNextWithAction_WhenActionIsNotAuthorized_ReturnsUnauthorized()
     {
         var pdfMock = SetupPdfGeneratorMock();
@@ -1203,12 +1220,14 @@ public class ProcessControllerTests : ApiTestBase
                     new ProcessNextWorkflowResult(
                         instance,
                         versions,
-                        new Altinn.App.Core.Models.Process.WorkflowFailure
-                        {
-                            Kind = Altinn.App.Core.Models.Process.WorkflowFailureKind.DependencyFailed,
-                            WorkflowId = Guid.NewGuid(),
-                        },
-                        ProcessStateCommitted: false
+                        new ProcessNextWorkflowFailure(
+                            new Altinn.App.Core.Models.Process.WorkflowFailure
+                            {
+                                Kind = Altinn.App.Core.Models.Process.WorkflowFailureKind.DependencyFailed,
+                                WorkflowId = Guid.NewGuid(),
+                            },
+                            ProcessStateCommitted: false
+                        )
                     )
             );
         OverrideServicesForThisTest = services =>
@@ -1256,13 +1275,7 @@ public class ProcessControllerTests : ApiTestBase
                     ProcessStateChange _,
                     string? _,
                     CancellationToken _
-                ) =>
-                    new ProcessNextWorkflowResult(
-                        instance,
-                        versions,
-                        WorkflowFailure: null,
-                        ProcessStateCommitted: false
-                    )
+                ) => new ProcessNextWorkflowResult(instance, versions, Failure: null)
             );
         OverrideServicesForThisTest = services =>
         {

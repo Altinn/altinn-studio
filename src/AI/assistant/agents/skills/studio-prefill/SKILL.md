@@ -63,10 +63,7 @@ model editor writes this file when you set **Forhåndsutfylling** on a field.
   such as `User` or `Person`, without a message.
 
 Source field names are case-sensitive and match the C# property names: `OrgNumber`, `Party.Person.FirstName`,
-`ProfileSettingPreference.Language`. Take them from the list in the docs, with two corrections. Write
-`Party.IsDeleted`, not `Party.isDeleted` as the docs and Studio have it. Write
-`ProfileSettingPreference.DoNotPromptForParty`, not `ProfileSettingsPreference.DoNotPromptForParty` as the v8 docs
-and Studio have it.
+`ProfileSettingPreference.Language`. Take them from the list in the docs.
 
 ## Whose data each source holds
 
@@ -80,8 +77,7 @@ in the organization a user acts for, use `ER`, never `UserProfile.Party.Organiza
 
 ## What fails and what is skipped
 
-- `ER` for a person, or `DSF` for an organization: the app logs an error and leaves those fields empty. The v8 docs
-  say instantiation fails. It does not.
+- `ER` for a person, or `DSF` for an organization: the app logs an error and leaves those fields empty.
 - `UserProfile` when no user is logged in, such as when a system user or the service owner creates the instance: the
   app logs an error and skips the section.
 - In `ER`, `DSF` and `UserProfile`, a source field that holds nothing at that path makes the request fail, when the
@@ -107,5 +103,5 @@ in the organization a user acts for, use `ER`, never `UserProfile.Party.Organiza
   `appLogic.autoCreate: true`, a subform, the instantiation request or a stateless form.
 - Each `prefill.json` sets `allowOverwrite`.
 - Each target path exists in the data model's JSON schema and is not inside a list.
-- Each source field is spelled exactly as in the docs list, with the corrections above.
+- Each source field is spelled exactly as in the docs list.
 - Each source fits the instance owners that `partyTypesAllowed` allows.

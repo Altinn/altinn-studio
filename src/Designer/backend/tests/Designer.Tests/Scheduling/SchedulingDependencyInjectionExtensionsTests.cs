@@ -33,6 +33,8 @@ public class SchedulingDependencyInjectionExtensionsTests
             {
                 RetentionDays = SchedulingDependencyInjectionExtensions.MaximumRetentionDays,
                 MaxRepositoriesPerRun = 1,
+                MaxLeftoversPerRun = 1,
+                LeftoverGracePeriodHours = SchedulingDependencyInjectionExtensions.MaximumRetentionDays * 24,
                 DeletionRetryAttempts = 1,
                 DeletionRetryDelayMilliseconds = int.MaxValue,
                 LockTimeoutSeconds = SchedulingDependencyInjectionExtensions.MaximumTimerDelaySeconds,
@@ -51,6 +53,7 @@ public class SchedulingDependencyInjectionExtensionsTests
     [InlineData("RepositoryRetentionDays")]
     [InlineData("LockTimeoutSeconds")]
     [InlineData("JobTimeoutMinutes")]
+    [InlineData("LeftoverGracePeriodHours")]
     public void ValidateSchedulingSettings_RejectsFirstValueAboveUpperBound(string settingName)
     {
         var settings = new SchedulingSettings();
@@ -163,6 +166,10 @@ public class SchedulingDependencyInjectionExtensionsTests
             case "JobTimeoutMinutes":
                 settings.RepositoryCleanup.JobTimeoutMinutes =
                     SchedulingDependencyInjectionExtensions.MaximumTimerDelayMinutes + 1;
+                break;
+            case "LeftoverGracePeriodHours":
+                settings.RepositoryCleanup.LeftoverGracePeriodHours =
+                    SchedulingDependencyInjectionExtensions.MaximumRetentionDays * 24 + 1;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(settingName), settingName, null);

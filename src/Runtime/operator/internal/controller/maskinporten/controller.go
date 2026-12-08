@@ -160,6 +160,9 @@ func (r *MaskinportenClientReconciler) Reconcile(ctx context.Context, kreq ctrl.
 			// Requeue with a delay without logging as error
 			return ctrl.Result{RequeueAfter: requeueAfter}, nil
 		}
+		if reconcileErr, ok := errors.AsType[*maskinporten.ReconcileError](err); ok {
+			commontelemetry.SetError(span, reconcileErr.Type, reconcileErr.Err)
+		}
 		return ctrl.Result{}, err //nolint:wrapcheck // The Reconciler's errors already say where they come from.
 	}
 

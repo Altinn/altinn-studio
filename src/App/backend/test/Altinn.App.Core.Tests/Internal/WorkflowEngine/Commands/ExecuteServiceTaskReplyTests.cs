@@ -190,10 +190,10 @@ public class ExecuteServiceTaskReplyTests
             InstanceDataMutator = mutator.Object,
             CancellationToken = CancellationToken.None,
             StateCarry = carry ?? OpenCarry(),
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = ExecuteServiceTask.Key,
-                Actor = new Actor { UserId = 1337 },
                 ExecutionReferenceTime = new DateTimeOffset(2026, 8, 19, 10, 0, 0, TimeSpan.Zero),
                 State = "{}",
                 WorkflowId = Guid.NewGuid(),

@@ -50,16 +50,6 @@ public interface IAppResources
     string GetClassRefForLogicDataType(string dataType);
 
     /// <summary>
-    /// Gets the the layout sets
-    /// </summary>
-    /// <returns>The layout sets</returns>
-    [Obsolete(
-        "There is no mapping between task and layout folder anymore, all folders are named the same as the task ID.",
-        error: true
-    )]
-    string? GetLayoutSetsString();
-
-    /// <summary>
     /// Get the layout set definition. Return null if no layout sets exists
     /// </summary>
     [Obsolete(

@@ -109,7 +109,7 @@ class TestDigestsCoverEveryAppVersion:
         assert provenance._hash_tools() != before
 
     def test_the_tool_list_moves_the_tools_digest(self, monkeypatch):
-        """The tool list is in the graph node, which is not a tools file."""
+        """The tool list is in the agentic loop step, which is not a tools file."""
         from agents.graph.nodes import agentic_loop_node
 
         before = provenance._hash_tools()

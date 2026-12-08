@@ -1,0 +1,33 @@
+deployment:
+  volumeMounts:
+    - name: datakeys
+      mountPath: /mnt/keys
+    - name: accesstoken
+      mountPath: "/accesstoken"
+  volumes:
+    - name: datakeys
+      persistentVolumeClaim:
+        claimName: keys
+    - name: accesstoken
+      secret:
+        secretName: accesstoken
+  readiness:
+    enabled: true
+  liveness:
+    enabled: true
+  podLabels:
+    azure.workload.identity/use: "true"
+  podAnnotations:
+    config.linkerd.io/proxy-outbound-connect-timeout: 3000ms
+  serviceAccountName: service-account-app-identity
+  customIngressRoutes:
+    - name: service-account-api-ingress-route
+      entryPoints:
+        - http
+        - https
+      routes:
+        - kind: Rule
+          match: (Host(`ttd.apps.tt02.altinn.no`) || Host(`ttd.apps.altinn.no`)) && PathPrefix(`/service-account/api/`)
+          services:
+            - name: ttd-service-account-deployment
+              port: 80

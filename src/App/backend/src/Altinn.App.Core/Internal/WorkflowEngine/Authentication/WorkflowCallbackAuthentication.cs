@@ -7,8 +7,8 @@ internal static class WorkflowCallbackAuthentication
 {
     /// <summary>
     /// Name of the authentication scheme that authenticates workflow engine callbacks. The resulting
-    /// principal is authenticated but carries no Altinn user/org identity claims — it is bound to an
-    /// instance via its <c>jti</c> claim only.
+    /// principal carries no Altinn user/org identity claims: it is bound to an instance via its <c>jti</c>
+    /// claim and carries the actor the callback acts for.
     /// </summary>
     public const string Scheme = "WorkflowEngineCallback";
 }
