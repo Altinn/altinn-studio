@@ -109,13 +109,9 @@ lists the vault again at the next poll interval:
 - `vault_throttled`: the vault limited the operator's requests.
 - `secret_unreadable`: the vault listed a secret but did not give its value.
 
-A failed run of the controller `appsecretsync` is one app's:
-
-- `secret_not_owned`: a Secret with the app secrets' name that the operator did not write. Delete it, and the
-  operator writes its own.
-- `too_large`: the app reads more than the 1 MiB a Secret holds, usually with `secrets.all`.
-- `app_release_deployment_unreadable`: the operator cannot read the app release deployment on the app's
-  `HelmRelease`.
+A failed run of the controller `appsecretsync` is one app's. Its `error.type` is `app_release_deployment_unreadable`
+when the operator cannot read the app release deployment on the app's `HelmRelease`, and `write_secret` when the API
+server refused the Secret, such as one over the 1 MiB a Secret holds.
 
 To see which keys an app gets, without their values, replace the placeholders and run the command below. For a long
 release name, the Secret's name is cut like the chart's names, and the app's pod template has it.

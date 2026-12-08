@@ -40,14 +40,9 @@ const (
 
 	// namespace is where the apps' HelmReleases, their Secrets and the vault credential are.
 	namespace = "default"
-
-	// maxSecretSize is what a Kubernetes Secret's data holds at most.
-	maxSecretSize = 1024 * 1024
 )
 
 var (
-	errNotOwned   = errors.New("a Secret with the app secrets' name is not the operator's")
-	errTooLarge   = errors.New("the app's secrets are more than a Secret holds")
 	errNoFile     = errors.New("the runtime version has no app secrets file")
 	errDeployment = errors.New("the HelmRelease's app release deployment cannot be read")
 
@@ -131,9 +126,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		// Without a listing, the app keeps its Secret, and a new app waits. The refresher reports why, and runs the app
 		// again once it has one.
 		return ctrl.Result{}, nil
-	case errors.Is(err, errDeployment), errors.Is(err, errNoFile), errors.Is(err, errTooLarge):
+	case errors.Is(err, errDeployment), errors.Is(err, errNoFile):
 		commontelemetry.SetError(span, errorType(err), err)
-		// Trying again gives the same. A deploy, a new listing or a new operator fixes it, and each runs the app again.
+		// Trying again gives the same. A deploy or a new operator fixes it, and each runs the app again.
 		//nolint:wrapcheck // controller-runtime reads a terminal error as it is.
 		return ctrl.Result{}, reconcile.TerminalError(err)
 	default:
@@ -164,9 +159,6 @@ func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2
 	if err != nil {
 		return fmt.Errorf("make the app's file: %w", err)
 	}
-	if size := len(file.Content()); size > maxSecretSize {
-		return fmt.Errorf("%w: %d bytes", errTooLarge, size)
-	}
 	if len(file.Missing) > 0 {
 		span.SetAttributes(attribute.StringSlice("altinn.operator.appsecretsync.missing", file.Missing))
 		log.FromContext(ctx).Info("the app lists secrets its vault does not have",
@@ -181,9 +173,9 @@ func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2
 	}
 	desired := desiredSecret(key, release, deployment, files[0].Name, file.Content())
 	if !found {
-		return r.create(ctx, release, desired)
+		return r.create(ctx, desired)
 	}
-	return r.update(ctx, release, current, desired)
+	return r.update(ctx, current, desired)
 }
 
 // errorType names a failed run's cause on its span and in the run metric.
@@ -205,10 +197,6 @@ func errorType(err error) string {
 		return "vault_unreachable"
 	case errors.Is(err, errDeployment), errors.Is(err, errNoFile):
 		return "app_release_deployment_unreadable"
-	case errors.Is(err, errNotOwned):
-		return "secret_not_owned"
-	case errors.Is(err, errTooLarge):
-		return "too_large"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "canceled"
 	default:

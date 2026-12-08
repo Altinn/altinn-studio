@@ -42,19 +42,14 @@ func secretKey(release *helmv2.HelmRelease) client.ObjectKey {
 	return client.ObjectKey{Namespace: namespace, Name: secretName(release.Spec.ReleaseName)}
 }
 
-// releaseSecret gives the release's Secret, and whether it has one. A Secret of that name the release does not own is
-// errNotOwned.
+// releaseSecret gives the release's Secret, and whether it has one.
 func (r *Reconciler) releaseSecret(ctx context.Context, release *helmv2.HelmRelease) (*corev1.Secret, bool, error) {
 	secret := &corev1.Secret{}
-	key := secretKey(release)
-	if err := r.k8sClient.Get(ctx, key, secret); err != nil {
+	if err := r.k8sClient.Get(ctx, secretKey(release), secret); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, false, nil
 		}
 		return nil, false, fmt.Errorf("get the Secret: %w", err)
-	}
-	if !metav1.IsControlledBy(secret, release) {
-		return nil, false, fmt.Errorf("%w: %s", errNotOwned, key.Name)
 	}
 	return secret, true, nil
 }
@@ -91,7 +86,7 @@ func desiredSecret(
 }
 
 // create creates the Secret, or updates it when it is there already and the cache had not seen it yet.
-func (r *Reconciler) create(ctx context.Context, release *helmv2.HelmRelease, desired *corev1.Secret) error {
+func (r *Reconciler) create(ctx context.Context, desired *corev1.Secret) error {
 	err := r.k8sClient.Create(ctx, desired)
 	switch {
 	case err == nil:
@@ -99,21 +94,16 @@ func (r *Reconciler) create(ctx context.Context, release *helmv2.HelmRelease, de
 	case !apierrors.IsAlreadyExists(err):
 		return fmt.Errorf("create the Secret: %w", err)
 	}
-	current, err := r.reread(ctx, release, client.ObjectKeyFromObject(desired))
+	current, err := r.reread(ctx, client.ObjectKeyFromObject(desired))
 	if err != nil {
 		return err
 	}
-	return r.update(ctx, release, current, desired)
+	return r.update(ctx, current, desired)
 }
 
 // update updates the Secret when its file or labels changed. An update that conflicts is tried again on the Secret as
 // the API server has it, as the operator's other controllers do.
-func (r *Reconciler) update(
-	ctx context.Context,
-	release *helmv2.HelmRelease,
-	current *corev1.Secret,
-	desired *corev1.Secret,
-) error {
+func (r *Reconciler) update(ctx context.Context, current *corev1.Secret, desired *corev1.Secret) error {
 	key := client.ObjectKeyFromObject(desired)
 	for attempt := range maxUpdateRetries {
 		if upToDate(current, desired) {
@@ -128,7 +118,7 @@ func (r *Reconciler) update(
 		}
 		log.FromContext(ctx).Info("conflict updating the app's Secret, retrying",
 			"secret", key.Name, "attempt", attempt+1)
-		if current, err = r.reread(ctx, release, key); err != nil {
+		if current, err = r.reread(ctx, key); err != nil {
 			return err
 		}
 	}
@@ -146,17 +136,10 @@ func withDesired(current *corev1.Secret, desired *corev1.Secret) *corev1.Secret 
 }
 
 // reread reads the Secret from the API server, since the cache may not have the change that conflicted yet.
-func (r *Reconciler) reread(
-	ctx context.Context,
-	release *helmv2.HelmRelease,
-	key client.ObjectKey,
-) (*corev1.Secret, error) {
+func (r *Reconciler) reread(ctx context.Context, key client.ObjectKey) (*corev1.Secret, error) {
 	current := &corev1.Secret{}
 	if err := r.apiReader.Get(ctx, key, current); err != nil {
 		return nil, fmt.Errorf("reread the Secret: %w", err)
-	}
-	if !metav1.IsControlledBy(current, release) {
-		return nil, fmt.Errorf("%w: %s", errNotOwned, key.Name)
 	}
 	return current, nil
 }
