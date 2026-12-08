@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -200,6 +201,20 @@ public class AppDataTypeJsonTests
             """{ "DataTypes": [{ "Id": "model", "AppLogic": { "ClassRef": "Altinn.App.Models.model.model" } }] }""",
             applicationMetadata
         );
+    }
+
+    [Theory]
+    [InlineData("""{ "dataTypes": [{ "id": "model", "appLogic": { "classRef": "a", "ClassRef": "b" } }] }""")]
+    [InlineData("""{ "dataTypes": [{ "id": "model", "appLogic": {}, "AppLogic": {} }] }""")]
+    [InlineData("""{ "dataTypes": [], "DataTypes": [] }""")]
+    public void Apply_PropertyTwiceWithDifferentCasing_IsRefused(string json)
+    {
+        JsonObject applicationMetadata = Parse(json);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            AppDataTypeJson.Apply(applicationMetadata, "model", ClassRef, isV9OrNewer: true)
+        );
+        AssertJson(json, applicationMetadata);
     }
 
     [Fact]

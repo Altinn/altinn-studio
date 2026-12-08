@@ -80,6 +80,7 @@ public static class AppDataTypeJson
     /// Reads the data types of the app.
     /// </summary>
     /// <returns>The data types, or none if <c>dataTypes</c> is missing or null.</returns>
+    /// <exception cref="InvalidOperationException">An object has a property twice with different casing.</exception>
     public static IReadOnlyList<AppDataType> Read(JsonObject applicationMetadata)
     {
         return DataTypeObjects(applicationMetadata)
@@ -97,7 +98,10 @@ public static class AppDataTypeJson
     /// <param name="dataTypeId">The id of the data type, which is the name of the data model.</param>
     /// <param name="classRef">The class reference of the data model.</param>
     /// <param name="isV9OrNewer">Whether the app uses the v9 app backend or newer.</param>
-    /// <exception cref="InvalidOperationException">More than one data type has the id.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// More than one data type has the id, or an object has a property twice with different casing. An app reads
+    /// property names case-insensitively, so it could read the one that was not updated.
+    /// </exception>
     public static AppDataTypeChange Apply(
         JsonObject applicationMetadata,
         string dataTypeId,
@@ -186,20 +190,17 @@ public static class AppDataTypeJson
             return (null, null);
         }
 
-        if (jsonObject.TryGetPropertyValue(propertyName, out JsonNode? exactMatch))
+        List<KeyValuePair<string, JsonNode?>> matches = jsonObject
+            .Where(property => string.Equals(property.Key, propertyName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        return matches.Count switch
         {
-            return (propertyName, exactMatch);
-        }
-
-        foreach ((string key, JsonNode? value) in jsonObject)
-        {
-            if (string.Equals(key, propertyName, StringComparison.OrdinalIgnoreCase))
-            {
-                return (key, value);
-            }
-        }
-
-        return (null, null);
+            0 => (null, null),
+            1 => (matches[0].Key, matches[0].Value),
+            _ => throw new InvalidOperationException(
+                $"The property '{propertyName}' is there more than once: {string.Join(", ", matches.Select(match => match.Key))}."
+            ),
+        };
     }
 
     private static string? StringValue(JsonObject? jsonObject, string propertyName) =>
