@@ -1,4 +1,4 @@
-//nolint:funlen,gocognit,gocyclo,nilnil,wrapcheck // Apply is one case per command, and returns no response for commands without a callback. Errors pass through unwrapped, so status messages show the API's and Kubernetes' own errors.
+//nolint:funlen,gocognit,gocyclo,nilnil,wrapcheck // Apply is one case per command, and returns no client for commands other than a create. Errors pass through unwrapped, so status messages show the API's and Kubernetes' own errors.
 package maskinporten
 
 import (
@@ -82,16 +82,16 @@ func (e effects) WriteStatus(ctx context.Context, crd *resourcesv1alpha1.Maskinp
 	return e.r.Status().Update(ctx, crd)
 }
 
-func (e effects) Apply(ctx context.Context, state *maskinporten.ClientState, cmd *maskinporten.Command) (any, error) {
+func (e effects) Apply(
+	ctx context.Context,
+	state *maskinporten.ClientState,
+	cmd *maskinporten.Command,
+) (*maskinporten.ClientResponse, error) {
 	apiClient := e.api
 
 	switch data := cmd.Data.(type) {
 	case *maskinporten.CreateClientInApiCommand:
-		resp, err := apiClient.CreateClient(ctx, data.Api.Req, data.Api.Jwks)
-		if err != nil {
-			return nil, err
-		}
-		return &maskinporten.CreateClientInApiCommandResponse{Resp: resp}, nil
+		return apiClient.CreateClient(ctx, data.Api.Req, data.Api.Jwks)
 
 	case *maskinporten.UpdateClientInApiCommand:
 		// Scopes first, then keys. The lifecycle tests' partial failures assume this order.

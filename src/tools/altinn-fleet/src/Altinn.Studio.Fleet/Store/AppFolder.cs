@@ -435,7 +435,7 @@ internal sealed class AppFolder : AppSource, IDisposable
         CancellationToken cancellationToken
     )
     {
-        bool read = length <= MaxReadSize && reader.Accepts(path);
+        bool read = length <= MaxReadSize && reader.Needs(path);
         if (read && length > _buffer.Length)
         {
             Grow((int)length);
@@ -471,7 +471,7 @@ internal sealed class AppFolder : AppSource, IDisposable
     // The synchronous twin of CopyEntry, for files on disk.
     private Sha256Digest ReadFile(Stream data, long length, AppFilePath path, IAppSourceReader reader)
     {
-        bool read = length <= MaxReadSize && reader.Accepts(path);
+        bool read = length <= MaxReadSize && reader.Needs(path);
         if (read && length >= _buffer.Length)
         {
             // One byte more than the file, to see that it has not grown since its length was read.

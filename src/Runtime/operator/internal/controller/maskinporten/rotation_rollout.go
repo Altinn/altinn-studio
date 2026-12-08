@@ -419,7 +419,9 @@ func (r *MaskinportenClientReconciler) markRotationRestarted(
 			Message:            "App Deployment rollout was triggered for Maskinporten secret rotation compatibility",
 		})
 
-		err := r.Status().Patch(ctx, current, client.MergeFrom(before))
+		// Optimistic locking makes a concurrent status write a conflict. A merge patch replaces the whole
+		// conditions list, so without it the patch would drop the other write's conditions.
+		err := r.Status().Patch(ctx, current, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
 		if err == nil {
 			return nil
 		}

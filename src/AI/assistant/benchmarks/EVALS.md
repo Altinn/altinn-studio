@@ -45,6 +45,9 @@ rule, nobody could say which change moved a number.
 python -m benchmarks.runner check --label "new loop prompt" --under-test prompts
 ```
 
+The evals run the models that the service reads from its configuration. To measure another model, set its variable
+for the run, such as `LLM_MODEL_PLANNER`, as a deployment would. The run records it on the models axis.
+
 ## Scores are not the whole answer
 
 A score is a lossy view of an output. Two runs can get the same score and build different apps. So `check` reports

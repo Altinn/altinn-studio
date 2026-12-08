@@ -1,0 +1,292 @@
+---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-runtime-version-9-deployment
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.16.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+---
+# Source: deployment/templates/platformProxySecret.yaml
+# The app's APIM subscription key, which the platform proxy (src/Runtime/platform-proxy) reads by the release's
+# name and adds to the app's requests to Altinn Platform. It lives in the proxy's namespace, so the app's own pods never
+# hold it. The namespace has to exist: a ring gets the proxy before apps that rely on it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-runtime-version-9
+  namespace: runtime-platform-proxy
+type: Opaque
+stringData:
+  apim-subscription-key: "subscription-key"
+---
+# Source: deployment/templates/secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-runtime-version-9-deployment-secrets
+  annotations:
+    "helm.sh/resource-policy": keep
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.16.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+type: Opaque
+immutable: false
+---
+# Source: deployment/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: ttd-runtime-version-9-deployment
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.16.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 5005
+      protocol: TCP
+      appProtocol: http
+      name: http
+  selector:
+    app: ttd-runtime-version-9-deployment
+    release: ttd-runtime-version-9
+  ipFamilyPolicy: PreferDualStack
+  ipFamilies:
+    - IPv4
+    - IPv6
+---
+# Source: deployment/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ttd-runtime-version-9-deployment-v2
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.16.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+spec:
+  replicas: 1
+  # The API server's defaults. The chart sets them so that a release can become a single instance in place.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  selector:
+    matchLabels:
+      app: ttd-runtime-version-9-deployment
+  template:
+    metadata:
+      labels:
+        app: ttd-runtime-version-9-deployment
+        release: ttd-runtime-version-9
+      annotations:
+        altinn.studio/build-id: "1"
+        altinn.studio/deployment-id: deployment-id
+        altinn.studio/source-environment: prod
+        linkerd.io/inject: enabled
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
+        config.linkerd.io/skip-outbound-ports: "443"
+        config.alpha.linkerd.io/proxy-wait-before-exit-seconds: "5"
+        config.linkerd.io/shutdown-grace-period: "20s"
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - ttd-runtime-version-9-deployment
+              topologyKey: kubernetes.io/hostname
+            weight: 100
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: deployment
+          image: "ttdaltinnregistry01.azurecr.io/ttd-runtime-version-9:release-tag"
+          imagePullPolicy: Always
+          env:
+            - name: ALTINN_ENVIRONMENT
+              value: "tt02"
+            - name: ALTINN_APP_VERSION
+              value: "release-tag"
+            - name: OTEL_SERVICE_NAME
+              value: "runtime-version-9"
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.uid
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.pod.uid=$(POD_UID),altinn.service_owner=ttd,altinn.app=runtime-version-9,service.version=release-tag,altinn.app_runtime.version=9"
+          envFrom:
+            - configMapRef:
+                name: app-runtime-9
+          ports:
+            - containerPort: 5005
+              name: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          securityContext:
+            # Microsoft's .NET images run as their user app, 1654. The chart names the uid, so that Kubernetes can check
+            # runAsNonRoot also for an image whose USER is a name, such as dotnet.
+            runAsUser: 1654
+            runAsGroup: 1654
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: datakeys
+              mountPath: /mnt/keys
+            - name: runtime-directory
+              mountPath: /mnt/altinn-runtime
+              readOnly: true
+            # The root file system is read-only, and .NET and ASP.NET Core write temporary files here.
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            failureThreshold: 120
+            periodSeconds: 1
+            timeoutSeconds: 1
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            failureThreshold: 3
+            periodSeconds: 3
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            failureThreshold: 3
+            periodSeconds: 10
+            timeoutSeconds: 10
+      serviceAccountName: ttd-runtime-version-9-deployment
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      volumes:
+        - name: datakeys
+          persistentVolumeClaim:
+            claimName: keys
+        # On the node's disk, as the container's writable layer is, so that files there don't count against the
+        # container's memory limit.
+        - name: tmp
+          emptyDir: {}
+        - name: runtime-directory
+          projected:
+            sources:
+              # Runtime version 9's runtime configuration, from infra/runtime/apps-config. Not optional, so an app
+              # whose cluster lacks it does not start.
+              - configMap:
+                  name: app-runtime-9-config
+                  items:
+                    - key: 10-common.json
+                      path: runtime-config/10-common.json
+                    - key: 20-environment.json
+                      path: runtime-config/20-environment.json
+              # The runtime operator writes the app's secrets. Not optional, so a new app's pods start only once
+              # the operator has written them.
+              - secret:
+                  name: ttd-runtime-version-9-deployment-app-secrets
+                  items:
+                    - key: secrets.json
+                      path: app-secrets/secrets.json
+              - secret:
+                  name: ttd-runtime-version-9-deployment-secrets
+                  items:
+                    - key: app-codes.json
+                      path: provisioned-secrets/app-codes.json
+              - secret:
+                  name: ttd-runtime-version-9-deployment-secrets
+                  optional: true
+                  items:
+                    - key: maskinporten-settings.json
+                      path: provisioned-secrets/maskinporten-settings.json
+---
+# Source: deployment/templates/ingressRoute.yaml
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ttd-runtime-version-9-ingress-route
+spec:
+  entryPoints:
+  - http
+  - https
+  routes:
+  - match: Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/runtime-version-9/`)||Host(`ttd.apps.tt02.altinn.no`)&&Path(`/ttd/runtime-version-9`)
+    kind: Rule
+    services:
+    - name: ttd-runtime-version-9-deployment
+      port: 80
+    middlewares:
+      - name: hsts-header
+      - name: ttd-runtime-version-9-deployment
+---
+# Source: deployment/templates/middleware.yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ttd-runtime-version-9-deployment
+spec:
+  headers:
+    customRequestHeaders:
+      l5d-dst-override: ttd-runtime-version-9-deployment.default.svc.cluster.local:80
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: ttd-runtime-version-9-deployment
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.16.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app: ttd-runtime-version-9-deployment
+  port: http
+  proxyProtocol: HTTP/1
+  accessPolicy: all-unauthenticated
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta1
+kind: ServerAuthorization
+metadata:
+  name: ttd-runtime-version-9-deployment
+  labels:
+    app: ttd-runtime-version-9-deployment
+    chart: deployment-3.16.0
+    release: ttd-runtime-version-9
+    heritage: Helm
+spec:
+  server:
+    name: ttd-runtime-version-9-deployment
+  client:
+    meshTLS:
+      identities:
+        - "*"

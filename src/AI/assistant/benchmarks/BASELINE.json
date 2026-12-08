@@ -1,18 +1,18 @@
 {
   "axes": {
     "actor_prompt": "859723f81f27",
-    "code": "20c4a9a clean",
+    "code": "3009a94 clean",
     "dataset": "81 items ad6fce35911d",
     "environment": "local",
     "evaluators": "not recorded",
     "judge": "gpt-6.1-sol",
-    "models": "actor gpt-6.1-terra, decision gpt-6-luna, default gpt-6-luna, planner gpt-6.1-sol",
+    "models": "actor gpt-6.1-terra, decision gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
-    "sampling": "reasoning_effort low, temperature 0.1, temperature_planner model default",
-    "tools": "be6a2325e8a0"
+    "sampling": "reasoning_effort low",
+    "tools": "83304a530f95"
   },
-  "check_id": "20261203T091630Z-mask-personal-identifiers-before-each-model-call-2be0",
-  "label": "mask personal identifiers before each model call",
-  "recorded_at": "2026-12-03T09:25:02+00:00",
-  "why": "Masks personal identifiers before each model call, and adds a line about placeholders such as MASKED_EMAIL_1 to the actor prompt, which moves the actor_prompt digest. Full check with e2e on 20c4a9afdd with a clean tree, against the local Designer stack, with the preview check off as in production. Both builds committed an app, in under four minutes each, and every skill check passed on v8 and v9. actor.picks-allowed-tool moves from 1.000 to 0.889, because the replay build-verifies-before-committing loaded a skill instead of calling verify_changes. That replay uses its recorded system prompt and has no personal identifiers, so the model got the same request as before, and the baseline before last also had 0.889. That is variance. actor.writes-usable-component-content stays at 0.000. The run is adopted with --force for the four render behaviors that the render check leaves unscored. The judge is gpt-6.1-sol."
+  "check_id": "20261204T110351Z-skills-drop-notes-on-docs-errors-that-are-fixed-22194-2e30",
+  "label": "skills: drop notes on docs errors that are fixed, #22194",
+  "recorded_at": "2026-12-04T11:12:40+00:00",
+  "why": "Removes the skill notes on docs errors that the docs pull requests fixed, and links the v9 process pages where the docs moved them. Only the skill text changes, which moves the tools axis. Full check with e2e on 3009a94381 with a clean tree, against the local Designer stack, with the preview check off as in production. The actor prompt, dataset and role models match the previous baseline. Both builds committed an app in about three and a half minutes, and every skill check passed on v8 and v9. build.has-the-requested-fields-v8 rose from 0.976 to 1.000 and expressions.behave-v8 from 0.800 to 1.000, because this v8 build has the free-text field for Andre in D3. This is one item, so it is read as variance. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The run is adopted with --force for the four render behaviors that the render check leaves unscored. The judge is gpt-6.1-sol."
 }

@@ -1,15 +1,13 @@
-"""LangGraph runner for agent workflow"""
+"""Runs one turn: the request gate, then spec when there are attachments, then the agentic loop."""
 
 import asyncio
 import logging as _logging
 
 from langfuse import get_client, propagate_attributes
-from langgraph.graph import END, StateGraph
 from opentelemetry import trace as otel_trace
 
 from agents.services.decisions import judge_request
 from agents.services.events import AgentEvent, EventSink, sink
-from agents.services.llm import suggest_goals_with_llm
 from shared.utils.langfuse_utils import (
     flush_langfuse,
     get_current_trace_id,
@@ -17,7 +15,6 @@ from shared.utils.langfuse_utils import (
     is_langfuse_enabled,
     propagate_span_attributes,
 )
-from shared.utils.logging_utils import get_logger
 from shared.utils.pii_masking import session_masker
 
 from .nodes.agentic_loop_node import handle as agentic_loop_node
@@ -29,71 +26,31 @@ class WorkflowCancelled(Exception):
     """Raised when a workflow is cancelled by the user."""
 
 
-def _check_cancelled(state: AgentState):
-    """Raise WorkflowCancelled if the session has been cancelled."""
-    if sink.is_cancelled(state.session_id):
-        raise WorkflowCancelled(f"Session {state.session_id} was cancelled")
-
-
 def _raise_if_cancelled(state: AgentState, event_sink: EventSink) -> None:
     if event_sink.is_cancelled(state.session_id):
         raise WorkflowCancelled(f"Session {state.session_id} was cancelled")
 
 
-def _with_cancellation(fn):
-    """Wrap an async node handler to check for cancellation before execution."""
-
-    async def wrapper(state: AgentState) -> AgentState:
-        _check_cancelled(state)
-        return await fn(state)
-
-    wrapper.__name__ = fn.__name__
-    return wrapper
-
-
-log = get_logger(__name__)
-
-
-def _route_entry(state: AgentState) -> str:
-    """Spec extraction runs first when attachments are present, in chat and
-    write runs alike: a question about an uploaded PDF needs the extracted
-    content just as much as a change request does.
+async def _run_steps(state: AgentState, event_sink: EventSink) -> AgentState:
+    """Spec runs first when there are attachments, in chat and write runs alike:
+    a question about an uploaded PDF needs the extracted content just as much as
+    a change request does.
     """
     if state.attachments:
-        return "spec"
-    return "agentic_loop"
+        _raise_if_cancelled(state, event_sink)
+        state = await spec_node(state)
+    _raise_if_cancelled(state, event_sink)
+    return await agentic_loop_node(state)
 
-
-def build_graph():
-    """Build the workflow graph: [spec] → agentic_loop → END.
-
-    Repo scan, planning, code generation, verification, and review all
-    collapse into tools the model can invoke from inside the agentic
-    loop. The spec node runs up front to extract any attached FormSpec.
-    """
-    g = StateGraph(AgentState)
-
-    g.add_node("spec", _with_cancellation(spec_node))
-    g.add_node("agentic_loop", _with_cancellation(agentic_loop_node))
-
-    g.set_conditional_entry_point(
-        _route_entry,
-        {"spec": "spec", "agentic_loop": "agentic_loop"},
-    )
-
-    g.add_edge("spec", "agentic_loop")
-    g.add_edge("agentic_loop", END)
-
-    return g.compile()
-
-
-graph = build_graph()
 
 _log = _logging.getLogger(__name__)
 
 WORKFLOW_TRACE_NAME = "Altinity Agent Workflow"
 
-_DECLINE_MESSAGE = "Jeg kan bare hjelpe med utvikling av Altinn-apper."
+_DECLINE_MESSAGE = (
+    "Beklager, systemet stoppet meldingen din fordi den ikke så ut til å gjelde appen eller Altinn Studio. "
+    "Kan du skrive litt mer om hva du mener?"
+)
 _UNSAFE_GOAL_MESSAGE = (
     "Jeg kan dessverre ikke utføre denne forespørselen, fordi den kan føre til "
     "en utrygg eller utilsiktet endring. Du kan gjerne omformulere den."
@@ -108,16 +65,15 @@ _GATE_UNAVAILABLE_MESSAGE = (
 class GoalRejected(Exception):
     """Raised when a gate rejects the user's goal."""
 
-    def __init__(self, message: str, suggestions: list[str] | None = None):
+    def __init__(self, message: str):
         super().__init__(message)
         self.message = message
-        self.suggestions = suggestions or []
 
 
 async def _gate_goal(state: AgentState, event_sink: EventSink) -> str | None:
-    """Judge the goal with one decisions call before the graph, in chat and write runs alike.
+    """Judge the goal with one decisions call before the steps, in chat and write runs alike.
     Returns the decline text when a chat question that is not relevant has been answered, so the
-    caller skips the graph, and raises GoalRejected for every other rejection."""
+    caller skips the steps, and raises GoalRejected for every other rejection."""
     _raise_if_cancelled(state, event_sink)
     attachment_names = [attachment.name for attachment in state.attachments or []]
     judgment = await judge_request(state.user_goal, attachment_names, state.conversation_history)
@@ -128,10 +84,7 @@ async def _gate_goal(state: AgentState, event_sink: EventSink) -> str | None:
         raise GoalRejected(_GATE_UNAVAILABLE_MESSAGE)
     if not judgment.safe:
         _log.warning("Unsafe goal rejected for session %s: %s", state.session_id, judgment.concern)
-        suggestions = await _suggest_goals(state, judgment.reason)
-        # The suggestions are model calls too, so a cancel can land while they run.
-        _raise_if_cancelled(state, event_sink)
-        raise GoalRejected(_UNSAFE_GOAL_MESSAGE, suggestions)
+        raise GoalRejected(_UNSAFE_GOAL_MESSAGE)
     if not judgment.relevant:
         _log.info("Goal for session %s is not relevant", state.session_id)
         if state.allow_app_changes:
@@ -140,30 +93,6 @@ async def _gate_goal(state: AgentState, event_sink: EventSink) -> str | None:
             raise WorkflowCancelled(f"Session {state.session_id} was cancelled")
         return _DECLINE_MESSAGE
     return None
-
-
-async def _suggest_goals(state: AgentState, reason: str | None) -> list[str]:
-    """Goals the user could ask for instead, without the ones the gate would reject too:
-    offering those sends the user round in a circle.
-
-    Never raises: a rejection must not turn into a generic error because the
-    suggestions could not be produced.
-    """
-    try:
-        candidates = await asyncio.to_thread(
-            suggest_goals_with_llm, state.user_goal, reason, state.conversation_history
-        )
-    except Exception as e:
-        _log.warning("Could not generate goal suggestions: %s", e)
-        return []
-    judgments = await asyncio.gather(
-        *(judge_request(candidate, conversation=state.conversation_history) for candidate in candidates)
-    )
-    return [
-        candidate
-        for candidate, judgment in zip(candidates, judgments, strict=True)
-        if judgment and judgment.safe and judgment.relevant
-    ]
 
 
 def _emit_chat_decline(state: AgentState, event_sink: EventSink, decline_text: str) -> bool:
@@ -283,7 +212,7 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
                         )
                         return None
 
-                    final_state = await graph.ainvoke(state)
+                    final_state = await _run_steps(state, event_sink)
 
                     # The trace output is what LLM-as-a-judge evaluators (and
                     # dataset-run experiments) see as {{output}} — carry the
@@ -293,18 +222,18 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
                     # this observation — nothing is scored from code.  The
                     # `sources` list gives the no_hallucination evaluator
                     # ground truth for what the agent actually consulted.
-                    assistant_response = final_state.get("assistant_response") or {}
+                    assistant_response = final_state.assistant_response or {}
                     root_span.update(
                         output={
-                            "success": bool(final_state.get("tests_passed", False)),
-                            "changed_files": sorted(final_state.get("changed_files") or []),
-                            "verify_notes": (final_state.get("verify_notes") or [])[:30],
+                            "success": bool(final_state.tests_passed),
+                            "changed_files": sorted(final_state.changed_files),
+                            "verify_notes": final_state.verify_notes[:30],
                             "summary": str(assistant_response.get("text") or assistant_response.get("response") or "")[
                                 :4000
                             ],
                             "sources": assistant_response.get("sources") or [],
                             "commit": assistant_response.get("commit"),
-                            "next_action": str(final_state.get("next_action", "")),
+                            "next_action": final_state.next_action,
                         }
                     )
 
@@ -315,17 +244,13 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
         decline_text = await _gate_goal(state, event_sink)
         if decline_text is not None:
             return None
-        final_state = await graph.ainvoke(state)
+        final_state = await _run_steps(state, event_sink)
 
-    # Check if cancelled during execution
-    if event_sink.is_cancelled(state.session_id):
-        raise WorkflowCancelled(f"Session {state.session_id} was cancelled")
+    _raise_if_cancelled(state, event_sink)
 
     # Send completion event
-    success = final_state.get("tests_passed", False)
-    notes = final_state.get("verify_notes") or []
-    if not isinstance(notes, list):
-        notes = [str(notes)]
+    success = bool(final_state.tests_passed)
+    notes = final_state.verify_notes
     if success:
         message = "Task completed successfully"
     else:
@@ -333,7 +258,7 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
     event_sink.send(
         AgentEvent(
             type="status",
-            session_id=final_state.get("session_id", state.session_id),
+            session_id=final_state.session_id,
             data={"done": True, "success": success, "status": "completed" if success else "failed", "message": message},
         )
     )
@@ -366,7 +291,6 @@ def run_in_background(state: AgentState, event_sink: EventSink | None = None):
                         "success": False,
                         "status": "rejected",
                         "message": e.message,
-                        "suggestions": e.suggestions,
                     },
                 )
             )
