@@ -24,6 +24,7 @@ internal sealed class AppDataModelService : IDisposable
     private const string UseNullableReferenceTypesProperty = "useNullableReferenceTypes";
     private static readonly string[] _reservedNameSuffixes = [".json", ".xsd", ".cs"];
     private static readonly UTF8Encoding _utf8WithoutBom = new(encoderShouldEmitUTF8Identifier: false);
+    private static readonly JsonDocumentOptions _strictJson = new() { AllowDuplicateProperties = false };
 
     private readonly SemaphoreSlim _generateLock = new(1, 1);
     private readonly AppDataModelGenerator _generator = new();
@@ -129,23 +130,33 @@ internal sealed class AppDataModelService : IDisposable
 
     private DataModelResult GenerateModel(AppState app, string name)
     {
-        var schemaPath = Path.Combine(app.ProjectFolder, ModelsFolder, name + SchemaSuffix);
+        var schemaPath = $"{ModelsFolder}/{name}{SchemaSuffix}";
         AppDataModel dataModel;
         JsonObject metadata;
         AppDataTypeChange dataTypeChange;
         try
         {
-            dataModel = _generator.Generate(
-                new AppDataModelRequest(
+            string schema;
+            try
+            {
+                (schema, _) = Utf8TextFile.Decode(File.ReadAllBytes(app.FullPath(schemaPath)));
+            }
+            catch (DecoderFallbackException)
+            {
+                return DataModelResult.Failed(
                     name,
-                    File.ReadAllText(schemaPath),
-                    AppDataTypeJson.Read(app.Metadata),
-                    app.UseNullableReferenceTypes
-                )
+                    new DataModelingError(GenerationFailedCode, $"{schemaPath} is not valid UTF-8", null)
+                );
+            }
+
+            var dataTypes = AppDataTypeJson.Read(app.Metadata);
+            dataModel = _generator.Generate(
+                new AppDataModelRequest(name, schema, dataTypes, app.UseNullableReferenceTypes)
                 {
                     RefuseConflictsOfNewModel = true,
                 }
             );
+            ThrowIfAnotherModelHasClass(app, name, dataTypes, dataModel.ClassRef);
             metadata = (JsonObject)app.Metadata.DeepClone();
             dataTypeChange = AppDataTypeJson.Apply(metadata, name, dataModel.ClassRef, app.IsV9OrNewer);
         }
@@ -157,18 +168,18 @@ internal sealed class AppDataModelService : IDisposable
             );
         }
 
+        var changes = new List<FileChange>();
         var files = new List<DataModelFile>
         {
-            WriteGenerated(app, $"{ModelsFolder}/{name}{SchemaSuffix}", dataModel.JsonSchema),
-            WriteGenerated(app, $"{ModelsFolder}/{name}.cs", dataModel.CsharpClasses),
-            WriteGenerated(app, $"{ModelsFolder}/{name}.xsd", dataModel.Xsd),
+            PlanGenerated(app, schemaPath, dataModel.JsonSchema, changes),
+            PlanGenerated(app, $"{ModelsFolder}/{name}.cs", dataModel.CsharpClasses, changes),
+            PlanGenerated(app, $"{ModelsFolder}/{name}.xsd", dataModel.Xsd, changes),
         };
 
         var modelMetadataPath = $"{ModelsFolder}/{name}.metadata.json";
-        if (File.Exists(app.FullPath(modelMetadataPath)))
+        if (ReadIfExists(app.FullPath(modelMetadataPath)) is { } modelMetadata)
         {
-            if (!app.DryRun)
-                File.Delete(app.FullPath(modelMetadataPath));
+            changes.Add(new FileChange(modelMetadataPath, modelMetadata, null));
             files.Add(new DataModelFile(modelMetadataPath, DataModelFileStatus.Deleted));
         }
 
@@ -178,34 +189,115 @@ internal sealed class AppDataModelService : IDisposable
         }
         else
         {
-            if (!app.DryRun)
-                File.WriteAllBytes(app.FullPath(ApplicationMetadataFile), app.MetadataFormat.Serialize(metadata));
+            changes.Add(
+                new FileChange(
+                    ApplicationMetadataFile,
+                    ReadIfExists(app.FullPath(ApplicationMetadataFile)),
+                    app.MetadataFormat.Serialize(metadata)
+                )
+            );
             files.Add(new DataModelFile(ApplicationMetadataFile, DataModelFileStatus.Updated));
         }
+
+        if (!app.DryRun)
+            Apply(app, changes);
 
         app.Metadata = metadata;
         return new DataModelResult(name, files, new DataModelDataType(name, dataModel.ClassRef, dataTypeChange), null);
     }
 
     /// <summary>
-    /// Writes a generated file unless it already has the text. A file that differs only in its line endings or its
-    /// byte order mark is left as it is, so that a checkout which converts line endings is not rewritten.
+    /// Refuses a model whose class another data model of the app declares in its own files, as both C# files would
+    /// declare the class and the app would not build. The generator refuses this only for a new model; this also
+    /// catches an existing model whose schema got the root type of another. A data type that shares the class of a
+    /// model without having model files of its own is fine.
     /// </summary>
-    private static DataModelFile WriteGenerated(AppState app, string relativePath, string text)
+    private static void ThrowIfAnotherModelHasClass(
+        AppState app,
+        string name,
+        IEnumerable<AppDataType> dataTypes,
+        string classRef
+    )
     {
-        var path = app.FullPath(relativePath);
-        DataModelFileStatus status;
-        if (!File.Exists(path))
-            status = DataModelFileStatus.Created;
-        else if (HasText(File.ReadAllBytes(path), text))
-            return new DataModelFile(relativePath, DataModelFileStatus.Unchanged);
-        else
-            status = DataModelFileStatus.Updated;
-
-        if (!app.DryRun)
-            File.WriteAllBytes(path, _utf8WithoutBom.GetBytes(text));
-        return new DataModelFile(relativePath, status);
+        var typeName = classRef[(classRef.LastIndexOf('.') + 1)..];
+        string[] classRefs = [DataModelClassRef.Flat(typeName), DataModelClassRef.Separate(typeName)];
+        if (
+            dataTypes.Any(dataType =>
+                dataType.Id != name
+                && classRefs.Contains(dataType.ClassRef, StringComparer.Ordinal)
+                && HasModelFile(app, dataType.Id)
+            )
+        )
+            throw new ModelWithTheSameBaseTypeAlreadyExists();
     }
+
+    private static bool HasModelFile(AppState app, string name) =>
+        IsValidName(name)
+        && (
+            File.Exists(app.FullPath($"{ModelsFolder}/{name}.cs"))
+            || File.Exists(app.FullPath($"{ModelsFolder}/{name}{SchemaSuffix}"))
+        );
+
+    /// <summary>
+    /// Plans the write of a generated file unless it already has the text. A file that differs only in its line
+    /// endings or its byte order mark is left as it is, so that a checkout which converts line endings is not
+    /// rewritten.
+    /// </summary>
+    private static DataModelFile PlanGenerated(AppState app, string relativePath, string text, List<FileChange> changes)
+    {
+        var original = ReadIfExists(app.FullPath(relativePath));
+        if (original is not null && HasText(original, text))
+            return new DataModelFile(relativePath, DataModelFileStatus.Unchanged);
+
+        changes.Add(new FileChange(relativePath, original, _utf8WithoutBom.GetBytes(text)));
+        return new DataModelFile(
+            relativePath,
+            original is null ? DataModelFileStatus.Created : DataModelFileStatus.Updated
+        );
+    }
+
+    /// <summary>
+    /// Makes the changes of one model. If one fails, the files changed so far get their original bytes back, as far
+    /// as the file system lets them, so that the model's files and its data type do not disagree.
+    /// </summary>
+    private static void Apply(AppState app, List<FileChange> changes)
+    {
+        var started = 0;
+        try
+        {
+            foreach (var change in changes)
+            {
+                started++;
+                Write(app.FullPath(change.RelativePath), change.Bytes);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            foreach (var change in changes.Take(started))
+            {
+                try
+                {
+                    Write(app.FullPath(change.RelativePath), change.Original);
+                }
+                catch (Exception restoreEx) when (restoreEx is IOException or UnauthorizedAccessException)
+                {
+                    // The error of the change itself is the one to report.
+                }
+            }
+
+            throw;
+        }
+    }
+
+    private static void Write(string path, byte[]? bytes)
+    {
+        if (bytes is null)
+            File.Delete(path);
+        else
+            File.WriteAllBytes(path, bytes);
+    }
+
+    private static byte[]? ReadIfExists(string path) => File.Exists(path) ? File.ReadAllBytes(path) : null;
 
     private static bool HasText(byte[] existing, string text)
     {
@@ -253,7 +345,7 @@ internal sealed class AppDataModelService : IDisposable
 
         try
         {
-            return JsonNode.Parse(text) is JsonObject json
+            return JsonNode.Parse(text, documentOptions: _strictJson) is JsonObject json
                 ? new JsonFile(json, JsonFileFormat.Detect(text, hasBom), "")
                 : JsonFile.Unreadable($"{relativePath} is not a JSON object");
         }
@@ -312,6 +404,10 @@ internal sealed class AppDataModelService : IDisposable
     {
         _generateLock.Dispose();
     }
+
+    /// <param name="Original">The bytes the file had, or null if it did not exist.</param>
+    /// <param name="Bytes">The bytes to write, or null to delete the file.</param>
+    private sealed record FileChange(string RelativePath, byte[]? Original, byte[]? Bytes);
 
     private sealed record JsonFile(JsonObject? Json, JsonFileFormat? Format, string Problem)
     {

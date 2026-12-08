@@ -175,6 +175,62 @@ public sealed class AppDataModelServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Generate_SchemaThatIsNotUtf8_FailsWithoutWriting()
+    {
+        var schema = System.Text.Encoding.Latin1.GetBytes(
+            DataModelApp
+                .Schema("model", "name")
+                .Replace(
+                    "\"type\": \"object\"",
+                    "\"title\": \"Søknad\", \"type\": \"object\"",
+                    StringComparison.Ordinal
+                )
+        );
+        _app.WriteBytes("App/models/model.schema.json", schema);
+        _app.BackdateFiles();
+        var before = _app.Snapshot();
+
+        var model = Assert.Single(Completed(await _app.Generate("model")).Models);
+
+        Assert.Equal(AppDataModelService.GenerationFailedCode, model.Error?.Code);
+        Assert.Equal("App/models/model.schema.json is not valid UTF-8", model.Error?.Message);
+        Assert.Empty(model.Files);
+        Assert.Equal(schema, _app.ReadBytes("App/models/model.schema.json"));
+        AssertUnchanged(before, _app.Snapshot());
+    }
+
+    [Fact]
+    public async Task Generate_FailedWrite_RestoresTheFilesOfTheModel()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Requires Unix file permissions.");
+            return;
+        }
+        _app.WriteSchema("model", DataModelApp.Schema("model", "name"));
+        Completed(await _app.Generate("model"));
+        _app.WriteSchema("model", DataModelApp.Schema("renamed", "name", "address"));
+        string[] modelFiles = ["App/models/model.schema.json", "App/models/model.cs", "App/models/model.xsd"];
+        var before = modelFiles.ToDictionary(file => file, _app.ReadBytes, StringComparer.Ordinal);
+        var metadataPath = _app.FullPath(MetadataPath);
+        var mode = File.GetUnixFileMode(metadataPath);
+        try
+        {
+            File.SetUnixFileMode(metadataPath, UnixFileMode.UserRead);
+            Assert.SkipWhen(CanWrite(metadataPath), "File permissions are not enforced for this process.");
+
+            var result = await _app.Generate("model");
+
+            Assert.Equal(AppDataModelGenerateResultKind.Failed, result.Kind);
+            Assert.All(modelFiles, file => Assert.Equal(before[file], _app.ReadBytes(file)));
+        }
+        finally
+        {
+            File.SetUnixFileMode(metadataPath, mode);
+        }
+    }
+
+    [Fact]
     public async Task Generate_MissingSchema_ReportsSchemaNotFound()
     {
         var model = Assert.Single(Completed(await _app.Generate("missing")).Models);
@@ -247,6 +303,55 @@ public sealed class AppDataModelServiceTests : IDisposable
         Assert.Equal(DataModelingErrorCodes.ModelWithTheSameTypeNameExists, result.Models[1].Error?.Code);
         Assert.False(_app.Exists("App/models/second.cs"));
         Assert.Null(TryDataType(_app.Metadata(), "second"));
+    }
+
+    [Fact]
+    public async Task Generate_ExistingModelGivenTheClassOfAnother_IsRefused()
+    {
+        _app.WriteSchema("first", DataModelApp.Schema("first", "name"));
+        _app.WriteSchema("second", DataModelApp.Schema("second", "name"));
+        Completed(await _app.Generate("first", "second"));
+        _app.WriteSchema("second", DataModelApp.Schema("first", "name"));
+        _app.BackdateFiles();
+        var before = _app.Snapshot();
+
+        var model = Assert.Single(Completed(await _app.Generate("second")).Models);
+
+        Assert.Equal(DataModelingErrorCodes.ModelWithTheSameTypeNameExists, model.Error?.Code);
+        Assert.Empty(model.Files);
+        AssertUnchanged(before, _app.Snapshot());
+    }
+
+    [Fact]
+    public async Task Generate_DataTypeSharingTheClassWithoutModelFiles_DoesNotBlockTheModel()
+    {
+        _app.WriteMetadata(
+            """
+            {
+              "dataTypes": [
+                {
+                  "id": "model",
+                  "appLogic": {
+                    "classRef": "Altinn.App.Models.model.model"
+                  }
+                },
+                {
+                  "id": "copy",
+                  "appLogic": {
+                    "classRef": "Altinn.App.Models.model.model"
+                  }
+                }
+              ]
+            }
+
+            """
+        );
+        _app.WriteSchema("model", DataModelApp.Schema("model", "name"));
+
+        var model = Assert.Single(Completed(await _app.Generate("model")).Models);
+
+        Assert.Null(model.Error);
+        Assert.True(_app.Exists("App/models/model.cs"));
     }
 
     [Fact]
@@ -552,6 +657,10 @@ public sealed class AppDataModelServiceTests : IDisposable
     [InlineData(MetadataPath, "[]")]
     [InlineData(MetadataPath, "{ not json")]
     [InlineData(".altinnstudio/settings.json", "{ not json")]
+    [InlineData(MetadataPath, """{ "dataTypes": [], "dataTypes": [] }""")]
+    [InlineData(MetadataPath, """{ "dataTypes": [{ "id": "a", "id": "b" }] }""")]
+    [InlineData(".altinnstudio/settings.json", """{ "repoType": "App", "repoType": "App" }""")]
+    [InlineData(".altinnstudio/settings.json", """{ "nested": { "a": 1, "a": 2 } }""")]
     public async Task Run_UnreadableJson_IsRefused(string file, string text)
     {
         _app.WriteText(file, text);
@@ -568,6 +677,19 @@ public sealed class AppDataModelServiceTests : IDisposable
     {
         Assert.True(result.Kind == AppDataModelGenerateResultKind.Completed, result.Message);
         return result;
+    }
+
+    private static bool CanWrite(string path)
+    {
+        try
+        {
+            using var stream = File.OpenWrite(path);
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static string Describe(DataModelResult model) =>
