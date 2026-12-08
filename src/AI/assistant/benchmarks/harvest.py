@@ -10,9 +10,9 @@ from typing import Any
 
 import httpx
 
+from agents.core.llm_adapter import LOOP_GENERATION
 from shared.config import get_config
 
-LOOP_CALL_NAME = "agentic_loop_llm_call"
 # One entry per trace.
 SYSTEM_PROMPTS_FILE = "loop_traces.prompts.json"
 TOOL_SPAN_PREFIX = "tool_"
@@ -128,7 +128,7 @@ def read_trace(reader: TraceReader, trace_id: str) -> HarvestedTrace:
     system_prompt = ""
     for row in rows:
         name = row.get("name") or ""
-        if name == LOOP_CALL_NAME:
+        if name == LOOP_GENERATION.name:
             output = row.get("output") or {}
             call_input = row.get("input") or {}
             available = available or (call_input.get("available_tools") or [])

@@ -34,6 +34,17 @@ internal interface IWorkflowEngineClient
     );
 
     /// <summary>
+    /// One attempt at a workflow collection's event stream: its snapshots as the engine sends them, until the engine
+    /// ends the stream once the collection has settled (<c>until=Settled</c>). An unsuccessful status throws
+    /// <see cref="HttpRequestException"/> carrying it, before any snapshot.
+    /// </summary>
+    IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamCollectionEvents(
+        string ns,
+        string key,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Gets a workflow with its dependencies by database ID.
     /// Returns <see langword="null"/> when the workflow does not exist in the namespace.
     /// </summary>

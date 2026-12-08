@@ -35,6 +35,8 @@ describe('getIndexedComponentId', () => {
 });
 
 describe('mapping backend issues', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   const fieldOnly = issue({ field: 'group[1].name', customTextKey: 'field-only' });
   const fieldAndComponent = issue({
     field: 'group[1].name',
@@ -73,9 +75,29 @@ describe('mapping backend issues', () => {
     expect(validations.map((v) => v.componentId)).toEqual(['input']);
   });
 
-  it('only maps issues without field and component to task validations', () => {
+  it('maps issues without field and component to task validations', () => {
     const validations = mapBackendIssuesToTaskValidations(all);
     expect(validations.map((v) => v.message.key)).toEqual(['task-only']);
+  });
+
+  it('maps issues with a field but no data element or component to task validations only, with a warning', () => {
+    const logWarnOnce = vi.spyOn(window, 'logWarnOnce').mockImplementation(() => {});
+    const fieldWithoutDataElement = issue({ field: 'a', dataElementId: undefined, customTextKey: 'unplaced' });
+    expect(mapBackendIssuesToFieldValidations([fieldWithoutDataElement])).toEqual([]);
+    expect(mapBackendIssuesToComponentValidations([fieldWithoutDataElement])).toEqual([]);
+    expect(mapBackendIssuesToTaskValidations([fieldWithoutDataElement]).map((v) => v.message.key)).toEqual([
+      'unplaced',
+    ]);
+    expect(logWarnOnce).toHaveBeenCalledWith(
+      expect.stringContaining("'Custom' returned an issue with Field 'a' but no DataElementId"),
+    );
+  });
+
+  it('does not map issues with a field and a component but no data element to task validations', () => {
+    const validations = mapBackendIssuesToTaskValidations([
+      issue({ field: 'a', dataElementId: undefined, componentId: 'input' }),
+    ]);
+    expect(validations).toEqual([]);
   });
 });
 

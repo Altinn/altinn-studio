@@ -19,9 +19,10 @@ sync_prompts = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sync_prompts)
 
 RETIRED = "assistant_response_generation"
-LOCAL = "goal_suggestions"
-IN_SYNC = "spec_extraction"
 LOCAL_TEMPLATE = "spec_extraction_user"
+# Spec has the only prompts left, so its template is the second local prompt.
+LOCAL = LOCAL_TEMPLATE
+IN_SYNC = "spec_extraction"
 LOCAL_JUDGE = "intent_match"
 JUDGE = "no_irrelevant_responses"
 EVALUATOR = "workflow-no-irrelevant-responses"

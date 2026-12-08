@@ -14,7 +14,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	commontelemetry "altinn.studio/common/telemetry"
 	resourcesv1alpha1 "altinn.studio/operator/api/v1alpha1"
 	"altinn.studio/operator/internal/assert"
 	opclock "altinn.studio/operator/internal/clock"
@@ -34,11 +33,11 @@ type Effects interface {
 	GetAllClients(ctx context.Context) ([]ClientResponse, error)
 	// GetClient returns the client with its public keys, or an error wrapping ErrClientNotFound.
 	GetClient(ctx context.Context, clientId string) (*ClientResponse, *crypto.Jwks, error)
-	// Apply carries out a command, decided from state. It returns what the command's callback takes,
-	// if it has one: a *CreateClientInApiCommandResponse for CreateClientInApiCommand. A command that
+	// Apply carries out a command, decided from state. For a CreateClientInApiCommand it returns the
+	// created client, and for other commands nil. A command that
 	// writes the MaskinportenClient updates state.Crd in place, including its ResourceVersion, so that
 	// the status write that follows doesn't conflict.
-	Apply(ctx context.Context, state *ClientState, cmd *Command) (any, error)
+	Apply(ctx context.Context, state *ClientState, cmd *Command) (*ClientResponse, error)
 	// WriteStatus writes the MaskinportenClient's status.
 	WriteStatus(ctx context.Context, crd *resourcesv1alpha1.MaskinportenClient) error
 }
@@ -81,12 +80,22 @@ func (r Request) deleting() bool {
 	return !r.Instance.DeletionTimestamp.IsZero()
 }
 
+// ReconcileError is an error from Reconcile, with the error type the controller records on its span:
+// fetch_current_state, reconcile or update_status.
+type ReconcileError struct {
+	Err  error
+	Type string
+}
+
+func (e *ReconcileError) Error() string { return e.Err.Error() }
+
+func (e *ReconcileError) Unwrap() error { return e.Err }
+
 // Reconcile brings the app's client, secret and the MaskinportenClient's status in line with its spec.
 // It returns a *MissingSecretError, without recording an error in status, when the app secret doesn't
-// exist yet. Errors are recorded on the span in ctx.
+// exist yet. Other errors are *ReconcileError.
 func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, req Request) error {
 	logger := log.FromContext(ctx)
-	span := trace.SpanFromContext(ctx)
 	instance := req.Instance
 
 	currentState, err := r.fetchState(ctx, req)
@@ -94,18 +103,27 @@ func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, 
 		if _, ok := errors.AsType[*MissingSecretError](err); ok {
 			return err
 		}
-		r.updateStatusWithError(ctx, err, "fetch_current_state", "fetchCurrentState failed", instance, nil)
-		return err
+		if errors.Is(err, ErrClientNotFound) {
+			// The client the app's settings name is gone, for example deleted in the self-service portal.
+			apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+				Type:               ConditionTypeClientRegistered,
+				Status:             metav1.ConditionFalse,
+				ObservedGeneration: instance.GetGeneration(),
+				Reason:             "NotFound",
+				Message:            err.Error(),
+			})
+		}
+		r.updateStatusWithError(ctx, err, "fetchCurrentState failed", instance, nil)
+		return &ReconcileError{Type: "fetch_current_state", Err: err}
 	}
 
 	executedCommands, err := r.execute(ctx, configValue, currentState)
-	if err != nil {
-		r.updateStatusWithError(ctx, err, "reconcile", "reconcile failed", instance, executedCommands)
-		return err
-	}
-
 	if !req.deleting() {
-		syncCredentialStatus(instance, currentState.Secret.Content)
+		syncStatusFromState(instance, currentState)
+	}
+	if err != nil {
+		r.updateStatusWithError(ctx, err, "reconcile failed", instance, executedCommands)
+		return &ReconcileError{Type: "reconcile", Err: err}
 	}
 
 	if len(executedCommands) == 0 {
@@ -116,9 +134,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, 
 			message = "No actions needed during deletion"
 		}
 		if err := r.updateStatus(ctx, instance, reason, message, executedCommands); err != nil {
-			commontelemetry.SetError(span, "update_status", err)
-			logger.Error(err, "Failed to update MaskinportenClient status")
-			return err
+			return &ReconcileError{Type: "update_status", Err: err}
 		}
 		return nil
 	}
@@ -132,9 +148,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, configValue *config.Config, 
 	reason := "Reconciled"
 	message := fmt.Sprintf("Reconciled %d resources", len(executedCommands))
 	if err := r.updateStatus(ctx, instance, reason, message, executedCommands); err != nil {
-		commontelemetry.SetError(span, "update_status", err)
-		logger.Error(err, "Failed to update MaskinportenClient status")
-		return err
+		return &ReconcileError{Type: "update_status", Err: err}
 	}
 
 	logger.Info("Reconciled MaskinportenClient")
@@ -258,20 +272,56 @@ func (r *Reconciler) fetchState(ctx context.Context, req Request) (*ClientState,
 	return clientState, nil
 }
 
-// syncCredentialStatus sets the status fields that describe the app's credentials from the secret,
-// so they stay right when an earlier reconcile changed the secret but failed to write status.
+// syncStatusFromState sets the status that describes the app's client and credentials from what the
+// reconcile found, so it stays right when an earlier reconcile changed them but failed to write status.
 // Command results applied by updateStatus take precedence.
-func syncCredentialStatus(instance *resourcesv1alpha1.MaskinportenClient, content *SecretStateContent) {
+func syncStatusFromState(instance *resourcesv1alpha1.MaskinportenClient, state *ClientState) {
+	if state.Api != nil {
+		if !apimeta.IsStatusConditionTrue(instance.Status.Conditions, ConditionTypeClientRegistered) ||
+			instance.Status.ClientId != state.Api.ClientId {
+			apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+				Type:               ConditionTypeClientRegistered,
+				Status:             metav1.ConditionTrue,
+				ObservedGeneration: instance.GetGeneration(),
+				Reason:             "Found",
+				Message:            "Client found with ID " + state.Api.ClientId,
+			})
+		}
+		// A client found by name isn't in the secret yet. Deleting the app needs its ID.
+		instance.Status.ClientId = state.Api.ClientId
+	}
+	content := state.Secret.Content
 	if content == nil || content.ClientId == "" {
+		// The client ID stays: it identifies the client to delete with the app, and the one to adopt.
+		apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+			Type:               ConditionTypeSecretSynced,
+			Status:             metav1.ConditionFalse,
+			ObservedGeneration: instance.GetGeneration(),
+			Reason:             "Missing",
+			Message:            "Secret has no settings for the client",
+		})
+		instance.Status.Authority = ""
+		instance.Status.KeyIds = nil
 		return
+	}
+	if !apimeta.IsStatusConditionTrue(instance.Status.Conditions, ConditionTypeSecretSynced) {
+		apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
+			Type:               ConditionTypeSecretSynced,
+			Status:             metav1.ConditionTrue,
+			ObservedGeneration: instance.GetGeneration(),
+			Reason:             "Found",
+			Message:            "Secret has the client's settings",
+		})
 	}
 	instance.Status.ClientId = content.ClientId
 	instance.Status.Authority = content.Authority
 	var keyIds []string
 	if content.Jwks != nil {
-		keyIds = make([]string, len(content.Jwks.Keys))
-		for i, key := range content.Jwks.Keys {
-			keyIds[i] = key.KeyID()
+		keyIds = make([]string, 0, len(content.Jwks.Keys))
+		for _, key := range content.Jwks.Keys {
+			if key != nil { // settings someone else wrote can have a null key
+				keyIds = append(keyIds, key.KeyID())
+			}
 		}
 	}
 	instance.Status.KeyIds = keyIds
@@ -305,9 +355,20 @@ func (r *Reconciler) execute(
 	builders := make([]*CommandResultBuilder, len(commands))
 
 	var firstErr error
+	var createdClientId string
 	for i := range commands {
 		cmd := &commands[i]
 		assert.That(cmd.Data != nil, "Command.Data must be non-nil")
+
+		if data, ok := cmd.Data.(*UpdateSecretContentCommand); ok && data.SecretContent.ClientId == "" {
+			// Settings for the client created earlier in this reconcile.
+			content := *data.SecretContent
+			content.ClientId = createdClientId
+			cmd = &Command{Data: &UpdateSecretContentCommand{
+				SecretContent:       &content,
+				RotationFingerprint: data.RotationFingerprint,
+			}}
+		}
 
 		builders[i] = NewCommandResultBuilder(cmd.Data, r.clock.Now())
 
@@ -317,11 +378,11 @@ func (r *Reconciler) execute(
 			continue
 		}
 
-		resp, err := r.effects.Apply(ctx, currentState, cmd)
-		if err == nil && cmd.Callback != nil {
-			err = cmd.Callback(resp)
+		created, err := r.effects.Apply(ctx, currentState, cmd)
+		if err == nil && created != nil {
+			createdClientId = created.ClientId
 		}
-		setResult(builders[i], cmd.Data, err)
+		setResult(builders[i], cmd.Data, createdClientId, err)
 		if err != nil {
 			firstErr = err
 		}
@@ -337,12 +398,12 @@ func (r *Reconciler) execute(
 
 // setResult records the outcome of a command that was applied. A successful command's result describes
 // what it did, from the command itself.
-func setResult(b *CommandResultBuilder, data any, err error) {
+func setResult(b *CommandResultBuilder, data any, createdClientId string, err error) {
 	switch data := data.(type) {
 	case *CreateClientInApiCommand:
 		result := &CreateClientInApiCommandResult{Err: err}
 		if err == nil {
-			result.ClientId = data.Api.ClientId
+			result.ClientId = createdClientId
 			if data.Api.Req != nil {
 				result.Scopes = len(data.Api.Req.Scopes)
 			}

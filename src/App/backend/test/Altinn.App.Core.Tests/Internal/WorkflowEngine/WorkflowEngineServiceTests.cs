@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
@@ -22,13 +24,14 @@ using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine;
 
-public class WorkflowEngineServiceTests
+public partial class WorkflowEngineServiceTests
 {
     private const string Org = "ttd";
     private const string App = "test-app";
@@ -87,16 +90,21 @@ public class WorkflowEngineServiceTests
                     Workflows = [new WorkflowResult { DatabaseId = acquireId, Namespace = Namespace }],
                 }
             );
-        int polls = 0;
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() =>
+        // The budget is longer than the stream's five seconds between snapshots, so the second snapshot always
+        // arrives within it.
+        var time = new FakeTimeProvider();
+        int snapshots = 0;
+        ServeEventStream(
+            client,
+            collectionKey,
+            () =>
                 CreateCollection(
                     collectionKey,
                     continuationId,
-                    ++polls == 1 ? PersistentItemStatus.Processing : continuationStatus
-                )
-            );
+                    ++snapshots == 1 ? PersistentItemStatus.Processing : continuationStatus
+                ),
+            time
+        );
         client
             .Setup(c =>
                 c.ListWorkflows(
@@ -118,31 +126,30 @@ public class WorkflowEngineServiceTests
                 )
             )
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, versions));
-        // The skipping clock spends the budget only on the service's own poll delays, not on a busy runner's
-        // scheduling, so the wait always reaches its second poll before timing out.
-        var service = CreateService(client, instanceClient.Object, timeProvider: new TimeSkippingTimeProvider());
-        service.WorkflowPollingTimeoutMs = 500;
-        // Fails instead of hanging if a poll delay ever bypasses the clock, since the budget would never run out.
-        var result = await service
-            .EnqueueAndWaitForProcessNext(
-                instance,
-                versions,
-                "state",
-                CreateProcessStateChange(instance),
-                language: null
-            )
-            .WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.True(result.ProcessStateCommitted);
+        var service = CreateService(client, instanceClient.Object, timeProvider: time);
+        service.WorkflowWaitTimeoutMs = 8_000;
+        var result = await RunOnFakeClock(
+            time,
+            () =>
+                service.EnqueueAndWaitForProcessNext(
+                    instance,
+                    versions,
+                    "state",
+                    CreateProcessStateChange(instance),
+                    language: null
+                )
+        );
         Assert.Equal(continuationStatus == PersistentItemStatus.Waiting, result.Parked);
-        Assert.True(polls >= 2);
+        Assert.True(snapshots >= 2);
         switch (continuationStatus)
         {
             case PersistentItemStatus.Completed:
-                Assert.Null(result.WorkflowFailure);
+                Assert.Null(result.Failure);
                 break;
             case PersistentItemStatus.Failed:
-                Assert.Equal(WorkflowFailureKind.StepFailed, result.WorkflowFailure!.Kind);
-                Assert.Equal(continuationId, result.WorkflowFailure.WorkflowId);
+                Assert.Equal(WorkflowFailureKind.StepFailed, result.Failure!.WorkflowFailure.Kind);
+                Assert.Equal(continuationId, result.Failure.WorkflowFailure.WorkflowId);
+                Assert.True(result.Failure.ProcessStateCommitted);
                 Assert.DoesNotContain(continuation.Steps, step => step.OperationId == ProcessingStatusAcquirer.Key);
                 continuationStatus = PersistentItemStatus.Completed;
                 continuation = continuation with
@@ -168,9 +175,11 @@ public class WorkflowEngineServiceTests
                 client
                     .Setup(c => c.ResumeWorkflow(Namespace, continuationId, true, It.IsAny<CancellationToken>()))
                     .ReturnsAsync(new ResumeWorkflowResponse(continuationId, DateTimeOffset.UtcNow, []));
-                var resumed = await service.ResumeAndWaitForWorkflow(instance, continuationId);
-                Assert.Null(resumed.WorkflowFailure);
-                Assert.True(resumed.ProcessStateCommitted);
+                var resumed = await RunOnFakeClock(
+                    time,
+                    () => service.ResumeAndWaitForWorkflow(instance, continuationId)
+                );
+                Assert.Null(resumed.Failure);
                 client.Verify(
                     c => c.ResumeWorkflow(Namespace, continuationId, true, It.IsAny<CancellationToken>()),
                     Times.Once
@@ -188,7 +197,8 @@ public class WorkflowEngineServiceTests
                 );
                 break;
             case PersistentItemStatus.Processing:
-                Assert.Equal(WorkflowFailureKind.Timeout, result.WorkflowFailure!.Kind);
+                Assert.Equal(WorkflowFailureKind.Timeout, result.Failure!.WorkflowFailure.Kind);
+                Assert.True(result.Failure.ProcessStateCommitted);
                 client.Verify(
                     c =>
                         c.ListWorkflows(
@@ -202,9 +212,9 @@ public class WorkflowEngineServiceTests
                 );
                 break;
             case PersistentItemStatus.Waiting:
-                // The deferring task parks the chain, and the wait releases on the first poll that sees it.
-                Assert.Null(result.WorkflowFailure);
-                Assert.Equal(2, polls);
+                // The deferring task parks the chain, and the wait releases on the first snapshot that shows it.
+                Assert.Null(result.Failure);
+                Assert.Equal(2, snapshots);
                 break;
         }
     }
@@ -617,36 +627,11 @@ public class WorkflowEngineServiceTests
                         }
                     )
             );
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-                new WorkflowCollectionDetailResponse
-                {
-                    Key = collectionKey,
-                    Namespace = Namespace,
-                    Heads =
-                    [
-                        new CollectionHeadStatus { DatabaseId = workflowId, Status = PersistentItemStatus.Completed },
-                    ],
-                    CreatedAt = DateTimeOffset.UtcNow,
-                }
-            );
-        client
-            .Setup(c => c.ListWorkflows(Namespace, collectionKey, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
-                new WorkflowStatusResponse
-                {
-                    DatabaseId = workflowId,
-                    OperationId = "Process next",
-                    IdempotencyKey = $"process-next-operation-{instanceGuid:N}-{versions.InstanceVersion}",
-                    Namespace = Namespace,
-                    CollectionKey = collectionKey,
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    OverallStatus = PersistentItemStatus.Completed,
-                    Role = WorkflowRole.Primary,
-                    Steps = [],
-                },
-            ]);
+        ServeEventStream(
+            client,
+            collectionKey,
+            () => CreateCollection(collectionKey, workflowId, PersistentItemStatus.Completed)
+        );
         var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
         instanceClient
             .Setup(c =>
@@ -678,13 +663,13 @@ public class WorkflowEngineServiceTests
         else
         {
             ProcessNextWorkflowResult first = await Submit();
-            Assert.Null(first.WorkflowFailure);
+            Assert.Null(first.Failure);
             Assert.Same(refreshedInstance, first.Instance);
             Assert.Equal(refreshedVersions, first.InstanceVersions);
         }
         ProcessNextWorkflowResult retry = await Submit();
 
-        Assert.Null(retry.WorkflowFailure);
+        Assert.Null(retry.Failure);
         Assert.Same(refreshedInstance, retry.Instance);
         Assert.Equal(refreshedVersions, retry.InstanceVersions);
         Assert.Equal(2, keys.Count);
@@ -712,20 +697,11 @@ public class WorkflowEngineServiceTests
         client
             .Setup(c => c.ResumeWorkflow(Namespace, workflowId, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-                new WorkflowCollectionDetailResponse
-                {
-                    Key = collectionKey,
-                    Namespace = Namespace,
-                    Heads =
-                    [
-                        new CollectionHeadStatus { DatabaseId = workflowId, Status = PersistentItemStatus.Failed },
-                    ],
-                    CreatedAt = DateTimeOffset.UtcNow,
-                }
-            );
+        ServeEventStream(
+            client,
+            collectionKey,
+            () => CreateCollection(collectionKey, workflowId, PersistentItemStatus.Failed)
+        );
         client
             .Setup(c =>
                 c.ListWorkflows(
@@ -751,8 +727,8 @@ public class WorkflowEngineServiceTests
 
         ProcessNextWorkflowResult result = await service.ResumeAndWaitForWorkflow(instance, workflowId);
 
-        Assert.Equal(WorkflowFailureKind.StepFailed, result.WorkflowFailure?.Kind);
-        Assert.Equal("resumeWorkflow", result.WorkflowFailure?.RetryAction);
+        Assert.Equal(WorkflowFailureKind.StepFailed, result.Failure?.WorkflowFailure.Kind);
+        Assert.Equal("resumeWorkflow", result.Failure?.WorkflowFailure.RetryAction);
     }
 
     [Fact]
@@ -768,52 +744,12 @@ public class WorkflowEngineServiceTests
             .Setup(c => c.ResumeWorkflow(Namespace, workflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
 
-        // Collection head is already terminal (Completed) so the wait loop exits immediately.
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-                new WorkflowCollectionDetailResponse
-                {
-                    Key = collectionKey,
-                    Namespace = Namespace,
-                    Heads =
-                    [
-                        new CollectionHeadStatus
-                        {
-                            DatabaseId = workflowId,
-                            Status = PersistentItemStatus.Completed,
-                            StepsCompleted = 12,
-                            StepsTotal = 12,
-                        },
-                    ],
-                    CreatedAt = DateTimeOffset.UtcNow,
-                }
-            );
-        client
-            .Setup(c =>
-                c.ListWorkflows(
-                    Namespace,
-                    collectionKey,
-                    It.IsAny<Dictionary<string, string>?>(),
-                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync([
-                // The anchored wait requires the resumed workflow to be visible and terminal
-                // before the wait concludes.
-                new WorkflowStatusResponse
-                {
-                    DatabaseId = workflowId,
-                    OperationId = "op",
-                    IdempotencyKey = workflowId.ToString(),
-                    Namespace = Namespace,
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    OverallStatus = PersistentItemStatus.Completed,
-                    Role = WorkflowRole.Primary,
-                    Steps = [],
-                },
-            ]);
+        // Collection head is already terminal (Completed) so the wait exits on the first snapshot.
+        ServeEventStream(
+            client,
+            collectionKey,
+            () => CreateCollection(collectionKey, workflowId, PersistentItemStatus.Completed)
+        );
 
         var versions = new StorageVersionMetadata(InstanceVersion: 17, ProcessStateVersion: 9);
         var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
@@ -832,7 +768,8 @@ public class WorkflowEngineServiceTests
             processNextRequestFactory: null!,
             client.Object,
             instanceClient.Object,
-            new AppIdentifier(Org, App)
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
         );
 
         // Act
@@ -843,7 +780,7 @@ public class WorkflowEngineServiceTests
         );
 
         // Assert
-        Assert.Null(result.WorkflowFailure);
+        Assert.Null(result.Failure);
         Assert.Equal(versions, result.InstanceVersions);
         client.Verify(
             c => c.ResumeWorkflow(Namespace, workflowId, true, It.IsAny<CancellationToken>()),
@@ -868,9 +805,11 @@ public class WorkflowEngineServiceTests
         client
             .Setup(c => c.ResumeWorkflow(Namespace, workflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateCollection(collectionKey, workflowId, PersistentItemStatus.Waiting));
+        ServeEventStream(
+            client,
+            collectionKey,
+            () => CreateCollection(collectionKey, workflowId, PersistentItemStatus.Waiting)
+        );
         client
             .Setup(c =>
                 c.ListWorkflows(
@@ -909,7 +848,8 @@ public class WorkflowEngineServiceTests
             processNextRequestFactory: null!,
             client.Object,
             instanceClient.Object,
-            new AppIdentifier(Org, App)
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
         );
 
         ProcessNextWorkflowResult result = await service.ResumeAndWaitForWorkflow(
@@ -918,8 +858,7 @@ public class WorkflowEngineServiceTests
             CancellationToken.None
         );
 
-        Assert.Null(result.WorkflowFailure);
-        Assert.True(result.ProcessStateCommitted);
+        Assert.Null(result.Failure);
         Assert.True(result.Parked);
         client.Verify(
             c =>
@@ -933,9 +872,9 @@ public class WorkflowEngineServiceTests
             Times.Once
         );
         client.Verify(
-            c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()),
+            c => c.StreamCollectionEvents(Namespace, collectionKey, It.IsAny<CancellationToken>()),
             Times.Once,
-            "a parked chain releases on the first poll that observes it, without waiting"
+            "a parked chain releases on the first snapshot that shows it, without waiting"
         );
     }
 
@@ -949,13 +888,17 @@ public class WorkflowEngineServiceTests
         var instance = CreateInstance(Guid.NewGuid());
         string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
 
+        var time = new FakeTimeProvider();
         var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
         client
             .Setup(c => c.ResumeWorkflow(Namespace, workflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateCollection(collectionKey, workflowId, PersistentItemStatus.Waiting));
+        ServeEventStream(
+            client,
+            collectionKey,
+            () => CreateCollection(collectionKey, workflowId, PersistentItemStatus.Waiting),
+            time
+        );
         client
             .Setup(c =>
                 c.ListWorkflows(
@@ -990,92 +933,23 @@ public class WorkflowEngineServiceTests
             processNextRequestFactory: null!,
             client.Object,
             instanceClient.Object,
-            new AppIdentifier(Org, App)
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance,
+            time
         )
         {
-            WorkflowPollingTimeoutMs = 500,
+            WorkflowWaitTimeoutMs = 500,
         };
 
-        ProcessNextWorkflowResult result = await service.ResumeAndWaitForWorkflow(
-            instance,
-            workflowId,
-            CancellationToken.None
+        ProcessNextWorkflowResult result = await RunOnFakeClock(
+            time,
+            () => service.ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
         );
 
-        Assert.NotNull(result.WorkflowFailure);
-        Assert.Equal(WorkflowFailureKind.Timeout, result.WorkflowFailure.Kind);
-        Assert.False(result.ProcessStateCommitted);
+        Assert.NotNull(result.Failure);
+        Assert.Equal(WorkflowFailureKind.Timeout, result.Failure.WorkflowFailure.Kind);
+        Assert.False(result.Failure.ProcessStateCommitted);
         Assert.False(result.Parked);
-    }
-
-    [Fact]
-    public async Task ResumeAndWaitForWorkflow_ChainFailsDuringTheLastDelay_ReportsTheFailureNotATimeout()
-    {
-        Guid workflowId = Guid.NewGuid();
-        var instance = CreateInstance(Guid.NewGuid());
-        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
-        var clock = new TimeSkippingTimeProvider();
-        DateTimeOffset deadline = clock.GetUtcNow().AddMilliseconds(500);
-        PersistentItemStatus StatusNow() =>
-            clock.GetUtcNow() >= deadline ? PersistentItemStatus.Failed : PersistentItemStatus.Processing;
-
-        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
-        client
-            .Setup(c => c.ResumeWorkflow(Namespace, workflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => CreateCollection(collectionKey, workflowId, StatusNow()));
-        client
-            .Setup(c =>
-                c.ListWorkflows(
-                    Namespace,
-                    collectionKey,
-                    It.IsAny<Dictionary<string, string>?>(),
-                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(() =>
-                [
-                    CreateWorkflowStatus(
-                        DateTimeOffset.UtcNow,
-                        status: StatusNow(),
-                        databaseId: workflowId,
-                        steps: [CreateStep(ExecuteServiceTask.Key, StatusNow())]
-                    ),
-                ]
-            );
-
-        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
-        instanceClient
-            .Setup(c =>
-                c.GetInstanceWithStorageMetadata(
-                    instance,
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
-
-        var service = new WorkflowEngineService(
-            processNextRequestFactory: null!,
-            client.Object,
-            instanceClient.Object,
-            new AppIdentifier(Org, App),
-            clock
-        )
-        {
-            WorkflowPollingTimeoutMs = 500,
-        };
-
-        ProcessNextWorkflowResult result = await service
-            .ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(10));
-
-        Assert.NotNull(result.WorkflowFailure);
-        Assert.Equal(WorkflowFailureKind.StepFailed, result.WorkflowFailure.Kind);
-        Assert.Equal(workflowId, result.WorkflowFailure.WorkflowId);
     }
 
     [Fact]
@@ -1092,13 +966,16 @@ public class WorkflowEngineServiceTests
         var instance = CreateInstance(Guid.NewGuid());
         string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
 
+        var time = new FakeTimeProvider();
         var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
         client
             .Setup(c => c.ResumeWorkflow(Namespace, stageWorkflowId, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResumeWorkflowResponse(stageWorkflowId, DateTimeOffset.UtcNow, []));
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateCollection(collectionKey, stageWorkflowId, PersistentItemStatus.Waiting));
+        ServeEventStream(
+            client,
+            collectionKey,
+            () => CreateCollection(collectionKey, stageWorkflowId, PersistentItemStatus.Waiting)
+        );
         client
             .Setup(c =>
                 c.ListWorkflows(
@@ -1144,22 +1021,24 @@ public class WorkflowEngineServiceTests
             client.Object,
             instanceClient.Object,
             new AppIdentifier(Org, App),
-            new TimeSkippingTimeProvider()
+            NullLogger<WorkflowEngineService>.Instance,
+            time
         )
         {
-            WorkflowPollingTimeoutMs = 500,
+            WorkflowWaitTimeoutMs = 500,
         };
 
-        ProcessNextWorkflowResult result = await service
-            .ResumeAndWaitForWorkflow(instance, stageWorkflowId, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        ProcessNextWorkflowResult result = await RunOnFakeClock(
+            time,
+            () => service.ResumeAndWaitForWorkflow(instance, stageWorkflowId, CancellationToken.None)
+        );
 
-        Assert.Null(result.WorkflowFailure);
+        Assert.Null(result.Failure);
         Assert.True(result.Parked);
         client.Verify(
-            c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()),
+            c => c.StreamCollectionEvents(Namespace, collectionKey, It.IsAny<CancellationToken>()),
             Times.Once,
-            "a parked chain releases on the first poll that observes it, without waiting"
+            "a parked chain releases on the first snapshot that shows it, without waiting"
         );
     }
 
@@ -1173,13 +1052,16 @@ public class WorkflowEngineServiceTests
         var instance = CreateInstance(Guid.NewGuid());
         string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
 
+        var time = new FakeTimeProvider();
         var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
         client
             .Setup(c => c.ResumeWorkflow(Namespace, stageWorkflowId, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResumeWorkflowResponse(stageWorkflowId, DateTimeOffset.UtcNow, []));
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateCollection(collectionKey, stageWorkflowId, PersistentItemStatus.Failed));
+        ServeEventStream(
+            client,
+            collectionKey,
+            () => CreateCollection(collectionKey, stageWorkflowId, PersistentItemStatus.Failed)
+        );
         client
             .Setup(c =>
                 c.ListWorkflows(
@@ -1225,18 +1107,20 @@ public class WorkflowEngineServiceTests
             client.Object,
             instanceClient.Object,
             new AppIdentifier(Org, App),
-            new TimeSkippingTimeProvider()
+            NullLogger<WorkflowEngineService>.Instance,
+            time
         )
         {
-            WorkflowPollingTimeoutMs = 500,
+            WorkflowWaitTimeoutMs = 500,
         };
 
-        ProcessNextWorkflowResult result = await service
-            .ResumeAndWaitForWorkflow(instance, stageWorkflowId, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        ProcessNextWorkflowResult result = await RunOnFakeClock(
+            time,
+            () => service.ResumeAndWaitForWorkflow(instance, stageWorkflowId, CancellationToken.None)
+        );
 
-        Assert.NotNull(result.WorkflowFailure);
-        Assert.True(result.ProcessStateCommitted);
+        Assert.NotNull(result.Failure);
+        Assert.True(result.Failure.ProcessStateCommitted);
     }
 
     [Fact]
@@ -1248,13 +1132,16 @@ public class WorkflowEngineServiceTests
         var instance = CreateInstance(Guid.NewGuid());
         string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
 
+        var time = new FakeTimeProvider();
         var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
         client
             .Setup(c => c.ResumeWorkflow(Namespace, workflowId, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateCollection(collectionKey, workflowId, PersistentItemStatus.Failed));
+        ServeEventStream(
+            client,
+            collectionKey,
+            () => CreateCollection(collectionKey, workflowId, PersistentItemStatus.Failed)
+        );
         client
             .Setup(c =>
                 c.ListWorkflows(
@@ -1295,18 +1182,20 @@ public class WorkflowEngineServiceTests
             client.Object,
             instanceClient.Object,
             new AppIdentifier(Org, App),
-            new TimeSkippingTimeProvider()
+            NullLogger<WorkflowEngineService>.Instance,
+            time
         )
         {
-            WorkflowPollingTimeoutMs = 500,
+            WorkflowWaitTimeoutMs = 500,
         };
 
-        ProcessNextWorkflowResult result = await service
-            .ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        ProcessNextWorkflowResult result = await RunOnFakeClock(
+            time,
+            () => service.ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
+        );
 
-        Assert.NotNull(result.WorkflowFailure);
-        Assert.False(result.ProcessStateCommitted);
+        Assert.NotNull(result.Failure);
+        Assert.False(result.Failure.ProcessStateCommitted);
     }
 
     [Fact]
@@ -1511,7 +1400,8 @@ public class WorkflowEngineServiceTests
             processNextRequestFactory: null!,
             client.Object,
             Mock.Of<IInstanceClientWithStorageMetadata>(),
-            new AppIdentifier(Org, App)
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
         );
 
         WorkflowTaskStatus result = await service.ResolveWorkflowTaskStatus(instance, CancellationToken.None);
@@ -1568,7 +1458,8 @@ public class WorkflowEngineServiceTests
             processNextRequestFactory: null!,
             client.Object,
             Mock.Of<IInstanceClientWithStorageMetadata>(),
-            new AppIdentifier(Org, App)
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
         );
 
         WorkflowTaskStatus result = await service.ResolveWorkflowTaskStatus(instance, CancellationToken.None);
@@ -1635,7 +1526,8 @@ public class WorkflowEngineServiceTests
             processNextRequestFactory: null!,
             client.Object,
             Mock.Of<IInstanceClientWithStorageMetadata>(),
-            new AppIdentifier(Org, App)
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
         );
 
         WorkflowTaskStatus result = await service.ResolveWorkflowTaskStatus(instance, CancellationToken.None);
@@ -1698,7 +1590,8 @@ public class WorkflowEngineServiceTests
             processNextRequestFactory: null!,
             client.Object,
             Mock.Of<IInstanceClientWithStorageMetadata>(),
-            new AppIdentifier(Org, App)
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
         );
 
         WorkflowTaskStatus result = await service.ResolveWorkflowTaskStatus(instance, CancellationToken.None);
@@ -1753,7 +1646,8 @@ public class WorkflowEngineServiceTests
             processNextRequestFactory: null!,
             client.Object,
             Mock.Of<IInstanceClientWithStorageMetadata>(),
-            new AppIdentifier(Org, App)
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
         );
 
         WorkflowTaskStatus result = await service.ResolveWorkflowTaskStatus(instance, CancellationToken.None);
@@ -1763,85 +1657,6 @@ public class WorkflowEngineServiceTests
         Assert.False(result.Retrying);
         Assert.Null(result.Failure);
         Assert.Null(result.WaitingReason);
-    }
-
-    [Fact]
-    public async Task ResumeAndWaitForWorkflow_HeldWorkflowInTheChain_KeepsTheChainUnsettled()
-    {
-        // Heads can look inactive while the chain is unsettled — the anchored-chain guard's case. Observable
-        // because a settled read returns at once where an unsettled one polls to timeout.
-        Guid primaryWorkflowId = Guid.NewGuid();
-        Guid receiverWorkflowId = Guid.NewGuid();
-        var instance = CreateInstance(Guid.NewGuid());
-        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
-
-        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
-        client
-            .Setup(c => c.ResumeWorkflow(Namespace, primaryWorkflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ResumeWorkflowResponse(primaryWorkflowId, DateTimeOffset.UtcNow, []));
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateCollection(collectionKey, primaryWorkflowId, PersistentItemStatus.Completed));
-        client
-            .Setup(c =>
-                c.ListWorkflows(
-                    Namespace,
-                    collectionKey,
-                    It.IsAny<Dictionary<string, string>?>(),
-                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync([
-                // Primary workflow explicitly older: ScopeToCurrentChain keeps the anchor by id plus everything created
-                // strictly after it, and two UtcNow reads are not guaranteed to differ at one-second granularity.
-                CreateWorkflowStatus(
-                    DateTimeOffset.UtcNow.AddSeconds(-1),
-                    status: PersistentItemStatus.Completed,
-                    databaseId: primaryWorkflowId,
-                    steps:
-                    [
-                        CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
-                        CreateStep($"{ExecuteServiceTask.Key}: 0", PersistentItemStatus.Completed),
-                    ]
-                ),
-                CreateWorkflowStatus(
-                    DateTimeOffset.UtcNow,
-                    status: PersistentItemStatus.Held,
-                    databaseId: receiverWorkflowId,
-                    steps: [CreateStep(ExecuteServiceTask.Key, PersistentItemStatus.Enqueued)]
-                ),
-            ]);
-
-        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
-        instanceClient
-            .Setup(c =>
-                c.GetInstanceWithStorageMetadata(
-                    instance,
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(new InstanceWithStorageMetadata(instance, new StorageVersionMetadata()));
-
-        var service = new WorkflowEngineService(
-            processNextRequestFactory: null!,
-            client.Object,
-            instanceClient.Object,
-            new AppIdentifier(Org, App)
-        )
-        {
-            WorkflowPollingTimeoutMs = 500,
-        };
-
-        ProcessNextWorkflowResult result = await service.ResumeAndWaitForWorkflow(
-            instance,
-            primaryWorkflowId,
-            CancellationToken.None
-        );
-
-        Assert.NotNull(result.WorkflowFailure);
-        Assert.Equal(WorkflowFailureKind.Timeout, result.WorkflowFailure.Kind);
     }
 
     [Fact]
@@ -1858,9 +1673,31 @@ public class WorkflowEngineServiceTests
         client
             .Setup(c => c.ResumeWorkflow(Namespace, primaryWorkflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResumeWorkflowResponse(primaryWorkflowId, DateTimeOffset.UtcNow, []));
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
+        IReadOnlyList<WorkflowStatusResponse> workflows =
+        [
+            // Primary workflow explicitly older: ScopeToCurrentChain keeps the anchor by id plus everything created
+            // strictly after it, and two UtcNow reads are not guaranteed to differ at one-second granularity.
+            CreateWorkflowStatus(
+                DateTimeOffset.UtcNow.AddSeconds(-1),
+                status: PersistentItemStatus.Completed,
+                databaseId: primaryWorkflowId,
+                steps:
+                [
+                    CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                    CreateStep($"{ExecuteServiceTask.Key}: 0", PersistentItemStatus.Completed),
+                ]
+            ),
+            CreateWorkflowStatus(
+                DateTimeOffset.UtcNow,
+                status: PersistentItemStatus.Held,
+                databaseId: receiverWorkflowId,
+                steps: [CreateStep(ExecuteServiceTask.Key, PersistentItemStatus.Enqueued)]
+            ),
+        ];
+        ServeEventStream(
+            client,
+            collectionKey,
+            () =>
                 new WorkflowCollectionDetailResponse
                 {
                     Key = collectionKey,
@@ -1880,7 +1717,7 @@ public class WorkflowEngineServiceTests
                     ],
                     CreatedAt = DateTimeOffset.UtcNow,
                 }
-            );
+        );
         client
             .Setup(c =>
                 c.ListWorkflows(
@@ -1891,26 +1728,7 @@ public class WorkflowEngineServiceTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync([
-                // Primary workflow explicitly older: ScopeToCurrentChain keeps the anchor by id plus everything created
-                // strictly after it, and two UtcNow reads are not guaranteed to differ at one-second granularity.
-                CreateWorkflowStatus(
-                    DateTimeOffset.UtcNow.AddSeconds(-1),
-                    status: PersistentItemStatus.Completed,
-                    databaseId: primaryWorkflowId,
-                    steps:
-                    [
-                        CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
-                        CreateStep($"{ExecuteServiceTask.Key}: 0", PersistentItemStatus.Completed),
-                    ]
-                ),
-                CreateWorkflowStatus(
-                    DateTimeOffset.UtcNow,
-                    status: PersistentItemStatus.Held,
-                    databaseId: receiverWorkflowId,
-                    steps: [CreateStep(ExecuteServiceTask.Key, PersistentItemStatus.Enqueued)]
-                ),
-            ]);
+            .ReturnsAsync(workflows);
 
         var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
         instanceClient
@@ -1927,10 +1745,11 @@ public class WorkflowEngineServiceTests
             processNextRequestFactory: null!,
             client.Object,
             instanceClient.Object,
-            new AppIdentifier(Org, App)
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
         )
         {
-            WorkflowPollingTimeoutMs = 500,
+            WorkflowWaitTimeoutMs = 500,
         };
 
         ProcessNextWorkflowResult result = await service.ResumeAndWaitForWorkflow(
@@ -1939,8 +1758,7 @@ public class WorkflowEngineServiceTests
             CancellationToken.None
         );
 
-        Assert.Null(result.WorkflowFailure);
-        Assert.True(result.ProcessStateCommitted);
+        Assert.Null(result.Failure);
         Assert.True(result.Parked);
     }
 
@@ -2013,7 +1831,8 @@ public class WorkflowEngineServiceTests
             processNextRequestFactory: null!,
             client.Object,
             Mock.Of<IInstanceClientWithStorageMetadata>(),
-            new AppIdentifier(Org, App)
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
         );
 
         WorkflowTaskStatus result = await service.ResolveWorkflowTaskStatus(instance, CancellationToken.None);
@@ -2103,7 +1922,8 @@ public class WorkflowEngineServiceTests
             CreateRequestFactory(),
             client.Object,
             Mock.Of<IInstanceClientWithStorageMetadata>(),
-            new AppIdentifier(Org, App)
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
         );
 
         WorkflowTaskStatus result = await service.ResolveWorkflowTaskStatus(instance, CancellationToken.None);
@@ -2234,7 +2054,7 @@ public class WorkflowEngineServiceTests
             out Guid workflowId
         );
 
-        Assert.Equal(WorkflowFailureKind.StepFailed, result.WorkflowFailure?.Kind);
+        Assert.Equal(WorkflowFailureKind.StepFailed, result.Failure?.WorkflowFailure.Kind);
         Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
     }
 
@@ -2252,7 +2072,7 @@ public class WorkflowEngineServiceTests
             out _
         );
 
-        Assert.Equal(WorkflowFailureKind.StepFailed, result.WorkflowFailure?.Kind);
+        Assert.Equal(WorkflowFailureKind.StepFailed, result.Failure?.WorkflowFailure.Kind);
         Assert.Null(result.UnfinishedCreationWorkflowId);
     }
 
@@ -2275,7 +2095,7 @@ public class WorkflowEngineServiceTests
         );
 
         Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
-        WorkflowFailure failure = Assert.IsType<WorkflowFailure>(result.WorkflowFailure);
+        WorkflowFailure failure = Assert.IsType<WorkflowFailure>(result.Failure?.WorkflowFailure);
         Assert.Equal(WorkflowFailureKind.Timeout, failure.Kind);
         Assert.Equal(workflowId, failure.WorkflowId);
         Assert.Equal(CommonTaskInitialization.Key, failure.StepOperationId);
@@ -2297,76 +2117,94 @@ public class WorkflowEngineServiceTests
             out _
         );
 
-        WorkflowFailure failure = Assert.IsType<WorkflowFailure>(result.WorkflowFailure);
+        WorkflowFailure failure = Assert.IsType<WorkflowFailure>(result.Failure?.WorkflowFailure);
         Assert.Equal(WorkflowFailureKind.Timeout, failure.Kind);
         Assert.Null(failure.StepOperationId);
         Assert.Null(result.UnfinishedCreationWorkflowId);
     }
 
     [Fact]
-    public async Task ResumeAndWaitForWorkflow_AReadFailsDuringTheWait_GoesOnWaiting()
+    public async Task EnqueueAndWaitForInitialProcessState_StreamFallsSilentBeforeTheInstanceIsCreated_GivesUpTheCreation()
     {
-        Guid workflowId = Guid.NewGuid();
-        var instance = CreateInstance(Guid.NewGuid());
-        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
-        int polls = 0;
+        var time = new FakeTimeProvider();
+        DateTimeOffset startedAt = time.GetUtcNow();
 
-        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
-        client
-            .Setup(c => c.ResumeWorkflow(Namespace, workflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() =>
-                ++polls == 1
-                    ? throw new HttpRequestException("Bad gateway", null, HttpStatusCode.BadGateway)
-                    : CreateCollection(collectionKey, workflowId, PersistentItemStatus.Completed)
-            );
-        client
-            .Setup(c =>
-                c.ListWorkflows(
-                    Namespace,
-                    collectionKey,
-                    It.IsAny<Dictionary<string, string>?>(),
-                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync([CreateWorkflowStatus(DateTimeOffset.UtcNow, databaseId: workflowId)]);
-        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
-        instanceClient
-            .Setup(c =>
-                c.GetInstanceWithStorageMetadata(
-                    instance,
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
-        var service = CreateService(client, instanceClient.Object, timeProvider: new TimeSkippingTimeProvider());
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Processing,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Processing),
+            ],
+            out Guid workflowId,
+            silentStreamOn: time
+        );
 
-        ProcessNextWorkflowResult result = await service
-            .ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
+        Assert.Equal(WorkflowFailureKind.Timeout, result.Failure?.WorkflowFailure.Kind);
+        Assert.Equal(CommitProcessState.Key, result.Failure?.WorkflowFailure.StepOperationId);
+        Assert.True(time.GetUtcNow() - startedAt < TimeSpan.FromSeconds(60));
+    }
 
-        Assert.Null(result.WorkflowFailure);
-        Assert.Equal(2, polls);
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_ReadsFailWhenTheCreationRunsOutOfTime_GivesUpTheCreation()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Requeued,
+            [CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Requeued)],
+            out Guid workflowId,
+            readsFailWhenTheCreationRunsOutOfTime: true
+        );
+
+        Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
+        WorkflowFailure failure = Assert.IsType<WorkflowFailure>(result.Failure?.WorkflowFailure);
+        Assert.Equal(WorkflowFailureKind.Timeout, failure.Kind);
+        Assert.Equal(workflowId, failure.WorkflowId);
+        Assert.Null(failure.StepOperationId);
+        Assert.NotNull(result.Instance);
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_AReadFailsBeforeTheCreationRunsOutOfTime_GoesOnWaiting()
+    {
+        int reads = 0;
+
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Completed,
+            [CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed)],
+            out _,
+            instanceReadFails: () => ++reads == 1,
+            creationTimeoutMs: 20_000
+        );
+
+        Assert.Null(result.Failure);
+        Assert.Null(result.UnfinishedCreationWorkflowId);
+        Assert.Equal(2, reads);
     }
 
     /// <summary>
     /// Enqueues the workflow that creates an instance and waits for it, with the engine reporting the workflow in
-    /// <paramref name="status"/> with <paramref name="steps"/> on every poll.
+    /// <paramref name="status"/> with <paramref name="steps"/>. The instance has
+    /// <paramref name="creationTimeoutMs"/> to be created and the wait lasts 700 ms longer, unless
+    /// <paramref name="silentStreamOn"/> gives a clock: the event stream then sends nothing and the wait keeps its
+    /// default times.
     /// </summary>
     private static Task<ProcessNextWorkflowResult> WaitForInstanceCreation(
         PersistentItemStatus status,
         IReadOnlyList<StepStatusResponse> steps,
-        out Guid workflowId
+        out Guid workflowId,
+        bool readsFailWhenTheCreationRunsOutOfTime = false,
+        FakeTimeProvider? silentStreamOn = null,
+        Func<bool>? instanceReadFails = null,
+        int creationTimeoutMs = 300
     )
     {
         Guid creationWorkflowId = workflowId = Guid.NewGuid();
         var instance = CreateInstance(Guid.NewGuid());
         var versions = new StorageVersionMetadata(InstanceVersion: 3, ProcessStateVersion: 2);
         string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+        FakeTimeProvider time = silentStreamOn ?? new FakeTimeProvider();
+        DateTimeOffset creationDeadline = time.GetUtcNow().AddMilliseconds(creationTimeoutMs);
+        bool ReadFails() => readsFailWhenTheCreationRunsOutOfTime && time.GetUtcNow() >= creationDeadline;
 
         var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
         client
@@ -2385,9 +2223,22 @@ public class WorkflowEngineServiceTests
                     Workflows = [new WorkflowResult { DatabaseId = creationWorkflowId, Namespace = Namespace }],
                 }
             );
-        client
-            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => CreateCollection(collectionKey, creationWorkflowId, status));
+        if (silentStreamOn is null)
+        {
+            ServeEventStream(
+                client,
+                collectionKey,
+                () => CreateCollection(collectionKey, creationWorkflowId, status),
+                time
+            );
+        }
+        else
+        {
+            client
+                .Setup(c => c.StreamCollectionEvents(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+                .Returns((string _, string _, CancellationToken cancellationToken) => Silence(cancellationToken));
+        }
+
         client
             .Setup(c =>
                 c.ListWorkflows(
@@ -2399,14 +2250,17 @@ public class WorkflowEngineServiceTests
                 )
             )
             .ReturnsAsync(() =>
-                [
-                    CreateWorkflowStatus(
-                        DateTimeOffset.UtcNow,
-                        status,
-                        databaseId: creationWorkflowId,
-                        steps: [.. steps.Select((step, index) => step with { ProcessingOrder = index })]
-                    ),
-                ]
+                ReadFails()
+                    ? throw new HttpRequestException("Bad gateway", null, HttpStatusCode.BadGateway)
+                    :
+                    [
+                        CreateWorkflowStatus(
+                            DateTimeOffset.UtcNow,
+                            status,
+                            databaseId: creationWorkflowId,
+                            steps: [.. steps.Select((step, index) => step with { ProcessingOrder = index })]
+                        ),
+                    ]
             );
         var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
         instanceClient
@@ -2417,19 +2271,37 @@ public class WorkflowEngineServiceTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(new InstanceWithStorageMetadata(instance, versions));
+            .ReturnsAsync(() =>
+                ReadFails() || instanceReadFails?.Invoke() == true
+                    ? throw new HttpRequestException("Bad gateway", null, HttpStatusCode.BadGateway)
+                    : new InstanceWithStorageMetadata(instance, versions)
+            );
 
-        var service = CreateService(client, instanceClient.Object, timeProvider: new TimeSkippingTimeProvider());
-        service.InstanceCreationTimeoutMs = 300;
-        service.WorkflowPollingTimeoutMs = 1_000;
-        return service
-            .EnqueueAndWaitForInitialProcessState(
-                instance,
-                versions,
-                CreateProcessStateChange(instance),
-                isInstantiation: true
-            )
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        var service = CreateService(client, instanceClient.Object, timeProvider: time);
+        if (silentStreamOn is null)
+        {
+            service.InstanceCreationTimeoutMs = creationTimeoutMs;
+            service.WorkflowWaitTimeoutMs = creationTimeoutMs + 700;
+        }
+
+        return RunOnFakeClock(
+            time,
+            () =>
+                service.EnqueueAndWaitForInitialProcessState(
+                    instance,
+                    versions,
+                    CreateProcessStateChange(instance),
+                    isInstantiation: true
+                )
+        );
+
+        async IAsyncEnumerable<WorkflowCollectionDetailResponse> Silence(
+            [EnumeratorCancellation] CancellationToken cancellationToken
+        )
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, time, cancellationToken);
+            yield break;
+        }
     }
 
     private static Instance CreateServiceTaskInstance(Guid instanceGuid)
@@ -2564,6 +2436,33 @@ public class WorkflowEngineServiceTests
         };
     }
 
+    /// <summary>
+    /// Serves the collection's event stream: a snapshot of <paramref name="heads"/> at once and another every sweep,
+    /// until the wait hangs up.
+    /// </summary>
+    private static void ServeEventStream(
+        Mock<IWorkflowEngineClient> client,
+        string collectionKey,
+        Func<WorkflowCollectionDetailResponse> heads,
+        TimeProvider? timeProvider = null
+    )
+    {
+        client
+            .Setup(c => c.StreamCollectionEvents(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+            .Returns((string _, string _, CancellationToken cancellationToken) => Snapshots(cancellationToken));
+
+        async IAsyncEnumerable<WorkflowCollectionDetailResponse> Snapshots(
+            [EnumeratorCancellation] CancellationToken cancellationToken
+        )
+        {
+            while (true)
+            {
+                yield return heads();
+                await Task.Delay(TimeSpan.FromSeconds(5), timeProvider ?? TimeProvider.System, cancellationToken);
+            }
+        }
+    }
+
     private static WorkflowEngineService CreateService(
         Mock<IWorkflowEngineClient> client,
         IInstanceClientWithStorageMetadata instanceClient,
@@ -2576,25 +2475,64 @@ public class WorkflowEngineServiceTests
             client.Object,
             instanceClient,
             new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance,
             timeProvider ?? TimeProvider.System
         );
 
     /// <summary>
-    /// A fake clock that jumps to each timer's due time as the timer is created, so a delay has already
-    /// elapsed by the time it is awaited. A polling wait then runs its whole delay schedule synchronously, and
-    /// the polls that happen before its deadline follow from the schedule alone, not from how quickly a busy
-    /// test runner resumes after a real delay.
+    /// Runs <paramref name="wait"/> on the calling thread alone, and moves <paramref name="clock"/> on by 10 ms
+    /// whenever the wait has nothing left to run. Its timers then fire in order, however busy the test runner is.
+    /// That holds only while the code under test resumes on the captured context: after
+    /// <c>ConfigureAwait(false)</c> or a hop to the thread pool the clock runs ahead of the wait, and the tests that
+    /// assert on delays fail.
     /// </summary>
-    private sealed class TimeSkippingTimeProvider : FakeTimeProvider
+    private static Task<TResult> RunOnFakeClock<TResult>(FakeTimeProvider clock, Func<Task<TResult>> wait)
     {
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        var thisThread = new SingleThreadContext();
+        SynchronizationContext.SetSynchronizationContext(thisThread);
+        try
         {
-            ITimer timer = base.CreateTimer(callback, state, dueTime, period);
-            if (dueTime != Timeout.InfiniteTimeSpan)
+            DateTimeOffset startedAt = clock.GetUtcNow();
+            Task<TResult> waiting = wait();
+            while (!waiting.IsCompleted)
             {
-                Advance(dueTime);
+                if (thisThread.RunNext())
+                {
+                    continue;
+                }
+
+                if (clock.GetUtcNow() - startedAt > TimeSpan.FromHours(1))
+                {
+                    throw new TimeoutException("The wait did not end within an hour on the fake clock.");
+                }
+
+                clock.Advance(TimeSpan.FromMilliseconds(10));
             }
-            return timer;
+
+            return waiting;
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
+    private sealed class SingleThreadContext : SynchronizationContext
+    {
+        private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _posted = new();
+
+        public override void Post(SendOrPostCallback d, object? state) => _posted.Enqueue((d, state));
+
+        public bool RunNext()
+        {
+            if (!_posted.TryDequeue(out var work))
+            {
+                return false;
+            }
+
+            work.Callback(work.State);
+            return true;
         }
     }
 

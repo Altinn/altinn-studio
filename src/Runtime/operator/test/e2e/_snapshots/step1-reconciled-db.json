@@ -26,6 +26,7 @@
           {
             "alg": "RS512",
             "e": "AQAB",
+            "exp": "<cert-expiry>",
             "kid": "<key-uuid>.0",
             "kty": "RSA",
             "n": "<rsa-modulus>",
@@ -62,6 +63,7 @@
           {
             "alg": "RS512",
             "e": "AQAB",
+            "exp": "<cert-expiry>",
             "kid": "<key-uuid>.0",
             "kty": "RSA",
             "n": "<rsa-modulus>",

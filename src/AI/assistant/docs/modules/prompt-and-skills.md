@@ -48,7 +48,7 @@ Write a skill for each agent that loads it: the assistant, and coding agents in 
 
 The workflow `assistant-skill-links.yaml` checks the web links in the skills. The unit tests check that each relative link stays in its skill.
 
-## Prompts for spec and goal suggestions
+## Prompts for spec
 
 ```mermaid
 flowchart TD
