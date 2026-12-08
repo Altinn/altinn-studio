@@ -13,7 +13,10 @@
     <IsPackable>false</IsPackable>
     <NuGetAudit>true</NuGetAudit>
     <NuGetAuditMode>all</NuGetAuditMode>
+    <AltinnStudioCommonNanoJson>true</AltinnStudioCommonNanoJson>
   </PropertyGroup>
+
+  <Import Project="../Altinn.Studio.Common.Sources.props" />
 
   <!-- No central package management reaches this directory, so the versions are pinned here. -->
   <ItemGroup>

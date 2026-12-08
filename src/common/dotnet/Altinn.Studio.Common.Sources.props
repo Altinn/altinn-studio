@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    Compiles selected source files from Altinn.Studio.Common directly into the importing project.
+    Types guarded by ALTINN_STUDIO_COMMON_PUBLIC remain internal outside Altinn.Studio.Common.
+  -->
+  <ItemGroup Condition="'$(AltinnStudioCommonNanoJson)' == 'true'">
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoJson*.cs"
+      LinkBase="AltinnStudioCommon/Serialization"
+    />
+  </ItemGroup>
+</Project>
