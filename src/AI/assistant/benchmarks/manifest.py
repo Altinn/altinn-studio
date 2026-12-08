@@ -189,7 +189,7 @@ COMPONENTS = (
         id="build",
         name="End to end build",
         where="benchmarks/agent_task.py::AgentTask",
-        does="The whole thing: a real app, pushed to a branch and built as the deploy build does.",
+        does="The whole thing: a real app, pushed to a branch and built in the SDK image of the deploy build.",
         role="mixed",
     ),
     *(
