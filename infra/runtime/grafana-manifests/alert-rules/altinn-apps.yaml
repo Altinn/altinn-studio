@@ -233,6 +233,7 @@ spec:
     # Its first ten attempts take 8.5 minutes, which is enough for a restart, a deploy or a short outage of a platform
     # service to heal. A step that still fails after an hour, about twenty attempts, needs someone to fix it, and the
     # engine keeps retrying it for most of a day. Fifteen minutes is three of the default strategy's longest waits.
+    # The rule fires only while the step still fails, and stops 15 minutes after its last failure.
     #
     # Only failures count. The runtime clusters keep every trace with an error but a sample of the rest, so the success
     # that ends a failing step is often missing. A step that recovers stops failing, which the failures alone show, and
@@ -273,7 +274,7 @@ spec:
                         | extend streakStart = row_window_session(timestamp, 1d, 15m,
                             cloud_RoleName != prev(cloud_RoleName) or instanceId != prev(instanceId) or commandKey != prev(commandKey))
                         | summarize lastFailure = max(timestamp) by cloud_RoleName, instanceId, commandKey, streakStart
-                        | where lastFailure - streakStart >= 1h
+                        | where lastFailure - streakStart >= 1h and lastFailure > ago(15m)
                         | distinct cloud_RoleName, instanceId;
                     union failedForGood, failingForAnHour
                     | summarize count() by cloud_RoleName, instanceId
