@@ -17,8 +17,7 @@ import (
 type state string
 
 const (
-	// stateCurrent is a Secret written from the latest listing of the vault, or the empty file of a new app in a
-	// cluster without a vault credential.
+	// stateCurrent is a Secret written from the latest listing of the vault.
 	stateCurrent state = "current"
 	// stateIncomplete is a current Secret without a name the app lists, which the vault does not have.
 	stateIncomplete state = "incomplete"

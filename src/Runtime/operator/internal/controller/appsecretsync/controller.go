@@ -65,7 +65,7 @@ var (
 type Reconciler struct {
 	runtime   rt.Runtime
 	k8sClient client.Client
-	// apiReader reads past the manager's cache.
+	// apiReader reads past the manager's cache, for the Secret an update conflicted with.
 	apiReader client.Reader
 	vault     *vaultReader
 	apps      *appStates
@@ -181,6 +181,10 @@ func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2
 	if found {
 		unwritten = stateKept
 	}
+	credential, err := r.credential(ctx)
+	if err != nil {
+		return unwritten, err
+	}
 
 	deployment, err := apprelease.ReadAppReleaseDeployment(release)
 	if err != nil {
@@ -196,14 +200,12 @@ func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2
 	}
 
 	deploymentHash := hash([]byte(release.Annotations[apprelease.AppReleaseDeploymentAnnotation]))
-	// A new deploy lists the vault again, so that it gets a secret the service owner added just before it.
-	fresh := !found || current.Annotations[deploymentHashAnnotation] != deploymentHash
-	listing, err := r.listing(ctx, fresh)
-	if errors.Is(err, errNoCredential) && !found {
-		// Without a vault, a new app has no secrets, and gets an empty file so that its pods start.
-		empty := desiredSecret(key, release, deployment, files[0].Name, []byte("{}"), deploymentHash)
-		return r.createWithoutSecrets(ctx, empty)
+	maxAge := r.pollInterval()
+	if !found || current.Annotations[deploymentHashAnnotation] != deploymentHash {
+		// A new deploy lists the vault again, so that it gets a secret the service owner added just before it.
+		maxAge = 0
 	}
+	listing, err := r.vault.listing(ctx, credential, maxAge)
 	if err != nil {
 		return unwritten, err
 	}

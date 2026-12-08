@@ -15,8 +15,8 @@ import (
 	"altinn.studio/operator/internal/clock"
 )
 
-// The Secret runtime clusters have for v8 apps that read Key Vault, with the service principal of the service owner's
-// vault. v9 app pods do not mount it.
+// The Secret every runtime cluster has for v8 apps that read Key Vault, with the service principal of the service
+// owner's vault. v9 app pods do not mount it.
 const (
 	credentialSecretName = "altinn-appsettings-secret"      //nolint:gosec // The name of a Secret.
 	credentialSecretKey  = "altinn-appsettings-secret.json" //nolint:gosec // The name of a key in it.
@@ -28,29 +28,12 @@ type ClientFactory func(appsecrets.Credential) (appsecrets.SecretsClient, error)
 // errListingFailed is the failure of a listing another run made, and reported.
 var errListingFailed = errors.New("the latest listing of the vault failed")
 
-// listing gives the listing of the vault the cluster's credential reads. It lists the vault again for a new deploy,
-// when fresh is set, when the credential changed, and once the latest listing is a poll interval old.
-func (r *Reconciler) listing(ctx context.Context, fresh bool) (*appsecrets.Listing, error) {
-	credential, err := r.credential(ctx)
-	if err != nil {
-		return nil, err
-	}
-	maxAge := r.pollInterval()
-	if fresh {
-		maxAge = 0
-	}
-	return r.vault.listing(ctx, credential, maxAge)
-}
-
-// credential reads the cluster's vault credential.
+// credential reads the cluster's vault credential from the manager's cache, so a run uses the credential as it is
+// now, rotated or not. Every runtime cluster has it, and a run in one without it fails.
 func (r *Reconciler) credential(ctx context.Context) ([]byte, error) {
 	secret := &corev1.Secret{}
 	key := client.ObjectKey{Namespace: namespace, Name: credentialSecretName}
 	err := r.k8sClient.Get(ctx, key, secret)
-	if apierrors.IsNotFound(err) {
-		// The cache can lag behind the API server. Ask it before a new app gets a file without secrets.
-		err = r.apiReader.Get(ctx, key, secret)
-	}
 	switch {
 	case apierrors.IsNotFound(err):
 		return nil, errNoCredential

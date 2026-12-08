@@ -160,20 +160,6 @@ func (r *Reconciler) update(
 	return fmt.Errorf("%w: %s after %d attempts", errUpdateRetryExhausted, key.Name, maxUpdateRetries)
 }
 
-// createWithoutSecrets creates the Secret of a new app in a cluster without a vault credential, so that the app's pods
-// start. When the create finds the Secret, which the cache had not seen yet, the app has a Secret, and keeps it.
-func (r *Reconciler) createWithoutSecrets(ctx context.Context, desired *corev1.Secret) (state, error) {
-	err := r.k8sClient.Create(ctx, desired)
-	switch {
-	case apierrors.IsAlreadyExists(err):
-		return stateKept, fmt.Errorf("%w, and the app has the Secret %s already", errNoCredential, desired.Name)
-	case err != nil:
-		return stateWaiting, fmt.Errorf("create the Secret: %w", err)
-	default:
-		return stateCurrent, nil
-	}
-}
-
 // withDesired gives the Secret with the desired file, deployment hash and labels.
 func withDesired(current *corev1.Secret, desired *corev1.Secret) *corev1.Secret {
 	updated := current.DeepCopy()

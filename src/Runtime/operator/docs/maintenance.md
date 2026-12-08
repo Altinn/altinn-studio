@@ -98,6 +98,7 @@ The operator writes each v9 app's secrets from the service owner's vault into th
 `default/altinn-appsettings-secret`. When it cannot write the Secret, it leaves it as it is, and a new app's pods wait
 for it. The failed run's `error.type` says why:
 
+- `credential_missing`: the cluster has no `altinn-appsettings-secret`, which every runtime cluster has.
 - `credential_invalid` or `vault_refused`: the service principal is wrong, or may not list and get the vault's
   secrets.
 - `vault_unreachable`: the vault did not answer. The operator tries again.

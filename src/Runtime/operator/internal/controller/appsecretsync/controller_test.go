@@ -478,44 +478,33 @@ func TestReconcile_WritesNoSecretOfANewAppWhenTheVaultFails(t *testing.T) {
 	}
 }
 
-func TestReconcile_WithoutACredential(t *testing.T) {
-	release := helmRelease(t, `"secrets":{"names":["Shared-ApiKey"]}`, "v1")
-	h := newHarness(t, release)
-
-	// A new app gets an empty file, so that its pods start.
+// A cluster without a vault credential is broken. Its runs fail: an app keeps its Secret, and a new app waits.
+func TestReconcile_WritesNothingWithoutACredential(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	newApp := helmReleaseOf(t, "other-app", "", "v1")
+	h := newHarness(t, credential(), release, newApp)
+	h.vault.SetSecret("some-app--ApiKey", "kept")
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
-	assertFile(t, h.secret(t), `{}`)
-
-	// An app with a Secret keeps it.
-	secret := h.secret(t)
-	secret.Data[fileName] = []byte(`{"ApiKey":"kept"}`)
-	if err := h.k8s.Update(t.Context(), secret); err != nil {
+	if err := h.k8s.Delete(t.Context(), credential()); err != nil {
 		t.Fatal(err)
 	}
-	err := h.reconcile(t, release)
-	if errorType(err) != "credential_missing" {
-		t.Errorf("error = %v, want credential_missing", err)
+	h.nextPoll()
+
+	for _, run := range []*helmv2.HelmRelease{release, newApp} {
+		if err := h.reconcile(t, run); errorType(err) != "credential_missing" {
+			t.Errorf("%s: error = %v, want credential_missing", run.Name, err)
+		}
 	}
+
 	assertFile(t, h.secret(t), `{"ApiKey":"kept"}`)
-}
-
-// The manager's cache can show no credential when the API server has one. A new app gets no file without secrets
-// before the API server says so too.
-func TestReconcile_AsksTheAPIServerBeforeANewAppGetsNoSecrets(t *testing.T) {
-	release := helmRelease(t, "", "v1")
-	h := newHarness(t, release)
-	h.reconciler.apiReader = fakeClient(t, credential())
-	h.vault.SetListError(0, fakes.ForbiddenError())
-
-	err := h.reconcile(t, release)
-
-	if errorType(err) != errorVaultRefused {
-		t.Errorf("error = %v, want vault_refused", err)
+	key := client.ObjectKey{Namespace: namespace, Name: "ttd-other-app-deployment-app-secrets"}
+	if err := h.k8s.Get(t.Context(), key, &corev1.Secret{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the new app's Secret: %v, want none, so that its pods wait", err)
 	}
-	if h.secret(t) != nil {
-		t.Error("a Secret was written, want none, so that the app's pods wait")
+	if h.state(release) != stateKept || h.state(newApp) != stateWaiting {
+		t.Errorf("states = %q and %q, want kept and waiting", h.state(release), h.state(newApp))
 	}
 }
 
@@ -915,40 +904,6 @@ func TestReconcile_DeletesTheSecretWithoutItsLabel(t *testing.T) {
 
 	if h.secret(t) != nil {
 		t.Error("the Secret is still there")
-	}
-}
-
-// Without a credential, only a new app gets an empty file. When the create finds the app's Secret, which the cache had
-// not seen yet, the Secret stays as it is.
-func TestReconcile_KeepsASecretTheCacheHasNotSeenWithoutACredential(t *testing.T) {
-	release := helmRelease(t, "", "v1")
-	h := newHarness(t, credential(), release)
-	h.vault.SetSecret("some-app--ApiKey", "first")
-	if err := h.reconcile(t, release); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.k8s.Delete(t.Context(), credential()); err != nil {
-		t.Fatal(err)
-	}
-	h.intercept(t, interceptor.Funcs{
-		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object,
-			opts ...client.GetOption,
-		) error {
-			if key.Name == appSecretsName {
-				return apierrors.NewNotFound(corev1.Resource("secrets"), key.Name)
-			}
-			return c.Get(ctx, key, obj, opts...)
-		},
-	})
-
-	err := h.reconcile(t, release)
-
-	if errorType(err) != "credential_missing" {
-		t.Errorf("error = %v, want credential_missing", err)
-	}
-	assertFile(t, h.secret(t), `{"ApiKey":"first"}`)
-	if h.state(release) != stateKept {
-		t.Errorf("state = %q, want %q", h.state(release), stateKept)
 	}
 }
 
