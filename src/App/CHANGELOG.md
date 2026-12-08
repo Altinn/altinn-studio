@@ -12,7 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- Build check `ALTINNAPP1031` (warning) reports a signing task that requires no signature of its own: no `minCount` above 0 on the signature data type applies in the task, or an earlier signing task uses the same signature data type. An instance can then leave the task unsigned. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
+- Build check `ALTINNAPP1031` (warning) reports a signing task that requires no signature of its own: no `minCount` above 0 on the signature data type applies in the task, or an earlier task uses the same signature data type. An instance can then leave the task unsigned. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - Repeating group rows show an icon for their most severe validation message. The icon lists the row's messages, each leading to its field, and rows edited in the table show them in a panel below the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853), [#19946](https://github.com/Altinn/altinn-studio/issues/19946))
 - `Authenticated.App.OnBehalfOf` tells code that runs in a process hook or service task who started the work: a user, a system user or a service owner. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 

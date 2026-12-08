@@ -80,13 +80,11 @@ internal static class SigningTaskUtils
             }
         }
 
-        var signingTasks = tasks.Where(t => t.IsSigningTask).Select(t => (t.Id, t.Config)).ToList();
         foreach (var (taskId, config, isSigningTask) in tasks)
         {
             if (
                 isSigningTask
-                && FindUnenforced(config, taskId, signingTasks, graph, metadata.DataTypes)
-                    is (var anchor, var reason, var fix)
+                && FindUnenforced(config, taskId, tasks, graph, metadata.DataTypes) is (var anchor, var reason, var fix)
             )
             {
                 diagnostics.Add(
@@ -153,7 +151,7 @@ internal static class SigningTaskUtils
     private static (XElement Anchor, string Reason, string Fix)? FindUnenforced(
         XElement config,
         string taskId,
-        List<(string Id, XElement Config)> signingTasks,
+        List<(string Id, XElement Config, bool IsSigningTask)> tasks,
         ProcessGraph graph,
         MetadataDataTypes dataTypes
     )
@@ -181,7 +179,7 @@ internal static class SigningTaskUtils
         );
         if (minCountAppliesInTask || (runDefaultValidator && minCount > 0))
         {
-            return FindSharedSignatures(signatureDataType, taskId, signingTasks, graph);
+            return FindSharedSignatures(signatureDataType, taskId, tasks, graph);
         }
 
         var signatures = $"the data type '{signatureDataTypeId}'";
@@ -220,28 +218,42 @@ internal static class SigningTaskUtils
     }
 
     /// <summary>
-    /// The earlier signing task whose signatures count in this one because the two share a signature data type, or
-    /// null. A task counts as earlier when an instance can move on from it to this one without rejecting it:
-    /// abandoning a signing task removes the signatures in its data type (SigningService).
+    /// The earlier task whose signatures count in this one because the two share a signature data type, or null. A
+    /// signing task counts as earlier when an instance can move on from it to this one without rejecting it:
+    /// abandoning a signing task removes the signatures in its data type (SigningService). A task of another type
+    /// keeps its signatures however an instance leaves it, so it counts whenever an instance can move on from it to
+    /// this one.
+    /// <para>
+    /// The task's own earlier signatures are not reported when an instance can come back to it: they are signatures
+    /// of this task, and SignatureHashValidator turns down one whose signed data has changed since.
+    /// </para>
     /// </summary>
     private static (XElement Anchor, string Reason, string Fix)? FindSharedSignatures(
         XElement signatureDataType,
         string taskId,
-        List<(string Id, XElement Config)> signingTasks,
+        List<(string Id, XElement Config, bool IsSigningTask)> tasks,
         ProcessGraph graph
     )
     {
-        foreach (var (otherId, otherConfig) in signingTasks)
+        foreach (var (otherId, otherConfig, otherIsSigningTask) in tasks)
         {
             if (
-                otherId != taskId
-                && otherConfig.Element(ProcessFile.Altinn + "signatureDataType")?.Value == signatureDataType.Value
-                && graph.ReachableWithout(otherId, RejectAction).Contains(taskId)
+                otherId == taskId
+                || otherConfig.Element(ProcessFile.Altinn + "signatureDataType")?.Value != signatureDataType.Value
             )
             {
+                continue;
+            }
+
+            var later = otherIsSigningTask
+                ? graph.ReachableWithout(otherId, RejectAction)
+                : graph.ReachableFrom(otherId);
+            if (later.Contains(taskId))
+            {
+                var other = otherIsSigningTask ? "signing task" : "task";
                 return (
                     signatureDataType,
-                    $"the data type '{signatureDataType.Value}' also holds the signatures of the signing task "
+                    $"the data type '{signatureDataType.Value}' also holds the signatures of the {other} "
                         + $"'{otherId}', which count in this task",
                     "Give the task a signatureDataType of its own"
                 );

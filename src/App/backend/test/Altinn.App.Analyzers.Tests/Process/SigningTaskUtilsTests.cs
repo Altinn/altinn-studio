@@ -271,6 +271,91 @@ public class SigningTaskUtilsTests
     }
 
     [Fact]
+    public void A_Default_Flow_Taken_Only_When_The_Task_Is_Rejected_Leaves_No_Signatures_To_Count()
+    {
+        var metadata = Metadata(SignatureDataType(""" "minCount": 1 """));
+        string Fallback(string done) =>
+            Process(
+                SigningTask("Task_First", RunDefaultValidator)
+                    + SigningTask("Task_Second", RunDefaultValidator)
+                    + Gateway("Gateway_First", ["Flow_Done", "Flow_Fallback"], defaultFlow: "Flow_Fallback"),
+                Flow("Flow_Start", "StartEvent_1", "Task_First")
+                    + Flow("Flow_First", "Task_First", "Gateway_First")
+                    + Flow("Flow_Done", "Gateway_First", "EndEvent_1", done)
+                    + Flow("Flow_Fallback", "Gateway_First", "Task_Second")
+                    + Flow("Flow_End", "Task_Second", "EndEvent_1")
+            );
+
+        Assert.Empty(Collect(Fallback("""["notEquals", ["gatewayAction"], "reject"]"""), metadata));
+        Assert.Empty(Collect(Fallback("""[ "notEquals", "reject", [ " gatewayAction " ] ]"""), metadata));
+        // Conditions that an action other than reject can fail, so that the gateway takes its default for it.
+        Assert.Single(Collect(Fallback("""["equals", ["gatewayAction"], "sign"]"""), metadata));
+        Assert.Single(Collect(Fallback("""["notEquals", ["gatewayAction"], "confirm"]"""), metadata));
+    }
+
+    [Fact]
+    public void A_Signing_Task_Needs_A_Signature_Data_Type_That_No_Earlier_Task_Of_Another_Type_Uses()
+    {
+        const string Signatures =
+            "<altinn:signatureConfig><altinn:signatureDataType>signatures</altinn:signatureDataType></altinn:signatureConfig>";
+        var metadata = Metadata(SignatureDataType(""" "minCount": 1 """));
+        string[] tasks = [Task("Task_Data", "data", Signatures), SigningTask("Task_Sign", RunDefaultValidator)];
+        var inSequence = Process(
+            tasks,
+            ("StartEvent_1", "Task_Data"),
+            ("Task_Data", "Task_Sign"),
+            ("Task_Sign", "EndEvent_1")
+        );
+        var signingFirst = Process(
+            tasks,
+            ("StartEvent_1", "Task_Sign"),
+            ("Task_Sign", "Task_Data"),
+            ("Task_Data", "EndEvent_1")
+        );
+        // A task of another type keeps its signatures when it is rejected.
+        var onReject = Process(
+            string.Concat(tasks) + Gateway("Gateway_Data", ["Flow_Rejected", "Flow_Done"]),
+            Flow("Flow_Start", "StartEvent_1", "Task_Data")
+                + Flow("Flow_Data", "Task_Data", "Gateway_Data")
+                + Flow("Flow_Rejected", "Gateway_Data", "Task_Sign", """["equals", ["gatewayAction"], "reject"]""")
+                + Flow("Flow_Done", "Gateway_Data", "EndEvent_1", """["notEquals", ["gatewayAction"], "reject"]""")
+                + Flow("Flow_End", "Task_Sign", "EndEvent_1")
+        );
+
+        var diagnostic = Assert.Single(Collect(inSequence, metadata));
+
+        Assert.Equal(RequiresNoSignature, diagnostic.Id);
+        Assert.StartsWith(
+            "Signing task 'Task_Sign' requires no signature: the data type 'signatures' also holds the signatures "
+                + "of the task 'Task_Data', which count in this task. An instance can then leave the task unsigned. "
+                + "Give the task a signatureDataType of its own.",
+            diagnostic.GetMessage()
+        );
+        Assert.Equal("<altinn:signatureDataType", Text(inSequence, diagnostic));
+        Assert.Empty(Collect(signingFirst, metadata));
+        Assert.Contains("of the task 'Task_Data'", Assert.Single(Collect(onReject, metadata)).GetMessage());
+    }
+
+    [Fact]
+    public void A_Signing_Task_An_Instance_Comes_Back_To_Is_Not_Reported_For_Its_Own_Signatures()
+    {
+        var process = Process(
+            [
+                Task("Task_Form", "data", ""),
+                SigningTask("Task_Sign", RunDefaultValidator),
+                Task("Task_Approve", "confirmation", ""),
+            ],
+            ("StartEvent_1", "Task_Form"),
+            ("Task_Form", "Task_Sign"),
+            ("Task_Sign", "Task_Approve"),
+            ("Task_Approve", "Task_Form"),
+            ("Task_Approve", "EndEvent_1")
+        );
+
+        Assert.Empty(Collect(process, Metadata(SignatureDataType(""" "minCount": 1 """))));
+    }
+
+    [Fact]
     public void A_Shared_Signature_Data_Type_Is_Not_Reported_For_A_Configuration_The_App_Cannot_Use()
     {
         var process = Process(

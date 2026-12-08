@@ -63,6 +63,16 @@ internal sealed class ProcessGraph
         return reached;
     }
 
+    /// <summary>The ids of every node an instance can move on to from the node, whichever way it leaves it.</summary>
+    internal HashSet<string> ReachableFrom(string nodeId)
+    {
+        var reached = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>();
+        pending.Push(nodeId);
+        Follow(reached, pending);
+        return reached;
+    }
+
     /// <summary>
     /// The ids of every node an instance can move on to once it has left the task in any way but by the action, which
     /// is every flow out of the task but one that a gateway right after it takes for that action alone. Coming back
@@ -95,14 +105,23 @@ internal sealed class ProcessGraph
                 }
                 else if (gateways.Add(target))
                 {
-                    // The gateway does not evaluate its default, so the default's condition rules nothing out.
+                    // The gateway does not evaluate its default, so the default's condition rules nothing out. It
+                    // takes the default only when no other flow holds (ProcessNavigator).
                     var defaultId = target.Attribute("default")?.Value;
-                    foreach (var flow in ListedFlows(target))
+                    var listed = ListedFlows(target);
+                    var others = listed.Where(flow => defaultId is not { Length: > 0 } || Id(flow) != defaultId);
+                    var takesDefaultForActionOnly = others.Any(flow =>
+                        flow.Element(ProcessFile.ConditionExpression) is { } condition
+                        && ProcessFlowUtils.HoldsForEveryActionBut(condition.Value, action)
+                    );
+                    foreach (var flow in listed)
                     {
+                        var isDefault = defaultId is { Length: > 0 } && Id(flow) == defaultId;
                         if (
-                            (defaultId is { Length: > 0 } && Id(flow) == defaultId)
-                            || flow.Element(ProcessFile.ConditionExpression) is not { } condition
-                            || !ProcessFlowUtils.HoldsOnlyForAction(condition.Value, action)
+                            isDefault
+                                ? !takesDefaultForActionOnly
+                                : flow.Element(ProcessFile.ConditionExpression) is not { } condition
+                                    || !ProcessFlowUtils.HoldsOnlyForAction(condition.Value, action)
                         )
                         {
                             leaving.Push(flow);
