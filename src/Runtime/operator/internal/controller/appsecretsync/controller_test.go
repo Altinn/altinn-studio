@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -302,6 +303,54 @@ func TestReconcile_NudgesTheRefresherForANewApp(t *testing.T) {
 	}
 	if len(h.reconciler.refresher.nudges) != 0 {
 		t.Error("an app that has its Secret nudged the refresher")
+	}
+}
+
+// A v9 release's creation and changes to its spec or annotations run it. A status change, a v8 release and a release in
+// another namespace do not.
+func TestReleaseChanges_RunOnWhatARunReads(t *testing.T) {
+	v9 := helmRelease(t, "")
+	v9.Generation, v9.ResourceVersion = 1, "1"
+
+	specChanged := v9.DeepCopy()
+	specChanged.Generation = 2
+	annotationChanged := v9.DeepCopy()
+	annotationChanged.Annotations["altinn.studio/other"] = "changed"
+	statusChanged := v9.DeepCopy()
+	statusChanged.ResourceVersion = "2"
+	statusChanged.Status.LastAttemptedRevision = "changed"
+
+	v8 := v9.DeepCopy()
+	delete(v8.Annotations, apprelease.AppReleaseDeploymentAnnotation)
+	v8Changed := v8.DeepCopy()
+	v8Changed.Generation = 2
+	elsewhere := v9.DeepCopy()
+	elsewhere.Namespace = "other"
+
+	cases := []struct {
+		name string
+		runs bool
+		got  bool
+	}{
+		{"a v9 release is created", true, releaseChanges.Create(event.CreateEvent{Object: v9})},
+		{"a v9 release's spec changes", true,
+			releaseChanges.Update(event.UpdateEvent{ObjectOld: v9, ObjectNew: specChanged})},
+		{"a v9 release's annotations change", true,
+			releaseChanges.Update(event.UpdateEvent{ObjectOld: v9, ObjectNew: annotationChanged})},
+		{"a v8 release moves to v9", true,
+			releaseChanges.Update(event.UpdateEvent{ObjectOld: v8, ObjectNew: v9})},
+		{"a v9 release's status changes", false,
+			releaseChanges.Update(event.UpdateEvent{ObjectOld: v9, ObjectNew: statusChanged})},
+		{"a v8 release is created", false, releaseChanges.Create(event.CreateEvent{Object: v8})},
+		{"a v8 release's spec changes", false,
+			releaseChanges.Update(event.UpdateEvent{ObjectOld: v8, ObjectNew: v8Changed})},
+		{"a v9 release in another namespace is created", false,
+			releaseChanges.Create(event.CreateEvent{Object: elsewhere})},
+	}
+	for _, c := range cases {
+		if c.got != c.runs {
+			t.Errorf("%s: runs %t, want %t", c.name, c.got, c.runs)
+		}
 	}
 }
 
