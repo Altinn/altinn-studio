@@ -82,12 +82,13 @@ name.
   After `MaxReclaimCount` reclaims the engine fails it instead.
 - A parked receiver is released by its message, or at the latest one `MailboxSweepInterval` after its deadline.
 - A canceled workflow that is running has its command's cancellation token signaled within one
-  `CancellationWatcherInterval`. It stops as fast as the command honors the token.
-- Each of these intervals counts from when the loop wakes. The loop's own database work comes on top, and so does
-  its backoff after a failed run, so a slow or failing database stretches every bound. A canceled workflow that is not
+  `CancellationWatcherInterval`. It stops as fast as the command honors the token. A canceled workflow that is not
   running is marked `Canceled` on the next fetch, once its dependencies are terminal.
 - A workflow in `Waiting` or `Requeued` runs again once its backoff has passed, unless the namespace's circuit breaker
   holds it.
+
+Each interval above counts from when its loop wakes. The loop's own database work comes on top, and so does its backoff
+after a failed run, so a slow or failing database stretches every bound.
 
 A dependent waits for as long as its dependency runs. The engine sets no limit of its own on that wait.
 
