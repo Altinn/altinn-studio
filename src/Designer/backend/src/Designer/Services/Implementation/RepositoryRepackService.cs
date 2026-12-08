@@ -177,7 +177,19 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
                     //     way, and without them a repack only writes in .git/objects/pack, which the deletion of
                     //     inactive clones doesn't count as activity.
                     // -q: no progress output.
-                    ["repack", "-a", "-d", "-n", "-q", "--keep-unreachable"],
+                    // core.bigFileThreshold: store files over 10 MB compressed but without searching for deltas. The
+                    //     search holds up to ten objects in memory at once: a clone with six 50 MB files took 673 MB,
+                    //     and 54 MB with this setting. Deltas between large binaries rarely save anything.
+                    [
+                        "-c",
+                        "core.bigFileThreshold=10m",
+                        "repack",
+                        "-a",
+                        "-d",
+                        "-n",
+                        "-q",
+                        "--keep-unreachable",
+                    ],
                     _settings.RepackTimeout,
                     lockHeld.Token
                 );
