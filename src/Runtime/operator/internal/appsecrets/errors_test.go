@@ -72,3 +72,22 @@ func TestVaultError_TellsATimeoutFromACancellation(t *testing.T) {
 		t.Errorf("a cancellation = %v, want it as it is", err)
 	}
 }
+
+var errRefused = errors.New("dial tcp: connection refused")
+
+// A request that got no answer fails with its URL, query included. The operator's error keeps only why it failed.
+func TestVaultError_LeavesOutTheURLOfARequestWithoutAnAnswer(t *testing.T) {
+	noAnswer := fmt.Errorf("list a page: %w", &url.Error{
+		Op:  "Get",
+		URL: "https://ttd.vault.azure.net/secrets?api-version=2025-07-01&$skiptoken=page-2",
+		Err: errRefused,
+	})
+
+	err := vaultError(t.Context(), noAnswer)
+
+	printed := fmt.Sprintf("%v %+v", err, err)
+	if !errors.Is(err, ErrVaultUnreachable) || strings.Contains(printed, "vault.azure.net") ||
+		strings.Contains(printed, "skiptoken") || !strings.Contains(printed, "connection refused") {
+		t.Errorf("error = %q, want %v with why it failed and without the URL", err, ErrVaultUnreachable)
+	}
+}

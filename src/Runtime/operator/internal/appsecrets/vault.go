@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -211,6 +212,10 @@ func vaultError(ctx context.Context, err error) error {
 	}
 	var responseError *azcore.ResponseError
 	if !errors.As(err, &responseError) {
+		// A request that got no answer fails with its URL, whose query never goes in telemetry.
+		if urlErr, ok := errors.AsType[*url.Error](err); ok {
+			return fmt.Errorf("%w: %s: %w", ErrVaultUnreachable, urlErr.Op, urlErr.Err)
+		}
 		return fmt.Errorf("%w: %w", ErrVaultUnreachable, err)
 	}
 	status := fmt.Sprintf("status %d %s", responseError.StatusCode, responseError.ErrorCode)
