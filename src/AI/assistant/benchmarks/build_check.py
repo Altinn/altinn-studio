@@ -1,4 +1,4 @@
-"""Builds the app that an e2e item made, as the deploy build does, and scores it. See benchmarks/README.md."""
+"""Builds the app that the assistant made for an e2e item, as the deploy build does, and gives the build a score."""
 
 from __future__ import annotations
 
