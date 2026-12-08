@@ -325,42 +325,35 @@ internal static class PdfContentAccessUtils
             }
         }
 
-        // A Summary2 of another task renders what it shows, with its override texts, in that task's data.
-        var overridesDataType = shown.TargetFolder is { } targetFolder ? targetFolder.DefaultDataType : defaultDataType;
-        var rendered = shown.RenderedProperties().ToList();
+        var rendered = shown
+            .RenderedProperties()
+            .Where(property => shown.Type != "Summary2" || property.Key != "overrides")
+            .ToList();
         foreach (var property in rendered)
         {
             var reads =
-                shown.Type == "Subform" && _subformEntryProperties.Contains(property.Key) ? shown.EntryDataType
-                : shown.Type == "Summary2" && property.Key == "overrides" ? overridesDataType
-                : defaultDataType;
-            foreach (var expression in FindExpressions(property.Value, "dataModel"))
-            {
-                var arguments = expression.GetArrayValues().ToList();
-                if (arguments.Count < 3 || arguments[2].Type == JsonType.Null)
-                {
-                    if (reads is not null)
-                    {
-                        result.Add(reads);
-                    }
-                }
-                else if (ConstantString(arguments[2]) is { } dataType)
-                {
-                    result.Add(dataType);
-                }
-            }
+                shown.Type == "Subform" && _subformEntryProperties.Contains(property.Key)
+                    ? shown.EntryDataType
+                    : defaultDataType;
+            AddDataModelExpressionDataTypes(property.Value, reads, result);
         }
 
-        var overrides = rendered.Where(property => shown.Type == "Summary2" && property.Key == "overrides").ToList();
         result.UnionWith(
-            texts.DataTypesReadBy(
-                rendered.Except(overrides),
-                shown.Type == "Subform",
-                defaultDataType,
-                shown.EntryDataType
-            )
+            texts.DataTypesReadBy(rendered, shown.Type == "Subform", defaultDataType, shown.EntryDataType)
         );
-        result.UnionWith(texts.DataTypesReadBy(overrides, subform: false, overridesDataType, entryDataType: null));
+
+        // A Summary2's overrides render inside the components they apply to, in their data: another task's or a
+        // subform entry's.
+        foreach (var applied in shown.AppliedOverrides.GroupBy(applied => applied.DataType))
+        {
+            var properties = applied.Select(entry => entry.Property).ToList();
+            foreach (var property in properties)
+            {
+                AddDataModelExpressionDataTypes(property.Value, applied.Key, result);
+            }
+
+            result.UnionWith(texts.DataTypesReadBy(properties, subform: false, applied.Key, entryDataType: null));
+        }
 
         // A subform's table columns read each entry by query.
         if (
@@ -394,6 +387,33 @@ internal static class PdfContentAccessUtils
 
         result.Remove(PdfDataType);
         return result;
+    }
+
+    /// <summary>
+    /// Adds the data types the <c>dataModel</c> expressions in <paramref name="value"/> read, where one without a data
+    /// type reads <paramref name="defaultDataType"/>.
+    /// </summary>
+    private static void AddDataModelExpressionDataTypes(
+        JsonValue value,
+        string? defaultDataType,
+        HashSet<string> result
+    )
+    {
+        foreach (var expression in FindExpressions(value, "dataModel"))
+        {
+            var arguments = expression.GetArrayValues().ToList();
+            if (arguments.Count < 3 || arguments[2].Type == JsonType.Null)
+            {
+                if (defaultDataType is not null)
+                {
+                    result.Add(defaultDataType);
+                }
+            }
+            else if (ConstantString(arguments[2]) is { } dataType)
+            {
+                result.Add(dataType);
+            }
+        }
     }
 
     /// <summary>
@@ -897,8 +917,7 @@ internal static class PdfContentAccessUtils
                     component.Id,
                     component.Type,
                     component.Json,
-                    subformFolder?.DefaultDataType,
-                    TargetFolder(component)
+                    subformFolder?.DefaultDataType
                 );
                 _seen[(page.Folder.Name, page.Name, component.Id)] = shown;
                 Components.Add(shown);
@@ -909,13 +928,14 @@ internal static class PdfContentAccessUtils
                 return;
             }
 
+            overrides?.Apply(component, page.Folder.DefaultDataType);
             switch (component.Type)
             {
                 case "Summary2":
                     AddSummary2Target(
                         page,
                         component.Json.GetProperty("target"),
-                        SummaryOverrides.Read(component.Json.GetProperty("overrides"))
+                        SummaryOverrides.Read(component.Json.GetProperty("overrides"), shown)
                     );
                     break;
                 case "Summary":
@@ -942,15 +962,6 @@ internal static class PdfContentAccessUtils
                     break;
             }
         }
-
-        /// <summary>The UI folder of the other task a <c>Summary2</c> shows, if it names one that exists.</summary>
-        private UiFolder? TargetFolder(UiComponent component) =>
-            component.Type == "Summary2"
-            && component.Json.GetProperty("target") is { Type: JsonType.Object } target
-            && target.GetProperty("taskId") is { Type: JsonType.String } taskId
-            && folders.TryGetValue(taskId.GetString(), out var folder)
-                ? folder
-                : null;
 
         private void AddSummary2Target(UiPage page, JsonValue? target, SummaryOverrides? overrides)
         {
@@ -1030,15 +1041,18 @@ internal static class PdfContentAccessUtils
         private readonly Dictionary<string, JsonValue> _components = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonValue> _types = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonValue> _pages = new(StringComparer.Ordinal);
+        private readonly ShownComponent _summary;
 
-        internal static SummaryOverrides? Read(JsonValue? overrides)
+        private SummaryOverrides(ShownComponent summary) => _summary = summary;
+
+        internal static SummaryOverrides? Read(JsonValue? overrides, ShownComponent summary)
         {
             if (overrides?.Type != JsonType.Array)
             {
                 return null;
             }
 
-            var result = new SummaryOverrides();
+            var result = new SummaryOverrides(summary);
             foreach (var entry in overrides.GetArrayValues())
             {
                 if (entry.Type != JsonType.Object)
@@ -1065,6 +1079,27 @@ internal static class PdfContentAccessUtils
 
         internal bool HidesComponent(UiComponent component) => IsTrue(Effective(component, "hidden"));
 
+        /// <summary>
+        /// Records on the <c>Summary2</c> the overrides that apply to <paramref name="component"/>, which renders
+        /// them in <paramref name="dataType"/>. Like the frontend, its own entry wins over its type's, key by key.
+        /// </summary>
+        internal void Apply(UiComponent component, string? dataType)
+        {
+            var own = _components.TryGetValue(component.Id, out var entry) ? entry : null;
+            var type = _types.TryGetValue(component.Type, out var typeEntry) ? typeEntry : null;
+            var keys = new HashSet<string>(StringComparer.Ordinal) { "componentId", "componentType" };
+            foreach (var source in new[] { own, type })
+            {
+                foreach (var property in source?.GetObjectValues() ?? [])
+                {
+                    if (keys.Add(property.Key))
+                    {
+                        _summary.AppliedOverrides.Add((property, dataType));
+                    }
+                }
+            }
+        }
+
         internal string? Display(UiComponent component) =>
             Effective(component, "display") is { Type: JsonType.String } display ? display.GetString() : null;
 
@@ -1090,18 +1125,22 @@ internal static class PdfContentAccessUtils
     }
 
     /// <summary>
-    /// A component the PDF shows. For a subform, <c>EntryDataType</c> is the data type of its entries. For a
-    /// <c>Summary2</c> of another task, <c>TargetFolder</c> is that task's UI folder.
+    /// A component the PDF shows. For a subform, <c>EntryDataType</c> is the data type of its entries.
     /// </summary>
     private sealed record ShownComponent(
         UiPage Page,
         string Id,
         string Type,
         JsonValue Component,
-        string? EntryDataType,
-        UiFolder? TargetFolder
+        string? EntryDataType
     )
     {
+        /// <summary>
+        /// For a <c>Summary2</c>, the override properties that apply to the components it shows, with the data type
+        /// each component renders them in.
+        /// </summary>
+        internal List<(JsonValue.JsonProperty Property, string? DataType)> AppliedOverrides { get; } = [];
+
         /// <summary>For a subform, whether the PDF shows its entries, its table, or both.</summary>
         internal SubformViews Views { get; set; }
 

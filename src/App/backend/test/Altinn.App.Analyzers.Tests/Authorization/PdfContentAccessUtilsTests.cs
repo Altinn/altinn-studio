@@ -899,6 +899,49 @@ public class PdfContentAccessUtilsTests
     }
 
     [Theory]
+    [InlineData("""{ "componentType": "Input", "emptyFieldText": "default.text" }""", true)]
+    [InlineData("""{ "componentId": "entry", "emptyFieldText": "default.text" }""", true)]
+    [InlineData("""{ "componentId": "field", "emptyFieldText": "default.text" }""", false)]
+    public void Override_Texts_Read_The_Subform_Entry_They_Render_In(string @override, bool reported)
+    {
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask", "Task_1")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "model"),
+            Layout(
+                "Task_1",
+                "Page1",
+                Component("field", "Input", bindings: """{ "simpleBinding": "value" }"""),
+                """{ "id": "entries", "type": "Subform", "layoutSet": "subform" }"""
+            ),
+            UiFolder("subform", "secret"),
+            Layout(
+                "subform",
+                "Page1",
+                Component(
+                    "entry",
+                    "Input",
+                    bindings: """{ "simpleBinding": { "dataType": "model", "field": "value" } }"""
+                )
+            ),
+            UiFolder("PdfTask", null, pdfLayoutName: "Pdf"),
+            Layout(
+                "PdfTask",
+                "Pdf",
+                $$"""{ "id": "summary", "type": "Summary2", "target": { "taskId": "Task_1" }, "overrides": [{{@override}}] }"""
+            ),
+            Texts(
+                """{ "id": "default.text", "value": "{0}", "variables": [{ "key": "value", "dataSource": "dataModel.default" }] }"""
+            )
+        );
+
+        Assert.Equal(
+            reported,
+            diagnostics.Any(diagnostic => ComponentId(diagnostic) == "summary" && DataTypeId(diagnostic) == "secret")
+        );
+    }
+
+    [Theory]
     [InlineData("automatic", "true", false)]
     [InlineData("component", "true", false)]
     [InlineData("page", "true", false)]
