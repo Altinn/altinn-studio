@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -846,7 +845,7 @@ func (w *browserSession) buildCookieData(
 	}
 	if cookie.Secure != nil {
 		cookieData["secure"] = *cookie.Secure
-	} else if isHTTPS(cookie.Url) || (cookie.Url == "" && isHTTPS(pageURL)) {
+	} else if cookie.SecureOn(pageURL) {
 		// Apps send their access token as a cookie, and leave secure out. On an https page, Secure
 		// keeps the browser from sending the cookie over plain http if the page ends up there.
 		// Local pages are http, so their cookies stay as the request has them.
@@ -859,11 +858,6 @@ func (w *browserSession) buildCookieData(
 		cookieData["url"] = cookie.Url
 	}
 	return cookieData, true
-}
-
-func isHTTPS(rawURL string) bool {
-	u, err := url.Parse(rawURL)
-	return err == nil && strings.EqualFold(u.Scheme, "https")
 }
 
 func (w *browserSession) navigateToPage(req *workerRequest, page cdp.Commander) error {

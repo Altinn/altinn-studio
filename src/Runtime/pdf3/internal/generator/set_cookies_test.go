@@ -132,6 +132,19 @@ func TestSetCookies_SecureFollowsPage(t *testing.T) {
 				"http url":      nil,
 				"https url":     true,
 				"uppercase url": true,
+				"malformed url": true,
+			},
+		},
+		"https page that net/url rejects": {
+			pageURL: "https://ttd.apps.tt02.altinn.no/ttd/app/?pdf=1#100%",
+			want: map[string]any{
+				"unset":         true,
+				"secure false":  false,
+				"secure true":   true,
+				"http url":      nil,
+				"https url":     true,
+				"uppercase url": true,
+				"malformed url": true,
 			},
 		},
 		"http page": {
@@ -143,6 +156,7 @@ func TestSetCookies_SecureFollowsPage(t *testing.T) {
 				"http url":      nil,
 				"https url":     true,
 				"uppercase url": true,
+				"malformed url": true,
 			},
 		},
 	}
@@ -156,7 +170,8 @@ func TestSetCookies_SecureFollowsPage(t *testing.T) {
 					{"name": "secure true", "value": "v", "domain": "app.example", "sameSite": "Lax", "secure": true},
 					{"name": "http url", "value": "v", "url": "http://app.example/", "sameSite": "Lax"},
 					{"name": "https url", "value": "v", "url": "https://app.example/", "sameSite": "Lax"},
-					{"name": "uppercase url", "value": "v", "url": "HTTPS://app.example/", "sameSite": "Lax"}
+					{"name": "uppercase url", "value": "v", "url": "HTTPS://app.example/", "sameSite": "Lax"},
+					{"name": "malformed url", "value": "v", "url": "https://app.example/#100%", "sameSite": "Lax"}
 				]
 			}`)
 
@@ -166,5 +181,23 @@ func TestSetCookies_SecureFollowsPage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSetCookies_SameSiteNoneIsSecureOnHTTPSPage checks that a SameSite=None cookie without secure
+// is accepted on an https page and set as Secure, which Chrome requires of such a cookie.
+func TestSetCookies_SameSiteNoneIsSecureOnHTTPSPage(t *testing.T) {
+	cookies := cookiesSentToChrome(t, `{
+		"url": "https://ttd.apps.tt02.altinn.no/ttd/app/",
+		"cookies": [
+			{"name": "none", "value": "v", "domain": "app.example", "sameSite": "None"}
+		]
+	}`)
+
+	if got := cookies["none"]["secure"]; got != true {
+		t.Errorf("secure = %v, want true", got)
+	}
+	if got := cookies["none"]["sameSite"]; got != "None" {
+		t.Errorf("sameSite = %v, want None", got)
 	}
 }
