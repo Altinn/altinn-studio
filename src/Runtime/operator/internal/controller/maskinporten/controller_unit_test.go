@@ -18,6 +18,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -218,6 +219,52 @@ func TestProcessPendingMaskinportenRotationRollouts_PatchesDeploymentTemplateAnd
 	g.Expect(updatedClient.Status.PendingSecretRotationFingerprint).To(BeEmpty())
 	g.Expect(updatedClient.Status.LastSecretRotationRestartedFingerprint).To(Equal(fingerprint))
 	g.Expect(updatedClient.Status.LastSecretRotationRestartedAt.Time).To(BeTemporally("==", now))
+}
+
+func TestProcessPendingMaskinportenRotationRollouts_KeepsAConcurrentStatusWrite(t *testing.T) {
+	g := NewWithT(t)
+	ctx := context.Background()
+	now := time.Date(2026, 6, 15, 2, 0, 0, 0, time.UTC)
+	instance := rotationRolloutClient("ttd-testapp", testRotationFingerprint)
+	deployment := rotationRolloutDeployment("ttd-testapp-deployment", "ttd-testapp")
+	reconciler := newFakeReconcilerForRotationRollout(t, instance, deployment)
+	concurrent := metav1.Condition{
+		Type:    mpdomain.ConditionTypeReady,
+		Status:  metav1.ConditionFalse,
+		Reason:  "ConcurrentReconcile",
+		Message: "written by a reconcile between the rollout's read and its patch",
+	}
+	base, ok := reconciler.Client.(client.WithWatch)
+	g.Expect(ok).To(BeTrue())
+	patches := 0
+	reconciler.Client = interceptor.NewClient(base, interceptor.Funcs{
+		SubResourcePatch: func(
+			ctx context.Context,
+			c client.Client,
+			subResource string,
+			obj client.Object,
+			patch client.Patch,
+			opts ...client.SubResourcePatchOption,
+		) error {
+			patches++
+			if patches == 1 {
+				latest := &resourcesv1alpha1.MaskinportenClient{}
+				g.Expect(c.Get(ctx, client.ObjectKeyFromObject(obj), latest)).To(Succeed())
+				apimeta.SetStatusCondition(&latest.Status.Conditions, concurrent)
+				g.Expect(c.Status().Update(ctx, latest)).To(Succeed())
+			}
+			return c.SubResource(subResource).Patch(ctx, obj, patch, opts...)
+		},
+	})
+
+	g.Expect(reconciler.processPendingMaskinportenRotationRollouts(ctx, now)).To(Succeed())
+
+	updated := &resourcesv1alpha1.MaskinportenClient{}
+	g.Expect(reconciler.Get(ctx, client.ObjectKeyFromObject(instance), updated)).To(Succeed())
+	g.Expect(updated.Status.LastSecretRotationRestartedFingerprint).To(Equal(testRotationFingerprint))
+	ready := apimeta.FindStatusCondition(updated.Status.Conditions, mpdomain.ConditionTypeReady)
+	g.Expect(ready).NotTo(BeNil())
+	g.Expect(ready.Reason).To(Equal(concurrent.Reason))
 }
 
 func TestProcessPendingMaskinportenRotationRollouts_FindsV2DeploymentByReleaseLabel(t *testing.T) {

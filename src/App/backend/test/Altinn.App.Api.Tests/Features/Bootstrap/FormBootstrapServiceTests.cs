@@ -826,7 +826,7 @@ public class FormBootstrapServiceTests
     }
 
     [Fact]
-    public async Task GetInstanceFormBootstrap_DataElementIdOverride_PartitionsFieldValidationToOverride()
+    public async Task GetInstanceFormBootstrap_FieldIssueWithoutDataElement_IsTaskIssue()
     {
         var parentDataElementId = Guid.NewGuid().ToString();
         var subformDataElementId = Guid.NewGuid().ToString();
@@ -855,10 +855,10 @@ public class FormBootstrapServiceTests
         var service = CreateService();
         var result = await service.GetInstanceFormBootstrap(instance, "subform", subformDataElementId, false, "nb");
 
-        Assert.Null(result.ValidationIssues);
-        Assert.Single(result.DataModels["submodel"].InitialValidationIssues!);
-        Assert.DoesNotContain(result.DataModels, entry => entry.Key == "model");
-        Assert.Equal(subformDataElementId, result.DataModels["submodel"].InitialValidationIssues![0].DataElementId);
+        var issue = Assert.Single(result.ValidationIssues!);
+        Assert.Equal("some.path", issue.Field);
+        Assert.Null(issue.DataElementId);
+        Assert.Null(result.DataModels["submodel"].InitialValidationIssues);
     }
 
     [Fact]

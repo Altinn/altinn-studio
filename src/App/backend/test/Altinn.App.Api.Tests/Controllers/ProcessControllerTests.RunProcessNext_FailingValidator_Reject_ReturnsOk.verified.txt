@@ -281,6 +281,11 @@
       HasParent: true
     },
     {
+      Name: ProcessReader.GetAltinnTaskExtension,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
       Name: ProcessReader.GetEndEventIds,
       IdFormat: W3C,
       HasParent: true
@@ -307,6 +312,11 @@
     },
     {
       Name: ProcessReader.GetExclusiveGateways,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: ProcessReader.GetFlowElement,
       IdFormat: W3C,
       HasParent: true
     },

@@ -18,7 +18,7 @@ func newServiceWithConfiguredHome(t *testing.T) *Service {
 	if err != nil {
 		t.Fatalf("config.New() error = %v", err)
 	}
-	return New(cfg, nil)
+	return New(cfg, nil, nil)
 }
 
 func seedFile(t *testing.T, path string, size int) {

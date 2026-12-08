@@ -10,6 +10,7 @@ import httpx
 
 from shared.config.base_config import get_config
 from shared.utils.langfuse_utils import trace_span
+from shared.utils.pii_masking import current_masker
 
 # A call takes about half a second.
 TIMEOUT_SECONDS = 10
@@ -34,6 +35,8 @@ async def decide(messages: list[dict[str, str]], questions: list[dict[str, Any]]
 
     An answer is `{"type": "predicate", "probability": …}`, or `{"type": "refusal"}` when the model would not answer.
     """
+    masker = current_masker()
+    messages = [{**message, "content": masker.mask(message["content"])} for message in messages]
     config = get_config()
     body = {"model": config.DECISION_MODEL, "input": messages, "questions": questions}
     fingerprint = hashlib.sha256(json.dumps([messages[:-1], questions]).encode()).hexdigest()[:FINGERPRINT_LENGTH]

@@ -167,7 +167,7 @@ internal static class BuiltInValidationIssues
     public static ValidationIssue TooManyDataElements(int maxCount, string dataType) =>
         TooManyDataElementsDefinition.Create(
             dataElementId: null,
-            field: dataType,
+            field: null,
             [maxCount.ToString(CultureInfo.InvariantCulture), dataType]
         );
 
@@ -191,7 +191,7 @@ internal static class BuiltInValidationIssues
     public static ValidationIssue TooFewDataElements(int minCount, string dataType) =>
         TooFewDataElementsDefinition.Create(
             dataElementId: null,
-            field: dataType,
+            field: null,
             [minCount.ToString(CultureInfo.InvariantCulture), dataType]
         );
 

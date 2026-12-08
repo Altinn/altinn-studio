@@ -9,7 +9,7 @@ from opentelemetry.sdk.trace import SpanProcessor
 
 from shared.config.base_config import get_config
 from shared.utils.logging_utils import get_logger
-from shared.utils.pii import mask_value
+from shared.utils.pii_masking import current_masker, map_strings
 
 log = get_logger(__name__)
 config = get_config()
@@ -49,11 +49,8 @@ def propagate_span_attributes(attributes: dict[str, str]):
 
 
 def mask_personal_data(*, data: Any, **kwargs: Any) -> Any:
-    """`mask_value` with the keyword-only signature that the SDK's `mask` option calls.
-
-    The SDK calls it on the input, output and metadata of each observation before it sends them.
-    """
-    return mask_value(data)
+    """Mask the identifiers in `data` with the placeholders that the model calls of the session use."""
+    return map_strings(data, current_masker().mask)
 
 
 def init_langfuse():
@@ -125,7 +122,7 @@ def get_raw_langfuse_prompt(prompt_name: str, **kwargs):
     """Return the raw Langfuse prompt object (not compiled) for linking to generation spans.
 
     Returns None if Langfuse is disabled, unavailable, or the prompt is not found.
-    Pass the returned object to call_sync/call_async via the langfuse_prompt parameter.
+    Pass the returned object as the `prompt` of the model call's `Generation`.
     """
     client = get_langfuse_client()
     if not client:

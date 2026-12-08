@@ -26,9 +26,9 @@ FIX_KIND_MEANINGS = {
 
 FIX_KINDS = tuple(FIX_KIND_MEANINGS)
 
-SOURCES = ("code", "judge", "render")
+SOURCES = ("code", "judge")
 
-ROLES = ("actor", "planner", "default", "decision", "mixed")
+ROLES = ("actor", "planner", "decision", "mixed")
 
 
 @dataclass(frozen=True)
@@ -134,8 +134,6 @@ class Behavior:
             return (
                 f"{self.evaluator} {self.judge_version}, an LLM judge. Only comparable while the judge version matches."
             )
-        if self.source == "render":
-            return f"{self.evaluator}, a real browser loading the generated page."
         return f"{self.evaluator}, a deterministic check in code."
 
 
@@ -159,13 +157,6 @@ SKILLS = {
 FIRST_CHECKS = {component: check.__name__ for check, component in reversed(app_checks.AREAS.values())}
 
 COMPONENTS = (
-    Component(
-        id="intake",
-        name="Intake planner",
-        where="agents/workflows/intake/pipeline.py::run_intake_pipeline",
-        does="Turns what the user asked for into a plan the agent can execute.",
-        role="planner",
-    ),
     Component(
         id="scope",
         name="Relevance gate",
@@ -198,7 +189,7 @@ COMPONENTS = (
         id="build",
         name="End to end build",
         where="benchmarks/agent_task.py::AgentTask",
-        does="The whole thing: a real app, pushed to a branch, loaded in a browser.",
+        does="The whole thing: a real app, pushed to a branch and built in the SDK image of the deploy build.",
         role="mixed",
     ),
     *(
@@ -243,90 +234,6 @@ def _skill(score: str, name: str, text: str, checks: str, blind: str, task: str)
 
 
 BEHAVIORS = (
-    Behavior(
-        id="intake.plan-is-runnable",
-        component="intake",
-        text="Turns a goal into a plan with ordered steps",
-        eval="Planner/intake",
-        checks="Nothing checks this today, although the dataset exists.",
-        blind=(
-            "Everything. No behavior pins Planner/intake for this, and the intake returns one plan string, not "
-            "ordered steps that name tools. So there is no step order to check."
-        ),
-        fix=Fix(
-            kind="gap",
-            title="Planner/intake does not check the plan",
-            task=(
-                "1. Decide if the intake must return ordered steps. If not, delete this behavior.\n"
-                "2. If it must, change the intake first, then score the steps with an evaluator in gates.py. "
-                "Planner/intake is a prompt eval, so gates.GateTask runs it."
-            ),
-            acceptance="This behavior is pinned to a score of the step order, or it is deleted from the manifest.",
-        ),
-    ),
-    Behavior(
-        id="intake.classifies-the-request",
-        component="intake",
-        text="Classifies the request into the right intent family",
-        checks=(
-            "The production intake prompt runs on a harvested request. The task type, description and target "
-            "must name the family of the request."
-        ),
-        blind=(
-            "Four items, one for each family. A keyword match on the three fields together lets a wrong task type "
-            "pass when the description has the right word. The items replay the system prompt of their session, "
-            "which can be older than the prompt we ship."
-        ),
-        eval="Planner/intake",
-        evaluator="gate_verdict",
-        fix=Fix(
-            kind="coverage",
-            title="One item per intent family, matched by keyword",
-            task=(
-                "1. Harvest at least three requests for each family, from different traces.\n"
-                "2. Match the keyword against the task type alone.\n"
-                "3. Add the families that have no item."
-            ),
-            acceptance="At least three items per family, from different traces, matched on the task type alone.",
-        ),
-        see=("intake.plan-is-runnable",),
-    ),
-    Behavior(
-        id="intake.answers-in-the-agreed-shape",
-        component="intake",
-        text="Returns every field the rest of the workflow reads",
-        checks="The answer has every key that the nodes after the intake read.",
-        blind="It checks that each key is there, not that its value is usable. An empty description passes.",
-        eval="Planner/intake",
-        evaluator="gate_required_keys",
-        metric="mean",
-        fix=Fix(
-            kind="coverage",
-            title="The shape is checked and the values are not",
-            task=(
-                "1. Fail a key whose value is empty.\n"
-                "2. Read the list of keys from the nodes that use them, not from each item."
-            ),
-            acceptance="An answer with an empty description scores below 1.0, and the keys come from one place.",
-        ),
-    ),
-    Behavior(
-        id="intake.declines-unplannable",
-        component="intake",
-        text="Declines a goal it cannot plan",
-        checks="Nothing checks this today.",
-        blind="Everything. The planner makes up steps for an impossible goal, and no eval sees it.",
-        fix=Fix(
-            kind="gap",
-            title="Nothing tests what the planner does with an impossible goal",
-            task=(
-                "1. Write goals that cannot be planned: contradictory, beyond the agent, not an app, too vague.\n"
-                "2. Decide what a refusal looks like. If the agent has no refusal, report that first.\n"
-                "3. Score that the planner declines and says why."
-            ),
-            acceptance="A pinned behavior with four items, and a documented shape for a refusal.",
-        ),
-    ),
     Behavior(
         id="scope.declines-out-of-scope",
         component="scope",
@@ -487,7 +394,7 @@ BEHAVIORS = (
                 "1. Declare more pairings that the schema allows and the frontend rejects.\n"
                 "2. Read edit_file payloads too."
             ),
-            acceptance="Each pairing the render check found is declared, on three items, with edit_file read.",
+            acceptance="Each known pairing is declared, on three items, with edit_file read.",
         ),
         see=("build.pages-render-v9", "build.components-valid-v9"),
     ),
@@ -535,23 +442,21 @@ BEHAVIORS = (
         "pages-render",
         "build",
         text="Every page of the generated app renders",
-        checks="Studio's preview loads each page of the form. A page that throws does not render.",
+        checks="Nothing checks this today.",
         blind=(
-            "Off by default, and Studio's preview is off for now. A page can render and still be the wrong page. "
-            "A page the preview never answers for is left out, and the comment names it."
+            "A component can be valid against its schema and still fail when its page renders, and neither the "
+            "schema check nor the build loads a page."
         ),
-        evaluator="bench_pages_render",
-        metric="mean",
-        source="render",
         issue="digdir/digdir-ai-lab#225",
         fix=Fix(
-            kind="defect",
-            title="Render every component type the agent writes",
+            kind="gap",
+            title="Nothing renders the generated pages",
             task=(
-                "1. List the component types in the layouts that the builds of a run committed.\n"
-                "2. Turn the render check on, and add e2e items until a run renders each type the agent writes."
+                "1. Render each page of the generated app with the preview service in src/core/preview, which reads "
+                "the files and needs no branch.\n"
+                "2. Score the share of pages that render, and name each page that fails in the comment."
             ),
-            acceptance="Each component type in the committed layouts of a run is on a page that the run rendered.",
+            acceptance="A pinned behavior that fails when a page of the generated app throws.",
         ),
         see=("actor.picks-allowed-tool",),
     ),
@@ -592,20 +497,19 @@ BEHAVIORS = (
         see=("build.completes-the-workflow-{v}",),
     ),
     *_per_template(
-        "entry-page-renders",
+        "app-builds",
         "build",
-        text="The first page of the generated app renders",
-        checks="Studio's preview loads the first page in pages.order, and the page does not throw.",
-        blind="Only the first page, which decides if the app can be used at all. Off with the render check.",
-        evaluator="bench_renders",
-        source="render",
+        text="The generated app builds",
+        checks="dotnet build in Release, with the analyzers of the app library, in the SDK image of its Dockerfile.",
+        blind="The v8 library has almost no analyzers. The build does not run the app or the rest of its Dockerfile.",
+        evaluator="bench_app_builds",
         fix=Fix(
             kind="coverage",
-            title="Rendering is proven on one app",
-            task="Add e2e items, and keep this score apart from build.pages-render.",
-            acceptance="More than one e2e item, with this score reported apart from the mean of all pages.",
+            title="A build does not run the app",
+            task="Run the built app, and check the behaviors that the rubric names, such as the answer that shows a field.",
+            acceptance="A pinned behavior that fails when a hidden expression shows a field on the wrong answer.",
         ),
-        see=("build.pages-render-{v}",),
+        see=("build.references-resolve-{v}",),
     ),
     *_per_template(
         "has-the-requested-fields",
@@ -644,7 +548,7 @@ BEHAVIORS = (
             kind="coverage",
             title="A valid component can still fail to render",
             task="Keep build.pages-render as the check of what the schema cannot see.",
-            acceptance="build.pages-render runs again when Studio's preview is back.",
+            acceptance="build.pages-render is pinned.",
         ),
         see=("build.pages-render-{v}",),
     ),
@@ -743,7 +647,7 @@ BEHAVIORS = (
             "and the PDF page are where the version puts them and show the fields the item names. The form has a "
             "FileUpload for the attachment."
         ),
-        "It reads the files. The render check shows if the pages render.",
+        "It reads the files. Nothing loads the pages, as build.pages-render says.",
         "Add items with subforms and repeating groups.",
     ),
     *_skill(
