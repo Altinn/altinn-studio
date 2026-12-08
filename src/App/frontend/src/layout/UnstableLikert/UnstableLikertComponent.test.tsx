@@ -20,8 +20,8 @@ const likert = {
 } as CompExternal<'UnstableLikert'>;
 
 const questions = [
-  { id: 'q1', type: 'UnstableLikertItem', textResourceBindings: { title: 'Lett å forstå' } },
-  { id: 'q2', type: 'UnstableLikertItem', textResourceBindings: { title: 'Fikk svar' } },
+  { id: 'q1', type: 'UnstableLikertItem', key: 'lett', textResourceBindings: { title: 'Lett å forstå' } },
+  { id: 'q2', type: 'UnstableLikertItem', key: 'svar', textResourceBindings: { title: 'Fikk svar' } },
 ] as CompExternal[];
 
 async function render(initialData: object = {}) {
@@ -40,7 +40,7 @@ async function render(initialData: object = {}) {
 }
 
 describe('UnstableLikertComponent', () => {
-  it('adds the table to the list, found by its category, with the question and answer as text', async () => {
+  it('adds the table to the list, found by its category, with the question key and the question and answer as text', async () => {
     const { formDataMethods } = await render();
     await userEvent.click(screen.getAllByRole('radio')[0]);
     expect(formDataMethods.appendToList).toHaveBeenCalledWith({
@@ -50,7 +50,7 @@ describe('UnstableLikertComponent', () => {
         category: 'tilfredshet',
         language: 'nb',
         questions: [
-          { altinnRowId: expect.any(String), id: 'q1', text: 'Lett å forstå', answer: '1', answerText: 'Enig' },
+          { altinnRowId: expect.any(String), id: 'lett', text: 'Lett å forstå', answer: '1', answerText: 'Enig' },
         ],
       },
     });
@@ -60,7 +60,7 @@ describe('UnstableLikertComponent', () => {
     const { formDataMethods } = await render({
       likert: [
         { category: 'annen', questions: [] },
-        { category: 'tilfredshet', questions: [{ id: 'q1', answer: '1' }] },
+        { category: 'tilfredshet', questions: [{ id: 'lett', answer: '1' }] },
       ],
     });
     expect(screen.getAllByRole('radio')[0]).toBeChecked();

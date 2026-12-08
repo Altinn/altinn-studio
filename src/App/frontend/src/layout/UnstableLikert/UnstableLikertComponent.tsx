@@ -155,12 +155,12 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
                     <Radio
                       name={`${indexedId}-${question.id}`}
                       value={String(option.value)}
-                      checked={answers[question.id] === String(option.value)}
+                      checked={answers[question.key] === String(option.value)}
                       readOnly={readOnly}
                       aria-labelledby={`${getLabelId(question.id)} ${indexedId}-column-${index}`}
                       onChange={() =>
                         saveAnswer({
-                          id: question.id,
+                          id: question.key,
                           text: langAsString(question.title),
                           answer: String(option.value),
                           answerText: langAsString(option.label),
@@ -178,12 +178,13 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
   );
 }
 
-/** The table's questions, in order, with the text key of each. */
-export function useQuestions(baseComponentId: string): { id: string; title: string }[] {
+/** The table's questions, in order, with the key each is saved under and the text key of each. */
+export function useQuestions(baseComponentId: string): { id: string; key: string; title: string }[] {
   const layoutLookups = FormStore.bootstrap.useLayoutLookups();
   return useComponentConfig(baseComponentId, 'UnstableLikert').children.map((id) => {
-    const title = layoutLookups.getComponent(id, 'UnstableLikertItem').textResourceBindings?.title;
-    return { id, title: typeof title === 'string' ? title : '' };
+    const question = layoutLookups.getComponent(id, 'UnstableLikertItem');
+    const title = question.textResourceBindings?.title;
+    return { id, key: question.key, title: typeof title === 'string' ? title : '' };
   });
 }
 

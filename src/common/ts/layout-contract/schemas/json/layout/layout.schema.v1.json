@@ -8430,10 +8430,16 @@
                 }
               },
               "additionalProperties": false
+            },
+            "key": {
+              "title": "Key",
+              "description": "Identifies the question in the saved data, also when its text is reworded. Unique in the table.",
+              "type": "string"
             }
           },
           "required": [
-            "type"
+            "type",
+            "key"
           ]
         },
         {
@@ -8444,11 +8450,13 @@
             "grid": true,
             "pageBreak": true,
             "type": true,
-            "textResourceBindings": true
+            "textResourceBindings": true,
+            "key": true
           },
           "required": [
             "id",
-            "type"
+            "type",
+            "key"
           ],
           "additionalProperties": false
         }

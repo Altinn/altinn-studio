@@ -91,6 +91,11 @@ describe('createLikert', () => {
     expect(children.map((c) => c.dataModelBindings)).toEqual([undefined, undefined]);
   });
 
+  it('gives each question a key made from its text', () => {
+    const { children } = createLikert({ values, pageName: 'side1', layouts: layoutsWith([]) });
+    expect(children.map((c) => c.key)).toEqual(['lett-a-forsta', 'fikk-svar']);
+  });
+
   it('gives "Don\'t know" a value that is not a number', () => {
     const { parent } = createLikert({ values, pageName: 'side1', layouts: layoutsWith([]) });
     expect(parent.options.at(-1).value).toBe(DONT_KNOW_VALUE);

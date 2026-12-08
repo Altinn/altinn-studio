@@ -61,7 +61,7 @@ export type NewLikertValues = {
  * the tables ask. The list is added once, the first time a table is added, and is not changed when
  * questions are written, reworded, moved or removed. Its values are filled in when the form is
  * filled in: one element per table, found by its category, with the language the user filled in,
- * and each question's id, text and answer.
+ * and each question's key (saved as id), text and answer.
  */
 export const LIKERT_MODEL_FIELD = 'likert';
 
@@ -117,8 +117,24 @@ export function getCategory(component: LayoutComponent): string {
 
 /** A category from the heading, in lower case with hyphens, and a number if it is taken. */
 export function suggestCategory(title: string, taken: string[]): string {
+  return toSlug(title, taken, 'skala');
+}
+
+/**
+ * The key that identifies a question in the saved data, made from its text. It is unique in the
+ * table and stays when the text is reworded, so the receiver can follow the question over time.
+ */
+export function suggestQuestionKey(text: string, taken: string[]): string {
+  return toSlug(text, taken, 'sporsmal');
+}
+
+export function getQuestionKey(question: LayoutComponent): string {
+  return typeof question.key === 'string' ? question.key : '';
+}
+
+function toSlug(text: string, taken: string[], fallback: string): string {
   const base =
-    title
+    text
       .toLowerCase()
       .replace(/æ/g, 'ae')
       .replace(/ø/g, 'o')
@@ -129,10 +145,10 @@ export function suggestCategory(title: string, taken: string[]): string {
       .replace(/^-+|-+$/g, '')
       .split('-')
       .slice(0, 5)
-      .join('-') || 'skala';
-  let category = base;
-  for (let n = 2; taken.includes(category); n++) category = `${base}-${n}`;
-  return category;
+      .join('-') || fallback;
+  let slug = base;
+  for (let n = 2; taken.includes(slug); n++) slug = `${base}-${n}`;
+  return slug;
 }
 
 /** The texts of the options in the edited language, with "Don't know" last if chosen. */
@@ -203,6 +219,7 @@ export function createLikert({ values, pageName, layouts, dataType }: CreateLike
   if (values.includeDontKnow) parent.columns = dontKnowColumns;
 
   const takenIds = new Set<string>([parentId]);
+  const takenKeys: string[] = [];
   const children = values.questions.map((question) => {
     let childId: string;
     do {
@@ -211,7 +228,9 @@ export function createLikert({ values, pageName, layouts, dataType }: CreateLike
     takenIds.add(childId);
     const titleKey = key(childId, 'title');
     texts[titleKey] = question;
-    return createQuestion(childId, titleKey);
+    const questionKey = suggestQuestionKey(question, takenKeys);
+    takenKeys.push(questionKey);
+    return createQuestion(childId, titleKey, questionKey);
   });
 
   parent.children = children.map(({ id }) => id);
@@ -219,11 +238,11 @@ export function createLikert({ values, pageName, layouts, dataType }: CreateLike
 }
 
 /**
- * A question row: only its text. It has no field of its own; the table saves its id, text and
- * answer in the list when the form is filled in.
+ * A question row: its text and its key. It has no field of its own; the table saves its key, text
+ * and answer in the list when the form is filled in.
  */
-export function createQuestion(id: string, titleKey: string): LayoutComponent {
-  return { id, type: LIKERT_ITEM_TYPE, textResourceBindings: { title: titleKey } };
+export function createQuestion(id: string, titleKey: string, key: string): LayoutComponent {
+  return { id, type: LIKERT_ITEM_TYPE, key, textResourceBindings: { title: titleKey } };
 }
 
 /** Options numbered from 1, with "Don't know" last if chosen. */

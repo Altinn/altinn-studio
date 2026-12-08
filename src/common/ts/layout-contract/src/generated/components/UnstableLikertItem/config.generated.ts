@@ -4,6 +4,7 @@ import { ComponentBase } from '@app/layout-contract/generated/common.generated';
 export interface CompUnstableLikertItemExternal extends ComponentBase {
   type: 'UnstableLikertItem';
   textResourceBindings?: { title?: ExprValToActualOrExpr<ExprVal.String> };
+  key: string;
   dataModelBindings?: undefined;
 }
 
@@ -35,4 +36,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 828c7485612415f7891e82c5f4afcb42773d3d6fffc99b519d60de368b16bab5
+// Source hash: 1fd2011bdb6b404e35d14be5eb2b5f5972089a1e641ba51d22da2bf76208d1c9

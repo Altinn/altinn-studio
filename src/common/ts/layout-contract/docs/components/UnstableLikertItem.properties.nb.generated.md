@@ -35,3 +35,15 @@ Komponenten støtter også de [felles komponentegenskapene](../common-properties
   </summary>
   <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Spørsmålet.</div></div>
 </details>
+
+<details class="card adocs-expand adocs-expand-small component-property" id="key">
+  <summary class="component-property-summary">
+    <span class="component-property-chevron" aria-hidden="true"></span>
+    <span class="component-property-name" title="key">key</span>
+    <span class="component-property-summary-meta">
+      <span class="component-property-required is-required">Påkrevd</span>
+      <span class="component-property-type" title="string">Type: <span class="component-property-value">string</span></span>
+    </span>
+  </summary>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Kjenner igjen spørsmålet i dataene som lagres, også når teksten skrives om. Unik i tabellen.</div></div>
+</details>

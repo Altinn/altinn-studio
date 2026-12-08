@@ -16,6 +16,7 @@ import {
   findScaleChoice,
   getCategory,
   getLikertCategories,
+  getQuestionKey,
   LIKERT_MODEL_FIELD,
   scaleChoices,
 } from '../../utils/likertUtils';
@@ -302,45 +303,31 @@ function QuestionsSection({ component }: LikertSettingsProps): ReactElement {
  */
 function ReceiverSection({ component }: LikertSettingsProps): ReactElement | null {
   const { t } = useTranslation();
-  const id = useId();
   const { dataModel, texts, layouts } = useAppBuilder();
   const { updateComponent } = usePageEditing();
   const likert = useLikertQuestions(component);
   const category = getCategory(component);
-  const [draft, setDraft] = useState<string>(category);
-  const [error, setError] = useState<string>();
   if (!dataModel) return null;
 
-  const otherCategories = getLikertCategories(layouts).filter((c) => c !== category);
+  const questionText = (question: LayoutComponent): string => {
+    const key = getTextKey(question, 'title');
+    return (key && texts[key]) || '';
+  };
+  const questionKeys = likert.questions.map(getQuestionKey);
   const firstOption = getInlineOptions(component)[0];
   const example = {
     [LIKERT_MODEL_FIELD]: [
       {
         category,
         language: EDITOR_LANGUAGE,
-        questions: likert.questions.slice(0, 2).map((question) => {
-          const key = getTextKey(question, 'title');
-          return {
-            id: question.id,
-            text: (key && texts[key]) || '',
-            answer: firstOption ? String(firstOption.value) : '1',
-            answerText: firstOption ? (texts[firstOption.label] ?? '') : '',
-          };
-        }),
+        questions: likert.questions.slice(0, 2).map((question) => ({
+          id: getQuestionKey(question),
+          text: questionText(question),
+          answer: firstOption ? String(firstOption.value) : '1',
+          answerText: firstOption ? (texts[firstOption.label] ?? '') : '',
+        })),
       },
     ],
-  };
-
-  const save = (): void => {
-    const value = draft.trim();
-    if (!value) return setError(t('app_builder.likert.category_missing'));
-    if (otherCategories.includes(value)) {
-      return setError(t('app_builder.likert.category_taken', { category: value }));
-    }
-    setError(undefined);
-    if (value !== category) {
-      updateComponent(component.id, (current) => setProperty(current, 'category', value));
-    }
   };
 
   return (
@@ -352,28 +339,94 @@ function ReceiverSection({ component }: LikertSettingsProps): ReactElement | nul
       <pre className={classes.example} aria-label={t('app_builder.likert.receiver_example_label')}>
         {JSON.stringify(example, null, 2)}
       </pre>
-      <div className={classes.category}>
-        <label className='ds-label' htmlFor={`${id}-category`}>
-          {t('app_builder.likert.category')}
-        </label>
-        <span id={`${id}-category-hint`} className={classes.quiet}>
-          {t('app_builder.likert.category_hint')}
-        </span>
-        <input
-          id={`${id}-category`}
-          className='ds-input'
-          value={draft}
-          aria-invalid={Boolean(error)}
-          aria-describedby={cn(`${id}-category-hint`, { [`${id}-category-error`]: error })}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={save}
+      <KeyField
+        label={t('app_builder.likert.category')}
+        hint={t('app_builder.likert.category_hint')}
+        value={category}
+        taken={getLikertCategories(layouts).filter((c) => c !== category)}
+        missingText={t('app_builder.likert.category_missing')}
+        takenText={(value) => t('app_builder.likert.category_taken', { category: value })}
+        onSave={(value) =>
+          updateComponent(component.id, (current) => setProperty(current, 'category', value))
+        }
+      />
+      <StudioParagraph data-size='xs' className={classes.quiet}>
+        {t('app_builder.likert.question_keys_hint')}
+      </StudioParagraph>
+      {likert.questions.map((question, index) => (
+        <KeyField
+          key={question.id}
+          label={questionText(question)}
+          value={questionKeys[index]}
+          taken={questionKeys.filter((_, i) => i !== index)}
+          missingText={t('app_builder.likert.question_key_missing')}
+          takenText={(value) => t('app_builder.likert.question_key_taken', { key: value })}
+          onSave={(value) =>
+            updateComponent(question.id, (current) => setProperty(current, 'key', value))
+          }
         />
-        {error && (
-          <span id={`${id}-category-error`} className={classes.error}>
-            {error}
-          </span>
-        )}
-      </div>
+      ))}
     </Collapsible>
+  );
+}
+
+type KeyFieldProps = {
+  label: string;
+  hint?: string;
+  value: string;
+  /** Keys used elsewhere, which this one must differ from. */
+  taken: string[];
+  missingText: string;
+  takenText: (value: string) => string;
+  onSave: (value: string) => void;
+};
+
+/** A key that tells something apart in the saved data: saved on blur when it is filled in and free. */
+function KeyField({
+  label,
+  hint,
+  value,
+  taken,
+  missingText,
+  takenText,
+  onSave,
+}: KeyFieldProps): ReactElement {
+  const id = useId();
+  const [draft, setDraft] = useState<string>(value);
+  const [error, setError] = useState<string>();
+
+  const save = (): void => {
+    const trimmed = draft.trim();
+    if (!trimmed) return setError(missingText);
+    if (taken.includes(trimmed)) return setError(takenText(trimmed));
+    setError(undefined);
+    if (trimmed !== value) onSave(trimmed);
+  };
+
+  return (
+    <div className={classes.category}>
+      <label className='ds-label' htmlFor={id}>
+        {label}
+      </label>
+      {hint && (
+        <span id={`${id}-hint`} className={classes.quiet}>
+          {hint}
+        </span>
+      )}
+      <input
+        id={id}
+        className='ds-input'
+        value={draft}
+        aria-invalid={Boolean(error)}
+        aria-describedby={cn({ [`${id}-hint`]: hint, [`${id}-error`]: error }) || undefined}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={save}
+      />
+      {error && (
+        <span id={`${id}-error`} className={classes.error}>
+          {error}
+        </span>
+      )}
+    </div>
   );
 }

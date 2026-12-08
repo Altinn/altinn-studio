@@ -2,7 +2,13 @@ import { useAppBuilder } from '../contexts/AppBuilderContext';
 import { usePageEditing } from '../components/PageEditing/PageEditingContext';
 import type { LayoutComponent, PageLayout } from '../types';
 import { getChildComponents, moveComponent, removeComponent } from '../utils/layoutUtils';
-import { addQuestionToLikert, createQuestion, LIKERT_ITEM_TYPE } from '../utils/likertUtils';
+import {
+  addQuestionToLikert,
+  createQuestion,
+  getQuestionKey,
+  LIKERT_ITEM_TYPE,
+  suggestQuestionKey,
+} from '../utils/likertUtils';
 import { generateComponentId } from '../utils/newComponentUtils';
 
 export type LikertQuestions = {
@@ -28,6 +34,7 @@ export function useLikertQuestions(likert: LayoutComponent): LikertQuestions {
   const addQuestions = async (texts: string[]): Promise<void> => {
     if (texts.length === 0) return;
     const takenIds = new Set<string>();
+    const takenKeys = questions.map(getQuestionKey);
     let updated = layout;
     const newTexts: Record<string, string> = {};
     texts.forEach((text) => {
@@ -38,7 +45,9 @@ export function useLikertQuestions(likert: LayoutComponent): LikertQuestions {
       takenIds.add(id);
       const titleKey = `${pageName}.${id}.title`;
       newTexts[titleKey] = text;
-      updated = addQuestionToLikert(updated, likert.id, createQuestion(id, titleKey));
+      const key = suggestQuestionKey(text, takenKeys);
+      takenKeys.push(key);
+      updated = addQuestionToLikert(updated, likert.id, createQuestion(id, titleKey, key));
     });
     saveTexts(newTexts);
     saveLayout(updated);

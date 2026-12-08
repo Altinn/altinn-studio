@@ -12884,6 +12884,15 @@ const generatedContract = {
           },
           required: false,
         },
+        key: {
+          type: 'string',
+          title: { en: 'Key', nb: 'Nøkkel' },
+          description: {
+            en: 'Identifies the question in the saved data, also when its text is reworded. Unique in the table.',
+            nb: 'Kjenner igjen spørsmålet i dataene som lagres, også når teksten skrives om. Unik i tabellen.',
+          },
+          required: true,
+        },
       },
     },
     Video: {

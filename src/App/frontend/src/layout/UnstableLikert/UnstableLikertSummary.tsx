@@ -37,7 +37,7 @@ function Summary({ targetBaseComponentId }: Summary2Props) {
     Expressions.UnstableLikert.textResourceBindings.title,
   );
   const required = useEvalExpression(config.required, Expressions.UnstableLikert.required);
-  const answered = questions.filter((question) => answers[question.id]);
+  const answered = questions.filter((question) => answers[question.key]);
   useReportSummaryRender(
     answered.length > 0
       ? SummaryContains.SomeUserContent
@@ -67,7 +67,7 @@ function Summary({ targetBaseComponentId }: Summary2Props) {
               key={question.id}
               style={{ display: 'block' }}
             >
-              <Lang id={question.title} />: <Lang id={labelFor(answers[question.id])} />
+              <Lang id={question.title} />: <Lang id={labelFor(answers[question.key])} />
             </span>
           ))
         }

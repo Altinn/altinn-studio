@@ -63,7 +63,9 @@ export class UnstableLikert extends UnstableLikertDef {
       defaultValue: false,
     });
     const answers = getAnswers(readDataFromState(formState, component.dataModelBindings?.group), component.category);
-    if (!required || component.children.every((id) => answers[id])) {
+    const lookups = expressionDataSources.layout.getLookups();
+    const keys = component.children.map((id) => lookups?.getComponent(id, 'UnstableLikertItem').key);
+    if (!required || keys.every((key) => key && answers[key])) {
       return [];
     }
     return [
