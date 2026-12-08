@@ -106,7 +106,8 @@ elements as they were before the save, so an element the step deleted or replace
 lists it. The step still reads what its first attempt read, and its save reaches the replay.
 
 The state carries the instance's data models unless `AppSettings.CacheFormDataInWorkflowState` is off. When not set, it
-is on only in development and test environments. Without them, a callback reads each data model it needs the same way,
+is on only in development, where the engine's dashboard can then show what each step did to the data models. Staging
+environments such as TT02 leave them out, as production does. Without them, a callback reads each data model it needs the same way,
 by the blob version the state lists, which keeps the data models out of the engine's database. A data model without a
 blob version stays in the state, since a step that runs again after its save was committed would otherwise read what
 that save wrote.
