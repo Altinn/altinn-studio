@@ -369,8 +369,10 @@ internal sealed class ProjectFileRewriter
         package.Element("Version")?.SetValue(version);
     }
 
-    /// <summary>The conditions on a reference and the elements around it, which decide when it applies.</summary>
-    /// <summary>A package reference's metadata, such as <c>PrivateAssets</c>, other than its name, version and condition.</summary>
+    /// <summary>
+    /// A package reference's metadata, such as <c>PrivateAssets</c>, other than its name, version and condition. A
+    /// metadata element's own condition is part of it.
+    /// </summary>
     private static string Metadata(XElement package) =>
         string.Join(
             ";",
@@ -382,11 +384,16 @@ internal sealed class ProjectFileRewriter
                     package
                         .Elements()
                         .Where(e => e.Name.LocalName != "Version")
-                        .Select(e => $"{e.Name.LocalName}={e.Value.Trim()}")
+                        .Select(e =>
+                            e.Attribute("Condition")?.Value.Trim() is { } condition
+                                ? $"{e.Name.LocalName}[{condition}]={e.Value.Trim()}"
+                                : $"{e.Name.LocalName}={e.Value.Trim()}"
+                        )
                 )
                 .Order(StringComparer.OrdinalIgnoreCase)
         );
 
+    /// <summary>The conditions on a reference and the elements around it, which decide when it applies.</summary>
     private static string EffectiveCondition(XElement element) =>
         string.Join(
             " and ",

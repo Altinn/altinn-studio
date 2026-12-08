@@ -31,7 +31,7 @@ internal sealed class ServiceTaskExecuteMigration
     private const string StageContextName = "StageContext";
     private const string ResultName = PipelineApi.ServiceTaskResult;
     private const string ExecuteName = "Execute";
-    private const string AbortFactory = "FailedAbortProcessNext";
+    internal const string AbortFactory = "FailedAbortProcessNext";
     private const string PermanentFactory = "FailedPermanent";
 
     private static readonly string _definition =
@@ -39,6 +39,9 @@ internal sealed class ServiceTaskExecuteMigration
         + $"pipeline.{PipelineApi.Stage}({ExecuteName});";
 
     private readonly CSharpSourceScanner _scanner;
+
+    /// <summary>Marks each <c>FailedAbortProcessNext()</c> call this migration made a <c>FailedPermanent</c> call.</summary>
+    internal static SyntaxAnnotation ConvertedAbortCall => FileRewriter.Failure;
 
     public ServiceTaskExecuteMigration(CSharpSourceScanner scanner)
     {
@@ -497,7 +500,12 @@ internal sealed class ServiceTaskExecuteMigration
                 .Select(static node =>
                     node switch
                     {
-                        BaseNamespaceDeclarationSyntax ns => ns.Name.ToString(),
+                        BaseNamespaceDeclarationSyntax ns => string.Join(
+                            ".",
+                            ns.Name.DescendantNodesAndSelf()
+                                .OfType<IdentifierNameSyntax>()
+                                .Select(static name => name.Identifier.ValueText)
+                        ),
                         TypeDeclarationSyntax t => $"{t.Identifier.ValueText}`{t.Arity}",
                         _ => null,
                     }
@@ -541,16 +549,19 @@ internal sealed class ServiceTaskExecuteMigration
                 .Where(type => partialTaskNames.Contains(TypeKey(type)))
                 .ToHashSet();
 
-            GlobalPipelineUsing = files
+            GlobalUsings = files
                 .SelectMany(static file => file.Root.Usings)
-                .Any(static directive =>
-                    directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)
-                    && directive.Alias is null
-                    && directive.Name?.ToString() is V8Namespace or PipelineApi.Namespace
-                );
+                .Where(static directive => directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+                .ToList();
+            GlobalPipelineUsing = GlobalUsings.Any(static directive =>
+                directive.Alias is null && directive.Name?.ToString() is V8Namespace or PipelineApi.Namespace
+            );
         }
 
         public bool DeclaresInterface { get; }
+
+        /// <summary>The <c>global using</c> directives in all the app's files, which apply in every file.</summary>
+        public IReadOnlyList<UsingDirectiveSyntax> GlobalUsings { get; }
 
         public bool DeclaresContext { get; }
 
@@ -803,11 +814,16 @@ internal sealed class ServiceTaskExecuteMigration
                 : UsingsInScope(name)
                     .Any(static directive => directive.Alias?.Name.Identifier.ValueText == ContextName);
 
-        /// <summary>The usings that apply where the node is: the file's, and those of the namespaces around it.</summary>
+        /// <summary>
+        /// The usings that apply where the node is: the app's global ones, the file's, and those of the namespaces
+        /// around it.
+        /// </summary>
         private IEnumerable<UsingDirectiveSyntax> UsingsInScope(SyntaxNode node) =>
-            file.Root.Usings.Concat(
-                node.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(static block => block.Usings)
-            );
+            app
+                .GlobalUsings.Concat(file.Root.Usings)
+                .Concat(
+                    node.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(static block => block.Usings)
+                );
 
         private bool IsContext(SimpleNameSyntax name) =>
             _semanticModel is { } semanticModel

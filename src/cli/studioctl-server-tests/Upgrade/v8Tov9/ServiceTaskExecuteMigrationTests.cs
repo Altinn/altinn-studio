@@ -871,6 +871,143 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
     }
 
     [Fact]
+    public void LeavesAFactoryCallThroughAGlobalAliasInAnotherFileWithoutACompilation()
+    {
+        Write("App/Code/Aliases.cs", "global using ServiceTaskResult = Altinn.App.Code.AppResult;\n");
+        var path = Write(
+            "App/Code/Results.cs",
+            """
+            namespace Altinn.App.Code;
+
+            public static class Results
+            {
+                public static object Abort() => ServiceTaskResult.FailedAbortProcessNext();
+            }
+            """
+        );
+
+        Migrate(Scanner(semantic: false));
+
+        Assert.Contains("ServiceTaskResult.FailedAbortProcessNext()", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GroupsThePartsOfATaskWhoseNamespaceIsWrittenWithAnAtWithoutACompilation()
+    {
+        Write(
+            "App/Code/First.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.First;
+
+            public partial class Work : IServiceTask
+            {
+                public string Type => "work";
+
+                Task<ServiceTaskResult> IServiceTask.Execute(ServiceTaskContext context) => Run();
+            }
+            """
+        );
+        var second = Write(
+            "App/Code/Second.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.@First;
+
+            public partial class Work
+            {
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) => Run();
+
+                private static Task<ServiceTaskResult> Run() =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic: false));
+
+        Assert.Contains(
+            Texts(result, UpgradeMessageStatus.Todo),
+            todo => todo.Contains("more than one Execute with one parameter", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain("DefineExecute", File.ReadAllText(second), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheResultDetectorReportsAnAbortCallTheMigrationLeftAtItsLine()
+    {
+        Write("App/Code/FailServiceTask.cs", FailServiceTask);
+        var scanner = Scanner(semantic: true);
+        Write(
+            "App/Code/Excluded.cs",
+            $$"""
+            using {{V8Namespace}};
+            using static {{V8Namespace}}.ServiceTaskResult;
+
+            namespace Altinn.App.Code;
+
+            public static class Excluded
+            {
+                public static object Abort() => ServiceTaskResult.FailedAbortProcessNext();
+
+                public static object Again() =>
+                    FailedAbortProcessNext();
+            }
+            """
+        );
+
+        Migrate(scanner);
+        var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
+
+        var warnings = Texts(result, UpgradeMessageStatus.Warning)
+            .Where(text => text.Contains("Excluded.cs", StringComparison.Ordinal))
+            .ToList();
+        Assert.Contains(
+            warnings,
+            text => text.Contains("App/Code/Excluded.cs:11: FailedAbortProcessNext", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain(warnings, text => text.Contains("App/Code/Excluded.cs:8:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheResultDetectorLeavesOutAPortedAbortCallBesideTheAppsOwnOfThatName()
+    {
+        Write(
+            "App/Code/Results.cs",
+            $$"""
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public static class Own
+            {
+                public static object FailedAbortProcessNext() => new();
+            }
+
+            public static class Results
+            {
+                public static ServiceTaskResult Abort() => ServiceTaskResult.FailedAbortProcessNext();
+
+                public static object Other() => Own.FailedAbortProcessNext();
+            }
+            """
+        );
+        var scanner = Scanner(semantic: true);
+
+        Migrate(scanner);
+        var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
+
+        Assert.DoesNotContain(
+            Texts(result, UpgradeMessageStatus.Warning),
+            text => text.Contains("Results.cs", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
     public void PortsPartialTasksOfTheSameNameInDifferentNamespacesWithoutACompilation()
     {
         string Task(string ns) =>
