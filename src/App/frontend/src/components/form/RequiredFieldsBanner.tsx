@@ -7,9 +7,8 @@ import { Lang } from 'src/features/language/Lang';
 import { usePageHasVisibleRequiredValidations } from 'src/features/validation/validationHooks';
 
 /**
- * Explains the asterisk on required fields when `requiredIndicatorStyle` is `asterisk`. It shows on every page with a
- * component whose `required` is anything but `false`, even when an expression evaluates to false or the component is
- * hidden. A banner on a page without a visible asterisk is harmless, while an asterisk without the banner leaves users
+ * Explains the asterisk when `requiredIndicatorStyle` is `asterisk`. It shows on every page where an asterisk could
+ * appear, meaning a component's `required` is not `false`, because an asterisk without the banner leaves users
  * guessing what it means.
  */
 export function RequiredFieldsBanner({ pageKey }: { pageKey: string }) {
