@@ -628,4 +628,87 @@ public sealed class ProjectFileRewriterTests : IDisposable
         Assert.Equal("'$(UseFiks)' == 'true'", references[1].Attribute("Condition")?.Value);
         Assert.Equal("'$(Configuration)' == 'Release'", references[1].Parent?.Attribute("Condition")?.Value);
     }
+
+    [Fact]
+    public async Task ConvertToProjectReferences_KeepsAliases()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.12.0" />
+                <PackageReference Include="Altinn.App.Clients.Fiks" Version="8.12.18" Aliases="FiksClient">
+                  <PrivateAssets>all</PrivateAssets>
+                </PackageReference>
+              </ItemGroup>
+            </Project>
+            """
+        );
+        foreach (var package in new[] { "Altinn.App.Api", "Altinn.App.Clients.Fiks" })
+            _app.Write($"../src/App/backend/src/{package}/{package}.csproj", "<Project />");
+
+        await new ProjectFileRewriter(path, targetFramework: "net11.0").ConvertToProjectReferences(
+            _app.Root,
+            TestContext.Current.CancellationToken
+        );
+
+        var references = XDocument.Load(path).Descendants("ProjectReference").ToList();
+        Assert.Null(references[0].Attribute("Aliases"));
+        Assert.Equal("FiksClient", references[1].Attribute("Aliases")?.Value);
+        Assert.Equal("all", references[1].Element("PrivateAssets")?.Value);
+    }
+
+    [Fact]
+    public async Task Upgrade_LeavesOutMetadataWhoseConditionOverlapsTheReleasedReferences()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.12.18">
+                  <Aliases Condition="'$(Configuration)' == 'Release'">Released</Aliases>
+                </PackageReference>
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.1">
+                  <Aliases>Preview</Aliases>
+                </PackageReference>
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        var builds = await new ProjectFileRewriter(
+            path,
+            targetVersion: "9.0.0-preview.16",
+            targetFramework: "net11.0"
+        ).Upgrade(cancellationToken: TestContext.Current.CancellationToken);
+
+        var reference = Assert.Single(XDocument.Load(path).Descendants("PackageReference"));
+        Assert.Equal(["Released"], reference.Elements("Aliases").Select(e => e.Value));
+        Assert.Equal(["Aliases=Preview"], Assert.Single(builds).LeftOut);
+    }
+
+    [Fact]
+    public async Task Upgrade_ReportsTheVersionOfTheReleasedReferenceAPullRequestBuildJoins()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="9.1.0-preview.1" />
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="9.0.0-preview.16-pr.1" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        var builds = await new ProjectFileRewriter(path, targetVersion: "9.0.0", targetFramework: "net11.0").Upgrade(
+            preserveNewerPackageVersions: true,
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal("9.1.0-preview.1", Assert.Single(builds).ReleasedVersion);
+    }
 }

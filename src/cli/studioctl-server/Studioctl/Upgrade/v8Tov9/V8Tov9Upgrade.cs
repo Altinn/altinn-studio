@@ -598,13 +598,15 @@ internal static class V8Tov9Upgrade
                 foreach (var build in released)
                 {
                     var name = ProjectFileRewriter.AppPackageName(build.Package);
-                    var after = PinnedPackageVersion.Parse(build.Version) is { } version && version > target;
+                    var releasedVersion = build.ReleasedVersion ?? targetVersion;
+                    var releasedPin = PinnedPackageVersion.Parse(releasedVersion) ?? target;
+                    var after = PinnedPackageVersion.Parse(build.Version) is { } version && version > releasedPin;
                     var replacedText = after
-                        ? $"{build.Package} {build.Version} is a pull request build of a version after {targetVersion}. "
-                            + $"Replaced it with the released {name} {targetVersion}, which does not have that pull "
+                        ? $"{build.Package} {build.Version} is a pull request build of a version after {releasedVersion}. "
+                            + $"Replaced it with the released {name} {releasedVersion}, which does not have that pull "
                             + "request's changes. Set a release that has them, if the app needs them."
                         : $"{build.Package} {build.Version} is a pull request build. Replaced it with the released "
-                            + $"{name} {targetVersion}, which has that pull request's changes only if it was merged "
+                            + $"{name} {releasedVersion}, which has that pull request's changes only if it was merged "
                             + "before that release.";
                     if (build.LeftOut.Count > 0)
                     {
