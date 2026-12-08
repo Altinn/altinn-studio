@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 
@@ -12,8 +14,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessRewiring;
 /// with a <c>reject</c> branch and one other, the feedback task on the other branch, and after it either the next
 /// element or a second such gateway. The second gateway goes too, when its <c>reject</c> branch leads where the first
 /// one's does, so a failed receipt still ends up there. The branch that led to the feedback task then leads to what
-/// followed it. Any other shape, or a feedback task that data types, settings, a UI folder or code refer to, is left for the
-/// feedback task advisory to report.
+/// followed it. Any other shape, or a feedback task that data types, settings, policy rules, a UI folder or code refer to,
+/// is left for the feedback task advisory to report. So is one between gateways when the app's errorHandling.action is
+/// not <c>reject</c>: the gateways route on <c>reject</c>, and a failed archiving would take their other branch.
 /// </summary>
 internal static class FiksArkivFeedbackTaskMigration
 {
@@ -30,6 +33,7 @@ internal static class FiksArkivFeedbackTaskMigration
 
         var removed = new List<string>();
         var removedTasks = new List<string>();
+        var errorAction = OtherErrorAction(process.AppFolder);
         var fiksTaskIds = process
             .ServiceTasks()
             .Where(t => ProcessXml.TaskType(t) == "fiksArkiv")
@@ -43,6 +47,18 @@ internal static class FiksArkivFeedbackTaskMigration
                 || IsReferenced(process, removal.Feedback)
             )
                 continue;
+
+            if (errorAction is { } action && removal.Into.Attribute("sourceRef")?.Value != fiksTaskId)
+            {
+                messages.Todo(
+                    $"Left the feedback task '{ProcessXml.Id(removal.Feedback)}' after the Fiks Arkiv service task "
+                        + $"'{fiksTaskId}' in {ProcessXml.ProcessPath}: errorHandling.action in {action.File} is "
+                        + $"'{action.Value}', and the gateways around the feedback task route on 'reject'. In v9 the "
+                        + $"Fiks Arkiv task ends with '{action.Value}' when the archiving fails. Route that action "
+                        + "where a failed archiving should go, and remove the feedback task."
+                );
+                continue;
+            }
 
             removedTasks.Add($"'{ProcessXml.Id(removal.Feedback)}'");
             var description = Apply(process, fiksTask, removal);
@@ -178,6 +194,16 @@ internal static class FiksArkivFeedbackTaskMigration
         if (otherElements.Any(e => e.Value.Trim() == id))
             return true;
 
+        var policyValue = new Regex($@">\s*{Regex.Escape(id)}\s*<", RegexOptions.None, TimeSpan.FromSeconds(1));
+        var policies = Path.Combine(appFolder, "config", "authorization");
+        if (
+            Directory.Exists(policies)
+            && Directory
+                .EnumerateFiles(policies, "*.xml", SearchOption.AllDirectories)
+                .Any(file => policyValue.IsMatch(File.ReadAllText(file)))
+        )
+            return true;
+
         var quoted = $"\"{id}\"";
         return Directory
             .EnumerateFiles(appFolder, "*", SearchOption.AllDirectories)
@@ -188,6 +214,66 @@ internal static class FiksArkivFeedbackTaskMigration
                     .Any(part => part is "bin" or "obj")
             )
             .Any(file => File.ReadAllText(file).Contains(quoted, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The errorHandling.action an appsettings file sets, when it is not <c>reject</c>. The Fiks Arkiv task ends with
+    /// it when the archiving fails.
+    /// </summary>
+    private static (string File, string Value)? OtherErrorAction(string appFolder)
+    {
+        var options = new JsonDocumentOptions
+        {
+            CommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true,
+        };
+        foreach (var file in Directory.EnumerateFiles(appFolder, "appsettings*.json", SearchOption.TopDirectoryOnly))
+        {
+            JsonDocument document;
+            try
+            {
+                document = JsonDocument.Parse(File.ReadAllText(file), options);
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+
+            using (document)
+            {
+                if (ErrorActionIn(document.RootElement) is { } action && action != "reject")
+                    return (Path.GetFileName(file), action);
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ErrorActionIn(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Array)
+            return element.EnumerateArray().Select(ErrorActionIn).FirstOrDefault(a => a is not null);
+        if (element.ValueKind != JsonValueKind.Object)
+            return null;
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (
+                property.Name.Equals("errorHandling", StringComparison.OrdinalIgnoreCase)
+                && property.Value.ValueKind == JsonValueKind.Object
+                && property
+                    .Value.EnumerateObject()
+                    .FirstOrDefault(p => p.Name.Equals("action", StringComparison.OrdinalIgnoreCase))
+                    is { Value.ValueKind: JsonValueKind.String } action
+                && !string.IsNullOrWhiteSpace(action.Value.GetString())
+            )
+                return action.Value.GetString();
+
+            if (ErrorActionIn(property.Value) is { } nested)
+                return nested;
+        }
+
+        return null;
     }
 
     private static string Apply(ProcessXml process, XElement fiksTask, Removal removal)

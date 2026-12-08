@@ -25,13 +25,13 @@ internal static class V8PackageCheck
     {
         var messages = new List<UpgradeMessage>();
         var references = PackageReferences(projectFile);
-        var coreVersion = references.GetValueOrDefault("Altinn.App.Core");
+        var coreVersion = references.GetValueOrDefault("Altinn.App.Core")?.LastOrDefault(v => v is not null);
         var moveTo = coreVersion is null ? "the v9 version" : coreVersion;
         var reported = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (id, version) in references)
+        foreach (var (id, versions) in references)
         {
-            if (IsAppPackage(id) && version is not null && IsBeforeV9(version))
+            if (IsAppPackage(id) && versions.FirstOrDefault(v => v is not null && IsBeforeV9(v)) is { } version)
             {
                 reported[id] =
                     $"{id} {version} in {Path.GetFileName(projectFile)} is a v8 package. Move it to {moveTo}, the "
@@ -78,10 +78,13 @@ internal static class V8PackageCheck
     private static bool IsBeforeV9(string versionOrRange) =>
         VersionRange.TryParse(versionOrRange, out var range) && range.MinVersion is { } min && min.Major < TargetMajor;
 
-    /// <summary>The project's package references and the versions written on them, if any.</summary>
-    private static Dictionary<string, string?> PackageReferences(string projectFile)
+    /// <summary>
+    /// The project's package references and the versions written on each declaration, if any. A package can be declared
+    /// more than once, under different conditions.
+    /// </summary>
+    private static Dictionary<string, List<string?>> PackageReferences(string projectFile)
     {
-        var references = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var references = new Dictionary<string, List<string?>>(StringComparer.OrdinalIgnoreCase);
         foreach (
             var reference in XDocument
                 .Load(projectFile)
@@ -91,9 +94,12 @@ internal static class V8PackageCheck
         {
             if (reference.Attribute("Include")?.Value is not { } id)
                 continue;
-            references[id] =
+            if (!references.TryGetValue(id, out var versions))
+                references[id] = versions = [];
+            versions.Add(
                 reference.Attribute("Version")?.Value
-                ?? reference.Elements().FirstOrDefault(e => e.Name.LocalName == "Version")?.Value;
+                    ?? reference.Elements().FirstOrDefault(e => e.Name.LocalName == "Version")?.Value
+            );
         }
 
         return references;
@@ -106,7 +112,7 @@ internal static class V8PackageCheck
     /// </summary>
     private static List<(string Name, string Version, List<(string Id, string Range)> Dependencies)>? RestoredPackages(
         string projectFile,
-        Dictionary<string, string?> references
+        Dictionary<string, List<string?>> references
     )
     {
         var assetsFile = Path.Combine(Path.GetDirectoryName(projectFile) ?? "", "obj", "project.assets.json");
@@ -151,22 +157,31 @@ internal static class V8PackageCheck
     }
 
     /// <summary>
-    /// Whether the restore asked for the versions the project file now writes. A reference the restore did not see,
-    /// such as one in a Release-only item group, says nothing either way; Altinn.App.Core must be there.
+    /// Whether the restore asked for versions the project file now writes. A reference the restore did not see, such as
+    /// one in a Release-only item group, says nothing either way; Altinn.App.Core must be there. A package declared
+    /// under several conditions passes when the restore asked for one of its versions.
     /// </summary>
-    private static bool AsksForTheProjectsVersions(JsonNode? assets, Dictionary<string, string?> references)
+    private static bool AsksForTheProjectsVersions(JsonNode? assets, Dictionary<string, List<string?>> references)
     {
         var frameworks = (assets?["project"]?["frameworks"] as JsonObject)?.Select(f => f.Value).OfType<JsonObject>();
         var sawCore = false;
         foreach (var framework in frameworks ?? [])
         {
-            foreach (var (id, version) in references)
+            foreach (var (id, versions) in references)
             {
-                if (version is null || !NuGetVersion.TryParse(version, out var written))
+                var written = versions
+                    .Select(v => NuGetVersion.TryParse(v, out var parsed) ? parsed : null)
+                    .OfType<NuGetVersion>()
+                    .ToList();
+                if (written.Count == 0)
                     continue;
                 if (framework["dependencies"]?[id]?["version"]?.GetValue<string>() is not { } asked)
                     continue;
-                if (!VersionRange.TryParse(asked, out var range) || range.MinVersion != written)
+                if (
+                    !VersionRange.TryParse(asked, out var range)
+                    || range.MinVersion is not { } min
+                    || !written.Contains(min)
+                )
                     return false;
                 sawCore |= string.Equals(id, "Altinn.App.Core", StringComparison.OrdinalIgnoreCase);
             }

@@ -197,6 +197,10 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
     [InlineData("config/applicationmetadata.json", """{ "dataTypes": [{ "id": "receipt", "taskId": "Task_Wait" }] }""")]
     [InlineData("appsettings.json", """{ "FiksArkivSettings": { "Receipt": { "TaskId": "Task_Wait" } } }""")]
     [InlineData("logic/Receipt.cs", """class Receipt { const string Task = "Task_Wait"; }""")]
+    [InlineData(
+        "config/authorization/policy.xml",
+        """<xacml:AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">Task_Wait</xacml:AttributeValue>"""
+    )]
     public async Task LeavesAFeedbackTaskThatSomethingElseNames(string file, string content)
     {
         var process = TemplateProcess();
@@ -207,6 +211,43 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
 
         AssertProcess(process);
         Assert.Empty(result.Messages);
+    }
+
+    [Fact]
+    public async Task LeavesItWhenTheErrorActionIsNotReject()
+    {
+        var process = TemplateProcess();
+        WriteProcess(process);
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              // The error action
+              "FiksArkivSettings": { "ErrorHandling": { "Action": "archiveError" } },
+            }
+            """
+        );
+
+        var result = await Migrate();
+
+        AssertProcess(process);
+        Assert.StartsWith(
+            "Left the feedback task 'Task_Wait' after the Fiks Arkiv service task 'Task_Fiks' in "
+                + "config/process/process.bpmn: errorHandling.action in appsettings.json is 'archiveError'",
+            Assert.Single(result.Todos),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task RemovesItWhenTheErrorActionIsReject()
+    {
+        WriteProcess(TemplateProcess());
+        _app.Write("appsettings.json", """{ "FiksArkivSettings": { "errorHandling": { "action": "reject" } } }""");
+
+        var result = await Migrate();
+
+        Assert.Single(result.Warnings);
     }
 
     [Fact]

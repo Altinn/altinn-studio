@@ -129,6 +129,38 @@ public sealed class V8PackageCheckTests : IDisposable
     }
 
     [Fact]
+    public void ReadsARestoreOfOneOfAPackagesConditionalVersions()
+    {
+        _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Core" Version="9.0.0" Condition="'$(Configuration)' == 'Debug'" />
+                <PackageReference Include="Altinn.Codelists" Version="2.0.0" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(Configuration)' == 'Release'">
+                <PackageReference Include="Altinn.App.Core" Version="9.0.1" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        WriteAssets(
+            [("Altinn.App.Core", "[9.0.0, )"), ("Altinn.Codelists", "[2.0.0, )")],
+            ("Altinn.Codelists/2.0.0", """{ "Altinn.App.Core": "8.0.0" }""")
+        );
+
+        var (result, readRestore) = V8PackageCheck.Check(ProjectFile, readRestoreResult: true);
+
+        Assert.True(readRestore);
+        Assert.StartsWith(
+            "Altinn.Codelists 2.0.0 is built for v8",
+            Assert.Single(result.Todos),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public void LeavesOutARestoreFromBeforeTheUpgrade()
     {
         WriteProject(("Altinn.App.Core", "9.0.0"), ("Altinn.Codelists", "2.0.0"));
