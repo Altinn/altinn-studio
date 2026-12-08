@@ -186,28 +186,30 @@ Storage. The app signs the state with an HMAC.
 
 With `AppSettings.EncryptWorkflowEngineData` on, the app also encrypts the state, each step's command payload and
 each message it forwards into a mailbox with AES-GCM, under a key derived from the same app code. When not set, it is
-off in development and staging environments, such as localtest and TT02, and on in every other, including one whose
-name the app does not recognize. The engine's database and dashboard then show none of them in readable form. What the
-engine reads stays readable: the request context with the acting user, labels, defer reasons and error details. A
-forwarded message counts against the engine's mailbox size limit encrypted, which makes it about a third larger.
+off in development, such as localtest, and on in every other environment, TT02 included, so TT02 runs what production
+runs. An environment whose name the app does not recognize encrypts too. The engine's database and dashboard then show
+none of them in readable form. What the engine reads stays readable: the request context, labels, defer reasons and
+error details. The request context holds the callback token, which carries the acting user, so a person's national
+identity number stays readable there. A forwarded message counts against the engine's mailbox size limit encrypted,
+which makes it about a third larger.
 
 The same plaintext encrypts to the same value under the same app code, so a retried enqueue still matches the
-fingerprint the engine stored for its idempotency key. Encryption uses the newest app code only once it has been issued
-for an hour, so every pod has loaded it and all pods switch at the same moment. A retry can still land on a pod that
-encrypts differently: across that switch, or during a deploy that changes the setting. When the engine refuses a
-user's process-next as a conflict, the app rebuilds the request under each recent code and joins the workflow whose
-request one of them reproduces. It never rebuilds in plain form, so a retry whose first attempt was written plain,
-before a deploy turned encryption on, is refused as before. If a rebuild gets no answer, the outcome is unknown, and
-the user's next retry joins the workflow if it was accepted. A service task step that enqueues its successor finds an
-earlier attempt by the step's id, which is its idempotency key. A process-next a callback enqueues finds one by its
-idempotency key, labels and the workflow it depends on.
+fingerprint the engine stored for its idempotency key. The app signs and encrypts with the newest app code only once
+it has been issued for an hour, so every pod has loaded it and all pods switch at the same moment. A retry that crosses
+that switch, or a deploy that changes the setting, sends different bytes, and the engine refuses it as a conflict, as
+it refuses a different transition at the same instance version. The user sees the transition already happened when
+they reload. A service task step that enqueues its successor treats a workflow under its own step id, which is the
+idempotency key, as its earlier attempt, so a conflict there is not a failure; that also covers a redeploy that
+reshapes the pipeline. A process-next a callback enqueues finds its earlier attempt by its idempotency key, labels and
+the workflow it depends on.
 
 Only writing follows the setting. The app recognizes an encrypted value by its `enc.v1.` prefix and reads plain ones
 too, so turning it on or off does not break workflows in flight. A plain value that already starts with `enc.v1.` is
 encrypted even with the setting off, so it reads back unchanged. An encrypted command payload is bound to its instance
-and command, and a forwarded message to its delivery, so neither decrypts for another. Because plain values are still
-read, encryption keeps them confidential but does not show that they are intact. This protects data at rest in the
-engine, not from someone in the cluster, since app pods can read Storage.
+and command key, not to one step, and a forwarded message to its delivery, so neither decrypts on another instance or
+delivery. Because plain values are still read, encryption keeps the data confidential across instances but does not
+show that it is intact. This protects data at rest in the engine, not from someone in the cluster, since app pods can
+read Storage.
 
 A callback token, signed with the newest `WorkflowEngineCallback` app code from the
 [operator](../../../Runtime/operator/README.md), names the instance, the actor and the commands of the workflows in

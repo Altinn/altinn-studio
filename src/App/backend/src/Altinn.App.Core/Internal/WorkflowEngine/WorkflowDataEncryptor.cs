@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -20,8 +21,8 @@ internal enum WorkflowDataKind
 }
 
 /// <summary>
-/// Encrypts the callback state, command payloads and forwarded mailbox messages the app hands the workflow engine, so the engine's database does
-/// not hold them in readable form. The engine never parses either, so it needs no key.
+/// Encrypts the callback state, command payloads and forwarded mailbox messages the app hands the workflow engine, so
+/// the engine's database does not hold them in readable form. The engine parses none of them, so it needs no key.
 /// </summary>
 /// <remarks>
 /// Only writing follows <see cref="AppSettings.EncryptWorkflowEngineData"/>. Reading recognizes an encrypted value by
@@ -35,10 +36,9 @@ internal enum WorkflowDataKind
 /// comes with an equal plaintext, so reusing it reveals no more than that two values are the same.
 /// </para>
 /// <para>
-/// So that a retry also encrypts under the same code, encryption uses the newest code that has been issued for at
-/// least <see cref="CodeSettleTime"/>, by which time every pod has loaded it, and all pods switch at the same moment.
-/// A retry that still crosses the switch, or a change of the setting from on to off, is answered by
-/// <see cref="EarlierWriters"/>.
+/// Encryption uses the signing code, which all pods switch to at the same moment, so a retry encrypts under the same
+/// code unless it crosses that switch. Such a retry, or one across a deploy that changes the setting, is refused as a
+/// conflict, as a different transition at the same instance version is.
 /// </para>
 /// </remarks>
 internal sealed class WorkflowDataEncryptor
@@ -49,21 +49,11 @@ internal sealed class WorkflowDataEncryptor
     private const int NonceSize = 12;
     private const int TagSize = 16;
 
-    /// <summary>
-    /// How long a new code waits before encryption uses it: far longer than a mounted secret takes to reach every pod.
-    /// </summary>
-    internal static readonly TimeSpan CodeSettleTime = TimeSpan.FromHours(1);
-
     // Same skew as WorkflowStateSigner, so an encrypted value fails together with the state and the callback token.
     private static readonly TimeSpan _clockSkew = TimeSpan.FromMinutes(5);
 
-    // A request written up to a few minutes ago used one of these: the current code, the one before it, or the next
-    // one on a pod whose clock runs ahead.
-    private const int CodesAnEarlierWriterMayHaveUsed = 3;
-
     private readonly IWorkflowCallbackSecretProvider _secretProvider;
     private readonly TimeProvider _timeProvider;
-    private readonly AppCode? _pinnedCode;
 
     public WorkflowDataEncryptor(
         IWorkflowCallbackSecretProvider secretProvider,
@@ -74,24 +64,11 @@ internal sealed class WorkflowDataEncryptor
     {
         _secretProvider = secretProvider;
         _timeProvider = timeProvider ?? TimeProvider.System;
-        // An environment name the app does not recognize encrypts, so a misnamed production environment is covered.
+        // Only development is left readable, so staging runs what production runs. An environment name the app does
+        // not recognize encrypts, so a misnamed production environment is covered.
         EncryptsOnWrite =
             appSettings.Value.EncryptWorkflowEngineData
-            ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment)
-                is not (HostingEnvironment.Development or HostingEnvironment.Staging);
-    }
-
-    private WorkflowDataEncryptor(
-        IWorkflowCallbackSecretProvider secretProvider,
-        TimeProvider timeProvider,
-        bool encryptsOnWrite,
-        AppCode? pinnedCode
-    )
-    {
-        _secretProvider = secretProvider;
-        _timeProvider = timeProvider;
-        EncryptsOnWrite = encryptsOnWrite;
-        _pinnedCode = pinnedCode;
+            ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment) is not HostingEnvironment.Development;
     }
 
     /// <summary>Whether <see cref="Protect"/> encrypts.</summary>
@@ -126,58 +103,21 @@ internal sealed class WorkflowDataEncryptor
         string.Create(CultureInfo.InvariantCulture, $"{instanceGuid:N}:{commandKey.Length}:{commandKey}");
 
     /// <summary>
-    /// Encryptors that write as another pod of this app may have written a few minutes ago: under each recent code.
-    /// Rebuilding a request with each of them reproduces the bytes an earlier attempt sent, so a retry the engine
-    /// refused as a conflict can be matched to it. None writes plain values, so a rebuild never stores in readable form
-    /// what this pod would encrypt.
-    /// </summary>
-    public IEnumerable<WorkflowDataEncryptor> EarlierWriters()
-    {
-        // Every recent code, the current one included: the code this request was built with may not be current any
-        // more by the time its conflict arrives.
-        DateTimeOffset now = _timeProvider.GetUtcNow();
-        return _secretProvider
-            .GetValidationSecrets()
-            .Where(c => c.ExpiresAt > now)
-            .OrderByDescending(c => c.IssuedAt)
-            .Take(CodesAnEarlierWriterMayHaveUsed)
-            .Select(code => new WorkflowDataEncryptor(_secretProvider, _timeProvider, encryptsOnWrite: true, code))
-            .ToList();
-    }
-
-    /// <summary>
-    /// The newest code issued at least <see cref="CodeSettleTime"/> ago, or the signing code while none is, such as
-    /// right after the app's first code was issued.
-    /// </summary>
-    private AppCode CurrentCode()
-    {
-        if (_pinnedCode is not null)
-            return _pinnedCode;
-
-        AppCode signing = _secretProvider.GetSigningSecret();
-        DateTimeOffset now = _timeProvider.GetUtcNow();
-        return _secretProvider
-                .GetValidationSecrets()
-                .Where(c => c.ExpiresAt > now && c.IssuedAt <= now - CodeSettleTime)
-                .MaxBy(c => c.IssuedAt)
-            ?? signing;
-    }
-
-    /// <summary>
     /// <c>enc.v1.{base64url(code id)}.{base64url(nonce ‖ ciphertext ‖ tag)}</c>, AES-256-GCM under a key derived from
-    /// the current code (see <see cref="CodeSettleTime"/>), with everything before the ciphertext as associated data.
-    /// The nonce is the first bytes of an HMAC-SHA256 of the header and plaintext, under a key of its own.
+    /// the signing code, with everything before the ciphertext as associated data.
+    /// The nonce is the first bytes of an HMAC-SHA256 of the associated data's length, the associated data and the
+    /// plaintext, under a key of its own.
     /// </summary>
     /// <param name="plaintext">The value to encrypt.</param>
     /// <param name="kind">What the value is.</param>
     /// <param name="binding">
     /// What the value belongs to, such as one mailbox delivery. It goes into the nonce and the associated data but not
     /// the value, so equal plaintexts with other bindings encrypt differently and the value decrypts only with the
-    /// same binding. It must be self-delimiting, like a length-prefixed signing tag.
+    /// same binding.
     /// </param>
     public string Encrypt(string plaintext, WorkflowDataKind kind, string? binding = null)
     {
-        AppCode code = CurrentCode();
+        AppCode code = _secretProvider.GetSigningSecret();
         string header = $"{Marker}{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(code.Id))}.";
 
         byte[] plainBytes = Encoding.UTF8.GetBytes(plaintext);
@@ -194,6 +134,11 @@ internal sealed class WorkflowDataEncryptor
             )
         )
         {
+            // The length marks where the associated data ends, so no other split of the same bytes into binding and
+            // plaintext gives this nonce.
+            Span<byte> associatedDataLength = stackalloc byte[sizeof(int)];
+            BinaryPrimitives.WriteInt32BigEndian(associatedDataLength, headerBytes.Length);
+            hmac.AppendData(associatedDataLength);
             hmac.AppendData(headerBytes);
             hmac.AppendData(plainBytes);
             Span<byte> mac = stackalloc byte[HMACSHA256.HashSizeInBytes];

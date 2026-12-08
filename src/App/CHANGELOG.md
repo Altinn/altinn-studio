@@ -13,7 +13,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Added
 
 - `AppSettings.CacheFormDataInWorkflowState` decides whether the state an app hands the workflow engine carries the instance's data models. When not set, it is on in development and in staging environments such as TT02, and off in production, where each workflow callback reads them from Storage at the versions the state lists. ([#22189](https://github.com/Altinn/altinn-studio/pull/22189))
-- `AppSettings.EncryptWorkflowEngineData` encrypts the state, command payloads and mailbox messages an app hands the workflow engine, so its database holds none in readable form. The request context stays readable. When not set, it is off in development and staging and on elsewhere. Apps read encrypted and plain values, so changing it does not break running workflows. ([#22187](https://github.com/Altinn/altinn-studio/issues/22187))
+- `AppSettings.EncryptWorkflowEngineData` encrypts the state, command payloads and mailbox messages an app hands the workflow engine, so its database holds none in readable form. The request context stays readable. When not set, it is off in development and on elsewhere, TT02 included. Apps read encrypted and plain values, so changing it does not break running workflows. ([#22187](https://github.com/Altinn/altinn-studio/issues/22187))
 
 ### Changed
 
@@ -23,6 +23,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- A workflow callback no longer fails when it lands on a pod that has not yet loaded a newly issued app code. Apps start signing with a new code an hour after it is issued. ([#22193](https://github.com/Altinn/altinn-studio/pull/22193))
 - Deleting a data model, also through `DELETE .../data/{id}`, leaves the data values and presentation texts it feeds, as in v8. Earlier v9 previews cleared them. ([#22189](https://github.com/Altinn/altinn-studio/pull/22189))
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 

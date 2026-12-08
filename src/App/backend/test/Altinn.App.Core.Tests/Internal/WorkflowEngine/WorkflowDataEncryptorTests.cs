@@ -62,7 +62,7 @@ public class WorkflowDataEncryptorTests
     }
 
     [Fact]
-    public void Encrypt_OtherPlaintextOrKind_GivesAnotherNonce()
+    public void Encrypt_OtherPlaintextKindOrBinding_GivesAnotherNonce()
     {
         WorkflowDataEncryptor encryptor = Create(signing: _current, validation: [_current]);
 
@@ -71,9 +71,22 @@ public class WorkflowDataEncryptorTests
             Nonce(encryptor.Encrypt(Plaintext, WorkflowDataKind.CommandPayload)),
             Nonce(encryptor.Encrypt(Plaintext + " ", WorkflowDataKind.CommandPayload)),
             Nonce(encryptor.Encrypt(Plaintext, WorkflowDataKind.CallbackState)),
+            Nonce(encryptor.Encrypt(Plaintext, WorkflowDataKind.CommandPayload, binding: "one")),
+            Nonce(encryptor.Encrypt(Plaintext, WorkflowDataKind.CommandPayload, binding: "two")),
         ];
 
         Assert.Equal(nonces.Length, nonces.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Fact]
+    public void Encrypt_SameBytesSplitOtherwiseBetweenBindingAndPlaintext_GivesAnotherNonce()
+    {
+        WorkflowDataEncryptor encryptor = Create(signing: _current, validation: [_current]);
+
+        Assert.NotEqual(
+            Nonce(encryptor.Encrypt("bc", WorkflowDataKind.MailboxDelivery, binding: "a")),
+            Nonce(encryptor.Encrypt("c", WorkflowDataKind.MailboxDelivery, binding: "ab"))
+        );
     }
 
     [Fact]
@@ -178,68 +191,12 @@ public class WorkflowDataEncryptorTests
     }
 
     [Fact]
-    public void Encrypt_UsesANewCodeOnlyOnceItHasSettled()
+    public void Encrypt_UsesTheSigningCode()
     {
-        AppCode fresh = new()
-        {
-            Id = "code-3",
-            Code = "fresh-code-long-enough-for-hmac",
-            IssuedAt = _now.AddMinutes(-30),
-            ExpiresAt = _now.AddDays(365),
-        };
-
-        string beforeSettled = Create(signing: fresh, validation: [fresh, _current])
-            .Encrypt(Plaintext, WorkflowDataKind.CommandPayload);
-        string afterSettled = Create(
-                signing: fresh,
-                validation: [fresh, _current],
-                now: fresh.IssuedAt + WorkflowDataEncryptor.CodeSettleTime
-            )
+        string encrypted = Create(signing: _previous, validation: [_current, _previous])
             .Encrypt(Plaintext, WorkflowDataKind.CommandPayload);
 
-        Assert.Equal(_current.Id, CodeId(beforeSettled));
-        Assert.Equal(fresh.Id, CodeId(afterSettled));
-    }
-
-    [Fact]
-    public void Encrypt_OnlyCodeNotSettledYet_UsesTheSigningCode()
-    {
-        AppCode fresh = new()
-        {
-            Id = "code-1",
-            Code = "only-code-long-enough-for-hmac",
-            IssuedAt = _now.AddMinutes(-1),
-            ExpiresAt = _now.AddDays(365),
-        };
-
-        string encrypted = Create(signing: fresh, validation: [fresh])
-            .Encrypt(Plaintext, WorkflowDataKind.CallbackState);
-
-        Assert.Equal(fresh.Id, CodeId(encrypted));
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void EarlierWriters_EncryptUnderEveryRecentCode_AndNeverWritePlain(bool encrypt)
-    {
-        WorkflowDataEncryptor encryptor = Create(
-            signing: _current,
-            validation: [_current, _previous],
-            encrypt: encrypt
-        );
-        string[] expected =
-        [
-            Create(signing: _current, validation: [_current]).Encrypt(Plaintext, WorkflowDataKind.CommandPayload),
-            Create(signing: _previous, validation: [_previous]).Encrypt(Plaintext, WorkflowDataKind.CommandPayload),
-        ];
-
-        string[] written =
-        [
-            .. encryptor.EarlierWriters().Select(w => w.Protect(Plaintext, WorkflowDataKind.CommandPayload)),
-        ];
-
-        Assert.Equal(expected.Order(StringComparer.Ordinal), written.Order(StringComparer.Ordinal));
+        Assert.Equal(_previous.Id, CodeId(encrypted));
     }
 
     [Theory]
@@ -258,8 +215,8 @@ public class WorkflowDataEncryptorTests
     [Theory]
     [InlineData("Production", null, true)]
     [InlineData("prod-norway", null, true)]
-    [InlineData("Staging", null, false)]
-    [InlineData("tt02", null, false)]
+    [InlineData("Staging", null, true)]
+    [InlineData("tt02", null, true)]
     [InlineData("Development", null, false)]
     [InlineData("Production", false, false)]
     [InlineData("Staging", true, true)]
