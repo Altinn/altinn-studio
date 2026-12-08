@@ -48,9 +48,27 @@ public class RepositoryCleanupSettings
     public int JobTimeoutMinutes { get; set; } = 120;
     public string CronExpression { get; set; } = "0 0 0 * * ?";
 
+    /// <summary>
+    /// How many loose objects a clone has before the cleanup repacks it. Git's own threshold for packing, its
+    /// <c>gc.auto</c> of 6700, suits a local disk. On a network share each loose object costs a round trip.
+    /// </summary>
+    public int RepackLooseObjectThreshold { get; set; } = 256;
+
+    /// <summary>
+    /// How many packs a clone has before the cleanup repacks it into one.
+    /// </summary>
+    public int RepackPackThreshold { get; set; } = 10;
+
+    /// <summary>
+    /// How many clones one run repacks at most.
+    /// </summary>
+    public int MaxRepacksPerRun { get; set; } = 50;
+    public int RepackTimeoutMinutes { get; set; } = 30;
+
     public TimeSpan RetentionPeriod => TimeSpan.FromDays(RetentionDays);
     public TimeSpan LeftoverGracePeriod => TimeSpan.FromHours(LeftoverGracePeriodHours);
     public TimeSpan LockTimeout => TimeSpan.FromSeconds(LockTimeoutSeconds);
     public TimeSpan JobTimeout => TimeSpan.FromMinutes(JobTimeoutMinutes);
     public TimeSpan DeletionRetryDelay => TimeSpan.FromMilliseconds(DeletionRetryDelayMilliseconds);
+    public TimeSpan RepackTimeout => TimeSpan.FromMinutes(RepackTimeoutMinutes);
 }
