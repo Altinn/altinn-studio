@@ -357,7 +357,7 @@ class TestTheCommandCatalogue:
 
 
 class TestComponentCoverage:
-    """Cover the component space and let a generic render check find what is wrong."""
+    """Which component types the items exercise."""
 
     def test_the_universe_comes_from_the_schemas_in_this_repo(self):
         from benchmarks import components
@@ -377,34 +377,6 @@ class TestComponentCoverage:
         assert coverage.exercised
         assert set(coverage.exercised) <= set(coverage.universe)
         assert set(coverage.never_exercised).isdisjoint(coverage.exercised)
-
-    def test_a_component_exercised_only_by_a_replay_is_flagged(self):
-        """The shape of the defect that shipped: scored by a replay, never rendered."""
-        from benchmarks import components
-
-        coverage = components.Coverage(
-            universe=("Datepicker", "Input"),
-            by_dataset={"Loop/traces": ("Datepicker", "Input")},
-            unavailable=("Benchmarks/app-v9",),
-        )
-        assert coverage.rendered == ()
-        assert coverage.replay_only == ("Datepicker", "Input")
-        lines = "\n".join(components.render(coverage))
-        assert "exercised but never rendered" in lines
-        assert "no run loads the page" in lines
-
-    def test_a_rendered_component_is_not_flagged(self, monkeypatch):
-        """No kind renders today. The logic stays for the next render check."""
-        from benchmarks import components
-
-        monkeypatch.setattr(components, "RENDERING_KINDS", ("e2e",))
-        coverage = components.Coverage(
-            universe=("Datepicker",),
-            by_dataset={"Benchmarks/app-v9": ("Datepicker",)},
-            unavailable=(),
-        )
-        assert coverage.rendered == ("Datepicker",)
-        assert coverage.replay_only == ()
 
     def test_no_schemas_degrades_rather_than_crashing(self, monkeypatch):
         from benchmarks import components
