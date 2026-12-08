@@ -211,8 +211,9 @@ The app's configuration is layered from lowest to highest:
   the image label names, and the range of library versions for each runtime version. One file per runtime version
   holds what that version gives: what every app gets, and in a section of its own what is there for a forms app's
   libraries. Each user reads the files when it is built or run, and keeps no copy of its own.
-- Every reader parses the files strictly, and fails on a field it does not know. A released runtime version's file
-  only gains entries, and a test checks that.
+- The .NET model reads every field, and fails on one it does not know. A reader that uses part of a file, such as
+  the Go model, fails when a field it uses is missing or not valid. A released runtime version's file only gains
+  entries, and a test checks that.
 - It lists:
   - the startup values
   - the runtime directory's subdirectories, the runtime configuration files' names and order, and the provisioned
@@ -243,6 +244,10 @@ The app's configuration is layered from lowest to highest:
 
 - studioctl writes the same files into the runtime directory as the runtime cluster mounts, and sets the same
   startup values. Some values differ per run, such as the port, so studioctl writes the files before each run.
+- studioctl decides which setup a local run gets with the rule Studio uses for a release. An app on a runtime
+  version gets that version's setup, and an app without one gets the setup v8 apps have.
+- A local run is stopped only when that rule cannot say which setup the app gets. Anything else that would refuse a
+  release is a warning, which says what Studio will refuse.
 - A run from an IDE or `dotnet run` asks studioctl where the directory is.
 - Without studioctl, the startup check stops the app and says how to start it.
 - A local run that needs a different value, such as a `tt02` endpoint, gets it from studioctl. An environment
@@ -277,6 +282,8 @@ configuration in a library that does not know it.
     reads them today. The v9 upgrade sets it for apps that read the whole vault today. New apps do not get it.
 - The runtime operator reads which secrets the app may read from `secrets` in the `deployment/app.yaml` of the
   release that runs.
+- A new app's name cannot contain `--`, so no app's prefix is the start of another app's. Studio refuses such a name
+  when an app is created.
 - Where two secrets give the same key, the one with the app's prefix wins.
 - A secret's name gives its key: `Section--Key` becomes `Section:Key`. This is our rule, not Key Vault's, and holds
   for any store behind the operator.
