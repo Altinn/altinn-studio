@@ -26,10 +26,10 @@ public class OnProcessEndedHookTests
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = mutatorMock.Object,
             CancellationToken = new CancellationToken(canceled: true),
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = OnProcessEndedHook.Key,
-                Actor = new Actor { UserId = 1337 },
                 State = "{}",
                 WorkflowId = Guid.NewGuid(),
                 StepId = Guid.NewGuid(),

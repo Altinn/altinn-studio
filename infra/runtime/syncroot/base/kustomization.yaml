@@ -3,11 +3,14 @@ kind: Kustomization
 resources:
   - apps-config.yaml
   - pdf3.yaml
+  - platform-proxy.yaml
   - operator.yaml
   - pdf.yaml
   - gateway.yaml
   - kubernetes-wrapper.yaml
   - flux-config.yaml
   - altinn-charts.yaml
+  - app-chart.yaml
+  - app-runtime-9.yaml
   - apps-syncroot.yaml
   - observability.yaml

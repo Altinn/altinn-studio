@@ -33,14 +33,16 @@ public static class TelemetryAttributes
     /// <remarks>
     /// Unbounded across the fleet, so a metric carries it only where its values are rare events — the
     /// throttle counters, whose cardinality is bounded by incident count (a documented decision in the
-    /// failure-throttling ADR), and the errors counter.
+    /// failure-throttling ADR), the errors counter, and the step and workflow failure counters — or where the
+    /// engine caps its values, as on the workflow count gauge. Each engine serves one service owner, so a process's
+    /// series are bounded by that owner's apps.
     /// </remarks>
     public const string Namespace = "altinn.workflow_engine.namespace";
 
     /// <summary>
     /// Why something ended the way it did — a workflow or step failing, a workflow being canceled or
-    /// requeued, a mailbox closing. A small fixed set per instrument, such as <c>execution</c>,
-    /// <c>poisoned</c>, <c>wait_expired</c>, <c>manual</c> or <c>deadline</c>.
+    /// requeued, a mailbox closing — or why the engine is not healthy. A small fixed set per instrument, such as
+    /// <c>execution</c>, <c>poisoned</c>, <c>wait_expired</c>, <c>manual</c>, <c>deadline</c> or <c>queue_full</c>.
     /// </summary>
     public const string Reason = "altinn.workflow_engine.reason";
 
@@ -89,8 +91,9 @@ public static class TelemetryAttributes
     public const string WorkflowOperationId = "altinn.workflow_engine.workflow.operation_id";
 
     /// <summary>
-    /// A workflow's lifecycle status, such as <c>Processing</c>, <c>Completed</c> or <c>Failed</c>: the status
-    /// names of the engine API.
+    /// A workflow's lifecycle status, such as <c>processing</c>, <c>completed</c> or <c>dependency_failed</c>: the
+    /// status names of the engine API in snake_case. The workflow count gauge adds <c>scheduled</c>, for the enqueued
+    /// workflows with a future start, and counts only the rest as <c>enqueued</c>.
     /// </summary>
     public const string WorkflowStatus = "altinn.workflow_engine.workflow.status";
 
@@ -206,6 +209,11 @@ public static class TelemetryAttributes
     /// The mailbox rendezvous state the executor could not answer for: <c>unregistered</c> or <c>undecided</c>.
     /// </summary>
     public const string MailboxRendezvousState = "altinn.workflow_engine.mailbox.rendezvous.state";
+
+    /// <summary>
+    /// The PostgreSQL channel a notification arrived on: <c>status_changed</c> or <c>collection_changed</c>.
+    /// </summary>
+    public const string NotificationChannel = "altinn.workflow_engine.notification.channel";
 
     // OpenTelemetry semantic-convention keys the engine sets itself, spelled as the conventions spell them.
 

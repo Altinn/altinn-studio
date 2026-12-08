@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import { VersionControlButtons } from './VersionControlButtons';
-import { textMock } from '@studio/testing/mocks/i18nMock';
+import { textMock } from '@designer/testing/mocks/i18nMock';
 import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
 import { queriesMock } from 'app-shared/mocks/queriesMock';
 import { VersionControlButtonsContextProvider } from './context';
@@ -14,7 +14,7 @@ import { renderWithProviders } from '../mocks/renderWithProviders';
 const mockOnPullSuccess = vi.fn();
 
 describe('VersionControlButtons', () => {
-  it('should render FetchChangesPopover and ShareChangesPopover components', () => {
+  it('should render FetchChangesPopover and ShareChangesButton components', () => {
     renderVersionControlButtons();
 
     expect(
@@ -25,7 +25,7 @@ describe('VersionControlButtons', () => {
     ).toBeInTheDocument();
   });
 
-  it('should disable ShareChangesPopover button if user has no push rights', () => {
+  it('should disable ShareChangesButton if user has no push rights', () => {
     renderVersionControlButtons({
       getRepoMetadata: vi.fn().mockReturnValue({ data: { hasPushRights: false } }),
     });

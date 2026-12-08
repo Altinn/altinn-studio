@@ -65,3 +65,37 @@ patches:
             },
             "ASPNETCORE_ENVIRONMENT": "Staging"
           }
+  - target:
+      kind: ConfigMap
+      name: app-runtime-9-config
+    patch: |-
+      - op: add
+        path: /data/20-environment.json
+        value: |-
+          {
+            "PlatformSettings": {
+              "ApiStorageEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/storage/api/v1/",
+              "ApiRegisterEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/register/api/v1/",
+              "ApiProfileEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/profile/api/v1/",
+              "ApiAuthenticationEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/authentication/api/v1/",
+              "ApiAuthorizationEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/authorization/api/v1/",
+              "ApiEventsEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/events/api/v1/",
+              "ApiNotificationEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/notifications/api/v1/",
+              "ApiAccessManagementEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/accessmanagement/api/v1/",
+              "ApiCorrespondenceEndpoint": "http://platform-proxy.runtime-platform-proxy.svc.cluster.local/correspondence/api/v1/"
+            },
+            "GeneralSettings": {
+              "HostName": "at24.altinn.cloud"
+            },
+            "PlatformFrontendSettings": {
+              "AllFormsUrl": "https://at24.altinn.cloud/skjemaoversikt",
+              "LogoutUrl": "https://platform.at24.altinn.cloud/authentication/api/v1/logout",
+              "LoginUrl": "https://platform.at24.altinn.cloud/authentication/api/v1/authentication?goto={goTo}",
+              "UpgradeAuthenticationLevelUrl": "https://platform.at24.altinn.cloud/authentication/api/v1/authentication?goTo={goTo}&acr_values=idporten-loa-high",
+              "AccessManagementUrl": "https://am.ui.at24.altinn.cloud/accessmanagement/ui",
+              "RolesAndRightsHelpUrl": "https://at24.altinn.cloud/hjelp/profil/enkelttjenester-og-roller/"
+            },
+            "AppSettings": {
+              "OpenIdWellKnownEndpoint": "https://platform.at24.altinn.cloud/authentication/api/v1/openid/"
+            }
+          }

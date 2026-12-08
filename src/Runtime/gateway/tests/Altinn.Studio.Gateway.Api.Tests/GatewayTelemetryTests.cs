@@ -99,12 +99,13 @@ public sealed class GatewayTelemetryTests : IDisposable
     }
 
     [Fact]
-    public void DeployEvent_IsCountedByReasonOriginEnvironmentAndErrorType()
+    public void DeployEvent_IsCountedByReasonOriginEnvironmentErrorTypeAndSkipReason()
     {
         var metrics = new GatewayMetrics(_metrics.MeterFactory);
 
-        metrics.RecordDeployEvent("UpgradeSucceeded", "staging", errorType: null);
-        metrics.RecordDeployEvent("InstallFailed", originEnvironment: null, "helm_release_unresolved");
+        metrics.RecordDeployEvent("UpgradeSucceeded", "staging", errorType: null, skipped: null);
+        metrics.RecordDeployEvent("InstallFailed", originEnvironment: null, "helm_release_unresolved", skipped: null);
+        metrics.RecordDeployEvent("UninstallSucceeded", "prod", errorType: null, "release_not_deleted");
 
         Assert.Collection(
             _metrics.Measurements,
@@ -129,6 +130,16 @@ public sealed class GatewayTelemetryTests : IDisposable
                         [ServiceTelemetry.Attributes.ErrorType] = "helm_release_unresolved",
                     },
                     failed.Tags
+                ),
+            skipped =>
+                Assert.Equal(
+                    new Dictionary<string, object?>
+                    {
+                        [ServiceTelemetry.Attributes.FluxReason] = "UninstallSucceeded",
+                        [ServiceTelemetry.Attributes.OriginEnvironment] = "prod",
+                        [ServiceTelemetry.Attributes.DeployEventSkipped] = "release_not_deleted",
+                    },
+                    skipped.Tags
                 )
         );
     }

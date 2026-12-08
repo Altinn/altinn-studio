@@ -8,9 +8,10 @@ go 1.27.3
 godebug x509sslcertoverrideplatform=0
 
 require (
+	altinn.studio/common v0.0.0
 	altinn.studio/devenv v0.0.0
 	github.com/mattn/go-runewidth v0.0.27
-	golang.org/x/sys v0.47.0
+	golang.org/x/sys v0.48.0
 	golang.org/x/term v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -24,3 +25,5 @@ require (
 )
 
 replace altinn.studio/devenv => ../Runtime/devenv
+
+replace altinn.studio/common => ../common/go

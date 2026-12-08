@@ -4,16 +4,15 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 
 /// <summary>
 /// Why a mailbox was closed. Public because it appears on
-/// <see cref="Models.AppCommand.AppCallbackMailbox"/>, which the callback controller model-binds; app code reads
-/// the app-facing <see cref="Features.Process.MailboxClosedReason"/> instead.
+/// <see cref="Models.AppCommand.AppCallbackMailbox"/>, which the callback controller model-binds. App code is not
+/// told the reason: an external stage's <c>onTimeout</c> runs for either.
 /// </summary>
 [JsonConverter(typeof(TolerantEnumConverter<MailboxDisposedReason>))]
 public enum MailboxDisposedReason
 {
     /// <summary>
     /// A reason this version does not know, which a newer engine sent. The app's own member, never on the wire. The
-    /// mailbox is closed all the same, and the app reports it to the task as
-    /// <see cref="Features.Process.MailboxClosedReason.Request"/>.
+    /// mailbox is closed all the same, and the app handles it as it handles either known reason.
     /// </summary>
     Unknown = -1,
 

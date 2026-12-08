@@ -1,0 +1,280 @@
+---
+# Source: deployment/templates/podDisruptionBudget.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ttd-zero-request-deployment
+  labels:
+    app: ttd-zero-request-deployment
+    chart: deployment-3.16.0
+    release: ttd-zero-request
+    heritage: Helm
+spec:
+  # Lets drains evict pods that are not ready, so one broken replica cannot block a node drain.
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: ttd-zero-request-deployment
+---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-zero-request-deployment
+  labels:
+    app: ttd-zero-request-deployment
+    chart: deployment-3.16.0
+    release: ttd-zero-request
+    heritage: Helm
+---
+# Source: deployment/templates/secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-zero-request-deployment-secrets
+  annotations:
+    "helm.sh/resource-policy": keep
+  labels:
+    app: ttd-zero-request-deployment
+    chart: deployment-3.16.0
+    release: ttd-zero-request
+    heritage: Helm
+type: Opaque
+immutable: false
+---
+# Source: deployment/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: ttd-zero-request-deployment
+  labels:
+    app: ttd-zero-request-deployment
+    chart: deployment-3.16.0
+    release: ttd-zero-request
+    heritage: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 5005
+      protocol: TCP
+      appProtocol: http
+      name: http
+  selector:
+    app: ttd-zero-request-deployment
+    release: ttd-zero-request
+  ipFamilyPolicy: PreferDualStack
+  ipFamilies:
+    - IPv4
+    - IPv6
+---
+# Source: deployment/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ttd-zero-request-deployment-v2
+  labels:
+    app: ttd-zero-request-deployment
+    chart: deployment-3.16.0
+    release: ttd-zero-request
+    heritage: Helm
+spec:
+  # The API server's defaults. The chart sets them so that a release can become a single instance in place.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  selector:
+    matchLabels:
+      app: ttd-zero-request-deployment
+  template:
+    metadata:
+      labels:
+        app: ttd-zero-request-deployment
+        release: ttd-zero-request
+      annotations:
+        altinn.studio/build-id: "1"
+        altinn.studio/deployment-id: deployment-id
+        altinn.studio/source-environment: prod
+        linkerd.io/inject: enabled
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
+        config.linkerd.io/skip-outbound-ports: "443"
+        config.alpha.linkerd.io/proxy-wait-before-exit-seconds: "5"
+        config.linkerd.io/shutdown-grace-period: "20s"
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - ttd-zero-request-deployment
+              topologyKey: kubernetes.io/hostname
+            weight: 100
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: deployment
+          image: "ttdaltinnregistry01.azurecr.io/ttd-zero-request:release-tag"
+          imagePullPolicy: Always
+          env:
+            - name: PlatformSettings__SubscriptionKey
+              value: "subscription-key"
+            - name: AppSettings__AppInsightsRoleName
+              value: "zero-request"
+            - name: AppSettings__AppVersion
+              value: "release-tag"
+            - name: ALTINN_KEYS_DIRECTORY
+              value: "/mnt/keys"
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.uid
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.pod.uid=$(POD_UID)"
+          envFrom:
+            - configMapRef:
+                name: apps-runtime-common-config-env
+            - secretRef:
+                name: apps-runtime-common-secrets-env
+            - secretRef:
+                name: apps-runtime-telemetry-env
+                optional: true
+          ports:
+            - containerPort: 5005
+              name: http
+          resources:
+            requests:
+              cpu: 0
+              memory: 256Mi
+            limits:
+              cpu: 1
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 3000
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: datakeys
+              mountPath: /mnt/keys
+            - name: accesstoken
+              mountPath: /accesstoken
+            - name: app-secrets-volume
+              mountPath: /mnt/app-secrets
+              readOnly: true
+      serviceAccountName: ttd-zero-request-deployment
+      automountServiceAccountToken: false
+      volumes:
+        - name: datakeys
+          persistentVolumeClaim:
+            claimName: keys
+        - name: accesstoken
+          secret:
+            secretName: accesstoken
+        - name: app-secrets-volume
+          projected:
+            sources:
+              - secret:
+                  name: ttd-zero-request-deployment-secrets
+---
+# Source: deployment/templates/horizontalPodAutoscaler.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ttd-zero-request-deployment
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ttd-zero-request-deployment-v2
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 75
+  behavior:
+    scaleDown:
+      policies:
+      - periodSeconds: 60
+        type: Pods
+        value: 1
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      policies:
+      - periodSeconds: 15
+        type: Pods
+        value: 1
+      stabilizationWindowSeconds: 0
+---
+# Source: deployment/templates/ingressRoute.yaml
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ttd-zero-request-ingress-route
+spec:
+  entryPoints:
+  - http
+  - https
+  routes:
+  - match: Host(`ttd.apps.altinn.no`)&&PathPrefix(`/ttd/zero-request/`)||Host(`ttd.apps.altinn.no`)&&Path(`/ttd/zero-request`)
+    kind: Rule
+    services:
+    - name: ttd-zero-request-deployment
+      port: 80
+    middlewares:
+      - name: hsts-header
+      - name: ttd-zero-request-deployment
+---
+# Source: deployment/templates/middleware.yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ttd-zero-request-deployment
+spec:
+  headers:
+    customRequestHeaders:
+      l5d-dst-override: ttd-zero-request-deployment.default.svc.cluster.local:80
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: ttd-zero-request-deployment
+  labels:
+    app: ttd-zero-request-deployment
+    chart: deployment-3.16.0
+    release: ttd-zero-request
+    heritage: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app: ttd-zero-request-deployment
+  port: http
+  proxyProtocol: HTTP/1
+  accessPolicy: all-unauthenticated
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta1
+kind: ServerAuthorization
+metadata:
+  name: ttd-zero-request-deployment
+  labels:
+    app: ttd-zero-request-deployment
+    chart: deployment-3.16.0
+    release: ttd-zero-request
+    heritage: Helm
+spec:
+  server:
+    name: ttd-zero-request-deployment
+  client:
+    meshTLS:
+      identities:
+        - "*"

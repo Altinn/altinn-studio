@@ -5423,7 +5423,7 @@
           {
             "name": "dataElementId",
             "in": "query",
-            "description": "The subform data element to preview. Required when previewing a subform PDF service task.",
+            "description": "The subform data element to preview. Required when previewing a subform PDF service task. Without taskId, it selects the subform PDF service task for its data type.",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -8168,52 +8168,10 @@
       },
       "ActionType": {
         "enum": [
-          0,
-          1
+          "ProcessAction",
+          "ServerAction"
         ],
-        "type": "integer",
-        "format": "int32"
-      },
-      "Actor": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "orgId": {
-            "type": "string",
-            "nullable": true
-          },
-          "authenticationLevel": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "nationalIdentityNumber": {
-            "type": "string",
-            "nullable": true
-          },
-          "systemUserId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          },
-          "systemUserOwnerOrgNo": {
-            "type": "string",
-            "nullable": true
-          },
-          "systemUserName": {
-            "type": "string",
-            "nullable": true
-          },
-          "language": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
+        "type": "string"
       },
       "Address": {
         "type": "object",
@@ -8340,7 +8298,6 @@
       },
       "AppCallbackPayload": {
         "required": [
-          "actor",
           "commandKey",
           "executionReferenceTime",
           "stepId",
@@ -8350,9 +8307,6 @@
         "properties": {
           "commandKey": {
             "type": "string"
-          },
-          "actor": {
-            "$ref": "#/components/schemas/Actor"
           },
           "payload": {
             "type": "string",
@@ -8919,6 +8873,9 @@
               "type": "string"
             },
             "nullable": true
+          },
+          "onProcessEnd": {
+            "$ref": "#/components/schemas/OnProcessEnd"
           }
         },
         "additionalProperties": {}
@@ -8947,6 +8904,37 @@
         },
         "additionalProperties": false,
         "description": "Represents the details of an authorized organization."
+      },
+      "CalculationConfig": {
+        "required": [
+          "calculations"
+        ],
+        "type": "object",
+        "properties": {
+          "calculations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalculationItem"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "CalculationItem": {
+        "required": [
+          "expression",
+          "field"
+        ],
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "expression": {
+            "$ref": "#/components/schemas/Expression"
+          }
+        },
+        "additionalProperties": false
       },
       "CalculationResult": {
         "type": "object",
@@ -9348,7 +9336,8 @@
       "DataModelInfo": {
         "required": [
           "initialData",
-          "schema"
+          "schema",
+          "writable"
         ],
         "type": "object",
         "properties": {
@@ -9358,8 +9347,13 @@
             "type": "string",
             "nullable": true
           },
+          "writable": {
+            "type": "boolean"
+          },
           "expressionValidationConfig": {},
-          "calculationConfig": {},
+          "calculationConfig": {
+            "$ref": "#/components/schemas/CalculationConfig"
+          },
           "initialValidationIssues": {
             "type": "array",
             "items": {
@@ -9971,6 +9965,28 @@
         },
         "additionalProperties": false,
         "description": "Represents an instance response with enriched process state including authorized actions,\nread/write access, element types, and process task metadata."
+      },
+      "Expression": {
+        "title": "Expression",
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Expression"
+            },
+            "description": "The function name, then one expression per argument"
+          }
+        ],
+        "description": "A literal (string, number, boolean or null), or an array with a function name followed by its arguments, which are expressions, such as [\"dataModel\", \"skjema.price\"]"
       },
       "FileScanResult": {
         "enum": [
@@ -10680,6 +10696,15 @@
           "show": {
             "type": "string",
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OnProcessEnd": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
