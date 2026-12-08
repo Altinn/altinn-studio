@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Flex, PageRow } from '@app/form-component';
 
 import classes from 'src/components/form/Form.module.css';
+import { RequiredFieldsBanner } from 'src/components/form/RequiredFieldsBanner';
 import { ErrorReport, ErrorReportList } from 'src/components/message/ErrorReport';
 import { ReadyForPrint } from 'src/components/ReadyForPrint';
 import { Loader } from 'src/core/loading/Loader';
@@ -93,6 +94,7 @@ export function FormPage({ currentPageId }: { currentPageId: string | undefined 
   return (
     <>
       <title>{`${getPageTitle(appName, hasSetCurrentPageId ? langAsString(currentPageId) : undefined, appOwner)}`}</title>
+      <RequiredFieldsBanner pageKey={currentPageId} />
       <PageRow>
         {mainIds.map((id) => (
           <GenericComponent
