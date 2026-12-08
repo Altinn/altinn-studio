@@ -16,7 +16,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/util/homedir"
@@ -174,18 +173,20 @@ var _ = Describe("appsecretsync", Ordered, func() {
 		k8s, err = client.New(config, client.Options{Scheme: scheme})
 		Expect(err).NotTo(HaveOccurred())
 
-		By("giving the operator the service principal of the service owner's vault")
-		credential, err := json.Marshal(map[string]any{"kvSetting": map[string]string{
+		By("finding the service principal of the service owner's vault, which the tester gives the cluster")
+		installed := &corev1.Secret{}
+		Expect(k8s.Get(ctx, client.ObjectKey{Namespace: namespace, Name: "altinn-appsettings-secret"},
+			installed)).To(Succeed())
+		var credential struct {
+			KvSetting map[string]string `json:"kvSetting"`
+		}
+		Expect(json.Unmarshal(installed.Data["altinn-appsettings-secret.json"], &credential)).To(Succeed())
+		Expect(credential.KvSetting).To(Equal(map[string]string{
 			"SecretUri":    fakes.LocalKeyVaultURL,
 			"TenantId":     fakes.LocalKeyVaultTenantID,
 			"ClientId":     fakes.LocalKeyVaultClientID,
 			"ClientSecret": fakes.LocalKeyVaultClientSecret,
-		}})
-		Expect(err).NotTo(HaveOccurred())
-		apply(&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: "altinn-appsettings-secret", Namespace: namespace},
-			Data:       map[string][]byte{"altinn-appsettings-secret.json": credential},
-		})
+		}), "the cluster's vault credential is not the fakes' service principal")
 
 		By("putting the service owner's secrets in the vault")
 		vault(http.MethodDelete, "list-error", nil)
@@ -239,6 +240,17 @@ var _ = Describe("appsecretsync", Ordered, func() {
 	})
 
 	It("keeps the Secrets while the vault does not answer, and a new app waits for its own", func() {
+		// The kubelet keeps a pod's files when their Secret goes, so the existing app's Secret is checked through
+		// the API: the same object, with the same file.
+		existingKey := client.ObjectKey{Namespace: namespace, Name: "ttd-" + appName + "-deployment-app-secrets"}
+		existing := &corev1.Secret{}
+		Expect(k8s.Get(ctx, existingKey, existing)).To(Succeed())
+		existingKept := func(g Gomega) {
+			current := &corev1.Secret{}
+			g.Expect(k8s.Get(ctx, existingKey, current)).To(Succeed())
+			g.Expect(current.UID).To(Equal(existing.UID))
+			g.Expect(current.Data).To(Equal(existing.Data))
+		}
 		vault(http.MethodPut, "list-error", map[string]any{"status": http.StatusServiceUnavailable})
 		putSecret(appName+"--Section--Key", "unseen-value-e2e")
 		apply(helmRelease(waitingAppName, ""))
@@ -258,8 +270,10 @@ var _ = Describe("appsecretsync", Ordered, func() {
 			}
 			g.Expect(found).To(BeTrue(), "no FailedMount event for the app's Secret")
 		}).WithTimeout(3 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
-		Consistently(func() bool { return noSecret(release) }).
-			WithTimeout(90 * time.Second).WithPolling(5 * time.Second).Should(BeTrue())
+		Consistently(func(g Gomega) {
+			g.Expect(noSecret(release)).To(BeTrue(), "the new app got a Secret while the vault did not answer")
+			existingKept(g)
+		}).WithTimeout(90 * time.Second).WithPolling(5 * time.Second).Should(Succeed())
 		Expect(file("ttd-" + appName)).To(MatchJSON(changedFile))
 
 		By("starting the new app once the vault answers again")

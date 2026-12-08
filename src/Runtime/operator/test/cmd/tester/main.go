@@ -228,6 +228,11 @@ func runUnitTest() int {
 		return 1
 	}
 
+	if moduleErr := runTestModuleTests(ctx, projectRoot); moduleErr != nil {
+		fmt.Fprintf(os.Stderr, "%v\n\n=== Unit Tests FAILED ===\n", moduleErr)
+		return 1
+	}
+
 	stdoutln("\n=== Unit Tests PASSED ===")
 	return 0
 }
@@ -612,6 +617,24 @@ func runStop() int {
 
 	stdoutln("=== Runtime Stopped ===")
 	return 0
+}
+
+// runTestModuleTests runs the test module's own packages, such as the tester's, besides the e2e tests.
+func runTestModuleTests(ctx context.Context, projectRoot string) error {
+	testModule := filepath.Join(projectRoot, "test")
+	packages, err := listNonE2EPackages(ctx, testModule)
+	if err != nil {
+		return fmt.Errorf("list the test module's packages: %w", err)
+	}
+	//nolint:gosec // The go test arguments are built from a trusted package list under the current repo.
+	cmd := exec.CommandContext(ctx, "go", append([]string{"test", "-count=1"}, packages...)...)
+	cmd.Dir = testModule
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("test the test module: %w", err)
+	}
+	return nil
 }
 
 func runE2ETest() int {

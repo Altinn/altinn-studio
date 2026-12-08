@@ -79,10 +79,13 @@ const (
 // The named cases a run fails with, besides the vault's in package appsecrets.
 var (
 	errNoCredential = errors.New("the cluster has no vault credential")
-	errNotOwned     = errors.New("a Secret with the app secrets' name is not the operator's")
-	errTooLarge     = errors.New("the app's secrets are more than a Secret holds")
-	errNoFile       = errors.New("the runtime version has no app secrets file")
-	errDeployment   = errors.New("the HelmRelease's app release deployment cannot be read")
+	// errCredentialChanged is a listing of a vault the credential no longer reads, since the credential changed while
+	// the operator listed it.
+	errCredentialChanged = errors.New("the vault credential changed while the vault was listed")
+	errNotOwned          = errors.New("a Secret with the app secrets' name is not the operator's")
+	errTooLarge          = errors.New("the app's secrets are more than a Secret holds")
+	errNoFile            = errors.New("the runtime version has no app secrets file")
+	errDeployment        = errors.New("the HelmRelease's app release deployment cannot be read")
 
 	errUpdateRetryExhausted = errors.New("the Secret kept changing while the operator updated it")
 )
@@ -487,14 +490,16 @@ func (r *Reconciler) currentListing(ctx context.Context, fresh bool) (*appsecret
 
 // list lists the vault, and keeps the outcome unless a listing that started later already has: a listing for the
 // latest listing, or none after a failure, so that no run writes from a listing the vault has since refused. A listing
-// that a later one replaced gives the later one's outcome instead.
+// that a later one replaced gives the later one's outcome instead, and a listing of a vault whose credential changed
+// meanwhile gives none.
 func (r *Reconciler) list(ctx context.Context, vault *appsecrets.Vault) (*appsecrets.Listing, error) {
 	started := r.runtime.GetClock().Now()
 	listing, err := vault.List(ctx)
 
 	r.mu.Lock()
-	replaced := r.vault == vault && started.Before(r.listStarted)
-	if r.vault == vault && !replaced {
+	current := r.vault == vault
+	replaced := current && started.Before(r.listStarted)
+	if current && !replaced {
 		r.listStarted, r.listErr = started, err
 		if err != nil {
 			r.listing = nil
@@ -506,10 +511,12 @@ func (r *Reconciler) list(ctx context.Context, vault *appsecrets.Vault) (*appsec
 	r.mu.Unlock()
 
 	switch {
-	case err != nil:
-		return nil, fmt.Errorf("list the vault: %w", err)
+	case !current:
+		return nil, errCredentialChanged
 	case replaced && latest != nil:
 		return latest, nil
+	case err != nil:
+		return nil, fmt.Errorf("list the vault: %w", err)
 	case replaced && latestErr != nil:
 		return nil, fmt.Errorf("list the vault: a later listing failed: %w", latestErr)
 	default:
@@ -628,6 +635,8 @@ func errorType(err error) string {
 		return "credential_missing"
 	case errors.Is(err, appsecrets.ErrCredentialInvalid):
 		return "credential_invalid"
+	case errors.Is(err, errCredentialChanged):
+		return "credential_changed"
 	case errors.Is(err, appsecrets.ErrSecretUnreadable):
 		return "secret_unreadable"
 	case errors.Is(err, appsecrets.ErrVaultRefused):

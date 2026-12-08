@@ -101,6 +101,8 @@ for it. The failed run's `error.type` says why:
 - `credential_invalid` or `vault_refused`: the service principal is wrong, or may not list and get the vault's
   secrets.
 - `vault_unreachable` or `vault_throttled`: the vault did not answer. The next poll tries again.
+- `credential_changed`: the credential changed while the operator listed the vault. The run tries again with the new
+  one.
 - `secret_unreadable`: the vault listed a secret but did not give it. Only the apps that read it wait.
 - `secret_not_owned`: a Secret with the app secrets' name that the operator did not write. Delete it, and the
   operator writes its own.

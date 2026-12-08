@@ -18,6 +18,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
@@ -167,6 +168,26 @@ func (h *harness) rollout(t *testing.T, release *helmv2.HelmRelease, suspend boo
 	}
 }
 
+// withoutRuntimeVersion makes the release one without a runtime version, as a deploy of a v8 release writes it: no
+// app release deployment, and chart values without a runtime version.
+func withoutRuntimeVersion(t *testing.T, release *helmv2.HelmRelease) {
+	t.Helper()
+	delete(release.Annotations, apprelease.AppReleaseDeploymentAnnotation)
+	var values map[string]any
+	if err := json.Unmarshal(release.Spec.Values.Raw, &values); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := values["runtimeVersion"]; !ok {
+		t.Fatal("the release's values have no runtime version")
+	}
+	delete(values, "runtimeVersion")
+	raw, err := json.Marshal(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release.Spec.Values = &apiextensionsv1.JSON{Raw: raw}
+}
+
 // readyWithoutRuntimeVersion moves the release back to a release without a runtime version, and makes it Ready at
 // its generation, as Flux does once the release has rolled out.
 func (h *harness) readyWithoutRuntimeVersion(t *testing.T, release *helmv2.HelmRelease) *helmv2.HelmRelease {
@@ -175,7 +196,7 @@ func (h *harness) readyWithoutRuntimeVersion(t *testing.T, release *helmv2.HelmR
 	if err := h.k8s.Get(t.Context(), client.ObjectKeyFromObject(release), current); err != nil {
 		t.Fatal(err)
 	}
-	delete(current.Annotations, apprelease.AppReleaseDeploymentAnnotation)
+	withoutRuntimeVersion(t, current)
 	if err := h.k8s.Update(t.Context(), current); err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +596,7 @@ func TestReconcile_DeletesTheSecretOnceAReleaseWithoutARuntimeVersionIsReady(t *
 	if err := h.k8s.Get(t.Context(), client.ObjectKeyFromObject(release), current); err != nil {
 		t.Fatal(err)
 	}
-	delete(current.Annotations, apprelease.AppReleaseDeploymentAnnotation)
+	withoutRuntimeVersion(t, current)
 	if err := h.k8s.Update(t.Context(), current); err != nil {
 		t.Fatal(err)
 	}
@@ -959,6 +980,52 @@ func TestReconcile_WritesNothingFromAListingALaterFailureReplaced(t *testing.T) 
 	}
 	if h.secret(t) != nil {
 		t.Error("a Secret was written from the replaced listing")
+	}
+}
+
+// A run's listing that failed, but that a later successful listing replaced, gives the later listing.
+func TestReconcile_WritesFromALaterListingThatReplacedAFailedOne(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	h.vault.SetSecret("some-app--ApiKey", "value")
+	h.vault.OnList(func() {
+		h.clock.Advance(time.Second)
+		(&poller{reconciler: h.reconciler}).poll(t.Context())
+		h.vault.SetListError(0, fakes.ForbiddenError())
+	})
+
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+
+	assertFile(t, h.secret(t), `{"ApiKey":"value"}`)
+}
+
+// A run whose listing started with one credential writes nothing from it once the credential has changed: the
+// listing is of a vault the cluster no longer reads.
+func TestReconcile_WritesNothingFromAVaultWhoseCredentialChanged(t *testing.T) {
+	release := helmRelease(t, "", "v1")
+	h := newHarness(t, credential(), release)
+	h.vault.SetSecret("some-app--ApiKey", "value")
+	h.vault.OnList(func() {
+		rotated := credential()
+		rotated.Data[credentialSecretKey] = []byte(strings.Replace(credentialJSON, "https://ttd.", "https://other.", 1))
+		if err := h.k8s.Update(t.Context(), rotated); err != nil {
+			t.Fatal(err)
+		}
+		(&poller{reconciler: h.reconciler}).poll(t.Context())
+	})
+
+	err := h.reconcile(t, release)
+
+	if errorType(err) != "credential_changed" {
+		t.Errorf("error = %v, want credential_changed", err)
+	}
+	if h.secret(t) != nil {
+		t.Error("a Secret was written from the vault of the previous credential")
+	}
+	if h.clients != 2 {
+		t.Errorf("made %d clients, want 2", h.clients)
 	}
 }
 

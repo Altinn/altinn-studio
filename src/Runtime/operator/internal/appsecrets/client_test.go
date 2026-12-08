@@ -154,6 +154,31 @@ func TestClient_SecretsThatChangeAfterTheListing(t *testing.T) {
 }
 
 // Each way the vault or the sign-in fails gives its own error, which never carries an answer or the client secret.
+// An answer without the listing's secrets, such as an empty body from something between the operator and the vault,
+// is a vault that did not answer, not an empty vault. Taken as an empty vault, it would empty every app's file.
+func TestClient_RefusesAPageWithoutItsSecrets(t *testing.T) {
+	for _, page := range []int{0, 1} {
+		t.Run(fmt.Sprintf("page %d", page), func(t *testing.T) {
+			azure := newFakeAzure(t)
+			for i := range 30 {
+				azure.vault.SetSecret(fmt.Sprintf("myapp--Key%02d", i), "value")
+			}
+			azure.vault.SetEmptyPage(page)
+
+			_, err := azure.client(t, clientSecret).List(t.Context())
+
+			if !errors.Is(err, ErrVaultUnreachable) {
+				t.Errorf("error = %v, want %v", err, ErrVaultUnreachable)
+			}
+		})
+	}
+}
+
+// An empty vault is a listing with no secrets, and an app gets an empty file.
+func TestClient_ListsAnEmptyVault(t *testing.T) {
+	assertClientFile(t, newFakeAzure(t).client(t, clientSecret), `{}`)
+}
+
 func TestClient_Failures(t *testing.T) {
 	for _, tt := range []struct {
 		want   error

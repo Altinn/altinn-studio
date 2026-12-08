@@ -178,6 +178,13 @@ func (s *KeyVaultServer) serveList(w http.ResponseWriter, r *http.Request) {
 		writeFromError(w, err)
 		return
 	}
+	s.vault.mu.RLock()
+	empty := s.vault.emptyPages[page]
+	s.vault.mu.RUnlock()
+	if empty {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	all := make([]map[string]any, 0, len(secrets))
 	for _, secret := range secrets {
 		all = append(all, secretItem(r.Host, secret))

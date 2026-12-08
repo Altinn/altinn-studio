@@ -31,6 +31,7 @@ type FakeKeyVaultClient struct {
 	secrets    map[string]*fakeSecret
 	errors     map[string]error
 	listErrors map[int]error
+	emptyPages map[int]bool
 	gets       map[string]int
 	onList     func()
 	updated    time.Time
@@ -58,6 +59,7 @@ func NewFakeKeyVaultClient() *FakeKeyVaultClient {
 		secrets:    make(map[string]*fakeSecret),
 		errors:     make(map[string]error),
 		listErrors: make(map[int]error),
+		emptyPages: make(map[int]bool),
 		gets:       make(map[string]int),
 		updated:    time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
@@ -105,6 +107,13 @@ func (f *FakeKeyVaultClient) SetListError(page int, err error) {
 		return
 	}
 	f.listErrors[page] = err
+}
+
+// SetEmptyPage makes the fake Key Vault answer the page of a listing, counting from 0, with an empty body.
+func (f *FakeKeyVaultClient) SetEmptyPage(page int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.emptyPages[page] = true
 }
 
 // OnList runs hook once, in the next listing, after the listing took the vault's secrets and before it gives its first

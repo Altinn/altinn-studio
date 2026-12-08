@@ -100,16 +100,11 @@ func (v *Vault) List(ctx context.Context) (*Listing, error) {
 		if err != nil {
 			return nil, fmt.Errorf("list the vault's secrets: %w", vaultError(err))
 		}
-		for _, properties := range page.Value {
-			if properties == nil || properties.ID == nil || !enabled(properties.Attributes) {
-				continue
-			}
-			secret := listedSecret{name: properties.ID.Name()}
-			if properties.Attributes.Updated != nil {
-				secret.updated = *properties.Attributes.Updated
-			}
-			secrets = append(secrets, secret)
+		enabledSecrets, err := pageSecrets(page.Value)
+		if err != nil {
+			return nil, err
 		}
+		secrets = append(secrets, enabledSecrets...)
 	}
 	slices.SortFunc(secrets, func(a, b listedSecret) int { return strings.Compare(a.name, b.name) })
 
@@ -127,6 +122,30 @@ func (v *Vault) List(ctx context.Context) (*Listing, error) {
 	v.mu.Unlock()
 
 	return &Listing{vault: v, secrets: secrets, byName: byName, failed: map[string]error{}}, nil
+}
+
+// pageSecrets gives the enabled secrets of a page of the listing. Key Vault gives every page a list of secrets, empty
+// for an empty vault. A page without one, such as an empty answer from something between the operator and the vault,
+// is no listing: taken as one, it would empty every app's file.
+func pageSecrets(page []*azsecrets.SecretProperties) ([]listedSecret, error) {
+	if page == nil {
+		return nil, fmt.Errorf("%w: a page of the listing has no secrets", ErrVaultUnreachable)
+	}
+	secrets := make([]listedSecret, 0, len(page))
+	for _, properties := range page {
+		if properties == nil || properties.ID == nil {
+			return nil, fmt.Errorf("%w: the listing has a secret without its ID", ErrVaultUnreachable)
+		}
+		if !enabled(properties.Attributes) {
+			continue
+		}
+		secret := listedSecret{name: properties.ID.Name()}
+		if properties.Attributes.Updated != nil {
+			secret.updated = *properties.Attributes.Updated
+		}
+		secrets = append(secrets, secret)
+	}
+	return secrets, nil
 }
 
 func enabled(attributes *azsecrets.SecretAttributes) bool {
