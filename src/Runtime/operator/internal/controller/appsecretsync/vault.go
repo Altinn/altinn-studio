@@ -37,7 +37,8 @@ const (
 var (
 	errNoCredential         = errors.New("the cluster has no vault credential")
 	errCredentialUnreadable = errors.New("the operator cannot read the vault credential")
-	// errNoListing is a run before the refresher's first listing, or after a failed one.
+	// errNoListing is a run without a listing of the cluster's credential: before the first, or after the credential
+	// changed and the vault has not been listed with it.
 	errNoListing = errors.New("the operator has no listing of the vault")
 )
 
@@ -57,10 +58,14 @@ type refresher struct {
 
 // vaultState is a refresh's outcome, which does not change once published.
 type vaultState struct {
+	// listing is the latest listing of the vault of the credential whose hash is credentialHash. A failed refresh
+	// keeps the one before it while the cluster has the same credential.
 	listing *appsecrets.Listing
-	err     error
+	// err is why the latest refresh failed.
+	err error
 	// lastListed is when the latest successful refresh started.
-	lastListed time.Time
+	lastListed     time.Time
+	credentialHash string
 }
 
 func newRefresher(runtime rt.Runtime, k8sClient client.Client, transport http.RoundTripper) *refresher {
@@ -101,18 +106,23 @@ func (rf *refresher) refresh(ctx context.Context) {
 	ctx, span := telemetry.StartRun(ctx, vaultControllerName, "appsecretsync.RefreshVault")
 	defer span.End()
 
+	previous := rf.latest.Load()
 	next := &vaultState{}
-	if previous := rf.latest.Load(); previous != nil {
-		next.lastListed = previous.lastListed
-	}
 	started := rf.runtime.GetClock().Now()
-	next.listing, next.err = rf.list(ctx)
+	next.credentialHash, next.listing, next.err = rf.list(ctx)
 	if ctx.Err() != nil {
 		// A refresh the operator's shutdown stopped says nothing about the vault.
 		return
 	}
 	if next.err != nil {
 		commontelemetry.SetError(span, errorType(next.err), next.err)
+		if previous != nil {
+			next.lastListed = previous.lastListed
+			// Until the vault answers again, the runs write from its last listing, unless the credential changed.
+			if previous.credentialHash == next.credentialHash {
+				next.listing = previous.listing
+			}
+		}
 		rf.latest.Store(next)
 		return
 	}
@@ -124,28 +134,30 @@ func (rf *refresher) refresh(ctx context.Context) {
 	}
 }
 
-// list reads the cluster's credential, makes a client of it when it changed, and lists the vault.
-func (rf *refresher) list(ctx context.Context) (*appsecrets.Listing, error) {
+// list reads the cluster's credential, makes a client of it when it changed, and lists the vault. It gives the hash of
+// the credential it read, or none when it read none.
+func (rf *refresher) list(ctx context.Context) (string, *appsecrets.Listing, error) {
 	credential, err := rf.credential(ctx)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	if credentialHash := hash(credential); rf.vault == nil || credentialHash != rf.credentialHash {
+	credentialHash := hash(credential)
+	if rf.vault == nil || credentialHash != rf.credentialHash {
 		read, readErr := appsecrets.ReadCredential(credential)
 		if readErr != nil {
-			return nil, fmt.Errorf("read %s: %w", credentialSecretName, readErr)
+			return credentialHash, nil, fmt.Errorf("read %s: %w", credentialSecretName, readErr)
 		}
 		vaultClient, clientErr := appsecrets.NewClient(read, rf.transport)
 		if clientErr != nil {
-			return nil, fmt.Errorf("make a client of %s: %w", credentialSecretName, clientErr)
+			return credentialHash, nil, fmt.Errorf("make a client of %s: %w", credentialSecretName, clientErr)
 		}
 		rf.vault, rf.credentialHash = appsecrets.NewVault(vaultClient), credentialHash
 	}
 	listing, err := rf.vault.List(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list the vault: %w", err)
+		return credentialHash, nil, fmt.Errorf("list the vault: %w", err)
 	}
-	return listing, nil
+	return credentialHash, listing, nil
 }
 
 // credential reads the cluster's vault credential from the manager's cache, so a rotated one reaches the next refresh.
@@ -192,7 +204,7 @@ func (r *Reconciler) listing() (*appsecrets.Listing, error) {
 	switch {
 	case state == nil:
 		return nil, fmt.Errorf("%w: the vault has not been listed yet", errNoListing)
-	case state.err != nil:
+	case state.listing == nil:
 		return nil, fmt.Errorf("%w: %w", errNoListing, state.err)
 	default:
 		return state.listing, nil

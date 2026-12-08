@@ -32,12 +32,12 @@ import (
 // on this checkout's app chart, from the cluster's registry.
 var _ = Describe("appsecretsync", Ordered, func() {
 	const (
-		namespace      = "default"
-		appName        = "secrets-e2e"
-		waitingAppName = "secrets-e2e-waiting"
-		secretsFile    = "/mnt/altinn-runtime/app-secrets/secrets.json"
-		vaultTimeout   = 4 * time.Minute
-		changedFile    = `{"Section":{"Key":"changed-value-e2e"},"Shared":"shared-value-e2e"}`
+		namespace    = "default"
+		appName      = "secrets-e2e"
+		newAppName   = "secrets-e2e-new"
+		secretsFile  = "/mnt/altinn-runtime/app-secrets/secrets.json"
+		vaultTimeout = 4 * time.Minute
+		changedFile  = `{"Section":{"Key":"changed-value-e2e"},"Shared":"shared-value-e2e"}`
 	)
 
 	var (
@@ -191,13 +191,13 @@ var _ = Describe("appsecretsync", Ordered, func() {
 		By("putting the service owner's secrets in the vault")
 		vault(http.MethodDelete, "list-error", nil)
 		putSecret(appName+"--Section--Key", "own-value-e2e")
-		putSecret(waitingAppName+"--Key", "waiting-value-e2e")
+		putSecret(newAppName+"--Key", "new-value-e2e")
 		putSecret("Shared", "shared-value-e2e")
 		putSecret("Unlisted", "unlisted-value-e2e")
 	})
 
 	AfterAll(func() {
-		for _, name := range []string{appName, waitingAppName} {
+		for _, name := range []string{appName, newAppName} {
 			release := helmRelease(name, "")
 			Expect(client.IgnoreNotFound(k8s.Delete(ctx, release))).To(Succeed())
 		}
@@ -243,7 +243,7 @@ var _ = Describe("appsecretsync", Ordered, func() {
 			Should(MatchJSON(changedFile))
 	})
 
-	It("keeps the Secrets while the vault does not answer, and a new app waits for its own", func() {
+	It("writes from the last listing while the vault does not answer", func() {
 		// The kubelet keeps a pod's files when their Secret goes, so the existing app's Secret is checked through
 		// the API: the same object, with the same file.
 		existingKey := client.ObjectKey{Namespace: namespace, Name: "ttd-" + appName + "-deployment-app-secrets"}
@@ -259,8 +259,7 @@ var _ = Describe("appsecretsync", Ordered, func() {
 		vault(http.MethodPut, "list-error", map[string]any{"status": http.StatusServiceUnavailable})
 		putSecret(appName+"--Section--Key", "unseen-value-e2e")
 
-		// Until the operator lists the vault again, a deploy gets the listing from before the outage.
-		By("deploying the new app once the operator has failed to list the vault")
+		By("failing to list the vault, and keeping the existing app's Secret")
 		Eventually(func(g Gomega) {
 			logs, err := kubectl("-n", "runtime-operator", "logs", "deployment/operator-controller-manager",
 				"--since-time="+outage)
@@ -268,34 +267,20 @@ var _ = Describe("appsecretsync", Ordered, func() {
 			g.Expect(logs).To(ContainSubstring("appsecretsync_vault"))
 			g.Expect(logs).To(ContainSubstring("vault_unreachable"))
 		}).WithTimeout(2 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
-		apply(helmRelease(waitingAppName, ""))
-		release := "ttd-" + waitingAppName
+		Consistently(existingKept).WithTimeout(90 * time.Second).WithPolling(5 * time.Second).Should(Succeed())
 
-		By("starting no pod of the new app, which waits for its Secret")
-		Eventually(func(g Gomega) {
-			events := &corev1.EventList{}
-			g.Expect(k8s.List(ctx, events, client.InNamespace(namespace))).To(Succeed())
-			found := false
-			for _, event := range events.Items {
-				if event.Reason == "FailedMount" &&
-					strings.HasPrefix(event.InvolvedObject.Name, release+"-deployment") &&
-					strings.Contains(event.Message, release+"-deployment-app-secrets") {
-					found = true
-				}
-			}
-			g.Expect(found).To(BeTrue(), "no FailedMount event for the app's Secret")
-		}).WithTimeout(3 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
-		Consistently(func(g Gomega) {
-			g.Expect(noSecret(release)).To(BeTrue(), "the new app got a Secret while the vault did not answer")
-			existingKept(g)
-		}).WithTimeout(90 * time.Second).WithPolling(5 * time.Second).Should(Succeed())
-		Expect(file("ttd-" + appName)).To(MatchJSON(changedFile))
-
-		By("starting the new app once the vault answers again")
-		vault(http.MethodDelete, "list-error", nil)
-		Eventually(func() string { return file(release) }).
+		By("writing a new app's Secret from the last listing")
+		apply(helmRelease(newAppName, ""))
+		Eventually(func() string { return file("ttd-" + newAppName) }).
 			WithTimeout(vaultTimeout).WithPolling(10 * time.Second).
-			Should(MatchJSON(`{"Key":"waiting-value-e2e"}`))
+			Should(MatchJSON(`{"Key":"new-value-e2e"}`))
+		existingKept(Default)
+
+		By("writing what changed once the vault answers again")
+		vault(http.MethodDelete, "list-error", nil)
+		Eventually(func() string { return file("ttd-" + appName) }).
+			WithTimeout(vaultTimeout).WithPolling(10 * time.Second).
+			Should(MatchJSON(`{"Section":{"Key":"unseen-value-e2e"},"Shared":"shared-value-e2e"}`))
 	})
 
 	It("removes an app's Secret with the app", func() {

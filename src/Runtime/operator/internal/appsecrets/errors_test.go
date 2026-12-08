@@ -1,6 +1,7 @@
 package appsecrets
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -29,7 +30,7 @@ func TestVaultError_NeverCarriesTheVaultsAnswer(t *testing.T) {
 		t.Fatal("the test's error should carry the vault's answer")
 	}
 
-	err := vaultError(answer)
+	err := vaultError(t.Context(), answer)
 
 	if !errors.Is(err, ErrVaultUnreachable) || strings.Contains(fmt.Sprintf("%v %+v", err, err), sentinel) {
 		t.Errorf("error = %q, want %v without the vault's answer", err, ErrVaultUnreachable)
@@ -49,10 +50,25 @@ func TestVaultError_SaysOnlyTheStatusOfAFailedSignIn(t *testing.T) {
 			Request:    &http.Request{Method: http.MethodPost, URL: vaultURL},
 		}}
 
-		err := vaultError(fmt.Errorf("get a token: %w", signIn))
+		err := vaultError(t.Context(), fmt.Errorf("get a token: %w", signIn))
 
 		if !errors.Is(err, want) || strings.Contains(fmt.Sprintf("%v %+v", err, err), sentinel) {
 			t.Errorf("status %d: error = %q, want %v without the token endpoint's answer", status, err, want)
 		}
+	}
+}
+
+// A request the client's own timeout stopped is a vault that did not answer. Only one the operator stopped, as when it
+// shuts down, is canceled.
+func TestVaultError_TellsATimeoutFromACancellation(t *testing.T) {
+	timedOut := fmt.Errorf("get a page: %w", context.DeadlineExceeded)
+	if err := vaultError(t.Context(), timedOut); !errors.Is(err, ErrVaultUnreachable) {
+		t.Errorf("a timeout = %v, want %v", err, ErrVaultUnreachable)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := vaultError(ctx, fmt.Errorf("get a page: %w", context.Canceled)); errors.Is(err, ErrVaultUnreachable) {
+		t.Errorf("a cancellation = %v, want it as it is", err)
 	}
 }

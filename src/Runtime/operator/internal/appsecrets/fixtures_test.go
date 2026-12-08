@@ -15,8 +15,8 @@ import (
 	"altinn.studio/operator/internal/fakes"
 )
 
-// fixtures specify the file, and a .NET test in src/common/dotnet reads the same ones with the Key Vault configuration
-// provider.
+// fixtures specify the file. A .NET test in src/common/dotnet reads each fixture's file with .NET's JSON configuration
+// provider, and checks it gives the fixture's configuration.
 const fixtures = "../../../../common/app-contract/testdata/app-secrets"
 
 type secretsCase struct {

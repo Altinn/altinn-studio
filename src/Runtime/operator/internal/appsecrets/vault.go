@@ -10,12 +10,12 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
+	"golang.org/x/sync/errgroup"
 )
 
 // The ways reading a vault fails. An error has the vault's status and error code, never its response, so that no value
@@ -74,7 +74,7 @@ func (v *Vault) List(ctx context.Context) (*Listing, error) {
 	for pager.More() {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("list the vault's secrets: %w", vaultError(err))
+			return nil, fmt.Errorf("list the vault's secrets: %w", vaultError(ctx, err))
 		}
 		enabledSecrets, err := pageSecrets(page.Value)
 		if err != nil {
@@ -97,7 +97,8 @@ func (v *Vault) List(ctx context.Context) (*Listing, error) {
 	return listing, nil
 }
 
-// read gives the secrets' values, and keeps them for the next listing. It reads those it has no value of in parallel.
+// read gives the secrets' values, and keeps them for the next listing. It reads those it has no value of in parallel,
+// and stops at the first it cannot read.
 func (v *Vault) read(ctx context.Context, secrets []listedSecret) (map[string]Value, error) {
 	values := make(map[string]Value, len(secrets))
 	var toRead []listedSecret
@@ -110,34 +111,26 @@ func (v *Vault) read(ctx context.Context, secrets []listedSecret) (map[string]Va
 	}
 
 	type result struct {
-		err   error
 		value Value
 		found bool
 	}
 	results := make([]result, len(toRead))
-	limit := make(chan struct{}, readParallelism)
-	var wait sync.WaitGroup
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(readParallelism)
 	for i, secret := range toRead {
-		limit <- struct{}{}
-		wait.Go(func() {
-			defer func() { <-limit }()
-			value, found, err := v.get(ctx, secret.name)
-			results[i] = result{value: value, found: found, err: err}
+		group.Go(func() error {
+			value, found, err := v.get(groupCtx, secret.name)
+			results[i] = result{value: value, found: found}
+			return err
 		})
 	}
-	wait.Wait()
-
-	var failures []error
-	for i, secret := range toRead {
-		switch result := results[i]; {
-		case result.err != nil:
-			failures = append(failures, result.err)
-		case result.found:
-			values[secret.name] = result.value
-		}
+	if err := group.Wait(); err != nil {
+		return nil, err //nolint:wrapcheck // get's error names the secret already.
 	}
-	if len(failures) > 0 {
-		return nil, errors.Join(failures...)
+	for i, secret := range toRead {
+		if results[i].found {
+			values[secret.name] = results[i].value
+		}
 	}
 	// A secret that is gone, or disabled, keeps no value.
 	v.values = make(map[string]cachedValue, len(secrets))
@@ -191,7 +184,7 @@ func (v *Vault) get(ctx context.Context, name string) (Value, bool, error) {
 			responseError.ErrorCode == secretNotFound {
 			return Value{}, false, nil
 		}
-		return Value{}, false, fmt.Errorf("%w: %s: %w", ErrSecretUnreadable, name, vaultError(err))
+		return Value{}, false, fmt.Errorf("%w: %s: %w", ErrSecretUnreadable, name, vaultError(ctx, err))
 	}
 	if response.Value == nil {
 		return Value{}, false, fmt.Errorf("%w: %s: %w", ErrSecretUnreadable, name, errNoValue)
@@ -200,9 +193,10 @@ func (v *Vault) get(ctx context.Context, name string) (Value, bool, error) {
 }
 
 // vaultError says why a request to the vault failed by its status and error code only. A failed sign-in says only its
-// status, since its error holds the token endpoint's answer.
-func vaultError(err error) error {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+// status, since its error holds the token endpoint's answer. A request the client's own timeout stopped is a vault that
+// did not answer; only one that ctx stopped is canceled.
+func vaultError(ctx context.Context, err error) error {
+	if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		return err
 	}
 	if signIn, ok := errors.AsType[*azidentity.AuthenticationFailedError](err); ok {

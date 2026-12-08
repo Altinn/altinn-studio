@@ -260,7 +260,7 @@ func TestRefresh_RunsEveryAppAfterEachListing(t *testing.T) {
 	}
 }
 
-// When the vault fails, an app keeps its Secret and its run does not fail: the refresher reports why, and keeps when
+// When the vault fails, the runs write from its last listing and do not fail: the refresher reports why, and keeps when
 // it last listed the vault for the vault age metric.
 func TestReconcile_KeepsTheSecretWhenTheVaultFails(t *testing.T) {
 	release := helmRelease(t, "")
@@ -289,13 +289,40 @@ func TestReconcile_KeepsTheSecretWhenTheVaultFails(t *testing.T) {
 	}
 }
 
-// A new app gets no Secret while the operator has no listing, so that its pods wait, and the run never calls the vault.
+// A new app deployed while the vault fails gets its Secret from the vault's last listing.
+func TestReconcile_WritesANewAppFromTheLastListingWhileTheVaultFails(t *testing.T) {
+	release := helmRelease(t, "")
+	h := newHarness(t, credential(), release)
+	h.azure.Vault.SetSecret("some-app--ApiKey", "listed")
+	h.refresh(t)
+	h.azure.Vault.SetListError(0, fakes.ForbiddenError())
+	h.refresh(t)
+
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+
+	assertFile(t, h.secret(t), `{"ApiKey":"listed"}`)
+}
+
+// A new app gets no Secret while the operator has no listing of the cluster's credential, so that its pods wait, and
+// the run never calls the vault.
 func TestReconcile_WritesNoSecretOfANewAppWithoutAListing(t *testing.T) {
 	for name, prepare := range map[string]func(*testing.T, *harness){
 		"before the first listing": func(*testing.T, *harness) {},
 		"after a failed listing": func(t *testing.T, h *harness) {
 			t.Helper()
 			h.azure.Vault.SetListError(0, fakes.ForbiddenError())
+			h.refresh(t)
+		},
+		"after the credential changed to one the vault refuses": func(t *testing.T, h *harness) {
+			t.Helper()
+			h.refresh(t)
+			refused := credential()
+			refused.Data[credentialSecretKey] = []byte(strings.Replace(credentialJSON, sentinel, "wrong", 1))
+			if err := h.k8s.Update(t.Context(), refused); err != nil {
+				t.Fatal(err)
+			}
 			h.refresh(t)
 		},
 		"without a credential": func(t *testing.T, h *harness) {
@@ -403,6 +430,28 @@ func TestReconcile_RefusesARuntimeVersionItDoesNotKnow(t *testing.T) {
 	}
 	if h.secret(t) != nil {
 		t.Error("a Secret was written")
+	}
+}
+
+// A Secret with the app's name that the operator did not write becomes the app's, and goes with its HelmRelease.
+func TestReconcile_TakesOverASecretWithTheAppsName(t *testing.T) {
+	release := helmRelease(t, "")
+	other := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: appSecretsName, Namespace: namespace},
+		Data:       map[string][]byte{"other": []byte("data")},
+	}
+	h := newHarness(t, credential(), release, other)
+	h.azure.Vault.SetSecret("some-app--ApiKey", "value")
+	h.refresh(t)
+
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+
+	secret := h.secret(t)
+	assertFile(t, secret, `{"ApiKey":"value"}`)
+	if !metav1.IsControlledBy(secret, release) {
+		t.Errorf("owners = %v, want the HelmRelease", secret.OwnerReferences)
 	}
 }
 

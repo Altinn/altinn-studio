@@ -195,8 +195,10 @@ func errorType(err error) string {
 		return "vault_throttled"
 	case errors.Is(err, appsecrets.ErrVaultUnreachable):
 		return "vault_unreachable"
-	case errors.Is(err, errDeployment), errors.Is(err, errNoFile):
+	case errors.Is(err, errDeployment):
 		return "app_release_deployment_unreadable"
+	case errors.Is(err, errNoFile):
+		return "no_app_secrets_file"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "canceled"
 	default:

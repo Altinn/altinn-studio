@@ -142,6 +142,34 @@ func TestList_SecretsWhoseValueTheVaultDoesNotGive(t *testing.T) {
 	}
 }
 
+// A listing stops reading values at the first it cannot read, rather than asking for every value of a vault that
+// refuses them.
+func TestList_StopsAtTheFirstValueItCannotRead(t *testing.T) {
+	azure := newAzure(t)
+	const secrets = 40
+	for i := range secrets {
+		name := fmt.Sprintf("myapp--Key%02d", i)
+		azure.Vault.SetSecret(name, "value")
+		azure.Vault.SetError(name, fakes.ForbiddenError())
+	}
+
+	_, err := vaultOf(t, azure, clientSecret).List(t.Context())
+
+	reads := 0
+	for i := range secrets {
+		reads += azure.Vault.Gets(fmt.Sprintf("myapp--Key%02d", i))
+	}
+	if !errors.Is(err, appsecrets.ErrSecretUnreadable) || reads >= secrets {
+		t.Errorf(
+			"error = %v after %d reads, want %v before all %d",
+			err,
+			reads,
+			appsecrets.ErrSecretUnreadable,
+			secrets,
+		)
+	}
+}
+
 // An answer without the listing's secrets, such as an empty body from something between the operator and the vault,
 // is a vault that did not answer. Taken as an empty vault, it would empty every app's file.
 func TestList_RefusesAPageWithoutItsSecrets(t *testing.T) {

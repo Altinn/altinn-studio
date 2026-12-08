@@ -96,7 +96,8 @@ The command authenticates with the credentials from Key Vault and prints the cli
 The operator writes each v9 app's secrets from the service owner's vault into the Secret
 `<org>-<app>-deployment-app-secrets`. Every poll interval it lists the vault with the service principal in
 `default/altinn-appsettings-secret`, and then writes every v9 app's Secret that changed. When it cannot list the
-vault, the apps keep their Secrets, and a new app's pods wait for theirs.
+vault, it writes from the last listing of the cluster's credential, so the apps keep their Secrets and a new app gets
+one. Without such a listing, as after the credential changed, a new app's pods wait for their Secret.
 
 A failed listing is a failed run of the controller `appsecretsync_vault`, whose `error.type` says why. The operator
 lists the vault again at the next poll interval:
@@ -110,8 +111,9 @@ lists the vault again at the next poll interval:
 - `secret_unreadable`: the vault listed a secret but did not give its value.
 
 A failed run of the controller `appsecretsync` is one app's. Its `error.type` is `app_release_deployment_unreadable`
-when the operator cannot read the app release deployment on the app's `HelmRelease`, and `write_secret` when the API
-server refused the Secret, such as one over the 1 MiB a Secret holds.
+when the operator cannot read the app release deployment on the app's `HelmRelease`, `no_app_secrets_file` when the
+app's runtime version has no app secrets file, and `write_secret` when the API server refused the Secret,
+such as one over the 1 MiB a Secret holds.
 
 To see which keys an app gets, without their values, replace the placeholders and run the command below. For a long
 release name, the Secret's name is cut like the chart's names, and the app's pod template has it.

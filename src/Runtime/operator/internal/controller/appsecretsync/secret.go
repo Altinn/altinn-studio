@@ -8,6 +8,7 @@ import (
 
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -101,7 +102,7 @@ func (r *Reconciler) create(ctx context.Context, desired *corev1.Secret) error {
 	return r.update(ctx, current, desired)
 }
 
-// update updates the Secret when its file or labels changed. An update that conflicts is tried again on the Secret as
+// update updates the Secret when its file, labels or owner changed. An update that conflicts is tried again on the Secret as
 // the API server has it, as the operator's other controllers do.
 func (r *Reconciler) update(ctx context.Context, current *corev1.Secret, desired *corev1.Secret) error {
 	key := client.ObjectKeyFromObject(desired)
@@ -128,6 +129,7 @@ func (r *Reconciler) update(ctx context.Context, current *corev1.Secret, desired
 func withDesired(current *corev1.Secret, desired *corev1.Secret) *corev1.Secret {
 	updated := current.DeepCopy()
 	updated.Data = desired.Data
+	updated.OwnerReferences = desired.OwnerReferences
 	if updated.Labels == nil {
 		updated.Labels = map[string]string{}
 	}
@@ -150,5 +152,6 @@ func upToDate(current *corev1.Secret, desired *corev1.Secret) bool {
 			return false
 		}
 	}
-	return maps.EqualFunc(current.Data, desired.Data, func(a, b []byte) bool { return string(a) == string(b) })
+	return maps.EqualFunc(current.Data, desired.Data, func(a, b []byte) bool { return string(a) == string(b) }) &&
+		equality.Semantic.DeepEqual(current.OwnerReferences, desired.OwnerReferences)
 }
