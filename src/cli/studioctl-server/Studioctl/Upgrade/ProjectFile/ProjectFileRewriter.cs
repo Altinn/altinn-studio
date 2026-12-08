@@ -297,9 +297,17 @@ internal sealed partial class ProjectFileRewriter
     /// Converts package references to project references for local development.
     /// Updates the target framework in the same edit, after validating the source projects.
     /// </summary>
-    public async Task ConvertToProjectReferences(string repoRoot, CancellationToken cancellationToken = default)
+    /// <returns>
+    /// Metadata, such as <c>Aliases</c>, of a reference that joined another under the same conditions, which that one
+    /// sets to another value and is left out.
+    /// </returns>
+    public async Task<IReadOnlyList<string>> ConvertToProjectReferences(
+        string repoRoot,
+        CancellationToken cancellationToken = default
+    )
     {
         ValidateProjectReferences(repoRoot);
+        var leftOut = new List<string>();
 
         var projectDir = Path.GetDirectoryName(_projectFilePath);
         if (projectDir == null)
@@ -312,10 +320,17 @@ internal sealed partial class ProjectFileRewriter
             var relativePath = Path.GetRelativePath(projectDir, Path.Combine(repoRoot, Path.Combine(relPath)));
 
             // Each reference takes the package reference's place, so it applies under the same conditions.
-            var converted = new HashSet<string>(StringComparer.Ordinal);
+            var converted = new Dictionary<string, XElement>(StringComparer.Ordinal);
             foreach (var package in ConvertiblePackageReferences(packageName).ToList())
             {
-                if (converted.Add(EffectiveCondition(package)))
+                if (converted.TryGetValue(EffectiveCondition(package), out var existing))
+                {
+                    leftOut.AddRange(
+                        MoveMetadata(package, existing, IsReferenceMetadata)
+                            .Select(item => $"{package.Attribute("Include")?.Value} {item}")
+                    );
+                }
+                else
                 {
                     var projectReference = new XElement("ProjectReference", new XAttribute("Include", relativePath));
                     if (package.Attribute("Condition") is { } condition)
@@ -325,6 +340,7 @@ internal sealed partial class ProjectFileRewriter
                     foreach (var element in package.Elements().Where(e => IsReferenceMetadata(e.Name.LocalName)))
                         projectReference.Add(new XElement(element));
                     package.AddBeforeSelf(projectReference);
+                    converted[EffectiveCondition(package)] = projectReference;
                 }
 
                 package.Remove();
@@ -333,6 +349,7 @@ internal sealed partial class ProjectFileRewriter
 
         RewriteTargetFramework();
         await Save(cancellationToken);
+        return leftOut;
     }
 
     /// <summary>Metadata of a package reference that a project reference reads the same way.</summary>
@@ -393,11 +410,11 @@ internal sealed partial class ProjectFileRewriter
     /// conditions cannot hold at once, as with two values of one property.
     /// </summary>
     /// <returns>The metadata the other reference sets to another value where both apply, which is left out.</returns>
-    private static List<string> MoveMetadata(XElement from, XElement to)
+    private static List<string> MoveMetadata(XElement from, XElement to, Func<string, bool>? only = null)
     {
         var existing = MetadataOf(to);
         var leftOut = new List<string>();
-        foreach (var item in MetadataOf(from))
+        foreach (var item in MetadataOf(from).Where(item => only?.Invoke(item.Name) ?? true))
         {
             var set = existing.Where(other => string.Equals(other.Name, item.Name, StringComparison.OrdinalIgnoreCase));
             if (set.Any(other => other.Condition == item.Condition && other.Value == item.Value))

@@ -659,6 +659,35 @@ public sealed class ProjectFileRewriterTests : IDisposable
         Assert.Equal("all", references[1].Element("PrivateAssets")?.Value);
     }
 
+    [Fact]
+    public async Task ConvertToProjectReferences_KeepsAliasesOfAPullRequestBuildBesideTheReleasedReference()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.12.0" />
+                <PackageReference Include="Altinn.App.Clients.Fiks" Version="8.12.18" />
+                <PackageReference Include="Altinn.App.Clients.Fiks.Experimental" Version="8.12.18-pr.1" Aliases="FiksClient" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        foreach (var package in new[] { "Altinn.App.Api", "Altinn.App.Clients.Fiks" })
+            _app.Write($"../src/App/backend/src/{package}/{package}.csproj", "<Project />");
+
+        var leftOut = await new ProjectFileRewriter(path, targetFramework: "net11.0").ConvertToProjectReferences(
+            _app.Root,
+            TestContext.Current.CancellationToken
+        );
+
+        var references = XDocument.Load(path).Descendants("ProjectReference").ToList();
+        Assert.Equal(2, references.Count);
+        Assert.Equal("FiksClient", references[1].Attribute("Aliases")?.Value);
+        Assert.Empty(leftOut);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(" Condition=\"'$(Configuration)' == '$(Other)'\"")]
