@@ -37,6 +37,12 @@
     <Content Include="Upgrade/v8Tov9/TestData/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The v8 app template's Dockerfile and .dockerignore: the upgrade must give Studio's default, and remove them. -->
+  <ItemGroup>
+    <Content Include="../../App/template/v8/src/Dockerfile" Link="Upgrade/v8Tov9/TestData/v8.Dockerfile" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../App/template/v8/src/.dockerignore" Link="Upgrade/v8Tov9/TestData/v8.dockerignore" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- The App library's public API, which the names the v9 upgrade writes and reports are checked against. -->
   <PropertyGroup>
     <AppCorePublicApi>../../App/backend/test/Altinn.App.Core.Tests/PublicApiTests.PublicApi_ShouldNotChange_Unintentionally.verified.txt</AppCorePublicApi>
