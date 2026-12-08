@@ -249,7 +249,7 @@ describe('Form', () => {
   });
 
   describe('required indicator style', () => {
-    const banner = 'Obligatoriske felter er markert med *';
+    const banner = 'Felter som må fylles ut, er markert med *';
 
     it('shows no asterisk and no banner by default', async () => {
       await render();
