@@ -20,7 +20,6 @@ NUGET_VOLUME = "assistant-bench-nuget"
 DOCKER_RUN_FAILED = 125
 # NuGet could not reach a package source, which is not a fault of the app.
 NUGET_UNREACHABLE = "NU1301"
-MAX_LISTED_ERRORS = 10
 COMMENT_MAX_CHARS = 2000
 
 # The container copies App/ here, as the Dockerfile copies it to its WORKDIR.
@@ -103,8 +102,7 @@ def build_score(result: BuildResult) -> Score:
     if result.built:
         comment = "built"
     elif errors := result.errors:
-        more = f" and {len(errors) - MAX_LISTED_ERRORS} more" if len(errors) > MAX_LISTED_ERRORS else ""
-        comment = f"{len(errors)} error(s){more}: " + " | ".join(errors[:MAX_LISTED_ERRORS])
+        comment = f"{len(errors)} error(s): " + " | ".join(errors)
     else:
         comment = f"the build failed with exit code {result.exit_code} and no error line: {_last_line(result.output)}"
     return Score(
