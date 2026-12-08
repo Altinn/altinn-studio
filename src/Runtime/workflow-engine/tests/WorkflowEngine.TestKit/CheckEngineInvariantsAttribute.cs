@@ -4,7 +4,7 @@ using Xunit.v3;
 namespace WorkflowEngine.TestKit;
 
 /// <summary>
-/// A fixture that owns an engine database.
+/// A fixture, or a test class, that owns an engine database.
 /// </summary>
 public interface IEngineDatabaseFixture
 {
@@ -13,15 +13,15 @@ public interface IEngineDatabaseFixture
 }
 
 /// <summary>
-/// Checks <see cref="EngineInvariants"/> after every test in the assembly that uses a <typeparamref name="TFixture"/>,
-/// so every test that writes engine state also checks the state it leaves behind.
+/// Checks <see cref="EngineInvariants"/> after every test in the assembly that uses an engine database, so every test
+/// that writes engine state also checks the state it leaves behind.
 /// </summary>
 /// <remarks>
-/// Tests that build their own database instead of using the fixture are not checked.
+/// A test uses an engine database when its class implements <see cref="IEngineDatabaseFixture"/>, or takes a fixture
+/// that does in its constructor.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Assembly)]
-public sealed class CheckEngineInvariantsAttribute<TFixture> : BeforeAfterTestAttribute
-    where TFixture : class, IEngineDatabaseFixture
+public sealed class CheckEngineInvariantsAttribute : BeforeAfterTestAttribute
 {
     public override void After(MethodInfo methodUnderTest, IXunitTest test)
     {
@@ -31,11 +31,33 @@ public sealed class CheckEngineInvariantsAttribute<TFixture> : BeforeAfterTestAt
         )
             return;
 
-        var fixture = TestContext.Current.GetFixture(typeof(TFixture)).AsTask().GetAwaiter().GetResult();
-        if (fixture is not TFixture engineFixture)
-            return;
+        foreach (var database in FindDatabases(test.TestMethod.TestClass.Class))
+            EngineInvariants.AssertHold(database.EngineConnectionString).GetAwaiter().GetResult();
+    }
 
-        EngineInvariants.AssertHold(engineFixture.EngineConnectionString).GetAwaiter().GetResult();
+    private static List<IEngineDatabaseFixture> FindDatabases(Type testClass)
+    {
+        if (TestContext.Current.TestClassInstance is IEngineDatabaseFixture own)
+            return [own];
+
+        var fixtureTypes = testClass
+            .GetConstructors()
+            .SelectMany(c => c.GetParameters())
+            .Select(p => p.ParameterType)
+            .Where(typeof(IEngineDatabaseFixture).IsAssignableFrom)
+            .Distinct();
+
+        var databases = new List<IEngineDatabaseFixture>();
+        foreach (var type in fixtureTypes)
+        {
+            var fixture = TestContext.Current.GetFixture(type).AsTask().GetAwaiter().GetResult();
+            if (fixture is not IEngineDatabaseFixture database)
+                throw new InvalidOperationException(
+                    $"{testClass.Name} takes a {type.Name}, but xUnit has no such fixture to check the invariants on."
+                );
+            databases.Add(database);
+        }
+        return databases;
     }
 }
 

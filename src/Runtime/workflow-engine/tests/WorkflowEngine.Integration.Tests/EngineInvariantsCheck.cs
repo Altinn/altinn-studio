@@ -1,3 +1,3 @@
 using WorkflowEngine.TestKit;
 
-[assembly: CheckEngineInvariants<EngineAppFixture<Program>>]
+[assembly: CheckEngineInvariants]

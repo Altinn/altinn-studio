@@ -24,13 +24,15 @@ namespace WorkflowEngine.Integration.Tests;
 /// its lease has been revoked. The write-back must be rejected; the worker must exit
 /// cleanly without overwriting the new owner's state.
 /// </summary>
-public sealed class EngineLeaseTokenTests : IAsyncLifetime
+public sealed class EngineLeaseTokenTests : IAsyncLifetime, IEngineDatabaseFixture
 {
     private const string TestNamespace = "ttd:lease-token-tests";
 
     private static string WorkflowsPath => $"/api/v1/{Uri.EscapeDataString(TestNamespace)}/workflows";
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
+
+    public string EngineConnectionString => _postgres.GetConnectionString();
     private WireMockServer _wireMock = null!;
 
     public async ValueTask InitializeAsync()
@@ -136,9 +138,12 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime
             );
         }
 
-        await telemetry.WaitForCounterTotal(
-            "altinn.workflow_engine.workflow.execution.lease_lost",
-            minValue: 1,
+        await telemetry.WaitForActivity(
+            a =>
+                a.OperationName == "WorkflowHandler.Handle"
+                && a.GetTagItem("altinn.workflow_engine.workflow.id") is Guid id
+                && id == workflowId
+                && a.GetTagItem("error.type") is "lease_lost",
             timeout: TimeSpan.FromSeconds(10)
         );
         await AssertZombieWritebackRejected(workflowId, swappedInToken);

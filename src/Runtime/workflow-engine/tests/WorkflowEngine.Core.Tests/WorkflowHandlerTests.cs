@@ -267,6 +267,37 @@ public class WorkflowHandlerTests
     }
 
     [Fact]
+    public async Task Handle_HeartbeatFindsTheLeaseLostDuringFinalSubmit_ReportsTheLeaseLost()
+    {
+        using var listener = ListenToEngineSpans();
+        using var cts = new CancellationTokenSource();
+        var spans = new CapturedSpans();
+        var buffer = MockBuffer(
+            async (w, ct) =>
+            {
+                if (w.Status == PersistentItemStatus.Completed)
+                {
+                    // What InFlightTracker.CancelLostLeases does when it read the status just before the handler set it
+                    w.LeaseLost = true;
+                    await cts.CancelAsync();
+                    ct.ThrowIfCancellationRequested();
+                }
+            }
+        );
+        var handler = CreateHandler(
+            MockExecutorCapturingSpans(spans, ExecutionResult.Success()).Object,
+            buffer: buffer.Object
+        );
+        var workflow = CreateWorkflow(CreateStep("step-0", processingOrder: 0));
+
+        await handler.Handle(workflow, cts.Token);
+
+        var workflowSpan = Assert.IsType<Activity>(spans.Workflow);
+        Assert.True(workflowSpan.IsStopped);
+        Assert.Equal("lease_lost", workflowSpan.GetTagItem("error.type"));
+    }
+
+    [Fact]
     public async Task Handle_AnotherTokenCancelsFinalSubmit_ReportedAsTheFailure()
     {
         // A cancellation the handler did not ask for, such as a timeout below it, is a failure like any other

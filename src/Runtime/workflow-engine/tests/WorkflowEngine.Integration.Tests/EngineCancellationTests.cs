@@ -22,13 +22,15 @@ namespace WorkflowEngine.Integration.Tests;
 /// <see cref="EngineWebApplicationFactory{TProgram}"/> because cancellation timing
 /// is sensitive and tests must not share in-flight state.
 /// </summary>
-public sealed class EngineCancellationTests : IAsyncLifetime
+public sealed class EngineCancellationTests : IAsyncLifetime, IEngineDatabaseFixture
 {
     private const string TestNamespace = "ttd:cancellation-tests";
 
     private static string WorkflowsPath => $"/api/v1/{Uri.EscapeDataString(TestNamespace)}/workflows";
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
+
+    public string EngineConnectionString => _postgres.GetConnectionString();
     private WireMockServer _wireMock = null!;
 
     public async ValueTask InitializeAsync()

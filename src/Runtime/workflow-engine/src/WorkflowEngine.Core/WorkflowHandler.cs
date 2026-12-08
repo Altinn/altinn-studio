@@ -209,7 +209,15 @@ internal sealed class WorkflowHandler(
             Metrics.WorkflowsDeferred.Add(1);
         }
 
-        await statusWriteBuffer.Submit(workflow, ct);
+        try
+        {
+            await statusWriteBuffer.Submit(workflow, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested && workflow.LeaseLost)
+        {
+            // The heartbeat found the lease gone just before the status above was set, and canceled the write-back.
+            throw new LeaseLostException(workflow.DatabaseId);
+        }
     }
 
     private async Task ProcessSteps(Workflow workflow, CancellationToken ct)
