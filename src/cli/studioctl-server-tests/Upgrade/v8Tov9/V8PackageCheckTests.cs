@@ -199,6 +199,30 @@ public sealed class V8PackageCheckTests : IDisposable
     }
 
     [Fact]
+    public void LeavesOutAFailedRestore()
+    {
+        WriteProject(("Altinn.App.Core", "9.0.0"), ("Altinn.Codelists", "2.0.0"));
+        WriteAssets(
+            [("Altinn.App.Core", "[9.0.0, )"), ("Altinn.Codelists", "[2.0.0, )")],
+            ("Altinn.Codelists/2.0.0", """{ "Altinn.App.Core": "8.0.0" }""")
+        );
+        var assets = Path.Combine(_app.Root, "App", "obj", "project.assets.json");
+        File.WriteAllText(
+            assets,
+            File.ReadAllText(assets)
+                .Replace(
+                    "\"version\": 3,",
+                    "\"version\": 3, \"logs\": [{ \"code\": \"NU1101\", \"level\": \"Error\" }],",
+                    StringComparison.Ordinal
+                )
+        );
+
+        var (_, readRestore) = V8PackageCheck.Check(ProjectFile, readRestoreResult: true);
+
+        Assert.False(readRestore);
+    }
+
+    [Fact]
     public void LeavesOutARestoreFromBeforeTheUpgrade()
     {
         WriteProject(("Altinn.App.Core", "9.0.0"), ("Altinn.Codelists", "2.0.0"));

@@ -130,7 +130,7 @@ internal static class V8PackageCheck
             return null;
         }
 
-        if (!AsksForTheProjectsVersions(assets, projectFile, references))
+        if (FailedRestore(assets) || !AsksForTheProjectsVersions(assets, projectFile, references))
             return null;
 
         var packages = new List<(string, string, List<(string, string)>)>();
@@ -156,6 +156,15 @@ internal static class V8PackageCheck
 
         return packages;
     }
+
+    /// <summary>
+    /// Whether the restore that wrote the file failed, as when a package it asked for is not found. A failed restore
+    /// can leave out what the project asks for, which cannot be told from a reference whose condition did not hold.
+    /// </summary>
+    private static bool FailedRestore(JsonNode? assets) =>
+        (assets?["logs"] as JsonArray)?.Any(log =>
+            string.Equals(log?["level"]?.GetValue<string>(), "Error", StringComparison.OrdinalIgnoreCase)
+        ) == true;
 
     /// <summary>The packages the project references with no condition, on the reference or around it.</summary>
     private static HashSet<string> Unconditional(string projectFile) =>
