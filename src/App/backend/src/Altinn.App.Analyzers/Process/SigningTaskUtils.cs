@@ -179,7 +179,7 @@ internal static class SigningTaskUtils
         );
         if (minCountAppliesInTask || (runDefaultValidator && minCount > 0))
         {
-            return FindSharedSignatures(signatureDataType, taskId, tasks, graph);
+            return FindSharedSignatures(signatureDataType, taskId, tasks, graph, dataTypes);
         }
 
         var signatures = $"the data type '{signatureDataTypeId}'";
@@ -222,7 +222,8 @@ internal static class SigningTaskUtils
     /// signing task counts as earlier when an instance can move on from it to this one without rejecting it:
     /// abandoning a signing task removes the signatures in its data type (SigningService). A task of another type
     /// keeps its signatures however an instance leaves it, so it counts whenever an instance can move on from it to
-    /// this one.
+    /// this one. A task the data type's <c>taskIds</c> leaves out has no signatures there: Storage stores a data
+    /// element only in a task its data type allows (ApplicationService.ValidateDataTypeForApp).
     /// <para>
     /// The task's own earlier signatures are not reported when an instance can come back to it: they are signatures
     /// of this task, and SignatureHashValidator turns down one whose signed data has changed since.
@@ -232,7 +233,8 @@ internal static class SigningTaskUtils
         XElement signatureDataType,
         string taskId,
         List<(string Id, XElement Config, bool IsSigningTask)> tasks,
-        ProcessGraph graph
+        ProcessGraph graph,
+        MetadataDataTypes dataTypes
     )
     {
         foreach (var (otherId, otherConfig, otherIsSigningTask) in tasks)
@@ -240,6 +242,13 @@ internal static class SigningTaskUtils
             if (
                 otherId == taskId
                 || otherConfig.Element(ProcessFile.Altinn + "signatureDataType")?.Value != signatureDataType.Value
+                || !dataTypes.All.Exists(dataType =>
+                    dataType.Id == signatureDataType.Value
+                    && (
+                        dataType.TaskIds is not { Count: > 0 } taskIds
+                        || taskIds.Exists(allowed => allowed.Value == otherId)
+                    )
+                )
             )
             {
                 continue;

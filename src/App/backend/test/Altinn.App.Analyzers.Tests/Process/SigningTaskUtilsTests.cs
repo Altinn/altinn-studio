@@ -247,6 +247,7 @@ public class SigningTaskUtilsTests
 
         Assert.Empty(Collect(Alternatives("""["equals", ["gatewayAction"], "reject"]"""), metadata));
         Assert.Empty(Collect(Alternatives("""[ "equals", "reject", [ " gatewayAction " ] ]"""), metadata));
+        Assert.Empty(Collect(Alternatives("""["not", ["notEquals", ["gatewayAction"], "reject"]]"""), metadata));
         // A condition that can hold when the task is completed.
         Assert.Equal(2, Collect(Alternatives("""["notEquals", ["gatewayAction"], "sign"]"""), metadata).Count);
         Assert.Equal(2, Collect(Alternatives("""["equals", ["gatewayAction"], "confirm"]"""), metadata).Count);
@@ -288,9 +289,12 @@ public class SigningTaskUtilsTests
 
         Assert.Empty(Collect(Fallback("""["notEquals", ["gatewayAction"], "reject"]"""), metadata));
         Assert.Empty(Collect(Fallback("""[ "notEquals", "reject", [ " gatewayAction " ] ]"""), metadata));
+        Assert.Empty(Collect(Fallback("""["not", ["equals", ["gatewayAction"], "reject"]]"""), metadata));
+        Assert.Empty(Collect(Fallback("""["not", ["not", ["notEquals", ["gatewayAction"], "reject"]]]"""), metadata));
         // Conditions that an action other than reject can fail, so that the gateway takes its default for it.
         Assert.Single(Collect(Fallback("""["equals", ["gatewayAction"], "sign"]"""), metadata));
         Assert.Single(Collect(Fallback("""["notEquals", ["gatewayAction"], "confirm"]"""), metadata));
+        Assert.Single(Collect(Fallback("""["not", ["notEquals", ["gatewayAction"], "reject"]]"""), metadata));
     }
 
     [Fact]
@@ -334,6 +338,27 @@ public class SigningTaskUtilsTests
         Assert.Equal("<altinn:signatureDataType", Text(inSequence, diagnostic));
         Assert.Empty(Collect(signingFirst, metadata));
         Assert.Contains("of the task 'Task_Data'", Assert.Single(Collect(onReject, metadata)).GetMessage());
+    }
+
+    [Theory]
+    [InlineData(""" "taskIds": ["Task_Sign"] """, false)]
+    [InlineData(""" "taskIds": ["Task_Sign", "Task_Data"] """, true)]
+    [InlineData(""" "taskIds": [] """, true)]
+    [InlineData(""" "taskIds": null """, true)]
+    public void A_Task_The_Data_Type_Is_Not_Bound_To_Has_No_Signatures_To_Count(string taskIds, bool reported)
+    {
+        const string Signatures =
+            "<altinn:signatureConfig><altinn:signatureDataType>signatures</altinn:signatureDataType></altinn:signatureConfig>";
+        var process = Process(
+            [Task("Task_Data", "data", Signatures), SigningTask("Task_Sign", RunDefaultValidator)],
+            ("StartEvent_1", "Task_Data"),
+            ("Task_Data", "Task_Sign"),
+            ("Task_Sign", "EndEvent_1")
+        );
+
+        var diagnostics = Collect(process, Metadata(SignatureDataType($""" "minCount": 1, {taskIds} """)));
+
+        Assert.Equal(reported, diagnostics.Count == 1);
     }
 
     [Fact]
