@@ -19,6 +19,7 @@ import (
 	envtypes "altinn.studio/studioctl/internal/cmd/env"
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/cmd/env/localtest/components"
+	"altinn.studio/studioctl/internal/config"
 	"altinn.studio/studioctl/internal/envlease"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/ui"
@@ -63,9 +64,27 @@ func TestEnvDownRefusesWhileAnotherProcessUsesTheEnvironment(t *testing.T) {
 	}
 }
 
-func TestEnvUpRefusesToChangeAnEnvironmentOthersUse(t *testing.T) {
+func TestEnvDownOnAStoppedEnvironmentGoesAheadWhileOthersUseIt(t *testing.T) {
 	t.Parallel()
 
+	command := &EnvCommand{cfg: testEnvCommandConfig(t), out: ui.NewOutput(io.Discard, io.Discard, false)}
+	command.cfg.Images = config.DefaultImages()
+	if _, err := envlease.NewStore(command.cfg).Take(otherRunningProcess(t), "/work/other"); err != nil {
+		t.Fatalf("Take() error = %v", err)
+	}
+
+	stopped := envlocaltest.NewEnv(command.cfg, command.out, mock.New())
+	if err := command.refuseDownIfInUse(context.Background(), stopped, false); err != nil {
+		t.Fatalf("refuseDownIfInUse() on a stopped environment error = %v", err)
+	}
+	running := envlocaltest.NewEnv(command.cfg, command.out, runningLocaltestClient())
+	if err := command.refuseDownIfInUse(context.Background(), running, false); !errors.Is(err, errEnvironmentInUse) {
+		t.Fatalf("refuseDownIfInUse() on a running environment error = %v, want %v", err, errEnvironmentInUse)
+	}
+}
+
+// runningLocaltestClient returns a container client on which only the localtest container exists, and runs.
+func runningLocaltestClient() *mock.Client {
 	client := mock.New()
 	client.ContainerInspectFunc = func(_ context.Context, nameOrID string) (containertypes.ContainerInfo, error) {
 		if nameOrID != components.ContainerLocaltest {
@@ -76,13 +95,18 @@ func TestEnvUpRefusesToChangeAnEnvironmentOthersUse(t *testing.T) {
 			State:  containertypes.ContainerState{Status: "running", Running: true},
 		}, nil
 	}
+	return client
+}
+
+func TestEnvUpRefusesToChangeAnEnvironmentOthersUse(t *testing.T) {
+	t.Parallel()
 
 	command := &EnvCommand{cfg: testEnvCommandConfig(t), out: ui.NewOutput(io.Discard, io.Discard, false)}
 	if _, err := envlease.NewStore(command.cfg).Take(otherRunningProcess(t), "/work/other"); err != nil {
 		t.Fatalf("Take() error = %v", err)
 	}
 
-	err := command.runLocaltestUp(context.Background(), client, envUpFlags{
+	err := command.runLocaltestUp(context.Background(), runningLocaltestClient(), envUpFlags{
 		runtime:           runtimeLocaltest,
 		detach:            true,
 		devWorkflowEngine: true,

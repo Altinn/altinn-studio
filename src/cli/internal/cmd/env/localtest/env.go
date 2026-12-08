@@ -281,6 +281,11 @@ func (e *Env) StatusForUp(ctx context.Context, opts envtypes.UpOptions) (*Status
 	})
 }
 
+// HasResources reports whether any container or network of the environment exists, running or not.
+func (e *Env) HasResources(ctx context.Context) (bool, error) {
+	return e.hasManagedResources(ctx)
+}
+
 // Logs streams localtest environment logs.
 func (e *Env) Logs(ctx context.Context, opts envtypes.LogsOptions) error {
 	return e.logStreamer().Stream(ctx, opts.Component, opts.Follow, opts.JSON)

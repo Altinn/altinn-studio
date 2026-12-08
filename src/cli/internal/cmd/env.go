@@ -522,7 +522,7 @@ func (c *EnvCommand) runDown(ctx context.Context, args []string) error {
 			return fmt.Errorf("%w", err)
 		}
 		defer closeLock(c.out, lock)
-		if err := c.refuseIfInUse("down", flags.force); err != nil {
+		if err := c.refuseDownIfInUse(ctx, env, flags.force); err != nil {
 			return err
 		}
 		if err := env.Down(ctx); err != nil {
@@ -543,6 +543,24 @@ func (c *EnvCommand) runDown(ctx context.Context, args []string) error {
 			JSONOutput:     flags.jsonOutput,
 		}.Print(c.out)
 	})
+}
+
+// refuseDownIfInUse refuses env down while others use the environment, unless it is stopped already, so that env
+// down on a stopped environment says so.
+func (c *EnvCommand) refuseDownIfInUse(ctx context.Context, env envtypes.Env, force bool) error {
+	err := c.refuseIfInUse("down", force)
+	localtest, ok := env.(*envlocaltest.Env)
+	if !errors.Is(err, errEnvironmentInUse) || !ok {
+		return err
+	}
+	hasResources, checkErr := localtest.HasResources(ctx)
+	if checkErr != nil {
+		return fmt.Errorf("%w", checkErr)
+	}
+	if hasResources {
+		return err
+	}
+	return nil
 }
 
 // envResetFlags holds parsed flags for the env reset command.

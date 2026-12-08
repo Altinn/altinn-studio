@@ -76,6 +76,7 @@ type Config struct {
 	LogDir    string       // Directory for log files
 	DataDir   string       // Directory for container volumes
 	BinDir    string       // Directory for binaries and installed payloads
+	EnvDir    string       // Directory that every installation on the machine shares, since they share one environment
 	Version   Version      // Build version (embedded at build time)
 	Images    ImagesConfig // Container image configuration
 	Verbose   bool         // Verbose output (-v)
@@ -133,10 +134,17 @@ func newResolvedConfig(
 		LogDir:    filepath.Join(home, "logs"),
 		DataDir:   filepath.Join(home, "data"),
 		BinDir:    filepath.Join(home, "bin"),
+		EnvDir:    "",
 		Images:    images,
 		Version:   NewVersion(version),
 		Verbose:   flags.Verbose,
 	}
+
+	defaultHome, err := resolveDefaultHome()
+	if err != nil {
+		return nil, err
+	}
+	cfg.EnvDir = filepath.Join(defaultHome, "env")
 
 	if ensureDirs {
 		if err := cfg.ensureDirectories(); err != nil {
@@ -169,6 +177,10 @@ func resolveHome(flagValue string) (string, error) {
 		return absPath, nil
 	}
 
+	return resolveDefaultHome()
+}
+
+func resolveDefaultHome() (string, error) {
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("get user config directory: %w", err)
@@ -215,12 +227,12 @@ func (c *Config) StudioctlServerLockPath() string {
 
 // EnvLeasesDir returns the directory holding the processes that use the environment.
 func (c *Config) EnvLeasesDir() string {
-	return filepath.Join(c.Home, "env", "leases")
+	return filepath.Join(c.envDir(), "leases")
 }
 
 // EnvLockPath returns the path to the lock that env up, env down, env reset and env use take turns on.
 func (c *Config) EnvLockPath() string {
-	return filepath.Join(c.Home, "env", "env.lock")
+	return filepath.Join(c.envDir(), "env.lock")
 }
 
 // StudioctlServerLogDir returns the directory containing studioctl server log files.
@@ -315,6 +327,15 @@ func (c *Config) Validate() error {
 }
 
 // ensureDirectories creates all required directories if they don't exist.
+// envDir is shared by installations with another STUDIOCTL_HOME, such as a development build, because the
+// containers they start have the same names.
+func (c *Config) envDir() string {
+	if c.EnvDir != "" {
+		return c.EnvDir
+	}
+	return filepath.Join(c.Home, "env")
+}
+
 func (c *Config) ensureDirectories() error {
 	dirs := []string{c.Home, c.SocketDir, c.LogDir, c.DataDir, c.BinDir}
 
