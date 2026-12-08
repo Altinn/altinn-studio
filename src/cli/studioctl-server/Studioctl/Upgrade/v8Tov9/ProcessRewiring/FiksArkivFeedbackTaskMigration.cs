@@ -1,5 +1,5 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 
@@ -45,6 +45,7 @@ internal static class FiksArkivFeedbackTaskMigration
                 process.ById(fiksTaskId) is not { } fiksTask
                 || FindRemoval(process, fiksTask) is not { } removal
                 || IsReferenced(process, removal.Feedback)
+                || process.IsReferencedBesideFlows(removal.Removed)
             )
                 continue;
 
@@ -194,13 +195,12 @@ internal static class FiksArkivFeedbackTaskMigration
         if (otherElements.Any(e => e.Value.Trim() == id))
             return true;
 
-        var policyValue = new Regex($@">\s*{Regex.Escape(id)}\s*<", RegexOptions.None, TimeSpan.FromSeconds(1));
         var policies = Path.Combine(appFolder, "config", "authorization");
         if (
             Directory.Exists(policies)
             && Directory
                 .EnumerateFiles(policies, "*.xml", SearchOption.AllDirectories)
-                .Any(file => policyValue.IsMatch(File.ReadAllText(file)))
+                .Any(file => NamesInPolicy(file, id))
         )
             return true;
 
@@ -220,6 +220,25 @@ internal static class FiksArkivFeedbackTaskMigration
                     || (Path.GetExtension(file) == ".json" && HasString(text, id))
                 )
             );
+    }
+
+    /// <summary>
+    /// Whether a value in the policy is the id, however the XML escapes it, as in <c>&amp;#84;ask_1</c>. A policy that
+    /// does not read counts as naming it, so the task is left for the developer.
+    /// </summary>
+    private static bool NamesInPolicy(string file, string id)
+    {
+        try
+        {
+            return XDocument
+                .Load(file)
+                .Descendants()
+                .Any(e => !e.HasElements && e.Value.Trim() == id || e.Attributes().Any(a => a.Value.Trim() == id));
+        }
+        catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     /// <summary>Whether the JSON has the string, however it is escaped, as in <c>"\u0054ask_1"</c>.</summary>
@@ -276,7 +295,7 @@ internal static class FiksArkivFeedbackTaskMigration
 
             using (document)
             {
-                if (ErrorActionIn(document.RootElement) is { } action && action != "reject")
+                if (FiksArkivErrorAction(document.RootElement) is { } action && action != "reject")
                     return (Path.GetFileName(file), action);
             }
         }
@@ -284,31 +303,48 @@ internal static class FiksArkivFeedbackTaskMigration
         return null;
     }
 
-    private static string? ErrorActionIn(JsonElement element)
+    /// <summary>
+    /// The errorHandling.action in FiksArkivSettings, the section the Fiks Arkiv task reads. Without one there, any
+    /// other errorHandling.action than <c>reject</c>, as the app may read Fiks Arkiv's settings from another section.
+    /// </summary>
+    private static string? FiksArkivErrorAction(JsonElement root)
+    {
+        var actions = ErrorActions(root, []).ToList();
+        if (
+            actions.FirstOrDefault(a =>
+                a.Path.FirstOrDefault()?.Equals("FiksArkivSettings", StringComparison.OrdinalIgnoreCase) == true
+            ) is
+            { Value: { } bound }
+        )
+            return bound;
+        return actions.Select(a => a.Value).FirstOrDefault(a => a != "reject");
+    }
+
+    private static IEnumerable<(List<string> Path, string Value)> ErrorActions(JsonElement element, List<string> path)
     {
         if (element.ValueKind == JsonValueKind.Array)
-            return element.EnumerateArray().Select(ErrorActionIn).FirstOrDefault(a => a is not null);
+            return element.EnumerateArray().SelectMany(item => ErrorActions(item, path));
         if (element.ValueKind != JsonValueKind.Object)
-            return null;
+            return [];
 
-        foreach (var property in element.EnumerateObject())
-        {
-            if (
-                property.Name.Equals("errorHandling", StringComparison.OrdinalIgnoreCase)
-                && property.Value.ValueKind == JsonValueKind.Object
-                && property
-                    .Value.EnumerateObject()
-                    .FirstOrDefault(p => p.Name.Equals("action", StringComparison.OrdinalIgnoreCase))
-                    is { Value.ValueKind: JsonValueKind.String } action
-                && !string.IsNullOrWhiteSpace(action.Value.GetString())
-            )
-                return action.Value.GetString();
-
-            if (ErrorActionIn(property.Value) is { } nested)
-                return nested;
-        }
-
-        return null;
+        return element
+            .EnumerateObject()
+            .SelectMany(property =>
+            {
+                var here = path.Append(property.Name).ToList();
+                if (
+                    property.Name.Equals("errorHandling", StringComparison.OrdinalIgnoreCase)
+                    && property.Value.ValueKind == JsonValueKind.Object
+                    && property
+                        .Value.EnumerateObject()
+                        .FirstOrDefault(p => p.Name.Equals("action", StringComparison.OrdinalIgnoreCase))
+                        is { Value.ValueKind: JsonValueKind.String } action
+                    && action.Value.GetString() is { } value
+                    && !string.IsNullOrWhiteSpace(value)
+                )
+                    return [(here, value)];
+                return ErrorActions(property.Value, here);
+            });
     }
 
     private static string Apply(ProcessXml process, XElement fiksTask, Removal removal)

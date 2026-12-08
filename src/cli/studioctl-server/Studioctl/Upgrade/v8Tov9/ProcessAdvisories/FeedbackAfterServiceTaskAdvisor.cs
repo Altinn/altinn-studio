@@ -117,8 +117,9 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
                             + " To remove it, point the flow that leads to it at the element after it, and delete the "
                             + "task, its outgoing flow and its diagram shape. "
                             + GatewayAfterFeedbackTaskAdvice(serviceTaskType)
-                            + "Remove what else refers to the task, such as its data types, UI folder and policy "
-                            + "rules. Keep the task only if it is a step of its own, such as a review by the service owner, "
+                            + "Take the task out of what else refers to it: its id out of the taskIds of its data "
+                            + "types, its UI folder, and its policy rules. Delete a data type or a policy rule only "
+                            + "if no other task uses it. Keep the task only if it is a step of its own, such as a review by the service owner, "
                             + "that your system ends with process/next."
                     );
                     continue;
@@ -142,13 +143,14 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
     /// </summary>
     private static string GatewayAfterFeedbackTaskAdvice(string? serviceTaskType) =>
         string.Equals(serviceTaskType, "fiksArkiv", StringComparison.OrdinalIgnoreCase)
-            ? "A gateway after it that sends 'reject' to an error step goes too, if a gateway right after the Fiks "
-                + "Arkiv task sends 'reject' there already: the Fiks Arkiv task now ends with its error action when "
-                + "the archiving fails. Keep a gateway that other flows lead to as well, and lead the flow that went "
-                + "to the feedback task to it. "
-            : "A gateway after it that routes on [\"gatewayAction\"] goes too: after an eFormidling task the action "
-                + "is always null. Keep a gateway that other flows lead to as well, and only remove its "
-                + "[\"gatewayAction\"] test. ";
+            ? "A gateway after it goes too if it has only two flows out, one that sends 'reject' to an error step "
+                + "that a gateway right after the Fiks Arkiv task sends 'reject' to already, and one for the rest: "
+                + "the Fiks Arkiv task now ends with its error action when the archiving fails. Keep a gateway that "
+                + "routes on more than that, or that other flows lead to as well, and lead the flow that went to the "
+                + "feedback task to it. "
+            : "Remove the [\"gatewayAction\"] tests of a gateway after it: after an eFormidling task the action is "
+                + "always null. Keep its other conditions, such as one on a form field, and remove the gateway "
+                + "itself only if one flow out of it is left with no condition and no other flow leads to it. ";
 
     /// <summary>
     /// The advice for instances waiting in a feedback task when the first v9 version is deployed.

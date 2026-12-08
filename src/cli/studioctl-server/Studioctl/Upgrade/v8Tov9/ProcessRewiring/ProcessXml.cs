@@ -241,7 +241,33 @@ internal sealed class ProcessXml
                 _unsupported = true;
                 return;
             }
-            inserted.Append(indentationText).Append(_text, span.Start, span.End - span.Start);
+            inserted.Append(indentationText);
+            // The waypoint's text names its prefix as the edge it comes from binds it, which the edge it goes to may not.
+            if (
+                waypoint.GetPrefixOfNamespace(waypoint.Name.Namespace)
+                == waypoints[^2].GetPrefixOfNamespace(waypoint.Name.Namespace)
+            )
+            {
+                inserted.Append(_text, span.Start, span.End - span.Start);
+            }
+            else if (
+                !waypoint.HasElements
+                && waypoint.Attributes().All(a => a.Name.Namespace == XNamespace.None)
+                && _spans?.TryGetValue(waypoints[^2], out var sibling) == true
+            )
+            {
+                var nameEnd = _text.IndexOfAny([' ', '\t', '\r', '\n', '/', '>'], sibling.Start + 1);
+                var name = _text[(sibling.Start + 1)..nameEnd];
+                inserted.Append('<').Append(name);
+                foreach (var attribute in waypoint.Attributes())
+                    inserted.Append(' ').Append(attribute);
+                inserted.Append(" />");
+            }
+            else
+            {
+                _unsupported = true;
+                return;
+            }
         }
 
         if (_spans?.TryGetValue(waypoints[^2], out var after) != true)
@@ -257,6 +283,27 @@ internal sealed class ProcessXml
     {
         foreach (var listing in node?.Elements(_bpmnNs + direction).Where(e => e.Value.Trim() == flowId).ToList() ?? [])
             RemoveWithIndentation(listing);
+    }
+
+    /// <summary>
+    /// Whether something other than a sequence flow refers to one of the elements, such as an association that links a
+    /// text annotation to it, or a boundary event attached to it. Removing the elements would leave it pointing at
+    /// nothing.
+    /// </summary>
+    public bool IsReferencedBesideFlows(IReadOnlyCollection<XElement> elements)
+    {
+        var ids = elements.Select(Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        return Process
+            .Descendants()
+            .Where(e => e.Name.LocalName != "sequenceFlow" && !e.AncestorsAndSelf().Any(elements.Contains))
+            .Any(e =>
+                e.Attributes()
+                    .Any(a =>
+                        a.Name.LocalName is "sourceRef" or "targetRef" or "attachedToRef"
+                        && ids.Contains(a.Value.Trim())
+                    )
+                || e.Name.LocalName is "sourceRef" or "targetRef" && ids.Contains(e.Value.Trim())
+            );
     }
 
     /// <summary>Removes the elements and their shapes and edges in the diagram.</summary>

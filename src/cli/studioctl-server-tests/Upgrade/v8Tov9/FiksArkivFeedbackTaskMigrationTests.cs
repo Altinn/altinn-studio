@@ -203,8 +203,13 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
     [InlineData("logic/Receipt.cs", """class Receipt { const string Task = "Task_Wait"; }""")]
     [InlineData(
         "config/authorization/policy.xml",
-        """<xacml:AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">Task_Wait</xacml:AttributeValue>"""
+        """<xacml:AttributeValue xmlns:xacml="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17">Task_Wait</xacml:AttributeValue>"""
     )]
+    [InlineData(
+        "config/authorization/policy.xml",
+        """<xacml:AttributeValue xmlns:xacml="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17">&#84;ask_Wait</xacml:AttributeValue>"""
+    )]
+    [InlineData("config/authorization/policy.xml", "<xacml:Policy>")]
     public async Task LeavesAFeedbackTaskThatSomethingElseNames(string file, string content)
     {
         var process = TemplateProcess();
@@ -241,6 +246,46 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
             Assert.Single(result.Todos),
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public async Task ReadsTheErrorActionOfTheFiksArkivSection()
+    {
+        var process = TemplateProcess();
+        WriteProcess(process);
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "Other": { "ErrorHandling": { "Action": "reject" } },
+              "FiksArkivSettings": { "ErrorHandling": { "Action": "archive_failed" } }
+            }
+            """
+        );
+
+        var result = await Migrate();
+
+        AssertProcess(process);
+        Assert.Contains("is 'archive_failed'", Assert.Single(result.Todos), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LeavesAFeedbackTaskThatAnAssociationNames()
+    {
+        var process = TemplateProcess()
+            .Replace(
+                "  </bpmn:process>",
+                "    <bpmn:textAnnotation id=\"Note\" />\n"
+                    + "    <bpmn:association id=\"Association_1\" sourceRef=\"Task_Wait\" targetRef=\"Note\" />\n"
+                    + "  </bpmn:process>",
+                StringComparison.Ordinal
+            );
+        WriteProcess(process);
+
+        var result = await Migrate();
+
+        AssertProcess(process);
+        Assert.Empty(result.Warnings);
     }
 
     [Fact]

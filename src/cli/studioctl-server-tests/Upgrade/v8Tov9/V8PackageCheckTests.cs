@@ -188,6 +188,20 @@ public sealed class V8PackageCheckTests : IDisposable
     }
 
     [Fact]
+    public void ReadsARestoreOfAReferenceThatListsPackages()
+    {
+        WriteProject(("Altinn.App.Core", "9.0.0"), ("Altinn.Codelists;Altinn.Other", "2.0.0"));
+        WriteAssets(
+            [("Altinn.App.Core", "[9.0.0, )"), ("Altinn.Codelists", "[2.0.0, )"), ("Altinn.Other", "[2.0.0, )")],
+            ("Altinn.Codelists/2.0.0", """{ "Altinn.App.Core": "8.0.0" }""")
+        );
+
+        var (_, readRestore) = V8PackageCheck.Check(ProjectFile, readRestoreResult: true);
+
+        Assert.True(readRestore);
+    }
+
+    [Fact]
     public void LeavesOutARestoreFromBeforeAPackageWasAdded()
     {
         WriteProject(("Altinn.App.Core", "9.0.0"), ("Altinn.Codelists", "2.0.0"));

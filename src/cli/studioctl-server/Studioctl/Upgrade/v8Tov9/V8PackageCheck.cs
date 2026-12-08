@@ -93,14 +93,15 @@ internal static class V8PackageCheck
                 .Where(e => e.Name.LocalName == "PackageReference")
         )
         {
-            if (reference.Attribute("Include")?.Value is not { } id)
-                continue;
-            if (!references.TryGetValue(id, out var versions))
-                references[id] = versions = [];
-            versions.Add(
+            var version =
                 reference.Attribute("Version")?.Value
-                    ?? reference.Elements().FirstOrDefault(e => e.Name.LocalName == "Version")?.Value
-            );
+                ?? reference.Elements().FirstOrDefault(e => e.Name.LocalName == "Version")?.Value;
+            foreach (var id in Ids(reference))
+            {
+                if (!references.TryGetValue(id, out var versions))
+                    references[id] = versions = [];
+                versions.Add(version);
+            }
         }
 
         return references;
@@ -175,9 +176,15 @@ internal static class V8PackageCheck
                 e.Name.LocalName == "PackageReference"
                 && e.AncestorsAndSelf().All(a => a.Attribute("Condition") is null)
             )
-            .Select(e => e.Attribute("Include")?.Value)
-            .OfType<string>()
+            .SelectMany(Ids)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The packages a reference includes: one, or a list separated by semicolons.</summary>
+    private static IEnumerable<string> Ids(XElement reference) =>
+        reference
+            .Attribute("Include")
+            ?.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        ?? [];
 
     /// <summary>
     /// Whether the restore asked for versions the project file now writes. A reference the restore did not see, such as

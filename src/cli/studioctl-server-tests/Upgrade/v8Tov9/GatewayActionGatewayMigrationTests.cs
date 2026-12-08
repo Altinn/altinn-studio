@@ -233,6 +233,124 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovesAGatewayAfterAPdfTaskNamedForATaskItDoesNotFollow()
+    {
+        WriteProcess(
+            Process(
+                StartEvent("Start"),
+                Task("Review", "data"),
+                Task("Task_1", "data"),
+                PdfServiceTask("PdfTask_Review"),
+                Gateway("Gateway_1"),
+                EndEvent("End"),
+                Flow("f0", "Start", "Task_1"),
+                Flow("f1", "Task_1", "PdfTask_Review"),
+                Flow("f2", "PdfTask_Review", "Gateway_1"),
+                ConditionalFlow("f3", "Gateway_1", "Task_1", Reject),
+                ConditionalFlow("f4", "Gateway_1", "Review", NotReject),
+                Flow("f5", "Review", "End")
+            )
+        );
+
+        var result = await Migrate();
+
+        Assert.StartsWith(
+            "Removed the exclusive gateway 'Gateway_1'",
+            Assert.Single(result.Warnings),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task LeavesAGatewayThatAnAssociationNames()
+    {
+        var process = Process(
+            StartEvent("Start"),
+            Task("Task_1", "data"),
+            ServiceTask("Task_Send", "pdf"),
+            Gateway("Gateway_1"),
+            EndEvent("End"),
+            "    <bpmn:textAnnotation id=\"Note\" />",
+            "    <bpmn:association id=\"Association_1\" sourceRef=\"Gateway_1\" targetRef=\"Note\" />",
+            Flow("f0", "Start", "Task_1"),
+            Flow("f1", "Task_1", "Task_Send"),
+            Flow("f2", "Task_Send", "Gateway_1"),
+            ConditionalFlow("f3", "Gateway_1", "Task_1", Reject),
+            ConditionalFlow("f4", "Gateway_1", "End", NotReject)
+        );
+        WriteProcess(process);
+
+        var result = await Migrate();
+
+        AssertProcess(process);
+        Assert.Empty(result.Warnings);
+        Assert.Contains("'Gateway_1'", Assert.Single(result.Todos), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task JoinsAnEdgeWhoseWaypointsUseAnotherPrefix()
+    {
+        var before = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:altinn="http://altinn.no/process" id="Definitions_1">
+              <bpmn:process id="Process_1" isExecutable="false">
+                <bpmn:task id="Task_1">
+                  <bpmn:extensionElements>
+                      <altinn:taskExtension><altinn:taskType>data</altinn:taskType></altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+                <bpmn:serviceTask id="Task_Pdf">
+                  <bpmn:extensionElements>
+                      <altinn:taskExtension><altinn:taskType>pdf</altinn:taskType></altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:serviceTask>
+                <bpmn:endEvent id="End" />
+                <bpmn:exclusiveGateway id="Gateway_1" />
+                <bpmn:sequenceFlow id="Flow_ToPdf" sourceRef="Task_1" targetRef="Task_Pdf" />
+                <bpmn:sequenceFlow id="Flow_ToGateway" sourceRef="Task_Pdf" targetRef="Gateway_1" />
+                <bpmn:sequenceFlow id="Flow_Back" sourceRef="Gateway_1" targetRef="Task_1">
+                  <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">["equals",["gatewayAction"],"reject"]</bpmn:conditionExpression>
+                </bpmn:sequenceFlow>
+                <bpmn:sequenceFlow id="Flow_ToEnd" sourceRef="Gateway_1" targetRef="End">
+                  <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">["notEquals",["gatewayAction"],"reject"]</bpmn:conditionExpression>
+                </bpmn:sequenceFlow>
+              </bpmn:process>
+              <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+                <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Process_1">
+                  <bpmndi:BPMNEdge id="Flow_ToGateway_di" bpmnElement="Flow_ToGateway">
+                    <di:waypoint x="400" y="120" />
+                    <di:waypoint x="475" y="120" />
+                  </bpmndi:BPMNEdge>
+                  <bpmndi:BPMNEdge id="Flow_ToEnd_di" bpmnElement="Flow_ToEnd" xmlns:w="http://www.omg.org/spec/DD/20100524/DI">
+                    <w:waypoint x="525" y="120" />
+                    <w:waypoint x="600" y="120" />
+                  </bpmndi:BPMNEdge>
+                </bpmndi:BPMNPlane>
+              </bpmndi:BPMNDiagram>
+            </bpmn:definitions>
+
+            """;
+        _app.Write(ProcessPath, before.ReplaceLineEndings("\n"));
+
+        var result = await Migrate();
+
+        Assert.StartsWith(
+            "Removed the exclusive gateway 'Gateway_1'",
+            Assert.Single(result.Warnings),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            """
+                    <di:waypoint x="400" y="120" />
+                    <di:waypoint x="600" y="120" />
+                  </bpmndi:BPMNEdge>
+            """.ReplaceLineEndings("\n"),
+            _app.Read(ProcessPath),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task KeepsTheFileAsWrittenAndJoinsTheDiagramEdges()
     {
         var before = """
