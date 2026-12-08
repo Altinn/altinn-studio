@@ -161,8 +161,42 @@ steps:
             git reset --hard FETCH_HEAD
         fi
 
+  - task: Bash@3
+    displayName: 'Install registry client'
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
+    inputs:
+      targetType: inline
+      script: |
+        set -euo pipefail
+
+        # A standalone registry client: no Docker socket, privileged container or system installation.
+        CRANE_VERSION="0.22.1"
+        case "$(uname -s)/$(uname -m)" in
+          Linux/x86_64)
+            ARCHIVE="go-containerregistry_Linux_x86_64.tar.gz"
+            SHA256="0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0"
+            PLATFORM="linux/amd64"
+            ;;
+          Linux/aarch64)
+            ARCHIVE="go-containerregistry_Linux_arm64.tar.gz"
+            SHA256="898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110"
+            PLATFORM="linux/arm64"
+            ;;
+          *) echo "##[error]App deployment requires a Linux amd64 or arm64 agent"; exit 1 ;;
+        esac
+
+        TOOL_DIR=$(mktemp -d "${AGENT_TEMPDIRECTORY}/crane.XXXXXX")
+        curl --fail --silent --show-error --location --retry 3 \
+          "https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/${ARCHIVE}" \
+          --output "${TOOL_DIR}/crane.tar.gz"
+        echo "${SHA256}  ${TOOL_DIR}/crane.tar.gz" | sha256sum --check --status
+        tar -xzf "${TOOL_DIR}/crane.tar.gz" -C "${TOOL_DIR}" crane
+        rm "${TOOL_DIR}/crane.tar.gz"
+        echo "##vso[task.prependpath]${TOOL_DIR}"
+        echo "##vso[task.setvariable variable=DEPLOY_AGENT_PLATFORM;]${PLATFORM}"
+
   - task: AzureCLI@2
-    displayName: 'Extract app scopes from docker image'
+    displayName: 'Read app image labels from registry'
     condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
     inputs:
       azureSubscription: 'altinn-studio-apps-deploy'
@@ -179,13 +213,22 @@ steps:
 
         echo "Extracting Maskinporten scopes from image: ${IMAGE_REF}"
 
-        az acr login --name "${ACR_NAME}"
+        # ACR's exposed token works with registry clients without starting Docker. Isolate credentials
+        # from other jobs on a reused agent and remove them even if the lookup fails.
+        export DOCKER_CONFIG
+        DOCKER_CONFIG=$(mktemp -d "${AGENT_TEMPDIRECTORY}/registry-auth.XXXXXX")
+        trap 'rm -rf -- "${DOCKER_CONFIG}"' EXIT
+        az acr login --name "${ACR_NAME}" --expose-token --query accessToken --output tsv --only-show-errors |
+          crane auth login "${ACR_NAME}.azurecr.io" \
+            --username 00000000-0000-0000-0000-000000000000 --password-stdin
 
-        docker pull "${IMAGE_REF}"
-
-        # Read all labels as JSON, so a missing label is not confused with an empty one.
-        # Docker prints null when the image has no labels at all.
-        LABELS_JSON=$(docker image inspect --format '{{json .Config.Labels}}' "${IMAGE_REF}")
+        # Read only the manifest and config, never the app's filesystem layers. Runtime clusters run amd64.
+        # Older images can omit Labels; preserve that as an empty label map.
+        LABELS_JSON=$(crane config --platform linux/amd64 "${IMAGE_REF}" | jq -ce '
+          if type != "object" then error("invalid image config")
+          elif .config.Labels == null then {}
+          elif (.config.Labels | type == "object" and all(.[]; type == "string")) then .config.Labels
+          else error("invalid image labels") end')
         SCOPES_LABEL_VALUE=$(echo "${LABELS_JSON}" | jq -r --arg label "${SCOPES_LABEL}" '(. // {})[$label] // ""')
 
         # Images built before scopes were recorded have no label, or an empty one if the
@@ -698,19 +741,26 @@ steps:
       script: |
         set -euo pipefail
 
-        # The renderer that deploy-runtime-app-chart.yaml tagged with the last ring, with the contract it embeds.
-        if ! docker pull --quiet "${APPRELEASE_IMAGE}" > /dev/null; then
-          echo "##[error]The renderer ${APPRELEASE_IMAGE} is not published. A release with a runtime version deploys once deploy-runtime-app-chart.yaml has tagged the last ring."
+        # Use the same ring-promoted renderer and embedded contract as the container-based deploy.
+        # Resolve once so a ring promotion cannot change the binary between lookup and download.
+        RENDERER_DIR=$(mktemp -d "${AGENT_TEMPDIRECTORY}/apprelease.XXXXXX")
+        trap 'rm -rf -- "${RENDERER_DIR}"' EXIT
+        export DOCKER_CONFIG="${RENDERER_DIR}/auth"
+        mkdir "${DOCKER_CONFIG}"
+        if ! RENDERER_REF=$(crane digest --full-ref --platform "${DEPLOY_AGENT_PLATFORM}" "${APPRELEASE_IMAGE}"); then
+          echo "##[error]The renderer ${APPRELEASE_IMAGE} is not available. A release with a runtime version deploys once deploy-runtime-app-chart.yaml has tagged the last ring."
           exit 1
         fi
-        echo "Renderer: $(docker image inspect --format '{{index .RepoDigests 0}}' "${APPRELEASE_IMAGE}")"
+        echo "Renderer: ${RENDERER_REF}"
+        # A single-platform image can resolve even on another architecture. Refuse it before execution.
+        crane config "${RENDERER_REF}" | jq -e --arg platform "${DEPLOY_AGENT_PLATFORM}" \
+          '(.os + "/" + .architecture) == $platform' > /dev/null
+        crane export "${RENDERER_REF}" - | tar -xOf - apprelease > "${RENDERER_DIR}/apprelease"
+        chmod 700 "${RENDERER_DIR}/apprelease"
 
-        # The image's labels hold the release's runtime version and app spec, which Designer recorded. The renderer
-        # needs no network, and gets the subscription key only through its environment.
-        docker run --rm --network none --user "$(id -u):$(id -g)" \
-          --env SUBSCRIPTION_KEY \
-          --volume "${PWD}:/work" --workdir /work \
-          "${APPRELEASE_IMAGE}" render \
+        # The published renderer is a static Go binary. Run only that binary, never the app image or app code.
+        # Give it only the subscription key in its environment, without the registry or Azure credentials.
+        env -i SUBSCRIPTION_KEY="${SUBSCRIPTION_KEY}" "${RENDERER_DIR}/apprelease" render \
           --image-labels image-labels.json \
           --out "${FLUX_ARTIFACT_DIR}" \
           --org "${APP_OWNER}" \
@@ -735,7 +785,7 @@ steps:
       workingDirectory: '$(FLUX_ARTIFACT_DIR)'
       targetType: inline
       script: |
-        # Any error here must fail the deploy, see 'Extract app scopes from docker image'
+        # Any error here must fail the deploy, see 'Read app image labels from registry'
         set -euo pipefail
 
         : "${APP_MASKINPORTEN_SCOPES_JSON:?Maskinporten scopes were not extracted}"
