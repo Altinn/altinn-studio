@@ -132,6 +132,51 @@ public class DiagnosticTests
     }
 
     [Fact]
+    public async Task RunJsonErrorInAValueNoAnalyzerReads()
+    {
+        // The app cannot read this file, whichever of its values an analyzer looks at.
+        var applicationMetadata = """
+            {
+                "id": "ttd/source-generator-test",
+                "dataTypes": [
+                    {
+                        "id": "form",
+                        "maxCount": 01,
+                        "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" }
+                    }
+                ]
+            }
+
+            """;
+
+        var diagnostics = await RunFormDataWrapperAnalyzer([Source], applicationMetadata);
+        await Verify(diagnostics);
+    }
+
+    [Fact]
+    public async Task RunJsonWithAPropertyTwice()
+    {
+        // The app reads such a file, and takes the last of the two.
+        var applicationMetadata = """
+            {
+                "id": "ttd/first",
+                "id": "ttd/source-generator-test",
+                "dataTypes": [],
+                "dataTypes": [
+                    {
+                        "id": "form",
+                        "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" }
+                    }
+                ]
+            }
+
+            """;
+
+        var diagnostics = await RunFormDataWrapperAnalyzer([Source], applicationMetadata);
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
     public async Task RunJsonNoDataTypes()
     {
         var applicationMetadata = """

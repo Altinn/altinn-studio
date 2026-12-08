@@ -38,53 +38,35 @@ internal static class MetadataFieldUtils
             return;
         }
 
-        try
+        using var reader = AppFileJson.CreateReader();
+        if (!reader.TryRead(textContent, out var appMetadata, out _) || appMetadata.Type != NanoJsonType.Object)
         {
-            var appMetadata = JsonValue.Parse(textContent);
-            if (appMetadata.Type != JsonType.Object)
-            {
-                // Structural errors are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
-                return;
-            }
+            // Malformed JSON and structural errors are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
+            return;
+        }
 
-            var declaredDataTypeIds = GetDeclaredDataTypeIds(appMetadata);
-            CollectForCollection(text, appMetadata, PresentationFields, declaredDataTypeIds, diagnostics);
-            CollectForCollection(text, appMetadata, DataFields, declaredDataTypeIds, diagnostics);
-        }
-        catch (NanoJsonException)
-        {
-            // Malformed JSON is reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
-        }
+        var declaredDataTypeIds = GetDeclaredDataTypeIds(appMetadata);
+        CollectForCollection(text, appMetadata, PresentationFields, declaredDataTypeIds, diagnostics);
+        CollectForCollection(text, appMetadata, DataFields, declaredDataTypeIds, diagnostics);
     }
 
     private static void CollectForCollection(
         AdditionalText text,
-        JsonValue appMetadata,
+        NanoJsonValue appMetadata,
         string collectionName,
         List<string> declaredDataTypeIds,
         List<Diagnostic> diagnostics
     )
     {
-        var collection = appMetadata.GetPropertyIgnoreCase(collectionName);
-        if (collection?.Type != JsonType.Array)
-        {
-            return;
-        }
-
         // Keyed by the pair the runtime collides on, holding the path of the entry that claimed it
         // first so the diagnostic can name both sides rather than only the one it points at. Ids
         // compare case-sensitively, as the instance dictionaries do.
         var firstPathByKey = new Dictionary<(string Id, string DataTypeId), string>();
 
-        foreach (var entry in collection.GetArrayValues())
+        foreach (var entry in appMetadata.GetPropertyIgnoreCase(collectionName).EnumerateArray())
         {
-            if (entry.Type != JsonType.Object)
-            {
-                continue;
-            }
-
             var id = entry.GetPropertyIgnoreCase("id");
-            if (id?.Type != JsonType.String)
+            if (!id.TryGetString(out var idText))
             {
                 // An entry without a usable id is never computed, and is a structural problem rather
                 // than a collision.
@@ -92,15 +74,13 @@ internal static class MetadataFieldUtils
             }
 
             var dataTypeId = entry.GetPropertyIgnoreCase("dataTypeId");
-            if (dataTypeId?.Type != JsonType.String)
+            if (!dataTypeId.TryGetString(out var dataTypeIdText))
             {
                 // Nothing matches an entry with no data type, so it is never computed and cannot
                 // collide. The obsolete textResource/value/taskIds shape lands here.
                 continue;
             }
 
-            var idText = id.GetString();
-            var dataTypeIdText = dataTypeId.GetString();
             var pathText = GetStringOrDefault(entry, "path", "<no path>");
 
             if (firstPathByKey.TryGetValue((idText, dataTypeIdText), out var firstPath))
@@ -137,36 +117,20 @@ internal static class MetadataFieldUtils
         }
     }
 
-    private static List<string> GetDeclaredDataTypeIds(JsonValue appMetadata)
+    private static List<string> GetDeclaredDataTypeIds(NanoJsonValue appMetadata)
     {
         var ids = new List<string>();
-
-        var dataTypes = appMetadata.GetPropertyIgnoreCase("dataTypes");
-        if (dataTypes?.Type != JsonType.Array)
+        foreach (var dataType in appMetadata.GetPropertyIgnoreCase("dataTypes").EnumerateArray())
         {
-            return ids;
-        }
-
-        foreach (var dataType in dataTypes.GetArrayValues())
-        {
-            if (dataType.Type != JsonType.Object)
+            if (dataType.GetPropertyIgnoreCase("id").TryGetString(out var id))
             {
-                continue;
-            }
-
-            var id = dataType.GetPropertyIgnoreCase("id");
-            if (id?.Type == JsonType.String)
-            {
-                ids.Add(id.GetString());
+                ids.Add(id);
             }
         }
 
         return ids;
     }
 
-    private static string GetStringOrDefault(JsonValue entry, string propertyName, string fallback)
-    {
-        var value = entry.GetPropertyIgnoreCase(propertyName);
-        return value?.Type == JsonType.String ? value.GetString() : fallback;
-    }
+    private static string GetStringOrDefault(NanoJsonValue entry, string propertyName, string fallback) =>
+        entry.GetPropertyIgnoreCase(propertyName).TryGetString(out var value) ? value : fallback;
 }

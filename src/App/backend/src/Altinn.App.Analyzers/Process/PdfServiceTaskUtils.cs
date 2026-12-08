@@ -336,26 +336,18 @@ internal static class PdfServiceTaskUtils
             return null;
         }
 
-        // The reader parses lazily, so reading a property can throw as well.
-        try
-        {
-            JsonValue? value = JsonValue.Parse(content);
-            if (value.Type != JsonType.Object)
-            {
-                return null;
-            }
-
-            foreach (var name in path)
-            {
-                value = value?.Type == JsonType.Object ? value.GetPropertyIgnoreCase(name) : null;
-            }
-
-            return value?.Type == JsonType.String ? value.GetString() : "";
-        }
-        catch (NanoJsonException)
+        using var reader = AppFileJson.CreateReader();
+        if (!reader.TryRead(content, out var value, out _) || value.Type != NanoJsonType.Object)
         {
             return null;
         }
+
+        foreach (var name in path)
+        {
+            value = value.GetPropertyIgnoreCase(name);
+        }
+
+        return value.TryGetString(out var text) ? text : "";
     }
 
     /// <param name="Id">The service task's BPMN element id, which is also the name of its UI folder.</param>

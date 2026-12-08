@@ -1,623 +1,765 @@
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
-using System.Linq;
-using System.Text;
+using System.Globalization;
 
 namespace Altinn.Studio.Common.Serialization;
 
+/// <summary>
+/// Reads a JSON document in one pass, checking all of it, and gives its values as <see cref="NanoJsonValue"/>
+/// handles. A document that is not JSON is an expected outcome, so <see cref="TryRead"/> returns the problem
+/// instead of throwing.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The reader works in arrays it rents from the shared pool and returns when disposed. A reader that reads again
+/// reuses them, so once they are large enough, a read that succeeds allocates nothing. A reader that is never
+/// disposed leaks nothing: its arrays are collected instead of returned.
+/// </para>
+/// <para>
+/// A value belongs to the read it came from. Using it after the reader has read again or been disposed throws.
+/// A reader is not thread-safe.
+/// </para>
+/// </remarks>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else
 internal
 #endif
-enum JsonType
+sealed class NanoJsonReader : IDisposable
 {
-    Error,
-    Null,
-    Boolean,
+    /// <summary>How deep a document may nest unless the reader is told otherwise.</summary>
+    public const int DefaultMaxDepth = 64;
 
-    [SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Matches JSON terminology.")]
-    String,
-    Number,
+    // A string whose text has escapes, so it is in the text buffer rather than a slice of the source.
+    internal const byte FlagDecoded = 1;
 
-    [SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Matches JSON terminology.")]
-    Object,
-    Array,
-}
+    // A boolean that is true.
+    internal const byte FlagTrue = 2;
 
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed class NanoJsonException : Exception
-{
-    public int StartIndex { get; }
-    public int? EndIndex { get; }
+    // A number with neither a fraction nor an exponent.
+    internal const byte FlagInteger = 4;
 
-    public string FullJson { get; }
+    private const char LineSeparator = (char)0x2028;
+    private const char ParagraphSeparator = (char)0x2029;
 
-    public NanoJsonException()
+    internal struct Node
     {
-        FullJson = string.Empty;
+        public int Start;
+        public int End;
+
+        // The index after this value and all that is in it. While a container is being read, its parent instead.
+        public int Next;
+
+        // A container's count of items or properties. A decoded string's offset in the text buffer.
+        public int Payload;
+
+        // A decoded string's length in the text buffer.
+        public int Length;
+
+        public byte Type;
+        public byte Flags;
     }
 
-    public NanoJsonException(string message)
-        : base(message)
-    {
-        FullJson = string.Empty;
-    }
+    private readonly bool _allowTrailingCommas;
+    private readonly bool _allowComments;
+    private readonly bool _allowDuplicateKeys;
+    private readonly int _maxDepth;
 
-    public NanoJsonException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-        FullJson = string.Empty;
-    }
+    private string _source = string.Empty;
+    private Node[]? _nodes;
+    private int _count;
+    private char[]? _text;
+    private int _textLength;
+    private int[]? _scratch;
+    private int _version;
+    private bool _disposed;
 
-    public NanoJsonException(string message, string fullJson, int startIndex, int? endIndex)
-        : base(FormatMessage(message, fullJson, startIndex, endIndex))
+    /// <param name="allowTrailingCommas">Whether a comma may follow the last item of an array or object.</param>
+    /// <param name="allowComments">Whether <c>//</c> and <c>/* */</c> comments may stand between tokens.</param>
+    /// <param name="allowDuplicateKeys">
+    /// Whether an object may have a name twice. JSON does not forbid it, and <c>System.Text.Json</c> reads such an
+    /// object by default, so allow it to read a document as a consumer that uses <c>System.Text.Json</c> will. The
+    /// last one is then the one <see cref="NanoJsonValue.GetProperty(string)"/> finds.
+    /// </param>
+    /// <param name="maxDepth">How deep arrays and objects may nest.</param>
+    public NanoJsonReader(
+        bool allowTrailingCommas = false,
+        bool allowComments = false,
+        bool allowDuplicateKeys = false,
+        int maxDepth = DefaultMaxDepth
+    )
     {
-        StartIndex = startIndex;
-        EndIndex = endIndex;
-        FullJson = fullJson;
-    }
-
-    private static string FormatMessage(string message, string fullJson, int startIndex, int? endIndex)
-    {
-        var sb = new StringBuilder();
-        sb.Append(message);
-        sb.Append(" at index ");
-        sb.Append(startIndex);
-        if (endIndex.HasValue)
+        if (maxDepth < 1)
         {
-            sb.Append(" to ");
-            sb.Append(endIndex.Value);
+            throw new ArgumentOutOfRangeException(nameof(maxDepth), "Max depth must be at least 1.");
         }
 
-        sb.AppendLine();
-
-        var firstVisibleIndex = Math.Max(0, startIndex - 20);
-        var displayLength = Math.Min(80, fullJson.Length - firstVisibleIndex);
-        var snippet = GetMonospaceString(fullJson.Substring(firstVisibleIndex, displayLength));
-        sb.AppendLine(snippet);
-        sb.Append(' ', startIndex - firstVisibleIndex);
-        sb.Append('^');
-        if (endIndex.HasValue)
-        {
-            sb.Append('~', endIndex.Value - startIndex);
-        }
-
-        sb.AppendLine();
-
-        return sb.ToString();
+        _allowTrailingCommas = allowTrailingCommas;
+        _allowComments = allowComments;
+        _allowDuplicateKeys = allowDuplicateKeys;
+        _maxDepth = maxDepth;
     }
 
-    private static string GetMonospaceString(string input)
+    /// <summary>
+    /// Reads <paramref name="json"/>, which must be one JSON value and nothing after it. Values of an earlier read
+    /// stop working.
+    /// </summary>
+    /// <returns>False when the text is not JSON, with the first problem in <paramref name="error"/>.</returns>
+    public bool TryRead(string json, out NanoJsonValue root, out NanoReadError error)
     {
-        var sb = new StringBuilder(input.Length);
-        foreach (char c in input)
+        SerializationCompat.ThrowIfNull(json, nameof(json));
+        SerializationCompat.ThrowIfDisposed(_disposed, this);
+        unchecked
         {
-            // Display newlines as ␤ and carriage returns as ␍
-            if (c == '\n')
-                sb.Append('\u2424'); // ␤
-            else if (c == '\r')
-                sb.Append('\u240D'); // ␍
-            else if (char.IsLetterOrDigit(c) || char.IsPunctuation(c) || char.IsSymbol(c))
-                // Accept letters, digits, punctuation and symbols as is
-                sb.Append(c);
-            else if (char.IsWhiteSpace(c))
-                // Replace whitespace with space
-                sb.Append(' ');
-            else
-                // Replace other characters with unicode replacement character �
-                sb.Append('\uFFFD');
+            _version++;
         }
-        return sb.ToString();
-    }
-}
 
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-class JsonValue
-{
-    public string FullJson { get; }
-    public JsonType Type { get; }
-    public int Start { get; }
+        _source = json;
+        _count = 0;
+        _textLength = 0;
 
-    private int? _end;
-
-    public int End
-    {
-        get
+        if (Parse(json, out error))
         {
-            if (_end.HasValue)
+            root = new NanoJsonValue(this, 0, _version);
+            return true;
+        }
+
+        _source = string.Empty;
+        _count = 0;
+        root = default;
+        return false;
+    }
+
+    /// <summary>Returns the reader's buffers. Every value it gave throws from then on.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        unchecked
+        {
+            _version++;
+        }
+
+        _source = string.Empty;
+        _count = 0;
+        NanoBuffers.Return(ref _nodes);
+        NanoBuffers.Return(ref _text);
+        NanoBuffers.Return(ref _scratch);
+    }
+
+    internal string Source => _source;
+
+    internal ref readonly Node GetNode(int index, int version)
+    {
+        Node[]? nodes = _nodes;
+        if (version != _version || nodes is null)
+        {
+            throw Stale();
+        }
+
+        return ref nodes[index];
+    }
+
+    internal ReadOnlySpan<char> GetText(in Node node) =>
+        (node.Flags & FlagDecoded) != 0
+            ? _text.AsSpan(node.Payload, node.Length)
+            : _source.AsSpan(node.Start + 1, node.End - node.Start - 2);
+
+    /// <summary>
+    /// The index of the value of the last property with the name, or -1. The last one, because
+    /// <c>System.Text.Json</c> lets a later property replace an earlier one.
+    /// </summary>
+    internal int FindProperty(int index, int version, ReadOnlySpan<char> name, bool ignoreCase)
+    {
+        ref readonly Node container = ref GetNode(index, version);
+        if (container.Type != (byte)NanoJsonType.Object)
+        {
+            return -1;
+        }
+
+        StringComparison comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        int match = -1;
+        int key = index + 1;
+        int end = container.Next;
+        while (key < end)
+        {
+            int value = key + 1;
+            if (GetText(in GetNode(key, version)).Equals(name, comparison))
             {
-                return _end.Value;
+                match = value;
             }
 
-            switch (Type)
-            {
-                case JsonType.Array:
-                    foreach (var _ in GetArrayValues())
-                    {
-                        // Iterate through all array values to find the end
-                    }
-                    return _end ?? throw new InvalidOperationException("End was not set after reading array");
-                case JsonType.Object:
-                    foreach (var _ in GetObjectValues())
-                    {
-                        // Iterate through all object values to find the end
-                    }
-                    return _end ?? throw new InvalidOperationException("End was not set after reading object");
-                default:
-                    // End should be set at parse time for other types
-                    throw new InvalidOperationException("End was not set at parse time");
-            }
-        }
-    }
-
-    public ReadOnlySpan<char> InnerJson => _end.HasValue ? FullJson.AsSpan().Slice(Start, _end.Value - Start) : default;
-
-    public JsonValue(JsonType type, string fullJson, int start, int? end)
-    {
-        if (type is not (JsonType.Array or JsonType.Object))
-        {
-            Debug.Assert(end is not null);
-        }
-        Type = type;
-        FullJson = fullJson;
-        Start = start;
-        _end = end;
-    }
-
-    public static JsonValue Parse(string json)
-    {
-        return JsonReader.ReadNextValue(json, 0);
-    }
-
-    public override string ToString() => InnerJson.ToString();
-
-    public string GetString()
-    {
-        var stringSpan = GetStringSpan();
-        Span<char> buffer =
-            InnerJson.Length < 1000 ? stackalloc char[stringSpan.Length] : new char[stringSpan.Length].AsSpan();
-        if (JsonReader.WriteStringToBuffer(stringSpan, buffer, out int charsWritten))
-        {
-            return buffer.Slice(0, charsWritten).ToString();
+            key = GetNode(value, version).Next;
         }
 
-        throw new NanoJsonException("Invalid string", FullJson, Start, End);
+        return match;
     }
 
-    public ReadOnlySpan<char> GetStringSpan()
-    {
-        Debug.Assert(Type == JsonType.String);
-        Debug.Assert(InnerJson[0] == '"');
-        Debug.Assert(InnerJson[InnerJson.Length - 1] == '"');
-        return InnerJson.Slice(1, InnerJson.Length - 2); // remove surrounding quotes
-    }
+    private Exception Stale() =>
+        _disposed
+            ? new ObjectDisposedException(nameof(NanoJsonReader))
+            : new InvalidOperationException("The value is from an earlier read of this reader.");
 
-    public bool StringEquals(ReadOnlySpan<char> s)
+    private bool Parse(string s, out NanoReadError error)
     {
-        return JsonReader.CompareStringWithBuffer(s, GetStringSpan());
-    }
+        int length = s.Length;
+        int pos = length > 0 && s[0] == '\uFEFF' ? 1 : 0;
 
-    public bool GetBool()
-    {
-        Debug.Assert(Type == JsonType.Boolean);
-        // Verification of false done at parse time.
-        return InnerJson[0] == 't';
-    }
+        // The innermost container being read, or -1 at the root.
+        int open = -1;
+        int depth = 0;
 
-    public double GetNumber()
-    {
-        Debug.Assert(Type == JsonType.Number);
-#if NET8_0_OR_GREATER
-        if (double.TryParse(InnerJson, out var number))
-#else
-        // netStandard2.0 does not support TryParse for double with ReadOnlySpan<char>
-        if (double.TryParse(InnerJson.ToString(), out var number))
-#endif
+        if (!SkipTriviaBeforeToken(s, ref pos, out error))
         {
-            return number;
-        }
-        throw new NanoJsonException($"Could not parse number {InnerJson.ToString()}", FullJson, Start, End);
-    }
-
-    public IEnumerable<JsonValue> GetArrayValues()
-    {
-        int currentPosition = Start;
-        Debug.Assert(Type == JsonType.Array);
-        Debug.Assert(FullJson[currentPosition] == '[');
-        currentPosition = JsonReader.SkipWhitespace(FullJson, currentPosition + 1);
-        if (FullJson[currentPosition] == ']')
-        {
-            _end = currentPosition + 1;
-            yield break;
+            return false;
         }
 
         while (true)
         {
-            var item = JsonReader.ReadNextValue(FullJson, currentPosition);
-            yield return item;
-            currentPosition = JsonReader.SkipWhitespace(FullJson, item.End);
-            char sep = FullJson[currentPosition];
-            if (sep == ',')
+            // A value starts at pos.
+            char c = s[pos];
+            bool closing = false;
+            if (c is '{' or '[')
             {
-                // Check for trailing comma
-                currentPosition = JsonReader.SkipWhitespace(FullJson, currentPosition + 1);
-                if (FullJson[currentPosition] == ']')
+                if (depth == _maxDepth)
                 {
-                    _end = currentPosition + 1;
-                    yield break;
+                    return Fail(
+                        out error,
+                        NanoReadErrorKind.DepthExceeded,
+                        $"Maximum depth of {_maxDepth.ToString(CultureInfo.InvariantCulture)} exceeded",
+                        pos,
+                        null
+                    );
                 }
-            }
-            else if (sep == ']')
-            {
-                _end = currentPosition + 1;
-                yield break;
-            }
-            else
-            {
-                throw new NanoJsonException("Expected comma or end of array", FullJson, currentPosition, null);
-            }
-        }
-    }
 
-    public IEnumerable<JsonProperty> GetObjectValues()
-    {
-        Debug.Assert(Type == JsonType.Object);
-        int currentPosition = Start;
-        Debug.Assert(FullJson[currentPosition] == '{');
-
-        currentPosition = JsonReader.SkipWhitespace(FullJson, currentPosition + 1);
-        if (FullJson[currentPosition] == '}')
-        {
-            _end = currentPosition + 1;
-            yield break;
-        }
-        while (true)
-        {
-            var key = JsonReader.ReadNextValue(FullJson, currentPosition);
-            if (key.Type != JsonType.String)
-            {
-                throw new NanoJsonException("Keys in json object must be string", FullJson, currentPosition, key.End);
-            }
-            currentPosition = JsonReader.SkipWhitespace(FullJson, key.End);
-
-            if (FullJson[currentPosition] != ':')
-            {
-                throw new NanoJsonException("Expected colon after property name", FullJson, currentPosition, null);
-            }
-
-            var value = JsonReader.ReadNextValue(FullJson, currentPosition + 1);
-            yield return new JsonProperty(key, value);
-            currentPosition = JsonReader.SkipWhitespace(FullJson, value.End);
-            char sep = FullJson[currentPosition];
-            if (sep == ',')
-            {
-                // Check for trailing comma
-                currentPosition = JsonReader.SkipWhitespace(FullJson, currentPosition + 1);
-                if (FullJson[currentPosition] == '}')
+                int container = Add(c == '{' ? NanoJsonType.Object : NanoJsonType.Array, pos, pos + 1, 0);
+                Nodes[container].Next = open;
+                open = container;
+                depth++;
+                pos++;
+                if (!SkipTriviaBeforeToken(s, ref pos, out error))
                 {
-                    _end = currentPosition + 1;
-                    yield break;
+                    return false;
                 }
+
+                if (s[pos] != (c == '{' ? '}' : ']'))
+                {
+                    if (c == '{' && !ReadKey(s, ref pos, out error))
+                    {
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                closing = true;
             }
-            else if (sep == '}')
+            else if (!ReadScalar(s, ref pos, out error))
             {
-                _end = currentPosition + 1;
-                yield break;
+                return false;
             }
-            else
+
+            // A value has ended, or pos is at the end of an empty container.
+            while (true)
             {
-                throw new NanoJsonException("Expected comma or end of object", FullJson, currentPosition, null);
+                if (closing)
+                {
+                    if (!_allowDuplicateKeys && FindDuplicateKey(open) is >= 0 and int duplicate)
+                    {
+                        Node key = Nodes[duplicate];
+                        return Fail(
+                            out error,
+                            NanoReadErrorKind.DuplicateKey,
+                            $"Duplicate key '{GetText(in key).ToString()}'",
+                            key.Start,
+                            key.End
+                        );
+                    }
+
+                    ref Node closed = ref Nodes[open];
+                    int parent = closed.Next;
+                    closed.End = pos + 1;
+                    closed.Next = _count;
+                    open = parent;
+                    depth--;
+                    pos++;
+                    closing = false;
+                }
+
+                if (open < 0)
+                {
+                    if (!SkipTrivia(s, ref pos, out error))
+                    {
+                        return false;
+                    }
+
+                    return pos >= length || Fail(out error, $"Unexpected trailing character '{s[pos]}'", pos);
+                }
+
+                Nodes[open].Payload++;
+                if (!SkipTriviaBeforeToken(s, ref pos, out error))
+                {
+                    return false;
+                }
+
+                bool isObject = Nodes[open].Type == (byte)NanoJsonType.Object;
+                char closer = isObject ? '}' : ']';
+                if (s[pos] == closer)
+                {
+                    closing = true;
+                    continue;
+                }
+
+                if (s[pos] != ',')
+                {
+                    return Fail(
+                        out error,
+                        isObject ? "Expected comma or end of object" : "Expected comma or end of array",
+                        pos
+                    );
+                }
+
+                int comma = pos;
+                pos++;
+                if (!SkipTriviaBeforeToken(s, ref pos, out error))
+                {
+                    return false;
+                }
+
+                if (s[pos] == closer)
+                {
+                    if (!_allowTrailingCommas)
+                    {
+                        return Fail(out error, "Trailing comma is not allowed", comma);
+                    }
+
+                    closing = true;
+                    continue;
+                }
+
+                if (isObject && !ReadKey(s, ref pos, out error))
+                {
+                    return false;
+                }
+
+                break;
             }
         }
     }
 
-    /// <summary>
-    /// Looks a property up by exact name. Takes the <b>last</b> match, because <c>System.Text.Json</c>
-    /// deserializes duplicate properties last-one-wins and permits them by default
-    /// (<c>AllowDuplicateProperties</c>), so that is the value the runtime will see.
-    /// </summary>
-    public JsonValue? GetProperty(string propertyName) =>
-        GetObjectValues().LastOrDefault(item => item.IsPropertyName(propertyName.AsSpan()))?.Value;
-
-    /// <summary>
-    /// Looks a property up ignoring case, the way <c>System.Text.Json</c> does with
-    /// <c>PropertyNameCaseInsensitive</c>. Use this for a document the app backend itself deserializes
-    /// that way — <c>applicationmetadata.json</c> above all — so the analyzer sees the same properties
-    /// the runtime will, rather than silently skipping a <c>"DataTypeId"</c> that the runtime honors.
-    /// Case-only duplicates are accepted there too, and resolve last-one-wins, hence the same choice
-    /// of match as <see cref="GetProperty"/>.
-    /// </summary>
-    public JsonValue? GetPropertyIgnoreCase(string propertyName) =>
-        GetObjectValues().LastOrDefault(item => item.IsPropertyNameIgnoreCase(propertyName))?.Value;
-
-    public class JsonProperty
+    // The second of two properties with the same name in the object that is about to close, or -1.
+    private int FindDuplicateKey(int container)
     {
-        private readonly JsonValue _key;
-
-        public string Key => _key.GetString();
-        public JsonValue Value { get; }
-
-        public JsonProperty(JsonValue key, JsonValue value)
+        Node[] nodes = Nodes;
+        int count = nodes[container].Type == (byte)NanoJsonType.Object ? nodes[container].Payload : 0;
+        if (count < 2)
         {
-            Debug.Assert(key.Type == JsonType.String);
-            _key = key;
-            Value = value;
+            return -1;
         }
 
-        public override string ToString() => _key.FullJson.Substring(_key.Start, Value.End - _key.Start);
-
-        public bool IsPropertyName(ReadOnlySpan<char> propertyName) =>
-            JsonReader.CompareStringWithBuffer(propertyName, _key.GetStringSpan());
-
-        public bool IsPropertyNameIgnoreCase(string propertyName) =>
-            string.Equals(Key, propertyName, StringComparison.OrdinalIgnoreCase);
-    }
-}
-
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-static class JsonReader
-{
-    public static JsonValue ReadNextValue(string fullJson, int start)
-    {
-        int pos = SkipWhitespace(fullJson, start);
-
-        return fullJson[pos] switch
+        NanoBuffers.EnsureCapacity(ref _scratch, 0, count);
+        int[] keys = _scratch ?? throw new InvalidOperationException("The scratch buffer was not rented.");
+        int found = 0;
+        for (int key = container + 1; key < _count; key = nodes[key + 1].Next)
         {
-            '"' => ParseString(fullJson, pos),
-            'n' => Match(fullJson, pos, "null", JsonType.Null),
-            't' => Match(fullJson, pos, "true", JsonType.Boolean),
-            'f' => Match(fullJson, pos, "false", JsonType.Boolean),
-            '-' or >= '0' and <= '9' => ParseNumber(fullJson, pos),
-            '{' => ReadObject(fullJson, pos),
-            '[' => ReadArray(fullJson, pos),
-            // End of array or object is handled by ReadObject and ReadArray, so a stray end is a syntax error.
-            // ']' or '}' => new JsonValue(JsonType.Error, fullJson, start, pos),
-            _ => throw new NanoJsonException($"Unexpected character '{fullJson[pos]}'", fullJson, pos, null),
-        };
-    }
-
-    private static JsonValue ReadArray(string fullJson, int pos)
-    {
-        Debug.Assert(fullJson[pos] == '[');
-
-        return new JsonValue(JsonType.Array, fullJson, pos, null);
-    }
-
-    private static JsonValue ReadObject(string fullJson, int pos)
-    {
-        Debug.Assert(fullJson[pos] == '{');
-
-        return new JsonValue(JsonType.Object, fullJson, pos, null);
-    }
-
-    private static JsonValue Match(string fullJson, int index, string toMatch, JsonType type)
-    {
-        if (fullJson.AsSpan().Slice(index).StartsWith(toMatch.AsSpan(), StringComparison.Ordinal))
-        {
-            return new JsonValue(type, fullJson, index, index + toMatch.Length);
+            keys[found++] = key;
         }
-        throw new NanoJsonException("Invalid json literal", fullJson, index, index + toMatch.Length);
+
+        return NanoKeys.FindDuplicate(keys, found, new KeyTexts(this));
     }
 
-    private static JsonValue ParseString(string fullJson, int index)
+    private readonly struct KeyTexts(NanoJsonReader reader) : INanoKeyTexts
     {
-        int start = index;
-        index++; // skip opening "
-        while (index < fullJson.Length && fullJson[index] != '"')
-        {
-            // naive skip escape to ensure that we don't end the string at \"
-            // (we use a better algorithm in WriteStringToBuffer that actually translate escape sequences to the proper characters)
-            if (fullJson[index] == '\\')
-                index++;
-            index++;
-        }
-        if (index >= fullJson.Length)
-        {
-            throw new NanoJsonException("Unterminated string", fullJson, start, index);
-        }
-        return new JsonValue(JsonType.String, fullJson, start, index + 1);
+        public ReadOnlySpan<char> GetKeyText(int key) => reader.GetText(in reader.Nodes[key]);
     }
 
-    private static JsonValue ParseNumber(string fullJson, int index)
+    // Reads a property's name and the colon after it, and leaves pos at the property's value.
+    private bool ReadKey(string s, ref int pos, out NanoReadError error)
     {
-        var nextIndex = index;
-        while (nextIndex < fullJson.Length && IsNumberChar(fullJson[nextIndex]))
+        char c = s[pos];
+        if (c != '"')
         {
-            nextIndex++;
+            return Fail(
+                out error,
+                c is '{' or '[' or '-' or 't' or 'f' or 'n' or (>= '0' and <= '9')
+                    ? "Keys in json object must be string"
+                    : $"Unexpected character '{c}'",
+                pos
+            );
         }
-        return new(JsonType.Number, fullJson, index, nextIndex);
+
+        if (!ReadString(s, ref pos, out error))
+        {
+            return false;
+        }
+
+        // Only whitespace, since System.Text.Json takes no comment between a name and its colon.
+        while (pos < s.Length && s[pos] is ' ' or '\t' or '\n' or '\r')
+        {
+            pos++;
+        }
+
+        if (pos >= s.Length)
+        {
+            return Fail(out error, "End of json encountered", pos);
+        }
+
+        if (s[pos] != ':')
+        {
+            return Fail(out error, "Expected colon after property name", pos);
+        }
+
+        pos++;
+        return SkipTriviaBeforeToken(s, ref pos, out error);
+    }
+
+    private bool ReadScalar(string s, ref int pos, out NanoReadError error)
+    {
+        char c = s[pos];
+        switch (c)
+        {
+            case '"':
+                return ReadString(s, ref pos, out error);
+            case 't':
+                return ReadLiteral(s, ref pos, "true", NanoJsonType.Boolean, FlagTrue, out error);
+            case 'f':
+                return ReadLiteral(s, ref pos, "false", NanoJsonType.Boolean, 0, out error);
+            case 'n':
+                return ReadLiteral(s, ref pos, "null", NanoJsonType.Null, 0, out error);
+            default:
+                return c is '-' or (>= '0' and <= '9')
+                    ? ReadNumber(s, ref pos, out error)
+                    : Fail(out error, $"Unexpected character '{c}'", pos);
+        }
+    }
+
+    private bool ReadLiteral(
+        string s,
+        ref int pos,
+        string literal,
+        NanoJsonType type,
+        byte flags,
+        out NanoReadError error
+    )
+    {
+        if (string.CompareOrdinal(s, pos, literal, 0, literal.Length) != 0)
+        {
+            return Fail(out error, "Invalid json literal", pos, Math.Min(pos + literal.Length, s.Length));
+        }
+
+        Add(type, pos, pos + literal.Length, flags);
+        pos += literal.Length;
+        error = default;
+        return true;
+    }
+
+    private bool ReadNumber(string s, ref int pos, out NanoReadError error)
+    {
+        int length = s.Length;
+        int start = pos;
+        int i = pos;
+        bool integer = true;
+        bool valid = true;
+
+        if (s[i] == '-')
+        {
+            i++;
+        }
+
+        if (i < length && s[i] == '0')
+        {
+            i++;
+        }
+        else if (i < length && s[i] is >= '1' and <= '9')
+        {
+            i = SkipDigits(s, i);
+        }
+        else
+        {
+            valid = false;
+        }
+
+        if (valid && i < length && s[i] == '.')
+        {
+            integer = false;
+            int digits = i + 1;
+            i = SkipDigits(s, digits);
+            valid = i > digits;
+        }
+
+        if (valid && i < length && s[i] is 'e' or 'E')
+        {
+            integer = false;
+            i++;
+            if (i < length && s[i] is '+' or '-')
+            {
+                i++;
+            }
+
+            int digits = i;
+            i = SkipDigits(s, digits);
+            valid = i > digits;
+        }
+
+        // What reads as a number must be one as a whole, so 01 is not 0 followed by 1.
+        if (!valid || (i < length && IsNumberChar(s[i])))
+        {
+            int end = i;
+            while (end < length && IsNumberChar(s[end]))
+            {
+                end++;
+            }
+
+            return Fail(out error, "Invalid number", start, Math.Max(end, start + 1));
+        }
+
+        Add(NanoJsonType.Number, start, i, integer ? FlagInteger : (byte)0);
+        pos = i;
+        error = default;
+        return true;
+    }
+
+    private static int SkipDigits(string s, int i)
+    {
+        while (i < s.Length && s[i] is >= '0' and <= '9')
+        {
+            i++;
+        }
+
+        return i;
     }
 
     private static bool IsNumberChar(char c) => c is (>= '0' and <= '9') or '-' or '+' or '.' or 'e' or 'E';
 
-    public static int SkipWhitespace(string fullJson, int startPosition)
+    private bool ReadString(string s, ref int pos, out NanoReadError error)
     {
-        int currentPosition = startPosition;
-
-        if (currentPosition >= fullJson.Length)
+        int length = s.Length;
+        int start = pos;
+        int i = pos + 1;
+        bool escaped = false;
+        while (true)
         {
-            throw new NanoJsonException("End of json encountered", fullJson, startPosition, null);
-        }
-
-        while (char.IsWhiteSpace(fullJson, currentPosition))
-        {
-            currentPosition++;
-            if (currentPosition >= fullJson.Length)
+            if (i >= length)
             {
-                throw new NanoJsonException("End of json encountered", fullJson, startPosition, currentPosition);
+                return Fail(out error, "Unterminated string", start, length);
             }
-        }
 
-        return currentPosition;
-    }
-
-    public static bool CompareStringWithBuffer(ReadOnlySpan<char> nonEscapedString, ReadOnlySpan<char> jsonBuffer)
-    {
-        // Fast path: if there are no escape characters, do a direct comparison
-        int backslashIndex = jsonBuffer.IndexOf('\\');
-        if (backslashIndex == -1)
-            return jsonBuffer.SequenceEqual(nonEscapedString);
-
-        // Slow path: handle escape sequences
-        int jsonPos = 0;
-        int rawPos = 0;
-
-        while (jsonPos < jsonBuffer.Length && rawPos < nonEscapedString.Length)
-        {
-            char jsonChar = jsonBuffer[jsonPos];
-
-            if (jsonChar == '\\')
+            char c = s[i];
+            if (c == '"')
             {
-                if (jsonPos + 1 >= jsonBuffer.Length)
-                    return false;
+                break;
+            }
 
-                jsonPos++;
-                char escaped = jsonBuffer[jsonPos];
-                char unescaped = escaped switch
-                {
-                    '"' or '\\' or '/' => escaped,
-                    'b' => '\b',
-                    'f' => '\f',
-                    'n' => '\n',
-                    'r' => '\r',
-                    't' => '\t',
-                    'u' => // Handle Unicode escape sequences
-                    jsonPos + 4 < jsonBuffer.Length && TryParseHex16(jsonBuffer.Slice(jsonPos + 1, 4), out char code)
-                        ? code
-                        : '\0',
-                    _ => '\0',
-                };
+            if (c < 0x20)
+            {
+                return Fail(out error, "Unescaped control character in string", i);
+            }
 
-                if (unescaped == '\0')
-                    return false;
+            if (c != '\\')
+            {
+                i++;
+                continue;
+            }
 
-                if (unescaped != nonEscapedString[rawPos])
-                    return false;
+            escaped = true;
+            if (i + 1 >= length)
+            {
+                return Fail(out error, "Unterminated string", start, length);
+            }
 
-                jsonPos += escaped == 'u' ? 4 : 0;
+            char escape = s[i + 1];
+            if (escape is '"' or '\\' or '/' or 'b' or 'f' or 'n' or 'r' or 't')
+            {
+                i += 2;
+            }
+            else if (escape == 'u' && i + 6 <= length && IsHex(s, i + 2))
+            {
+                i += 6;
             }
             else
             {
-                if (jsonChar != nonEscapedString[rawPos])
-                    return false;
-            }
-
-            jsonPos++;
-            rawPos++;
-        }
-
-        return rawPos == nonEscapedString.Length && jsonPos == jsonBuffer.Length;
-    }
-
-    public static bool WriteStringToBuffer(ReadOnlySpan<char> jsonString, Span<char> buffer, out int writePos)
-    {
-        bool success = true;
-        int readPos = 0;
-        writePos = 0;
-
-        while (readPos < jsonString.Length)
-        {
-            if (writePos >= buffer.Length)
-                throw new ArgumentException("Buffer too small");
-
-            char c = jsonString[readPos++];
-
-            if (c == '\\')
-            {
-                if (readPos >= jsonString.Length)
-                    return false;
-
-                char esc = jsonString[readPos++];
-                switch (esc)
-                {
-                    case '"':
-                    case '\\':
-                    case '/':
-                        buffer[writePos++] = esc;
-                        break;
-                    case 'b':
-                        buffer[writePos++] = '\b';
-                        break;
-                    case 'f':
-                        buffer[writePos++] = '\f';
-                        break;
-                    case 'n':
-                        buffer[writePos++] = '\n';
-                        break;
-                    case 'r':
-                        buffer[writePos++] = '\r';
-                        break;
-                    case 't':
-                        buffer[writePos++] = '\t';
-                        break;
-                    case 'u':
-                        if (
-                            readPos + 4 <= jsonString.Length
-                            && TryParseHex16(jsonString.Slice(readPos, 4), out char code)
-                        )
-                        {
-                            buffer[writePos++] = code;
-                            readPos += 4;
-                            break;
-                        }
-
-                        success = false;
-                        break;
-                    default:
-                        success = false;
-                        break;
-                }
-            }
-            else
-            {
-                buffer[writePos++] = c;
+                return Fail(out error, "Invalid escape sequence in string", i, Math.Min(i + 2, length));
             }
         }
 
-        return success;
+        int index = Add(NanoJsonType.String, start, i + 1, 0);
+        if (escaped)
+        {
+            Decode(s, start + 1, i, index);
+        }
+
+        pos = i + 1;
+        error = default;
+        return true;
     }
 
-    private static bool TryParseHex16(ReadOnlySpan<char> hex, out char value)
+    private static bool IsHex(string s, int start)
     {
-        int val = 0;
-
-        for (int i = 0; i < 4; i++)
+        for (int i = start; i < start + 4; i++)
         {
-            char c = hex[i];
-            int digit = c switch
+            if (HexValue(s[i]) < 0)
             {
-                >= '0' and <= '9' => c - '0',
-                >= 'A' and <= 'F' => c - 'A' + 10,
-                >= 'a' and <= 'f' => c - 'a' + 10,
-                _ => -1,
-            };
-
-            if (digit < 0)
-            {
-                value = '\0';
                 return false;
             }
-
-            val += digit << ((3 - i) * 4);
         }
 
-        value = (char)val;
-
         return true;
+    }
+
+    private static int HexValue(char c) =>
+        c switch
+        {
+            >= '0' and <= '9' => c - '0',
+            >= 'A' and <= 'F' => c - 'A' + 10,
+            >= 'a' and <= 'f' => c - 'a' + 10,
+            _ => -1,
+        };
+
+    // Writes the text of a string that has escapes, which ReadString has checked, to the text buffer.
+    private void Decode(string s, int start, int end, int index)
+    {
+        NanoBuffers.EnsureCapacity(ref _text, _textLength, _textLength + (end - start));
+        char[] text = _text ?? throw new InvalidOperationException("The text buffer was not rented.");
+        int offset = _textLength;
+        int written = offset;
+        int i = start;
+        while (i < end)
+        {
+            char c = s[i++];
+            if (c != '\\')
+            {
+                text[written++] = c;
+                continue;
+            }
+
+            char escape = s[i++];
+            switch (escape)
+            {
+                case 'b':
+                    text[written++] = '\b';
+                    break;
+                case 'f':
+                    text[written++] = '\f';
+                    break;
+                case 'n':
+                    text[written++] = '\n';
+                    break;
+                case 'r':
+                    text[written++] = '\r';
+                    break;
+                case 't':
+                    text[written++] = '\t';
+                    break;
+                case 'u':
+                    text[written++] = (char)(
+                        (HexValue(s[i]) << 12)
+                        | (HexValue(s[i + 1]) << 8)
+                        | (HexValue(s[i + 2]) << 4)
+                        | HexValue(s[i + 3])
+                    );
+                    i += 4;
+                    break;
+                default:
+                    text[written++] = escape;
+                    break;
+            }
+        }
+
+        _textLength = written;
+        ref Node node = ref Nodes[index];
+        node.Payload = offset;
+        node.Length = written - offset;
+        node.Flags |= FlagDecoded;
+    }
+
+    // Skips whitespace and comments, and fails when the text ends there, since a token must follow.
+    private bool SkipTriviaBeforeToken(string s, ref int pos, out NanoReadError error)
+    {
+        if (!SkipTrivia(s, ref pos, out error))
+        {
+            return false;
+        }
+
+        return pos < s.Length || Fail(out error, "End of json encountered", pos);
+    }
+
+    private bool SkipTrivia(string s, ref int pos, out NanoReadError error)
+    {
+        int length = s.Length;
+        while (pos < length)
+        {
+            char c = s[pos];
+            if (c is ' ' or '\t' or '\n' or '\r')
+            {
+                pos++;
+                continue;
+            }
+
+            if (c != '/' || !_allowComments || pos + 1 >= length)
+            {
+                break;
+            }
+
+            if (s[pos + 1] == '/')
+            {
+                pos += 2;
+                while (pos < length && s[pos] is not ('\n' or '\r'))
+                {
+                    // As System.Text.Json, which takes neither of these line breaks in a comment.
+                    if (s[pos] is LineSeparator or ParagraphSeparator)
+                    {
+                        return Fail(out error, "Unexpected line separator in comment", pos);
+                    }
+
+                    pos++;
+                }
+            }
+            else if (s[pos + 1] == '*')
+            {
+                int close = s.IndexOf("*/", pos + 2, StringComparison.Ordinal);
+                if (close < 0)
+                {
+                    return Fail(out error, "Unterminated comment", pos, length);
+                }
+
+                pos = close + 2;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        error = default;
+        return true;
+    }
+
+    private Node[] Nodes => _nodes ?? throw new InvalidOperationException("The node buffer was not rented.");
+
+    private int Add(NanoJsonType type, int start, int end, byte flags)
+    {
+        NanoBuffers.EnsureCapacity(ref _nodes, _count, _count + 1);
+        int index = _count++;
+        Nodes[index] = new Node
+        {
+            Start = start,
+            End = end,
+            Next = index + 1,
+            Type = (byte)type,
+            Flags = flags,
+        };
+        return index;
+    }
+
+    private bool Fail(out NanoReadError error, string message, int index, int? endIndex = null) =>
+        Fail(out error, NanoReadErrorKind.Syntax, message, index, endIndex);
+
+    private bool Fail(out NanoReadError error, NanoReadErrorKind kind, string message, int index, int? endIndex)
+    {
+        error = new NanoReadError(kind, message, _source, index, endIndex);
+        return false;
     }
 }

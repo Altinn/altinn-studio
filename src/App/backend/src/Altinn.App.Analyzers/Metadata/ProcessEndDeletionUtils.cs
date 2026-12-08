@@ -22,38 +22,31 @@ internal static class ProcessEndDeletionUtils
             return;
         }
 
-        try
+        using var reader = AppFileJson.CreateReader();
+        if (!reader.TryRead(textContent, out var appMetadata, out _) || appMetadata.Type != NanoJsonType.Object)
         {
-            var appMetadata = JsonValue.Parse(textContent);
-            if (appMetadata.Type != JsonType.Object)
-            {
-                // Structural errors are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
-                return;
-            }
-
-            var autoDelete = appMetadata.GetPropertyIgnoreCase("autoDeleteOnProcessEnd");
-            if (autoDelete?.Type != JsonType.Boolean || !autoDelete.GetBool())
-            {
-                return;
-            }
-
-            var preventDays = appMetadata.GetPropertyIgnoreCase("preventInstanceDeletionForDays");
-            if (preventDays?.Type != JsonType.Number || preventDays.GetNumber() <= 0)
-            {
-                return;
-            }
-
-            diagnostics.Add(
-                Diagnostic.Create(
-                    Diagnostics.Metadata.AutoDeleteWithDeletionPrevention,
-                    FileLocationHelper.GetLocation(text, preventDays.Start, preventDays.End),
-                    preventDays.GetNumber()
-                )
-            );
+            // Malformed JSON and structural errors are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
+            return;
         }
-        catch (NanoJsonException)
+
+        var autoDelete = appMetadata.GetPropertyIgnoreCase("autoDeleteOnProcessEnd");
+        if (!autoDelete.TryGetBool(out var deletes) || !deletes)
         {
-            // Malformed JSON is reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
+            return;
         }
+
+        var preventDays = appMetadata.GetPropertyIgnoreCase("preventInstanceDeletionForDays");
+        if (!preventDays.TryGetDouble(out var days) || days <= 0)
+        {
+            return;
+        }
+
+        diagnostics.Add(
+            Diagnostic.Create(
+                Diagnostics.Metadata.AutoDeleteWithDeletionPrevention,
+                FileLocationHelper.GetLocation(text, preventDays.Start, preventDays.End),
+                days
+            )
+        );
     }
 }

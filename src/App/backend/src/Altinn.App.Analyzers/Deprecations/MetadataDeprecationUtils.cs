@@ -25,51 +25,32 @@ internal static class MetadataDeprecationUtils
             return;
         }
 
-        try
+        using var reader = AppFileJson.CreateReader();
+        if (!reader.TryRead(textContent, out var appMetadata, out _) || appMetadata.Type != NanoJsonType.Object)
         {
-            var appMetadata = JsonValue.Parse(textContent);
-            if (appMetadata.Type != JsonType.Object)
-            {
-                // Structural errors are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
-                return;
-            }
+            // Malformed JSON and structural errors are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
+            return;
+        }
 
-            CollectEnablePdfCreation(text, appMetadata, diagnostics);
-            CollectLegacyEFormidling(text, appMetadata, diagnostics);
-        }
-        catch (NanoJsonException)
-        {
-            // Malformed JSON is reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
-        }
+        CollectEnablePdfCreation(text, appMetadata, diagnostics);
+        CollectLegacyEFormidling(text, appMetadata, diagnostics);
     }
 
     private static void CollectEnablePdfCreation(
         AdditionalText text,
-        JsonValue appMetadata,
+        NanoJsonValue appMetadata,
         List<Diagnostic> diagnostics
     )
     {
-        var dataTypes = appMetadata.GetProperty("dataTypes");
-        if (dataTypes?.Type != JsonType.Array)
+        foreach (var dataType in appMetadata.GetProperty("dataTypes").EnumerateArray())
         {
-            return;
-        }
-
-        foreach (var dataType in dataTypes.GetArrayValues())
-        {
-            if (dataType.Type != JsonType.Object)
-            {
-                continue;
-            }
-
             var enablePdfCreation = dataType.GetProperty("enablePdfCreation");
-            if (enablePdfCreation?.Type != JsonType.Boolean || !enablePdfCreation.GetBool())
+            if (!enablePdfCreation.TryGetBool(out var enabled) || !enabled)
             {
                 continue;
             }
 
-            var id = dataType.GetProperty("id");
-            var idText = id?.Type == JsonType.String ? id.GetString() : "<unknown>";
+            var idText = dataType.GetProperty("id").TryGetString(out var id) ? id : "<unknown>";
 
             diagnostics.Add(
                 Diagnostic.Create(
@@ -83,12 +64,12 @@ internal static class MetadataDeprecationUtils
 
     private static void CollectLegacyEFormidling(
         AdditionalText text,
-        JsonValue appMetadata,
+        NanoJsonValue appMetadata,
         List<Diagnostic> diagnostics
     )
     {
         var eFormidling = appMetadata.GetProperty("eFormidling");
-        if (eFormidling is null || eFormidling.Type == JsonType.Null)
+        if (eFormidling.Type is NanoJsonType.Undefined or NanoJsonType.Null)
         {
             return;
         }
