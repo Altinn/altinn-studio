@@ -384,15 +384,15 @@ internal sealed class AppSpecParser
             string cpuPath = $"{path}/cpu";
             if (Scalar(cpuNode, cpuPath) is { } scalar)
             {
-                if (scalar.Type is not (ScalarType.String or ScalarType.Integer or ScalarType.Float))
+                if (scalar.Type is not (YamlScalarType.String or YamlScalarType.Integer or YamlScalarType.Float))
                 {
-                    Add(cpuPath, p => new AppSpecProblem.NotAStringOrNumber(p, scalar.Text));
+                    Add(cpuPath, p => new AppSpecProblem.NotAStringOrNumber(p, scalar.Value));
                     return null;
                 }
 
-                if (!CpuQuantity.TryParse(scalar.Text, out cpu))
+                if (!CpuQuantity.TryParse(scalar.Value, out cpu))
                 {
-                    Add(cpuPath, p => new AppSpecProblem.NotACpuQuantity(p, scalar.Text));
+                    Add(cpuPath, p => new AppSpecProblem.NotACpuQuantity(p, scalar.Value));
                     return null;
                 }
             }
@@ -436,13 +436,13 @@ internal sealed class AppSpecParser
                 return null;
             }
 
-            if (scalar.Type != ScalarType.Boolean)
+            if (!scalar.TryGetBoolean(out bool all))
             {
-                Add(variantPath, p => new AppSpecProblem.NotABoolean(p, scalar.Text));
+                Add(variantPath, p => new AppSpecProblem.NotABoolean(p, scalar.Value));
                 return null;
             }
 
-            if (scalar.Text.Equals("true", StringComparison.OrdinalIgnoreCase))
+            if (all)
             {
                 return new SecretAccess.All();
             }
@@ -542,7 +542,7 @@ internal sealed class AppSpecParser
 
     private string? Key(YamlNode node, string path)
     {
-        if (node is YamlScalar scalar && Plain(node, path) && Resolve(scalar).Type == ScalarType.String)
+        if (node is YamlScalar scalar && Plain(node, path) && scalar.Type == YamlScalarType.String)
         {
             return scalar.Value;
         }
@@ -599,13 +599,13 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        if (scalar.Type != ScalarType.Integer)
+        if (scalar.Type != YamlScalarType.Integer)
         {
-            Add(path, p => new AppSpecProblem.NotAWholeNumber(p, scalar.Text));
+            Add(path, p => new AppSpecProblem.NotAWholeNumber(p, scalar.Value));
             return null;
         }
 
-        return (ParseInteger(scalar.Text), scalar.Text);
+        return (scalar.TryGetInt64(out long value) ? value : null, scalar.Value);
     }
 
     private string? String(YamlNode node, string path)
@@ -615,16 +615,16 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        if (scalar.Type == ScalarType.String)
+        if (scalar.Type == YamlScalarType.String)
         {
-            return scalar.Text;
+            return scalar.Value;
         }
 
-        Add(path, p => new AppSpecProblem.NotAString(p, scalar.Text));
+        Add(path, p => new AppSpecProblem.NotAString(p, scalar.Value));
         return null;
     }
 
-    private (string Text, ScalarType Type)? Scalar(YamlNode node, string path)
+    private YamlScalar? Scalar(YamlNode node, string path)
     {
         if (!Plain(node, path))
         {
@@ -637,7 +637,7 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        return Resolve(scalar);
+        return scalar;
     }
 
     private YamlMapping? Mapping(YamlNode node, string path)
@@ -675,114 +675,6 @@ internal sealed class AppSpecParser
         return true;
     }
 
-    // What a scalar is by the YAML 1.2 core schema. A quoted scalar is always a string.
-    private static (string Text, ScalarType Type) Resolve(YamlScalar scalar)
-    {
-        string text = scalar.Value;
-        if (!scalar.IsPlain)
-        {
-            return (text, ScalarType.String);
-        }
-
-        ScalarType type = text switch
-        {
-            "" or "~" or "null" or "Null" or "NULL" => ScalarType.Null,
-            "true" or "True" or "TRUE" or "false" or "False" or "FALSE" => ScalarType.Boolean,
-            _ when IsInteger(text) => ScalarType.Integer,
-            _ when IsFloat(text) => ScalarType.Float,
-            _ => ScalarType.String,
-        };
-        return (text, type);
-    }
-
-    // [-+]? [0-9]+, 0o [0-7]+ or 0x [0-9a-fA-F]+, as the YAML 1.2 core schema has them.
-    private static bool IsInteger(string text)
-    {
-        if (text.Length > 2 && text[0] == '0' && text[1] is 'o' or 'x')
-        {
-            return text.Skip(2).All(c => text[1] == 'o' ? c is >= '0' and <= '7' : Uri.IsHexDigit(c));
-        }
-
-        int start = text.Length > 0 && text[0] is '-' or '+' ? 1 : 0;
-        return text.Length > start && text.Skip(start).All(AsciiText.IsDigit);
-    }
-
-    private static long? ParseInteger(string text)
-    {
-        if (text.Length > 2 && text[0] == '0' && text[1] is 'o' or 'x')
-        {
-            // Convert reads 16 hexadecimal digits as a negative number, so it reads them as unsigned.
-            try
-            {
-                ulong unsigned = Convert.ToUInt64(text.Substring(2), text[1] == 'o' ? 8 : 16);
-                return unsigned <= long.MaxValue ? (long)unsigned : null;
-            }
-            catch (OverflowException)
-            {
-                return null;
-            }
-        }
-
-        return long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long value)
-            ? value
-            : null;
-    }
-
-    // [-+]? ( \. [0-9]+ | [0-9]+ ( \. [0-9]* )? ) ( [eE] [-+]? [0-9]+ )?, and the infinities and NaN.
-    private static bool IsFloat(string text)
-    {
-        if (text is ".inf" or ".Inf" or ".INF" or "+.inf" or "+.Inf" or "+.INF" or "-.inf" or "-.Inf" or "-.INF")
-        {
-            return true;
-        }
-
-        if (text is ".nan" or ".NaN" or ".NAN")
-        {
-            return true;
-        }
-
-        int i = text.Length > 0 && text[0] is '-' or '+' ? 1 : 0;
-        int whole = Digits(text, ref i);
-        int fraction = 0;
-        if (i < text.Length && text[i] == '.')
-        {
-            i++;
-            fraction = Digits(text, ref i);
-        }
-
-        if (whole == 0 && fraction == 0)
-        {
-            return false;
-        }
-
-        if (i < text.Length && text[i] is 'e' or 'E')
-        {
-            i++;
-            if (i < text.Length && text[i] is '-' or '+')
-            {
-                i++;
-            }
-
-            if (Digits(text, ref i) == 0)
-            {
-                return false;
-            }
-        }
-
-        return i == text.Length;
-    }
-
-    private static int Digits(string text, ref int i)
-    {
-        int start = i;
-        while (i < text.Length && AsciiText.IsDigit(text[i]))
-        {
-            i++;
-        }
-
-        return i - start;
-    }
-
     private void Add(string path, Func<string, AppSpecProblem> problem) => _problems.Add(problem(Display(path)));
 
     private static string Display(string path) => path.Length == 0 ? "/" : path;
@@ -799,13 +691,4 @@ internal sealed class AppSpecParser
                 }
             )
         );
-
-    private enum ScalarType
-    {
-        Null,
-        Boolean,
-        Integer,
-        Float,
-        String,
-    }
 }

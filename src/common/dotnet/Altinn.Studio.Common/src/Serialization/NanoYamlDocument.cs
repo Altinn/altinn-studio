@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace Altinn.Studio.Common.Serialization;
@@ -60,6 +61,27 @@ enum YamlScalarStyle
     DoubleQuoted,
     Literal,
     Folded,
+}
+
+/// <summary>The types the YAML 1.2 core schema gives a scalar.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+enum YamlScalarType
+{
+    Null,
+    Boolean,
+
+    [SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Matches YAML terminology.")]
+    Integer,
+
+    [SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Matches YAML terminology.")]
+    Float,
+
+    [SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Matches YAML terminology.")]
+    String,
 }
 
 #if ALTINN_STUDIO_COMMON_PUBLIC
@@ -128,11 +150,35 @@ sealed class YamlScalar : YamlNode
     {
         Value = value;
         Style = style;
+        Type = style == YamlScalarStyle.Plain ? YamlCoreSchema.Resolve(value) : YamlScalarType.String;
     }
 
     public string Value { get; }
     public YamlScalarStyle Style { get; }
     public bool IsPlain => Style == YamlScalarStyle.Plain;
+
+    /// <summary>
+    /// What the scalar is by the YAML 1.2 core schema. A quoted or block scalar is always a string, so "true" in
+    /// quotes is the text true, not a boolean.
+    /// </summary>
+    public YamlScalarType Type { get; }
+
+    /// <summary>Reads a <see cref="YamlScalarType.Boolean"/>: true, True, TRUE, false, False or FALSE.</summary>
+    public bool TryGetBoolean(out bool value)
+    {
+        value = Type == YamlScalarType.Boolean && Value[0] is 't' or 'T';
+        return Type == YamlScalarType.Boolean;
+    }
+
+    /// <summary>
+    /// Reads a <see cref="YamlScalarType.Integer"/>, written in decimal, 0o octal or 0x hexadecimal. Returns false for
+    /// any other type, and for an integer a long cannot hold.
+    /// </summary>
+    public bool TryGetInt64(out long value)
+    {
+        value = 0;
+        return Type == YamlScalarType.Integer && YamlCoreSchema.TryParseInteger(Value, out value);
+    }
 }
 
 #if ALTINN_STUDIO_COMMON_PUBLIC
