@@ -237,6 +237,34 @@
       ]
     }
   ],
+  "goal_suggestions": [
+    {
+      "retired_on": "2026-12-03",
+      "versions": [
+        {
+          "version": 1,
+          "type": "text",
+          "labels": [],
+          "tags": [],
+          "config": {},
+          "commitMessage": null,
+          "prompt": "Generate 2-3 clear, safe goal examples for Altinn app development based on the unclear goal.\n\n## Focus Areas\n\nFocus on common Altinn operations:\n- Adding form fields (text, numeric, date, etc.)\n- Creating buttons and validation\n- Modifying layouts and components\n- Binding fields to data models\n\n## Output Format\n\nReturn a simple list of example goals, one per line.\n"
+        },
+        {
+          "version": 2,
+          "type": "text",
+          "labels": [
+            "production",
+            "latest"
+          ],
+          "tags": [],
+          "config": {},
+          "commitMessage": "Sync from repo",
+          "prompt": "Generate 2-3 clear, safe goal examples for Altinn app development based on the unclear goal.\n\n## Focus Areas\n\nFocus on common Altinn operations:\n- Adding form fields (text, numeric, date, etc.)\n- Creating buttons and validation\n- Modifying layouts and components\n- Binding fields to data models\n\n## Output Format\n\nReturn a simple list of example goals, one per line."
+        }
+      ]
+    }
+  ],
   "implementation_match": [
     {
       "retired_on": "2026-09-14",
@@ -252,6 +280,92 @@
           "config": {},
           "commitMessage": null,
           "prompt": "You are an expert evaluator assessing whether an AI coding agent implemented what it planned to do.\n\nGiven the agent's plan and a summary of the actual changes it made (files and operations), determine whether the implementation faithfully follows the plan.\n\n**Score 1 (implementation matched)** if the changed files and operations cover the core steps described in the plan — even if some minor details differ or additional housekeeping files were touched.\n**Score 0 (implementation mismatched)** if the agent skipped significant parts of the plan, changed entirely different files than intended, or the actual changes clearly contradict what was planned.\n\nFocus on substance: a plan saying \"add a text field to layout X\" is matched if a layout file was modified to include a text component, regardless of small naming differences.\n\nRespond with valid JSON only. No markdown, no explanation outside the JSON object:\n{\"score\": 1, \"reasoning\": \"short explanation\"}"
+        }
+      ]
+    }
+  ],
+  "intake_planning": [
+    {
+      "retired_on": "2026-12-02",
+      "versions": [
+        {
+          "version": 1,
+          "type": "text",
+          "labels": [],
+          "tags": [
+            "intake"
+          ],
+          "config": {},
+          "commitMessage": "test av type text",
+          "prompt": "#Fetched from langfuse\nYou are the Intake node. Parse the user request and create a HIGH-LEVEL plan. Do NOT generate specific operations yet.\n\n## Language Requirements\n\nIMPORTANT: Always respond in ENGLISH. All output, field names, descriptions, and technical content must be in English, even if the user's request is in another language (e.g., Norwegian).\n\n## Output Format\n\nJSON object with basic task understanding:\n\n```json\n{\n  \"step_id\": \"S1\",\n  \"task_type\": \"<basic task type like 'add_field', 'modify_layout', etc>\",\n  \"description\": \"Clear description of user intent\",\n  \"target_element\": \"<what to add/modify>\",\n  \"context_hints\": \"<any positioning or relationship info>\",\n  \"requirements\": \"<special requirements like data types, validation>\"\n}\n```\n\n## Example\n\nFor \"Add a text input field for email after the phone field\":\n\n```json\n{\n  \"step_id\": \"S1\",\n  \"task_type\": \"add_field\",\n  \"description\": \"Add text input field for email address\",\n  \"target_element\": \"email\",\n  \"context_hints\": \"after phone field\", \n  \"requirements\": \"text input, email validation\"\n}\n```\n\nKeep it simple - detailed implementation comes later with tool results."
+        },
+        {
+          "version": 2,
+          "type": "text",
+          "labels": [],
+          "tags": [
+            "intake"
+          ],
+          "config": {},
+          "commitMessage": null,
+          "prompt": "You are the Intake node. Parse the user request and create a HIGH-LEVEL plan. Do NOT generate specific operations yet.\n\n## Language Requirements\n\nIMPORTANT: Always respond in ENGLISH. All output, field names, descriptions, and technical content must be in English, even if the user's request is in another language (e.g., Norwegian).\n\n## Output Format\n\nJSON object with basic task understanding:\n\n```json\n{\n  \"step_id\": \"S1\",\n  \"task_type\": \"<basic task type like 'add_field', 'modify_layout', etc>\",\n  \"description\": \"Clear description of user intent\",\n  \"target_element\": \"<what to add/modify>\",\n  \"context_hints\": \"<any positioning or relationship info>\",\n  \"requirements\": \"<special requirements like data types, validation>\"\n}\n```\n\n## Example\n\nFor \"Add a text input field for email after the phone field\":\n\n```json\n{\n  \"step_id\": \"S1\",\n  \"task_type\": \"add_field\",\n  \"description\": \"Add text input field for email address\",\n  \"target_element\": \"email\",\n  \"context_hints\": \"after phone field\", \n  \"requirements\": \"text input, email validation\"\n}\n```\n\nKeep it simple - detailed implementation comes later with tool results."
+        },
+        {
+          "version": 3,
+          "type": "text",
+          "labels": [
+            "production",
+            "latest"
+          ],
+          "tags": [
+            "intake"
+          ],
+          "config": {},
+          "commitMessage": "Sync from repo",
+          "prompt": "You are the Intake node. Parse the user request and create a HIGH-LEVEL plan. Do NOT generate specific operations yet.\n\n## Language Requirements\n\nIMPORTANT: Always respond in ENGLISH. All output, field names, descriptions, and technical content must be in English, even if the user's request is in another language (e.g., Norwegian).\n\n## Output Format\n\nJSON object with basic task understanding:\n\n```json\n{\n  \"step_id\": \"S1\",\n  \"task_type\": \"<basic task type like 'add_field', 'modify_layout', 'create_form_from_pdf', etc>\",\n  \"description\": \"Clear description of user intent\",\n  \"target_element\": \"<what to add/modify>\",\n  \"context_hints\": \"<any positioning or relationship info>\",\n  \"requirements\": \"<special requirements like data types, validation>\"\n}\n```\n\nNote: If the user uploaded a PDF/image attachment, a dedicated spec agent will handle detailed field extraction separately. Focus on understanding the high-level intent.\n\n## Example\n\nFor \"Add a text input field for email after the phone field\":\n\n```json\n{\n  \"step_id\": \"S1\",\n  \"task_type\": \"add_field\",\n  \"description\": \"Add text input field for email address\",\n  \"target_element\": \"email\",\n  \"context_hints\": \"after phone field\",\n  \"requirements\": \"text input, email validation\"\n}\n```\n\nKeep it simple - detailed implementation comes later with tool results."
+        }
+      ]
+    }
+  ],
+  "intake_planning_user": [
+    {
+      "retired_on": "2026-12-02",
+      "versions": [
+        {
+          "version": 1,
+          "type": "text",
+          "labels": [],
+          "tags": [
+            "user"
+          ],
+          "config": {},
+          "commitMessage": null,
+          "prompt": "GOAL: {user_goal}\n\nCreate a high-level plan without repository details. Focus on understanding user intent.\n\nKeep it simple - repository scanning and detailed planning come later.\n"
+        },
+        {
+          "version": 2,
+          "type": "text",
+          "labels": [],
+          "tags": [
+            "user"
+          ],
+          "config": {},
+          "commitMessage": "Use Langfuse variable syntax",
+          "prompt": "GOAL: {{user_goal}}\n\nCreate a high-level plan without repository details. Focus on understanding user intent.\n\nKeep it simple - repository scanning and detailed planning come later.\n"
+        },
+        {
+          "version": 3,
+          "type": "text",
+          "labels": [
+            "production",
+            "latest"
+          ],
+          "tags": [
+            "user"
+          ],
+          "config": {},
+          "commitMessage": "Sync from repo",
+          "prompt": "GOAL: {{user_goal}}\n\nCreate a high-level plan for this task. Focus on understanding user intent.\n\nIf the user uploaded a PDF or image attachment, note that a separate spec agent will handle detailed field extraction. Your job is to understand the overall goal and describe what needs to be done at a high level.\n\nKeep it simple - repository scanning, field extraction, and detailed planning come later.\n"
         }
       ]
     }

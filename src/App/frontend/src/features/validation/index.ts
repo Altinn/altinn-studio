@@ -222,7 +222,7 @@ export interface BackendValidationIssue {
   code?: string;
   description?: string;
   field?: string;
-  dataElementId: string;
+  dataElementId?: string;
   componentId?: string; // Base component id the issue should be shown beside
   rowIndexes?: number[]; // Repeating group row indexes for componentId
   severity: BackendValidationSeverity;

@@ -1,3 +1,6 @@
+using System;
+using System.IO;
+using System.Text.Json;
 using Altinn.Studio.Common.Domain;
 using Xunit;
 
@@ -8,6 +11,29 @@ using Assert = Xunit.Assert;
 
 public sealed class RuntimeEnvironmentTests
 {
+    public static TheoryData<string, bool> Names() => SharedCases.Read("environment-names.json");
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void TryParse_FollowsTheSharedCases(string value, bool valid)
+    {
+        Assert.Equal(valid, RuntimeEnvironment.TryParse(value, out _));
+    }
+
+    [Fact]
+    public void Names_FollowTheSharedCases()
+    {
+        using JsonDocument document = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "DomainTests", "environment-names.json"))
+        );
+        foreach (JsonProperty value in document.RootElement.GetProperty("names").EnumerateObject())
+        {
+            RuntimeEnvironment environment = RuntimeEnvironment.Parse(value.Name);
+            Assert.Equal(value.Value.GetProperty("name").GetString(), environment.Name);
+            Assert.Equal(value.Value.GetProperty("registryName").GetString(), environment.RegistryName);
+        }
+    }
+
     [Theory]
     [InlineData("prod")]
     [InlineData("production")]

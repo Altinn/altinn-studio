@@ -15,12 +15,6 @@ public sealed record AppCallbackPayload
     public required string CommandKey { get; init; }
 
     /// <summary>
-    /// The actor on whose behalf the command is executed.
-    /// </summary>
-    [JsonPropertyName("actor")]
-    public required Actor Actor { get; init; }
-
-    /// <summary>
     /// Optional command-specific payload.
     /// </summary>
     [JsonPropertyName("payload")]

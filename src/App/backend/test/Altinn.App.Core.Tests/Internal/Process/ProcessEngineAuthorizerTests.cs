@@ -6,6 +6,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
@@ -20,6 +21,7 @@ public class ProcessEngineAuthorizerTests
 {
     private readonly Mock<IAuthorizationService> _authServiceMock;
     private readonly Mock<IHttpContextAccessor> _httpContextAccessorMock;
+    private readonly Mock<IProcessReader> _processReaderMock = new();
     private readonly ProcessEngineAuthorizer _authorizer;
     private readonly ClaimsPrincipal _user;
 
@@ -61,6 +63,7 @@ public class ProcessEngineAuthorizerTests
             _authServiceMock.Object,
             _httpContextAccessorMock.Object,
             appImplementationFactory,
+            _processReaderMock.Object,
             loggerMock.Object
         );
     }
@@ -78,31 +81,39 @@ public class ProcessEngineAuthorizerTests
         Assert.False(result);
     }
 
-    [Fact]
-    public async Task AuthorizeProcessNext_WithSpecificAction_CallsAuthorizationService()
+    [Theory]
+    [InlineData(AltinnTaskTypes.Data, "read", new[] { "read" }, false)]
+    [InlineData(AltinnTaskTypes.Signing, "sign", new[] { "read", "write" }, false)]
+    [InlineData(AltinnTaskTypes.Data, "approve", new[] { "approve", "write" }, true)]
+    public async Task AuthorizeProcessNext_WithAction_NeedsTheActionAndOneThatCompletesTheTask(
+        string taskType,
+        string action,
+        string[] grantedActions,
+        bool expected
+    )
     {
-        // Arrange
+        Instance instance = CreateInstance("task1", taskType);
+        DeclareActionsOnTask("task1", action);
+        GrantActions(instance, grantedActions);
+
+        Assert.Equal(expected, await _authorizer.AuthorizeProcessNext(instance, action));
+    }
+
+    [Theory]
+    [InlineData(true, new[] { "reject" }, true)]
+    [InlineData(false, new[] { "reject" }, false)]
+    [InlineData(true, new[] { "write" }, false)]
+    public async Task AuthorizeProcessNext_WithReject_NeedsOnlyRejectWhenTheTaskAllowsIt(
+        bool taskAllowsReject,
+        string[] grantedActions,
+        bool expected
+    )
+    {
         Instance instance = CreateInstance("task1", AltinnTaskTypes.Data);
+        DeclareActionsOnTask("task1", taskAllowsReject ? ["reject"] : []);
+        GrantActions(instance, grantedActions);
 
-        _authServiceMock
-            .Setup(x =>
-                x.AuthorizeAction(
-                    It.IsAny<AppIdentifier>(),
-                    It.IsAny<InstanceIdentifier>(),
-                    It.IsAny<ClaimsPrincipal>(),
-                    WriteAction,
-                    instance.Process.CurrentTask.ElementId
-                )
-            )
-            .ReturnsAsync(true)
-            .Verifiable();
-
-        // Act
-        bool result = await _authorizer.AuthorizeProcessNext(instance, WriteAction);
-
-        // Assert
-        Assert.True(result);
-        _authServiceMock.Verify();
+        Assert.Equal(expected, await _authorizer.AuthorizeProcessNext(instance, "reject"));
     }
 
     [Fact]
@@ -366,6 +377,34 @@ public class ProcessEngineAuthorizerTests
         Assert.False(await _authorizer.AuthorizeProcessNext(instance));
         return checkedActions;
     }
+
+    private void DeclareActionsOnTask(string taskId, params string[] actions) =>
+        _processReaderMock
+            .Setup(x => x.GetAltinnTaskExtension(taskId))
+            .Returns(new AltinnTaskExtension { AltinnActions = [.. actions.Select(a => new AltinnAction(a))] });
+
+    private void GrantActions(Instance instance, params string[] grantedActions) =>
+        _authServiceMock
+            .Setup(x =>
+                x.AuthorizeAction(
+                    It.IsAny<AppIdentifier>(),
+                    It.IsAny<InstanceIdentifier>(),
+                    It.IsAny<ClaimsPrincipal>(),
+                    It.IsAny<string>(),
+                    instance.Process.CurrentTask.ElementId,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                (
+                    AppIdentifier _,
+                    InstanceIdentifier _,
+                    ClaimsPrincipal _,
+                    string action,
+                    string? _,
+                    CancellationToken _
+                ) => grantedActions.Contains(action)
+            );
 
     private sealed class FakeServiceTask(string type) : IServiceTask
     {

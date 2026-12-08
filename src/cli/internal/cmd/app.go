@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	containerruntime "altinn.studio/devenv/pkg/container"
 	"altinn.studio/studioctl/internal/appcontainers"
 	"altinn.studio/studioctl/internal/appimage"
 	"altinn.studio/studioctl/internal/auth"
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	repocontext "altinn.studio/studioctl/internal/context"
 	"altinn.studio/studioctl/internal/envtopology"
 	"altinn.studio/studioctl/internal/osutil"
@@ -36,8 +36,10 @@ type AppCommand struct {
 	stop    *StopCommand
 	server  studioctlServerAccess
 	service *appsvc.Service
-	// checkLegacyLocaltest reports a running localtest that studioctl did not start. Nil skips the check.
-	checkLegacyLocaltest func(context.Context) error
+	// probeLocaltest reports a running localtest that studioctl did not start, and otherwise returns the
+	// environment's OTLP endpoint, empty while no collector runs. Nil skips both checks.
+	probeLocaltest  func(context.Context, envtopology.Local) (string, error)
+	containerClient containerclient.Connect
 }
 
 const (
@@ -89,21 +91,22 @@ func (o appBuildOutput) PrintFinal(out *ui.Output) error {
 }
 
 // NewAppCommand creates a new app command.
-func NewAppCommand(cfg *config.Config, out *ui.Output) *AppCommand {
+func NewAppCommand(cfg *config.Config, out *ui.Output, containerClient containerclient.Connect) *AppCommand {
 	service := appsvc.NewService(cfg)
 	return &AppCommand{
 		out:     out,
 		cfg:     cfg,
-		logs:    newAppLogsCommand(cfg, out, service),
+		logs:    newAppLogsCommand(cfg, out, service, containerClient),
 		ps:      newAppPsCommand(cfg, out, service),
-		run:     newRunCommand(cfg, out, service),
-		stop:    newStopCommand(cfg, out, service),
+		run:     newRunCommand(cfg, out, service, containerClient),
+		stop:    newStopCommand(cfg, out, service, containerClient),
 		server:  newStudioctlServerAccess(cfg),
 		service: service,
 
-		checkLegacyLocaltest: func(ctx context.Context) error {
-			return checkLegacyLocaltestRunning(ctx, out)
+		probeLocaltest: func(ctx context.Context, topology envtopology.Local) (string, error) {
+			return probeLocaltestRuntime(ctx, out, containerClient, topology)
 		},
+		containerClient: containerClient,
 	}
 }
 
@@ -203,15 +206,10 @@ func (c *AppCommand) runBuild(ctx context.Context, args []string) error {
 	}
 	defer cleanupGeneratedDockerfile(c.out, cleanupDockerfile)
 
-	client, err := containerruntime.Detect(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			c.out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
 
 	c.out.Verbosef("Building app image %s", spec.ImageTag)
 	if err := client.Build(ctx, spec.ContextPath, spec.Dockerfile, spec.ImageTag, spec.Build); err != nil {
@@ -302,18 +300,19 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 		return fmt.Errorf("%w: run from an app directory or use -p to specify path", ErrNoAppFound)
 	}
 
-	// The app libraries run `app env --json` whenever an app starts in Development and studioctl is installed,
-	// and apply what it prints. With app-localtest running instead of studioctl's environment, that would
-	// point the app at the wrong ports, so the command fails and the app keeps its own configuration.
-	if c.checkLegacyLocaltest != nil {
-		if err = c.checkLegacyLocaltest(ctx); err != nil {
-			return err
-		}
-	}
-
 	topology, err := envlocaltest.RecordedTopology(c.cfg)
 	if err != nil {
 		return fmt.Errorf("read localtest port: %w", err)
+	}
+
+	// The app libraries run `app env --json` whenever an app starts in Development and studioctl is installed,
+	// and apply what it prints. With app-localtest running instead of studioctl's environment, that would
+	// point the app at the wrong ports, so the command fails and the app keeps its own configuration.
+	var otlpEndpoint string
+	if c.probeLocaltest != nil {
+		if otlpEndpoint, err = c.probeLocaltest(ctx, topology); err != nil {
+			return err
+		}
 	}
 	spec, err := c.service.BuildDotnetRunSpec(
 		ctx,
@@ -322,6 +321,7 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 		nil,
 		topology,
 		appsvc.DotnetRunOptions{
+			OTLPEndpoint:            otlpEndpoint,
 			AppFrontendAssetBaseUrl: appEnvFrontendAssetBaseURL(topology, flags),
 			RandomHostPort:          flags.randomHostPort,
 		},
@@ -333,31 +333,36 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 	return printAppEnv(c.out, spec.Env, flags.jsonOutput)
 }
 
-// legacyLocaltestCheckTimeout bounds the container runtime probe, which app startup waits on. Detecting the
-// runtime alone can take half a second, and the app libraries give the whole of `app env` three seconds.
-const legacyLocaltestCheckTimeout = 2 * time.Second
+// localtestProbeTimeout bounds the container runtime probe, which app startup waits on. Detecting the runtime
+// alone can take half a second, and the app libraries give the whole of `app env` three seconds.
+const localtestProbeTimeout = 2 * time.Second
 
-// checkLegacyLocaltestRunning returns ErrLegacyLocaltestRunning when a localtest that studioctl did not start
-// is running. A container runtime that cannot be reached or inspected has no legacy localtest to report.
-func checkLegacyLocaltestRunning(ctx context.Context, out *ui.Output) error {
-	ctx, cancel := context.WithTimeout(ctx, legacyLocaltestCheckTimeout)
+// probeLocaltestRuntime returns ErrLegacyLocaltestRunning when a localtest that studioctl did not start is running,
+// and otherwise the environment's OTLP endpoint, empty while no collector runs. Both checks share one client and one
+// timeout. A container runtime that cannot be reached or inspected has neither.
+func probeLocaltestRuntime(
+	ctx context.Context,
+	out *ui.Output,
+	connect containerclient.Connect,
+	topology envtopology.Local,
+) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, localtestProbeTimeout)
 	defer cancel()
 
-	client, err := containerruntime.Detect(ctx)
+	client, err := connect(ctx)
 	if err != nil {
-		return nil
+		return "", nil
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
 
 	err = envlocaltest.CheckForLegacyLocaltest(ctx, client)
 	if errors.Is(err, envlocaltest.ErrLegacyLocaltestRunning) {
-		return fmt.Errorf("app env: %w", err)
+		return "", fmt.Errorf("app env: %w", err)
 	}
-	return nil
+	endpoint, err := envlocaltest.CollectorEndpoint(ctx, client, topology)
+	if err != nil {
+		out.Verbosef("no OpenTelemetry collector: %v", err)
+	}
+	return endpoint, nil
 }
 
 func (c *AppCommand) parseAppEnvFlags(args []string) (appEnvFlags, bool, error) {
@@ -767,12 +772,17 @@ func parseOrgRepo(s string) (org, repo string, err error) {
 
 // AppContainersCommand is a hidden command used by studioctl-server for container runtime discovery.
 type AppContainersCommand struct {
-	out *ui.Output
+	out             *ui.Output
+	containerClient containerclient.Connect
 }
 
 // NewAppContainersCommand creates a hidden app-container discovery command.
-func NewAppContainersCommand(_ *config.Config, out *ui.Output) *AppContainersCommand {
-	return &AppContainersCommand{out: out}
+func NewAppContainersCommand(
+	_ *config.Config,
+	out *ui.Output,
+	containerClient containerclient.Connect,
+) *AppContainersCommand {
+	return &AppContainersCommand{out: out, containerClient: containerClient}
 }
 
 // Name returns the command name.
@@ -786,15 +796,10 @@ func (c *AppContainersCommand) Usage() string { return "" }
 
 // Run executes the command.
 func (c *AppContainersCommand) Run(ctx context.Context, _ []string) error {
-	client, err := containerruntime.Detect(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			c.out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
 
 	candidates, err := appcontainers.Discover(ctx, client)
 	if err != nil {

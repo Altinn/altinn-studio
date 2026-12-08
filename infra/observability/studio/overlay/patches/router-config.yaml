@@ -34,7 +34,10 @@ spec:
             hostname: otel-gateway-collector-headless.observability.svc.cluster.local
             port: '4317'
       load_balancing/logs:
-        routing_key: traceID
+        # The gateways don't sample logs, so they don't need a trace's records together. By
+        # trace ID, the exporter copies the resource for each trace ID, and for each record
+        # without one, which can make a request many times larger than the batch.
+        routing_key: resource
         # Same settings as load_balancing/traces.
         timeout: 10s
         retry_on_failure:
@@ -91,15 +94,16 @@ spec:
 
     service:
       pipelines:
+        # memory_limiter first in each pipeline the receiver feeds, as base asks.
         traces:
           receivers: [otlp]
-          processors: [resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
+          processors: [memory_limiter, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
           exporters: [load_balancing/traces]
         metrics:
           receivers: [otlp]
-          processors: [filter/exporter_calls, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
+          processors: [memory_limiter, filter/exporter_calls, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch/metrics]
           exporters: [load_balancing/metrics]
         logs:
           receivers: [otlp]
-          processors: [filter/logs, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
+          processors: [memory_limiter, filter/logs, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch]
           exporters: [load_balancing/logs]
