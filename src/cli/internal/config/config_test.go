@@ -162,6 +162,24 @@ func TestInstallationsWithDifferentHomesShareTheEnvironmentLeases(t *testing.T) 
 	}
 }
 
+func TestNewWithAHomeFlagWorksWithoutAUserConfigDirectory(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("APPDATA", "")
+	home := filepath.Join(t.TempDir(), "home")
+
+	cfg, err := config.New(newTestFlags(home), "1.0.0")
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if want := filepath.Join(home, "env", "leases"); cfg.EnvLeasesDir() != want {
+		t.Fatalf("EnvLeasesDir() = %q, want %q", cfg.EnvLeasesDir(), want)
+	}
+	if _, err := config.NewDoctorFallback(newTestFlags(home), "1.0.0"); err != nil {
+		t.Fatalf("NewDoctorFallback() error = %v", err)
+	}
+}
+
 // Tests that use t.Setenv cannot use t.Parallel.
 func TestNewWithEnvHome(t *testing.T) {
 	tempDir := t.TempDir()

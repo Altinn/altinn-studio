@@ -448,7 +448,8 @@ func (c *EnvCommand) runLocaltestUp(
 }
 
 // lockAndPreflight takes the environment lock, which env up holds until its containers run, and runs the preflight
-// checks. A preflight that would reset the workflow-engine data first checks that no one else uses the environment.
+// checks. A preflight that would reset the workflow-engine data of an environment that exists first checks that no
+// one else uses it.
 func (c *EnvCommand) lockAndPreflight(
 	ctx context.Context,
 	env *envlocaltest.Env,
@@ -463,7 +464,7 @@ func (c *EnvCommand) lockAndPreflight(
 
 	resetPending, err := env.WorkflowEngineResetPending()
 	if err == nil && resetPending {
-		err = c.refuseIfInUse("up", force)
+		err = c.refuseIfExistingInUse(ctx, env, "up", force)
 	}
 	if err == nil {
 		err = env.Preflight(ctx, upOpts)
@@ -522,7 +523,7 @@ func (c *EnvCommand) runDown(ctx context.Context, args []string) error {
 			return fmt.Errorf("%w", err)
 		}
 		defer closeLock(c.out, lock)
-		if err := c.refuseDownIfInUse(ctx, env, flags.force); err != nil {
+		if err := c.refuseIfExistingInUse(ctx, env, "down", flags.force); err != nil {
 			return err
 		}
 		if err := env.Down(ctx); err != nil {
@@ -545,10 +546,15 @@ func (c *EnvCommand) runDown(ctx context.Context, args []string) error {
 	})
 }
 
-// refuseDownIfInUse refuses env down while others use the environment, unless it is stopped already, so that env
-// down on a stopped environment says so.
-func (c *EnvCommand) refuseDownIfInUse(ctx context.Context, env envtypes.Env, force bool) error {
-	err := c.refuseIfInUse("down", force)
+// refuseIfExistingInUse refuses while others use the environment, unless it has no containers, which nothing can
+// pull away from them.
+func (c *EnvCommand) refuseIfExistingInUse(
+	ctx context.Context,
+	env envtypes.Env,
+	subcommand string,
+	force bool,
+) error {
+	err := c.refuseIfInUse(subcommand, force)
 	localtest, ok := env.(*envlocaltest.Env)
 	if !errors.Is(err, errEnvironmentInUse) || !ok {
 		return err

@@ -74,12 +74,13 @@ func TestEnvDownOnAStoppedEnvironmentGoesAheadWhileOthersUseIt(t *testing.T) {
 	}
 
 	stopped := envlocaltest.NewEnv(command.cfg, command.out, mock.New())
-	if err := command.refuseDownIfInUse(context.Background(), stopped, false); err != nil {
-		t.Fatalf("refuseDownIfInUse() on a stopped environment error = %v", err)
+	if err := command.refuseIfExistingInUse(context.Background(), stopped, "down", false); err != nil {
+		t.Fatalf("refuseIfExistingInUse() on a stopped environment error = %v", err)
 	}
 	running := envlocaltest.NewEnv(command.cfg, command.out, runningLocaltestClient())
-	if err := command.refuseDownIfInUse(context.Background(), running, false); !errors.Is(err, errEnvironmentInUse) {
-		t.Fatalf("refuseDownIfInUse() on a running environment error = %v, want %v", err, errEnvironmentInUse)
+	err := command.refuseIfExistingInUse(context.Background(), running, "down", false)
+	if !errors.Is(err, errEnvironmentInUse) {
+		t.Fatalf("refuseIfExistingInUse() on a running environment error = %v, want %v", err, errEnvironmentInUse)
 	}
 }
 
@@ -180,29 +181,49 @@ func TestEnvUpHoldsTheLockUntilItsContainersRun(t *testing.T) {
 	closeLock(command.out, lock)
 }
 
-func TestEnvUpLeavesAPendingResetWhileOthersUseTheEnvironment(t *testing.T) {
+func TestEnvUpResetsWorkflowEngineDataOnlyWhenNoOneElseUsesTheEnvironment(t *testing.T) {
 	t.Parallel()
 
-	command := &EnvCommand{cfg: testEnvCommandConfig(t), out: ui.NewOutput(io.Discard, io.Discard, false)}
-	if err := envlocaltest.ScheduleWorkflowEngineDataReset(command.cfg.DataDir); err != nil {
-		t.Fatalf("ScheduleWorkflowEngineDataReset() error = %v", err)
-	}
-	if _, err := envlease.NewStore(command.cfg).Take(otherRunningProcess(t), "/work/other"); err != nil {
-		t.Fatalf("Take() error = %v", err)
-	}
-	client := mock.New()
-	var resets atomic.Int32
-	client.VolumeRemoveFunc = func(context.Context, string, bool) error {
-		resets.Add(1)
-		return nil
-	}
+	for _, tc := range []struct {
+		client     *mock.Client
+		name       string
+		wantResets int32
+	}{
+		{name: "running", client: runningLocaltestClient(), wantResets: 0},
+		{name: "not started", client: mock.New(), wantResets: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	err := command.runLocaltestUp(context.Background(), client, envUpFlags{runtime: runtimeLocaltest, detach: true})
-	if !errors.Is(err, errEnvironmentInUse) {
-		t.Fatalf("runLocaltestUp() error = %v, want %v", err, errEnvironmentInUse)
-	}
-	if resets.Load() != 0 {
-		t.Fatalf("workflow-engine data was reset %d times while another process used the environment", resets.Load())
+			command := &EnvCommand{cfg: testEnvCommandConfig(t), out: ui.NewOutput(io.Discard, io.Discard, false)}
+			command.cfg.Images = config.DefaultImages()
+			if err := envlocaltest.ScheduleWorkflowEngineDataReset(command.cfg.DataDir); err != nil {
+				t.Fatalf("ScheduleWorkflowEngineDataReset() error = %v", err)
+			}
+			if _, err := envlease.NewStore(command.cfg).Take(otherRunningProcess(t), "/work/other"); err != nil {
+				t.Fatalf("Take() error = %v", err)
+			}
+			var resets atomic.Int32
+			tc.client.VolumeRemoveFunc = func(context.Context, string, bool) error {
+				resets.Add(1)
+				return nil
+			}
+
+			env := envlocaltest.NewEnv(command.cfg, command.out, tc.client)
+			release, err := command.lockAndPreflight(context.Background(), env, envtypes.UpOptions{}, false)
+			if err == nil {
+				release()
+			}
+			if tc.wantResets == 0 && !errors.Is(err, errEnvironmentInUse) {
+				t.Fatalf("lockAndPreflight() error = %v, want %v", err, errEnvironmentInUse)
+			}
+			if tc.wantResets > 0 && err != nil {
+				t.Fatalf("lockAndPreflight() error = %v", err)
+			}
+			if resets.Load() != tc.wantResets {
+				t.Fatalf("workflow-engine data was reset %d times, want %d", resets.Load(), tc.wantResets)
+			}
+		})
 	}
 }
 

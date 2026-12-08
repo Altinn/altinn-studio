@@ -140,11 +140,10 @@ func newResolvedConfig(
 		Verbose:   flags.Verbose,
 	}
 
-	defaultHome, err := resolveDefaultHome()
-	if err != nil {
-		return nil, err
+	// Without a user config directory, such as with HOME unset, leases stay in this installation's home.
+	if defaultHome, err := resolveDefaultHome(); err == nil {
+		cfg.EnvDir = filepath.Join(defaultHome, "env")
 	}
-	cfg.EnvDir = filepath.Join(defaultHome, "env")
 
 	if ensureDirs {
 		if err := cfg.ensureDirectories(); err != nil {
