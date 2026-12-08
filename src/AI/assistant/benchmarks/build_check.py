@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 from .app_templates import template_source
@@ -32,28 +31,14 @@ class BuildUnavailable(Exception):
     """Something other than the app under test prevented the build."""
 
 
-@dataclass(frozen=True)
-class BuildResult:
-    exit_code: int
-    output: str
-
-    @property
-    def built(self) -> bool:
-        return self.exit_code == 0
-
-    @property
-    def errors(self) -> tuple[str, ...]:
-        return error_lines(self.output)
-
-
 def run(app_dir: Path, template: str) -> list[Score]:
     """The build score of the app in `app_dir`, or no score when infrastructure prevented the build."""
     try:
-        result = build(app_dir, sdk_image(template))
+        exit_code, output = build(app_dir, sdk_image(template))
     except BuildUnavailable as reason:
         print(f"  build check skipped: {reason}", file=sys.stderr)
         return []
-    return [build_score(result)]
+    return [build_score(exit_code, output)]
 
 
 def sdk_image(template: str) -> str:
@@ -65,7 +50,8 @@ def sdk_image(template: str) -> str:
     raise BuildUnavailable(f"the Dockerfile of the {template} template has no build stage")
 
 
-def build(app_dir: Path, image: str) -> BuildResult:
+def build(app_dir: Path, image: str) -> tuple[int, str]:
+    """The exit code and the output of the build."""
     command = [
         "docker",
         "run",
@@ -89,7 +75,7 @@ def build(app_dir: Path, image: str) -> BuildResult:
         raise BuildUnavailable(f"docker could not run {image}: {_last_line(completed.stderr)}")
     if completed.returncode != 0 and NUGET_UNREACHABLE in completed.stdout:
         raise BuildUnavailable("NuGet could not reach a package source")
-    return BuildResult(completed.returncode, completed.stdout)
+    return completed.returncode, completed.stdout
 
 
 def error_lines(output: str) -> tuple[str, ...]:
@@ -98,16 +84,16 @@ def error_lines(output: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(line.replace(BUILD_DIR, "App/") for line in lines))
 
 
-def build_score(result: BuildResult) -> Score:
-    if result.built:
+def build_score(exit_code: int, output: str) -> Score:
+    if exit_code == 0:
         comment = "built"
-    elif errors := result.errors:
+    elif errors := error_lines(output):
         comment = f"{len(errors)} error(s): " + " | ".join(errors)
     else:
-        comment = f"the build failed with exit code {result.exit_code} and no error line: {_last_line(result.output)}"
+        comment = f"the build failed with exit code {exit_code} and no error line: {_last_line(output)}"
     return Score(
         name=SCORE_NAME,
-        value=1.0 if result.built else 0.0,
+        value=1.0 if exit_code == 0 else 0.0,
         data_type="BOOLEAN",
         comment=comment[:COMMENT_MAX_CHARS],
     )
@@ -116,19 +102,3 @@ def build_score(result: BuildResult) -> Score:
 def _last_line(text: str) -> str:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     return lines[-1] if lines else "no output"
-
-
-def _main() -> None:
-    """Build one app on disk, as the e2e eval does. Sends nothing to Langfuse."""
-    import argparse
-
-    parser = argparse.ArgumentParser(description=_main.__doc__)
-    parser.add_argument("app_dir", type=Path, help="the root of an app repository, with App/ in it")
-    parser.add_argument("--template", required=True, help="the template the app was made from, e.g. v9")
-    args = parser.parse_args()
-    for score in run(args.app_dir, args.template):
-        print(f"{score.name} = {score.value}  ({score.comment})")
-
-
-if __name__ == "__main__":
-    _main()

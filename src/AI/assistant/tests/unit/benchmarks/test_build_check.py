@@ -9,7 +9,7 @@ import pytest
 
 from benchmarks import build_check
 from benchmarks.app_templates import template_ids
-from benchmarks.build_check import BuildResult, BuildUnavailable, build_score, error_lines
+from benchmarks.build_check import BuildUnavailable, build_score, error_lines
 
 # Real output of a v9 build, shortened. MSBuild repeats each diagnostic in the summary, and an analyzer
 # message that ends with a link has no project suffix.
@@ -46,7 +46,7 @@ class TestTheErrorLines:
 
 class TestTheScore:
     def test_a_build_that_exits_with_zero_scores_one(self):
-        score = build_score(BuildResult(0, "Build succeeded."))
+        score = build_score(0, "Build succeeded.")
 
         assert (score.name, score.value, score.data_type, score.comment) == (
             "bench_app_builds",
@@ -56,14 +56,14 @@ class TestTheScore:
         )
 
     def test_a_build_with_errors_scores_zero_and_lists_them(self):
-        score = build_score(BuildResult(1, FAILED_OUTPUT))
+        score = build_score(1, FAILED_OUTPUT)
 
         assert score.value == 0.0
         assert score.comment.startswith("2 error(s): App/logic/Broken.cs(2,39): error CS0103: The name 'Y'")
         assert "App/config/process/process.bpmn(7,5): error ALTINNAPP1000" in score.comment
 
     def test_a_failure_without_an_error_line_keeps_the_end_of_the_output(self):
-        score = build_score(BuildResult(1, "Restoring\nKilled\n"))
+        score = build_score(1, "Restoring\nKilled\n")
 
         assert score.value == 0.0
         assert score.comment == "the build failed with exit code 1 and no error line: Killed"

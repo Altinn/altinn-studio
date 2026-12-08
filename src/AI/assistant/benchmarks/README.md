@@ -87,8 +87,6 @@ can move the score. The comment lists the errors.
 
 When Docker, the image or NuGet is not available, the runner writes a log line and sends no build score.
 
-`python -m benchmarks.build_check <app folder> --template v9` builds one app on disk. It sends nothing to Langfuse.
-
 No check loads the pages of the app. `build.pages-render` in the manifest is a gap until one does.
 
 ## Troubleshooting
