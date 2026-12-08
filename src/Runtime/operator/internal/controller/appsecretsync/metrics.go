@@ -3,6 +3,8 @@ package appsecretsync
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -15,7 +17,8 @@ import (
 type state string
 
 const (
-	// stateCurrent is a Secret written from the latest listing of the vault.
+	// stateCurrent is a Secret written from the latest listing of the vault, or the empty file of a new app in a
+	// cluster without a vault credential.
 	stateCurrent state = "current"
 	// stateIncomplete is a current Secret without a name the app lists, which the vault does not have.
 	stateIncomplete state = "incomplete"
@@ -23,30 +26,46 @@ const (
 	stateKept state = "kept"
 	// stateWaiting is an app without a Secret, whose pods cannot start.
 	stateWaiting state = "waiting"
-	// stateNoVault is the file of a new app in a cluster without a vault credential, which has no secrets. It is not
-	// recorded: the app is current once its Secret is written.
-	stateNoVault state = "no-vault"
 )
 
 // The operator's dashboard queries these names.
 const (
 	// AppsMetric is the gauge of v9 apps by the state of their Secret.
 	AppsMetric = "altinn.operator.appsecretsync.apps"
-	// VaultAgeMetric is the gauge of the time since the operator last listed the vault.
+	// VaultAgeMetric is the gauge of the time since the operator last listed the vault successfully.
 	VaultAgeMetric = "altinn.operator.appsecretsync.vault.age"
 
 	attrState = attribute.Key("altinn.operator.appsecretsync.state")
 )
 
-// setState records an app's state. An empty state forgets the app.
-func (r *Reconciler) setState(name types.NamespacedName, value state) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if value == "" {
-		delete(r.states, name)
-		return
+// appStates is each v9 app's state, and the number of apps in each state, which the metric reads.
+type appStates struct {
+	states map[types.NamespacedName]state
+	// counts has a counter for every state. Its keys never change, so the metric reads it without a lock.
+	counts map[state]*atomic.Int64
+}
+
+func newAppStates() *appStates {
+	counts := map[state]*atomic.Int64{}
+	for _, value := range []state{stateCurrent, stateIncomplete, stateKept, stateWaiting} {
+		counts[value] = &atomic.Int64{}
 	}
-	r.states[name] = value
+	return &appStates{states: map[types.NamespacedName]state{}, counts: counts}
+}
+
+// set records an app's state.
+func (a *appStates) set(name types.NamespacedName, value state) {
+	a.forget(name)
+	a.states[name] = value
+	a.counts[value].Add(1)
+}
+
+// forget stops counting an app.
+func (a *appStates) forget(name types.NamespacedName) {
+	if previous, ok := a.states[name]; ok {
+		a.counts[previous].Add(-1)
+		delete(a.states, name)
+	}
 }
 
 func (r *Reconciler) registerMetrics() error {
@@ -58,14 +77,8 @@ func (r *Reconciler) registerMetrics() error {
 			if !telemetry.IsLeader() {
 				return nil
 			}
-			counts := map[state]int64{stateCurrent: 0, stateIncomplete: 0, stateKept: 0, stateWaiting: 0}
-			r.mu.Lock()
-			for _, value := range r.states {
-				counts[value]++
-			}
-			r.mu.Unlock()
-			for value, count := range counts {
-				observer.Observe(count, metric.WithAttributes(attrState.String(string(value))))
+			for value, count := range r.apps.counts {
+				observer.Observe(count.Load(), metric.WithAttributes(attrState.String(string(value))))
 			}
 			return nil
 		}),
@@ -75,15 +88,13 @@ func (r *Reconciler) registerMetrics() error {
 	if _, err := meter.Float64ObservableGauge(
 		VaultAgeMetric,
 		metric.WithUnit("s"),
-		metric.WithDescription("Time since the operator last listed the service owner's vault."),
+		metric.WithDescription("Time since the operator last listed the service owner's vault successfully."),
 		metric.WithFloat64Callback(func(_ context.Context, observer metric.Float64Observer) error {
-			r.mu.Lock()
-			listedAt := r.listedAt
-			r.mu.Unlock()
-			if !telemetry.IsLeader() || listedAt.IsZero() {
+			listedAt := r.vault.lastListed.Load()
+			if !telemetry.IsLeader() || listedAt == 0 {
 				return nil
 			}
-			observer.Observe(r.runtime.GetClock().Now().Sub(listedAt).Seconds())
+			observer.Observe(r.runtime.GetClock().Now().Sub(time.Unix(0, listedAt)).Seconds())
 			return nil
 		}),
 	); err != nil {

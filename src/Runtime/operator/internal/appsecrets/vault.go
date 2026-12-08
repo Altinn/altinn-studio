@@ -57,11 +57,10 @@ const secretNotFound = "SecretNotFound"
 const readParallelism = 8
 
 // Vault reads one vault. It keeps the values it has read, and reads a secret again only when its updated time
-// changes, as the Key Vault configuration provider does.
+// changes, as the Key Vault configuration provider does. A Vault and its listings are for one goroutine at a time.
 type Vault struct {
 	client SecretsClient
 	values map[string]cachedValue
-	mu     sync.Mutex
 }
 
 type cachedValue struct {
@@ -81,7 +80,6 @@ type Listing struct {
 	failed  map[string]error
 	byName  map[string]listedSecret
 	secrets []listedSecret
-	mu      sync.Mutex
 }
 
 type listedSecret struct {
@@ -113,13 +111,11 @@ func (v *Vault) List(ctx context.Context) (*Listing, error) {
 	for _, secret := range secrets {
 		byName[nameKey(secret.name)] = secret
 	}
-	v.mu.Lock()
 	for name := range v.values {
 		if _, listed := byName[name]; !listed {
 			delete(v.values, name)
 		}
 	}
-	v.mu.Unlock()
 
 	return &Listing{vault: v, secrets: secrets, byName: byName, failed: map[string]error{}}, nil
 }
@@ -162,14 +158,13 @@ func (l *Listing) Names() []string {
 }
 
 // read gives the values of the listed secrets with the given names. A secret the vault no longer has is left out,
-// since it was deleted after the listing. The error names every secret it could not read.
+// since it was deleted after the listing. The error names every secret it could not read. It reads the secrets it has
+// no value of at once, each into its own result, and keeps their values after the last one is read.
 func (l *Listing) read(ctx context.Context, names []string) (map[string]Value, error) {
 	values := make(map[string]Value, len(names))
 	var toRead []listedSecret
 	var failures []error
 
-	l.mu.Lock()
-	l.vault.mu.Lock()
 	for _, name := range names {
 		secret, ok := l.byName[nameKey(name)]
 		if !ok {
@@ -185,8 +180,6 @@ func (l *Listing) read(ctx context.Context, names []string) (map[string]Value, e
 		}
 		toRead = append(toRead, secret)
 	}
-	l.vault.mu.Unlock()
-	l.mu.Unlock()
 
 	type result struct {
 		err    error
@@ -207,8 +200,6 @@ func (l *Listing) read(ctx context.Context, names []string) (map[string]Value, e
 	}
 	wait.Wait()
 
-	l.mu.Lock()
-	l.vault.mu.Lock()
 	for _, result := range results {
 		switch {
 		case result.err != nil:
@@ -224,9 +215,6 @@ func (l *Listing) read(ctx context.Context, names []string) (map[string]Value, e
 			}
 		}
 	}
-	l.vault.mu.Unlock()
-	l.mu.Unlock()
-
 	return values, errors.Join(failures...)
 }
 
