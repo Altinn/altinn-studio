@@ -20,13 +20,8 @@ _TYPE = re.compile(r'\\?"type\\?":\s*\\?"([A-Z][A-Za-z0-9]+)\\?"')
 @dataclass(frozen=True)
 class Coverage:
     universe: tuple[str, ...]
-    by_dataset: dict[str, tuple[str, ...]]
+    exercised: tuple[str, ...]
     unavailable: tuple[str, ...]
-
-    @property
-    def exercised(self) -> tuple[str, ...]:
-        seen = {c for cs in self.by_dataset.values() for c in cs}
-        return tuple(sorted(seen & set(self.universe)))
 
     @property
     def never_exercised(self) -> tuple[str, ...]:
@@ -45,23 +40,20 @@ def universe() -> tuple[str, ...]:
     return tuple(sorted(component_types))
 
 
-def _in_file(path: Path) -> tuple[str, ...]:
-    return tuple(sorted(set(_TYPE.findall(path.read_text(encoding="utf-8")))))
-
-
 def collect() -> Coverage:
-    """What the version-controlled items exercise, per dataset."""
-    by_dataset: dict[str, tuple[str, ...]] = {}
+    """What the version-controlled items exercise."""
+    every_type = universe()
+    seen: set[str] = set()
     unavailable: list[str] = []
     for entry in registry.live():
         path = entry.path
         if path is None or not path.exists():
             unavailable.append(entry.name)
             continue
-        by_dataset[entry.name] = _in_file(path)
+        seen.update(_TYPE.findall(path.read_text(encoding="utf-8")))
     return Coverage(
-        universe=universe(),
-        by_dataset=by_dataset,
+        universe=every_type,
+        exercised=tuple(sorted(seen & set(every_type))),
         unavailable=tuple(sorted(unavailable)),
     )
 

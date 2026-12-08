@@ -383,7 +383,7 @@ class TestComponentCoverage:
 
         monkeypatch.setattr(components, "LAYOUT_SCHEMA_PATH", pathlib_path_that_does_not_exist())
         assert components.universe() == ()
-        coverage = components.Coverage(universe=(), by_dataset={}, unavailable=())
+        coverage = components.Coverage(universe=(), exercised=(), unavailable=())
         assert "cannot be computed" in components.render(coverage)[0]
 
     def test_new_components_are_discovered_from_the_layout_contract(self, monkeypatch, tmp_path):
