@@ -549,8 +549,9 @@ public sealed class QueryPlanTests(PostgresFixture fixture) : IAsyncLifetime
             ct
         );
 
+        // Asserted, not snapshotted: whether the scan is a bitmap or an index-only one depends on whether autovacuum
+        // has run on the table yet, as with the throttle plans below.
         QueryPlanHelper.AssertUsesIndex(plan, "mailboxes", "ix_mailboxes_deadline_open");
-        await VerifyJson(plan.GetRawText());
     }
 
     // The two throttle plans below assert their index and deliberately do not snapshot: the counts
