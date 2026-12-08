@@ -368,7 +368,7 @@ public class InstanceMutationsController(
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
-            return Problem(RepositoryProblem(exception));
+            return Problem(InstanceProblems.Repository(exception));
         }
     }
 
@@ -691,35 +691,17 @@ public class InstanceMutationsController(
                 exception.CurrentProcessStateVersion
             );
 
-            return (
-                null,
-                new ProblemDetails
-                {
-                    Status = StatusCodes.Status412PreconditionFailed,
-                    Type = "data_element_blob_version_mismatch",
-                    Title = "Data element blob version mismatch",
-                    Detail = exception.Message,
-                }
-            );
+            return (null, InstanceProblems.DataElementBlobVersionMismatch(exception));
         }
         catch (ProcessStatusConflictException exception)
         {
             await CleanupStagedBlobs(blobStaging);
-            return (
-                null,
-                new ProblemDetails
-                {
-                    Detail = exception.Message,
-                    Status = StatusCodes.Status409Conflict,
-                    Title = "Process status conflict",
-                    Type = "process_status_conflict",
-                }
-            );
+            return (null, InstanceProblems.ProcessStatusConflict(exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
             await CleanupStagedBlobs(blobStaging);
-            return (null, RepositoryProblem(exception));
+            return (null, InstanceProblems.Repository(exception));
         }
         catch (Exception exception)
         {
@@ -1136,7 +1118,7 @@ public class InstanceMutationsController(
                 )
             )
             {
-                return DataElementNotFound(update.DataElementId);
+                return InstanceProblems.DataElementNotFound(update.DataElementId);
             }
 
             (string expectedCurrentBlobVersion, ProblemDetails blobVersionProblem) =
@@ -1208,13 +1190,7 @@ public class InstanceMutationsController(
     {
         if (dataElement.Locked && !dataType.IsTaskBound())
         {
-            return new ProblemDetails
-            {
-                Status = StatusCodes.Status409Conflict,
-                Type = "data_element_locked",
-                Title = "Data element locked",
-                Detail = $"Data element {update.DataElementId} is locked and cannot be updated",
-            };
+            return InstanceProblems.DataElementLocked(update.DataElementId);
         }
 
         return null;
@@ -1313,7 +1289,7 @@ public class InstanceMutationsController(
                 )
             )
             {
-                return DataElementNotFound(delete.DataElementId);
+                return InstanceProblems.DataElementNotFound(delete.DataElementId);
             }
 
             (DataType dataType, ProblemDetails dataTypeProblem) = GetDataType(
@@ -1991,19 +1967,7 @@ public class InstanceMutationsController(
                     blobVersionId,
                     application.StorageAccountNumber
                 );
-                return (
-                    null,
-                    null,
-                    0,
-                    default,
-                    new ProblemDetails
-                    {
-                        Status = StatusCodes.Status422UnprocessableEntity,
-                        Type = "empty_file",
-                        Title = "Empty file",
-                        Detail = "Could not process attached file",
-                    }
-                );
+                return (null, null, 0, default, InstanceProblems.EmptyFile());
             }
 
             blobStaging.Track(
@@ -2176,16 +2140,7 @@ public class InstanceMutationsController(
         );
 
         return application is null
-            ? (
-                null,
-                new ProblemDetails
-                {
-                    Status = StatusCodes.Status404NotFound,
-                    Type = "application_not_found",
-                    Title = "Application not found",
-                    Detail = $"Cannot find application {appId} in storage",
-                }
-            )
+            ? (null, InstanceProblems.ApplicationNotFound(appId))
             : (application, null);
     }
 
@@ -2197,16 +2152,7 @@ public class InstanceMutationsController(
         DataType dataTypeDefinition = application.DataTypes.FirstOrDefault(e => e.Id == dataTypeId);
 
         return dataTypeDefinition is null
-            ? (
-                null,
-                new ProblemDetails
-                {
-                    Status = StatusCodes.Status400BadRequest,
-                    Type = "data_type_not_declared",
-                    Title = "Data type not declared",
-                    Detail = "Requested element type is not declared in application metadata",
-                }
-            )
+            ? (null, InstanceProblems.DataTypeNotDeclared())
             : (dataTypeDefinition, null);
     }
 
@@ -2226,18 +2172,6 @@ public class InstanceMutationsController(
             Type = "invalid_multipart_body",
             Title = "Invalid multipart body",
             Detail = detail,
-        };
-
-    private static ProblemDetails RepositoryProblem(RepositoryException exception) =>
-        new() { Status = (int)exception.StatusCodeSuggestion!.Value, Detail = exception.Message };
-
-    private static ProblemDetails DataElementNotFound(Guid dataElementId) =>
-        new()
-        {
-            Status = StatusCodes.Status404NotFound,
-            Type = "data_element_not_found",
-            Title = "Data element not found",
-            Detail = $"Unable to find any data element with id: {dataElementId}.",
         };
 
     private sealed record StagedBlob(

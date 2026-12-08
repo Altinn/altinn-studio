@@ -60,9 +60,18 @@ public class DataLockController : StorageControllerBase
     [HttpPut]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -81,7 +90,6 @@ public class DataLockController : StorageControllerBase
     {
         (InstanceInternal? instance, ActionResult? instanceError) = await GetInstanceAsync(
             instanceGuid,
-            instanceOwnerPartyId,
             true,
             cancellationToken
         );
@@ -118,15 +126,9 @@ public class DataLockController : StorageControllerBase
             DataElement response = updatedDataElement.DataElement.ToApiModel();
             return Created(response.Id, response);
         }
-        catch (ProcessStatusConflictException e)
+        catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
-            return Conflict(e.Message);
-        }
-        catch (RepositoryException e)
-        {
-            return e.StatusCodeSuggestion != null
-                ? StatusCode((int)e.StatusCodeSuggestion)
-                : StatusCode(500);
+            return Problem(InstanceProblems.Repository(e));
         }
     }
 
@@ -141,9 +143,18 @@ public class DataLockController : StorageControllerBase
     [Authorize]
     [HttpDelete]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -162,7 +173,6 @@ public class DataLockController : StorageControllerBase
     {
         (InstanceInternal? instance, _) = await GetInstanceAsync(
             instanceGuid,
-            instanceOwnerPartyId,
             false,
             cancellationToken
         );
@@ -194,21 +204,14 @@ public class DataLockController : StorageControllerBase
             );
             return Ok(updatedDataElement.DataElement.ToApiModel());
         }
-        catch (ProcessStatusConflictException e)
+        catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
-            return Conflict(e.Message);
-        }
-        catch (RepositoryException e)
-        {
-            return e.StatusCodeSuggestion != null
-                ? StatusCode((int)e.StatusCodeSuggestion)
-                : StatusCode(500);
+            return Problem(InstanceProblems.Repository(e));
         }
     }
 
     private async Task<(InstanceInternal? Instance, ActionResult? ErrorMessage)> GetInstanceAsync(
         Guid instanceGuid,
-        int instanceOwnerPartyId,
         bool includeDataElements,
         CancellationToken cancellationToken
     )
@@ -223,8 +226,10 @@ public class DataLockController : StorageControllerBase
         {
             return (
                 null,
-                NotFound(
-                    $"Unable to find any instance with id: {instanceOwnerPartyId}/{instanceGuid}."
+                Problem(
+                    InstanceProblems.InstanceNotFound(
+                        $"Unable to find any instance with id: {instanceGuid}."
+                    )
                 )
             );
         }

@@ -891,7 +891,7 @@ public class PgInstanceMutationRepositoryTests
             "AM001"
         );
 
-        RepositoryException exception = Assert.IsType<RepositoryException>(
+        InstanceNotFoundException exception = Assert.IsType<InstanceNotFoundException>(
             PgInstanceMutationRepository.CreateApplyMutationException(
                 instanceGuid,
                 postgresException

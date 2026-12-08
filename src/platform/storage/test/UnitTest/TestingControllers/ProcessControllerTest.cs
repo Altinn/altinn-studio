@@ -207,6 +207,39 @@ public class ProcessControllerTest : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData(1337, HttpStatusCode.OK)]
+    [InlineData(1606, HttpStatusCode.NotFound)]
+    public async Task GetForAuth_RequiresTheRoutesPartyToOwnTheInstance(
+        int routePartyId,
+        HttpStatusCode expected
+    )
+    {
+        HttpClient client = GetTestClient();
+
+        using HttpResponseMessage response = await client.GetAsync(
+            $"storage/api/v1/instances/{routePartyId}/ba577e7f-3dfd-4ff6-b659-350308a47348/process/authinfo"
+        );
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetForAuth_MissingInstance_NamesOnlyTheGuid()
+    {
+        HttpClient client = GetTestClient();
+        Guid instanceGuid = Guid.NewGuid();
+
+        using HttpResponseMessage response = await client.GetAsync(
+            $"storage/api/v1/instances/1337/{instanceGuid}/process/authinfo"
+        );
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.StartsWith($"Unable to find instance {instanceGuid}:", problem?.Detail);
+    }
+
     /// <summary>
     /// Test case: Response is deny.
     /// Expected: Returns status forbidden.
@@ -957,11 +990,10 @@ public class ProcessControllerTest : IAsyncLifetime
         );
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Contains(
-            "processing",
-            await response.Content.ReadAsStringAsync(),
-            StringComparison.Ordinal
-        );
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        JsonNode? problem = JsonNode.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("process_status_conflict", (string?)problem?["type"]);
+        Assert.Contains("processing", (string?)problem?["detail"], StringComparison.Ordinal);
         mutationRepositoryMock.Verify(
             repository =>
                 repository.Apply(
@@ -1035,9 +1067,12 @@ public class ProcessControllerTest : IAsyncLifetime
         );
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        JsonNode? problem = JsonNode.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("process_status_conflict", (string?)problem?["type"]);
         Assert.Contains(
             currentStatus.ToString().ToLowerInvariant(),
-            await response.Content.ReadAsStringAsync(),
+            (string?)problem?["detail"],
             StringComparison.Ordinal
         );
     }

@@ -732,9 +732,8 @@ public sealed class PgInstanceMutationRepository(
         ApplyMutationError error = ParseApplyMutationError(exception);
         return error.Code switch
         {
-            "instance_not_found" => new RepositoryException(
-                $"Instance {instanceGuid} was not found.",
-                HttpStatusCode.NotFound
+            "instance_not_found" => new InstanceNotFoundException(
+                $"Instance {instanceGuid} was not found."
             ),
             "instance_version_mismatch" => new InstanceVersionMismatchException(
                 RequireCurrentInstanceVersion(error, exception),
@@ -756,24 +755,21 @@ public sealed class PgInstanceMutationRepository(
                 "Idempotency key was already used for another instance.",
                 HttpStatusCode.Conflict
             ),
-            "data_element_not_found" => new RepositoryException(
+            "data_element_not_found" => new DataElementNotFoundException(
                 error.DataElementId is null
                     ? "Data element was not found."
-                    : $"Data element {error.DataElementId} was not found.",
-                HttpStatusCode.NotFound
+                    : $"Data element {error.DataElementId} was not found."
             ),
             "instance_hard_deleted" => CreateInstanceHardDeletedException(instanceGuid),
-            "data_element_hard_deleted" => new RepositoryException(
+            "data_element_hard_deleted" => new DataElementNotFoundException(
                 error.DataElementId is null
                     ? "Data element is deleted and cannot be updated."
-                    : $"Data element {error.DataElementId} is deleted and cannot be updated.",
-                HttpStatusCode.NotFound
+                    : $"Data element {error.DataElementId} is deleted and cannot be updated."
             ),
-            "locked" => new RepositoryException(
+            "locked" => new DataElementLockedException(
                 error.DataElementId is null
                     ? "Data element is locked and cannot be updated or deleted."
-                    : $"Data element {error.DataElementId} is locked and cannot be updated or deleted.",
-                HttpStatusCode.Conflict
+                    : $"Data element {error.DataElementId} is locked and cannot be updated or deleted."
             ),
             "blob_version_mismatch" => new DataElementBlobVersionMismatchException(
                 error.DataElementId is null
@@ -790,7 +786,9 @@ public sealed class PgInstanceMutationRepository(
     }
 
     private static RepositoryException CreateInstanceHardDeletedException(Guid instanceGuid) =>
-        new($"Instance {instanceGuid} is deleted and cannot be modified.", HttpStatusCode.NotFound);
+        new InstanceNotFoundException(
+            $"Instance {instanceGuid} is deleted and cannot be modified."
+        );
 
     private static ApplyMutationError ParseApplyMutationError(PostgresException exception)
     {

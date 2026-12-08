@@ -178,6 +178,10 @@ public class MessageBoxInstancesController : StorageControllerBase
     [HttpGet("{instanceOwnerPartyId:int}/{instanceGuid:guid}")]
     [ProducesResponseType<MessageBoxInstance>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
     )]
@@ -208,7 +212,9 @@ public class MessageBoxInstancesController : StorageControllerBase
 
         if (instance == null)
         {
-            return NotFound($"Could not find instance {instanceOwnerPartyId}/{instanceGuid}");
+            return Problem(
+                InstanceProblems.InstanceNotFound($"Could not find instance {instanceGuid}")
+            );
         }
 
         bool includeInstantiate = false;
@@ -263,6 +269,10 @@ public class MessageBoxInstancesController : StorageControllerBase
     [Authorize]
     [HttpGet("{instanceOwnerPartyId:int}/{instanceGuid:guid}/events")]
     [ProducesResponseType<List<SblInstanceEvent>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -333,7 +343,14 @@ public class MessageBoxInstancesController : StorageControllerBase
     [Authorize]
     [HttpPut("{instanceOwnerPartyId:int}/{instanceGuid:guid}/undelete")]
     [ProducesResponseType<bool>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -364,7 +381,10 @@ public class MessageBoxInstancesController : StorageControllerBase
 
         if (instance.Status.IsHardDeleted)
         {
-            return NotFound("Instance was permanently deleted and cannot be restored.");
+            return Problem(
+                detail: "Instance was permanently deleted and cannot be restored.",
+                statusCode: StatusCodes.Status404NotFound
+            );
         }
         else if (instance.Status.IsSoftDeleted)
         {
@@ -406,7 +426,7 @@ public class MessageBoxInstancesController : StorageControllerBase
             }
             catch (ProcessStatusConflictException e)
             {
-                return Conflict(e.Message);
+                return Problem(InstanceProblems.ProcessStatusConflict(e));
             }
 
             return Ok(true);
@@ -427,7 +447,14 @@ public class MessageBoxInstancesController : StorageControllerBase
     [Authorize]
     [HttpDelete("{instanceOwnerPartyId:int}/{instanceGuid:guid}")]
     [ProducesResponseType<bool>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -459,16 +486,12 @@ public class MessageBoxInstancesController : StorageControllerBase
 
         instance.Status ??= new InstanceStatus();
 
-        (Application appInfo, ServiceError appInfoError) =
+        (Application appInfo, ProblemDetails appInfoProblem) =
             await _applicationService.GetApplicationOrErrorAsync(instance.AppId);
 
-        if (appInfoError != null)
+        if (appInfoProblem is not null)
         {
-            return appInfoError.ErrorCode switch
-            {
-                404 => NotFound(appInfoError.ErrorMessage),
-                _ => StatusCode(appInfoError.ErrorCode, appInfoError.ErrorMessage),
-            };
+            return Problem(appInfoProblem);
         }
 
         if (InstanceHelper.IsPreventedFromDeletion(instance.Status, appInfo))
@@ -529,7 +552,7 @@ public class MessageBoxInstancesController : StorageControllerBase
         }
         catch (ProcessStatusConflictException e)
         {
-            return Conflict(e.Message);
+            return Problem(InstanceProblems.ProcessStatusConflict(e));
         }
 
         return Ok(true);

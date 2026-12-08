@@ -48,6 +48,45 @@ public class RepositoryException : Exception
 }
 
 /// <summary>
+/// Exception thrown when the instance does not exist, or is deleted, so it cannot be changed.
+/// </summary>
+public sealed class InstanceNotFoundException : RepositoryException
+{
+    /// <summary>
+    /// Create InstanceNotFoundException with a message and the not found status.
+    /// </summary>
+    /// <param name="message">Exception message</param>
+    public InstanceNotFoundException(string message)
+        : base(message, HttpStatusCode.NotFound) { }
+}
+
+/// <summary>
+/// Exception thrown when the data element does not exist, or is deleted, so it cannot be changed.
+/// </summary>
+public sealed class DataElementNotFoundException : RepositoryException
+{
+    /// <summary>
+    /// Create DataElementNotFoundException with a message and the not found status.
+    /// </summary>
+    /// <param name="message">Exception message</param>
+    public DataElementNotFoundException(string message)
+        : base(message, HttpStatusCode.NotFound) { }
+}
+
+/// <summary>
+/// Exception thrown when the data element is locked and cannot be changed.
+/// </summary>
+public sealed class DataElementLockedException : RepositoryException
+{
+    /// <summary>
+    /// Create DataElementLockedException with a message and the conflict status.
+    /// </summary>
+    /// <param name="message">Exception message</param>
+    public DataElementLockedException(string message)
+        : base(message, HttpStatusCode.Conflict) { }
+}
+
+/// <summary>
 /// Exception thrown when a data element blob version precondition does not match.
 /// </summary>
 public class DataElementBlobVersionMismatchException : RepositoryException

@@ -55,8 +55,15 @@ public class InstanceEventsController : StorageControllerBase
     [HttpPost]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -73,8 +80,9 @@ public class InstanceEventsController : StorageControllerBase
     {
         if (instanceEvent?.InstanceId == null)
         {
-            return BadRequest(
-                "Missing parameter values: instance event must exist and instanceId must be set"
+            return Problem(
+                detail: "Missing parameter values: instance event must exist and instanceId must be set",
+                statusCode: StatusCodes.Status400BadRequest
             );
         }
 
@@ -114,7 +122,10 @@ public class InstanceEventsController : StorageControllerBase
         );
         if (result == null)
         {
-            return BadRequest("Unable to write new instance event to database");
+            return Problem(
+                detail: "Unable to write new instance event to database",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         return Created(result.Id.ToString(), result);
@@ -130,7 +141,10 @@ public class InstanceEventsController : StorageControllerBase
     [Authorize]
     [HttpGet("{eventGuid:guid}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -188,8 +202,15 @@ public class InstanceEventsController : StorageControllerBase
     [Authorize]
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -218,8 +239,9 @@ public class InstanceEventsController : StorageControllerBase
             }
             catch
             {
-                return BadRequest(
-                    "Unable to perform query. Invalid format for time span. Use string format of UTC."
+                return Problem(
+                    detail: "Unable to perform query. Invalid format for time span. Use string format of UTC.",
+                    statusCode: StatusCodes.Status400BadRequest
                 );
             }
         }
