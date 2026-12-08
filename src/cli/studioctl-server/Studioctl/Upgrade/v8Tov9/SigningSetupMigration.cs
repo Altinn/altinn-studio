@@ -30,7 +30,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// already assumes. A data type without <c>taskIds</c> gets the task as its <c>taskIds</c>. A task that does not
 /// list <c>sign</c>, one whose <c>runDefaultValidator</c> is written out as false, one whose data type's
 /// <c>taskIds</c> list other tasks only, one whose <c>minCount</c> would then apply in a task that is not changed,
-/// and one that shares its signature data type with an earlier signing task, get a to-do instead.
+/// and one that shares its signature data type with an earlier signing task or with a task of another type, get
+/// a to-do instead.
 /// </item>
 /// <item>
 /// Each signing task needs a signature data type of its own. A signing task that does not list <c>sign</c> and
@@ -341,7 +342,8 @@ internal static class SigningSetupMigration
     /// type of a signing task that lists <c>sign</c> and that it is earlier than (see <see cref="FindSharing"/>):
     /// a data type added after the shared one, which the task's <c>signatureDataType</c> then names. Only when no
     /// task with the same data type is earlier than the task, so that the task shows the same with a data type of
-    /// its own. The task still gets a to-do, since it cannot require a signature that no one can make.
+    /// its own, and only when no task of another type keeps signatures in the shared data type. The task still
+    /// gets a to-do, since it cannot require a signature that no one can make.
     /// Returns null when no task is changed, or when process.bpmn could not be changed safely.
     /// </summary>
     private static Separated? SeparateSignatures(
@@ -374,9 +376,12 @@ internal static class SigningSetupMigration
                 .Where(tasks => tasks.Count() > 1)
         )
         {
+            // With a data type of its own, a task no longer shows the signatures a task of another type keeps in
+            // the shared one.
             if (
-                dataTypes.Find(dataType => dataType.Id == sameDataType.Key)
-                is not { Id: { } sharedId, Last: { } last } shared
+                process.OtherTasksWithSignatures.Exists(other => other.SignatureDataType == sameDataType.Key)
+                || dataTypes.Find(dataType => dataType.Id == sameDataType.Key)
+                    is not { Id: { } sharedId, Last: { } last } shared
             )
                 continue;
 
@@ -538,6 +543,24 @@ internal static class SigningSetupMigration
             else if (task.Task is { HasValidatorElement: true, RunDefaultValidator: false })
             {
                 task.LeftBecause = "<altinn:runDefaultValidator> is written out as false";
+            }
+            else if (
+                process
+                    .OtherTasksWithSignatures.Where(other => other.SignatureDataType == task.Signatures.Id)
+                    .Select(other => $"'{other.Id}'")
+                    .ToList() is
+                { Count: > 0 } others
+            )
+            {
+                // A taskIds for the signing task alone would end signing in the other task, and the signatures
+                // made there count for a minCount here.
+                task.LeftBecause =
+                    $"task(s) {string.Join(", ", others)}, of another type than signing, keep signatures in the "
+                    + $"data type '{task.Signatures.Id}' as well";
+                task.FixInstead = _ =>
+                    "Give the signing task a signature data type of its own, which lists the task in its taskIds "
+                    + "and has a minCount of the number of signatures the task needs, unless a validator of the "
+                    + "app's own requires the signatures.";
             }
             else if (task.NeedsListing && task.Signatures.TaskIds is { Count: > 0 } listed)
             {

@@ -1523,6 +1523,62 @@ public sealed class SigningSetupMigrationTests : IDisposable
         );
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(RunDefaultValidator)]
+    public async Task LeavesASigningTask_WhenATaskOfAnotherTypeKeepsSignaturesInTheSameDataType(string signatureConfig)
+    {
+        var process = Process(
+            SigningTask("Task_1", "", signeeStates: null, taskType: "data"),
+            SigningTask("Task_2", signatureConfig, signeeStates: null),
+            StartEvent("StartEvent_1"),
+            Flow("Flow_1", "StartEvent_1", "Task_1"),
+            Flow("Flow_2", "Task_1", "Task_2")
+        );
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        var metadata = Metadata(Configured("signatures", "\"minCount\": 0"));
+        _app.Write(MetadataPath, metadata);
+
+        var result = await Migrate();
+
+        Assert.Equal(metadata, _app.Read(MetadataPath));
+        Assert.Equal(process, _app.Read(ProcessPath));
+        var todo = Assert.Single(result.Messages);
+        Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
+        Assert.StartsWith("Nothing in the configuration of signing task 'Task_2' requires a signature", todo.Text);
+        Assert.EndsWith(
+            "The upgrade does not change that, since task(s) 'Task_1', of another type than signing, keep "
+                + "signatures in the data type 'signatures' as well. Give the signing task a signature data type of "
+                + "its own, which lists the task in its taskIds and has a minCount of the number of signatures the "
+                + "task needs, unless a validator of the app's own requires the signatures.",
+            todo.Text
+        );
+    }
+
+    [Fact]
+    public async Task LeavesATaskThatDoesNotListSign_WhenATaskOfAnotherTypeKeepsSignaturesInTheSameDataType()
+    {
+        var process = Process(
+            SigningTask("Task_1", "", signeeStates: null, taskType: "data"),
+            SigningTask("Task_2", "", signeeStates: null),
+            SigningTask("Task_3", "", signeeStates: null, actions: ["reject"]),
+            StartEvent("StartEvent_1"),
+            Flow("Flow_1", "StartEvent_1", "Task_1"),
+            Flow("Flow_2", "Task_1", "Task_3"),
+            Flow("Flow_3", "Task_3", "Task_2")
+        );
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        var metadata = Metadata(Configured("signatures", "\"minCount\": 0"));
+        _app.Write(MetadataPath, metadata);
+
+        await Migrate();
+
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(metadata, _app.Read(MetadataPath));
+    }
+
     [Fact]
     public async Task LeavesATaskWithoutASigneeProvider_WhenItsDataTypeListsOtherTasksOnly()
     {

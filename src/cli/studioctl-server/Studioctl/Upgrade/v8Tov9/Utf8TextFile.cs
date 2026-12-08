@@ -40,7 +40,8 @@ internal static class Utf8TextFile
 
     /// <summary>
     /// Replaces what the file holds with <paramref name="bytes"/>. The bytes are written to a file beside it,
-    /// which is then moved into its place, so a write that fails leaves the file as it was.
+    /// which is then moved into its place, so a write that fails leaves the file as it was. The new file has the
+    /// mode of the one it replaces, and nothing else of it, such as an access control list.
     /// </summary>
     public static async Task WriteBytes(string path, byte[] bytes)
     {
