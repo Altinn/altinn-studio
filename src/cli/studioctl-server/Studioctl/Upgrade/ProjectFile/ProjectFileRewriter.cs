@@ -115,10 +115,14 @@ internal sealed class ProjectFileRewriter
             if (!string.Equals(include, name, StringComparison.OrdinalIgnoreCase))
             {
                 replaced.Add(new PullRequestBuild(include, VersionOf(package)));
-                // A pull request build's version does not exist for the released package, so it always moves.
+                // A pull request build's version does not exist for the released package, so it always moves. It goes
+                // only where a released reference already applies, under the same conditions and with the same metadata.
                 if (
                     GetPackageReferenceElement(name)
-                        ?.Any(released => EffectiveCondition(released) == EffectiveCondition(package)) == true
+                        ?.Any(released =>
+                            EffectiveCondition(released) == EffectiveCondition(package)
+                            && Metadata(released) == Metadata(package)
+                        ) == true
                 )
                 {
                     package.Remove();
@@ -302,44 +306,24 @@ internal sealed class ProjectFileRewriter
             throw new InvalidOperationException($"Could not determine directory for project file: {_projectFilePath}");
         }
 
-        var itemGroup = _doc.Root?.Elements("ItemGroup").FirstOrDefault(ig => ig.Elements("PackageReference").Any());
-
-        bool createdNewItemGroup = false;
-        if (itemGroup == null)
-        {
-            // Create a new ItemGroup if none exists
-            itemGroup = new XElement("ItemGroup");
-            _doc.Root?.Add(itemGroup);
-            createdNewItemGroup = true;
-        }
-
-        bool addedAnyProjectReferences = false;
         foreach (var (packageName, relPath) in _packagesInfo)
         {
-            // Check if package reference exists
-            var packageElements = ConvertiblePackageReferences(packageName).ToList();
-            if (packageElements.Count > 0)
+            var relativePath = Path.GetRelativePath(projectDir, Path.Combine(repoRoot, Path.Combine(relPath)));
+
+            // Each reference takes the package reference's place, so it applies under the same conditions.
+            var converted = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var package in ConvertiblePackageReferences(packageName).ToList())
             {
-                // Build the full project path
-                var projectPath = Path.Combine(repoRoot, Path.Combine(relPath));
+                if (converted.Add(EffectiveCondition(package)))
+                {
+                    var projectReference = new XElement("ProjectReference", new XAttribute("Include", relativePath));
+                    if (package.Attribute("Condition") is { } condition)
+                        projectReference.Add(new XAttribute("Condition", condition.Value));
+                    package.AddBeforeSelf(projectReference);
+                }
 
-                // Calculate relative path from the app project to the library project
-                var relativePath = Path.GetRelativePath(projectDir, projectPath);
-
-                // Remove package reference
-                packageElements.ForEach(e => e.Remove());
-
-                // Add project reference
-                var projectReference = new XElement("ProjectReference", new XAttribute("Include", relativePath));
-                itemGroup.Add(projectReference);
-                addedAnyProjectReferences = true;
+                package.Remove();
             }
-        }
-
-        // If we created a new ItemGroup but didn't add anything to it, remove it
-        if (createdNewItemGroup && !addedAnyProjectReferences)
-        {
-            itemGroup.Remove();
         }
 
         RewriteTargetFramework();
@@ -386,6 +370,23 @@ internal sealed class ProjectFileRewriter
     }
 
     /// <summary>The conditions on a reference and the elements around it, which decide when it applies.</summary>
+    /// <summary>A package reference's metadata, such as <c>PrivateAssets</c>, other than its name, version and condition.</summary>
+    private static string Metadata(XElement package) =>
+        string.Join(
+            ";",
+            package
+                .Attributes()
+                .Where(a => a.Name.LocalName is not ("Include" or "Version" or "Condition"))
+                .Select(a => $"{a.Name.LocalName}={a.Value.Trim()}")
+                .Concat(
+                    package
+                        .Elements()
+                        .Where(e => e.Name.LocalName != "Version")
+                        .Select(e => $"{e.Name.LocalName}={e.Value.Trim()}")
+                )
+                .Order(StringComparer.OrdinalIgnoreCase)
+        );
+
     private static string EffectiveCondition(XElement element) =>
         string.Join(
             " and ",

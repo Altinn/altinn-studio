@@ -50,8 +50,11 @@ internal sealed class UsingNamespaceMigration
         var scopesWithNewUsing = root.DescendantNodes()
             .OfType<UsingDirectiveSyntax>()
             .Where(IsNewUsing)
-            .Select(static usingDirective => usingDirective.Parent)
-            .OfType<SyntaxNode>()
+            .SelectMany(static usingDirective =>
+                usingDirective.Parent is { } scope
+                    ? [(scope, IsGlobal(usingDirective))]
+                    : Array.Empty<(SyntaxNode, bool)>()
+            )
             .ToHashSet();
         var updatedRoot = UpdateUsings(root, oldUsings, newNamespace, scopesWithNewUsing);
 
@@ -70,14 +73,24 @@ internal sealed class UsingNamespaceMigration
         CompilationUnitSyntax root,
         UsingDirectiveSyntax[] oldUsings,
         string newNamespace,
-        HashSet<SyntaxNode> scopesWithNewUsing
+        HashSet<(SyntaxNode Scope, bool Global)> scopesWithNewUsing
     )
     {
         var trackedRoot = root.TrackNodes(oldUsings);
-        foreach (var oldUsingsInScope in oldUsings.GroupBy(static usingDirective => usingDirective.Parent))
+        // A global using reaches every file, so only a global using of the new namespace makes it redundant.
+        foreach (
+            var oldUsingsInScope in oldUsings.GroupBy(static usingDirective =>
+                (usingDirective.Parent, Global: IsGlobal(usingDirective))
+            )
+        )
         {
             var oldUsingsToRemove = oldUsingsInScope.AsEnumerable();
-            if (oldUsingsInScope.Key is not null && !scopesWithNewUsing.Contains(oldUsingsInScope.Key))
+            var (scope, global) = oldUsingsInScope.Key;
+            if (
+                scope is not null
+                && !scopesWithNewUsing.Contains((scope, true))
+                && (global || !scopesWithNewUsing.Contains((scope, false)))
+            )
             {
                 var firstOldUsing = trackedRoot.GetCurrentNode(oldUsingsInScope.First());
                 if (firstOldUsing is null)
@@ -103,6 +116,9 @@ internal sealed class UsingNamespaceMigration
 
         return trackedRoot;
     }
+
+    private static bool IsGlobal(UsingDirectiveSyntax usingDirective) =>
+        usingDirective.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword);
 
     private static CompilationUnitSyntax ReplaceUsing(
         CompilationUnitSyntax root,

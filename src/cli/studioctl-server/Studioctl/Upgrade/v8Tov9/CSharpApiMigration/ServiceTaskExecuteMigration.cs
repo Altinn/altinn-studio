@@ -15,8 +15,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// of the <c>ServiceTaskContext</c> it took. <c>ServiceTaskContext</c> is <c>StageContext</c> wherever the app names
 /// it, so a helper that <c>Execute</c> hands the context to still takes it.</p>
 /// <p><c>ServiceTaskResult.FailedAbortProcessNext()</c> becomes <c>FailedPermanent</c>: v9 has no failure that
-/// leaves the process waiting for the next request, and a permanent failure is the one that does not run the work
-/// again. The other v8 results depend on what the app means by them and are left for
+/// leaves the process waiting for the next request, and a permanent failure is the one the engine does not retry by
+/// itself. A resume, by hand, runs the work again. The other v8 results depend on what the app means by them and are left for
 /// <see cref="ServiceTaskResultApiDetector"/> to report.</p>
 /// <p>A task whose <c>Execute</c> another type overrides or inherits, or that does not return
 /// <c>Task&lt;ServiceTaskResult&gt;</c>, is reported instead. Runs before the IServiceTask namespace rewrite, while
@@ -98,6 +98,7 @@ internal sealed class ServiceTaskExecuteMigration
         var portedAny = false;
         var failures = new List<string>();
         var v8Uses = new List<string>();
+        var ambiguous = new List<string>();
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -105,6 +106,7 @@ internal sealed class ServiceTaskExecuteMigration
             var rewriter = new FileRewriter(file, app, methods);
             var root = (CompilationUnitSyntax)rewriter.Visit(file.Root);
             v8Uses.AddRange(rewriter.V8Uses);
+            ambiguous.AddRange(rewriter.Ambiguous);
             if (!rewriter.Changed)
             {
                 continue;
@@ -143,6 +145,15 @@ internal sealed class ServiceTaskExecuteMigration
                 $"ServiceTaskResult.{AbortFactory}() is {PermanentFactory}(...) in {string.Join(", ", failures)}. v9 has "
                     + "no failure that waits for the next process/next: the task fails, and the process stays on it. "
                     + "Write in the message why the task failed."
+            );
+        }
+
+        if (ambiguous.Count > 0)
+        {
+            messages.Todo(
+                $"{string.Join(", ", ambiguous)}: {ContextName} here may be the v8 type, which is {StageContextName} "
+                    + "in v9, or a member of the app's with that name, which cannot be told apart without a "
+                    + $"compilation of the app. Where it is the type, write {StageContextName}."
             );
         }
 
@@ -242,11 +253,8 @@ internal sealed class ServiceTaskExecuteMigration
                 .ToList();
         }
 
-        return app
-            .PartialTasks.Where(part => part.Identifier.ValueText == type.Identifier.ValueText)
-            .Append(type)
-            .Distinct()
-            .ToList();
+        var key = TypeKey(type);
+        return app.PartialTasks.Where(part => TypeKey(part) == key).Append(type).Distinct().ToList();
     }
 
     /// <summary>
@@ -348,6 +356,18 @@ internal sealed class ServiceTaskExecuteMigration
         {
             reason = $"It declares more than one {ExecuteName} with one parameter.";
         }
+        else if (
+            parts.Any(static part =>
+                part.DescendantTrivia()
+                    .Any(static trivia =>
+                        trivia.IsKind(SyntaxKind.DisabledTextTrivia)
+                        && trivia.ToString().Contains(ExecuteName, StringComparison.Ordinal)
+                    )
+            )
+        )
+        {
+            reason = $"It declares an {ExecuteName} under #if, and only the active one could be ported.";
+        }
 
         if (reason is null)
         {
@@ -387,6 +407,12 @@ internal sealed class ServiceTaskExecuteMigration
             {
                 MethodDeclarationSyntax method => method.Identifier.ValueText == name,
                 PropertyDeclarationSyntax property => property.Identifier.ValueText == name,
+                EventDeclarationSyntax @event => @event.Identifier.ValueText == name,
+                BaseFieldDeclarationSyntax field => field.Declaration.Variables.Any(v =>
+                    v.Identifier.ValueText == name
+                ),
+                BaseTypeDeclarationSyntax nested => nested.Identifier.ValueText == name,
+                DelegateDeclarationSyntax @delegate => @delegate.Identifier.ValueText == name,
                 _ => false,
             }
         );
@@ -459,6 +485,26 @@ internal sealed class ServiceTaskExecuteMigration
     private static string? SimpleName(TypeSyntax? type) =>
         RightmostName(type) is SimpleNameSyntax simple ? simple.Identifier.ValueText : null;
 
+    /// <summary>
+    /// The type's name with its namespace, containing types and number of type parameters, which every part of a
+    /// partial type shares.
+    /// </summary>
+    private static string TypeKey(TypeDeclarationSyntax type) =>
+        string.Join(
+            ".",
+            type.AncestorsAndSelf()
+                .Reverse()
+                .Select(static node =>
+                    node switch
+                    {
+                        BaseNamespaceDeclarationSyntax ns => ns.Name.ToString(),
+                        TypeDeclarationSyntax t => $"{t.Identifier.ValueText}`{t.Arity}",
+                        _ => null,
+                    }
+                )
+                .OfType<string>()
+        );
+
     private static string Location(ScannedCSharpFile file, SyntaxNode node) =>
         $"{file.RelativePath}:{file.GetLine(node)}";
 
@@ -477,6 +523,7 @@ internal sealed class ServiceTaskExecuteMigration
             DeclaresContext = declared.Contains(ContextName);
             DeclaresResult = declared.Contains(ResultName);
             DeclaresBuilder = declared.Contains(PipelineApi.Builder);
+            DeclaresStageContext = declared.Contains(StageContextName);
 
             // A partial type lists the interface in one declaration and may hold Execute in another.
             var partialTaskNames = files
@@ -487,11 +534,11 @@ internal sealed class ServiceTaskExecuteMigration
                         type.BaseList?.Types.Any(static baseType => SimpleName(baseType.Type) == InterfaceName) ?? false
                     )
                 )
-                .Select(static type => type.Identifier.ValueText)
+                .Select(TypeKey)
                 .ToHashSet(StringComparer.Ordinal);
             PartialTasks = files
                 .SelectMany(static file => file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
-                .Where(type => partialTaskNames.Contains(type.Identifier.ValueText))
+                .Where(type => partialTaskNames.Contains(TypeKey(type)))
                 .ToHashSet();
 
             GlobalPipelineUsing = files
@@ -511,6 +558,9 @@ internal sealed class ServiceTaskExecuteMigration
 
         /// <summary>Whether the app has a type named <c>PipelineBuilder</c> of its own, which the short name would mean.</summary>
         public bool DeclaresBuilder { get; }
+
+        /// <summary>Whether the app has a type named <c>StageContext</c> of its own, which the short name would mean.</summary>
+        public bool DeclaresStageContext { get; }
 
         public HashSet<TypeDeclarationSyntax> PartialTasks { get; }
 
@@ -536,6 +586,12 @@ internal sealed class ServiceTaskExecuteMigration
 
         /// <summary>Where the file creates a v8 context or calls a v8 task's <c>Execute</c> through the interface.</summary>
         public List<string> V8Uses { get; } = [];
+
+        /// <summary>
+        /// Without a compilation: where an expression names <c>ServiceTaskContext</c>, which may be the v8 type or a
+        /// member of the app's, and is left as it is.
+        /// </summary>
+        public List<string> Ambiguous { get; } = [];
 
         /// <summary>
         /// Marks the <c>FailedAbortProcessNext()</c> calls that became <c>FailedPermanent</c>, so that their lines are
@@ -594,6 +650,23 @@ internal sealed class ServiceTaskExecuteMigration
                 return SyntaxFactory.ParseName($"{PipelineApi.Namespace}.{StageContextName}").WithTriviaFrom(node);
             }
 
+            // The namespace rewrite moves usings; a name written with the v8 namespace moves here.
+            if (
+                node.Right.Identifier.ValueText is InterfaceName or ResultName
+                && node.Left.ToString().Replace("global::", "", StringComparison.Ordinal) == V8Namespace
+                && (
+                    _semanticModel is null
+                    || IsV8Type(_semanticModel.GetSymbolInfo(node).Symbol, node.Right.Identifier.ValueText)
+                )
+            )
+            {
+                Changed = true;
+                var prefix = node.Left.ToString().StartsWith("global::", StringComparison.Ordinal) ? "global::" : "";
+                return SyntaxFactory
+                    .ParseName($"{prefix}{PipelineApi.Namespace}.{node.Right.Identifier.ValueText}")
+                    .WithTriviaFrom(node);
+            }
+
             return base.VisitQualifiedName(node);
         }
 
@@ -605,16 +678,20 @@ internal sealed class ServiceTaskExecuteMigration
                 NameColonSyntax or NameEqualsSyntax => true,
                 _ => false,
             };
-            if (
-                node.Identifier.ValueText == ContextName
-                && !isMemberName
-                && !IsAliasUse(node)
-                && (_semanticModel is not null || SyntaxFacts.IsInTypeOnlyContext(node))
-                && IsContext(node)
-            )
+            if (node.Identifier.ValueText == ContextName && !isMemberName && !IsAliasUse(node) && IsContext(node))
             {
+                if (_semanticModel is null && !SyntaxFacts.IsInTypeOnlyContext(node))
+                {
+                    Ambiguous.Add(Location(file, node));
+                    return base.VisitIdentifierName(node);
+                }
+
                 MarkContextRenamed();
-                return node.WithIdentifier(SyntaxFactory.Identifier(StageContextName).WithTriviaFrom(node.Identifier));
+                return app.DeclaresStageContext
+                    ? GeneratedTypeReferenceFinalizer
+                        .Reference($"{PipelineApi.Namespace}.{StageContextName}")
+                        .WithTriviaFrom(node)
+                    : node.WithIdentifier(SyntaxFactory.Identifier(StageContextName).WithTriviaFrom(node.Identifier));
             }
 
             return base.VisitIdentifierName(node);
@@ -637,8 +714,10 @@ internal sealed class ServiceTaskExecuteMigration
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
             if (
-                _semanticModel?.GetSymbolInfo(node).Symbol is IMethodSymbol { Name: ExecuteName } called
-                && IsV8Type(called.ContainingType, InterfaceName)
+                _semanticModel is { } semanticModel
+                    ? semanticModel.GetSymbolInfo(node).Symbol is IMethodSymbol { Name: ExecuteName } called
+                        && IsV8Type(called.ContainingType, InterfaceName)
+                    : CallsExecuteOnATask(node)
             )
             {
                 V8Uses.Add(Location(file, node));
@@ -672,6 +751,42 @@ internal sealed class ServiceTaskExecuteMigration
                 .WithAdditionalAnnotations(Failure);
         }
 
+        /// <summary>
+        /// Without a compilation: a call <c>x.Execute(...)</c> where the file declares <c>x</c>, as a field, property,
+        /// parameter or variable, of type <c>IServiceTask</c>.
+        /// </summary>
+        private bool CallsExecuteOnATask(InvocationExpressionSyntax invocation)
+        {
+            if (
+                app.DeclaresInterface
+                || invocation.Expression
+                    is not MemberAccessExpressionSyntax
+                    {
+                        Name.Identifier.ValueText: ExecuteName,
+                        Expression: IdentifierNameSyntax receiver,
+                    }
+            )
+            {
+                return false;
+            }
+
+            var name = receiver.Identifier.ValueText;
+            return file
+                .Root.DescendantNodes()
+                .Any(node =>
+                    node switch
+                    {
+                        ParameterSyntax parameter => parameter.Identifier.ValueText == name
+                            && SimpleName(parameter.Type) == InterfaceName,
+                        PropertyDeclarationSyntax property => property.Identifier.ValueText == name
+                            && SimpleName(property.Type) == InterfaceName,
+                        VariableDeclarationSyntax variables => SimpleName(variables.Type) == InterfaceName
+                            && variables.Variables.Any(v => v.Identifier.ValueText == name),
+                        _ => false,
+                    }
+                );
+        }
+
         private void MarkContextRenamed()
         {
             Changed = true;
@@ -685,10 +800,14 @@ internal sealed class ServiceTaskExecuteMigration
         private bool IsAliasUse(IdentifierNameSyntax name) =>
             _semanticModel is { } semanticModel
                 ? semanticModel.GetAliasInfo(name) is not null
-                : file
-                    .Root.DescendantNodes()
-                    .OfType<UsingDirectiveSyntax>()
+                : UsingsInScope(name)
                     .Any(static directive => directive.Alias?.Name.Identifier.ValueText == ContextName);
+
+        /// <summary>The usings that apply where the node is: the file's, and those of the namespaces around it.</summary>
+        private IEnumerable<UsingDirectiveSyntax> UsingsInScope(SyntaxNode node) =>
+            file.Root.Usings.Concat(
+                node.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(static block => block.Usings)
+            );
 
         private bool IsContext(SimpleNameSyntax name) =>
             _semanticModel is { } semanticModel
@@ -713,7 +832,13 @@ internal sealed class ServiceTaskExecuteMigration
                 && access.Name.Identifier.ValueText == AbortFactory
                 && access.Expression is NameSyntax receiver
                 && SimpleName(receiver) == ResultName
-                && !app.DeclaresResult;
+                && !app.DeclaresResult
+                && !UsingsInScope(invocation)
+                    .Any(static directive =>
+                        directive.Alias?.Name.Identifier.ValueText == ResultName
+                        && directive.Name?.ToString().Replace("global::", "", StringComparison.Ordinal)
+                            != $"{V8Namespace}.{ResultName}"
+                    );
         }
 
         private static MemberDeclarationSyntax Definition(AppNames app)

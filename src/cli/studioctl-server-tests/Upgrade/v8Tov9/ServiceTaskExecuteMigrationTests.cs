@@ -600,11 +600,16 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
             """
         );
 
-        Migrate(Scanner(semantic: false));
+        var result = Migrate(Scanner(semantic: false));
 
         var text = File.ReadAllText(path);
         Assert.Contains("private StageContext ServiceTaskContext { get; }", text, StringComparison.Ordinal);
         Assert.Contains("=> ServiceTaskContext.CancellationToken;", text, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "App/Code/Holder.cs:10: ServiceTaskContext here may be the v8 type",
+            Assert.Single(Texts(result, UpgradeMessageStatus.Todo)),
+            StringComparison.Ordinal
+        );
     }
 
     [Theory]
@@ -624,8 +629,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
             {
                 public string Type => "composite";
 
-                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
-                    inner.Execute(new ServiceTaskContext { InstanceDataMutator = context.InstanceDataMutator });
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) => inner.Execute(context);
             }
             """
         );
@@ -633,7 +637,33 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         var result = Migrate(Scanner(semantic));
 
         var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
-        Assert.StartsWith("App/Code/CompositeTask.cs:11: creates a ServiceTaskContext", todo, StringComparison.Ordinal);
+        Assert.StartsWith("App/Code/CompositeTask.cs:10: creates a ServiceTaskContext", todo, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReportsATaskThatCreatesAContext(bool semantic)
+    {
+        Write(
+            "App/Code/Starter.cs",
+            $$"""
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public static class Starter
+            {
+                public static object Copy(ServiceTaskContext from) =>
+                    new ServiceTaskContext { InstanceDataMutator = from.InstanceDataMutator };
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic));
+
+        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.StartsWith("App/Code/Starter.cs:8: creates a ServiceTaskContext", todo, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -742,13 +772,17 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
             }
             """
         );
-        Migrate(Scanner(semantic));
+        var scanner = Scanner(semantic);
+
+        Migrate(scanner);
 
         Assert.StartsWith(
             $"using System.Threading.Tasks;\nusing {V9Namespace};\n",
             File.ReadAllText(path),
             StringComparison.Ordinal
         );
+        RunFollowingSteps(scanner);
+        AssertCompilesAgainstV9();
     }
 
     [Fact]
@@ -775,6 +809,208 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
             Texts(result, UpgradeMessageStatus.Warning),
             text => text.Contains("App/Code/Excluded.cs:5: ServiceTaskResult.Failed", StringComparison.Ordinal)
         );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NamesTheStageContextInFullWhenTheAppHasOne(bool semantic)
+    {
+        var path = Write(
+            "App/Code/OwnContextTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class StageContext;
+
+            public class OwnContextTask : IServiceTask
+            {
+                public string Type => "own-context";
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+            """
+        );
+        var scanner = Scanner(semantic);
+
+        Migrate(scanner);
+
+        Assert.Contains(
+            "Execute(global::Altinn.App.Core.Features.Process.StageContext context)",
+            File.ReadAllText(path),
+            StringComparison.Ordinal
+        );
+        RunFollowingSteps(scanner);
+        AssertCompilesAgainstV9();
+    }
+
+    [Fact]
+    public void LeavesAFactoryCallThroughAnAliasOfTheAppsOwnTypeWithoutACompilation()
+    {
+        var path = Write(
+            "App/Code/Results.cs",
+            """
+            using ServiceTaskResult = Altinn.App.Code.AppResult;
+
+            namespace Altinn.App.Code;
+
+            public static class Results
+            {
+                public static object Abort() => ServiceTaskResult.FailedAbortProcessNext();
+            }
+            """
+        );
+
+        Migrate(Scanner(semantic: false));
+
+        Assert.Contains("ServiceTaskResult.FailedAbortProcessNext()", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PortsPartialTasksOfTheSameNameInDifferentNamespacesWithoutACompilation()
+    {
+        string Task(string ns) =>
+            $$"""
+                using System.Threading.Tasks;
+                using {{V8Namespace}};
+
+                namespace {{ns}};
+
+                public partial class Work : IServiceTask
+                {
+                    public string Type => "{{ns}}";
+
+                    public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                        Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+                }
+                """;
+        var first = Write("App/Code/First.cs", Task("Altinn.App.First"));
+        var second = Write("App/Code/Second.cs", Task("Altinn.App.Second"));
+
+        var result = Migrate(Scanner(semantic: false));
+
+        Assert.Empty(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.Contains("DefineExecute", File.ReadAllText(first), StringComparison.Ordinal);
+        Assert.Contains("DefineExecute", File.ReadAllText(second), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RenamesTheContextBesideANamespaceThatAliasesItWithoutACompilation()
+    {
+        var path = Write(
+            "App/Code/Blocks.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Aliased
+            {
+                using ServiceTaskContext = {{V8Namespace}}.ServiceTaskContext;
+
+                public static class Helper
+                {
+                    public static object Context(ServiceTaskContext context) => context;
+                }
+            }
+
+            namespace Altinn.App.Code
+            {
+                public static class Other
+                {
+                    public static object Context(ServiceTaskContext context) => context;
+                }
+            }
+            """
+        );
+
+        Migrate(Scanner(semantic: false));
+
+        var text = File.ReadAllText(path);
+        Assert.Contains(
+            "public static object Context(ServiceTaskContext context) => context;",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "public static object Context(StageContext context) => context;",
+            text,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LeavesATaskWithAFieldNamedDefineExecute(bool semantic)
+    {
+        var path = Write(
+            "App/Code/FieldTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class FieldTask : IServiceTask
+            {
+                private readonly int DefineExecute = 1;
+
+                public string Type => "field" + DefineExecute;
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic));
+
+        Assert.Contains(
+            Texts(result, UpgradeMessageStatus.Todo),
+            todo => todo.Contains("It declares a DefineExecute already.", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain("pipeline", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LeavesATaskWithAnExecuteUnderIf(bool semantic)
+    {
+        var path = Write(
+            "App/Code/ConditionalTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class ConditionalTask : IServiceTask
+            {
+                public string Type => "conditional";
+
+            #if USE_ALTERNATE
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            #else
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            #endif
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic));
+
+        Assert.Contains(
+            Texts(result, UpgradeMessageStatus.Todo),
+            todo => todo.Contains("under #if", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain("DefineExecute", File.ReadAllText(path), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -807,7 +1043,10 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
 
         var warnings = Texts(result, UpgradeMessageStatus.Warning).ToList();
-        Assert.Contains(warnings, text => text.EndsWith(": FailedContinueProcessNext", StringComparison.Ordinal));
+        Assert.Contains(
+            warnings,
+            text => text.EndsWith("App/Code/MixedTask.cs:16: FailedContinueProcessNext", StringComparison.Ordinal)
+        );
         Assert.DoesNotContain(warnings, text => text.Contains("FailedAbortProcessNext", StringComparison.Ordinal));
     }
 }
