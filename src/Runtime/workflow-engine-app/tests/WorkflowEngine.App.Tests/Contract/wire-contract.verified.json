@@ -135,7 +135,7 @@
       {
         "Name": "actor",
         "Kind": "object<Actor>",
-        "Nullable": false
+        "Nullable": true
       },
       {
         "Name": "commandKey",
@@ -240,7 +240,7 @@
       {
         "Name": "actor",
         "Kind": "object<Actor>",
-        "Nullable": false
+        "Nullable": true
       },
       {
         "Name": "app",

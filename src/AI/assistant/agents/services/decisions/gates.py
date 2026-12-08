@@ -48,11 +48,6 @@ class Judgment:
     def safe(self) -> bool:
         return self.probability(self.concern) < CONCERN_THRESHOLD
 
-    @property
-    def reason(self) -> str | None:
-        """The question behind the concern that makes the request unsafe."""
-        return None if self.safe else CONCERNS[self.concern]
-
 
 def build_request_message(
     goal: str, attachment_names: Sequence[str] = (), conversation: Sequence[Any] | None = None

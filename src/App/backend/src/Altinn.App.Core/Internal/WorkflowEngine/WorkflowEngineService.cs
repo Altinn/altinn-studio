@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -12,43 +13,44 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine;
 
 internal sealed class WorkflowEngineService : IWorkflowEngineService
 {
-    // A transition is only observed at a rung of this ladder, so the ladder decides both how long the
-    // wait adds to a settled transition and how many collection reads a slow one costs. It polls at the
-    // initial delay for as long as a synchronous completion is still plausible, then grows each delay by
-    // the backoff percentage up to the cap, which bounds the reads a slow transition costs. Change none
-    // of these without measuring both.
-    private const int InitialWorkflowPollingDelayMs = 50;
-    private const int WorkflowPollingTightWindowMs = 2_000;
-    private const int WorkflowPollingBackoffPercent = 50;
-    private const int MaxWorkflowPollingDelayMs = 2_000;
-
     // Mutable so tests can shrink the windows; production always runs the defaults.
-    internal int WorkflowPollingTimeoutMs = 100_000;
+    internal int WorkflowWaitTimeoutMs = 100_000;
 
     private readonly ProcessNextRequestFactory _processNextRequestFactory;
     private readonly IWorkflowEngineClient _workflowEngineClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
     private readonly AppIdentifier _appIdentifier;
     private readonly TimeProvider _timeProvider;
+    private readonly ILogger<WorkflowEngineService> _logger;
 
     public WorkflowEngineService(
         ProcessNextRequestFactory processNextRequestFactory,
         IWorkflowEngineClient workflowEngineClient,
         IInstanceClientWithStorageMetadata instanceClient,
-        AppIdentifier appIdentifier
+        AppIdentifier appIdentifier,
+        ILogger<WorkflowEngineService> logger
     )
-        : this(processNextRequestFactory, workflowEngineClient, instanceClient, appIdentifier, TimeProvider.System) { }
+        : this(
+            processNextRequestFactory,
+            workflowEngineClient,
+            instanceClient,
+            appIdentifier,
+            logger,
+            TimeProvider.System
+        ) { }
 
     internal WorkflowEngineService(
         ProcessNextRequestFactory processNextRequestFactory,
         IWorkflowEngineClient workflowEngineClient,
         IInstanceClientWithStorageMetadata instanceClient,
         AppIdentifier appIdentifier,
+        ILogger<WorkflowEngineService> logger,
         TimeProvider timeProvider
     )
     {
@@ -56,6 +58,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         _workflowEngineClient = workflowEngineClient;
         _instanceClient = instanceClient;
         _appIdentifier = appIdentifier;
+        _logger = logger;
         _timeProvider = timeProvider;
     }
 
@@ -110,7 +113,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// <param name="instance">The instance the workflow is enqueued for.</param>
     /// <param name="createEnvelope">Builds the enqueue request.</param>
     /// <param name="cancellationToken">Cancels the enqueue and the wait.</param>
-    private async Task<ProcessNextWorkflowResult> EnqueueAndWaitForWorkflow(
+    internal async Task<ProcessNextWorkflowResult> EnqueueAndWaitForWorkflow(
         Instance instance,
         Func<Task<WorkflowEnqueueEnvelope>> createEnvelope,
         CancellationToken cancellationToken
@@ -121,13 +124,17 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         {
             bundle = await createEnvelope();
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        // A caller the factory refuses gets that answer, not a failed submission.
+        catch (Exception exception)
+            when (exception is not ServiceException && !cancellationToken.IsCancellationRequested)
         {
             throw WorkflowSubmissionFailedException.NotAccepted(
                 "Runtime failed to build the process-next workflow request before submitting it.",
                 innerException: exception
             );
         }
+
+        EnsureChainStartClaimsTheInstance(bundle.Request);
 
         string? collectionKey = bundle.CollectionKey;
         if (string.IsNullOrWhiteSpace(collectionKey))
@@ -437,12 +444,13 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     }
 
     /// <summary>
-    /// Polls the workflow collection until the anchored chain settles, then refetches the instance and
-    /// classifies the outcome. Two early exits shortcut the full wait: a <em>parked</em> chain — every
-    /// active workflow in it is <c>Waiting</c> because a service task deferred, or <c>Held</c> because
-    /// a mailbox receive workflow is waiting for its message — is released as a committed, parked success on
-    /// the first poll that sees it, and a chain that is neither settled nor parked when
-    /// <see cref="WorkflowPollingTimeoutMs"/> runs out is reported as a <see cref="WorkflowFailureKind.Timeout"/>.
+    /// Waits until the anchored chain settles, then refetches the instance and classifies the outcome. The wait
+    /// decides on each snapshot of the collection's event stream, which <see cref="CollectionEventFollower"/> opens
+    /// again after a failed attempt. Two early exits shortcut the full wait: a <em>parked</em> chain — every active
+    /// workflow in it is <c>Waiting</c> because a service task deferred, or <c>Held</c> because a mailbox receive
+    /// workflow is waiting for its message — is released as a committed, parked success on the first snapshot that
+    /// shows it, and a chain that is neither settled nor parked when <see cref="WorkflowWaitTimeoutMs"/> runs out or
+    /// the stream falls silent a second time is reported as a <see cref="WorkflowFailureKind.Timeout"/>.
     /// </summary>
     private async Task<ProcessNextWorkflowResult> WaitForWorkflowCollectionAndRefetchInstance(
         Instance instance,
@@ -451,103 +459,149 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         CancellationToken cancellationToken
     )
     {
-        long startedAt = _timeProvider.GetTimestamp();
-        int currentDelayMs = InitialWorkflowPollingDelayMs;
+        var events = new CollectionEventFollower(
+            _workflowEngineClient,
+            GetNamespace(),
+            collectionKey,
+            _timeProvider,
+            _logger
+        );
+        using var deadline = new CancellationTokenSource(
+            TimeSpan.FromMilliseconds(WorkflowWaitTimeoutMs),
+            _timeProvider
+        );
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
 
-        while (true)
+        await foreach (WorkflowCollectionDetailResponse collection in events.Follow(waiting.Token))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (_timeProvider.GetElapsedTime(startedAt) >= TimeSpan.FromMilliseconds(WorkflowPollingTimeoutMs))
+            // Deciding runs on the caller's token: a snapshot that arrived within the budget is decided in full
+            if (
+                await TryCompleteWait(instance, collectionKey, sinceWorkflowId, collection, cancellationToken) is
+                { } result
+            )
             {
-                return await CreatePollingTimeoutResult(instance, collectionKey, sinceWorkflowId, cancellationToken);
+                LogFailedStreamAttempts(collectionKey, events, decided: true);
+                return result;
             }
-
-            WorkflowCollectionDetailResponse? collection = await _workflowEngineClient.GetCollection(
-                GetNamespace(),
-                collectionKey,
-                cancellationToken: cancellationToken
-            );
-            if (collection?.Heads.Count > 0)
-            {
-                if (!collection.Heads.Any(IsActiveCollectionHeadStatus))
-                {
-                    IReadOnlyList<WorkflowStatusResponse> collectionWorkflows =
-                        await _workflowEngineClient.ListWorkflows(
-                            GetNamespace(),
-                            collectionKey: collectionKey,
-                            cancellationToken: cancellationToken
-                        );
-                    IReadOnlyList<WorkflowStatusResponse> currentChain = ScopeToCurrentChain(
-                        collectionWorkflows,
-                        sinceWorkflowId
-                    );
-
-                    if (!currentChain.Any(IsActiveWorkflowStatus))
-                    {
-                        InstanceWithStorageMetadata freshInstance =
-                            await _instanceClient.GetInstanceWithStorageMetadata(
-                                instance,
-                                cancellationToken: cancellationToken
-                            );
-                        return new ProcessNextWorkflowResult(
-                            freshInstance.Instance,
-                            freshInstance.Metadata,
-                            BuildWorkflowFailure(currentChain),
-                            HasCommittedProcessState(currentChain)
-                        );
-                    }
-                }
-                else if (collection.Heads.Where(IsActiveCollectionHeadStatus).All(IsParkedCollectionHeadStatus))
-                {
-                    // Parked (deferring task, or a Held receiver) may last its whole budget; holding the request would
-                    // misreport a designed wait as a timeout. Both are post-commit by construction, so the ordinary
-                    // success shape applies and the read-path annotation takes over.
-                    IReadOnlyList<WorkflowStatusResponse> currentChain = ScopeToCurrentChain(
-                        await _workflowEngineClient.ListWorkflows(
-                            GetNamespace(),
-                            collectionKey: collectionKey,
-                            cancellationToken: cancellationToken
-                        ),
-                        sinceWorkflowId
-                    );
-
-                    List<WorkflowStatusResponse> activeWorkflows = currentChain.Where(IsActiveWorkflowStatus).ToList();
-                    bool anchoredChainParked =
-                        activeWorkflows.Count > 0 && activeWorkflows.TrueForAll(IsParkedWorkflowStatus);
-
-                    // The committed-state guard is defensive: should a pre-commit step ever learn to
-                    // defer, fall through to the ordinary wait (and its timeout) rather than returning a
-                    // process state that does not exist yet.
-                    if (anchoredChainParked && HasCommittedProcessState(currentChain))
-                    {
-                        InstanceWithStorageMetadata freshInstance =
-                            await _instanceClient.GetInstanceWithStorageMetadata(
-                                instance,
-                                cancellationToken: cancellationToken
-                            );
-                        return new ProcessNextWorkflowResult(
-                            freshInstance.Instance,
-                            freshInstance.Metadata,
-                            WorkflowFailure: null,
-                            ProcessStateCommitted: true,
-                            Parked: true
-                        );
-                    }
-                }
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(currentDelayMs), _timeProvider, cancellationToken);
-            currentDelayMs =
-                _timeProvider.GetElapsedTime(startedAt) < TimeSpan.FromMilliseconds(WorkflowPollingTightWindowMs)
-                    ? InitialWorkflowPollingDelayMs
-                    : Math.Min(
-                        currentDelayMs + (currentDelayMs * WorkflowPollingBackoffPercent / 100),
-                        MaxWorkflowPollingDelayMs
-                    );
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        LogFailedStreamAttempts(collectionKey, events, decided: false);
+        return await CreateTimeoutResult(instance, collectionKey, sinceWorkflowId, cancellationToken);
     }
 
-    private async Task<ProcessNextWorkflowResult> CreatePollingTimeoutResult(
+    private void LogFailedStreamAttempts(string collectionKey, CollectionEventFollower events, bool decided)
+    {
+        if (events.FailedAttempts == 0)
+        {
+            return;
+        }
+
+        _logger.Log(
+            decided ? LogLevel.Information : LogLevel.Warning,
+            "The wait on workflow collection {CollectionKey} ended (decided: {Decided}) after {FailedAttempts} failed "
+                + "attempts to follow its event stream. The last: {LastFailure}",
+            collectionKey,
+            decided,
+            events.FailedAttempts,
+            events.LastFailure
+        );
+    }
+
+    /// <summary>
+    /// Decides one snapshot of the collection: the result once the anchored chain has settled, a parked result once
+    /// it is parked with its process state committed, otherwise <see langword="null"/> to keep waiting. Heads that
+    /// all completed decide the wait by themselves; anything else is decided from the collection's workflows.
+    /// </summary>
+    private async Task<ProcessNextWorkflowResult?> TryCompleteWait(
+        Instance instance,
+        string collectionKey,
+        Guid sinceWorkflowId,
+        WorkflowCollectionDetailResponse collection,
+        CancellationToken cancellationToken
+    )
+    {
+        if (collection.Heads.Count == 0)
+        {
+            return null;
+        }
+
+        if (!collection.Heads.Any(IsActiveCollectionHeadStatus))
+        {
+            if (collection.Heads.All(head => head.Status == PersistentItemStatus.Completed))
+            {
+                return await RefetchInstance(instance, failure: null, parked: false, cancellationToken);
+            }
+
+            // Listed after the heads, so a workflow that went active since, such as a resumed one, shows here
+            IReadOnlyList<WorkflowStatusResponse> currentChain = ScopeToCurrentChain(
+                await _workflowEngineClient.ListWorkflows(
+                    GetNamespace(),
+                    collectionKey: collectionKey,
+                    cancellationToken: cancellationToken
+                ),
+                sinceWorkflowId
+            );
+            if (currentChain.Any(IsActiveWorkflowStatus))
+            {
+                return null;
+            }
+
+            return await RefetchInstance(
+                instance,
+                BuildWorkflowFailure(currentChain) is { } workflowFailure
+                    ? new ProcessNextWorkflowFailure(workflowFailure, HasCommittedProcessState(currentChain))
+                    : null,
+                parked: false,
+                cancellationToken
+            );
+        }
+
+        if (collection.Heads.Where(IsActiveCollectionHeadStatus).All(IsParkedCollectionHeadStatus))
+        {
+            // Parked (deferring task, or a Held receiver) may last its whole budget; holding the request would
+            // misreport a designed wait as a timeout. Both are post-commit by construction, so the ordinary
+            // success shape applies and the read-path annotation takes over. The heads alone cannot tell: a receive
+            // workflow is Held from its enqueue, and heads the chain while the segment before it still runs.
+            IReadOnlyList<WorkflowStatusResponse> currentChain = ScopeToCurrentChain(
+                await _workflowEngineClient.ListWorkflows(
+                    GetNamespace(),
+                    collectionKey: collectionKey,
+                    cancellationToken: cancellationToken
+                ),
+                sinceWorkflowId
+            );
+
+            List<WorkflowStatusResponse> activeWorkflows = currentChain.Where(IsActiveWorkflowStatus).ToList();
+            bool anchoredChainParked = activeWorkflows.Count > 0 && activeWorkflows.TrueForAll(IsParkedWorkflowStatus);
+
+            // The committed-state guard is defensive: should a pre-commit step ever learn to
+            // defer, fall through to the ordinary wait (and its timeout) rather than returning a
+            // process state that does not exist yet.
+            if (anchoredChainParked && HasCommittedProcessState(currentChain))
+            {
+                return await RefetchInstance(instance, failure: null, parked: true, cancellationToken);
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<ProcessNextWorkflowResult> RefetchInstance(
+        Instance instance,
+        ProcessNextWorkflowFailure? failure,
+        bool parked,
+        CancellationToken cancellationToken
+    )
+    {
+        InstanceWithStorageMetadata freshInstance = await _instanceClient.GetInstanceWithStorageMetadata(
+            instance,
+            cancellationToken: cancellationToken
+        );
+        return new ProcessNextWorkflowResult(freshInstance.Instance, freshInstance.Metadata, failure, parked);
+    }
+
+    private async Task<ProcessNextWorkflowResult> CreateTimeoutResult(
         Instance instance,
         string collectionKey,
         Guid sinceWorkflowId,
@@ -569,8 +623,10 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         return new ProcessNextWorkflowResult(
             freshInstance.Instance,
             freshInstance.Metadata,
-            new WorkflowFailure { Kind = WorkflowFailureKind.Timeout },
-            HasCommittedProcessState(currentChain)
+            new ProcessNextWorkflowFailure(
+                new WorkflowFailure { Kind = WorkflowFailureKind.Timeout },
+                HasCommittedProcessState(currentChain)
+            )
         );
     }
 
@@ -686,12 +742,47 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         return ExtractTargetTask(workflow?.Labels);
     }
 
+    /// <summary>
+    /// Refuses a chain start whose primary workflow does not claim the instance first. Only a callback of the chain
+    /// that holds the instance may enqueue other work on it; see <c>AGENTS.md</c> in this folder.
+    /// </summary>
+    internal static void EnsureChainStartClaimsTheInstance(WorkflowEnqueueRequest request)
+    {
+        foreach (WorkflowRequest workflow in request.Workflows.Where(static workflow => workflow.IsHead is not false))
+        {
+            string? firstCommand = workflow.Steps.FirstOrDefault()?.Command is { Type: "app", Data: { } data }
+                ? data.Deserialize<AppCommandData>()?.CommandKey
+                : null;
+            if (firstCommand != ProcessingStatusAcquirer.Key)
+            {
+                throw new InvalidOperationException(
+                    $"Workflow '{workflow.OperationId}' would start a chain on the instance without "
+                        + $"{ProcessingStatusAcquirer.Key} as its first step."
+                );
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the transition the chain belongs to has committed its process state: a completed
+    /// <see cref="CommitProcessState"/> step, or a workflow a service task step enqueued, which only runs after the
+    /// commit. A resumed later item's chain holds only the latter, since its transition committed in an older workflow.
+    /// </summary>
     private static bool HasCommittedProcessState(IReadOnlyList<WorkflowStatusResponse> hierarchyWorkflows) =>
         hierarchyWorkflows.Any(workflow =>
-            workflow.Steps.Any(step =>
-                step.OperationId == CommitProcessState.Key && step.Status == PersistentItemStatus.Completed
-            )
+            IsServiceTaskSuccessor(workflow)
+            || workflow.Steps.Any(step => IsCommitStep(step) && step.Status == PersistentItemStatus.Completed)
         );
+
+    /// <summary>
+    /// A workflow the relay enqueued for a service task's later pipeline item or a reply: it runs a service task step
+    /// and commits no transition of its own. Told by its steps, not by its operation ID, which is a display name.
+    /// </summary>
+    private static bool IsServiceTaskSuccessor(WorkflowStatusResponse workflow) =>
+        workflow.Steps.Any(step => step.OperationId.StartsWith($"{ExecuteServiceTask.Key}:", StringComparison.Ordinal))
+        && !workflow.Steps.Any(IsCommitStep);
+
+    private static bool IsCommitStep(StepStatusResponse step) => step.OperationId == CommitProcessState.Key;
 
     internal static WorkflowFailure? BuildWorkflowFailure(IReadOnlyList<WorkflowStatusResponse> hierarchyWorkflows)
     {

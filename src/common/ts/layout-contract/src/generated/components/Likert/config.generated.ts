@@ -1,4 +1,4 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -8,7 +8,8 @@ import {
   ISummaryOverridesCommon,
   LabeledComponentProps,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompLikertExternal
   extends
@@ -74,4 +75,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: LikertSummaryOverridesWithRef;
 };
 
-// Source hash: 5566c8f5188131429b531c4b6ab767ecc240bef0fd311311dd0684b9b1422ea5
+// Source hash: 5a594d37eefed43b2b401d3f6081656eb32209a63e0e787de5e774e17a3f91c3

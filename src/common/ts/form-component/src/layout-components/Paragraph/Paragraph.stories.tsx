@@ -1,10 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Paragraph } from './Paragraph';
 
 const meta = {
   title: 'LayoutComponents/Paragraph',
   component: Paragraph,
+  decorators: [withComponentGrid],
   parameters: {
     layout: 'padded',
   },
