@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Globalization;
+using System.Linq;
 using Altinn.Studio.DataModeling.Generation;
 using Xunit;
 
@@ -122,6 +123,36 @@ public class AppDataModelGeneratorTests
 
         Assert.Contains(Pattern, dataModel.CsharpClasses);
         Assert.DoesNotContain('\r', dataModel.CsharpClasses.Replace(Pattern, string.Empty));
+    }
+
+    [Fact]
+    public void Generate_AtTheSameTime_EachCallGetsItsOwnXsd()
+    {
+        string[] rootElements = ["first", "second", "third", "fourth"];
+
+        string[] xsds = Enumerable
+            .Range(0, 200)
+            .AsParallel()
+            .WithDegreeOfParallelism(rootElements.Length)
+            .Select(call =>
+            {
+                string rootElement = rootElements[call % rootElements.Length];
+                string jsonSchema = ModelJsonSchema.Replace(
+                    "\"@xsdRootElement\": \"model\"",
+                    $"\"@xsdRootElement\": \"{rootElement}\""
+                );
+                return rootElement + "|" + s_generator.Generate(Request([], jsonSchema)).Xsd;
+            })
+            .ToArray();
+
+        Assert.All(
+            xsds,
+            xsd =>
+            {
+                string[] parts = xsd.Split('|', 2);
+                Assert.Contains($"element name=\"{parts[0]}\"", parts[1]);
+            }
+        );
     }
 
     [Fact]
