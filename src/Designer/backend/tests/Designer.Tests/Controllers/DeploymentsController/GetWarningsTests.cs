@@ -21,15 +21,21 @@ public class GetWarnings : DesignerEndpointsTestsBase<GetWarnings>, IClassFixtur
     private const string App = "issue-6094";
 
     private readonly Mock<IDeployWarningsService> _deployWarningsService = new();
+    private readonly Mock<IUserOrganizationService> _userOrganizationService = new();
 
     public GetWarnings(WebApplicationFactory<Program> factory)
-        : base(factory) { }
+        : base(factory)
+    {
+        _userOrganizationService.Setup(service => service.UserIsMemberOfOrganization(Org)).ReturnsAsync(true);
+    }
 
     protected override void ConfigureTestServices(IServiceCollection services)
     {
         base.ConfigureTestServices(services);
         services.RemoveAll<IDeployWarningsService>();
         services.AddSingleton(_deployWarningsService.Object);
+        services.RemoveAll<IUserOrganizationService>();
+        services.AddSingleton(_userOrganizationService.Object);
     }
 
     [Fact]
@@ -77,6 +83,27 @@ public class GetWarnings : DesignerEndpointsTestsBase<GetWarnings>, IClassFixtur
         using HttpResponseMessage response = await HttpClient.GetAsync(Uri("9.9", "tt02"));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetWarnings_UserNotMemberOfTheOrganization_ReturnsForbidden()
+    {
+        _userOrganizationService.Setup(service => service.UserIsMemberOfOrganization(Org)).ReturnsAsync(false);
+
+        using HttpResponseMessage response = await HttpClient.GetAsync(Uri("2.0", "production"));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        _deployWarningsService.Verify(
+            service =>
+                service.Get(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
     }
 
     private static string Uri(string tagName, string envName) =>

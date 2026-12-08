@@ -120,8 +120,11 @@ public class DeploymentsController : ControllerBase
     /// <summary>
     /// Gets what the user should know before deploying a release to an environment, such as that the deploy crosses
     /// from v8 to v9 of the app libraries. The deploy page asks for one release and one environment, since the
-    /// comparison reads the release's project file and asks the app that runs in the environment.
+    /// comparison reads the release and asks the app that runs in the environment.
     /// </summary>
+    /// <remarks>
+    /// It says whether a release with the tag has built, so it has the same policy as the list of releases.
+    /// </remarks>
     /// <param name="org">Organization</param>
     /// <param name="app">Application name</param>
     /// <param name="tagName">The tag of the release to deploy</param>
@@ -129,6 +132,7 @@ public class DeploymentsController : ControllerBase
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>The warnings, or not found when the release or the environment does not exist</returns>
     [HttpGet("warnings")]
+    [Authorize(Policy = AltinnPolicy.MustHaveOrganizationPermission)]
     public async Task<ActionResult<DeployWarnings>> GetWarnings(
         string org,
         string app,
