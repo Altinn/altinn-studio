@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 	"github.com/go-logr/zapr"
@@ -256,6 +257,79 @@ func TestRefresh_RunsEveryAppAfterEachListing(t *testing.T) {
 	}
 }
 
+// A cluster without v9 apps has no listing: the refresher neither calls the vault nor keeps its values.
+func TestRefresh_ListsTheVaultOnlyWithV9Apps(t *testing.T) {
+	h := newHarness(t, credential())
+	h.refresh(t)
+	if h.azure.Vault.Lists() != 0 || h.reconciler.refresher.latest.Load() != nil {
+		t.Fatal("listed the vault in a cluster without v9 apps")
+	}
+
+	release := helmRelease(t, "")
+	if err := h.k8s.Create(t.Context(), release); err != nil {
+		t.Fatal(err)
+	}
+	h.refresh(t)
+	if h.azure.Vault.Lists() != 1 || h.reconciler.refresher.latest.Load() == nil {
+		t.Fatal("did not list the vault for the cluster's v9 app")
+	}
+
+	if err := h.k8s.Delete(t.Context(), release); err != nil {
+		t.Fatal(err)
+	}
+	h.refresh(t)
+	if h.reconciler.refresher.latest.Load() != nil || h.reconciler.refresher.vault != nil {
+		t.Error("kept the listing after the last v9 app went")
+	}
+}
+
+// A new app's run asks the refresher for a listing now, and an app that has its Secret does not.
+func TestReconcile_NudgesTheRefresherForANewApp(t *testing.T) {
+	release := helmRelease(t, "")
+	h := newHarness(t, credential(), release)
+	h.refresh(t)
+
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.reconciler.refresher.nudges) != 1 {
+		t.Fatal("a new app did not nudge the refresher")
+	}
+	<-h.reconciler.refresher.nudges
+
+	if err := h.reconcile(t, release); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.reconciler.refresher.nudges) != 0 {
+		t.Error("an app that has its Secret nudged the refresher")
+	}
+}
+
+// The refresher refreshes when it starts and when nudged, without waiting for the poll interval.
+func TestRefresher_RefreshesWhenNudged(t *testing.T) {
+	h := newHarness(t, credential(), helmRelease(t, ""))
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan error, 1)
+	go func() { stopped <- h.reconciler.refresher.Start(ctx) }()
+	waitFor := func(lists int) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); h.azure.Vault.Lists() < lists; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("listed the vault %d times, want %d", h.azure.Vault.Lists(), lists)
+			}
+		}
+	}
+
+	waitFor(1)
+	h.reconciler.refresher.nudge()
+	waitFor(2)
+	cancel()
+
+	if err := <-stopped; err != nil {
+		t.Errorf("Start = %v, want nil once stopped", err)
+	}
+}
+
 // When the vault fails, the runs write from its last listing and do not fail: the refresher reports why.
 func TestReconcile_KeepsTheSecretWhenTheVaultFails(t *testing.T) {
 	release := helmRelease(t, "")
@@ -353,7 +427,7 @@ func TestRefresh_RefusesACredentialItCannotRead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			broken := credential()
 			broken.Data = data
-			h := newHarness(t, broken)
+			h := newHarness(t, broken, helmRelease(t, ""))
 
 			h.refresh(t)
 

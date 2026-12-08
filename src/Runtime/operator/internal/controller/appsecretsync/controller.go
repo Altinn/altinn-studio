@@ -138,6 +138,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 }
 
 func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2.HelmRelease) error {
+	key := secretKey(release)
+	span.SetAttributes(attribute.String("altinn.operator.appsecretsync.secret", key.Name))
+	current, found, err := r.releaseSecret(ctx, release)
+	if err != nil {
+		return err
+	}
+	if !found {
+		// A new app gets a listing of the vault as it is now. Until then, it gets the latest one.
+		r.refresher.nudge()
+	}
+
 	deployment, err := apprelease.ReadAppReleaseDeployment(release)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errDeployment, err)
@@ -165,12 +176,6 @@ func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2
 			"app", deployment.ID().String(), "missing", file.Missing)
 	}
 
-	key := secretKey(release)
-	span.SetAttributes(attribute.String("altinn.operator.appsecretsync.secret", key.Name))
-	current, found, err := r.releaseSecret(ctx, release)
-	if err != nil {
-		return err
-	}
 	desired := desiredSecret(key, release, deployment, files[0].Name, file.Content())
 	if !found {
 		return r.create(ctx, desired)

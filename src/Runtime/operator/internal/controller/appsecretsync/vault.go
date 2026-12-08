@@ -42,13 +42,16 @@ var (
 	errNoListing = errors.New("the operator has no listing of the vault")
 )
 
-// refresher lists the vault every poll interval with the credential the cluster has then, publishes the listing, and
-// runs every v9 app again. It is the only one that calls the vault, so runs never wait for it.
+// refresher lists the vault every poll interval, and when a new app is deployed, with the credential the cluster has
+// then, publishes the listing, and runs every v9 app again. A cluster without v9 apps has no listing. The refresher is
+// the only one that calls the vault, so runs never wait for it.
 type refresher struct {
 	k8sClient client.Client
 	runtime   rt.Runtime
 	transport http.RoundTripper
 	events    chan event.TypedGenericEvent[*helmv2.HelmRelease]
+	// nudges asks for a refresh now. It holds one request, which the next refresh answers.
+	nudges chan struct{}
 	// latest is the latest refresh's outcome, which the runs read.
 	latest atomic.Pointer[vaultState]
 	// vault reads the vault of the credential whose hash is credentialHash.
@@ -72,12 +75,21 @@ func newRefresher(runtime rt.Runtime, k8sClient client.Client, transport http.Ro
 		runtime:   runtime,
 		transport: transport,
 		events:    make(chan event.TypedGenericEvent[*helmv2.HelmRelease], 1024),
+		nudges:    make(chan struct{}, 1),
+	}
+}
+
+// nudge asks the refresher to refresh now, unless a refresh is asked for already.
+func (rf *refresher) nudge() {
+	select {
+	case rf.nudges <- struct{}{}:
+	default:
 	}
 }
 
 func (rf *refresher) NeedLeaderElection() bool { return true }
 
-// Start refreshes at once, and then every poll interval until ctx ends.
+// Start refreshes at once, and then every poll interval and when nudged, until ctx ends.
 func (rf *refresher) Start(ctx context.Context) error {
 	interval := rf.pollInterval()
 	ticker := rf.runtime.GetClock().NewTicker(interval)
@@ -88,6 +100,7 @@ func (rf *refresher) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.Chan():
+		case <-rf.nudges:
 		}
 		if next := rf.pollInterval(); next != interval {
 			interval = next
@@ -103,6 +116,18 @@ func (rf *refresher) pollInterval() time.Duration {
 func (rf *refresher) refresh(ctx context.Context) {
 	ctx, span := telemetry.StartRun(ctx, vaultControllerName, "appsecretsync.RefreshVault")
 	defer span.End()
+
+	releases, err := rf.v9Releases(ctx)
+	if err != nil {
+		commontelemetry.SetError(span, "list_helmreleases", err)
+		return
+	}
+	if len(releases) == 0 {
+		// Without v9 apps, the operator neither calls the vault nor keeps its values.
+		rf.latest.Store(nil)
+		rf.vault, rf.credentialHash = nil, ""
+		return
+	}
 
 	previous := rf.latest.Load()
 	next := &vaultState{}
@@ -122,8 +147,12 @@ func (rf *refresher) refresh(ctx context.Context) {
 	}
 	span.SetAttributes(attribute.Int("altinn.operator.appsecretsync.vault_secrets", len(next.listing.Names())))
 	rf.latest.Store(next)
-	if err := rf.runApps(ctx); err != nil {
-		commontelemetry.SetError(span, "list_helmreleases", err)
+	for _, release := range releases {
+		select {
+		case rf.events <- event.TypedGenericEvent[*helmv2.HelmRelease]{Object: release}:
+		case <-ctx.Done():
+			return
+		}
 	}
 }
 
@@ -172,24 +201,19 @@ func (rf *refresher) credential(ctx context.Context) ([]byte, error) {
 	return content, nil
 }
 
-// runApps queues a run of every v9 app. A run writes nothing when the app's file did not change.
-func (rf *refresher) runApps(ctx context.Context) error {
-	releases := &helmv2.HelmReleaseList{}
-	if err := rf.k8sClient.List(ctx, releases, client.InNamespace(namespace)); err != nil {
-		return fmt.Errorf("list the HelmReleases: %w", err)
+// v9Releases gives the cluster's v9 apps' HelmReleases.
+func (rf *refresher) v9Releases(ctx context.Context) ([]*helmv2.HelmRelease, error) {
+	list := &helmv2.HelmReleaseList{}
+	if err := rf.k8sClient.List(ctx, list, client.InNamespace(namespace)); err != nil {
+		return nil, fmt.Errorf("list the HelmReleases: %w", err)
 	}
-	for i := range releases.Items {
-		release := &releases.Items[i]
-		if _, v9 := release.Annotations[apprelease.AppReleaseDeploymentAnnotation]; !v9 {
-			continue
-		}
-		select {
-		case rf.events <- event.TypedGenericEvent[*helmv2.HelmRelease]{Object: release}:
-		case <-ctx.Done():
-			return fmt.Errorf("queue the apps: %w", ctx.Err())
+	var releases []*helmv2.HelmRelease
+	for i := range list.Items {
+		if _, v9 := list.Items[i].Annotations[apprelease.AppReleaseDeploymentAnnotation]; v9 {
+			releases = append(releases, &list.Items[i])
 		}
 	}
-	return nil
+	return releases, nil
 }
 
 func (r *Reconciler) listing() (*appsecrets.Listing, error) {

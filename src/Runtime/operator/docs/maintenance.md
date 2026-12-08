@@ -94,8 +94,9 @@ The command authenticates with the credentials from Key Vault and prints the cli
 ## Fix an app whose secrets the operator cannot write
 
 The operator writes each v9 app's secrets from the service owner's vault into the Secret
-`<org>-<app>-deployment-app-secrets`. Every poll interval it lists the vault with the service principal in
-`default/altinn-appsettings-secret`, and then writes every v9 app's Secret that changed. When it cannot list the
+`<org>-<app>-deployment-app-secrets`. While the cluster has v9 apps, it lists the vault with the service principal in
+`default/altinn-appsettings-secret` every poll interval and when a new app is deployed, and then writes every v9 app's
+Secret that changed. When it cannot list the
 vault, it writes from the last listing of the cluster's credential, so the apps keep their Secrets and a new app gets
 one. Without such a listing, as after the credential changed, a new app's pods wait for their Secret.
 
