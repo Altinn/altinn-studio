@@ -116,6 +116,8 @@ internal static class V8Tov9Upgrade
         if (!options.SkipCsprojUpgrade && projectResult == ExitSuccess)
         {
             options.CancellationToken.ThrowIfCancellationRequested();
+            returnCode = CombineExitCodes(returnCode, await MigrateAssemblyName(projectFolder, projectFile));
+            options.CancellationToken.ThrowIfCancellationRequested();
             returnCode = CombineExitCodes(
                 returnCode,
                 await MigrateDockerfile(
@@ -613,6 +615,19 @@ internal static class V8Tov9Upgrade
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Fail("Error upgrading project file", ex);
+        }
+    }
+
+    static async Task<int> MigrateAssemblyName(string projectFolder, string projectFile)
+    {
+        UpgradeConsole.BeginStep("Assembly name");
+        try
+        {
+            return await AssemblyNameMigration.Migrate(projectFolder, projectFile);
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error renaming the assembly", ex);
         }
     }
 

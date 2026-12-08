@@ -119,6 +119,27 @@ internal sealed class ProjectFileRewriter
     /// as is, so running this again on an upgraded project changes nothing.
     /// </summary>
     /// <returns>What was added, so the caller can report accurately.</returns>
+    /// <summary>
+    /// Renames the assembly from <paramref name="from"/> to <paramref name="to"/>. A project without a root namespace
+    /// gets <paramref name="from"/> as its root namespace, which the assembly name gave it before, so that namespaces
+    /// and the names of embedded resources stay as they were.
+    /// </summary>
+    /// <returns>Whether the project named the assembly <paramref name="from"/>.</returns>
+    public async Task<bool> RenameAssembly(string from, string to)
+    {
+        var properties = _doc.Root?.Elements("PropertyGroup").ToList() ?? [];
+        var renamed = properties.Elements("AssemblyName").Where(name => name.Value.Trim() == from).ToList();
+        if (renamed.Count == 0)
+            return false;
+
+        foreach (var name in renamed)
+            name.SetValue(to);
+        if (!properties.Elements("RootNamespace").Any())
+            renamed[0].AddAfterSelf(new XElement("RootNamespace", from));
+        await Save();
+        return true;
+    }
+
     public async Task<ImplicitUsingsChange> EnableImplicitUsings(params string[] namespaces)
     {
         var enabledImplicitUsings = EnableImplicitUsingsProperty();
