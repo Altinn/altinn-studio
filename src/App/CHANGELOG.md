@@ -18,7 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- Downloading a data element that has no filename now also sends `Content-Disposition: attachment`, so browsers save the file instead of showing it.
+- Downloading a data element that has no filename now also sends `Content-Disposition: attachment`, so browsers save the file instead of showing it. ([#22418](https://github.com/Altinn/altinn-studio/pull/22418))
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 
 ### Removed
