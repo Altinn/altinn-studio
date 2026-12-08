@@ -6,12 +6,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"altinn.studio/devenv/pkg/container"
 	envtypes "altinn.studio/studioctl/internal/cmd/env"
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	"altinn.studio/studioctl/internal/envtopology"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/ui"
@@ -30,6 +32,7 @@ var (
 // EnvCommand implements the 'env' subcommand.
 type EnvCommand struct {
 	hostsFileTargets func() ([]osutil.HostsTarget, error)
+	containerClient  containerclient.Connect
 	cfg              *config.Config
 	out              *ui.Output
 }
@@ -87,11 +90,12 @@ func (o envStatusOutput) Print(out *ui.Output) error {
 	}
 	if !o.Status.Running {
 		out.Printlnf("%s is running with issues.", o.Runtime)
-		out.Println("")
-		renderLocaltestStatus(out, o.Status)
-		return nil
+	} else {
+		out.Printlnf("%s is running.", o.Runtime)
 	}
-	out.Printlnf("%s is running.", o.Runtime)
+	if o.Status.URL != "" {
+		out.Printlnf("Access the platform at: %s", o.Status.URL)
+	}
 	out.Println("")
 	renderLocaltestStatus(out, o.Status)
 	return nil
@@ -142,9 +146,10 @@ func (o envResetOutput) Print(out *ui.Output) error {
 }
 
 // NewEnvCommand creates a new env command.
-func NewEnvCommand(cfg *config.Config, out *ui.Output) *EnvCommand {
+func NewEnvCommand(cfg *config.Config, out *ui.Output, containerClient containerclient.Connect) *EnvCommand {
 	return &EnvCommand{
 		hostsFileTargets: osutil.LocalHostsFileTargets,
+		containerClient:  containerClient,
 		cfg:              cfg,
 		out:              out,
 	}
@@ -176,6 +181,8 @@ func (c *EnvCommand) Usage() string {
 		"",
 		"Options for 'env up':",
 		"  -d, --detach     Run in background (default: true)",
+		"  --port PORT      Serve localtest on this host port until env down (default: "+
+			envtopology.DefaultIngressPortString()+")",
 		"  --monitoring     Start monitoring stack",
 		"  --pgadmin        Start pgAdmin for the workflow-engine database",
 		"  --open           Open localtest in browser after starting",
@@ -246,15 +253,10 @@ func (c *EnvCommand) withContainerClient(
 	ctx context.Context,
 	run func(client container.ContainerClient) error,
 ) error {
-	client, err := container.Detect(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			c.out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
 
 	return run(client)
 }
@@ -262,6 +264,7 @@ func (c *EnvCommand) withContainerClient(
 // envUpFlags holds parsed flags for the env up command.
 type envUpFlags struct {
 	runtime           string
+	port              int
 	detach            bool
 	devWorkflowEngine bool
 	monitoring        bool
@@ -285,6 +288,8 @@ func (c *EnvCommand) parseUpFlags(args []string) (envUpFlags, bool, error) {
 			"Options:",
 			"  -r, --runtime    Runtime to use (default: localtest)",
 			"  -d, --detach     Run in background (default: true)",
+			"  --port PORT      Serve localtest on this host port until env down (default: "+
+				envtopology.DefaultIngressPortString()+")",
 			"  --monitoring     Start monitoring stack",
 			"  --pgadmin        Start pgAdmin for the workflow-engine database",
 			"  --open           Open localtest in browser after starting",
@@ -301,12 +306,24 @@ func (c *EnvCommand) parseUpFlags(args []string) (envUpFlags, bool, error) {
 	fs.BoolVar(&f.openBrowser, "open", false, "Open localtest in browser after starting")
 	fs.BoolVar(&f.jsonOutput, "json", false, "Output as JSON")
 	fs.BoolVar(&f.devWorkflowEngine, "dev-workflow-engine", false, "Route workflow-engine to a host process")
+	fs.IntVar(&f.port, "port", 0, "Serve localtest on this host port")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return f, true, nil // help was shown
 		}
 		return f, false, fmt.Errorf("parsing flags: %w", err)
+	}
+	portSet := false
+	fs.Visit(func(set *flag.Flag) {
+		if set.Name == "port" {
+			portSet = true
+		}
+	})
+	if portSet {
+		if err := envlocaltest.ValidatePublicPort(f.port, "--port"); err != nil {
+			return f, false, fmt.Errorf("%w: %w", ErrInvalidFlagValue, err)
+		}
 	}
 
 	return f, false, nil
@@ -334,6 +351,19 @@ func (c *EnvCommand) runUp(ctx context.Context, args []string) error {
 	})
 }
 
+// localtestPortChanged reports whether env up asks for another port than localtest was last started with. A running
+// environment then has to be started again rather than reported as already running.
+func localtestPortChanged(cfg *config.Config, port int) (bool, error) {
+	if port == 0 {
+		return false, nil
+	}
+	topology, err := envlocaltest.RecordedTopology(cfg)
+	if err != nil {
+		return false, fmt.Errorf("read localtest port: %w", err)
+	}
+	return topology.IngressPort() != strconv.Itoa(port), nil
+}
+
 func (c *EnvCommand) runLocaltestUp(
 	ctx context.Context,
 	client container.ContainerClient,
@@ -352,6 +382,7 @@ func (c *EnvCommand) runLocaltestUp(
 		Monitoring:        flags.monitoring,
 		OpenBrowser:       flags.openBrowser,
 		PgAdmin:           flags.pgAdmin,
+		Port:              flags.port,
 	}
 
 	preflightErr := env.Preflight(ctx, upOpts)
@@ -363,7 +394,11 @@ func (c *EnvCommand) runLocaltestUp(
 	if err != nil {
 		return fmt.Errorf("get status: %w", err)
 	}
-	if status.Running && !flags.devWorkflowEngine {
+	portChanged, err := localtestPortChanged(c.cfg, flags.port)
+	if err != nil {
+		return err
+	}
+	if status.Running && !flags.devWorkflowEngine && !portChanged {
 		return envUpOutput{
 			Runtime:        runtimeLocaltest,
 			Warnings:       envOut.Warnings(),
@@ -376,6 +411,9 @@ func (c *EnvCommand) runLocaltestUp(
 
 	if err := env.Up(ctx, upOpts); err != nil {
 		return fmt.Errorf("env up: %w", err)
+	}
+	if portChanged && status.AnyRunning && !flags.jsonOutput {
+		c.out.Warning("Restart any app you started before the port changed: it still uses the previous port.")
 	}
 	return envUpOutput{
 		Runtime:        runtimeLocaltest,

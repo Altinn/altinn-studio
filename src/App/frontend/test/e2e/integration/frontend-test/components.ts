@@ -724,8 +724,28 @@ describe('UI Components', () => {
   });
 
   it('should be possible to change language back and forth and reflect the change in the UI', () => {
+    // The app's ProcessDataRead writes the language it was called with to LanguageFromProcessDataRead. Every
+    // bootstrap is intercepted, as changing the language fetches it again.
+    const languageFromProcessDataRead = 'Language from ProcessDataRead';
+    cy.interceptLayout(
+      'Task_2',
+      undefined,
+      (layouts) => {
+        layouts.form!.data.layout.push({
+          id: 'languageFromProcessDataRead',
+          type: 'Input',
+          readOnly: true,
+          textResourceBindings: { title: languageFromProcessDataRead },
+          dataModelBindings: {
+            simpleBinding: { field: 'LanguageFromProcessDataRead', dataType: 'ServiceModel-test' },
+          },
+        });
+      },
+      {},
+    );
     cy.goto('changename');
     cy.waitUntilSaved();
+    cy.findByRole('textbox', { name: languageFromProcessDataRead }).should('have.value', 'nb');
 
     let saveStarted = false;
     let saveFinished = false;
@@ -744,9 +764,9 @@ describe('UI Components', () => {
         };
       }).then(() => req.continue());
     });
-    cy.intercept({ method: 'GET', url: '**/bootstrap-form/Task_2?language=en', times: 1 }, (req) => {
+    cy.intercept({ method: 'GET', url: '**/bootstrap-form/Task_2?language=en', times: 1 }, () => {
+      // Not continuing here lets interceptLayout() add the field to this bootstrap too.
       expect(saveFinished, 'save completed before language bootstrap').to.equal(true);
-      req.continue();
     }).as('englishBootstrap');
 
     cy.findByRole('textbox', { name: newFirstNameNb }).type('Per');
@@ -766,8 +786,10 @@ describe('UI Components', () => {
     cy.wait('@englishBootstrap').its('response.statusCode').should('equal', 200);
     cy.findByRole('textbox', { name: newFirstNameNb }).should('not.exist');
     cy.findByRole('textbox', { name: /new first name/i }).should('have.value', 'Ada');
+    cy.findByRole('textbox', { name: languageFromProcessDataRead }).should('have.value', 'en');
     changeToLang('nb');
     cy.findByRole('textbox', { name: newFirstNameNb }).should('have.value', 'Ada');
+    cy.findByRole('textbox', { name: languageFromProcessDataRead }).should('have.value', 'nb');
     cy.findByRole('textbox', { name: /new first name/i }).should('not.exist');
     cy.reloadAndWait();
     cy.findByRole('textbox', { name: newFirstNameNb }).should('have.value', 'Ada');

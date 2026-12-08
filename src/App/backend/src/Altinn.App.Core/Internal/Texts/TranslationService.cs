@@ -55,16 +55,6 @@ internal sealed class TranslationService : ITranslationService
 
     public async Task<string?> TranslateTextKey(
         string key,
-        LayoutEvaluatorState state,
-        ComponentContext? context,
-        Dictionary<string, string>? customTextParameters = null
-    )
-    {
-        return await Translate(key, state.GetLanguage(), state, context, customTextParameters);
-    }
-
-    public async Task<string?> TranslateTextKey(
-        string key,
         IInstanceDataAccessor instanceDataAccessor,
         ComponentContext? context = null,
         Dictionary<string, string>? customTextParameters = null
@@ -344,7 +334,7 @@ internal sealed class TranslationService : ITranslationService
         }
         return state == null
             ? await TranslateTextKey(textKey, language, customTextParameters)
-            : await TranslateTextKey(textKey, state, context, customTextParameters);
+            : await Translate(textKey, state.GetLanguage(), state, context, customTextParameters);
     }
 
     private string? LogNotSupportedInContext(string textResourceId, string dataSource)
@@ -405,32 +395,6 @@ internal sealed class TranslationService : ITranslationService
             return new TextResourceElement() { Id = "appName", Value = _app };
         }
 
-        return null;
-    }
-
-    /// <summary>
-    /// Get the first matching text resource value for the specified keys in the specified language.
-    /// </summary>
-    /// <param name="language">Language for the text. If omitted, 'nb' will be used</param>
-    /// <param name="keys">Array of keys to search for</param>
-    /// <returns>The value of the first matching text resource in the specified language or null</returns>
-    public async Task<string?> TranslateFirstMatchingTextKey(string? language, params string[] keys)
-    {
-        language ??= LanguageConst.Nb;
-        foreach (var key in keys)
-        {
-            TextResource? textResource = await _appResources.GetTexts(_org, _app, language);
-
-            if (textResource is null && language != LanguageConst.Nb)
-            {
-                textResource = await _appResources.GetTexts(_org, _app, LanguageConst.Nb);
-            }
-            var value = textResource?.Resources.Find(resource => resource.Id == key)?.Value;
-            if (value is not null)
-            {
-                return value;
-            }
-        }
         return null;
     }
 

@@ -6,7 +6,7 @@ Code: `src/AI/assistant/agents/services/git/repo_manager.py`, `src/AI/assistant/
 
 `RepoManager` records the start commit, which is the commit that the clone starts on. A later start in the same session uses the clone again and keeps the start commit. First it resets the clone to the commits that the remote has. Thus each turn starts from the saved state, and the model cannot read an edit that the user does not have. `verify_changes` uses the start commit to find the errors that the session caused, as [Tools](tools.md) describes.
 
-`RepoManager` also records the pushed branch until a final message gives the branch to Designer, as [Graph](graph.md) describes.
+`RepoManager` also records the pushed branch until a final message gives the branch to Designer, as [Runner](graph.md) describes.
 
 ```mermaid
 sequenceDiagram

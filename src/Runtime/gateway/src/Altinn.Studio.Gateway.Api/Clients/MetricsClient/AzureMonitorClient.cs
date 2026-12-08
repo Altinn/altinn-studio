@@ -31,8 +31,9 @@ internal sealed class AzureMonitorClient(
     /// <summary>
     /// The requests whose failures the gateway counts, and that Grafana's alert rules for apps fire on. Each key is
     /// both a metric name and an alert rule's <c>ruleId</c>, so a new rule in <c>infra/runtime/grafana-manifests</c>
-    /// needs a kind here. Each kind lists the operation names that the Application Insights SDK, which apps use by
-    /// default, and OpenTelemetry report for the request.
+    /// needs a kind here. Each kind lists the request's name as each exporter writes it: the classic Application
+    /// Insights SDK names the action, the OpenTelemetry .NET exporter writes the route as it is, and the Collector's
+    /// azure_monitor exporter, which v9 apps export through in the runtime clusters, starts the route with a slash.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, FailedRequestKind> _failedRequestKinds = new Dictionary<
         string,
@@ -45,6 +46,7 @@ internal sealed class AzureMonitorClient(
                 [
                     "PUT Process/NextElement [app/instanceGuid/instanceOwnerPartyId/org]",
                     "PUT {org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/process/next",
+                    "PUT /{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/process/next",
                 ],
                 LowestFailedStatusCode: 500
             )
@@ -57,6 +59,8 @@ internal sealed class AzureMonitorClient(
                     "POST Instances/PostSimplified [app/org]",
                     "POST {org}/{app}/instances",
                     "POST {org}/{app}/instances/create",
+                    "POST /{org}/{app}/instances",
+                    "POST /{org}/{app}/instances/create",
                 ],
                 LowestFailedStatusCode: 500
             )

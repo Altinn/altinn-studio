@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useMemo, useRef } from 'react';
 import type { PropsWithChildren } from 'react';
 
+import { isHttpError } from '@studio/http-client';
 import { createStore } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 
@@ -10,7 +11,6 @@ import { useTaskOverrides } from 'src/core/contexts/TaskOverrides';
 import { DisplayError } from 'src/core/errorHandling/DisplayError';
 import { Loader } from 'src/core/loading/Loader';
 import { useFormBootstrapQuery } from 'src/core/queries/formBootstrap';
-import { useSelectFromInstanceData } from 'src/core/queries/instance';
 import { OrderDetailsProvider, PaymentInformationProvider } from 'src/core/queries/payment';
 import { useIsStateless } from 'src/features/applicationMetadata';
 import { AttachmentEffects } from 'src/features/attachments/AttachmentEffects';
@@ -30,10 +30,7 @@ import {
 } from 'src/features/form/FormContext';
 import { getPrefillFromSessionStorage } from 'src/features/form/getPrefillFromSessionStorage';
 import { useLayoutOverrides } from 'src/features/form/layout/layoutOverrides';
-import {
-  ClearHiddenSummaryReturnState,
-  createPageNavigationSlice,
-} from 'src/features/form/layout/PageNavigationContext';
+import { ClearInvalidReturnState, createPageNavigationSlice } from 'src/features/form/layout/PageNavigationContext';
 import { usePageSettings } from 'src/features/form/layoutSettings/processLayoutSettings';
 import { TaskTransitionBoundary } from 'src/features/form/TaskTransitionBoundary';
 import { getUiFolderSettings } from 'src/features/form/ui';
@@ -50,7 +47,6 @@ import { createValidationSlice, ValidationEffects } from 'src/features/validatio
 import { useNavigationParam } from 'src/hooks/navigation';
 import { useAsRef } from 'src/hooks/useAsRef';
 import { useIsPdf } from 'src/hooks/useIsPdf';
-import { isAxiosError } from 'src/utils/isAxiosError';
 import { createLayoutDiagnosticsSlice } from 'src/utils/layout/LayoutDiagnostics';
 import { LayoutPropertiesValidation } from 'src/utils/layout/validation/LayoutPropertiesValidation';
 import { HttpStatusCodes } from 'src/utils/network/networking';
@@ -66,7 +62,7 @@ interface FormProviderProps {
 /**
  * This helper-context provider is used to provide all the contexts needed for forms to work
  */
-export function FormProvider({ children, readOnly = false, ...props }: React.PropsWithChildren<FormProviderProps>) {
+export function FormProvider({ children, readOnly = false, ...props }: PropsWithChildren<FormProviderProps>) {
   const parentFromContext = FormStore.raw.useLaxStore();
   const parent = parentFromContext === ContextNotProvided ? undefined : parentFromContext;
   const hasProcess = useHasProcess();
@@ -118,7 +114,7 @@ export function FormProvider({ children, readOnly = false, ...props }: React.Pro
   }
 
   if (error) {
-    if (isAxiosError(error) && error.response?.status === HttpStatusCodes.Forbidden) {
+    if (isHttpError(error) && error.response?.status === HttpStatusCodes.Forbidden) {
       return <MissingRolesError />;
     }
 
@@ -136,7 +132,7 @@ export function FormProvider({ children, readOnly = false, ...props }: React.Pro
       <LayoutRevisionBoundary>
         <LayoutPropertiesValidation>
           <TaskTransitionBoundary>
-            <ClearHiddenSummaryReturnState />
+            <ClearInvalidReturnState />
             <RunOptionsEffects />
             {window.Cypress && <UpdateAttachmentsForCypress />}
             <AttachmentEffects />
@@ -155,7 +151,7 @@ export function FormProvider({ children, readOnly = false, ...props }: React.Pro
 
 function LayoutRevisionBoundary({ children }: PropsWithChildren) {
   const layoutRevision = useLayoutRevisionKey();
-  return <React.Fragment key={layoutRevision}>{children}</React.Fragment>;
+  return <Fragment key={layoutRevision}>{children}</Fragment>;
 }
 
 const layoutRevisionKeys = new WeakMap<object, number>();
@@ -183,8 +179,7 @@ function MaybePaymentProvider({ children, hasProcess }: PropsWithChildren<{ hasP
 
 /**
  * A PDF can render a task other than the current one, such as a preview of a later PDF service task. That task's
- * layouts must not change the current task's form data, so its form is read-only and its data is locked, as the
- * current task's data will be when that task runs.
+ * layouts must not change the current task's form data, so its form is read-only and rejects every write.
  */
 function useIsPdfOfOtherTask(): boolean {
   const isPdf = useIsPdf();
@@ -282,7 +277,6 @@ export function useFormDataSliceProps(
   locked: boolean,
 ): FormDataSliceProps | undefined {
   const proxies = useFormDataWriteProxies();
-  const selectFromInstance = useSelectFromInstanceData();
   const autoSaveBehavior = usePageSettings().autoSaveBehavior;
   const changeInstance = useOptimisticallyUpdateCachedInstance();
   const calculationDataSources = useAsRef(useExpressionDataSourcesBaseForStoreSelector());
@@ -297,7 +291,6 @@ export function useFormDataSliceProps(
     locked,
     proxies,
     changeInstance,
-    selectFromInstance,
     getCalculationDataSources: () => calculationDataSources.current,
   };
 }

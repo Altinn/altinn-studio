@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -1085,6 +1086,22 @@ public class ProcessControllerTests : ApiTestBase
     }
 
     [Fact]
+    public async Task NextElement_ForAnOrganizationThatIsNotAServiceOwner_ReturnsForbidden()
+    {
+        using var client = GetRootedClient(Org, App);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            AuthorizationSchemes.Bearer,
+            TestAuthentication.GetOrgToken()
+        );
+
+        using var response = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Contains("Use a system user", problem.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
     public async Task RunNextWithAction_WhenActionIsNotAuthorized_ReturnsUnauthorized()
     {
         var pdfMock = SetupPdfGeneratorMock();
@@ -1203,12 +1220,14 @@ public class ProcessControllerTests : ApiTestBase
                     new ProcessNextWorkflowResult(
                         instance,
                         versions,
-                        new Altinn.App.Core.Models.Process.WorkflowFailure
-                        {
-                            Kind = Altinn.App.Core.Models.Process.WorkflowFailureKind.DependencyFailed,
-                            WorkflowId = Guid.NewGuid(),
-                        },
-                        ProcessStateCommitted: false
+                        new ProcessNextWorkflowFailure(
+                            new Altinn.App.Core.Models.Process.WorkflowFailure
+                            {
+                                Kind = Altinn.App.Core.Models.Process.WorkflowFailureKind.DependencyFailed,
+                                WorkflowId = Guid.NewGuid(),
+                            },
+                            ProcessStateCommitted: false
+                        )
                     )
             );
         OverrideServicesForThisTest = services =>
@@ -1256,13 +1275,7 @@ public class ProcessControllerTests : ApiTestBase
                     ProcessStateChange _,
                     string? _,
                     CancellationToken _
-                ) =>
-                    new ProcessNextWorkflowResult(
-                        instance,
-                        versions,
-                        WorkflowFailure: null,
-                        ProcessStateCommitted: false
-                    )
+                ) => new ProcessNextWorkflowResult(instance, versions, Failure: null)
             );
         OverrideServicesForThisTest = services =>
         {
@@ -1313,6 +1326,39 @@ public class ProcessControllerTests : ApiTestBase
         using JsonDocument document = JsonDocument.Parse(responseContent);
         document.RootElement.GetProperty("title").GetString().Should().Be("Concurrent process transition attempt.");
         document.RootElement.GetProperty("detail").GetString().Should().Contain("Refresh");
+        document.RootElement.GetProperty("processNextState").GetString().Should().Be("concurrentTransition");
+    }
+
+    // process/resume now enqueues a workflow keyed like process/next on the instance version, so it meets the same
+    // engine idempotency conflict process/next answers as a 409 concurrentTransition.
+    [Fact]
+    public async Task ResumeCurrentTask_WhenEngineRejectsDifferentBodyForSameVersionKey_ReturnsConflict()
+    {
+        var processEngineMock = new Mock<Altinn.App.Core.Internal.Process.IProcessEngine>(MockBehavior.Strict);
+        processEngineMock
+            .Setup(engine =>
+                engine.ResumeCurrentTask(
+                    It.IsAny<Altinn.App.Core.Models.Process.ProcessNextRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(
+                Altinn.App.Core.Internal.WorkflowEngine.WorkflowSubmissionFailedException.NotAccepted(
+                    "Engine idempotency conflict.",
+                    HttpStatusCode.Conflict,
+                    _instanceGuid.ToString()
+                )
+            );
+        using HttpClient client = GetClientWithProcessEngine(processEngineMock);
+
+        using HttpResponseMessage response = await client.PostAsync(
+            $"{Org}/{App}/instances/{_instanceId}/process/resume",
+            null
+        );
+        string responseContent = await response.Content.ReadAsStringAsync();
+
+        response.Should().HaveStatusCode(HttpStatusCode.Conflict);
+        using JsonDocument document = JsonDocument.Parse(responseContent);
         document.RootElement.GetProperty("processNextState").GetString().Should().Be("concurrentTransition");
     }
 
