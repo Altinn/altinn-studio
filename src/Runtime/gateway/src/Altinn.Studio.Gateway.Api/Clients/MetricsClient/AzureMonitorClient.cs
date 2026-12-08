@@ -67,8 +67,9 @@ internal sealed class AzureMonitorClient(
         },
         {
             // The workflow engine's callbacks to a v9 app. The engine fails a step at once on most 4xx answers, so
-            // these count from 400. The engine retries a failing step for a day, so a count of attempts tells a
-            // service owner nothing they can act on, and these count instances instead.
+            // these count from 400. A 401 or 403 comes from authentication, before the callback runs, so it does not
+            // show that the engine made the attempt. The engine retries a failing step for a day, so a count of
+            // attempts tells a service owner nothing they can act on, and these count instances instead.
             "failed_workflow_callback_requests",
             new FailedRequestKind(
                 [
@@ -77,7 +78,8 @@ internal sealed class AzureMonitorClient(
                     "POST /{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/workflow-engine-callbacks/{commandKey}",
                 ],
                 LowestFailedStatusCode: 400,
-                CountsInstances: true
+                CountsInstances: true,
+                UncountedStatusCodes: [401, 403]
             )
         },
     };
@@ -87,14 +89,14 @@ internal sealed class AzureMonitorClient(
     /// <summary>
     /// The KQL condition that matches the failed requests of every kind, on the workspace's <c>AppRequests</c> table.
     /// Both the Application Insights SDK and the OpenTelemetry exporter mark a response from 400 up as unsuccessful,
-    /// so a kind's lowest failed status code is the only difference between them.
+    /// so the kinds differ only in the status codes they count.
     /// </summary>
     private static readonly string _failedRequestCondition = string.Join(
         " or ",
         _failedRequestKinds
-            .Values.GroupBy(kind => kind.LowestFailedStatusCode)
+            .Values.GroupBy(kind => kind.ResultCodeCondition("ResultCode"))
             .Select(group =>
-                $"(toint(ResultCode) >= {group.Key} and OperationName in ({KqlStrings(group.SelectMany(kind => kind.OperationNames))}))"
+                $"({group.Key} and OperationName in ({KqlStrings(group.SelectMany(kind => kind.OperationNames))}))"
             )
     );
 
@@ -647,7 +649,7 @@ internal sealed class AzureMonitorClient(
             .Replace("{to}", toUtc.ToString("O", CultureInfo.InvariantCulture))
             .Replace("{durationMs}", durationMs.ToString(CultureInfo.InvariantCulture))
             .Replace("{app_Names}", string.Join(", ", apps.Select(n => $"'{n.Replace("'", "''")}'")))
-            .Replace("{lowest_Failed_Status_Code}", kind.LowestFailedStatusCode.ToString(CultureInfo.InvariantCulture))
+            .Replace("{result_Code_Condition}", kind.ResultCodeCondition("resultCode"))
             .Replace("{operation_Names}", KqlStrings(kind.OperationNames))
             .Replace("\"{appNames}\"", string.Join(", ", apps.Select(name => $"\"{JsonEncodedText.Encode(name)}\"")))
             .Replace("\"{operationNames}\"", string.Join(",", kind.OperationNames.Select(n => $"\"{n}\"")))
@@ -670,20 +672,32 @@ internal sealed class AzureMonitorClient(
     /// <param name="CountsInstances">
     /// Whether the kind counts the instances its failed requests were for, rather than the requests.
     /// </param>
+    /// <param name="UncountedStatusCodes">
+    /// Response statuses from <paramref name="LowestFailedStatusCode"/> up that do not count as a failure.
+    /// </param>
     private sealed record FailedRequestKind(
         string[] OperationNames,
         int LowestFailedStatusCode,
-        bool CountsInstances = false
+        bool CountsInstances = false,
+        int[]? UncountedStatusCodes = null
     )
     {
         /// <summary>
-        /// The status codes from <see cref="LowestFailedStatusCode"/> up, for the response code filter that the
-        /// Application Insights search shows.
+        /// The KQL condition on a response code column that a failure of this kind meets.
+        /// </summary>
+        public string ResultCodeCondition(string column) =>
+            UncountedStatusCodes is { Length: > 0 } uncounted
+                ? $"toint({column}) >= {LowestFailedStatusCode} and toint({column}) !in ({string.Join(", ", uncounted)})"
+                : $"toint({column}) >= {LowestFailedStatusCode}";
+
+        /// <summary>
+        /// The status codes from <see cref="LowestFailedStatusCode"/> up that count, for the response code filter that
+        /// the Application Insights search shows.
         /// </summary>
         public IEnumerable<int> FailedStatusCodes =>
             Enum.GetValues<HttpStatusCode>()
                 .Select(code => (int)code)
-                .Where(code => code >= LowestFailedStatusCode)
+                .Where(code => code >= LowestFailedStatusCode && UncountedStatusCodes?.Contains(code) != true)
                 .Distinct()
                 .Order();
     }

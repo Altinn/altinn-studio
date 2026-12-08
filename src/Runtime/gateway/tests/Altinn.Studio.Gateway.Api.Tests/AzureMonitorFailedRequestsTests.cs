@@ -163,7 +163,7 @@ public sealed class AzureMonitorFailedRequestsTests
     }
 
     [Fact]
-    public async Task GetAppFailedRequests_CountsWorkflowCallbacksFrom400AndOtherRequestsFrom500()
+    public async Task GetAppFailedRequests_CountsWorkflowCallbacksFrom400ButNotRefusedOnesAndOtherRequestsFrom500()
     {
         var logsQueryClient = new StubLogsQueryClient(_columns, _ => []);
         var metricsClient = CreateAzureMonitorClient(logsQueryClient);
@@ -172,7 +172,7 @@ public sealed class AzureMonitorFailedRequestsTests
 
         string query = Assert.Single(logsQueryClient.Queries);
         Assert.Contains(
-            $"(toint(ResultCode) >= 400 and OperationName in ('{ClassicCallbackOperation}', '{OpenTelemetryCallbackOperation}', '{CollectorCallbackOperation}'))",
+            $"(toint(ResultCode) >= 400 and toint(ResultCode) !in (401, 403) and OperationName in ('{ClassicCallbackOperation}', '{OpenTelemetryCallbackOperation}', '{CollectorCallbackOperation}'))",
             query,
             StringComparison.Ordinal
         );
@@ -184,10 +184,14 @@ public sealed class AzureMonitorFailedRequestsTests
     }
 
     [Theory]
-    [InlineData(ProcessNext, 500)]
-    [InlineData(InstanceCreation, 500)]
-    [InlineData(WorkflowCallback, 400)]
-    public void GetLogsUrl_ShowsFailuresFromTheLowestFailedStatusOfTheRule(string ruleId, int lowestFailedStatus)
+    [InlineData(ProcessNext, "toint(resultCode) >= 500", 500)]
+    [InlineData(InstanceCreation, "toint(resultCode) >= 500", 500)]
+    [InlineData(WorkflowCallback, "toint(resultCode) >= 400 and toint(resultCode) !in (401, 403)", 400)]
+    public void GetLogsUrl_ShowsTheFailuresThatTheRuleCounts(
+        string ruleId,
+        string resultCodeCondition,
+        int lowestFailedStatus
+    )
     {
         var metricsClient = CreateAzureMonitorClient(new StubLogsQueryClient(_columns, _ => []));
 
@@ -203,11 +207,7 @@ public sealed class AzureMonitorFailedRequestsTests
             )
         );
 
-        Assert.Contains(
-            $"| where toint(resultCode) >= {lowestFailedStatus} |",
-            FilterWhereClauseOf(logsQuery),
-            StringComparison.Ordinal
-        );
+        Assert.Contains($"| where {resultCodeCondition} |", FilterWhereClauseOf(logsQuery), StringComparison.Ordinal);
         string[] resultCodes = ResultCodeFilterOf(logsQuery);
         Assert.Equal(lowestFailedStatus.ToString(CultureInfo.InvariantCulture), resultCodes[0]);
         Assert.Equal("511", resultCodes[^1]);
@@ -258,7 +258,10 @@ public sealed class AzureMonitorFailedRequestsTests
             FilterWhereClauseOf(logsQuery),
             StringComparison.Ordinal
         );
-        Assert.Contains("422", ResultCodeFilterOf(logsQuery));
+        string[] resultCodes = ResultCodeFilterOf(logsQuery);
+        Assert.Contains("422", resultCodes);
+        Assert.DoesNotContain("401", resultCodes);
+        Assert.DoesNotContain("403", resultCodes);
     }
 
     private static JsonElement LogsQueryOf(Uri logsUrl)
