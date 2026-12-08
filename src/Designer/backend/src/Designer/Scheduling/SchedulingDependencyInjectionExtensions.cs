@@ -113,7 +113,12 @@ public static class SchedulingDependencyInjectionExtensions
                         .WithIdentity(RepositoryCleanupJobConstants.TriggerName)
                         .WithCronSchedule(
                             schedulingSettings.RepositoryCleanup.CronExpression,
-                            schedule => schedule.WithMisfireHandlingInstructionDoNothing()
+                            schedule =>
+                                schedule
+                                    .InTimeZone(
+                                        TimeZoneInfo.FindSystemTimeZoneById(RepositoryCleanupJobConstants.TimeZoneId)
+                                    )
+                                    .WithMisfireHandlingInstructionDoNothing()
                         )
                 );
             }
