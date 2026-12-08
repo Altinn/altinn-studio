@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // Tests the obsolete email and SMS notification clients
 using System.Net;
 using System.Text;
 using System.Text.Json;

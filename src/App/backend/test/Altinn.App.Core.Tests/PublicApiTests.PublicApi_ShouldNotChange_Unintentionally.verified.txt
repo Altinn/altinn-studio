@@ -1482,6 +1482,8 @@ namespace Altinn.App.Core.Features
     {
         System.Threading.Tasks.Task ProcessDataWrite(Altinn.App.Core.Features.IInstanceDataMutator instanceDataMutator, string taskId, Altinn.App.Core.Models.DataElementChanges changes, string? language);
     }
+    [System.Obsolete("Use INotificationOrderClient instead. This client calls the deprecated Altinn Not" +
+        "ifications endpoint POST /orders/email, which is being removed.")]
     public interface IEmailNotificationClient
     {
         System.Threading.Tasks.Task<Altinn.App.Core.Models.Notifications.Email.EmailOrderResponse> Order(Altinn.App.Core.Models.Notifications.Email.EmailNotification emailNotification, System.Threading.CancellationToken cancellationToken);
@@ -1596,6 +1598,8 @@ namespace Altinn.App.Core.Features
         string GatewayId { get; }
         System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Internal.Process.Elements.SequenceFlow>> Filter(System.Collections.Generic.List<Altinn.App.Core.Internal.Process.Elements.SequenceFlow> outgoingFlows, Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.Process.ProcessGatewayInformation processGatewayInformation);
     }
+    [System.Obsolete("Use INotificationOrderClient instead. This client calls the deprecated Altinn Not" +
+        "ifications endpoint POST /orders/sms, which is being removed.")]
     public interface ISmsNotificationClient
     {
         System.Threading.Tasks.Task<Altinn.App.Core.Models.Notifications.Sms.SmsOrderResponse> Order(Altinn.App.Core.Models.Notifications.Sms.SmsNotification smsNotification, System.Threading.CancellationToken cancellationToken);

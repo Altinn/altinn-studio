@@ -273,8 +273,11 @@ public static class ServiceCollectionExtensions
 
     private static void AddNotificationServices(IServiceCollection services)
     {
+        // Kept registered so apps that still inject the obsolete clients keep working.
+#pragma warning disable CS0618 // Type or member is obsolete
         services.AddHttpClient<IEmailNotificationClient, EmailNotificationClient>();
         services.AddHttpClient<ISmsNotificationClient, SmsNotificationClient>();
+#pragma warning restore CS0618 // Type or member is obsolete
         services.AddHttpClient<INotificationOrderClient, NotificationOrderClient>();
         services.TryAddTransient<INotificationService, NotificationService>();
         services.TryAddTransient<ICancelInstantiationNotification, SendOnProcessNotEnded>();

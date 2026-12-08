@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Features.Notifications.Sms;
 
+[Obsolete($"Use {nameof(INotificationOrderClient)} instead.")]
 internal sealed class SmsNotificationClient : ISmsNotificationClient
 {
     private static readonly Telemetry.Notifications.OrderType _orderType = Telemetry.Notifications.OrderType.Sms;

@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // Mocks the obsolete IEmailNotificationClient, which app-lib still registers
 using System.Net;
 using System.Text;
 using System.Text.Json;

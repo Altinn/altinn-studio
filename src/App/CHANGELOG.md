@@ -24,6 +24,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: Obsolete unused APIs in `Altinn.App.Core`, such as `MetricsSettings`, `DataModel`, `DataModelWrapper`, `IgnorePropertiesWithPrefix`, `AddAltinn3CodeList`, `IFrontendFeatures.GetFrontendFeatures`, and legacy expression/translation/action overloads, are removed or internal. Use each member's documented v9 replacement instead. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
 
+### Deprecated
+
+- `IEmailNotificationClient` and `ISmsNotificationClient` are obsolete, because the Altinn Notifications endpoints they call are being removed. Use `INotificationOrderClient` instead. ([email notifications](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/email/), [Altinn/altinn-notifications#1483](https://github.com/Altinn/altinn-notifications/issues/1483))
+
 ## [9.0.0-preview.17] - 2026-12-03
 
 ### Added
