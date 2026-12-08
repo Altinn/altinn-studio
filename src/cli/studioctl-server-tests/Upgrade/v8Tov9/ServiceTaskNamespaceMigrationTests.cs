@@ -41,6 +41,16 @@ public sealed class ServiceTaskNamespaceMigrationTests : IDisposable
     }
 
     [Fact]
+    public void KeepsAGlobalUsingBesideAnOrdinaryUsingOfTheNewNamespace()
+    {
+        var file = _app.Write("GlobalUsings.cs", $"global using {OldNamespace};\nusing {NewNamespace};\n");
+
+        Migrate();
+
+        Assert.Equal($"global using {NewNamespace};\nusing {NewNamespace};\n", File.ReadAllText(file));
+    }
+
+    [Fact]
     public void LeavesBuildOutputUntouched()
     {
         var generated = _app.Write("obj/Debug/Generated.cs", $"using {OldNamespace};\npublic class G {{}}\n");

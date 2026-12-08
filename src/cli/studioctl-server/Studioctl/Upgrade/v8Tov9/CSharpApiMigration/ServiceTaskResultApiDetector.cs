@@ -69,23 +69,44 @@ internal sealed class ServiceTaskResultApiDetector
 
         if (_liveView is not null && !ReferenceEquals(_liveView, _scanner))
         {
-            var liveNames = _liveView.Files.ToDictionary(
-                static file => file.RelativePath,
-                static file =>
-                    file.Root.DescendantNodes()
-                        .OfType<SimpleNameSyntax>()
-                        .Select(static name => name.Identifier.ValueText)
-                        .ToHashSet(StringComparer.Ordinal),
-                StringComparer.Ordinal
-            );
-            matches = matches.Where(match =>
-                liveNames.TryGetValue(match.RelativePath, out var names)
-                && names.Contains(match.Symbol[(match.Symbol.LastIndexOf('.') + 1)..])
-            );
+            var pristine = _scanner.Files.ToDictionary(static file => file.RelativePath, StringComparer.Ordinal);
+            var live = _liveView.Files.ToDictionary(static file => file.RelativePath, StringComparer.Ordinal);
+            matches = matches
+                .Select(match =>
+                    live.TryGetValue(match.RelativePath, out var liveFile)
+                        ? InLiveFile(match, pristine[match.RelativePath], liveFile)
+                        : null
+                )
+                .OfType<CSharpApiMatch>()
+                .ToList();
         }
 
         return WarnOnlyDetector.Report(Summary, matches);
     }
+
+    /// <summary>
+    /// The match at its line in the rewritten file, or null when the rewritten file no longer has its name. The name's
+    /// occurrences are paired in order, which the rewrite keeps; when it changed their number, the line stays.
+    /// </summary>
+    private static CSharpApiMatch? InLiveFile(CSharpApiMatch match, ScannedCSharpFile pristine, ScannedCSharpFile live)
+    {
+        var name = match.Symbol[(match.Symbol.LastIndexOf('.') + 1)..];
+        var liveLines = Lines(live, name);
+        if (liveLines.Count == 0)
+            return null;
+
+        var pristineLines = Lines(pristine, name);
+        var index = pristineLines.IndexOf(match.Line);
+        return index >= 0 && pristineLines.Count == liveLines.Count ? match with { Line = liveLines[index] } : match;
+    }
+
+    private static List<int> Lines(ScannedCSharpFile file, string name) =>
+        file
+            .Root.DescendantNodes()
+            .OfType<SimpleNameSyntax>()
+            .Where(node => node.Identifier.ValueText == name)
+            .Select(file.GetLine)
+            .ToList();
 
     /// <summary>
     /// With the v8 compilation the removed factories bind to their symbols, so even <c>Failed</c> — too

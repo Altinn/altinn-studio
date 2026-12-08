@@ -427,6 +427,31 @@ public sealed class ProjectFileRewriterTests : IDisposable
     }
 
     [Fact]
+    public async Task Upgrade_KeepsAPullRequestBuildWithOtherMetadata()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.12.18" />
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.1" PrivateAssets="all" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        await new ProjectFileRewriter(path, targetVersion: "9.0.0-preview.16", targetFramework: "net11.0").Upgrade(
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        var references = XDocument.Load(path).Descendants("PackageReference").ToList();
+        Assert.Equal(2, references.Count);
+        Assert.Equal("all", references[1].Attribute("PrivateAssets")?.Value);
+        Assert.All(references, reference => Assert.Equal("Altinn.App.Api", reference.Attribute("Include")?.Value));
+    }
+
+    [Fact]
     public async Task Upgrade_SetsAVersionWrittenAsAnElement()
     {
         var path = _app.Write(
@@ -513,5 +538,36 @@ public sealed class ProjectFileRewriterTests : IDisposable
             ),
             doc.Descendants("ProjectReference").Select(reference => reference.Attribute("Include")?.Value)
         );
+    }
+
+    [Fact]
+    public async Task ConvertToProjectReferences_KeepsAReferenceUnderItsConditions()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.12.0" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(Configuration)' == 'Release'">
+                <PackageReference Include="Altinn.App.Clients.Fiks" Version="8.12.18" Condition="'$(UseFiks)' == 'true'" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        foreach (var package in new[] { "Altinn.App.Api", "Altinn.App.Clients.Fiks" })
+            _app.Write($"../src/App/backend/src/{package}/{package}.csproj", "<Project />");
+
+        await new ProjectFileRewriter(path, targetFramework: "net11.0").ConvertToProjectReferences(
+            _app.Root,
+            TestContext.Current.CancellationToken
+        );
+
+        var references = XDocument.Load(path).Descendants("ProjectReference").ToList();
+        Assert.Null(references[0].Attribute("Condition"));
+        Assert.Null(references[0].Parent?.Attribute("Condition"));
+        Assert.Equal("'$(UseFiks)' == 'true'", references[1].Attribute("Condition")?.Value);
+        Assert.Equal("'$(Configuration)' == 'Release'", references[1].Parent?.Attribute("Condition")?.Value);
     }
 }
