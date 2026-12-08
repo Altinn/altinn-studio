@@ -93,6 +93,32 @@ public class SchedulingDependencyInjectionExtensionsTests
     }
 
     [Fact]
+    public void AddQuartzJobScheduling_RepositoryCleanupJobRequestsRecovery()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string>
+                {
+                    [$"{nameof(SchedulingSettings)}:{nameof(SchedulingSettings.UsePersistentScheduling)}"] = "false",
+                    [$"{nameof(SchedulingSettings)}:{nameof(SchedulingSettings.AddHostedService)}"] = "false",
+                    [
+                        $"{nameof(SchedulingSettings)}:{nameof(SchedulingSettings.RepositoryCleanup)}:{nameof(RepositoryCleanupSettings.Enabled)}"
+                    ] = "true",
+                }
+            )
+            .Build();
+        var services = new ServiceCollection();
+        services.AddQuartzJobScheduling(configuration);
+        using ServiceProvider serviceProvider = services.BuildServiceProvider();
+
+        IJobDetail job = serviceProvider
+            .GetRequiredService<IOptions<QuartzOptions>>()
+            .Value.JobDetails.Single(job => job.Key.Name == RepositoryCleanupJobConstants.JobName);
+
+        Assert.True(job.RequestsRecovery);
+    }
+
+    [Fact]
     public void AddQuartzJobScheduling_PersistentSchedulingAutoGeneratesInstanceId()
     {
         var configuration = new ConfigurationBuilder()
