@@ -25,6 +25,7 @@ var (
 	errRotateJWKSInvalidKeyFormat     = errors.New("invalid key format")
 	errFindActiveKeyNoKeys            = errors.New("JWKS has no keys")
 	errFindActiveKeyUnexpectedCertLen = errors.New("unexpected number of certificates for key")
+	errFindActiveKeyNilKey            = errors.New("JWKS has a null key")
 )
 
 const DefaultX509SignatureAlgo x509.SignatureAlgorithm = x509.SHA512WithRSA
@@ -221,6 +222,9 @@ func FindActiveKey(jwks *Jwks) (*Jwk, error) {
 	var activeKey *Jwk
 	for i := range len(jwks.Keys) {
 		key := jwks.Keys[i]
+		if key == nil {
+			return nil, errFindActiveKeyNilKey
+		}
 		certificates := key.Certificates()
 		if len(certificates) != 1 {
 			return nil, fmt.Errorf("%w '%s': %d", errFindActiveKeyUnexpectedCertLen, key.KeyID(), len(certificates))

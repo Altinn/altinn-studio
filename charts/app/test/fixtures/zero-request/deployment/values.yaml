@@ -1,0 +1,6 @@
+deployment:
+  resources:
+    requests:
+      cpu: 0
+    limits:
+      cpu: 1

@@ -1,0 +1,4 @@
+# staf's apps keep an IngressRoute in deployment/templates, which the deploy turns into customIngressRoutes.
+org: staf
+app: staf-template
+environments: [production]

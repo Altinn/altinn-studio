@@ -1,18 +1,18 @@
 {
   "axes": {
     "actor_prompt": "859723f81f27",
-    "code": "f675d9e clean",
+    "code": "a1fff15 clean",
     "dataset": "81 items ad6fce35911d",
     "environment": "local",
     "evaluators": "not recorded",
     "judge": "gpt-6.1-sol",
-    "models": "actor gpt-6.1-terra, decision gpt-6-luna, default gpt-6-luna, planner gpt-6.1-sol",
+    "models": "actor gpt-6.1-terra, decision gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
-    "sampling": "reasoning_effort low, temperature 0.1, temperature_planner model default",
-    "tools": "be6a2325e8a0"
+    "sampling": "reasoning_effort low",
+    "tools": "83304a530f95"
   },
-  "check_id": "20261203T123137Z-drop-the-rejection-heading-and-the-goal-suggestions-71d7",
-  "label": "drop the rejection heading and the goal suggestions",
-  "recorded_at": "2026-12-03T12:42:35+00:00",
-  "why": "Removes the goal suggestions and their prompt goal_suggestions.md, which moves the prompts axis, and the rejection heading in Designer. No eval measures either. Full check with e2e on f675d9e7fe with a clean tree, against the local Designer stack, with the preview check off as in production. The actor prompt, tools, dataset and models match the previous baseline. No score dropped: both builds committed an app, in under four minutes each, and every skill check passed on v8 and v9. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The run is adopted with --force for the four render behaviors that the render check leaves unscored. The judge is gpt-6.1-sol."
+  "check_id": "20261208T074901Z-build-check-instead-of-render-check-22363-c2ef",
+  "label": "build check instead of render check (#22363)",
+  "recorded_at": "2026-12-08T08:03:20+00:00",
+  "why": "Replaces the render check with a build check: dotnet build in Release in the SDK image of the deploy build. Full check with e2e on a1fff15dda with a clean tree, against a local Designer stack built from the same commit. The actor prompt, dataset, tools and role models match the previous baseline. Both builds committed an app in about three and a half minutes, both apps built, and every skill check passed on v8 and v9. No behavior moved. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The render behaviors are no longer pinned, so the run is adopted without --force. The judge is gpt-6.1-sol. A later commit in the same pull request takes the SDK image from the app's Dockerfile instead of the template's. Neither app in this run changed its Dockerfile, and the new code gives both branches of this run the same score, so the run was not repeated."
 }

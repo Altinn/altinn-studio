@@ -1,0 +1,8 @@
+# expect: /spec/scaling/horizontal/fixed/replicas OutOfRange value=-1 min=0 max=50
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      fixed:
+        replicas: -1
