@@ -13,6 +13,7 @@ using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Models;
+using Designer.Tests.Utils;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -35,13 +36,16 @@ public class DeployWarningsServiceTests
     private readonly Mock<IEnvironmentsService> _environmentsService = new();
     private readonly FakeTimeProvider _timeProvider = new();
 
+    // A release from before Designer recorded the version of the app libraries, unless a test records one.
+    private readonly ReleaseEntity _release = new() { TagName = TagName, TargetCommitish = Commit };
+
     public DeployWarningsServiceTests()
     {
         _releaseRepository
             .Setup(repository =>
                 repository.Get(Org, App, TagName, null, It.Is<List<string>>(results => results.Contains("succeeded")))
             )
-            .ReturnsAsync([new ReleaseEntity { TagName = TagName, TargetCommitish = Commit }]);
+            .ReturnsAsync(() => [_release]);
         _environmentsService
             .Setup(service => service.GetEnvironments())
             .ReturnsAsync([
@@ -51,7 +55,37 @@ public class DeployWarningsServiceTests
     }
 
     [Fact]
-    public async Task Get_ComparesTheReleasesProjectFileWithTheRunningApp()
+    public async Task Get_ComparesTheReleasesRecordWithTheRunningApp()
+    {
+        RecordRelease(AcceptedReleases.Of("9.0.0-preview.10").Record());
+        SetupEnvironmentVersion(Production, "8.7.2.0");
+
+        DeployWarnings? warnings = await CreateService().Get(Org, App, TagName, Production, CancellationToken.None);
+
+        Assert.NotNull(warnings);
+        Assert.Equal([DeployWarning.UpgradeToV9, DeployWarning.PrereleaseToProduction], warnings.Warnings);
+        Assert.Equal("9.0.0-preview.10", warnings.ReleaseAppLibVersion);
+        Assert.Equal("8.7.2", warnings.EnvironmentAppLibVersion);
+        VerifyProjectFileNotRead();
+    }
+
+    [Fact]
+    public async Task Get_RecordWithoutALibraryVersion_GivesNoWarningThatNeedsIt()
+    {
+        RecordRelease(new Dictionary<string, string>());
+        SetupReleaseCsproj(PackageReference("8.7.2"));
+        SetupEnvironmentVersion(Production, "9.0.0.0");
+
+        DeployWarnings? warnings = await CreateService().Get(Org, App, TagName, Production, CancellationToken.None);
+
+        Assert.NotNull(warnings);
+        Assert.Empty(warnings.Warnings);
+        Assert.Null(warnings.ReleaseAppLibVersion);
+        VerifyProjectFileNotRead();
+    }
+
+    [Fact]
+    public async Task Get_ReleaseFromBeforeTheRecord_ReadsTheProjectFile()
     {
         SetupReleaseCsproj(PackageReference("9.0.0-preview.10"));
         SetupEnvironmentVersion(Production, "8.7.2.0");
@@ -61,7 +95,52 @@ public class DeployWarningsServiceTests
         Assert.NotNull(warnings);
         Assert.Equal([DeployWarning.UpgradeToV9, DeployWarning.PrereleaseToProduction], warnings.Warnings);
         Assert.Equal("9.0.0-preview.10", warnings.ReleaseAppLibVersion);
-        Assert.Equal("8.7.2", warnings.EnvironmentAppLibVersion);
+    }
+
+    [Fact]
+    public async Task Get_ReleaseFromBeforeTheRecord_ReadsAVersionElement()
+    {
+        SetupReleaseCsproj(
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api">
+                  <Version>8.7.2</Version>
+                </PackageReference>
+              </ItemGroup>
+            </Project>
+            """
+        );
+        SetupEnvironmentVersion(Production, "9.0.0.0");
+
+        DeployWarnings? warnings = await CreateService().Get(Org, App, TagName, Production, CancellationToken.None);
+
+        Assert.NotNull(warnings);
+        Assert.Equal([DeployWarning.RollbackFromV9], warnings.Warnings);
+    }
+
+    [Fact]
+    public async Task Get_ReleaseFromBeforeTheRecord_VersionThatAConditionDecides_GivesNoWarningThatNeedsIt()
+    {
+        SetupReleaseCsproj(
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+                <PackageReference Include="Altinn.App.Api" Version="8.12.15" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(Configuration)' == 'Release'">
+                <PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.10" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        SetupEnvironmentVersion(Production, "8.7.2.0");
+
+        DeployWarnings? warnings = await CreateService().Get(Org, App, TagName, Production, CancellationToken.None);
+
+        Assert.NotNull(warnings);
+        Assert.Empty(warnings.Warnings);
+        Assert.Null(warnings.ReleaseAppLibVersion);
     }
 
     [Fact]
@@ -239,6 +318,7 @@ public class DeployWarningsServiceTests
             _giteaClient.Object,
             _appResourcesService.Object,
             _environmentsService.Object,
+            AcceptedReleases.Contract,
             _timeProvider,
             NullLogger<DeployWarningsService>.Instance
         );
@@ -251,6 +331,22 @@ public class DeployWarningsServiceTests
               </ItemGroup>
             </Project>
             """;
+
+    private void RecordRelease(IReadOnlyDictionary<string, string> record) =>
+        _release.BuildInputs = new ReleaseBuildInputsEntity { ReleaseRecord = new Dictionary<string, string>(record) };
+
+    private void VerifyProjectFileNotRead() =>
+        _giteaClient.Verify(
+            client =>
+                client.GetFileAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
 
     private void SetupReleaseCsproj(string content) =>
         _giteaClient

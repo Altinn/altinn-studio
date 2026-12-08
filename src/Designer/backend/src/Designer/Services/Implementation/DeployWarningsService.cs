@@ -1,10 +1,10 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Xml;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Clients.Interfaces;
-using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Helpers.Extensions;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Repository;
@@ -18,19 +18,21 @@ using NuGet.Versioning;
 namespace Altinn.Studio.Designer.Services.Implementation;
 
 /// <summary>
-/// Reads the version of the app libraries from the release's project file and from the app that runs in the
-/// environment, the same source the admin panel uses, and compares them with <see cref="DeployWarnings.For"/>.
+/// Reads the version of the app libraries from the release's record and from the app that runs in the environment,
+/// the same source the admin panel uses, and compares them with <see cref="DeployWarnings.For"/>.
 /// </summary>
 public sealed class DeployWarningsService(
     IReleaseRepository releaseRepository,
     IGiteaClient giteaClient,
     IAppResourcesService appResourcesService,
     IEnvironmentsService environmentsService,
+    AppContract contract,
     TimeProvider timeProvider,
     ILogger<DeployWarningsService> logger
 ) : IDeployWarningsService
 {
     private const string ProductionEnvironmentType = "production";
+    private const string AppProjectPath = "App/App.csproj";
 
     // The deploy confirmation waits for the warnings. An app that is down would otherwise hold it for the whole
     // timeout of the HTTP client.
@@ -56,12 +58,7 @@ public sealed class DeployWarningsService(
             return null;
         }
 
-        Task<SemanticVersion?> releaseVersion = GetReleaseAppLibVersion(
-            org,
-            app,
-            release.TargetCommitish,
-            cancellationToken
-        );
+        Task<SemanticVersion?> releaseVersion = GetReleaseAppLibVersion(org, app, release, cancellationToken);
         Task<SemanticVersion?> environmentVersion = GetEnvironmentAppLibVersion(org, app, envName, cancellationToken);
         await Task.WhenAll(releaseVersion, environmentVersion);
 
@@ -73,23 +70,33 @@ public sealed class DeployWarningsService(
         return DeployWarnings.For(await releaseVersion, await environmentVersion, toProduction);
     }
 
-    // A version that is not a literal in the project file, such as one from Directory.Packages.props, cannot be read
-    // here (issue #20309), and is then unknown.
+    // Designer records the version of the app libraries when it accepts a release. A release from before that has no
+    // record, so its version is read as accepting would read it from App/App.csproj alone. A version that a condition,
+    // another file or a central package version decides is then unknown (issue #20309).
     private async Task<SemanticVersion?> GetReleaseAppLibVersion(
         string org,
         string app,
-        string commit,
+        ReleaseEntity release,
         CancellationToken cancellationToken
     )
     {
-        FileSystemObject? appCsproj;
+        if (release.BuildInputs?.ReleaseRecord is { } record)
+        {
+            return
+                record.TryGetValue(contract.ImageLabels.FormsAppLibraryVersion, out string? recorded)
+                && SemanticVersion.TryParse(recorded, out SemanticVersion? version)
+                ? version
+                : null;
+        }
+
+        FileSystemObject? appProject;
         try
         {
-            appCsproj = await giteaClient.GetFileAsync(
+            appProject = await giteaClient.GetFileAsync(
                 org,
                 app,
-                PackageVersionHelper.AppCsprojPath,
-                commit,
+                AppProjectPath,
+                release.TargetCommitish,
                 cancellationToken
             );
         }
@@ -100,36 +107,36 @@ public sealed class DeployWarningsService(
                 "Could not fetch App.csproj for deploy warnings for {Org}/{App} at {Commit}.",
                 org.WithoutLineBreaks(),
                 app.WithoutLineBreaks(),
-                commit
+                release.TargetCommitish
             );
             return null;
         }
 
-        if (appCsproj?.Content is null)
+        if (appProject?.Content is null || !TryDecode(appProject.Content, out byte[]? content))
         {
             return null;
         }
 
+        var reader = new AppDescriptionReader();
+        reader.Read(ProjectFiles.AppProject, content);
+        return
+            reader.Build().AcceptRelease(contract) is ReleaseDecision.Accepted { Release.LibraryVersion: { } library }
+            && SemanticVersion.TryParse(library.Value, out SemanticVersion? accepted)
+            ? accepted
+            : null;
+    }
+
+    private static bool TryDecode(string base64, [NotNullWhen(true)] out byte[]? content)
+    {
         try
         {
-            return PackageVersionHelper.TryGetPackageVersionFromCsprojContent(
-                Convert.FromBase64String(appCsproj.Content),
-                PackageVersionHelper.AppLibPackageNames,
-                out SemanticVersion version
-            )
-                ? version
-                : null;
+            content = Convert.FromBase64String(base64);
+            return true;
         }
-        catch (Exception ex) when (ex is FormatException or XmlException)
+        catch (FormatException)
         {
-            logger.LogWarning(
-                ex,
-                "Could not read App.csproj for deploy warnings for {Org}/{App} at {Commit}.",
-                org.WithoutLineBreaks(),
-                app.WithoutLineBreaks(),
-                commit
-            );
-            return null;
+            content = null;
+            return false;
         }
     }
 
@@ -154,5 +161,13 @@ public sealed class DeployWarningsService(
             // Such as an app that does not run in the environment, or does not answer.
             return null;
         }
+    }
+
+    private sealed class ProjectFiles : AppSource
+    {
+        public static AppFilePath AppProject { get; } =
+            TryCreatePath(AppProjectPath, out AppFilePath? path)
+                ? path
+                : throw new InvalidOperationException($"{AppProjectPath} is not a path in an app.");
     }
 }
