@@ -45,6 +45,7 @@ from agents.core import (
     run_loop,
 )
 from agents.graph.state import AgentState
+from agents.services.designer import ChangeDelivery, ChangeDeliveryError, deliver_changes
 from agents.services.events import AgentEvent, permission_broker, sink
 from agents.services.git import git_ops
 from shared.utils.langfuse_utils import get_current_trace_id
@@ -258,7 +259,7 @@ async def handle(state: AgentState) -> AgentState:
         return state
     unsaved_files = _unsaved_files(ctx)
     _fail_if_unsaved(state, unsaved_files)
-    _emit_workflow_completion(state, result, ctx, unsaved_files=unsaved_files)
+    await _emit_workflow_completion(state, result, ctx, unsaved_files=unsaved_files)
     return state
 
 
@@ -273,9 +274,12 @@ def _fail_if_unsaved(state: AgentState, unsaved_files: list[str]) -> None:
     The model can say that the task is complete, also if the edits are not saved. A run that already failed also
     gets the note, so that the trace output shows each run that ends with edits that are not saved.
     """
-    if not unsaved_files:
-        return
-    note = f"The assistant did not save its edits to these files: {', '.join(unsaved_files)}"
+    if unsaved_files:
+        _fail(state, f"The assistant did not save its edits to these files: {', '.join(unsaved_files)}")
+
+
+def _fail(state: AgentState, note: str) -> None:
+    """Make the run fail, and add the note to the notes of a run that already failed."""
     if state.tests_passed:
         state.tests_passed = False
         state.verify_notes = [note]
@@ -307,6 +311,43 @@ def _change_set(ctx: LoopContext) -> list[git_ops.FileChange]:
     except OSError, subprocess.SubprocessError:
         log.exception("Cannot read the saved changes of session %s", ctx.session_id)
         return []
+
+
+_DELIVERY_FAILED = "Jeg fikk ikke lagt inn endringene i appen. Be meg om dem igjen om litt."
+
+
+async def _deliver_change_set(state: AgentState, change_set: list[git_ops.FileChange]) -> ChangeDelivery:
+    """Send the saved changes to Designer, which writes them into the app.
+
+    An experiment run has no thread in Designer. The bench reads the change set
+    from the session status and writes it into its copy of the app, as Designer
+    does.
+    """
+    if not change_set:
+        return ChangeDelivery(files_changed=[], notice=None)
+    if state.experiment is not None:
+        sink.record_change_set(state.session_id, change_set)
+        return ChangeDelivery(files_changed=[change["path"] for change in change_set], notice=None)
+    if not state.designer_api_key or not state.branch:
+        return _lost(state, "The run has no API key or branch for Designer.")
+    try:
+        return await deliver_changes(
+            org=state.repo_owner,
+            app=state.app_name,
+            thread_id=state.session_id,
+            branch=state.branch,
+            changes=change_set,
+            api_key=state.designer_api_key,
+        )
+    except ChangeDeliveryError as exc:
+        return _lost(state, str(exc))
+
+
+def _lost(state: AgentState, reason: str) -> ChangeDelivery:
+    """The app does not get the saved changes. The run fails, so the trace output shows it."""
+    log.error("Designer did not get the changes of session %s: %s", state.session_id, reason)
+    _fail(state, f"Designer did not get the saved changes: {reason}")
+    return ChangeDelivery(files_changed=[], notice=_DELIVERY_FAILED)
 
 
 def _augment_goal_for_missing_spec(state: AgentState) -> str:
@@ -480,31 +521,34 @@ def _turn_carried_attachment_content(state: AgentState) -> bool:
     return bool(state.attachments) or state.form_spec is not None
 
 
-def _emit_workflow_completion(
+async def _emit_workflow_completion(
     state: AgentState,
     result: LoopResult,
     ctx: LoopContext,
     *,
     unsaved_files: list[str],
 ) -> None:
-    """Send the final `assistant_message` and `done`.
+    """Send the change set to Designer, then the final `assistant_message` and `done`.
 
     Without these two events, the frontend shows empty bubbles and does not
-    end the run. Designer writes `changes` into the app and sends the browser
-    only the paths, as `filesChanged`.
+    end the run. Designer writes the change set before the answer goes out,
+    so the answer can say what happened to the changes. `filesChanged` names
+    the files that Designer wrote.
     """
-    change_set = _change_set(ctx)
-    changes = _changes_sentence(unsaved_files, saved=bool(change_set))
+    delivery = await _deliver_change_set(state, _change_set(ctx))
+    changes = _changes_sentence(unsaved_files, delivery=delivery)
     summary, security_notice = _extract_security_notice(_final_summary_text(result, changes=changes))
     if unsaved_files and result.reason is TerminationReason.COMPLETED:
         # The model can say that the change is done when the edits are not
         # saved. Thus the answer ends with the data from git.
         summary = f"{summary}\n\n{changes}"
+    if delivery.notice and delivery.notice not in summary:
+        # The model wrote its text before Designer got the changes.
+        summary = f"{summary}\n\n{delivery.notice}"
     message_data = {
         "author": "assistant",
         "content": summary,
-        "changes": change_set,
-        "branch": state.branch,
+        "filesChanged": delivery.files_changed,
         "sources": _sources_the_user_can_open(ctx),
     }
     if security_notice:
@@ -593,19 +637,22 @@ def _strip_sources_line(text: str) -> str:
     return _SOURCES_LINE_RE.sub("", text)
 
 
-def _changes_sentence(unsaved_files: list[str], *, saved: bool) -> str:
+def _changes_sentence(unsaved_files: list[str], *, delivery: ChangeDelivery) -> str:
     """Tell the user if the changes are saved.
 
     A run that stopped before the end has no text from the model, thus the
     sentence is the only report. A completed run gets the sentence after the
     text of the model if edits are not saved. The sentence gives only the
     file names, which git shows. The model tells the user why, for example
-    that the validation failed.
+    that the validation failed. If Designer wrote nothing, its sentence says
+    why.
     """
     if unsaved_files:
         files = _norwegian_list([f"`{path}`" for path in unsaved_files])
         return f"Endringene i {files} er ikke lagret."
-    if saved:
+    if delivery.notice:
+        return delivery.notice
+    if delivery.files_changed:
         return "Endringene jeg rakk å gjøre, er lagt inn i appen. Du kan se over dem og dele dem når du vil."
     return "Jeg gjorde ingen endringer."
 

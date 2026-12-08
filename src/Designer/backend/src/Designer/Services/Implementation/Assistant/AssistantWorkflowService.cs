@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Evaluators;
+using Altinn.Studio.Designer.Hubs.EntityUpdate;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.ApiKey;
 using Altinn.Studio.Designer.Models.Assistant;
@@ -13,6 +15,7 @@ using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Interfaces.Assistant;
 using Altinn.Studio.Designer.Services.Models;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.Studio.Designer.Services.Implementation.Assistant;
@@ -24,6 +27,7 @@ internal sealed class AssistantWorkflowService(
     IApiKeyService apiKeyService,
     IAssistantServiceClient assistantClient,
     IAssistantWorkingCopy workingCopy,
+    IHubContext<EntityUpdatedHub, IEntityUpdateClient> entityUpdatedHubContext,
     TimeProvider timeProvider,
     ILogger<AssistantWorkflowService> logger
 ) : IAssistantWorkflowService
@@ -143,6 +147,49 @@ internal sealed class AssistantWorkflowService(
         return AssistantWorkflowStatus.Success;
     }
 
+    public async Task<AssistantChangesResult> ApplyChanges(
+        AltinnRepoEditingContext editingContext,
+        Guid threadId,
+        ApplyAssistantChangesRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        SessionAccess access = await CheckAccess(editingContext, threadId, cancellationToken);
+        if (!access.IsGranted)
+        {
+            return new AssistantChangesResult(access.Status, null);
+        }
+
+        AssistantChangeSetOutcome outcome;
+        try
+        {
+            outcome = await workingCopy.Apply(editingContext, request.Branch, request.Changes, cancellationToken);
+        }
+        catch (ArgumentException ex)
+        {
+            // The file APIs refuse a path outside the repository, in its git folder or through a link.
+            logger.LogWarning(ex, "Refused the changes of session {SessionId}", threadId);
+            return new AssistantChangesResult(AssistantWorkflowStatus.InvalidChanges, null);
+        }
+
+        logger.LogInformation(
+            "Changes of session {SessionId} for {Developer}: {Outcome}",
+            threadId,
+            editingContext.Developer,
+            outcome.GetType().Name
+        );
+        if (outcome is not AssistantChangeSetOutcome.Applied)
+        {
+            return new AssistantChangesResult(AssistantWorkflowStatus.Success, new([], Notice(outcome)));
+        }
+
+        await NotifyAppTabs(editingContext);
+        return new AssistantChangesResult(
+            AssistantWorkflowStatus.Success,
+            new([.. request.Changes.Select(change => change.Path)], null)
+        );
+    }
+
     // The assistant service sends the developer's events on the connection that registered a session last. After a
     // restart of the assistant service or of the replica that had that connection, no connection gets the events
     // until a command registers a session again.
@@ -153,20 +200,10 @@ internal sealed class AssistantWorkflowService(
         CancellationToken cancellationToken
     )
     {
-        string? costOrg = await canUseAiAssistantEvaluator.ResolveCostOrg(editingContext.Org, editingContext.Repo);
-        if (costOrg is null)
+        SessionAccess access = await CheckAccess(editingContext, threadId, cancellationToken);
+        if (!access.IsGranted)
         {
-            logger.LogWarning(
-                "User {Developer} was denied assistant access for org {Org}",
-                editingContext.Developer,
-                editingContext.Org
-            );
-            return SessionAccess.Refused(AssistantWorkflowStatus.Forbidden);
-        }
-
-        if (!await chatService.ThreadBelongsToDeveloperAsync(threadId, editingContext, cancellationToken))
-        {
-            return SessionAccess.Refused(AssistantWorkflowStatus.NotFound);
+            return access;
         }
 
         try
@@ -187,7 +224,72 @@ internal sealed class AssistantWorkflowService(
             );
         }
 
+        return access;
+    }
+
+    private async Task<SessionAccess> CheckAccess(
+        AltinnRepoEditingContext editingContext,
+        Guid threadId,
+        CancellationToken cancellationToken
+    )
+    {
+        string? costOrg = await canUseAiAssistantEvaluator.ResolveCostOrg(editingContext.Org, editingContext.Repo);
+        if (costOrg is null)
+        {
+            logger.LogWarning(
+                "User {Developer} was denied assistant access for org {Org}",
+                editingContext.Developer,
+                editingContext.Org
+            );
+            return SessionAccess.Refused(AssistantWorkflowStatus.Forbidden);
+        }
+
+        if (!await chatService.ThreadBelongsToDeveloperAsync(threadId, editingContext, cancellationToken))
+        {
+            return SessionAccess.Refused(AssistantWorkflowStatus.NotFound);
+        }
+
         return SessionAccess.Granted(costOrg);
+    }
+
+    /// <summary>
+    /// Tells each tab of the developer to read the app again, so the editors and the count of changes to share show
+    /// the assistant's changes.
+    /// </summary>
+    private async Task NotifyAppTabs(AltinnRepoEditingContext editingContext)
+    {
+        try
+        {
+            await entityUpdatedHubContext
+                .Clients.Group(editingContext.Developer)
+                .EntityUpdated(new EntityUpdated(EntityConstants.AppFiles, editingContext.Org, editingContext.Repo));
+        }
+        catch (Exception ex)
+        {
+            // The changes are in the working copy, so the answer must not say otherwise.
+            logger.LogError(
+                ex,
+                "Failed to tell the tabs of {Developer} that the app changed",
+                editingContext.Developer
+            );
+        }
+    }
+
+    private static string? Notice(AssistantChangeSetOutcome outcome) =>
+        outcome switch
+        {
+            AssistantChangeSetOutcome.BranchChanged =>
+                "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet.",
+            AssistantChangeSetOutcome.Conflict conflict =>
+                $"Jeg la ikke inn endringene i appen, fordi du endret {NorwegianList(conflict.Files)} "
+                    + "mens jeg jobbet. Be meg om endringene igjen hvis du fortsatt vil ha dem.",
+            _ => null,
+        };
+
+    private static string NorwegianList(IReadOnlyList<string> paths)
+    {
+        string[] items = [.. paths.Select(path => $"`{path}`")];
+        return items.Length < 2 ? string.Concat(items) : $"{string.Join(", ", items[..^1])} og {items[^1]}";
     }
 
     private static async Task<IReadOnlyList<AssistantWorkflowAttachment>> ReadAttachments(

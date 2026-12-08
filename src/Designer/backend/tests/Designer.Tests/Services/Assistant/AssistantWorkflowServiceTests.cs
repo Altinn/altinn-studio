@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Evaluators;
+using Altinn.Studio.Designer.Hubs.EntityUpdate;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.ApiKey;
 using Altinn.Studio.Designer.Models.Assistant;
@@ -13,6 +15,7 @@ using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Interfaces.Assistant;
 using Altinn.Studio.Designer.Services.Models;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -28,9 +31,12 @@ public class AssistantWorkflowServiceTests
     private const string StartCommand = "start";
     private const string CancelCommand = "cancel";
     private const string PermissionCommand = "permission";
+    private const string ChangesCommand = "changes";
 
     private static readonly DateTimeOffset s_now = new(2026, 11, 12, 10, 0, 0, TimeSpan.Zero);
     private static readonly AssistantWorkflowFile s_layout = new("App/ui/layouts/Side1.json", [0xEF, 0xBB, 0xBF]);
+    private static readonly AssistantFileChange s_layoutChange = new("App/ui/layouts/Side1.json", "abc", [0x7B, 0x7D]);
+    private static readonly AssistantFileChange s_textsChange = new("App/config/texts/resource.nb.json", "def", null);
 
     private readonly Guid _threadId = Guid.NewGuid();
     private readonly Mock<IChatService> _chatServiceMock = new();
@@ -39,6 +45,7 @@ public class AssistantWorkflowServiceTests
     private readonly Mock<IApiKeyService> _apiKeyServiceMock = new();
     private readonly Mock<IAssistantServiceClient> _assistantClientMock = new();
     private readonly Mock<IAssistantWorkingCopy> _workingCopyMock = new();
+    private readonly Mock<IEntityUpdateClient> _entityUpdateClientMock = new();
     private readonly List<string> _calls = [];
 
     private AssistantWorkflowStartRequest _sentStartRequest;
@@ -222,10 +229,95 @@ public class AssistantWorkflowServiceTests
         );
     }
 
+    [Fact]
+    public async Task ApplyChanges_WritesTheChangesAndTellsTheTabsOfTheApp()
+    {
+        SetupApply(new AssistantChangeSetOutcome.Applied());
+
+        AssistantChangesResult result = await ApplyChanges();
+
+        Assert.Equal(AssistantWorkflowStatus.Success, result.Status);
+        Assert.Equal([s_layoutChange.Path, s_textsChange.Path], result.Response.FilesChanged);
+        Assert.Null(result.Response.Notice);
+        _workingCopyMock.Verify(
+            w =>
+                w.Apply(
+                    EditingContext(),
+                    "master",
+                    It.Is<IReadOnlyList<AssistantFileChange>>(changes =>
+                        changes.SequenceEqual(new[] { s_layoutChange, s_textsChange })
+                    ),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+        _entityUpdateClientMock.Verify(
+            c => c.EntityUpdated(new EntityUpdated(EntityConstants.AppFiles, Org, App)),
+            Times.Once
+        );
+        // The change set comes when the run has ended, so no events of the run are left to get.
+        _webSocketServiceMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ApplyChanges_NamesTheFilesThatTheDeveloperChangedWhileTheAssistantWorked()
+    {
+        SetupApply(new AssistantChangeSetOutcome.Conflict([s_layoutChange.Path, s_textsChange.Path]));
+
+        AssistantChangesResult result = await ApplyChanges();
+
+        Assert.Equal(AssistantWorkflowStatus.Success, result.Status);
+        Assert.Empty(result.Response.FilesChanged);
+        Assert.Equal(
+            "Jeg la ikke inn endringene i appen, fordi du endret `App/ui/layouts/Side1.json` og "
+                + "`App/config/texts/resource.nb.json` mens jeg jobbet. Be meg om endringene igjen hvis du fortsatt "
+                + "vil ha dem.",
+            result.Response.Notice
+        );
+        _entityUpdateClientMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ApplyChanges_SaysWhyItWroteNothing_WhenTheDeveloperSwitchedBranch()
+    {
+        SetupApply(new AssistantChangeSetOutcome.BranchChanged());
+
+        AssistantChangesResult result = await ApplyChanges();
+
+        Assert.Empty(result.Response.FilesChanged);
+        Assert.Equal(
+            "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet.",
+            result.Response.Notice
+        );
+        _entityUpdateClientMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ApplyChanges_RefusesAChangeSetWithAPathThatTheFileApisRefuse()
+    {
+        _workingCopyMock
+            .Setup(w =>
+                w.Apply(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<string>(),
+                    It.IsAny<IReadOnlyList<AssistantFileChange>>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(new ArgumentException("Git metadata is not accessible through file APIs."));
+
+        AssistantChangesResult result = await ApplyChanges();
+
+        Assert.Equal(AssistantWorkflowStatus.InvalidChanges, result.Status);
+        Assert.Null(result.Response);
+        _entityUpdateClientMock.VerifyNoOtherCalls();
+    }
+
     [Theory]
     [InlineData(StartCommand)]
     [InlineData(CancelCommand)]
     [InlineData(PermissionCommand)]
+    [InlineData(ChangesCommand)]
     public async Task Command_ReturnsForbidden_WhenDeveloperHasNoAssistantAccess(string command)
     {
         SetupCostOrg(Org, resolvedCostOrg: null);
@@ -240,6 +332,7 @@ public class AssistantWorkflowServiceTests
     [InlineData(StartCommand)]
     [InlineData(CancelCommand)]
     [InlineData(PermissionCommand)]
+    [InlineData(ChangesCommand)]
     public async Task Command_ReturnsNotFound_WhenDeveloperDoesNotOwnTheThread(string command)
     {
         var status = await RunCommand(command, EditingContext(developer: "otherUser"));
@@ -319,8 +412,32 @@ public class AssistantWorkflowServiceTests
                 granted: true,
                 CancellationToken.None
             ),
+            ChangesCommand => (await ApplyChanges(editingContext)).Status,
             _ => throw new ArgumentOutOfRangeException(nameof(command), command, null),
         };
+    }
+
+    private Task<AssistantChangesResult> ApplyChanges(AltinnRepoEditingContext editingContext = null) =>
+        CreateService()
+            .ApplyChanges(
+                editingContext ?? EditingContext(),
+                _threadId,
+                new ApplyAssistantChangesRequest { Branch = "master", Changes = [s_layoutChange, s_textsChange] },
+                CancellationToken.None
+            );
+
+    private void SetupApply(AssistantChangeSetOutcome outcome)
+    {
+        _workingCopyMock
+            .Setup(w =>
+                w.Apply(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<string>(),
+                    It.IsAny<IReadOnlyList<AssistantFileChange>>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(outcome);
     }
 
     private void SetupCostOrg(string org, string resolvedCostOrg)
@@ -348,6 +465,17 @@ public class AssistantWorkflowServiceTests
         _assistantClientMock.VerifyNoOtherCalls();
         _webSocketServiceMock.VerifyNoOtherCalls();
         _apiKeyServiceMock.VerifyNoOtherCalls();
+        _workingCopyMock.Verify(
+            w =>
+                w.Apply(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<string>(),
+                    It.IsAny<IReadOnlyList<AssistantFileChange>>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+        _entityUpdateClientMock.VerifyNoOtherCalls();
     }
 
     private static AltinnRepoEditingContext EditingContext(string developer = Developer) =>
@@ -368,15 +496,22 @@ public class AssistantWorkflowServiceTests
             ContentType = contentType,
         };
 
-    private AssistantWorkflowService CreateService() =>
-        new(
+    private AssistantWorkflowService CreateService()
+    {
+        var entityUpdateClients = new Mock<IHubClients<IEntityUpdateClient>>();
+        entityUpdateClients.Setup(c => c.Group(Developer)).Returns(_entityUpdateClientMock.Object);
+        var entityUpdatedHubContext = new Mock<IHubContext<EntityUpdatedHub, IEntityUpdateClient>>();
+        entityUpdatedHubContext.Setup(h => h.Clients).Returns(entityUpdateClients.Object);
+        return new(
             _chatServiceMock.Object,
             _canUseAiAssistantEvaluatorMock.Object,
             _webSocketServiceMock.Object,
             _apiKeyServiceMock.Object,
             _assistantClientMock.Object,
             _workingCopyMock.Object,
+            entityUpdatedHubContext.Object,
             new FakeTimeProvider(s_now),
             NullLogger<AssistantWorkflowService>.Instance
         );
+    }
 }

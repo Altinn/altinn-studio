@@ -34,7 +34,9 @@ from agents.graph.nodes.agentic_loop_node import (
     handle,
 )
 from agents.graph.state import AgentState
+from agents.services.designer import ChangeDelivery, ChangeDeliveryError
 from agents.services.git import git_ops
+from shared.models.experiment import ExperimentContext
 
 from .git_repo import git, write_files
 
@@ -272,7 +274,7 @@ class TestStoppedRunSummary:
 
 
 def test_the_changes_sentence_names_every_changed_file_in_a_norwegian_list():
-    sentence = _changes_sentence(["a.json", "b.json", "c.json"], saved=False)
+    sentence = _changes_sentence(["a.json", "b.json", "c.json"], delivery=ChangeDelivery(files_changed=[], notice=None))
 
     assert sentence == "Endringene i `a.json`, `b.json` og `c.json` er ikke lagret."
 
@@ -352,7 +354,7 @@ class _SinkStub:
 
 
 class TestEmitWorkflowCompletion:
-    def _emit(self, monkeypatch, trace_id, state_trace_id=None, sources=None):
+    async def _emit(self, monkeypatch, trace_id, state_trace_id=None, sources=None):
         stub = _SinkStub()
         monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.sink", stub)
         monkeypatch.setattr(
@@ -370,15 +372,15 @@ class TestEmitWorkflowCompletion:
             ctx.extras["sources"] = sources
         state = _state()
         state.trace_id = state_trace_id
-        _emit_workflow_completion(state, result, ctx, unsaved_files=[])
+        await _emit_workflow_completion(state, result, ctx, unsaved_files=[])
         return next(e for e in stub.events if e.type == "assistant_message")
 
-    def test_the_chat_lists_no_skill_as_a_source(self, monkeypatch):
+    async def test_the_chat_lists_no_skill_as_a_source(self, monkeypatch):
         """A skill is the assistant's own text. A source in the chat must be one that the user can open."""
         page = {"title": "Datamodeller", "url": "https://docs.altinn.studio/nb/altinn-studio/v8/", "kind": "docs"}
         skill = {"title": "studio-data-model", "kind": "skill"}
 
-        message = self._emit(monkeypatch, trace_id=None, sources=[skill, page])
+        message = await self._emit(monkeypatch, trace_id=None, sources=[skill, page])
 
         assert message.data["sources"] == [page]
 
@@ -395,20 +397,20 @@ class TestEmitWorkflowCompletion:
         assert state.assistant_response is not None
         assert state.assistant_response["sources"] == [skill]
 
-    def test_assistant_message_carries_trace_id(self, monkeypatch):
-        message = self._emit(monkeypatch, trace_id="trace-123")
+    async def test_assistant_message_carries_trace_id(self, monkeypatch):
+        message = await self._emit(monkeypatch, trace_id="trace-123")
         assert message.data["traceId"] == "trace-123"
 
-    def test_assistant_message_omits_trace_id_when_tracing_is_off(self, monkeypatch):
-        message = self._emit(monkeypatch, trace_id=None)
+    async def test_assistant_message_omits_trace_id_when_tracing_is_off(self, monkeypatch):
+        message = await self._emit(monkeypatch, trace_id=None)
         assert "traceId" not in message.data
 
-    def test_trace_id_captured_on_state_survives_a_lost_otel_context(self, monkeypatch):
-        message = self._emit(monkeypatch, trace_id=None, state_trace_id="trace-root")
+    async def test_trace_id_captured_on_state_survives_a_lost_otel_context(self, monkeypatch):
+        message = await self._emit(monkeypatch, trace_id=None, state_trace_id="trace-root")
         assert message.data["traceId"] == "trace-root"
 
-    def test_state_trace_id_takes_precedence_over_the_live_lookup(self, monkeypatch):
-        message = self._emit(monkeypatch, trace_id="trace-live", state_trace_id="trace-root")
+    async def test_state_trace_id_takes_precedence_over_the_live_lookup(self, monkeypatch):
+        message = await self._emit(monkeypatch, trace_id="trace-live", state_trace_id="trace-root")
         assert message.data["traceId"] == "trace-root"
 
 
@@ -493,7 +495,7 @@ class TestHandle:
         assert captured["ctx"].allow_app_changes is False
         assert "read-only mode" in captured["system_prompt"]
         message_events = [e for e in seen if e.type == "assistant_message"]
-        assert message_events[0].data["changes"] == []
+        assert message_events[0].data["filesChanged"] == []
 
     async def test_conversation_history_is_threaded_into_loop(self, monkeypatch, repo):
         from agents.graph.state import ConversationMessage
@@ -551,8 +553,11 @@ class TestHandle:
             "agents.graph.nodes.agentic_loop_node.sink.add_to_conversation_history",
             lambda sid, role, text: None,
         )
+        monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.deliver_changes", _Designer())
 
-        await handle(_state(repo_path=str(repo), start_commit=_baseline(repo)))
+        await handle(
+            _state(repo_path=str(repo), start_commit=_baseline(repo), designer_api_key="run-key", branch="master")
+        )
 
         assert seen[-2].type == "assistant_message"
         assert seen[-2].data["content"] == "Added email field."
@@ -583,13 +588,34 @@ class TestHandle:
         assert "adapter exploded" in result.verify_notes[0]
 
 
-def _patch_loop(monkeypatch, fake_run_loop):
+class _Designer:
+    """Takes each change set as Designer does. Without a notice or an error, the developer changed nothing while the
+    assistant worked, so Designer writes all of the change set."""
+
+    def __init__(self, *, notice: str | None = None, error: Exception | None = None):
+        self.notice = notice
+        self.error = error
+        self.calls: list[dict[str, Any]] = []
+
+    async def __call__(self, **request: Any) -> ChangeDelivery:
+        self.calls.append(request)
+        if self.error is not None:
+            raise self.error
+        if self.notice is not None:
+            return ChangeDelivery(files_changed=[], notice=self.notice)
+        return ChangeDelivery(files_changed=[change["path"] for change in request["changes"]], notice=None)
+
+
+def _patch_loop(monkeypatch, fake_run_loop, designer: _Designer | None = None) -> _Designer:
     node = "agents.graph.nodes.agentic_loop_node."
+    designer = designer or _Designer()
     monkeypatch.setattr(node + "run_loop", fake_run_loop)
     monkeypatch.setattr(node + "build_adapter", lambda role: object())
     monkeypatch.setattr(node + "sink.send", lambda evt: None)
     monkeypatch.setattr(node + "sink.is_cancelled", lambda sid: False)
     monkeypatch.setattr(node + "sink.add_to_conversation_history", lambda sid, role, text: None)
+    monkeypatch.setattr(node + "deliver_changes", designer)
+    return designer
 
 
 _ORIGINAL = '{"data": {"layout": []}}'
@@ -609,7 +635,8 @@ def repo(tmp_path, monkeypatch) -> Path:
 
 
 def _saved_paths(message: dict) -> list[str]:
-    return [change["path"] for change in message["changes"]]
+    """The files that Designer wrote into the app."""
+    return message["filesChanged"]
 
 
 def _baseline(repo: Path) -> str:
@@ -680,13 +707,26 @@ def _loop_ending(reason: TerminationReason, **steps):
     return fake_run_loop
 
 
-async def _handle_events(monkeypatch, repo: Path, fake_run_loop, *, allow_app_changes: bool = True):
+async def _handle_events(
+    monkeypatch,
+    repo: Path,
+    fake_run_loop,
+    *,
+    allow_app_changes: bool = True,
+    designer: _Designer | None = None,
+    **state_overrides: Any,
+):
     """Run `handle` and return the final state, and the data of the final message and of `done`."""
     events: list = []
-    _patch_loop(monkeypatch, fake_run_loop)
+    _patch_loop(monkeypatch, fake_run_loop, designer)
     monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.sink.send", events.append)
 
-    state = _state(allow_app_changes=allow_app_changes, repo_path=str(repo), start_commit=_baseline(repo))
+    state = _state(
+        allow_app_changes=allow_app_changes,
+        repo_path=str(repo),
+        start_commit=_baseline(repo),
+        **{"designer_api_key": "run-key", "branch": "master", **state_overrides},
+    )
     state = await handle(state)
 
     message = next(e for e in events if e.type == "assistant_message")
@@ -709,7 +749,7 @@ class TestOnlyTheModelSaves:
         _, message, done = await _handle_events(monkeypatch, repo, _loop_ending(reason, edits=(_A,)))
 
         assert done["success"] is False
-        assert message["changes"] == []
+        assert message["filesChanged"] == []
         assert git_ops.uncommitted_files(str(repo)) == [_A]
 
 
@@ -894,23 +934,106 @@ class TestStoppedRunReportsWhatIsSaved:
         assert _NOTHING_CHANGED in content
 
 
-class TestChangeSetInFinalMessage:
+class TestChangeDelivery:
     """Designer writes the change set into the developer's app, if each file still has its baseline content."""
 
-    async def test_gives_back_the_branch_of_the_working_copy(self, monkeypatch, repo):
-        events: list = []
-        _patch_loop(monkeypatch, _loop_ending(TerminationReason.COMPLETED))
-        monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.sink.send", events.append)
+    async def test_sends_the_change_set_with_the_branch_and_the_key_of_the_run(self, monkeypatch, repo):
+        designer = _Designer()
 
-        await handle(_state(repo_path=str(repo), start_commit=_baseline(repo), branch="feature"))
+        _, message, _ = await _handle_events(
+            monkeypatch,
+            repo,
+            _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True),
+            designer=designer,
+            branch="feature",
+        )
 
-        assert next(e for e in events if e.type == "assistant_message").data["branch"] == "feature"
+        [request] = designer.calls
+        assert {key: value for key, value in request.items() if key != "changes"} == {
+            "org": "ttd",
+            "app": "test-app",
+            "thread_id": "sess-1",
+            "branch": "feature",
+            "api_key": "run-key",
+        }
+        assert [change["path"] for change in request["changes"]] == [_A]
+        assert message["filesChanged"] == [_A]
+        assert "changes" not in message and "branch" not in message
 
     @pytest.mark.parametrize("steps", [{}, {"edits": (_A,)}, {"undone": (_A,)}])
-    async def test_is_empty_when_nothing_is_saved(self, monkeypatch, repo, steps):
-        _, message, _ = await _handle_events(monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, **steps))
+    async def test_sends_nothing_when_nothing_is_saved(self, monkeypatch, repo, steps):
+        designer = _Designer()
 
-        assert message["changes"] == []
+        _, message, _ = await _handle_events(
+            monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, **steps), designer=designer
+        )
+
+        assert designer.calls == []
+        assert message["filesChanged"] == []
+
+    async def test_the_answer_ends_with_the_sentence_of_designer_when_designer_wrote_nothing(self, monkeypatch, repo):
+        notice = "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet."
+
+        _, message, _ = await _handle_events(
+            monkeypatch,
+            repo,
+            _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True),
+            designer=_Designer(notice=notice),
+        )
+
+        assert message["content"] == f"Ferdig.\n\n{notice}"
+        assert message["filesChanged"] == []
+
+    async def test_a_stopped_run_gives_the_sentence_of_designer_instead_of_the_saved_changes(self, monkeypatch, repo):
+        notice = "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet."
+
+        _, message, _ = await _handle_events(
+            monkeypatch,
+            repo,
+            _loop_ending(TerminationReason.STUCK, edits=(_A,), model_saves=True),
+            designer=_Designer(notice=notice),
+        )
+
+        assert message["content"].count(notice) == 1
+        assert _SAVED not in message["content"]
+
+    async def test_the_answer_says_that_the_app_lacks_the_changes_when_designer_does_not_take_them(
+        self, monkeypatch, repo
+    ):
+        state, message, done = await _handle_events(
+            monkeypatch,
+            repo,
+            _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True),
+            designer=_Designer(error=ChangeDeliveryError("Designer refused the changes (HTTP 404).")),
+        )
+
+        assert message["content"] == f"Ferdig.\n\n{node._DELIVERY_FAILED}"
+        assert message["filesChanged"] == []
+        assert done["success"] is False
+        assert state.verify_notes == [
+            "Designer did not get the saved changes: Designer refused the changes (HTTP 404)."
+        ]
+
+    async def test_an_experiment_run_keeps_the_change_set_for_the_bench(self, monkeypatch, repo):
+        designer = _Designer()
+        kept: dict[str, list] = {}
+        monkeypatch.setattr(
+            "agents.graph.nodes.agentic_loop_node.sink.record_change_set",
+            lambda session_id, changes: kept.update({session_id: changes}),
+        )
+        experiment = ExperimentContext(experimentId="e", experimentName="run", datasetId="d", itemId="i")
+
+        _, message, _ = await _handle_events(
+            monkeypatch,
+            repo,
+            _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True),
+            designer=designer,
+            experiment=experiment,
+        )
+
+        assert designer.calls == []
+        assert [change["path"] for change in kept["sess-1"]] == [_A]
+        assert message["filesChanged"] == [_A]
 
 
 class TestCurrentRequestFraming:

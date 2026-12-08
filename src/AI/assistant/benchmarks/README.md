@@ -5,7 +5,8 @@ This is the only eval that builds a real app. For each app template, `Benchmarks
 1. The runner makes a new app from the template in [src/App/template](../../../App/template) and pushes it to the
    local Gitea.
 2. The runner sends the files of the app to the assistant, which builds the app that the item asks for.
-3. The runner writes the change set of the answer into its own clone, as Designer does, and scores the files.
+3. The runner reads the change set from the session status, writes it into its own clone, as Designer does, and scores
+   the files. The agent keeps the change set there because a bench run has no thread in Designer.
 
 A run takes many minutes, so `check` runs it only with `--include-e2e`. [EVALS.md](EVALS.md) is the entry point to
 the workbench.

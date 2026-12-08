@@ -1,11 +1,15 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.Models.Assistant;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Interfaces.Assistant;
 using Altinn.Studio.Designer.Services.Models;
@@ -177,8 +181,144 @@ public class AssistantWorkflowControllerTests
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
+    [Fact]
+    public async Task ApplyChanges_ApiKeyCaller_GetsWhatDesignerDidWithTheChangeSet()
+    {
+        ApplyAssistantChangesRequest receivedRequest = null;
+        _workflowServiceMock
+            .Setup(s =>
+                s.ApplyChanges(
+                    AltinnRepoEditingContext.FromOrgRepoDeveloper(Org, App, Developer),
+                    _threadId,
+                    It.IsAny<ApplyAssistantChangesRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<AltinnRepoEditingContext, Guid, ApplyAssistantChangesRequest, CancellationToken>(
+                (_, _, request, _) => receivedRequest = request
+            )
+            .ReturnsAsync(
+                new AssistantChangesResult(
+                    AssistantWorkflowStatus.Success,
+                    new AssistantChangesResponse(["App/ui/layouts/Side1.json"], null)
+                )
+            );
+        using HttpClient apiKeyClient = CreateTestClientWithAuthHandler<ApiKeyTestAuthHandler>();
+
+        using var response = await apiKeyClient.PostAsync(ChangesUrl(), CreateChangeSet());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        JsonNode body = JsonNode.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(
+            ["App/ui/layouts/Side1.json"],
+            body!["filesChanged"]!.AsArray().Select(path => path!.GetValue<string>())
+        );
+        Assert.Null(body["notice"]);
+        Assert.Equal("master", receivedRequest.Branch);
+        Assert.Equal(
+            [
+                new AssistantFileChange("App/ui/layouts/Side1.json", "abc", [0x7B, 0x7D]),
+                new AssistantFileChange("App/old.json", "def", null),
+            ],
+            receivedRequest.Changes,
+            new AssistantFileChangeComparer()
+        );
+    }
+
+    [Fact]
+    public async Task ApplyChanges_SignedInCallerWithoutAntiforgeryToken_IsRejected()
+    {
+        using HttpClient clientWithoutAntiforgeryToken = CreateTestClientWithAuthHandler<TestAuthHandler>();
+
+        using var response = await clientWithoutAntiforgeryToken.PostAsync(ChangesUrl(), CreateChangeSet());
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        _workflowServiceMock.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(AssistantWorkflowStatus.Forbidden, HttpStatusCode.Forbidden)]
+    [InlineData(AssistantWorkflowStatus.NotFound, HttpStatusCode.NotFound)]
+    [InlineData(AssistantWorkflowStatus.InvalidChanges, HttpStatusCode.BadRequest)]
+    public async Task ApplyChanges_ReturnsTheStatusOfARefusedChangeSet(
+        AssistantWorkflowStatus status,
+        HttpStatusCode expectedStatusCode
+    )
+    {
+        _workflowServiceMock
+            .Setup(s =>
+                s.ApplyChanges(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    _threadId,
+                    It.IsAny<ApplyAssistantChangesRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new AssistantChangesResult(status, null));
+        using HttpClient apiKeyClient = CreateTestClientWithAuthHandler<ApiKeyTestAuthHandler>();
+
+        using var response = await apiKeyClient.PostAsync(ChangesUrl(), CreateChangeSet());
+
+        Assert.Equal(expectedStatusCode, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/cancel")]
+    [InlineData("/permission")]
+    public async Task WorkflowCommand_ApiKeyCaller_IsForbidden(string action)
+    {
+        // The assistant service has the API key of the run, which must not start or steer runs.
+        using HttpClient apiKeyClient = CreateTestClientWithAuthHandler<ApiKeyTestAuthHandler>();
+
+        using var response = await apiKeyClient.PostAsync(
+            WorkflowUrl(action),
+            JsonContent.Create(new { requestId = "request-1", granted = true })
+        );
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        _workflowServiceMock.VerifyNoOtherCalls();
+    }
+
     private string WorkflowUrl(string action = "") =>
         $"designer/api/{Org}/{App}/assistant/threads/{_threadId}/workflow{action}";
+
+    private string ChangesUrl() => $"designer/api/{Org}/{App}/assistant/threads/{_threadId}/changes";
+
+    private static JsonContent CreateChangeSet() =>
+        JsonContent.Create(
+            new
+            {
+                branch = "master",
+                changes = new object[]
+                {
+                    new
+                    {
+                        path = "App/ui/layouts/Side1.json",
+                        baseSha256 = "abc",
+                        dataBase64 = "e30=",
+                    },
+                    new
+                    {
+                        path = "App/old.json",
+                        baseSha256 = "def",
+                        dataBase64 = (string)null,
+                    },
+                },
+            }
+        );
+
+    // A record compares an array by reference, so the comparer compares the content.
+    private sealed class AssistantFileChangeComparer : IEqualityComparer<AssistantFileChange>
+    {
+        public bool Equals(AssistantFileChange x, AssistantFileChange y) =>
+            x.Path == y.Path
+            && x.BaseSha256 == y.BaseSha256
+            && (x.Content ?? []).SequenceEqual(y.Content ?? [])
+            && (x.Content is null) == (y.Content is null);
+
+        public int GetHashCode(AssistantFileChange obj) => obj.Path.GetHashCode();
+    }
 
     private static MultipartFormDataContent CreateStartForm(
         params (string FileName, string ContentType, int Length)[] attachments

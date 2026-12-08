@@ -9,7 +9,7 @@ namespace Altinn.Studio.Designer.Models.Assistant;
 /// <param name="Path">The path relative to the repository, with forward slashes.</param>
 /// <param name="BaseSha256">The SHA-256 of the file that the assistant started from, or null for a new file.</param>
 /// <param name="Content">The new content, or null for a deleted file.</param>
-internal sealed record AssistantFileChange(
+public sealed record AssistantFileChange(
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("baseSha256")] string? BaseSha256,
     [property: JsonPropertyName("dataBase64")] byte[]? Content

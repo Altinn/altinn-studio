@@ -45,7 +45,7 @@ def task(monkeypatch, tmp_path):
     monkeypatch.setattr(
         agent_task,
         "await_workflow",
-        lambda *a, **k: {"status": "done", "success": True, "last_message": {"changes": [CHANGE]}},
+        lambda *a, **k: {"status": "done", "success": True, "changes": [CHANGE]},
     )
     monkeypatch.setattr(agent_task, "clone_branch", _clone)
     monkeypatch.setattr(agent_task, "load_app", lambda path, template=None: object())

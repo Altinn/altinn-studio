@@ -59,8 +59,8 @@ def app_files(tree: Path) -> list[dict]:
 
 
 def saved_changes(status: dict) -> list[FileChange]:
-    """The change set of the final answer."""
-    return (status.get("last_message") or {}).get("changes") or []
+    """The change set of the run, which the agent keeps in the session status of an experiment run."""
+    return status.get("changes") or []
 
 
 def apply_changes(tree: Path, changes: list[FileChange]) -> None:
