@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 	"github.com/go-logr/zapr"
@@ -55,7 +54,6 @@ type harness struct {
 	reconciler *Reconciler
 	k8s        client.WithWatch
 	azure      *fakes.Azure
-	clock      *opclock.FakeClock
 }
 
 func newHarness(t *testing.T, objects ...client.Object) *harness {
@@ -67,9 +65,8 @@ func newHarness(t *testing.T, objects ...client.Object) *harness {
 		}
 	}
 	k8s := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
-	clock := opclock.NewFakeClock()
 	runtime, err := internal.NewRuntime(t.Context(),
-		internal.WithClock(clock),
+		internal.WithClock(opclock.NewFakeClock()),
 		internal.WithOperatorContext(&operatorcontext.Context{Environment: operatorcontext.EnvironmentLocal}),
 	)
 	if err != nil {
@@ -84,7 +81,6 @@ func newHarness(t *testing.T, objects ...client.Object) *harness {
 		reconciler: NewReconciler(runtime, k8s, k8s, contract, azure.Transport),
 		k8s:        k8s,
 		azure:      azure,
-		clock:      clock,
 	}
 }
 
@@ -260,8 +256,7 @@ func TestRefresh_RunsEveryAppAfterEachListing(t *testing.T) {
 	}
 }
 
-// When the vault fails, the runs write from its last listing and do not fail: the refresher reports why, and keeps when
-// it last listed the vault for the vault age metric.
+// When the vault fails, the runs write from its last listing and do not fail: the refresher reports why.
 func TestReconcile_KeepsTheSecretWhenTheVaultFails(t *testing.T) {
 	release := helmRelease(t, "")
 	h := newHarness(t, credential(), release)
@@ -270,9 +265,7 @@ func TestReconcile_KeepsTheSecretWhenTheVaultFails(t *testing.T) {
 	if err := h.reconcile(t, release); err != nil {
 		t.Fatal(err)
 	}
-	listed := h.reconciler.refresher.latest.Load().lastListed
 
-	h.clock.Advance(time.Minute)
 	h.azure.Vault.SetSecret("some-app--ApiKey", "second")
 	h.azure.Vault.SetListError(0, fakes.ForbiddenError())
 	h.refresh(t)
@@ -284,9 +277,6 @@ func TestReconcile_KeepsTheSecretWhenTheVaultFails(t *testing.T) {
 		t.Errorf("refresh error = %v, want vault_refused", h.vaultErr())
 	}
 	assertFile(t, h.secret(t), `{"ApiKey":"first"}`)
-	if got := h.reconciler.refresher.latest.Load().lastListed; !got.Equal(listed) {
-		t.Errorf("last listed at %s, want the last successful listing's %s", got, listed)
-	}
 }
 
 // A new app deployed while the vault fails gets its Secret from the vault's last listing.

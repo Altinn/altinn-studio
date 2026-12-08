@@ -95,7 +95,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := mgr.Add(r.refresher); err != nil {
 		return fmt.Errorf("add the %s refresher: %w", controllerName, err)
 	}
-	return r.registerMetrics()
+	return nil
 }
 
 // Reconcile writes the Secret of a v9 app's HelmRelease from the refresher's latest listing. A Secret goes with its

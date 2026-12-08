@@ -49,7 +49,7 @@ type refresher struct {
 	runtime   rt.Runtime
 	transport http.RoundTripper
 	events    chan event.TypedGenericEvent[*helmv2.HelmRelease]
-	// latest is the latest refresh's outcome, which the runs and the vault age metric read.
+	// latest is the latest refresh's outcome, which the runs read.
 	latest atomic.Pointer[vaultState]
 	// vault reads the vault of the credential whose hash is credentialHash.
 	vault          *appsecrets.Vault
@@ -62,9 +62,7 @@ type vaultState struct {
 	// keeps the one before it while the cluster has the same credential.
 	listing *appsecrets.Listing
 	// err is why the latest refresh failed.
-	err error
-	// lastListed is when the latest successful refresh started.
-	lastListed     time.Time
+	err            error
 	credentialHash string
 }
 
@@ -108,7 +106,6 @@ func (rf *refresher) refresh(ctx context.Context) {
 
 	previous := rf.latest.Load()
 	next := &vaultState{}
-	started := rf.runtime.GetClock().Now()
 	next.credentialHash, next.listing, next.err = rf.list(ctx)
 	if ctx.Err() != nil {
 		// A refresh the operator's shutdown stopped says nothing about the vault.
@@ -116,17 +113,13 @@ func (rf *refresher) refresh(ctx context.Context) {
 	}
 	if next.err != nil {
 		commontelemetry.SetError(span, errorType(next.err), next.err)
-		if previous != nil {
-			next.lastListed = previous.lastListed
-			// Until the vault answers again, the runs write from its last listing, unless the credential changed.
-			if previous.credentialHash == next.credentialHash {
-				next.listing = previous.listing
-			}
+		// Until the vault answers again, the runs write from its last listing, unless the credential changed.
+		if previous != nil && previous.credentialHash == next.credentialHash {
+			next.listing = previous.listing
 		}
 		rf.latest.Store(next)
 		return
 	}
-	next.lastListed = started
 	span.SetAttributes(attribute.Int("altinn.operator.appsecretsync.vault_secrets", len(next.listing.Names())))
 	rf.latest.Store(next)
 	if err := rf.runApps(ctx); err != nil {
