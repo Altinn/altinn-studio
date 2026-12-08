@@ -31,11 +31,6 @@
   padding-top: var(--ds-size-3);
 }
 
-.quiet {
-  font-size: var(--ds-body-sm-font-size, 0.875rem);
-  color: var(--ds-color-neutral-text-subtle);
-}
-
 .rows {
   list-style: none;
   margin: 0;
@@ -63,33 +58,11 @@
   opacity: 1;
 }
 
-.addQuestion {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--ds-size-2);
-  align-items: center;
-  padding-right: calc(3 * 2.25rem - 0.5rem);
-}
-
-.scale {
+.addQuestions {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--ds-size-2);
-  max-width: 26rem;
-}
-
-.ownLabel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-size-1);
-}
-
-.undo {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-size-2);
-  margin: 0;
-  font-size: var(--ds-body-sm-font-size, 0.875rem);
 }
 
 /* The data itself, so the receiver's view is shown, not described. */
@@ -103,15 +76,4 @@
   border-radius: 4px;
   overflow-x: auto;
   white-space: pre;
-}
-
-.keyField {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-size-1);
-}
-
-.error {
-  font-size: var(--ds-body-sm-font-size, 0.875rem);
-  color: var(--ds-color-danger-text-subtle);
 }

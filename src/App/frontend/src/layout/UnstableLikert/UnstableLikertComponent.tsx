@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { PropsFromGenericComponent } from '..';
 
 import { FormStore } from 'src/features/form/FormContext';
+import { ALTINN_ROW_ID } from 'src/features/formData/types';
 import { Lang } from 'src/features/language/Lang';
 import { useCurrentLanguage } from 'src/features/language/LanguageProvider';
 import { useLanguage } from 'src/features/language/useLanguage';
@@ -13,13 +14,16 @@ import { ComponentStructureWrapper } from 'src/layout/ComponentStructureWrapper'
 import { LikertTitle } from 'src/layout/Likert/LikertComponent';
 import classes from 'src/layout/Likert/LikertComponent.module.css';
 import itemClasses from 'src/layout/LikertItem/LikertItemComponent.module.css';
-import { getAnswers, getAnswerWrites } from 'src/layout/UnstableLikert/unstableLikertUtils';
+import { findAnswer, getAnswers } from 'src/layout/UnstableLikert/unstableLikertUtils';
 import { useLikertQuestions } from 'src/layout/UnstableLikert/useLikertQuestions';
 import { useIndexedId } from 'src/utils/layout/DataModelLocation';
 import { useComponentConfig, useDataModelBindingsFor } from 'src/utils/layout/hooks';
 import { useEvalExpression, useEvalOptionalText } from 'src/utils/layout/useEvalExpression';
 import type { CompExternal } from 'src/layout/layout';
-import type { LikertAnswer } from 'src/layout/UnstableLikert/unstableLikertUtils';
+import type { SavedQuestion } from 'src/layout/UnstableLikert/unstableLikertUtils';
+
+/** New rows get their row id here, as other lists in the form do, so the form can match them to the saved data. */
+const withRowId = <T extends object>(row: T) => ({ [ALTINN_ROW_ID]: uuidv4(), ...row });
 
 const dividerClasses = {
   before: classes.likertCellDividerStart,
@@ -54,26 +58,36 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
   const answers = getAnswers(list, config.category);
   const questions = useLikertQuestions(baseComponentId);
 
-  // The text and the answer are saved as the user saw them, in the language they filled in.
-  const saveAnswer = (answer: LikertAnswer): void => {
+  // The question and the answer are saved as the user saw them, in the language they filled in.
+  const saveAnswer = (question: SavedQuestion): void => {
     if (!group) {
       return;
     }
     const at = (field: string) => ({ ...group, field });
-    const { append, set } = getAnswerWrites({
-      list,
-      field: group.field,
-      category: config.category,
-      language,
-      answer,
-      newRowId: uuidv4,
+    const { tableIndex, questionIndex } = findAnswer(list, config.category, question.id);
+
+    if (tableIndex === -1) {
+      const table = { category: config.category, language, questions: [withRowId(question)] };
+      appendToList({ reference: group, newValue: withRowId(table) });
+      return;
+    }
+
+    const table = `${group.field}[${tableIndex}]`;
+    if (questionIndex === -1) {
+      appendToList({ reference: at(`${table}.questions`), newValue: withRowId(question) });
+      setMultiLeafValues({ changes: [{ reference: at(`${table}.language`), newValue: language }] });
+      return;
+    }
+
+    const saved = `${table}.questions[${questionIndex}]`;
+    setMultiLeafValues({
+      changes: [
+        { reference: at(`${table}.language`), newValue: language },
+        { reference: at(`${saved}.text`), newValue: question.text },
+        { reference: at(`${saved}.answer`), newValue: question.answer },
+        { reference: at(`${saved}.answerText`), newValue: question.answerText },
+      ],
     });
-    if (append) {
-      appendToList({ reference: at(append.field), newValue: append.value });
-    }
-    if (set.length > 0) {
-      setMultiLeafValues({ changes: set.map(({ field, value }) => ({ reference: at(field), newValue: value })) });
-    }
   };
 
   return (
