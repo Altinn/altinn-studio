@@ -27,6 +27,7 @@ const getLatestPolicyMock = vi.fn((): Promise<Policy | undefined> =>
   Promise.resolve({ ...emptyPolicy, rules: [signatureAccessRule] }),
 );
 const getCurrentTaskIdMock = vi.fn((task: { id: string }): string | undefined => task.id);
+const trackTaskIdMock = vi.fn((task: { id: string }) => () => getCurrentTaskIdMock(task));
 
 const createOnProcessTaskHandler = (
   currentPolicy: Policy | undefined = emptyPolicy,
@@ -40,7 +41,7 @@ const createOnProcessTaskHandler = (
     addLayoutSetMock,
     addApplicationPolicyRuleMock,
     getLatestPolicyMock,
-    getCurrentTaskIdMock,
+    trackTaskIdMock,
     addDataTypeToAppMetadataMock,
   );
 
@@ -66,7 +67,8 @@ const waitForPendingRequests = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
 const signatureAccessRule: PolicyRule = {
-  ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:signature-access',
+  ruleId:
+    'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:service-owner@signature-access',
   description: 'Rule that gives the service owner access to the signatures in testOrg/testApp',
   subject: ['urn:altinn:org:[org]'],
   actions: ['signature-access'],

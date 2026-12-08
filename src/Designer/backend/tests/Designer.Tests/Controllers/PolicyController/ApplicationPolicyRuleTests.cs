@@ -21,7 +21,8 @@ public class ApplicationPolicyRuleTests
         IClassFixture<WebApplicationFactory<Program>>
 {
     private const string XacmlNamespace = "urn:oasis:names:tc:xacml:3.0:core:schema:wd-17";
-    private const string NewRuleId = "urn:altinn:resource:app_ttd_apps-test:policyid:1:ruleid:signature-access";
+    private const string NewRuleId =
+        "urn:altinn:resource:app_ttd_apps-test:policyid:1:ruleid:service-owner@signature-access";
 
     private const string PolicyWithDenyAndCondition = """
         <?xml version="1.0" encoding="utf-8"?>
@@ -155,7 +156,7 @@ public class ApplicationPolicyRuleTests
             PolicyPath,
             PolicyWithDenyAndCondition.Replace(
                 "urn:altinn:example:ruleid:conditional",
-                "urn:altinn:example:ruleid:signature-access"
+                "urn:altinn:example:ruleid:service-owner@signature-access"
             )
         );
         string policyBefore = await File.ReadAllTextAsync(PolicyPath);

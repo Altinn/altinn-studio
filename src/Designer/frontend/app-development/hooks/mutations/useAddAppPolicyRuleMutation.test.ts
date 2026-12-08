@@ -9,7 +9,8 @@ import { app, org } from '@designer/testing/testids';
 import type { PolicyRule } from 'app-shared/types/Policy';
 
 const rule: PolicyRule = {
-  ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:signature-access',
+  ruleId:
+    'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:service-owner@signature-access',
   description: 'Signature access',
   subject: ['urn:altinn:org:[org]'],
   actions: ['signature-access'],

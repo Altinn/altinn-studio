@@ -44,7 +44,7 @@ export class OnProcessTaskAddHandler {
     private readonly addLayoutSet: AddLayoutSetMutation,
     private readonly addApplicationPolicyRule: (rule: PolicyRule) => Promise<unknown>,
     private readonly getLatestPolicy: () => Promise<Policy | undefined>,
-    private readonly getCurrentTaskId: (task: TaskElement) => string | undefined,
+    private readonly trackTaskId: (task: TaskElement) => () => string | undefined,
     private readonly addDataTypeToAppMetadata: (
       data: {
         dataTypeId: string;
@@ -107,13 +107,14 @@ export class OnProcessTaskAddHandler {
     } else if (this.policyGrantsSignatureAccess(this.currentPolicy, task.id)) {
       addDataTypes(task.id, true);
     } else {
+      const getTaskId = this.trackTaskId(task);
       this.addApplicationPolicyRule(
         new SignatureAccessPolicyBuilder(this.org, this.app).getSignatureAccessRule(),
       )
         .then(() => this.getLatestPolicy())
         .catch((): undefined => undefined)
         .then((policy) => {
-          const taskId = this.getCurrentTaskId(task);
+          const taskId = getTaskId();
           if (taskId) addDataTypes(taskId, this.policyGrantsSignatureAccess(policy, taskId));
         });
     }

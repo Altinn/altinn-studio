@@ -40,8 +40,8 @@ describe('ProcessEditor', () => {
   );
 
   it.each([
-    ['9.0.0-preview.16', false],
-    ['9.0.0-preview.17', true],
+    ['9.0.0-preview.17', false],
+    ['9.0.0-preview.18', true],
     ['9.0.0', true],
   ])(
     'tells the latest editor whether backend version %s supports signature access',

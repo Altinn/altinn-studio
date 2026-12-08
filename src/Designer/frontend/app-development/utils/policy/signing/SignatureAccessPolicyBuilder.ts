@@ -8,8 +8,9 @@ export class SignatureAccessPolicyBuilder {
     private readonly app: string,
   ) {}
 
+  // Rules for a task end in the task's id, and a task id cannot contain "@", so this id cannot be taken for a task's rule.
   public getRuleId(): string {
-    return `urn:altinn:resource:app_${this.org}_${this.app}:policyid:1:ruleid:${SIGNATURE_ACCESS_ACTION}`;
+    return `urn:altinn:resource:app_${this.org}_${this.app}:policyid:1:ruleid:service-owner@${SIGNATURE_ACCESS_ACTION}`;
   }
 
   // The placeholders, as in the app template, become the app's org and name when the policy is deployed, so the rule

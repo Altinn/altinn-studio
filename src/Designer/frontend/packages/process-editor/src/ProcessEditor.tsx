@@ -17,7 +17,7 @@ import type { MetadataForm } from 'app-shared/types/BpmnMetadataForm';
 import type { OnProcessTaskEvent } from './types/OnProcessTask';
 import { OnProcessTaskAddHandler } from './handlers/OnProcessTaskAddHandler';
 import { OnProcessTaskRemoveHandler } from './handlers/OnProcessTaskRemoveHandler';
-import { getCurrentTaskId } from './utils/bpmnModeler/getCurrentTaskId';
+import { trackTaskId } from './utils/bpmnModeler/trackTaskId';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { useBpmnQuery } from 'app-shared/hooks/queries/useBpmnQuery';
 import { useBpmnMutation } from 'app-shared/hooks/mutations/useBpmnMutation';
@@ -132,7 +132,7 @@ export const ProcessEditor = ({
       addLayoutSet,
       addApplicationPolicyRule,
       async () => (await refetchPolicy({ throwOnError: true })).data,
-      getCurrentTaskId,
+      trackTaskId,
       addDataTypeToAppMetadata,
     ).handleOnProcessTaskAdd(taskMetadata);
   };
