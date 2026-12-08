@@ -237,6 +237,34 @@
       ]
     }
   ],
+  "goal_suggestions": [
+    {
+      "retired_on": "2026-12-03",
+      "versions": [
+        {
+          "version": 1,
+          "type": "text",
+          "labels": [],
+          "tags": [],
+          "config": {},
+          "commitMessage": null,
+          "prompt": "Generate 2-3 clear, safe goal examples for Altinn app development based on the unclear goal.\n\n## Focus Areas\n\nFocus on common Altinn operations:\n- Adding form fields (text, numeric, date, etc.)\n- Creating buttons and validation\n- Modifying layouts and components\n- Binding fields to data models\n\n## Output Format\n\nReturn a simple list of example goals, one per line.\n"
+        },
+        {
+          "version": 2,
+          "type": "text",
+          "labels": [
+            "production",
+            "latest"
+          ],
+          "tags": [],
+          "config": {},
+          "commitMessage": "Sync from repo",
+          "prompt": "Generate 2-3 clear, safe goal examples for Altinn app development based on the unclear goal.\n\n## Focus Areas\n\nFocus on common Altinn operations:\n- Adding form fields (text, numeric, date, etc.)\n- Creating buttons and validation\n- Modifying layouts and components\n- Binding fields to data models\n\n## Output Format\n\nReturn a simple list of example goals, one per line."
+        }
+      ]
+    }
+  ],
   "implementation_match": [
     {
       "retired_on": "2026-09-14",

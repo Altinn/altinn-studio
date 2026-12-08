@@ -51,7 +51,7 @@ class TestFallbackToTheLocalFile:
         prompt = _Prompt([{"role": "system", "content": SYSTEM}])
         monkeypatch.setattr(loader, "get_raw_langfuse_prompt", lambda name, **k: prompt)
 
-        content, raw = get_prompt_with_langfuse("goal_suggestions")
+        content, raw = get_prompt_with_langfuse("spec_extraction")
 
         assert content == SYSTEM
         assert raw is prompt
@@ -65,9 +65,9 @@ class TestFallbackToTheLocalFile:
             lambda name, **k: _Prompt([{"role": "user", "content": "x"}]),
         )
 
-        content, raw = get_prompt_with_langfuse("goal_suggestions")
+        content, raw = get_prompt_with_langfuse("spec_extraction")
 
-        assert content == load_prompt("goal_suggestions")["content"]
+        assert content == load_prompt("spec_extraction")["content"]
         assert raw is None
 
     def test_a_compile_failure_falls_back(self, monkeypatch):

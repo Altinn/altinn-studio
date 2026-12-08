@@ -14,13 +14,18 @@ internal sealed class RepositoryFileTimestampScanner
         _logger = logger;
     }
 
-    public bool TryGetLatestModification(
+    /// <summary>
+    /// Finds whether any file in the repository was modified at or after <paramref name="since"/>. Most repositories
+    /// it checks are in use, so it stops at the first such file rather than read the time of every file in them.
+    /// </summary>
+    public bool TryFindModificationSince(
         string repositoryPath,
+        DateTimeOffset since,
         CancellationToken cancellationToken,
-        out DateTimeOffset latestModification
+        out bool modified
     )
     {
-        latestModification = DateTimeOffset.MinValue;
+        modified = false;
         try
         {
             var enumerationOptions = new EnumerationOptions
@@ -33,10 +38,10 @@ internal sealed class RepositoryFileTimestampScanner
             foreach (string filePath in Directory.EnumerateFiles(repositoryPath, "*", enumerationOptions))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                DateTimeOffset lastModified = File.GetLastWriteTimeUtc(filePath);
-                if (lastModified > latestModification)
+                if (File.GetLastWriteTimeUtc(filePath) >= since)
                 {
-                    latestModification = lastModified;
+                    modified = true;
+                    return true;
                 }
             }
 

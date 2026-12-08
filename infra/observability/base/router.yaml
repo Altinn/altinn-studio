@@ -60,8 +60,11 @@ spec:
           http:
             endpoint: 0.0.0.0:4318
     processors:
-      # Refuses new data while the Collector's memory is near the container's limit, so senders
-      # retry later instead of the pod being OOM-killed with everything it holds. Percentages of
+      # Refuses new data while the Collector's memory is near the container's limit, instead of the
+      # pod being OOM-killed with everything it holds. A collector that sends here, such as the
+      # platform's, retries what is refused. Our .NET services don't by default: their OTLP
+      # exporter retries only with OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY set, so they lose the
+      # refused export, which is still less than an OOM kill loses. Percentages of
       # the container's limit: refuse above 70% (the limit less the spike allowance), and force a
       # garbage collection above 85%.
       # One per process: whichever pipeline fills the memory, every pipeline that uses it refuses.
@@ -271,7 +274,19 @@ spec:
               - delete_key(resource.attributes, "telemetry.sdk.name")
               - delete_key(log.attributes, "telemetry.sdk.version")
               - delete_key(resource.attributes, "telemetry.sdk.version")
-      batch: {}
+      # A batch must fit in the load_balancing exporter's queue, which refuses a request larger
+      # than its queue_size (8 MiB), and in the gateway's gRPC receive limit
+      # (max_recv_msg_size_mib in gateway.yaml). Both refusals drop the data. Without
+      # send_batch_max_size, a batch can grow to send_batch_size plus whatever arrives with the
+      # request that fills it, and in a test, a batch of 8,192 records of about 1.2 KB was refused.
+      # The cap is in records, not bytes: the exporter's own byte cap would drop a record larger
+      # than it.
+      batch:
+        send_batch_size: 2048
+        send_batch_max_size: 2048
+      # Metrics keep the defaults: when the batch processor splits a metric's points, all parts
+      # but the last lose its metadata field (batchprocessor's splitMetric in 0.161.0).
+      batch/metrics: {}
     service:
       extensions: [health_check]
       # The Collector's own metrics, such as its exporters' queue sizes and failed sends. Listing

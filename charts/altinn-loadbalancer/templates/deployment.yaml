@@ -13,6 +13,11 @@ spec:
     metadata:
       labels:
         run: altinn-loadbalancer
+      # The exporter reads its config only when it starts, and the config must match nginx's log format, so a change
+      # to it replaces the pods. Otherwise it would apply only when a sidecar restarts, perhaps next to an nginx that
+      # logs in another format, whose lines the exporter then doesn't count.
+      annotations:
+        checksum/exporter-config: {{ include (print $.Template.BasePath "/exporter.yaml") . | sha256sum }}
     spec:
       # Nodes with this label are kept out of the Azure load balancer's backend pool, so
       # nginx on one of them would receive no traffic. altinn-studio-infra sets it on the

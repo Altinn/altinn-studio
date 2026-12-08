@@ -1,0 +1,134 @@
+{
+  "apiVersion": "helm.toolkit.fluxcd.io/v2",
+  "kind": "HelmRelease",
+  "metadata": {
+    "labels": {
+      "altinn.studio/app": "template-app",
+      "altinn.studio/build-id": "1",
+      "altinn.studio/managed-by": "altinn-studio",
+      "altinn.studio/org": "ttd",
+      "altinn.studio/source-environment": "prod"
+    },
+    "name": "ttd-template-app-prod",
+    "namespace": "default"
+  },
+  "spec": {
+    "chartRef": {
+      "kind": "OCIRepository",
+      "name": "app-chart",
+      "namespace": "default"
+    },
+    "install": {
+      "remediation": {
+        "retries": -1
+      }
+    },
+    "interval": "5m",
+    "releaseName": "ttd-template-app",
+    "targetNamespace": "default",
+    "upgrade": {
+      "remediation": {
+        "retries": 1
+      }
+    },
+    "values": {
+      "image": {
+        "envFrom": [
+          {
+            "configMapRef": {
+              "name": "apps-runtime-common-config-env"
+            }
+          },
+          {
+            "secretRef": {
+              "name": "apps-runtime-common-secrets-env"
+            }
+          },
+          {
+            "secretRef": {
+              "name": "apps-runtime-telemetry-env",
+              "optional": true
+            }
+          }
+        ],
+        "environment": [
+          {
+            "name": "PlatformSettings__SubscriptionKey",
+            "value": "subscription-key"
+          },
+          {
+            "name": "AppSettings__AppInsightsRoleName",
+            "value": "template-app"
+          },
+          {
+            "name": "AppSettings__AppVersion",
+            "value": "release-tag"
+          }
+        ],
+        "pullSecrets": [],
+        "repository": "ttdaltinnregistry01.azurecr.io/ttd-template-app",
+        "tag": "release-tag"
+      },
+      "ingressRoute": {
+        "name": "ttd-template-app-ingress-route",
+        "routes": [
+          {
+            "kind": "Rule",
+            "match": "Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/template-app/`)||Host(`ttd.apps.tt02.altinn.no`)&&Path(`/ttd/template-app`)",
+            "middlewares": [
+              {
+                "name": "hsts-header"
+              }
+            ],
+            "services": [
+              {
+                "name": "ttd-template-app-deployment",
+                "port": 80
+              }
+            ]
+          }
+        ],
+        "tls": {}
+      },
+      "liveness": {
+        "enabled": true
+      },
+      "podAnnotations": {
+        "altinn.studio/build-id": "1",
+        "altinn.studio/deployment-id": "deployment-id",
+        "altinn.studio/source-environment": "prod"
+      },
+      "readiness": {
+        "enabled": true
+      },
+      "runtimeVersion": 0,
+      "service": {
+        "name": "ttd-template-app"
+      },
+      "volumeMounts": [
+        {
+          "mountPath": "/mnt/keys",
+          "name": "datakeys"
+        },
+        {
+          "mountPath": "/accesstoken",
+          "name": "accesstoken"
+        }
+      ],
+      "volumes": [
+        {
+          "name": "datakeys",
+          "persistentVolumeClaim": {
+            "claimName": "keys"
+          }
+        },
+        {
+          "name": "accesstoken",
+          "secret": {
+            "secretName": "accesstoken"
+          }
+        }
+      ]
+    }
+  }
+}

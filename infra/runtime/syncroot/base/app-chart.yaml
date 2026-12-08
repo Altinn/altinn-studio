@@ -1,0 +1,18 @@
+# The chart that runs every app (charts/app). Each app's HelmRelease refers to it through chartRef, so moving the
+# ring's tag upgrades every app in the cluster. helm-controller needs Flux 2.7 or later to accept a tag that is not
+# the chart's version.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: app-chart
+  namespace: default
+spec:
+  interval: 5m
+  provider: azure
+  ref:
+    tag: ${UPGRADE_CHANNEL}
+  timeout: 5m
+  url: oci://altinncr.azurecr.io/studio-apps/app-chart/deployment
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
