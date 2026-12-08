@@ -771,9 +771,10 @@ Its value is the namespace as the engine stores it, `{org}/{app}` for the Altinn
 
 ### Alerting on terminal failures
 
-This alert is for the team that runs the engine. Its metrics carry no app or instance (see
-[bounded attributes](#metrics-carry-bounded-attributes-spans-carry-identities)), so it cannot reach a service owner.
-Service owners get an alert of their own from their app's requests, as the
+This alert is for the team that runs the engine. Its failure counters name the app through
+`altinn.workflow_engine.namespace`, but never the instance (see
+[bounded attributes](#metrics-carry-bounded-attributes-spans-carry-identities)), and they stay in our own stores.
+Service owners get an alert of their own from their app's requests, with a link to each instance, as the
 [app integration guide](../../../App/backend/docs/workflow-engine-integration.md#alerts) describes.
 
 The default ops alert is a terminal failure that the engine or the command caused:
