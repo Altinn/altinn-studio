@@ -410,7 +410,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// answer lost, from a pod that encrypted the payloads under another code or with the setting the other way, which
     /// the engine fingerprints as a different request. The request is then rebuilt as each such pod would have built
     /// it, and the one that reproduces the earlier attempt joins its workflow. A conflict none of them reproduces is a
-    /// different transition and is rethrown.
+    /// different transition and is rethrown. So is the conflict when a rebuild or its enqueue fails for any other
+    /// reason: that answers nothing about the earlier attempt, and the conflict is the one definite answer there is.
     /// </summary>
     private async Task<Guid> EnqueueOrJoinAnEarlierAttempt(
         WorkflowEnqueueEnvelope bundle,
@@ -425,15 +426,19 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         }
         catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
         {
-            foreach (ProcessNextRequestFactory earlierWriter in _processNextRequestFactory.EarlierWriters())
+            try
             {
-                WorkflowEnqueueEnvelope rebuilt = await createEnvelope(earlierWriter);
-                try
+                foreach (ProcessNextRequestFactory earlierWriter in _processNextRequestFactory.EarlierWriters())
                 {
-                    return (await EnqueueWorkflowEnvelope(rebuilt, collectionKey, cancellationToken)).WorkflowId;
+                    WorkflowEnqueueEnvelope rebuilt = await createEnvelope(earlierWriter);
+                    try
+                    {
+                        return (await EnqueueWorkflowEnvelope(rebuilt, collectionKey, cancellationToken)).WorkflowId;
+                    }
+                    catch (HttpRequestException again) when (again.StatusCode == HttpStatusCode.Conflict) { }
                 }
-                catch (HttpRequestException again) when (again.StatusCode == HttpStatusCode.Conflict) { }
             }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested) { }
             throw;
         }
     }

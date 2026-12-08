@@ -289,21 +289,66 @@ public class WorkflowDataEncryptorTests
     {
         WorkflowDataEncryptor encryptor = Create(signing: _current, validation: [_current], encrypt: encrypt);
         var payload = new ProcessTaskStagePayload(StageIndex: 2);
+        var instanceGuid = Guid.NewGuid();
 
         StepRequest step = new PlannedStep
         {
             CommandKey = StartTask.Key,
             OperationId = StartTask.Key,
             Payload = payload,
-        }.ToStepRequest(new ProcessStepOptionsResolver([]), encryptor);
+        }.ToStepRequest(new ProcessStepOptionsResolver([]), encryptor, instanceGuid);
 
         string sent = Assert.IsType<string>(step.Command.Data?.Deserialize<AppCommandData>()?.Payload);
         Assert.Equal(encrypt, WorkflowDataEncryptor.IsEncrypted(sent));
         Assert.Equal(
             payload,
             CommandPayloadSerializer.Deserialize<CommandRequestPayload>(
-                encryptor.Unprotect(sent, WorkflowDataKind.CommandPayload)
+                encryptor.Unprotect(
+                    sent,
+                    WorkflowDataKind.CommandPayload,
+                    WorkflowDataEncryptor.CommandPayloadBinding(instanceGuid, StartTask.Key)
+                )
             )
+        );
+    }
+
+    [Fact]
+    public void ToStepRequest_EncryptedPayload_DecryptsOnlyForItsInstanceAndCommand()
+    {
+        WorkflowDataEncryptor encryptor = Create(signing: _current, validation: [_current], encrypt: true);
+        var instanceGuid = Guid.NewGuid();
+        StepRequest step = new PlannedStep
+        {
+            CommandKey = StartTask.Key,
+            OperationId = StartTask.Key,
+            Payload = new ProcessTaskStagePayload(StageIndex: 2),
+        }.ToStepRequest(new ProcessStepOptionsResolver([]), encryptor, instanceGuid);
+        string sent = Assert.IsType<string>(step.Command.Data?.Deserialize<AppCommandData>()?.Payload);
+
+        Assert.Throws<WorkflowCallbackStateException>(() =>
+            encryptor.Unprotect(
+                sent,
+                WorkflowDataKind.CommandPayload,
+                WorkflowDataEncryptor.CommandPayloadBinding(Guid.NewGuid(), StartTask.Key)
+            )
+        );
+        Assert.Throws<WorkflowCallbackStateException>(() =>
+            encryptor.Unprotect(
+                sent,
+                WorkflowDataKind.CommandPayload,
+                WorkflowDataEncryptor.CommandPayloadBinding(instanceGuid, CommitProcessState.Key)
+            )
+        );
+    }
+
+    [Fact]
+    public void CommandPayloadBinding_CommandKeyBoundaryIsUnambiguous()
+    {
+        var instanceGuid = Guid.NewGuid();
+
+        Assert.NotEqual(
+            WorkflowDataEncryptor.CommandPayloadBinding(instanceGuid, "a:1:b"),
+            WorkflowDataEncryptor.CommandPayloadBinding(instanceGuid, "a") + ":1:b"
         );
     }
 
@@ -318,10 +363,11 @@ public class WorkflowDataEncryptorTests
             Payload = new ProcessTaskStagePayload(StageIndex: 2),
         };
         var resolver = new ProcessStepOptionsResolver([]);
+        var instanceGuid = Guid.NewGuid();
 
         Assert.Equal(
-            JsonSerializer.Serialize(step.ToStepRequest(resolver, encryptor).Command),
-            JsonSerializer.Serialize(step.ToStepRequest(resolver, encryptor).Command)
+            JsonSerializer.Serialize(step.ToStepRequest(resolver, encryptor, instanceGuid).Command),
+            JsonSerializer.Serialize(step.ToStepRequest(resolver, encryptor, instanceGuid).Command)
         );
     }
 

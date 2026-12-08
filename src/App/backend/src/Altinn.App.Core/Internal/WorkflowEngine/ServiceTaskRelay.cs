@@ -401,7 +401,7 @@ internal sealed class ServiceTaskRelay
         var workflow = new WorkflowRequest
         {
             OperationId = operationId,
-            Steps = [.. steps.ToStepRequests(_stepOptionsResolver, _encryptor)],
+            Steps = [.. steps.ToStepRequests(_stepOptionsResolver, _encryptor, request.InstanceId.InstanceGuid)],
             Mailbox = mailboxId is { } id ? new MailboxReference { Id = id } : null,
             State = request.State,
             IsHead = true,

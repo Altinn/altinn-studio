@@ -503,6 +503,49 @@ public class WorkflowEngineServiceTests
     }
 
     [Fact]
+    public async Task EnqueueAndWaitForProcessNext_ConflictThenAFailedRebuildUnderAnotherCode_StaysNotAccepted()
+    {
+        // The rebuild that looks for an earlier attempt fails without an answer. That says nothing about the earlier
+        // attempt, so the conflict stays the answer instead of becoming an unknown outcome.
+        var instance = CreateInstance(Guid.NewGuid());
+        var versions = new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4);
+        int enqueues = 0;
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c =>
+                c.EnqueueWorkflows(
+                    Namespace,
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<WorkflowEnqueueRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Returns(() =>
+                Task.FromException<WorkflowEnqueueResponse.Accepted>(
+                    ++enqueues == 1
+                        ? new HttpRequestException("idempotency conflict", null, HttpStatusCode.Conflict)
+                        : new HttpRequestException("unavailable", null, HttpStatusCode.ServiceUnavailable)
+                )
+            );
+        var service = CreateService(client, Mock.Of<IInstanceClientWithStorageMetadata>());
+
+        WorkflowSubmissionFailedException exception = await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
+            service.EnqueueAndWaitForProcessNext(
+                instance,
+                versions,
+                "state",
+                CreateProcessStateChange(instance),
+                language: null
+            )
+        );
+
+        Assert.Equal(2, enqueues);
+        Assert.Equal(WorkflowSubmissionFailureKind.NotAccepted, exception.Kind);
+        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+    }
+
+    [Fact]
     public async Task EnqueueAndWaitForInitialProcessState_SameVersionReusesKeyWhileTransitionAndActorRemainInBody()
     {
         var instance = CreateInstance(Guid.NewGuid());

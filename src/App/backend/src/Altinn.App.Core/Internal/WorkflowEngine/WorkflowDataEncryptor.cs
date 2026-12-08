@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Altinn.App.Core.Configuration;
@@ -115,6 +116,14 @@ internal sealed class WorkflowDataEncryptor
         IsEncrypted(value) ? Decrypt(value, kind, binding) : value;
 
     public static bool IsEncrypted(string value) => value.StartsWith(Marker, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The binding of a command payload: the instance and the command it was written for, so it decrypts only for
+    /// that command on that instance. The instance id has a fixed length and the command key is length-prefixed, so
+    /// no two pairs give the same binding.
+    /// </summary>
+    public static string CommandPayloadBinding(Guid instanceGuid, string commandKey) =>
+        string.Create(CultureInfo.InvariantCulture, $"{instanceGuid:N}:{commandKey.Length}:{commandKey}");
 
     /// <summary>
     /// Encryptors that write as another pod of this app may have written a few minutes ago: under another recent code,

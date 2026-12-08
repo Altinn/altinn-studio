@@ -197,7 +197,7 @@ public class ProcessStepOptionsResolverTests
                 new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromHours(2) },
                 stepName: null
             )
-            .ToStepRequest(resolver, TestWorkflowDataEncryptor.Create());
+            .ToStepRequest(resolver, TestWorkflowDataEncryptor.Create(), Guid.NewGuid());
 
         Assert.Equal(TimeSpan.FromHours(2), resolved.Command.MaxExecutionTime); // the handler's own
         Assert.Null(resolved.Command.WaitBudget); // never another item's
@@ -220,7 +220,7 @@ public class ProcessStepOptionsResolverTests
         {
             CommandKey = ExecuteServiceTask.Key,
             OperationId = $"{ExecuteServiceTask.Key}: {serviceTaskItemIndex?.ToString() ?? "Anything"}",
-        }.ToStepRequest(resolver, TestWorkflowDataEncryptor.Create());
+        }.ToStepRequest(resolver, TestWorkflowDataEncryptor.Create(), Guid.NewGuid());
 
         Assert.Equal(ExecuteServiceTask.DefaultServiceTaskTimeout, resolved.Command.MaxExecutionTime);
     }

@@ -44,7 +44,12 @@ internal sealed record PlannedStep
     /// </summary>
     /// <param name="resolver">Resolves the step's options.</param>
     /// <param name="encryptor">Encrypts the payload, when the app is set to.</param>
-    public StepRequest ToStepRequest(ProcessStepOptionsResolver resolver, WorkflowDataEncryptor encryptor)
+    /// <param name="instanceGuid">The instance the step runs for, which an encrypted payload is bound to.</param>
+    public StepRequest ToStepRequest(
+        ProcessStepOptionsResolver resolver,
+        WorkflowDataEncryptor encryptor,
+        Guid instanceGuid
+    )
     {
         ProcessStepOptions? options = resolver.Resolve(CommandKey, DeclaredOptions);
         string? payload = CommandPayloadSerializer.Serialize(Payload);
@@ -56,7 +61,13 @@ internal sealed record PlannedStep
                 new AppCommandData
                 {
                     CommandKey = CommandKey,
-                    Payload = payload is null ? null : encryptor.Protect(payload, WorkflowDataKind.CommandPayload),
+                    Payload = payload is null
+                        ? null
+                        : encryptor.Protect(
+                            payload,
+                            WorkflowDataKind.CommandPayload,
+                            WorkflowDataEncryptor.CommandPayloadBinding(instanceGuid, CommandKey)
+                        ),
                 },
                 maxExecutionTime: options?.MaxExecutionTime,
                 waitBudget: options?.WaitBudget
@@ -75,10 +86,11 @@ internal static class PlannedStepExtensions
     public static IEnumerable<StepRequest> ToStepRequests(
         this IEnumerable<PlannedStep> steps,
         ProcessStepOptionsResolver resolver,
-        WorkflowDataEncryptor encryptor
+        WorkflowDataEncryptor encryptor,
+        Guid instanceGuid
     )
     {
         foreach (PlannedStep step in steps)
-            yield return step.ToStepRequest(resolver, encryptor);
+            yield return step.ToStepRequest(resolver, encryptor, instanceGuid);
     }
 }

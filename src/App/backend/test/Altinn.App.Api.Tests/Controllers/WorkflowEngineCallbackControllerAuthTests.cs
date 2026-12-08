@@ -313,8 +313,11 @@ public class WorkflowEngineCallbackControllerAuthTests : ApiTestBase
         await AssertStateRestorationRejected(response);
     }
 
-    [Fact]
-    public async Task Callback_WithEncryptedPayloadThatCannotBeDecrypted_IsRejected()
+    [Theory]
+    [InlineData("tampered")]
+    [InlineData("another-instance")]
+    [InlineData("another-command")]
+    public async Task Callback_WithEncryptedPayloadThatCannotBeDecrypted_IsRejected(string scenario)
     {
         var instanceGuid = Guid.NewGuid();
         using var client = GetRootedClient(Org, App);
@@ -324,7 +327,14 @@ public class WorkflowEngineCallbackControllerAuthTests : ApiTestBase
         );
         string encrypted = Services
             .GetRequiredService<WorkflowDataEncryptor>()
-            .Encrypt("""{"$type":"processStateChange"}""", WorkflowDataKind.CommandPayload);
+            .Encrypt(
+                """{"$type":"processStateChange"}""",
+                WorkflowDataKind.CommandPayload,
+                WorkflowDataEncryptor.CommandPayloadBinding(
+                    scenario == "another-instance" ? Guid.NewGuid() : instanceGuid,
+                    scenario == "another-command" ? ReleaseProcessingStatus.Key : CommitProcessState.Key
+                )
+            );
         var payload = new AppCallbackPayload
         {
             CommandKey = CommitProcessState.Key,
@@ -332,7 +342,7 @@ public class WorkflowEngineCallbackControllerAuthTests : ApiTestBase
             WorkflowId = Guid.NewGuid(),
             StepId = Guid.NewGuid(),
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
-            Payload = encrypted[..^4] + (encrypted[^4] == 'A' ? "BBBB" : "AAAA"),
+            Payload = scenario == "tampered" ? encrypted[..^4] + (encrypted[^4] == 'A' ? "BBBB" : "AAAA") : encrypted,
             State = "not-a-signed-envelope",
         };
         using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");

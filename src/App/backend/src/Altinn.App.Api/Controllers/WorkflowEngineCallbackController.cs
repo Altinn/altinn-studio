@@ -115,7 +115,11 @@ public class WorkflowEngineCallbackController : ControllerBase
             {
                 payload = payload with
                 {
-                    Payload = _encryptor.Unprotect(commandPayload, WorkflowDataKind.CommandPayload),
+                    Payload = _encryptor.Unprotect(
+                        commandPayload,
+                        WorkflowDataKind.CommandPayload,
+                        WorkflowDataEncryptor.CommandPayloadBinding(instanceGuid, commandKey)
+                    ),
                 };
             }
             catch (WorkflowCallbackStateException e)

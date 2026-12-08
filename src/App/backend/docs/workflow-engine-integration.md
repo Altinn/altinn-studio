@@ -201,8 +201,10 @@ first attempt enqueued by its labels instead.
 
 Only writing follows the setting. The app recognizes an encrypted value by its `enc.v1.` prefix and reads plain ones
 too, so turning it on or off does not break workflows in flight. A plain value that already starts with `enc.v1.` is
-encrypted even with the setting off, so it reads back unchanged. This protects data at rest in the engine, not from
-someone in the cluster, since app pods can read Storage.
+encrypted even with the setting off, so it reads back unchanged. An encrypted command payload is bound to its instance
+and command, and a forwarded message to its delivery, so neither decrypts for another. Because plain values are still
+read, encryption keeps them confidential but does not show that they are intact. This protects data at rest in the
+engine, not from someone in the cluster, since app pods can read Storage.
 
 A callback token, signed with the newest `WorkflowEngineCallback` app code from the
 [operator](../../../Runtime/operator/README.md), names the instance, a hash of the actor and the commands of the
