@@ -74,7 +74,7 @@ python -m benchmarks.runner check --include-e2e --only Benchmarks/app-v9
 
 ## Build check
 
-The runner builds the app with `dotnet build`, as the deploy build does, and gives it `bench_app_builds`. The build
+The runner builds the app with `dotnet build` and gives it `bench_app_builds`. The build
 runs in Docker, in the .NET SDK image of the build stage in the template's Dockerfile, so the assistant cannot pick
 the image by changing the app's Dockerfile. The app is mounted read-only, because MSBuild runs what the project file
 says, and the assistant can change the project file. The volume
@@ -85,7 +85,8 @@ The analyzers of the app library run in the build. In v9 they report errors in `
 library has almost no analyzers. The rules come with the library version of the template, so an update of the template
 can move the score. The comment lists the errors.
 
-When Docker, the image or NuGet is not available, the runner writes a log line and sends no build score.
+When Docker, the image or NuGet is not available, the runner writes a log line and sends no build score. A build that
+takes more than 15 minutes gets 0, because the project file of the app can make the build hang.
 
 No check loads the pages of the app. `build.pages-render` in the manifest is a gap until one does.
 

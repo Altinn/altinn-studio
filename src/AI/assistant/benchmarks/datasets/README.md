@@ -54,8 +54,9 @@ at any depth, stops the run before the build starts. Run `python -m benchmarks.r
 on an app that you checked by hand to get the page count and the number of input fields.
 
 The PDF that the Planner/spec item and the e2e item send is made from the HTML file beside it in `../assets/`. To
-change it, edit the HTML and run `uv run --with playwright python -m benchmarks.render_assets`. Then take the labels
-and the rubric from a new checked run.
+change it, edit the HTML and run `uv run --with playwright python -m benchmarks.render_assets`. Run
+`uv run --with playwright playwright install chromium` one time before. Chromium writes the time into each PDF, so run
+the script only after you change the HTML. Then take the labels and the rubric from a new checked run.
 
 ## Sync
 

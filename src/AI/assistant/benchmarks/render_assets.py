@@ -1,11 +1,4 @@
-"""Make each PDF in assets/ from the HTML file with the same name.
-
-Chromium writes the time into the PDF, so run it only after you change the HTML. Playwright is not a dependency
-of the project, so add it to the run:
-
-    uv run --with playwright playwright install chromium   # one time
-    uv run --with playwright python -m benchmarks.render_assets
-"""
+"""Make each PDF in assets/ from the HTML file with the same name."""
 
 from __future__ import annotations
 
