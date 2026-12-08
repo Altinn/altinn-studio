@@ -325,13 +325,15 @@ internal static class PdfContentAccessUtils
             }
         }
 
+        // A Summary2 of another task renders what it shows, with its override texts, in that task's data.
+        var overridesDataType = shown.TargetFolder is { } targetFolder ? targetFolder.DefaultDataType : defaultDataType;
         var rendered = shown.RenderedProperties().ToList();
         foreach (var property in rendered)
         {
             var reads =
-                shown.Type == "Subform" && _subformEntryProperties.Contains(property.Key)
-                    ? shown.EntryDataType
-                    : defaultDataType;
+                shown.Type == "Subform" && _subformEntryProperties.Contains(property.Key) ? shown.EntryDataType
+                : shown.Type == "Summary2" && property.Key == "overrides" ? overridesDataType
+                : defaultDataType;
             foreach (var expression in FindExpressions(property.Value, "dataModel"))
             {
                 var arguments = expression.GetArrayValues().ToList();
@@ -349,9 +351,16 @@ internal static class PdfContentAccessUtils
             }
         }
 
+        var overrides = rendered.Where(property => shown.Type == "Summary2" && property.Key == "overrides").ToList();
         result.UnionWith(
-            texts.DataTypesReadBy(rendered, shown.Type == "Subform", defaultDataType, shown.EntryDataType)
+            texts.DataTypesReadBy(
+                rendered.Except(overrides),
+                shown.Type == "Subform",
+                defaultDataType,
+                shown.EntryDataType
+            )
         );
+        result.UnionWith(texts.DataTypesReadBy(overrides, subform: false, overridesDataType, entryDataType: null));
 
         // A subform's table columns read each entry by query.
         if (
@@ -888,7 +897,8 @@ internal static class PdfContentAccessUtils
                     component.Id,
                     component.Type,
                     component.Json,
-                    subformFolder?.DefaultDataType
+                    subformFolder?.DefaultDataType,
+                    TargetFolder(component)
                 );
                 _seen[(page.Folder.Name, page.Name, component.Id)] = shown;
                 Components.Add(shown);
@@ -932,6 +942,15 @@ internal static class PdfContentAccessUtils
                     break;
             }
         }
+
+        /// <summary>The UI folder of the other task a <c>Summary2</c> shows, if it names one that exists.</summary>
+        private UiFolder? TargetFolder(UiComponent component) =>
+            component.Type == "Summary2"
+            && component.Json.GetProperty("target") is { Type: JsonType.Object } target
+            && target.GetProperty("taskId") is { Type: JsonType.String } taskId
+            && folders.TryGetValue(taskId.GetString(), out var folder)
+                ? folder
+                : null;
 
         private void AddSummary2Target(UiPage page, JsonValue? target, SummaryOverrides? overrides)
         {
@@ -1071,14 +1090,16 @@ internal static class PdfContentAccessUtils
     }
 
     /// <summary>
-    /// A component the PDF shows. For a subform, <c>EntryDataType</c> is the data type of its entries.
+    /// A component the PDF shows. For a subform, <c>EntryDataType</c> is the data type of its entries. For a
+    /// <c>Summary2</c> of another task, <c>TargetFolder</c> is that task's UI folder.
     /// </summary>
     private sealed record ShownComponent(
         UiPage Page,
         string Id,
         string Type,
         JsonValue Component,
-        string? EntryDataType
+        string? EntryDataType,
+        UiFolder? TargetFolder
     )
     {
         /// <summary>For a subform, whether the PDF shows its entries, its table, or both.</summary>

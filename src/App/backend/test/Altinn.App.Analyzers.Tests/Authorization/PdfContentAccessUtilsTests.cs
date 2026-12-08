@@ -863,6 +863,42 @@ public class PdfContentAccessUtilsTests
     }
 
     [Theory]
+    [InlineData("Task_1", true)]
+    [InlineData(null, false)]
+    public void Override_Texts_Read_The_Default_Data_Type_Of_The_Task_A_Summary2_Shows(string? taskId, bool reported)
+    {
+        var target = taskId is null
+            ? """{ "type": "component", "id": "field" }"""
+            : $$"""{ "type": "component", "id": "field", "taskId": "{{taskId}}" }""";
+        var diagnostics = Collect(
+            Process(PdfTask("PdfTask")),
+            Metadata(pdfAction: null),
+            UiFolder("Task_1", "secret"),
+            Layout(
+                "Task_1",
+                "Page1",
+                Component(
+                    "field",
+                    "Input",
+                    bindings: """{ "simpleBinding": { "dataType": "model", "field": "value" } }"""
+                )
+            ),
+            UiFolder("PdfTask", "model", order: ["Page1"], pdfLayoutName: "Pdf"),
+            Layout("PdfTask", "Page1", Component("field", "Input", bindings: """{ "simpleBinding": "value" }""")),
+            Layout(
+                "PdfTask",
+                "Pdf",
+                $$"""{ "id": "summary", "type": "Summary2", "target": {{target}}, "overrides": [{ "componentId": "field", "emptyFieldText": "default.text" }] }"""
+            ),
+            Texts(
+                """{ "id": "default.text", "value": "{0}", "variables": [{ "key": "value", "dataSource": "dataModel.default" }] }"""
+            )
+        );
+
+        Assert.Equal(reported ? 1 : 0, diagnostics.Count(diagnostic => DataTypeId(diagnostic) == "secret"));
+    }
+
+    [Theory]
     [InlineData("automatic", "true", false)]
     [InlineData("component", "true", false)]
     [InlineData("page", "true", false)]
