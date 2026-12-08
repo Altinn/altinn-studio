@@ -169,9 +169,75 @@ public sealed class NanoYamlTests
         Assert.Equal(YamlScalarStyle.Literal, Assert.IsType<YamlScalar>(root.Entries[0].Value).Style);
         Assert.Equal("no newline", Assert.IsType<YamlScalar>(root.Entries[1].Value).Value);
         Assert.Equal("two newlines\n\n", Assert.IsType<YamlScalar>(root.Entries[2].Value).Value);
-        Assert.Equal("hello world\n\nnext para\n", Assert.IsType<YamlScalar>(root.Entries[3].Value).Value);
+        Assert.Equal("hello world\nnext para\n", Assert.IsType<YamlScalar>(root.Entries[3].Value).Value);
         Assert.Equal(YamlScalarStyle.Folded, Assert.IsType<YamlScalar>(root.Entries[3].Value).Style);
         Assert.Equal("ok", Assert.IsType<YamlScalar>(root.Entries[4].Value).Value);
+    }
+
+    [Theory]
+    [InlineData("k: >\n  a\n  b\n", "a b\n")]
+    [InlineData("k: >\n  a\n\n  b\n", "a\nb\n")]
+    [InlineData("k: >\n  a\n\n\n  b\n", "a\n\nb\n")]
+    [InlineData("k: >\n\n  a\n", "\na\n")]
+    [InlineData("k: >\n  a\n    more\n  b\n", "a\n  more\nb\n")]
+    [InlineData("k: >\n  a\n\n    more\n\n  b\n", "a\n\n  more\n\nb\n")]
+    public void FoldedBlockScalars_FoldAsTheSpecDoes(string yaml, string expected)
+    {
+        var root = Assert.IsType<YamlMapping>(NanoYamlParser.ParseSingleDocument(yaml));
+        Assert.Equal(expected, Assert.IsType<YamlScalar>(root.Entries[0].Value).Value);
+    }
+
+    [Fact]
+    public void CompactCollections_AreAllowedAfterASequenceEntry()
+    {
+        var root = Assert.IsType<YamlSequence>(NanoYamlParser.ParseSingleDocument("- a: 1\n  b: 2\n- - x\n  - y\n"));
+        Assert.Equal(2, Assert.IsType<YamlMapping>(root.Items[0]).Entries.Count);
+        Assert.Equal(2, Assert.IsType<YamlSequence>(root.Items[1]).Items.Count);
+    }
+
+    [Theory]
+    [InlineData("~", YamlScalarType.Null)]
+    [InlineData("NULL", YamlScalarType.Null)]
+    [InlineData("", YamlScalarType.Null)]
+    [InlineData("True", YamlScalarType.Boolean)]
+    [InlineData("false", YamlScalarType.Boolean)]
+    [InlineData("-12", YamlScalarType.Integer)]
+    [InlineData("0x1F", YamlScalarType.Integer)]
+    [InlineData("0o17", YamlScalarType.Integer)]
+    [InlineData("1.5e3", YamlScalarType.Float)]
+    [InlineData(".inf", YamlScalarType.Float)]
+    [InlineData("yes", YamlScalarType.String)]
+    [InlineData("on", YamlScalarType.String)]
+    [InlineData("1_000", YamlScalarType.String)]
+    [InlineData("0b101", YamlScalarType.String)]
+    [InlineData("'true'", YamlScalarType.String)]
+    [InlineData("\"12\"", YamlScalarType.String)]
+    public void Scalars_ResolveByTheCoreSchema(string text, YamlScalarType expected)
+    {
+        var root = Assert.IsType<YamlMapping>(NanoYamlParser.ParseSingleDocument($"k: {text}\n"));
+        Assert.Equal(expected, Assert.IsType<YamlScalar>(root.Entries[0].Value).Type);
+    }
+
+    [Fact]
+    public void TypedGetters_ReadOnlyTheirOwnType()
+    {
+        var root = Assert.IsType<YamlMapping>(
+            NanoYamlParser.ParseSingleDocument(
+                "t: TRUE\nf: false\nhex: 0x10\nbig: 9223372036854775808\nquoted: '1'\nfloat: 1.0\n"
+            )
+        );
+        YamlScalar Get(int i) => Assert.IsType<YamlScalar>(root.Entries[i].Value);
+
+        Assert.True(Get(0).TryGetBoolean(out bool t) && t);
+        Assert.True(Get(1).TryGetBoolean(out bool f) && !f);
+        Assert.False(Get(2).TryGetBoolean(out _));
+
+        Assert.True(Get(2).TryGetInt64(out long hex));
+        Assert.Equal(16, hex);
+        Assert.Equal(YamlScalarType.Integer, Get(3).Type);
+        Assert.False(Get(3).TryGetInt64(out _));
+        Assert.False(Get(4).TryGetInt64(out _));
+        Assert.False(Get(5).TryGetInt64(out _));
     }
 
     [Fact]
@@ -269,6 +335,13 @@ public sealed class NanoYamlTests
     [InlineData("? complex\n: key\n")]
     [InlineData("a: &\n")]
     [InlineData("a: *\n")]
+    [InlineData("a: b: c\n")]
+    [InlineData("a: \"b\": c\n")]
+    [InlineData("a: - b\n")]
+    [InlineData("a:\n  b: - c\n")]
+    [InlineData("a: @b\n")]
+    [InlineData("@a: b\n")]
+    [InlineData("a: [`b]\n")]
     public void InvalidYaml_ThrowsNanoYamlException(string yaml)
     {
         Assert.Throws<NanoYamlException>(() => NanoYamlParser.ParseDocuments(yaml));

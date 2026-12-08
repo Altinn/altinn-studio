@@ -98,7 +98,7 @@ sealed class NanoYamlParser
                 SkipHorizontalSpacesAndTabs();
                 if (!IsEof && !IsLineBreak(_input[_pos]) && _input[_pos] != '#')
                 {
-                    YamlNode inlineDoc = ParseBlockValueOnSameLine(parentIndent: -1, depth: 0);
+                    YamlNode inlineDoc = ParseBlockValueOnSameLine(parentIndent: -1, depth: 0, isMappingValue: false);
                     documents.Add(inlineDoc);
                     EnsureDocumentEnded();
                     continue;
@@ -368,10 +368,24 @@ sealed class NanoYamlParser
             return new YamlScalar(string.Empty, YamlScalarStyle.Plain, valueStart, emptyEnd, valAnchor, valTag);
         }
 
-        return ParseBlockValueOnSameLine(parentIndent, depth, valAnchor, valTag);
+        return ParseBlockValueOnSameLine(
+            parentIndent,
+            depth,
+            isMappingValue: allowSameIndentSequence,
+            valAnchor,
+            valTag
+        );
     }
 
-    private YamlNode ParseBlockValueOnSameLine(int parentIndent, int depth, string? anchor = null, string? tag = null)
+    // After "- " a compact mapping or sequence may follow on the same line, but after "key: " YAML allows neither, so
+    // "a: b: c" and "a: - b" are errors rather than a nested mapping and sequence.
+    private YamlNode ParseBlockValueOnSameLine(
+        int parentIndent,
+        int depth,
+        bool isMappingValue,
+        string? anchor = null,
+        string? tag = null
+    )
     {
         if (_input[_pos] is '&' or '!')
         {
@@ -379,7 +393,7 @@ sealed class NanoYamlParser
             SkipHorizontalSpacesAndTabs();
             if (IsEof || IsLineBreak(_input[_pos]) || _input[_pos] == '#')
             {
-                return ParseBlockValueAfterIndicator(parentIndent, depth, allowSameIndentSequence: true);
+                return ParseBlockValueAfterIndicator(parentIndent, depth, allowSameIndentSequence: isMappingValue);
             }
         }
 
@@ -418,11 +432,21 @@ sealed class NanoYamlParser
         int itemIndent = _col - 1;
         if (IsBlockSequenceIndicator())
         {
+            if (isMappingValue)
+            {
+                throw new NanoYamlException("A block sequence cannot start on the same line as its key.", Mark());
+            }
+
             return ParseBlockSequence(itemIndent, depth, anchor, tag, Mark());
         }
 
         if (IsBlockMappingLine())
         {
+            if (isMappingValue)
+            {
+                throw new NanoYamlException("A mapping cannot start on the same line as its key.", Mark());
+            }
+
             return ParseBlockMapping(itemIndent, depth, anchor, tag, Mark());
         }
 
@@ -471,6 +495,7 @@ sealed class NanoYamlParser
 
     private YamlScalar ParsePlainMappingKey(string? anchor, string? tag)
     {
+        ThrowIfReservedIndicator();
         YamlMark start = Mark();
         int textStart = _pos;
         int lastNonSpace = _pos;
@@ -503,6 +528,7 @@ sealed class NanoYamlParser
 
     private YamlScalar ParsePlainScalarBlock(int parentIndent, string? anchor, string? tag)
     {
+        ThrowIfReservedIndicator();
         YamlMark start = Mark();
         var sb = new StringBuilder();
         YamlMark end = ReadPlainLineSegment(sb, inFlow: false);
@@ -844,6 +870,7 @@ sealed class NanoYamlParser
 
     private YamlScalar ParsePlainScalarFlow(string? anchor, string? tag)
     {
+        ThrowIfReservedIndicator();
         YamlMark start = Mark();
         var sb = new StringBuilder();
         YamlMark end = ReadPlainLineSegment(sb, inFlow: true);
@@ -1251,25 +1278,44 @@ sealed class NanoYamlParser
             }
             else
             {
-                for (int i = 0; i < lines.Count; i++)
+                // The line break after a line folds away. Between two lines that are not more indented, it becomes a
+                // space when nothing separates them, and nothing when empty lines do, which each stay a line break.
+                // Around a more-indented line it stays a line break.
+                int emptyLines = 0;
+                bool seenContent = false;
+                bool prevMore = false;
+                foreach ((string text, bool more) in lines)
                 {
-                    string current = lines[i].Text;
-                    bool currentMore = lines[i].MoreIndented;
-                    if (i > 0)
+                    if (text.Length == 0)
                     {
-                        string prev = lines[i - 1].Text;
-                        bool prevMore = lines[i - 1].MoreIndented;
-                        if (current.Length == 0 || prev.Length == 0 || currentMore || prevMore)
+                        emptyLines++;
+                        continue;
+                    }
+
+                    if (seenContent)
+                    {
+                        if (prevMore || more)
                         {
-                            sb.Append('\n');
+                            sb.Append('\n', emptyLines + 1);
+                        }
+                        else if (emptyLines > 0)
+                        {
+                            sb.Append('\n', emptyLines);
                         }
                         else
                         {
                             sb.Append(' ');
                         }
                     }
+                    else
+                    {
+                        sb.Append('\n', emptyLines);
+                    }
 
-                    sb.Append(current);
+                    sb.Append(text);
+                    emptyLines = 0;
+                    seenContent = true;
+                    prevMore = more;
                 }
             }
 
@@ -1515,6 +1561,14 @@ sealed class NanoYamlParser
             _pos = savedPos;
             _line = savedLine;
             _col = savedCol;
+        }
+    }
+
+    private void ThrowIfReservedIndicator()
+    {
+        if (!IsEof && _input[_pos] is '@' or '`')
+        {
+            throw new NanoYamlException($"'{_input[_pos]}' is reserved and cannot start a plain scalar.", Mark());
         }
     }
 
