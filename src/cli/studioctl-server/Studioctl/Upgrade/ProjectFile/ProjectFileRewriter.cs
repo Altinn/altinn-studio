@@ -433,13 +433,16 @@ internal sealed partial class ProjectFileRewriter
             .ToList();
 
     [GeneratedRegex(
-        @"^'\$\((?<property>\w+)\)'\s*==\s*'(?<value>[^']*)'$",
+        @"^'\$\((?<property>\w+)\)'\s*==\s*'(?<value>[^'$@%]*)'$",
         RegexOptions.None,
         matchTimeoutMilliseconds: 1000
     )]
     private static partial Regex PropertyEquals();
 
-    /// <summary>Whether the two conditions cannot hold at once: each compares the same property to another value.</summary>
+    /// <summary>
+    /// Whether the two conditions cannot hold at once: each compares the same property to another literal value. A value
+    /// that names a property, item or metadata can expand to the other one.
+    /// </summary>
     private static bool Exclusive(string? first, string? second) =>
         first is not null
         && second is not null

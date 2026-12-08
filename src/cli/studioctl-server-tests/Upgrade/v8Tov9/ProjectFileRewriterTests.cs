@@ -659,19 +659,21 @@ public sealed class ProjectFileRewriterTests : IDisposable
         Assert.Equal("all", references[1].Element("PrivateAssets")?.Value);
     }
 
-    [Fact]
-    public async Task Upgrade_LeavesOutMetadataWhoseConditionOverlapsTheReleasedReferences()
+    [Theory]
+    [InlineData("")]
+    [InlineData(" Condition=\"'$(Configuration)' == '$(Other)'\"")]
+    public async Task Upgrade_LeavesOutMetadataWhoseConditionOverlapsTheReleasedReferences(string condition)
     {
         var path = _app.Write(
             "App.csproj",
-            """
+            $$"""
             <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
               <ItemGroup>
                 <PackageReference Include="Altinn.App.Api" Version="8.12.18">
                   <Aliases Condition="'$(Configuration)' == 'Release'">Released</Aliases>
                 </PackageReference>
                 <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.1">
-                  <Aliases>Preview</Aliases>
+                  <Aliases{{condition}}>Preview</Aliases>
                 </PackageReference>
               </ItemGroup>
             </Project>
@@ -686,7 +688,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
 
         var reference = Assert.Single(XDocument.Load(path).Descendants("PackageReference"));
         Assert.Equal(["Released"], reference.Elements("Aliases").Select(e => e.Value));
-        Assert.Equal(["Aliases=Preview"], Assert.Single(builds).LeftOut);
+        Assert.Single(Assert.Single(builds).LeftOut);
     }
 
     [Fact]
