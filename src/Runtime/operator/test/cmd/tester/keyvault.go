@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -98,7 +99,8 @@ func keyVaultFake(
 }
 
 // keyVaultCertificate gives the certificate kept in dir, or issues and keeps a new one when dir has none that lasts
-// another month. The fakes load their certificate when they start, so a cluster started again keeps trusting it.
+// another month and that its kept authority signed. The fakes load their certificate when they start, so a cluster
+// started again keeps trusting it.
 func keyVaultCertificate(dir string) (fakes.TestCertificate, []byte, error) {
 	files := map[string]string{
 		"authority": filepath.Join(dir, "ca.crt"),
@@ -140,6 +142,14 @@ func readKeyVaultCertificate(files map[string]string) (fakes.TestCertificate, []
 	}
 	pair, err := tls.X509KeyPair(data["cert"], data["key"])
 	if err != nil || pair.Leaf == nil || time.Until(pair.Leaf.NotAfter) < 30*24*time.Hour {
+		return fakes.TestCertificate{}, nil, false
+	}
+	// A renewal that stopped after the certificate leaves the previous authority, which the operator would trust.
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(data["authority"]) {
+		return fakes.TestCertificate{}, nil, false
+	}
+	if _, err := pair.Leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: fakes.EntraHost}); err != nil {
 		return fakes.TestCertificate{}, nil, false
 	}
 	return fakes.TestCertificate{Certificate: pair, AuthorityPEM: data["authority"]}, data["key"], true
