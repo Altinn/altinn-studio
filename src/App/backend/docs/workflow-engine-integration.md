@@ -282,8 +282,8 @@ Two alerts report failed workflows, to different people:
 - The workflow alert, one of the [alerts for apps](../../../Runtime/gateway/README.md#alerts-for-apps), reaches the
   service owner's contact points, with a link to the instance in Studio's admin panel. It reads the callbacks among
   the app's own requests in Application Insights. It fires for an instance when a step gets a permanent failure, or
-  has had no successful callback for an hour since it first failed. The
-  [rule](../../../../infra/runtime/grafana-manifests/alert-rules/altinn-apps.yaml) explains the hour.
+  has kept failing for an hour. The [rule](../../../../infra/runtime/grafana-manifests/alert-rules/altinn-apps.yaml)
+  explains the hour, and why it reads only failures.
 
 A primary workflow that fails while a `process/next` request waits also fires the service owner's `process/next`
 alert. The workflow alert sees only the callbacks that reach the app, so it misses:
