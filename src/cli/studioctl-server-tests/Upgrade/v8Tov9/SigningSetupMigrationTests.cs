@@ -165,12 +165,73 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(policyAfterFirstRun, _app.Read(PolicyPath));
     }
 
-    [Fact]
-    public async Task LeavesAnAppWithoutASigningTaskAlone()
+    [Theory]
+    // "Signing" is not the task type the app matches.
+    [InlineData("Signing")]
+    [InlineData("data")]
+    public async Task ATaskOfAnotherTypeWithASignatureConfiguration_GetsItsSignatureDataTypeSetUpAndNothingElse(
+        string taskType
+    )
     {
-        // The data types share their ids with the ones a signing task would name, and "Signing" is not the task
-        // type the app matches.
-        _app.Write(ProcessPath, Process(Task("Task_1", "data"), SigningTask("Task_2", "", taskType: "Signing")));
+        var process = Process(Task("Task_1", "data"), SigningTask("Task_2", "", taskType: taskType));
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyWithoutSigningAction());
+        _app.Write(MetadataPath, Metadata("""{ "id": "signatures" }""", """{ "id": "signeeStates" }"""));
+
+        var result = await Migrate();
+
+        Assert.Equal(
+            Metadata(
+                """{ "id": "signatures", "allowedContributors": ["app:owned"], "actionRequiredToRead": "signature-access", "actionRequiredToWrite": "signature-access" }""",
+                """{ "id": "signeeStates" }"""
+            ),
+            _app.Read(MetadataPath)
+        );
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Contains(
+            "<xacml:AttributeValue DataType=\"http://www.w3.org/2001/XMLSchema#string\">signature-access<",
+            _app.Read(PolicyPath),
+            StringComparison.Ordinal
+        );
+        Assert.Empty(result.Todos);
+        Assert.Contains(
+            "Task 'Task_2' is not a signing task and has a <altinn:signatureConfig>, so the sign action stores "
+                + "signatures in the data type 'signatures' there too. The upgrade treats that data type as it does "
+                + "the signature data type of a signing task.",
+            result.Messages.Select(message => message.Text)
+        );
+    }
+
+    [Fact]
+    public async Task ATaskOfAnotherTypeThatNamesASignatureDataTypeTheMetadataLacks_GetsATodo()
+    {
+        _app.Write(
+            ProcessPath,
+            Process(SigningTask("Task_2", "", signeeStates: null, taskType: "data", signatureDataType: "nope"))
+        );
+        var policy = PolicyWithoutSigningAction();
+        _app.Write(PolicyPath, policy);
+        var metadata = Metadata("""{ "id": "signatures" }""");
+        _app.Write(MetadataPath, metadata);
+
+        var result = await Migrate();
+
+        Assert.Equal(metadata, _app.Read(MetadataPath));
+        Assert.Equal(policy, _app.Read(PolicyPath));
+        Assert.Equal(
+            "Task 'Task_2' names the data type 'nope' in <altinn:signatureDataType>, and "
+                + "config/applicationmetadata.json has no data type with that id, so the upgrade could not set it up. "
+                + "Add the data type with allowedContributors of [\"app:owned\"], and with actionRequiredToRead and "
+                + "actionRequiredToWrite of an action that policy.xml grants to the service owner only.",
+            Assert.Single(result.Messages).Text
+        );
+    }
+
+    [Fact]
+    public async Task LeavesAnAppWithoutASignatureConfigurationAlone()
+    {
+        // The data types share their ids with the ones a signing task would name.
+        _app.Write(ProcessPath, Process(Task("Task_1", "data"), Task("Task_2", "signing")));
         var policy = PolicyWithoutSigningAction();
         _app.Write(PolicyPath, policy);
         var metadata = Metadata("""{ "id": "signatures" }""", """{ "id": "signeeStates" }""");

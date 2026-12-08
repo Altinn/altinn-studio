@@ -38,6 +38,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </item>
 /// </list>
 ///
+/// A task of another type that has a signature configuration keeps signatures too: the sign action stores one
+/// there whatever the task's type. Its signature data type gets the same settings and the same grant, and nothing
+/// else about the task is changed, since only a signing task keeps signee states and validates its signatures.
+///
 /// The conditions are those of SigningTaskUtils and ProcessDataTypeUtils in Altinn.App.Analyzers, for every signing
 /// task, whether or not an instance can reach it; only a task an instance can reach counts as earlier than
 /// another. Both files are read the way the app reads them: process.bpmn with
@@ -115,7 +119,7 @@ internal static class SigningSetupMigration
         }
 
         var tasks = process.SigningTasks;
-        if (tasks.Count == 0)
+        if (tasks.Count == 0 && process.OtherTasksWithSignatures.Count == 0)
             return new MigrationResult(messages);
 
         byte[] metadataAsRead;
@@ -146,8 +150,10 @@ internal static class SigningSetupMigration
             dataTypes = ReadDataTypes(json);
         }
 
+        var others = process.OtherTasksWithSignatures;
         var signingDataTypes = tasks
             .SelectMany(task => new[] { task.SignatureDataType, task.SigneeStatesDataType })
+            .Concat(others.Select(task => task.SignatureDataType))
             .OfType<string>()
             .Select(id => dataTypes.Find(dataType => dataType.Id == id))
             .OfType<DataType>()
@@ -243,6 +249,21 @@ internal static class SigningSetupMigration
         }
 
         messages.AddRange(policyMessages);
+        foreach (var task in others)
+        {
+            if (
+                dataTypes.Exists(dataType => dataType.Id == task.SignatureDataType)
+                && (policyMessages.Count > 0 || changes.Exists(change => change.DataTypeId == task.SignatureDataType))
+            )
+            {
+                messages.Warn(
+                    $"Task '{task.Id}' is not a signing task and has a <altinn:signatureConfig>, so the sign action "
+                        + $"stores signatures in the data type '{task.SignatureDataType}' there too. The upgrade "
+                        + "treats that data type as it does the signature data type of a signing task."
+                );
+            }
+        }
+
         if (separated is not null)
             messages.AddRange(separated.Messages);
 
@@ -282,26 +303,34 @@ internal static class SigningSetupMigration
             );
         }
 
-        foreach (var task in tasks)
-        {
-            foreach (
-                var (setting, id) in new[]
+        var named = tasks
+            .SelectMany(task =>
+                new[]
                 {
-                    ("signatureDataType", task.SignatureDataType),
-                    ("signeeStatesDataTypeId", task.SigneeStatesDataType),
+                    (Task: $"Signing task '{task.Id}'", Setting: "signatureDataType", Id: task.SignatureDataType),
+                    (
+                        Task: $"Signing task '{task.Id}'",
+                        Setting: "signeeStatesDataTypeId",
+                        Id: task.SigneeStatesDataType
+                    ),
                 }
             )
-            {
-                if (string.IsNullOrEmpty(id) || dataTypes.Exists(dataType => dataType.Id == id))
-                    continue;
+            .Concat(
+                others.Select(task =>
+                    (Task: $"Task '{task.Id}'", Setting: "signatureDataType", Id: task.SignatureDataType)
+                )
+            );
+        foreach (var (task, setting, id) in named)
+        {
+            if (string.IsNullOrEmpty(id) || dataTypes.Exists(dataType => dataType.Id == id))
+                continue;
 
-                messages.Todo(
-                    $"Signing task '{task.Id}' names the data type '{id}' in <altinn:{setting}>, and {MetadataPath} "
-                        + $"has no data type with that id, so the upgrade could not set it up. Add the data type "
-                        + $"with {ContributorsName} of [\"{AppOwned}\"], and with {ReadActionName} and "
-                        + $"{WriteActionName} of an action that policy.xml grants to the service owner only."
-                );
-            }
+            messages.Todo(
+                $"{task} names the data type '{id}' in <altinn:{setting}>, and {MetadataPath} "
+                    + $"has no data type with that id, so the upgrade could not set it up. Add the data type "
+                    + $"with {ContributorsName} of [\"{AppOwned}\"], and with {ReadActionName} and "
+                    + $"{WriteActionName} of an action that policy.xml grants to the service owner only."
+            );
         }
 
         return new MigrationResult(messages);
@@ -908,7 +937,8 @@ internal static class SigningSetupMigration
 
     /// <summary>
     /// The tasks of the first process, the <c>task</c> and <c>serviceTask</c> elements directly in it, and those
-    /// of them whose task type is exactly <c>signing</c> and that have a signature configuration, in document order.
+    /// of them that have a signature configuration, in document order: the ones whose task type is exactly
+    /// <c>signing</c>, and the others.
     /// </summary>
     private static ProcessContent ReadProcess(string text)
     {
@@ -919,6 +949,7 @@ internal static class SigningSetupMigration
                 : null;
         var content = new ProcessContent(
             doc,
+            [],
             [],
             new HashSet<string>(StringComparer.Ordinal),
             new ProcessGraph(process)
@@ -933,10 +964,17 @@ internal static class SigningSetupMigration
             content.TaskIds.Add(taskId);
             if (
                 task.Element(_bpmnNs + "extensionElements")?.Element(_altinnNs + "taskExtension") is not { } extension
-                || extension.Element(_altinnNs + "taskType")?.Value != "signing"
                 || extension.Element(_altinnNs + "signatureConfig") is not { } config
             )
             {
+                continue;
+            }
+
+            if (extension.Element(_altinnNs + "taskType")?.Value != "signing")
+            {
+                content.OtherTasksWithSignatures.Add(
+                    new OtherTask(taskId, config.Element(_altinnNs + "signatureDataType")?.Value)
+                );
                 continue;
             }
 
@@ -1191,11 +1229,13 @@ internal static class SigningSetupMigration
 
     /// <param name="Document">The process as parsed, with the position of each element</param>
     /// <param name="SigningTasks">The signing tasks that have a signature configuration</param>
+    /// <param name="OtherTasksWithSignatures">The tasks of another type that have a signature configuration</param>
     /// <param name="TaskIds">The ids of every task, which a data type's <c>taskIds</c> can name</param>
     /// <param name="Graph">The nodes and sequence flows an instance moves through</param>
     private sealed record ProcessContent(
         XDocument Document,
         List<SigningTask> SigningTasks,
+        List<OtherTask> OtherTasksWithSignatures,
         HashSet<string> TaskIds,
         ProcessGraph Graph
     );
@@ -1390,6 +1430,10 @@ internal static class SigningSetupMigration
         bool HasSignees,
         bool ListsSign
     );
+
+    /// <summary>A task of another type than signing that has a signature configuration</summary>
+    /// <param name="SignatureDataType">The id in <c>signatureDataType</c>, or null without the element</param>
+    private sealed record OtherTask(string Id, string? SignatureDataType);
 
     /// <summary>A signing task in which nothing requires a signature</summary>
     /// <param name="Signatures">The data type the task keeps its signatures in</param>

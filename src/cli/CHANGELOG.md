@@ -26,7 +26,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - `studioctl app upgrade v9` reads `policy.xml` more exactly when it checks what the service owner is granted: a rule counts only when its match functions accept the letter case of the request. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
-- `studioctl app upgrade v9` leaves a file as it was when writing it fails partway. Before, the file could end up cut short. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
+- Many steps of `studioctl app upgrade v9`, such as those that edit `policy.xml`, layouts and text resources, leave a file as it was when writing it fails partway. Before, the file could end up cut short. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
 - Service tasks and PDFs in local runs no longer fail when your app's `testData.json` replaces the built-in test users. Localtest knows every service owner as a party and gives a service owner's token the org's own organization number. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 
 ## [0.1.0-preview.35] - 2026-11-30
