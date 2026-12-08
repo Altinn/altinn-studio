@@ -67,6 +67,7 @@ public class WorkflowEngineCallbackController : ControllerBase
     )
     {
         using Activity? activity = _telemetry?.StartProcessCallbackActivity(instanceGuid, commandKey);
+        UnknownEngineValues.Shared.LogNew(_logger);
 
         var appId = new AppIdentifier(org, app);
         var instanceId = new InstanceIdentifier(instanceOwnerPartyId, instanceGuid);

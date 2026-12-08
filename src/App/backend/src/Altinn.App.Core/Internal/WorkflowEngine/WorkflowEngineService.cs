@@ -235,8 +235,10 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         // than issuing label queries just to discover the key. If the key convention ever drifts,
         // GetCollection returns null and we degrade safely to Idle.
         string collectionKey = ProcessNextRequestFactory.CreateCollectionKey(new InstanceIdentifier(instance));
-        WorkflowCollectionDetailResponse? collection = await ReadFromEngine(
-            _workflowEngineClient.GetCollection(GetNamespace(), collectionKey, cancellationToken: cancellationToken)
+        WorkflowCollectionDetailResponse? collection = await _workflowEngineClient.GetCollection(
+            GetNamespace(),
+            collectionKey,
+            cancellationToken: cancellationToken
         );
         if (collection is null || collection.Heads.Count == 0)
         {
@@ -292,12 +294,10 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         // rules as the enqueue wait: auxiliary workflows, which must never be classified as transition
         // failures (and so never picked as process/resume's target), are stripped in that one place.
         IReadOnlyList<WorkflowStatusResponse> collectionWorkflows = ScopeToCurrentChain(
-            await ReadFromEngine(
-                _workflowEngineClient.ListWorkflows(
-                    GetNamespace(),
-                    collectionKey: collectionKey,
-                    cancellationToken: cancellationToken
-                )
+            await _workflowEngineClient.ListWorkflows(
+                GetNamespace(),
+                collectionKey: collectionKey,
+                cancellationToken: cancellationToken
             ),
             sinceWorkflowId: null
         );
@@ -360,12 +360,10 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             // continuation is authoritative if the acknowledgment was lost. Storage replay can
             // refresh incidental instance metadata, and state signing keys can rotate, so even a
             // deterministic transition may carry different state bytes on reconstruction.
-            var workflows = await ReadFromEngine(
-                _workflowEngineClient.ListWorkflows(
-                    bundle.Namespace,
-                    collectionKey,
-                    cancellationToken: cancellationToken
-                )
+            var workflows = await _workflowEngineClient.ListWorkflows(
+                bundle.Namespace,
+                collectionKey,
+                cancellationToken: cancellationToken
             );
             string? sourceTask = bundle.Request.Labels?.GetValueOrDefault(
                 ProcessNextRequestFactory.ProcessNextSourceTaskLabel
@@ -389,8 +387,10 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             {
                 // List responses omit dependencies. Read the detail to verify the parent and
                 // recheck eligibility in case the candidate was abandoned after the list read.
-                var accepted = await ReadFromEngine(
-                    _workflowEngineClient.GetWorkflow(bundle.Namespace, candidates[0].DatabaseId, cancellationToken)
+                var accepted = await _workflowEngineClient.GetWorkflow(
+                    bundle.Namespace,
+                    candidates[0].DatabaseId,
+                    cancellationToken
                 );
                 if (
                     accepted is not null
@@ -613,12 +613,10 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             cancellationToken: cancellationToken
         );
         IReadOnlyList<WorkflowStatusResponse> currentChain = ScopeToCurrentChain(
-            await ReadFromEngine(
-                _workflowEngineClient.ListWorkflows(
-                    GetNamespace(),
-                    collectionKey: collectionKey,
-                    cancellationToken: cancellationToken
-                )
+            await _workflowEngineClient.ListWorkflows(
+                GetNamespace(),
+                collectionKey: collectionKey,
+                cancellationToken: cancellationToken
             ),
             sinceWorkflowId
         );
@@ -687,17 +685,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
 
     private string GetNamespace() => $"{_appIdentifier.Org}/{_appIdentifier.App}";
 
-    /// <summary>
-    /// Awaits a read from the engine, then logs the values in it, or in any read since, that this version does
-    /// not know. Each such value is logged once per process, as <see cref="UnknownEngineValues"/> explains.
-    /// </summary>
-    private async Task<T> ReadFromEngine<T>(Task<T> read)
-    {
-        T result = await read;
-        UnknownEngineValues.Shared.LogNew(_logger);
-        return result;
-    }
-
     // Waiting counts as active: a step that deferred while awaiting an external outcome is still
     // mid-transition, holding no lease but owning the process. Reading it as settled would let the
     // wait return success on an uncommitted transition and let the next action start on top of it.
@@ -724,7 +711,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                 or PersistentItemStatus.Unknown;
 
     // Parked: active with nothing running and nothing scheduled — waiting on the outside world. Unknown is not
-    // parked: a chain the app cannot read keeps the wait polling until it settles or times out, rather than being
+    // parked: a chain the app cannot read keeps the wait going until it settles or times out, rather than being
     // released early.
     private static bool IsParkedCollectionHeadStatus(CollectionHeadStatus workflow) =>
         workflow.Status is PersistentItemStatus.Waiting or PersistentItemStatus.Held;

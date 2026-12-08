@@ -10,7 +10,8 @@ internal enum PersistentItemStatus
 {
     /// <summary>
     /// A status this version does not know, which a newer engine sent. The app's own member, never on the wire. A
-    /// workflow or step that has it counts as still running: never as failed, and never as completed.
+    /// workflow that has it counts as still running, and no workflow or step that has it counts as failed or
+    /// completed.
     /// </summary>
     Unknown = -1,
 

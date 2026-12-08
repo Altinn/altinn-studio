@@ -233,8 +233,10 @@ keeps the wait going.
   before it still runs, so the wait lists the chain when a head is parked.
 - The server logs the detail of a failure. Clients get a generic message and the kind of failure.
 - The engine deploys ahead of released apps, so it can report a status or role that this version does not know. The
-  app counts a workflow or step with an unknown status as still running, never as failed or finished, and the process
-  waits on a workflow with an unknown role. It logs each unknown value once.
+  app counts a workflow with an unknown status as still running, and the process waits on a workflow with an unknown
+  role. Neither a workflow nor a step with an unknown status counts as failed or completed. The app waits on a
+  workflow's own status, the engine's verdict on its steps, so an unknown step status alone does not hold the wait.
+  The app logs each unknown value once.
 
 When the stream is refused, cannot be opened, breaks, ends before the wait is decided or stays silent for longer
 than a few missed sweeps, the wait opens it again, all within the same time limit. When the stream falls silent a

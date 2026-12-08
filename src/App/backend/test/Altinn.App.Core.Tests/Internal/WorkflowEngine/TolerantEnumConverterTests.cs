@@ -139,23 +139,88 @@ public class TolerantEnumConverterTests
         [.. Enum.GetNames<PersistentItemStatus>().Where(name => name != nameof(PersistentItemStatus.Unknown))];
 
     [Theory]
-    [InlineData("3")]
     [InlineData("Completed, Failed")]
     [InlineData("Unknown")]
     public void NameOfNoKnownStatus_ReadsAsUnknown(string name)
     {
-        // Only a member's own name reads as that member. Enum.TryParse would also take a number or a flags list.
+        // Only a member's own name reads as that member. Enum.TryParse would also take a flags list.
         Assert.Equal(
             PersistentItemStatus.Unknown,
             JsonSerializer.Deserialize<PersistentItemStatus>($"\"{name}\"", _engineReadOptions)
         );
     }
 
-    [Fact]
-    public void NumberForAStatus_FailsTheRead()
+    [Theory]
+    [InlineData("3")]
+    [InlineData("\"3\"")]
+    public void NumberThisVersionDefines_ReadsAsItsMember(string json)
     {
-        // The engine writes names, so a number is a changed wire shape rather than a new value.
-        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<PersistentItemStatus>("3", _engineReadOptions));
+        Assert.Equal(
+            PersistentItemStatus.Completed,
+            JsonSerializer.Deserialize<PersistentItemStatus>(json, _engineReadOptions)
+        );
+    }
+
+    [Theory]
+    [InlineData("42")]
+    [InlineData("\"42\"")]
+    [InlineData("-1")]
+    [InlineData("1.5")]
+    [InlineData("99999999999999999999")]
+    public void NumberThisVersionDoesNotDefine_ReadsAsUnknown(string json)
+    {
+        Assert.Equal(
+            PersistentItemStatus.Unknown,
+            JsonSerializer.Deserialize<PersistentItemStatus>(json, _engineReadOptions)
+        );
+    }
+
+    [Fact]
+    public void Workflow_FromAnEnginePodThatDoesNotDefineItsStatus_ReadsTheStatusAsUnknown()
+    {
+        // While a deployment rolls out, an older engine pod can read a status that a newer pod wrote. The engine
+        // writes a workflow's and a step's status with JsonStringEnumConverter, which writes a value its enum does not
+        // define as a JSON number.
+        var enginePodOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            Converters = { new JsonStringEnumConverter() },
+        };
+        string status = JsonSerializer.Serialize((PersistentItemStatus)42, enginePodOptions);
+        Assert.Equal("42", status);
+        string json = $$"""
+            {
+              "databaseId": "{{Guid.NewGuid()}}",
+              "operationId": "Process next",
+              "idempotencyKey": "key",
+              "namespace": "ttd/app",
+              "createdAt": "2026-11-11T10:00:00+00:00",
+              "overallStatus": {{status}},
+              "role": "Primary",
+              "steps": [
+                {
+                  "operationId": "CommitProcessState",
+                  "processingOrder": 0,
+                  "command": { "type": "app" },
+                  "status": {{status}},
+                  "retryCount": 0
+                }
+              ]
+            }
+            """;
+
+        WorkflowStatusResponse? workflow = JsonSerializer.Deserialize<WorkflowStatusResponse>(json, _engineReadOptions);
+
+        Assert.NotNull(workflow);
+        Assert.Equal(PersistentItemStatus.Unknown, workflow.OverallStatus);
+        Assert.Equal(PersistentItemStatus.Unknown, workflow.Steps[0].Status);
+    }
+
+    [Fact]
+    public void ValueThatIsNeitherAStringNorANumber_FailsTheRead()
+    {
+        Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<PersistentItemStatus>("true", _engineReadOptions)
+        );
     }
 
     [Fact]

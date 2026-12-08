@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine;
@@ -7,35 +6,52 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 /// The engine enum values this process read as <c>Unknown</c>, kept so that each is logged once.
 /// </summary>
 /// <remarks>
-/// <see cref="Models.Engine.TolerantEnumConverter{TEnum}"/> is the only place that sees the name of an unknown value,
-/// and a JSON converter has no logger. It records the value here, and the code that reads the engine logs what is
-/// new after each read. Status reads are polled, so a warning per read would flood the log. One warning per value
-/// tells the operator that the engine is ahead of this version of the app.
+/// <see cref="Models.Engine.TolerantEnumConverter{TEnum}"/> is the only place that sees an unknown value, and a JSON
+/// converter has no logger. It records the value here. The engine client logs what is new after each response it
+/// reads, and the callback controller after it binds a callback. Status reads are polled, so a warning per read would
+/// flood the log. One warning per value tells the operator that the engine is ahead of this version of the app.
 /// </remarks>
 internal sealed class UnknownEngineValues
 {
-    // Bounds the memory a misbehaving engine could take by sending ever-new names.
+    // Bound the memory a misbehaving engine could take by sending ever-new or ever-longer values.
     private const int MaxValues = 100;
+    private const int MaxValueLength = 100;
 
-    private readonly ConcurrentDictionary<string, bool> _seen = new(StringComparer.Ordinal);
-    private readonly ConcurrentQueue<string> _unlogged = new();
+    private readonly Lock _lock = new();
+    private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
+    private readonly Queue<string> _unlogged = new();
 
     /// <summary>The values the engine enum converters record into.</summary>
     internal static UnknownEngineValues Shared { get; } = new();
 
     internal void Record(string enumName, string value)
     {
-        string qualified = $"{enumName}.{value}";
-        if (_seen.Count < MaxValues && _seen.TryAdd(qualified, true))
+        string qualified = $"{enumName}.{(value.Length > MaxValueLength ? value[..MaxValueLength] : value)}";
+        lock (_lock)
         {
-            _unlogged.Enqueue(qualified);
+            if (_seen.Count < MaxValues && _seen.Add(qualified))
+            {
+                _unlogged.Enqueue(qualified);
+            }
         }
     }
 
     /// <summary>Logs a warning for each value recorded since the last call, so each value is logged once.</summary>
     internal void LogNew(ILogger logger)
     {
-        while (_unlogged.TryDequeue(out string? value))
+        string[] values;
+        lock (_lock)
+        {
+            if (_unlogged.Count == 0)
+            {
+                return;
+            }
+
+            values = [.. _unlogged];
+            _unlogged.Clear();
+        }
+
+        foreach (string value in values)
         {
             logger.LogWarning(
                 "The workflow engine sent {EngineValue}, which this version of the app does not know, so the app "

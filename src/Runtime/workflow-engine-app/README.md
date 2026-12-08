@@ -17,9 +17,9 @@ see a released app. A change to what apps read is therefore additive:
 
 - It adds fields and values, and removes or renames none that an app reads.
 - A field or value that a released app reads keeps its meaning.
-- A new enum value is safe for an app that reads it as unknown. The app counts a workflow or step with an unknown
-  status as still running, never as failed or finished, so a new status that means either leaves released apps
-  waiting on the workflow.
+- A new enum value is safe for an app that reads it as unknown. The app counts a workflow with an unknown status as
+  still running, and no workflow or step with one as failed or finished. So a new workflow status that means either
+  leaves released apps waiting on the workflow.
 
 ## Where it runs
 
