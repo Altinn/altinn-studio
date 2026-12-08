@@ -1807,7 +1807,9 @@ public class ProcessNextRequestFactoryTests
             CreateInitialTaskStart(),
             "test-process-next-idempotency-key",
             SignedTestState,
-            prefill: prefill
+            prefill: prefill,
+            isInstantiation: true,
+            notification: new InstantiationNotification()
         );
 
         // Assert
@@ -1837,6 +1839,35 @@ public class ProcessNextRequestFactoryTests
                 WorkflowDataEncryptor.CommandPayloadBinding(Guid.NewGuid(), CommonTaskInitialization.Key)
             )
         );
+
+        AppCommandData enqueueAuxiliary = Assert.Single(
+            appCommands,
+            c => c.CommandKey == EnqueueAuxiliaryWorkflows.Key
+        );
+        var auxiliaryPayload = CommandPayloadSerializer.Deserialize<EnqueueAuxiliaryWorkflowsPayload>(
+            encryptor.Unprotect(
+                enqueueAuxiliary.Payload!,
+                WorkflowDataKind.CommandPayload,
+                WorkflowDataEncryptor.CommandPayloadBinding(instanceGuid, EnqueueAuxiliaryWorkflows.Key)
+            )
+        )!;
+        List<AppCommandData> auxiliaryCommands = auxiliaryPayload
+            .EnqueueRequest.Workflows.SelectMany(w => w.Steps)
+            .Where(s => s.Command.Type == "app" && s.Command.Data is not null)
+            .Select(s => JsonSerializer.Deserialize<AppCommandData>(s.Command.Data!.Value)!)
+            .Where(c => c.Payload is not null)
+            .ToList();
+        Assert.NotEmpty(auxiliaryCommands);
+        Assert.All(
+            auxiliaryCommands,
+            c =>
+                encryptor.Unprotect(
+                    c.Payload!,
+                    WorkflowDataKind.CommandPayload,
+                    WorkflowDataEncryptor.CommandPayloadBinding(instanceGuid, c.CommandKey)
+                )
+        );
+        Assert.All(auxiliaryCommands, c => Assert.True(WorkflowDataEncryptor.IsEncrypted(c.Payload!), c.CommandKey));
     }
 
     [Fact]
