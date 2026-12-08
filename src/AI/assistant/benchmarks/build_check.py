@@ -1,12 +1,4 @@
-"""Builds the app that an e2e item made, as the deploy build does, and scores it.
-
-The app library has analyzers that run in the build. In v9 they check applicationmetadata.json, process.bpmn, the
-policy and the configuration of each task, so a v9 build checks much more than the C# code. The v8 library has
-almost no analyzers.
-
-The build runs in the .NET SDK image of the template's build stage, with the app mounted read-only. MSBuild runs what
-the project file says, and the model can change the project file.
-"""
+"""Builds the app that an e2e item made, as the deploy build does, and scores it. See benchmarks/README.md."""
 
 from __future__ import annotations
 
@@ -84,10 +76,7 @@ def run(app_dir: Path, template: str) -> list[Score]:
 
 
 def sdk_image(template: str) -> str:
-    """The image of the build stage in the template's Dockerfile.
-
-    The template decides, not the built app, so the model cannot pick the image.
-    """
+    """The image of the build stage in the template's Dockerfile, not the app's."""
     match = BUILD_STAGE.search((template_source(template) / "Dockerfile").read_text(encoding="utf-8"))
     if match is None:
         raise BuildUnavailable(f"the Dockerfile of the {template} template has no build stage")
