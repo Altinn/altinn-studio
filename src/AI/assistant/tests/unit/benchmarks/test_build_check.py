@@ -81,6 +81,13 @@ class TestTheBuild:
         assert f"{tmp_path.resolve()}:/src:ro" in calls[0]
         assert "sdk:11.0" in calls[0]
 
+    def test_the_build_uses_the_configuration_of_the_deploy_build(self, monkeypatch, tmp_path):
+        calls = self._docker(monkeypatch)
+
+        build_check.build(tmp_path, "sdk:11.0")
+
+        assert "--configuration Release" in calls[0][-1]
+
     @pytest.mark.parametrize(
         ("docker", "reason"),
         [

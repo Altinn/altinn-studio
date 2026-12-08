@@ -57,7 +57,9 @@ def build(app_dir: Path, image: str) -> tuple[int, str]:
     """The exit code and the output of the build."""
     container = f"assistant-bench-build-{uuid.uuid4().hex}"
     mounts = ["--volume", f"{app_dir.resolve()}:/src:ro", "--volume", f"{NUGET_VOLUME}:/root/.nuget/packages"]
-    script = f"cp -r /src/App {BUILD_DIR} && dotnet build {BUILD_DIR}App.csproj --nologo -tl:off"
+    script = (
+        f"cp -r /src/App {BUILD_DIR} && dotnet build {BUILD_DIR}App.csproj --configuration Release --nologo -tl:off"
+    )
     command = ["docker", "run", "--rm", "--name", container, *mounts, image, "sh", "-c", script]
     try:
         completed = subprocess.run(
