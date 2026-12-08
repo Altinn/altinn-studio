@@ -45,6 +45,7 @@ internal sealed class RepositoryGcService : IRepositoryGcService
 
     public async Task<RepositoryGcResult> RunGcAsync(CancellationToken cancellationToken = default)
     {
+        using Activity? activity = ServiceTelemetry.Source.StartActivity($"{nameof(RepositoryGcService)}.RunGc");
         int repositories = 0;
         int collected = 0;
         int failed = 0;
