@@ -77,10 +77,10 @@ Only tests of single cases cover those changes.
 These promises say that something eventually happens. Nothing proves them, and the tests cover only the cases they
 name.
 
-- A workflow whose worker dies is put back in the queue after `StaleWorkflowThreshold`, plus up to one
-  `MaintenanceInterval`. A later fetch claims it once it is eligible and picked: a fetch takes a limited batch and
-  skips locked rows, so a busy engine, a backoff or a namespace throttle can delay the claim.
-  After `MaxReclaimCount` reclaims the engine fails it instead.
+- A workflow whose worker dies is put back in the queue once its last heartbeat is older than `StaleWorkflowThreshold`,
+  within one more `MaintenanceInterval`. A later fetch claims it once it is eligible and picked: a fetch takes a limited
+  batch and skips locked rows, so a busy engine, a backoff or a namespace throttle can delay the claim. After
+  `MaxReclaimCount` reclaims the engine fails it instead.
 - A parked receiver is released by its message, or at the latest one `MailboxSweepInterval` after its deadline.
 - A canceled workflow that is running has its command's cancellation token signaled within one
   `CancellationWatcherInterval`. It stops as fast as the command honors the token. A canceled workflow that is not
@@ -101,15 +101,18 @@ The worker stamps `heartbeat_at` with its own clock. The maintenance sweep on an
 own clock says the heartbeat is older than `StaleWorkflowThreshold`. Only one worker runs a workflow at a time as
 long as, for every worker:
 
-> the heartbeat interval + 2 × the longest heartbeat write + the longest pause + the clock skew between pods <
+> 2 × the heartbeat interval + 2 × the longest heartbeat write + the longest pause + the clock skew between pods <
 > `StaleWorkflowThreshold`
 
-A heartbeat write stamps its time before it waits for a database connection, and keeps that time through retries, so the
-stored time is already old when it lands. The next heartbeat starts one interval after that write returns, and it too is
-old when it lands. Just before it does, the stored time is older than the interval by both writes, which is why the
-longest write counts twice. A pause is anything else that stops heartbeats from landing while the worker keeps running:
-a long garbage collection, a starved CPU, or a lost database connection. The engine only checks that the threshold is
-greater than the interval, so the margin between them is the whole budget for slow writes, pauses and skew.
+A heartbeat skips its write when the row was written within the last interval, because a claim or a write-back stamps
+the heartbeat too. When such a write lands just after a heartbeat, the next heartbeat skips, and the one after it writes
+almost two intervals after that stamp. A heartbeat also stamps its time before it waits for a database connection, and
+keeps that time through retries, and the next one starts an interval after the previous one returns, so the longest
+heartbeat counts twice. A pause is anything else that stops heartbeats from landing while the worker keeps running: a
+long garbage collection, a starved CPU, or a lost database connection.
+
+The engine only checks that the threshold is greater than the interval. With the defaults, 10 and 30 seconds, the
+inequality leaves about 10 seconds for slow heartbeats, pauses and skew.
 
 When the inequality breaks, the sweep reclaims a live worker's workflow and another worker claims it. Both run the same
 step's command, possibly at the same time, until the first worker's next heartbeat finds the lease gone and cancels its
@@ -135,10 +138,11 @@ never breaks a safety promise.
 - A command is safe to run more than once for the same step. The callback carries the step's id, which stays the same
   across every attempt and makes a ready idempotency key. A delivery's `idempotencyKey` does the same for a mailbox
   message.
-- An app's callback token outlives the longest a workflow can take. `CallbackTokenLifetimeInvariantTests` pins the
-  bound for a receive workflow from its own enqueue, including its park, waits, retries and a resume, from the
-  engine's settings. Time spent waiting on dependencies is not in that bound, because the engine sets no limit on it,
-  so a dependent that waits long enough can start with an expired token.
+- An app's callback token outlives the longest a workflow can take. `CallbackTokenLifetimeInvariantTests` pins the bound
+  for a receive workflow from its own enqueue, including its park, waits, retries and a resume, from the engine's
+  default settings and default retry strategy. A host that raises those settings, or a step with its own retry strategy,
+  can go past the bound without failing the test. Time spent waiting on dependencies is not in that bound, because the
+  engine sets no limit on it, so a dependent that waits long enough can start with an expired token.
 
 ## What we do not check
 
@@ -146,5 +150,6 @@ never breaks a safety promise.
   explores interleavings we have not thought of.
 - Liveness is not checked beyond the tests that name it.
 - The invariant check finds a test's database through `IEngineDatabaseFixture`, and fails a test whose class or fixture
-  holds a `PostgreSqlContainer` without it. A database a test reaches some other way goes unchecked.
+  holds a `PostgreSqlContainer` field, instance or static, without it. A database a test reaches some other way goes
+  unchecked.
 - `IEngineRepository.UpdateWorkflow` writes a status without matching the lease. Only tests call it.

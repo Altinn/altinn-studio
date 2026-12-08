@@ -81,7 +81,7 @@ public sealed class CheckEngineInvariantsAttribute : BeforeAfterTestAttribute
     }
 
     private static bool OwnsPostgresContainer(Type type) =>
-        type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+        type.GetFields(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             .Any(f => f.FieldType.FullName == "Testcontainers.PostgreSql.PostgreSqlContainer");
 }
 
