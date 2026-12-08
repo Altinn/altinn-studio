@@ -82,6 +82,8 @@ no registration:
   makes the app treat the whole value as an ordinary `optionsId`, which then fails with 404.
 - A pinned version never changes. `_latest` follows each new publication without a new deploy of the app.
 - The labels come from the library in each language it has. The app needs no text resources for them.
+- `AddAltinn3CodeList(...)` registers the same list under an ID of your own. It is obsolete. Write the `lib**`
+  reference instead.
 
 ## Options from a repeating group
 
