@@ -195,6 +195,10 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
     [Theory]
     [InlineData("ui/Task_Wait/Settings.json", "{}")]
     [InlineData("config/applicationmetadata.json", """{ "dataTypes": [{ "id": "receipt", "taskId": "Task_Wait" }] }""")]
+    [InlineData(
+        "config/applicationmetadata.json",
+        """{ "dataTypes": [{ "id": "receipt", "taskIds": ["\u0054ask_Wait"] }] }"""
+    )]
     [InlineData("appsettings.json", """{ "FiksArkivSettings": { "Receipt": { "TaskId": "Task_Wait" } } }""")]
     [InlineData("logic/Receipt.cs", """class Receipt { const string Task = "Task_Wait"; }""")]
     [InlineData(

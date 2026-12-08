@@ -144,9 +144,11 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
         string.Equals(serviceTaskType, "fiksArkiv", StringComparison.OrdinalIgnoreCase)
             ? "A gateway after it that sends 'reject' to an error step goes too, if a gateway right after the Fiks "
                 + "Arkiv task sends 'reject' there already: the Fiks Arkiv task now ends with its error action when "
-                + "the archiving fails. "
+                + "the archiving fails. Keep a gateway that other flows lead to as well, and lead the flow that went "
+                + "to the feedback task to it. "
             : "A gateway after it that routes on [\"gatewayAction\"] goes too: after an eFormidling task the action "
-                + "is always null. ";
+                + "is always null. Keep a gateway that other flows lead to as well, and only remove its "
+                + "[\"gatewayAction\"] test. ";
 
     /// <summary>
     /// The advice for instances waiting in a feedback task when the first v9 version is deployed.

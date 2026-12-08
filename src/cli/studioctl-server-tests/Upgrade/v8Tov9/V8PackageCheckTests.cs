@@ -112,7 +112,20 @@ public sealed class V8PackageCheckTests : IDisposable
     [Fact]
     public void ReadsARestoreThatLeftOutAnInactiveReference()
     {
-        WriteProject(("Altinn.App.Core", "9.0.0"), ("Altinn.Codelists", "2.0.0"), ("ReleaseOnly.Package", "1.0.0"));
+        _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Core" Version="9.0.0" />
+                <PackageReference Include="Altinn.Codelists" Version="2.0.0" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(Configuration)' == 'Release'">
+                <PackageReference Include="ReleaseOnly.Package" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+            """
+        );
         WriteAssets(
             [("Altinn.App.Core", "[9.0.0, )"), ("Altinn.Codelists", "[2.0.0, )")],
             ("Altinn.Codelists/2.0.0", """{ "Altinn.App.Core": "8.0.0" }""")
@@ -158,6 +171,31 @@ public sealed class V8PackageCheckTests : IDisposable
             Assert.Single(result.Todos),
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public void ReadsARestoreOfAnExactPin()
+    {
+        WriteProject(("Altinn.App.Core", "[9.0.0]"), ("Altinn.Codelists", "2.0.0"));
+        WriteAssets(
+            [("Altinn.App.Core", "[9.0.0, 9.0.0]"), ("Altinn.Codelists", "[2.0.0, )")],
+            ("Altinn.Codelists/2.0.0", """{ "Altinn.App.Core": "8.0.0" }""")
+        );
+
+        var (_, readRestore) = V8PackageCheck.Check(ProjectFile, readRestoreResult: true);
+
+        Assert.True(readRestore);
+    }
+
+    [Fact]
+    public void LeavesOutARestoreFromBeforeAPackageWasAdded()
+    {
+        WriteProject(("Altinn.App.Core", "9.0.0"), ("Altinn.Codelists", "2.0.0"));
+        WriteAssets([("Altinn.App.Core", "[9.0.0, )")]);
+
+        var (_, readRestore) = V8PackageCheck.Check(ProjectFile, readRestoreResult: true);
+
+        Assert.False(readRestore);
     }
 
     [Fact]

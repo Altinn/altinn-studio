@@ -147,6 +147,92 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovesAGatewayOnceRemovingAnotherLeavesItOneWayIn()
+    {
+        WriteProcess(
+            Process(
+                Task("Task_1", "data"),
+                ServiceTask("Pdf_A", "pdf"),
+                Gateway("Gateway_G"),
+                ServiceTask("Pdf_B", "pdf"),
+                Gateway("Gateway_H"),
+                EndEvent("End"),
+                Flow("f1", "Task_1", "Pdf_A"),
+                Flow("f2", "Pdf_A", "Gateway_G"),
+                ConditionalFlow("f3", "Gateway_G", "Task_1", Reject),
+                ConditionalFlow("f4", "Gateway_G", "Pdf_B", NotReject),
+                Flow("f5", "Pdf_B", "Gateway_H"),
+                ConditionalFlow("f6", "Gateway_H", "Gateway_G", Reject),
+                ConditionalFlow("f7", "Gateway_H", "End", NotReject)
+            )
+        );
+
+        var result = await Migrate();
+
+        AssertProcess(
+            Process(
+                Task("Task_1", "data"),
+                ServiceTask("Pdf_A", "pdf"),
+                ServiceTask("Pdf_B", "pdf"),
+                EndEvent("End"),
+                Flow("f1", "Task_1", "Pdf_A"),
+                Flow("f2", "Pdf_A", "Pdf_B"),
+                Flow("f5", "Pdf_B", "End")
+            )
+        );
+        Assert.Empty(result.Todos);
+    }
+
+    [Fact]
+    public async Task ReadsAGatewayActionWithSpacesAroundItsName()
+    {
+        WriteProcess(
+            Process(
+                ServiceTask("Pdf_1", "pdf"),
+                Gateway("Gateway_1"),
+                Task("Task_1", "data"),
+                EndEvent("End"),
+                Flow("f1", "Pdf_1", "Gateway_1"),
+                ConditionalFlow("f2", "Gateway_1", "Task_1", """["equals",[" gatewayAction "],"reject"]"""),
+                ConditionalFlow("f3", "Gateway_1", "End", """["notEquals",["gatewayAction "],"reject"]""")
+            )
+        );
+
+        await Migrate();
+
+        AssertProcess(
+            Process(ServiceTask("Pdf_1", "pdf"), Task("Task_1", "data"), EndEvent("End"), Flow("f1", "Pdf_1", "End"))
+        );
+    }
+
+    [Fact]
+    public async Task SetsTheTargetRefAttributeNotTextThatNamesIt()
+    {
+        WriteProcess(
+            Process(
+                ServiceTask("Pdf_1", "pdf"),
+                Gateway("Gateway_1"),
+                Task("Task_1", "data"),
+                EndEvent("End"),
+                """    <bpmn:sequenceFlow id="f1" name="was targetRef='Gateway_1'" sourceRef="Pdf_1" targetRef="Gateway_1" />""",
+                ConditionalFlow("f2", "Gateway_1", "Task_1", Reject),
+                ConditionalFlow("f3", "Gateway_1", "End", NotReject)
+            )
+        );
+
+        await Migrate();
+
+        AssertProcess(
+            Process(
+                ServiceTask("Pdf_1", "pdf"),
+                Task("Task_1", "data"),
+                EndEvent("End"),
+                """    <bpmn:sequenceFlow id="f1" name="was targetRef='Gateway_1'" sourceRef="Pdf_1" targetRef="End" />"""
+            )
+        );
+    }
+
+    [Fact]
     public async Task KeepsTheFileAsWrittenAndJoinsTheDiagramEdges()
     {
         var before = """

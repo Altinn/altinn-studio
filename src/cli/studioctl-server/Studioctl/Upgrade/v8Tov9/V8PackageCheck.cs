@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
+using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -129,7 +130,7 @@ internal static class V8PackageCheck
             return null;
         }
 
-        if (!AsksForTheProjectsVersions(assets, references))
+        if (!AsksForTheProjectsVersions(assets, projectFile, references))
             return null;
 
         var packages = new List<(string, string, List<(string, string)>)>();
@@ -156,23 +157,43 @@ internal static class V8PackageCheck
         return packages;
     }
 
+    /// <summary>The packages the project references with no condition, on the reference or around it.</summary>
+    private static HashSet<string> Unconditional(string projectFile) =>
+        XDocument
+            .Load(projectFile)
+            .Descendants()
+            .Where(e =>
+                e.Name.LocalName == "PackageReference"
+                && e.AncestorsAndSelf().All(a => a.Attribute("Condition") is null)
+            )
+            .Select(e => e.Attribute("Include")?.Value)
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Whether the restore asked for versions the project file now writes. A reference the restore did not see, such as
     /// one in a Release-only item group, says nothing either way; Altinn.App.Core must be there. A package declared
-    /// under several conditions passes when the restore asked for one of its versions.
+    /// under several conditions passes when the restore asked for one of its versions. One that applies everywhere must be
+    /// there.
     /// </summary>
-    private static bool AsksForTheProjectsVersions(JsonNode? assets, Dictionary<string, List<string?>> references)
+    private static bool AsksForTheProjectsVersions(
+        JsonNode? assets,
+        string projectFile,
+        Dictionary<string, List<string?>> references
+    )
     {
         var frameworks = (assets?["project"]?["frameworks"] as JsonObject)?.Select(f => f.Value).OfType<JsonObject>();
         var sawCore = false;
+        var unconditional = Unconditional(projectFile);
         foreach (var framework in frameworks ?? [])
         {
+            // A restore from before a reference that applies everywhere was added does not have it.
+            if (unconditional.Any(id => framework["dependencies"]?[id] is null))
+                return false;
+
             foreach (var (id, versions) in references)
             {
-                var written = versions
-                    .Select(v => NuGetVersion.TryParse(v, out var parsed) ? parsed : null)
-                    .OfType<NuGetVersion>()
-                    .ToList();
+                var written = versions.Select(PinnedPackageVersion.Parse).OfType<NuGetVersion>().ToList();
                 if (written.Count == 0)
                     continue;
                 if (framework["dependencies"]?[id]?["version"]?.GetValue<string>() is not { } asked)

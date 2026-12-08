@@ -38,6 +38,7 @@ internal static class GatewayActionGatewayMigration
         var removed = new List<string>();
         var removedGateways = new List<string>();
         var reported = new HashSet<string?>(StringComparer.Ordinal);
+        var todos = new List<string>();
         string? saveProblem = null;
         // Removing a gateway can put another one right after the service task, so look again until nothing changes.
         while (FindGateway(process, reported) is { } found)
@@ -51,13 +52,16 @@ internal static class GatewayActionGatewayMigration
                     break;
                 process = next;
                 removed.Add(removal);
+                // The removal changed the flows around the gateways left, so each is looked at again.
+                reported.Clear();
+                todos.Clear();
                 continue;
             }
 
             reported.Add(gatewayId);
             if (found.InsertedAfter is { } userTask)
             {
-                messages.Todo(
+                todos.Add(
                     $"The exclusive gateway '{gatewayId}' routes on [\"gatewayAction\"] right after the "
                         + $"{found.Type} service task '{ProcessXml.Id(found.Task)}', which the upgrade inserted after "
                         + $"'{userTask}'. The gateway was written for '{userTask}', where a user chose its branch, and "
@@ -67,7 +71,7 @@ internal static class GatewayActionGatewayMigration
                 continue;
             }
 
-            messages.Todo(
+            todos.Add(
                 $"The exclusive gateway '{gatewayId}' routes on [\"gatewayAction\"] right after the "
                     + $"{found.Type} service task '{ProcessXml.Id(found.Task)}'. In v9 that task ends with no action, "
                     + "so [\"gatewayAction\"] is always null there, and the app does not build (ALTINNAPP1030). The "
@@ -76,6 +80,9 @@ internal static class GatewayActionGatewayMigration
                     + "back from a failed service task."
             );
         }
+
+        foreach (var todo in todos)
+            messages.Todo(todo);
 
         if (saveProblem is not null)
         {

@@ -20,6 +20,13 @@ internal sealed class ProcessXml
     private static readonly XNamespace _bpmnNs = "http://www.omg.org/spec/BPMN/20100524/MODEL";
     private static readonly XNamespace _altinnNs = "http://altinn.no/process";
 
+    /// <summary>One attribute of a start tag, from where the one before it ends.</summary>
+    private static readonly Regex _attribute = new(
+        """\G\s+(?<name>[^\s=/>]+)\s*=\s*(?:"(?<value>[^"]*)"|'(?<value>[^']*)')""",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
     private readonly string _path;
     private readonly string _text;
     private readonly bool _hadBom;
@@ -143,7 +150,20 @@ internal sealed class ProcessXml
 
     private static bool IsRejectTest(string condition, string function) =>
         Parse(condition) is { } parsed
-        && JsonNode.DeepEquals(parsed, new JsonArray(function, new JsonArray("gatewayAction"), "reject"));
+        && JsonNode.DeepEquals(Normalized(parsed), new JsonArray(function, new JsonArray("gatewayAction"), "reject"));
+
+    /// <summary>The expression with each function name trimmed, as the analyzer and the app read it.</summary>
+    private static JsonNode? Normalized(JsonNode? node) =>
+        node is JsonArray array
+            ? new JsonArray([
+                .. array.Select(
+                    (item, index) =>
+                        index == 0 && item is JsonValue value && value.TryGetValue<string>(out var name)
+                            ? JsonValue.Create(name.Trim())
+                            : Normalized(item)
+                ),
+            ])
+            : node?.DeepClone();
 
     private static bool ReadsGatewayAction(string condition) =>
         Parse(condition) is { } parsed
@@ -157,7 +177,7 @@ internal sealed class ProcessXml
                 array.Count > 0
                 && array[0] is JsonValue first
                 && first.TryGetValue<string>(out var name)
-                && name == "gatewayAction"
+                && name.Trim() == "gatewayAction"
             ) || array.Any(ReadsGatewayAction)
         );
 
@@ -284,12 +304,10 @@ internal sealed class ProcessXml
         }
 
         var startTag = _text[span.Start..span.StartTagEnd];
-        var match = Regex.Match(
-            startTag,
-            $"""\s{Regex.Escape(name)}\s*=\s*(?:"(?<value>[^"]*)"|'(?<value>[^']*)')""",
-            RegexOptions.CultureInvariant,
-            TimeSpan.FromSeconds(1)
-        );
+        var nameEnd = startTag.AsSpan(1).IndexOfAny(" \t\r\n") + 1;
+        var match = nameEnd > 0 ? _attribute.Match(startTag, nameEnd) : Match.Empty;
+        while (match.Success && match.Groups["name"].Value != name)
+            match = match.NextMatch();
         if (!match.Success)
         {
             _unsupported = true;
@@ -349,8 +367,23 @@ internal sealed class ProcessXml
         return Create(_path, updated, _hadBom, reread);
     }
 
-    /// <summary>Writes the process as it was read, with the changes committed before.</summary>
-    public Task Save() => Utf8TextFile.Write(_path, _text, _hadBom);
+    /// <summary>
+    /// Writes the process as it was read, with the changes committed before: to a file beside it first, so that a
+    /// failed write leaves the process as it was.
+    /// </summary>
+    public async Task Save()
+    {
+        var written = $"{_path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await Utf8TextFile.Write(written, _text, _hadBom);
+            File.Move(written, _path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(written);
+        }
+    }
 
     /// <summary>
     /// The text with the edits in. An edit inside a removed element goes with it; one that overlaps another edit in

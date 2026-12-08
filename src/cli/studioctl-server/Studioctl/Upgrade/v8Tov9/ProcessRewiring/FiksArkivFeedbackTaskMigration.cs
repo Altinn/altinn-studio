@@ -213,7 +213,42 @@ internal static class FiksArkivFeedbackTaskMigration
                     .Split(Path.DirectorySeparatorChar)
                     .Any(part => part is "bin" or "obj")
             )
-            .Any(file => File.ReadAllText(file).Contains(quoted, StringComparison.Ordinal));
+            .Any(file =>
+                File.ReadAllText(file) is var text
+                && (
+                    text.Contains(quoted, StringComparison.Ordinal)
+                    || (Path.GetExtension(file) == ".json" && HasString(text, id))
+                )
+            );
+    }
+
+    /// <summary>Whether the JSON has the string, however it is escaped, as in <c>"\u0054ask_1"</c>.</summary>
+    private static bool HasString(string json, string value)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(
+                json,
+                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
+            );
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        using (document)
+            return Strings(document.RootElement).Contains(value);
+
+        static IEnumerable<string?> Strings(JsonElement element) =>
+            element.ValueKind switch
+            {
+                JsonValueKind.String => [element.GetString()],
+                JsonValueKind.Array => element.EnumerateArray().SelectMany(Strings),
+                JsonValueKind.Object => element.EnumerateObject().SelectMany(p => Strings(p.Value)),
+                _ => [],
+            };
     }
 
     /// <summary>
