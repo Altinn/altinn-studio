@@ -223,6 +223,18 @@ public sealed class ProjectChecksTests : IDisposable
     }
 
     [Fact]
+    public void HasUnsupportedInheritedPackageVersions_FindsAPullRequestBuild()
+    {
+        var path = CreateTempProject("9.0.0-preview.16");
+        _app.Write(
+            "../Directory.Build.props",
+            """<Project><ItemGroup><PackageReference Include="Altinn.App.Clients.Fiks.Experimental" Version="9.0.0-preview.16-pr.1" /></ItemGroup></Project>"""
+        );
+
+        Assert.True(new ProjectChecks(path).HasUnsupportedInheritedPackageVersions("9.0.0-preview.8"));
+    }
+
+    [Fact]
     public void ChecksAFiksReferenceInDirectoryBuildProps()
     {
         var path = CreateTempProject("8.12.18");

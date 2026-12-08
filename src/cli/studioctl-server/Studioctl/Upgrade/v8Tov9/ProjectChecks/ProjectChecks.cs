@@ -102,7 +102,13 @@ internal sealed class ProjectChecks
         var minimum = NuGetVersion.Parse(minimumVersion);
         return AltinnPackageReferences(_directoryBuildProps)
             .Any(package =>
-                PinnedPackageVersion.Parse(ProjectFileRewriter.VersionOf(package)) is not { } version
+                // The project file upgrade moves a pull request build to the released package only in the app's project.
+                !string.Equals(
+                    package.Attribute("Include")?.Value,
+                    ProjectFileRewriter.AppPackageName(package.Attribute("Include")?.Value),
+                    StringComparison.OrdinalIgnoreCase
+                )
+                || PinnedPackageVersion.Parse(ProjectFileRewriter.VersionOf(package)) is not { } version
                 || version.Major != minimum.Major
                 || version < minimum
             );

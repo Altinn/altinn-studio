@@ -58,6 +58,7 @@ internal sealed class ServiceTaskExecuteMigration
 
         var ports = new Dictionary<ScannedCSharpFile, HashSet<MethodDeclarationSyntax>>();
         var inherited = new Dictionary<ISymbol, Inherited>(SymbolEqualityComparer.Default);
+        var tasks = new HashSet<TypeDeclarationSyntax>();
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -66,10 +67,14 @@ internal sealed class ServiceTaskExecuteMigration
                 var execute = file.SemanticModel is { } semanticModel
                     ? FindSemantically(file, type, semanticModel, inherited, cancellationToken)
                     : FindSyntactically(file, type, app, messages);
-                if (
-                    execute is null
-                    || !CanPort(file, type, Parts(file, type, app, cancellationToken), execute, messages)
-                )
+                if (execute is null)
+                {
+                    continue;
+                }
+
+                var parts = Parts(file, type, app, cancellationToken);
+                tasks.UnionWith(parts);
+                if (!CanPort(file, type, parts, execute, messages))
                 {
                     continue;
                 }
@@ -102,9 +107,22 @@ internal sealed class ServiceTaskExecuteMigration
         var failures = new List<string>();
         var v8Uses = new List<string>();
         var ambiguous = new List<string>();
+        var underIf = new List<string>();
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            underIf.AddRange(
+                file.Root.DescendantTrivia()
+                    .Where(trivia =>
+                        trivia.IsKind(SyntaxKind.DisabledTextTrivia)
+                        && NamesV8Api(trivia.ToString())
+                        && trivia.Token.Parent?.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().Any(tasks.Contains)
+                            != true
+                    )
+                    .Select(trivia =>
+                        $"{file.RelativePath}:{trivia.GetLocation().GetLineSpan().StartLinePosition.Line + 1}"
+                    )
+            );
             var methods = ports.GetValueOrDefault(file) ?? [];
             var rewriter = new FileRewriter(file, app, methods);
             var root = (CompilationUnitSyntax)rewriter.Visit(file.Root);
@@ -157,6 +175,15 @@ internal sealed class ServiceTaskExecuteMigration
                 $"{string.Join(", ", ambiguous)}: {ContextName} here may be the v8 type, which is {StageContextName} "
                     + "in v9, or a member of the app's with that name, which cannot be told apart without a "
                     + $"compilation of the app. Where it is the type, write {StageContextName}."
+            );
+        }
+
+        if (underIf.Count > 0)
+        {
+            messages.Todo(
+                $"{string.Join(", ", underIf)}: code under #if that this build leaves out names {ContextName} or "
+                    + $"{AbortFactory}, and the upgrade did not change it. In v9, {ContextName} is {StageContextName}, "
+                    + $"and {AbortFactory}() is {PermanentFactory}(message)."
             );
         }
 
@@ -363,13 +390,14 @@ internal sealed class ServiceTaskExecuteMigration
             parts.Any(static part =>
                 part.DescendantTrivia()
                     .Any(static trivia =>
-                        trivia.IsKind(SyntaxKind.DisabledTextTrivia)
-                        && trivia.ToString().Contains(ExecuteName, StringComparison.Ordinal)
+                        trivia.IsKind(SyntaxKind.DisabledTextTrivia) && NamesV8Api(trivia.ToString(), ExecuteName)
                     )
             )
         )
         {
-            reason = $"It declares an {ExecuteName} under #if, and only the active one could be ported.";
+            reason =
+                $"It has code under #if that this build leaves out, which names {ExecuteName}, {ContextName} or "
+                + $"{AbortFactory}. The upgrade can port only the code this build compiles.";
         }
 
         if (reason is null)
@@ -492,6 +520,10 @@ internal sealed class ServiceTaskExecuteMigration
     /// The type's name with its namespace, containing types and number of type parameters, which every part of a
     /// partial type shares.
     /// </summary>
+    /// <summary>Whether text the parser could not read, such as code under #if, names a v8 service task API.</summary>
+    private static bool NamesV8Api(string text, params string[] more) =>
+        more.Append(ContextName).Append(AbortFactory).Any(name => text.Contains(name, StringComparison.Ordinal));
+
     private static string TypeKey(TypeDeclarationSyntax type) =>
         string.Join(
             ".",
@@ -530,8 +562,25 @@ internal sealed class ServiceTaskExecuteMigration
             DeclaresInterface = declared.Contains(InterfaceName);
             DeclaresContext = declared.Contains(ContextName);
             DeclaresResult = declared.Contains(ResultName);
-            DeclaresBuilder = declared.Contains(PipelineApi.Builder);
-            DeclaresStageContext = declared.Contains(StageContextName);
+            var aliases = files
+                .SelectMany(static file => file.Root.DescendantNodes().OfType<UsingDirectiveSyntax>())
+                .Select(static directive => directive.Alias?.Name.Identifier.ValueText)
+                .OfType<string>()
+                .ToHashSet(StringComparer.Ordinal);
+            DeclaresBuilder = declared.Contains(PipelineApi.Builder) || aliases.Contains(PipelineApi.Builder);
+            DeclaresStageContext = declared.Contains(StageContextName) || aliases.Contains(StageContextName);
+            NamesAResultMember = files
+                .SelectMany(static file => file.Root.DescendantNodes())
+                .Any(static node =>
+                    node switch
+                    {
+                        PropertyDeclarationSyntax property => property.Identifier.ValueText == ResultName,
+                        MethodDeclarationSyntax method => method.Identifier.ValueText == ResultName,
+                        VariableDeclaratorSyntax variable => variable.Identifier.ValueText == ResultName,
+                        ParameterSyntax parameter => parameter.Identifier.ValueText == ResultName,
+                        _ => false,
+                    }
+                );
 
             // A partial type lists the interface in one declaration and may hold Execute in another.
             var partialTaskNames = files
@@ -566,6 +615,12 @@ internal sealed class ServiceTaskExecuteMigration
         public bool DeclaresContext { get; }
 
         public bool DeclaresResult { get; }
+
+        /// <summary>
+        /// Whether a member, parameter or variable of the app's is named <c>ServiceTaskResult</c>, which a call through
+        /// that name may mean instead of the v8 type.
+        /// </summary>
+        public bool NamesAResultMember { get; }
 
         /// <summary>Whether the app has a type named <c>PipelineBuilder</c> of its own, which the short name would mean.</summary>
         public bool DeclaresBuilder { get; }
@@ -681,6 +736,26 @@ internal sealed class ServiceTaskExecuteMigration
             return base.VisitQualifiedName(node);
         }
 
+        public override SyntaxNode? VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
+        {
+            // In an expression, as in V8Namespace.ServiceTaskResult.Success(), the name is a member access.
+            var name = node.Name.Identifier.ValueText;
+            if (
+                name is InterfaceName or ResultName
+                && node.Expression.ToString().Replace("global::", "", StringComparison.Ordinal) == V8Namespace
+                && (_semanticModel is null || IsV8Type(_semanticModel.GetSymbolInfo(node).Symbol, name))
+            )
+            {
+                Changed = true;
+                var prefix = node.Expression.ToString().StartsWith("global::", StringComparison.Ordinal)
+                    ? "global::"
+                    : "";
+                return SyntaxFactory.ParseExpression($"{prefix}{PipelineApi.Namespace}.{name}").WithTriviaFrom(node);
+            }
+
+            return base.VisitMemberAccessExpression(node);
+        }
+
         public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node)
         {
             var isMemberName = node.Parent switch
@@ -763,35 +838,31 @@ internal sealed class ServiceTaskExecuteMigration
         }
 
         /// <summary>
-        /// Without a compilation: a call <c>x.Execute(...)</c> where the file declares <c>x</c>, as a field, property,
-        /// parameter or variable, of type <c>IServiceTask</c>.
+        /// Without a compilation: a call <c>x.Execute(context)</c>, whatever <c>x</c> is, whose one argument the
+        /// enclosing member declares as a <c>ServiceTaskContext</c> parameter or variable.
         /// </summary>
         private bool CallsExecuteOnATask(InvocationExpressionSyntax invocation)
         {
             if (
-                app.DeclaresInterface
-                || invocation.Expression
-                    is not MemberAccessExpressionSyntax
-                    {
-                        Name.Identifier.ValueText: ExecuteName,
-                        Expression: IdentifierNameSyntax receiver,
-                    }
+                app.DeclaresContext
+                || invocation.Expression is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: ExecuteName }
+                || invocation.ArgumentList.Arguments.Count != 1
+                || invocation.ArgumentList.Arguments[0].Expression is not IdentifierNameSyntax argument
+                || invocation.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault() is not { } member
             )
             {
                 return false;
             }
 
-            var name = receiver.Identifier.ValueText;
-            return file
-                .Root.DescendantNodes()
+            var name = argument.Identifier.ValueText;
+            return member
+                .DescendantNodes()
                 .Any(node =>
                     node switch
                     {
                         ParameterSyntax parameter => parameter.Identifier.ValueText == name
-                            && SimpleName(parameter.Type) == InterfaceName,
-                        PropertyDeclarationSyntax property => property.Identifier.ValueText == name
-                            && SimpleName(property.Type) == InterfaceName,
-                        VariableDeclarationSyntax variables => SimpleName(variables.Type) == InterfaceName
+                            && SimpleName(parameter.Type) == ContextName,
+                        VariableDeclarationSyntax variables => SimpleName(variables.Type) == ContextName
                             && variables.Variables.Any(v => v.Identifier.ValueText == name),
                         _ => false,
                     }
@@ -849,6 +920,7 @@ internal sealed class ServiceTaskExecuteMigration
                 && access.Expression is NameSyntax receiver
                 && SimpleName(receiver) == ResultName
                 && !app.DeclaresResult
+                && !app.NamesAResultMember
                 && !UsingsInScope(invocation)
                     .Any(static directive =>
                         directive.Alias?.Name.Identifier.ValueText == ResultName
