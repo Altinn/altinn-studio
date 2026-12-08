@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.App.Core.Features.Payment;
@@ -210,5 +211,48 @@ public static class ServiceRegistration
         services.AddSingleton<IEndpointConfigurator>(sp => sp.GetRequiredService<FakePaymentProvider>());
         services.AddTransient<IPaymentProcessor, IntegrationPaymentProcessor>();
         services.AddTransient<IOrderDetailsCalculator, QuantityOrderCalculator>();
+        PaymentsCallbackCode.Register(services);
     }
+}
+
+/// <summary>
+/// Gives the Nets webhook endpoint a secret the test knows. The payments callback code comes only from the
+/// provisioned app-codes file, which studioctl writes without one for every local run, so it is added after that
+/// file is read. The settings type is internal to the app libraries, hence the reflection.
+/// </summary>
+internal static class PaymentsCallbackCode
+{
+    public const string Code = "integration-payments-callback-code";
+
+    public static void Register(IServiceCollection services)
+    {
+        Type settingsType = typeof(IPaymentProcessor).Assembly.GetType(
+            "Altinn.App.Core.Infrastructure.Clients.Secrets.AppCodesSettings",
+            throwOnError: true
+        )!;
+        typeof(PaymentsCallbackCode)
+            .GetMethod(nameof(AddCode), BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(settingsType)
+            .Invoke(null, [services]);
+    }
+
+    private static void AddCode<TSettings>(IServiceCollection services)
+        where TSettings : class =>
+        services.PostConfigure<TSettings>(settings =>
+        {
+            PropertyInfo codesProperty = typeof(TSettings).GetProperty("PaymentsCallback")!;
+            var codes = (System.Collections.IList?)codesProperty.GetValue(settings);
+            if (codes is null)
+            {
+                codes = (System.Collections.IList)Activator.CreateInstance(codesProperty.PropertyType)!;
+                codesProperty.SetValue(settings, codes);
+            }
+            Type codeType = codesProperty.PropertyType.GetGenericArguments()[0];
+            object code = Activator.CreateInstance(codeType, nonPublic: true)!;
+            codeType.GetProperty("Id")!.SetValue(code, "integration-payments-callback");
+            codeType.GetProperty("Code")!.SetValue(code, Code);
+            codeType.GetProperty("IssuedAt")!.SetValue(code, DateTimeOffset.UnixEpoch);
+            codeType.GetProperty("ExpiresAt")!.SetValue(code, DateTimeOffset.MaxValue);
+            codes.Add(code);
+        });
 }

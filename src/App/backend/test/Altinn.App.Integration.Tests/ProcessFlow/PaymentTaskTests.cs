@@ -30,17 +30,13 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
     private const string WebhookCode = "integration-payments-callback-code";
     private static readonly JsonSerializerOptions _webOptions = new(JsonSerializerDefaults.Web);
 
-    // The Nets webhook endpoint exists only when Nets is configured, and it checks the secret derived from the
-    // payments callback code. No payment goes to Nets: every payment uses the fake provider.
+    // The Nets webhook endpoint exists only when Nets is configured. It checks the secret derived from the payments
+    // callback code that the scenario's services add. No payment goes to Nets: every payment uses the fake provider.
     private static readonly Dictionary<string, string> _netsConfigured = new()
     {
         ["NetsPaymentSettings__SecretApiKey"] = "unused",
         ["NetsPaymentSettings__BaseUrl"] = "https://nets.example.test/",
         ["NetsPaymentSettings__TermsUrl"] = "https://example.test/terms",
-        ["AppCodes__PaymentsCallback__0__Id"] = "integration-payments-callback",
-        ["AppCodes__PaymentsCallback__0__Code"] = WebhookCode,
-        ["AppCodes__PaymentsCallback__0__IssuedAt"] = "2026-01-01T00:00:00Z",
-        ["AppCodes__PaymentsCallback__0__ExpiresAt"] = "2099-01-01T00:00:00Z",
     };
 
     [Fact]
