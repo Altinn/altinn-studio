@@ -10,6 +10,7 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -588,10 +589,21 @@ internal static class V8Tov9Upgrade
             else if (targetVersion is not null)
             {
                 var released = await rewriter.Upgrade(preserveNewerPackageVersions: true, options.CancellationToken);
-                foreach (var experimental in released)
-                    UpgradeConsole.Ok(
-                        $"{experimental} replaced with {ProjectFileRewriter.AppPackageName(experimental)}, the released package of the same code"
+                var target = NuGetVersion.Parse(targetVersion);
+                foreach (var build in released)
+                {
+                    var name = ProjectFileRewriter.AppPackageName(build.Package);
+                    var after = PinnedPackageVersion.Parse(build.Version) is { } version && version > target;
+                    UpgradeConsole.Warning(
+                        after
+                            ? $"{build.Package} {build.Version} is a pull request build of a version after {targetVersion}. "
+                                + $"Replaced it with the released {name} {targetVersion}, which does not have that pull "
+                                + "request's changes. Set a release that has them, if the app needs them."
+                            : $"{build.Package} {build.Version} is a pull request build. Replaced it with the released "
+                                + $"{name} {targetVersion}, which has that pull request's changes only if it was merged "
+                                + "before that release."
                     );
+                }
                 UpgradeConsole.Ok(
                     $"Altinn.App packages are at least {targetVersion}, target framework {frameworkPlan.TargetFramework}"
                 );

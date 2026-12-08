@@ -54,16 +54,19 @@ internal sealed class ServiceTaskExecuteMigration
         var app = new AppNames(files);
 
         var ports = new Dictionary<ScannedCSharpFile, HashSet<MethodDeclarationSyntax>>();
-        var reported = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var inherited = new Dictionary<ISymbol, Inherited>(SymbolEqualityComparer.Default);
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
             foreach (var type in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
                 var execute = file.SemanticModel is { } semanticModel
-                    ? FindSemantically(file, type, semanticModel, reported, messages, cancellationToken)
+                    ? FindSemantically(file, type, semanticModel, inherited, cancellationToken)
                     : FindSyntactically(file, type, app, messages);
-                if (execute is null || !CanPort(file, type, execute, messages))
+                if (
+                    execute is null
+                    || !CanPort(file, type, Parts(file, type, app, cancellationToken), execute, messages)
+                )
                 {
                     continue;
                 }
@@ -78,14 +81,30 @@ internal sealed class ServiceTaskExecuteMigration
             }
         }
 
+        // A task that inherits a ported Execute inherits the DefineExecute beside it too.
+        var ported = ports.Values.SelectMany(static methods => methods).ToHashSet();
+        foreach (
+            var task in inherited.Values.Where(task =>
+                task.Implementation is null || !ported.Contains(task.Implementation)
+            )
+        )
+        {
+            messages.Todo(
+                $"{Location(task.File, task.Type)}: {task.Name} implements {InterfaceName}.{ExecuteName} through "
+                    + $"{task.ImplementedBy}.{ExecuteName}. {Instruction(task.Name)}"
+            );
+        }
+
         var portedAny = false;
         var failures = new List<string>();
+        var v8Uses = new List<string>();
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var methods = ports.GetValueOrDefault(file) ?? [];
             var rewriter = new FileRewriter(file, app, methods);
             var root = (CompilationUnitSyntax)rewriter.Visit(file.Root);
+            v8Uses.AddRange(rewriter.V8Uses);
             if (!rewriter.Changed)
             {
                 continue;
@@ -127,6 +146,16 @@ internal sealed class ServiceTaskExecuteMigration
             );
         }
 
+        if (v8Uses.Count > 0)
+        {
+            messages.Todo(
+                $"{string.Join(", ", v8Uses.Distinct(StringComparer.Ordinal))}: creates a {ContextName}, or runs another task's {InterfaceName}."
+                    + $"{ExecuteName}. v9 has neither: the engine makes the {StageContextName}, with the workflow and "
+                    + "step it belongs to, and a task's work runs only as stages of its own pipeline. Move the work "
+                    + "both tasks share into a method or service they both call."
+            );
+        }
+
         if (portedAny)
         {
             messages.Warn(
@@ -147,8 +176,7 @@ internal sealed class ServiceTaskExecuteMigration
         ScannedCSharpFile file,
         TypeDeclarationSyntax type,
         SemanticModel semanticModel,
-        HashSet<ISymbol> reported,
-        List<UpgradeMessage> messages,
+        Dictionary<ISymbol, Inherited> inherited,
         CancellationToken cancellationToken
     )
     {
@@ -177,15 +205,48 @@ internal sealed class ServiceTaskExecuteMigration
             return null;
         }
 
-        if (reported.Add(symbol))
+        inherited.TryAdd(
+            symbol,
+            new Inherited(file, type, symbol.Name, implementation.ContainingType.Name, declaration)
+        );
+        return null;
+    }
+
+    /// <summary>A task that gets its <c>Execute</c> from another type, reported unless that one is ported.</summary>
+    private sealed record Inherited(
+        ScannedCSharpFile File,
+        TypeDeclarationSyntax Type,
+        string Name,
+        string ImplementedBy,
+        MethodDeclarationSyntax? Implementation
+    );
+
+    /// <summary>Every declaration of the type: one, or each part of a partial type.</summary>
+    private static IReadOnlyList<TypeDeclarationSyntax> Parts(
+        ScannedCSharpFile file,
+        TypeDeclarationSyntax type,
+        AppNames app,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!type.Modifiers.Any(SyntaxKind.PartialKeyword))
         {
-            messages.Todo(
-                $"{Location(file, type)}: {symbol.Name} implements {InterfaceName}.{ExecuteName} through "
-                    + $"{implementation.ContainingType.Name}.{ExecuteName}. {Instruction(symbol.Name)}"
-            );
+            return [type];
         }
 
-        return null;
+        if (file.SemanticModel?.GetDeclaredSymbol(type, cancellationToken) is { } symbol)
+        {
+            return symbol
+                .DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(cancellationToken))
+                .OfType<TypeDeclarationSyntax>()
+                .ToList();
+        }
+
+        return app
+            .PartialTasks.Where(part => part.Identifier.ValueText == type.Identifier.ValueText)
+            .Append(type)
+            .Distinct()
+            .ToList();
     }
 
     /// <summary>
@@ -253,12 +314,13 @@ internal sealed class ServiceTaskExecuteMigration
     private static bool CanPort(
         ScannedCSharpFile file,
         TypeDeclarationSyntax type,
+        IReadOnlyList<TypeDeclarationSyntax> parts,
         MethodDeclarationSyntax method,
         List<UpgradeMessage> messages
     )
     {
         string? reason = null;
-        if (HasMember(type, PipelineApi.DefineExecute))
+        if (parts.Any(part => HasMember(part, PipelineApi.DefineExecute)))
         {
             reason = $"It declares a {PipelineApi.DefineExecute} already.";
         }
@@ -278,7 +340,8 @@ internal sealed class ServiceTaskExecuteMigration
             reason = $"Its {ExecuteName} returns {method.ReturnType}, and a stage returns Task<{ResultName}>.";
         }
         else if (
-            type.Members.OfType<MethodDeclarationSyntax>()
+            parts
+                .SelectMany(static part => part.Members.OfType<MethodDeclarationSyntax>())
                 .Count(other => other.Identifier.ValueText == ExecuteName && other.ParameterList.Parameters.Count == 1)
             > 1
         )
@@ -402,6 +465,7 @@ internal sealed class ServiceTaskExecuteMigration
             DeclaresInterface = declared.Contains(InterfaceName);
             DeclaresContext = declared.Contains(ContextName);
             DeclaresResult = declared.Contains(ResultName);
+            DeclaresBuilder = declared.Contains(PipelineApi.Builder);
 
             // A partial type lists the interface in one declaration and may hold Execute in another.
             var partialTaskNames = files
@@ -434,6 +498,9 @@ internal sealed class ServiceTaskExecuteMigration
 
         public bool DeclaresResult { get; }
 
+        /// <summary>Whether the app has a type named <c>PipelineBuilder</c> of its own, which the short name would mean.</summary>
+        public bool DeclaresBuilder { get; }
+
         public HashSet<TypeDeclarationSyntax> PartialTasks { get; }
 
         /// <summary>
@@ -455,6 +522,9 @@ internal sealed class ServiceTaskExecuteMigration
         public bool Changed { get; private set; }
 
         public bool RenamedContext { get; private set; }
+
+        /// <summary>Where the file creates a v8 context or calls a v8 task's <c>Execute</c> through the interface.</summary>
+        public List<string> V8Uses { get; } = [];
 
         /// <summary>
         /// Marks the <c>FailedAbortProcessNext()</c> calls that became <c>FailedPermanent</c>, so that their lines are
@@ -480,7 +550,11 @@ internal sealed class ServiceTaskExecuteMigration
             }
 
             // An explicit implementation of the v8 member implements nothing in v9: the stage calls it as the type's own.
-            var leading = visited.GetLeadingTrivia();
+            // With attributes, the method's leading trivia is theirs; the modifier takes what was before the signature.
+            var leading =
+                visited.Modifiers.Count > 0
+                    ? visited.Modifiers[0].LeadingTrivia
+                    : visited.ReturnType.GetLeadingTrivia();
             Changed = true;
             return visited
                 .WithExplicitInterfaceSpecifier(null)
@@ -520,7 +594,13 @@ internal sealed class ServiceTaskExecuteMigration
                 NameColonSyntax or NameEqualsSyntax => true,
                 _ => false,
             };
-            if (node.Identifier.ValueText == ContextName && !isMemberName && IsContext(node))
+            if (
+                node.Identifier.ValueText == ContextName
+                && !isMemberName
+                && !IsAliasUse(node)
+                && (_semanticModel is not null || SyntaxFacts.IsInTypeOnlyContext(node))
+                && IsContext(node)
+            )
             {
                 MarkContextRenamed();
                 return node.WithIdentifier(SyntaxFactory.Identifier(StageContextName).WithTriviaFrom(node.Identifier));
@@ -529,8 +609,30 @@ internal sealed class ServiceTaskExecuteMigration
             return base.VisitIdentifierName(node);
         }
 
+        public override SyntaxNode? VisitObjectCreationExpression(ObjectCreationExpressionSyntax node)
+        {
+            if (
+                RightmostName(node.Type) is SimpleNameSyntax name
+                && name.Identifier.ValueText == ContextName
+                && IsContext(name)
+            )
+            {
+                V8Uses.Add(Location(file, node));
+            }
+
+            return base.VisitObjectCreationExpression(node);
+        }
+
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
+            if (
+                _semanticModel?.GetSymbolInfo(node).Symbol is IMethodSymbol { Name: ExecuteName } called
+                && IsV8Type(called.ContainingType, InterfaceName)
+            )
+            {
+                V8Uses.Add(Location(file, node));
+            }
+
             var visited = (InvocationExpressionSyntax?)base.VisitInvocationExpression(node) ?? node;
             if (!IsAbortFactoryCall(node))
             {
@@ -565,6 +667,18 @@ internal sealed class ServiceTaskExecuteMigration
             RenamedContext = true;
         }
 
+        /// <summary>
+        /// Whether the name is an alias, as in <c>using ServiceTaskContext = ...;</c>: the alias's target is renamed,
+        /// and the alias keeps its name.
+        /// </summary>
+        private bool IsAliasUse(IdentifierNameSyntax name) =>
+            _semanticModel is { } semanticModel
+                ? semanticModel.GetAliasInfo(name) is not null
+                : file
+                    .Root.DescendantNodes()
+                    .OfType<UsingDirectiveSyntax>()
+                    .Any(static directive => directive.Alias?.Name.Identifier.ValueText == ContextName);
+
         private bool IsContext(SimpleNameSyntax name) =>
             _semanticModel is { } semanticModel
                 ? IsV8Type(semanticModel.GetSymbolInfo(name).Symbol, ContextName)
@@ -589,6 +703,28 @@ internal sealed class ServiceTaskExecuteMigration
                 && access.Expression is NameSyntax receiver
                 && SimpleName(receiver) == ResultName
                 && !app.DeclaresResult;
+        }
+
+        private static MemberDeclarationSyntax Definition(AppNames app)
+        {
+            var definition =
+                SyntaxFactory.ParseMemberDeclaration(_definition) as MethodDeclarationSyntax
+                ?? throw new InvalidOperationException("The DefineExecute declaration does not parse.");
+            if (!app.DeclaresBuilder)
+            {
+                return definition;
+            }
+
+            var parameter = definition.ParameterList.Parameters[0];
+            if (parameter.Type is not { } shortName)
+            {
+                return definition;
+            }
+
+            var type = GeneratedTypeReferenceFinalizer
+                .Reference($"{PipelineApi.Namespace}.{PipelineApi.ServiceTaskBuilder}")
+                .WithTriviaFrom(shortName);
+            return definition.ReplaceNode(parameter, parameter.WithType(type));
         }
 
         /// <summary>
@@ -630,12 +766,9 @@ internal sealed class ServiceTaskExecuteMigration
                         prefix.Add(SyntaxFactory.Whitespace(indentation));
                     }
 
-                    var definition =
-                        SyntaxFactory
-                            .ParseMemberDeclaration(_definition)
-                            ?.WithLeadingTrivia(prefix)
-                            .WithTrailingTrivia(SyntaxFactory.EndOfLine(_endOfLine))
-                        ?? throw new InvalidOperationException("The DefineExecute declaration does not parse.");
+                    var definition = Definition(app)
+                        .WithLeadingTrivia(prefix)
+                        .WithTrailingTrivia(SyntaxFactory.EndOfLine(_endOfLine));
                     members.Add(definition);
                     members.Add(
                         member.WithLeadingTrivia(

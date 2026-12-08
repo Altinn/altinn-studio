@@ -51,7 +51,7 @@ internal sealed class ProjectChecks
         // Check all Altinn.App.Api versions
         if (
             altinnAppApiElements
-                .Select(apiElement => apiElement.Attribute("Version")?.Value)
+                .Select(ProjectFileRewriter.VersionOf)
                 .Any(altinnAppApiVersion => !SupportedSourceVersion(altinnAppApiVersion))
         )
         {
@@ -67,7 +67,7 @@ internal sealed class ProjectChecks
         }
 
         return altinnAppCoreElements
-            .Select(coreElement => coreElement.Attribute("Version")?.Value)
+            .Select(ProjectFileRewriter.VersionOf)
             .All(altinnAppCoreVersion => SupportedSourceVersion(altinnAppCoreVersion));
     }
 
@@ -83,25 +83,26 @@ internal sealed class ProjectChecks
             return false;
 
         var packageElements = apiElements.Concat(GetAltinnAppCoreElement()).ToList();
-        return packageElements
-            .Select(element => element.Attribute("Version")?.Value)
-            .All(version => HasMajorVersion(version, 9));
+        return packageElements.Select(ProjectFileRewriter.VersionOf).All(version => HasMajorVersion(version, 9));
     }
 
     /// <summary>Whether the project references Altinn.App.Clients.Fiks, which is released with Altinn.App.Api.</summary>
-    public bool ReferencesFiksClient() => PackageReferences(_doc, "Altinn.App.Clients.Fiks").Any();
+    public bool ReferencesFiksClient() =>
+        PackageReferences(_doc, "Altinn.App.Clients.Fiks")
+            .Concat(PackageReferences(_directoryBuildProps, "Altinn.App.Clients.Fiks"))
+            .Any();
 
     public bool HasAmbiguousPackageVersions() =>
         GetAltinnAppApiElement()
             .Concat(GetAltinnAppCoreElement())
-            .Any(package => IsAmbiguousVersion(package.Attribute("Version")?.Value));
+            .Any(package => IsAmbiguousVersion(ProjectFileRewriter.VersionOf(package)));
 
     public bool HasUnsupportedInheritedPackageVersions(string minimumVersion)
     {
         var minimum = NuGetVersion.Parse(minimumVersion);
         return AltinnPackageReferences(_directoryBuildProps)
             .Any(package =>
-                PinnedPackageVersion.Parse(package.Attribute("Version")?.Value) is not { } version
+                PinnedPackageVersion.Parse(ProjectFileRewriter.VersionOf(package)) is not { } version
                 || version.Major != minimum.Major
                 || version < minimum
             );
@@ -116,7 +117,7 @@ internal sealed class ProjectChecks
     public string? AppPackageVersion()
     {
         var versions = GetAltinnAppApiElement()
-            .Select(package => package.Attribute("Version")?.Value)
+            .Select(ProjectFileRewriter.VersionOf)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         return versions.Count == 1 ? PinnedPackageVersion.Parse(versions[0])?.ToNormalizedString() : null;
@@ -152,7 +153,7 @@ internal sealed class ProjectChecks
         AltinnPackageReferences(_doc).Any() || HasInheritedAltinnPackageReferences();
 
     private static IEnumerable<XElement> AltinnPackageReferences(XDocument? document) =>
-        PackageReferences(document, "Altinn.App.Api").Concat(PackageReferences(document, "Altinn.App.Core"));
+        ProjectFileRewriter.AppPackages.SelectMany(packageId => PackageReferences(document, packageId));
 
     /// <summary>
     /// The references to an Altinn.App package, including those to its pull request builds
