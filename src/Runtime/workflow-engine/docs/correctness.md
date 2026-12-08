@@ -30,11 +30,11 @@ The second promise does not depend on clocks. It holds even when a worker is pau
 What a lease does **not** promise is that only one worker runs a step. A worker starts a step's command without waiting
 for the write that marks the step started, and learns that it lost its lease from the next write that matches nothing: a
 heartbeat or a write-back. It then cancels the command and discards its result, without writing. So a worker that lost
-its lease stops its command at its first heartbeat that reaches the database. That heartbeat starts at most one
-`HeartbeatInterval` after the lease is lost, and the stop also waits for the database to answer it. A worker that cannot
-reach the database, but can still reach the app, runs on until it can. A command that ignores cancellation runs to its
-end, but its result is still discarded. Whether two workers ever hold the same workflow at once depends on
-[time](#clocks-and-pauses).
+its lease stops its command at its first heartbeat that reaches the database. A heartbeat starts one `HeartbeatInterval`
+after the previous one finished, so the one that finds the loss can start up to an interval plus one slow heartbeat
+later, and the stop also waits for the database to answer it. A worker that cannot reach the database, but can still
+reach the app, runs on until it can. A command that ignores cancellation runs to its end, but its result is still
+discarded. Whether two workers ever hold the same workflow at once depends on [time](#clocks-and-pauses).
 
 ### Steps
 

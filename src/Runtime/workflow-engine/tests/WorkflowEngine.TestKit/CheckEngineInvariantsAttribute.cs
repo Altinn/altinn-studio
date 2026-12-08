@@ -37,9 +37,11 @@ public sealed class CheckEngineInvariantsAttribute : BeforeAfterTestAttribute
 
     private static List<IEngineDatabaseFixture> FindDatabases(Type testClass)
     {
+        var databases = new List<IEngineDatabaseFixture>();
         if (TestContext.Current.TestClassInstance is IEngineDatabaseFixture own)
-            return [own];
-        RequireInterfaceIfOwnsDatabase(testClass, testClass);
+            databases.Add(own);
+        else
+            RequireInterfaceIfOwnsDatabase(testClass, testClass);
 
         var fixtureTypes = testClass
             .GetConstructors()
@@ -49,7 +51,6 @@ public sealed class CheckEngineInvariantsAttribute : BeforeAfterTestAttribute
             .Where(type => !RequireInterfaceIfOwnsDatabase(testClass, type))
             .Where(typeof(IEngineDatabaseFixture).IsAssignableFrom);
 
-        var databases = new List<IEngineDatabaseFixture>();
         foreach (var type in fixtureTypes)
         {
             var fixture = TestContext.Current.GetFixture(type).AsTask().GetAwaiter().GetResult();
