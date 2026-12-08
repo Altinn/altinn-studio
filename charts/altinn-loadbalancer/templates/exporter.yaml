@@ -19,7 +19,8 @@ data:
           ]
         }
       }
-      format = "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+      # The load balancer's combined_tls log format (src/load-balancer/k8s/logging/access-log.conf).
+      format = "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\" \"$ssl_protocol\" \"$ssl_curve\""
 
       labels {
         app = "altinn-studio"
@@ -69,6 +70,24 @@ data:
 
       relabel "status_code" {
         from = "status"
+      }
+
+      # The TLS version, such as 1.3, as the semantic conventions' tls.protocol.version gives it, and the key
+      # exchange group, such as X25519MLKEM768. Both are empty over plain HTTP. A handful of values each.
+      relabel "tls_protocol_version" {
+        from = "ssl_protocol"
+
+        match "^TLSv(.+)$" {
+          replacement = "$1"
+        }
+      }
+
+      relabel "tls_curve" {
+        from = "ssl_curve"
+
+        match "^[A-Za-z0-9_]+$" {
+          replacement = "$0"
+        }
       }
 
       relabel "method" {

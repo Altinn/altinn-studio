@@ -120,7 +120,7 @@ class FormSpec(BaseModel):
                 opts = (
                     (
                         " ["
-                        + ", ".join(f"{self._sanitize(o.label)} ({self._sanitize(o.value)})" for o in f.options[:20])
+                        + ", ".join(f"{self._sanitize(o.label)} ({self._sanitize(o.value)})" for o in f.options)
                         + "]"
                     )
                     if f.options

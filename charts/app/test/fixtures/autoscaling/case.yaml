@@ -1,0 +1,5 @@
+# Autoscaling with resources and probe timings of its own. It sets replicaCount, which autoscaling ignores, and a
+# podDisruptionBudget from before the chart rendered one.
+org: ttd
+app: autoscaling
+environments: [production]

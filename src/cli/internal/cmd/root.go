@@ -76,6 +76,7 @@ func NewCLI(cfg *config.Config) *CLI {
 	cli.Register(NewServerCommand(cfg, out))
 	cli.Register(NewShellCommand(cfg, out))
 	cli.Register(NewAppContainersCommand(cfg, out, containers.Client))
+	cli.Register(NewRefreshUpdateCheckCommand(cfg, out))
 
 	return cli
 }
