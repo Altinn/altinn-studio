@@ -77,7 +77,8 @@ Only tests of single cases cover those changes.
 These promises say that something eventually happens. Nothing proves them, and the tests cover only the cases they
 name.
 
-- A workflow whose worker dies is claimed again after `StaleWorkflowThreshold`, plus up to one `MaintenanceInterval`.
+- A workflow whose worker dies is put back in the queue after `StaleWorkflowThreshold`, plus up to one
+  `MaintenanceInterval`. A worker then claims it at its next fetch with a free slot, so a busy engine adds to the wait.
   After `MaxReclaimCount` reclaims the engine fails it instead.
 - A parked receiver is released by its message, or at the latest one `MailboxSweepInterval` after its deadline.
 - A canceled workflow that is running has its command's cancellation token signaled within one
