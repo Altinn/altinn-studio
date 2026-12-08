@@ -1,25 +1,60 @@
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text;
 
-namespace NanoJsonReader;
+namespace Altinn.Studio.Common.Serialization;
 
-public enum JsonType
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+enum JsonType
 {
     Error,
     Null,
     Boolean,
+
+    [SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Matches JSON terminology.")]
     String,
     Number,
+
+    [SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Matches JSON terminology.")]
     Object,
     Array,
 }
 
-public class NanoJsonException : Exception
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class NanoJsonException : Exception
 {
     public int StartIndex { get; }
     public int? EndIndex { get; }
 
     public string FullJson { get; }
+
+    public NanoJsonException()
+    {
+        FullJson = string.Empty;
+    }
+
+    public NanoJsonException(string message)
+        : base(message)
+    {
+        FullJson = string.Empty;
+    }
+
+    public NanoJsonException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+        FullJson = string.Empty;
+    }
 
     public NanoJsonException(string message, string fullJson, int startIndex, int? endIndex)
         : base(FormatMessage(message, fullJson, startIndex, endIndex))
@@ -47,10 +82,11 @@ public class NanoJsonException : Exception
         var displayLength = Math.Min(80, fullJson.Length - firstVisibleIndex);
         var snippet = GetMonospaceString(fullJson.Substring(firstVisibleIndex, displayLength));
         sb.AppendLine(snippet);
-        sb.Append(new string(' ', startIndex - firstVisibleIndex) + "^");
+        sb.Append(' ', startIndex - firstVisibleIndex);
+        sb.Append('^');
         if (endIndex.HasValue)
         {
-            sb.Append(new string('~', endIndex.Value - startIndex));
+            sb.Append('~', endIndex.Value - startIndex);
         }
 
         sb.AppendLine();
@@ -82,11 +118,16 @@ public class NanoJsonException : Exception
     }
 }
 
-public class JsonValue
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+class JsonValue
 {
-    public readonly string FullJson;
-    public readonly JsonType Type;
-    public readonly int Start;
+    public string FullJson { get; }
+    public JsonType Type { get; }
+    public int Start { get; }
 
     private int? _end;
 
@@ -115,7 +156,7 @@ public class JsonValue
                     return _end ?? throw new InvalidOperationException("End was not set after reading object");
                 default:
                     // End should be set at parse time for other types
-                    throw new NotImplementedException();
+                    throw new InvalidOperationException("End was not set at parse time");
             }
         }
     }
@@ -324,7 +365,12 @@ public class JsonValue
     }
 }
 
-public static class JsonReader
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class JsonReader
 {
     public static JsonValue ReadNextValue(string fullJson, int start)
     {
@@ -390,12 +436,14 @@ public static class JsonReader
     private static JsonValue ParseNumber(string fullJson, int index)
     {
         var nextIndex = index;
-        while (nextIndex < fullJson.Length && "-+.eE0123456789".Contains(fullJson[nextIndex]))
+        while (nextIndex < fullJson.Length && IsNumberChar(fullJson[nextIndex]))
         {
             nextIndex++;
         }
         return new(JsonType.Number, fullJson, index, nextIndex);
     }
+
+    private static bool IsNumberChar(char c) => c is (>= '0' and <= '9') or '-' or '+' or '.' or 'e' or 'E';
 
     public static int SkipWhitespace(string fullJson, int startPosition)
     {

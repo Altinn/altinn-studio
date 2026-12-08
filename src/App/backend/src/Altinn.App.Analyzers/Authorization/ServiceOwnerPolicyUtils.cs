@@ -1,6 +1,6 @@
 using Altinn.App.Analyzers.Process;
 using Altinn.App.Analyzers.Utils;
-using NanoJsonReader;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers.Authorization;
 

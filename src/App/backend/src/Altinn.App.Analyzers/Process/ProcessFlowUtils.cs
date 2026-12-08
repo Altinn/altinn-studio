@@ -1,6 +1,6 @@
 using System.Xml.Linq;
 using Altinn.App.Analyzers.Utils;
-using NanoJsonReader;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers.Process;
 

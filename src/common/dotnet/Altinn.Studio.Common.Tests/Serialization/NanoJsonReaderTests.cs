@@ -1,8 +1,12 @@
+using System;
 using System.Collections;
-using NanoJsonReader;
-using Xunit.Abstractions;
+using System.Collections.Generic;
+using Altinn.Studio.Common.Serialization;
+using Xunit;
 
-namespace Altinn.App.SourceGenerator.Tests.NanoJsonReader;
+namespace Altinn.Studio.Common.Tests.Serialization;
+
+using Assert = Xunit.Assert;
 
 public class NanoJsonReaderTests(ITestOutputHelper output)
 {
@@ -180,7 +184,9 @@ public class NanoJsonReaderTests(ITestOutputHelper output)
 
                 break;
             default:
-                throw new Exception($"Unexpected value type {expectedValue.GetType()}, assert with only json types");
+                throw new InvalidOperationException(
+                    $"Unexpected value type {expectedValue.GetType()}, assert with only json types"
+                );
         }
     }
 
