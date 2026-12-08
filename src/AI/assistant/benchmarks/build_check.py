@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -24,14 +23,10 @@ NUGET_UNREACHABLE = "NU1301"
 MAX_LISTED_ERRORS = 10
 COMMENT_MAX_CHARS = 2000
 
-BUILD_STAGE = re.compile(r"^FROM\s+(\S+)\s+AS\s+build\s*$", re.IGNORECASE | re.MULTILINE)
-# MSBuild's console format: `<file>(<line>,<column>): error CS0103: <message> [<project>]`.
-DIAGNOSTIC = re.compile(
-    r"^(?P<where>.*?)\s*:\s+(?P<severity>error|warning)\s+(?P<code>[A-Za-z]+\d+)\s*:\s*(?P<message>.*?)"
-    r"(?:\s+\[[^\]]*\])?\s*$"
-)
 # The container copies App/ here, as the Dockerfile copies it to its WORKDIR.
 BUILD_DIR = "/build/"
+# MSBuild ends each line about the project with the project's path.
+PROJECT_SUFFIX = f" [{BUILD_DIR}App.csproj]"
 
 
 class BuildUnavailable(Exception):
@@ -39,30 +34,17 @@ class BuildUnavailable(Exception):
 
 
 @dataclass(frozen=True)
-class Diagnostic:
-    severity: str
-    code: str
-    where: str
-    message: str
-
-
-@dataclass(frozen=True)
 class BuildResult:
     exit_code: int
-    diagnostics: tuple[Diagnostic, ...]
-    output: str = ""
-
-    @property
-    def errors(self) -> tuple[Diagnostic, ...]:
-        return tuple(d for d in self.diagnostics if d.severity == "error")
-
-    @property
-    def warnings(self) -> tuple[Diagnostic, ...]:
-        return tuple(d for d in self.diagnostics if d.severity == "warning")
+    output: str
 
     @property
     def built(self) -> bool:
-        return self.exit_code == 0 and not self.errors
+        return self.exit_code == 0
+
+    @property
+    def errors(self) -> tuple[str, ...]:
+        return error_lines(self.output)
 
 
 def run(app_dir: Path, template: str) -> list[Score]:
@@ -77,10 +59,11 @@ def run(app_dir: Path, template: str) -> list[Score]:
 
 def sdk_image(template: str) -> str:
     """The image of the build stage in the template's Dockerfile, not the app's."""
-    match = BUILD_STAGE.search((template_source(template) / "Dockerfile").read_text(encoding="utf-8"))
-    if match is None:
-        raise BuildUnavailable(f"the Dockerfile of the {template} template has no build stage")
-    return match.group(1)
+    for line in (template_source(template) / "Dockerfile").read_text(encoding="utf-8").splitlines():
+        match line.split():
+            case ["FROM", image, "AS", "build"]:
+                return image
+    raise BuildUnavailable(f"the Dockerfile of the {template} template has no build stage")
 
 
 def build(app_dir: Path, image: str) -> BuildResult:
@@ -105,33 +88,25 @@ def build(app_dir: Path, image: str) -> BuildResult:
         raise BuildUnavailable(f"the build took more than {BUILD_TIMEOUT_SECONDS} s") from error
     if completed.returncode == DOCKER_RUN_FAILED:
         raise BuildUnavailable(f"docker could not run {image}: {_last_line(completed.stderr)}")
-    diagnostics = parse_diagnostics(completed.stdout)
-    if any(d.code == NUGET_UNREACHABLE for d in diagnostics):
+    if completed.returncode != 0 and NUGET_UNREACHABLE in completed.stdout:
         raise BuildUnavailable("NuGet could not reach a package source")
-    return BuildResult(completed.returncode, diagnostics, completed.stdout)
+    return BuildResult(completed.returncode, completed.stdout)
 
 
-def parse_diagnostics(output: str) -> tuple[Diagnostic, ...]:
-    """Each diagnostic once. MSBuild repeats them in the summary at the end."""
-    found: dict[Diagnostic, None] = {}
-    for line in output.splitlines():
-        if match := DIAGNOSTIC.match(line.strip()):
-            where = match["where"].replace(BUILD_DIR, "App/")
-            found[Diagnostic(match["severity"], match["code"], where, match["message"])] = None
-    return tuple(found)
+def error_lines(output: str) -> tuple[str, ...]:
+    """Each error line once. MSBuild repeats them in the summary at the end."""
+    lines = (line.strip().removesuffix(PROJECT_SUFFIX) for line in output.splitlines() if ": error " in line)
+    return tuple(dict.fromkeys(line.replace(BUILD_DIR, "App/") for line in lines))
 
 
 def build_score(result: BuildResult) -> Score:
     if result.built:
         comment = "built"
     elif errors := result.errors:
-        listed = [f"{d.code} {d.where}: {d.message}" for d in errors[:MAX_LISTED_ERRORS]]
         more = f" and {len(errors) - MAX_LISTED_ERRORS} more" if len(errors) > MAX_LISTED_ERRORS else ""
-        comment = f"{len(errors)} error(s){more}: " + " | ".join(listed)
+        comment = f"{len(errors)} error(s){more}: " + " | ".join(errors[:MAX_LISTED_ERRORS])
     else:
         comment = f"the build failed with exit code {result.exit_code} and no error line: {_last_line(result.output)}"
-    if warnings := result.warnings:
-        comment += f". Warnings: {', '.join(sorted({d.code for d in warnings}))}"
     return Score(
         name=SCORE_NAME,
         value=1.0 if result.built else 0.0,

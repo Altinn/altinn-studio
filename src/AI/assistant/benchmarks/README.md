@@ -83,7 +83,7 @@ says, and the assistant can change the project file. The volume
 The analyzers of the app library run in the build. In v9 they report errors in `applicationmetadata.json`,
 `process.bpmn`, the policy and the configuration of each task, so the score checks more than the C# code. The v8
 library has almost no analyzers. The rules come with the library version of the template, so an update of the template
-can move the score. The comment lists the errors, and the codes of the warnings.
+can move the score. The comment lists the errors.
 
 When Docker, the image or NuGet is not available, the runner writes a log line and sends no build score.
 
