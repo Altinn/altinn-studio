@@ -8,5 +8,6 @@ namespace Altinn.App.Analyzers.Utils;
 /// </summary>
 internal static class AppFileJson
 {
-    internal static NanoJsonReader CreateReader() => new(allowTrailingCommas: true, allowDuplicateKeys: true);
+    internal static NanoJsonReader CreateReader() =>
+        new(allowTrailingCommas: true, allowComments: true, allowDuplicateKeys: true);
 }

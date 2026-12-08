@@ -154,6 +154,29 @@ public class DiagnosticTests
     }
 
     [Fact]
+    public async Task RunJsonWithCommentsAndTrailingCommas()
+    {
+        // The app reads its configuration files with comments and trailing commas in them.
+        var applicationMetadata = """
+            // The app's metadata
+            {
+                "id": "ttd/source-generator-test", /* org/app */
+                "dataTypes": [
+                    {
+                        "id": "form",
+                        // The model's class
+                        "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema", },
+                    },
+                ],
+            }
+
+            """;
+
+        var diagnostics = await RunFormDataWrapperAnalyzer([Source], applicationMetadata);
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
     public async Task RunJsonWithAPropertyTwice()
     {
         // The app reads such a file, and takes the last of the two.
