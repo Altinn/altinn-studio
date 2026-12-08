@@ -6,7 +6,8 @@ import { useTranslation as useAppTranslation } from '@app/form-component/Languag
 import type { LayoutComponent } from '../../types';
 import { getStaticBoolean, getTextKey } from '../../utils/componentUtils';
 import { getChildComponents } from '../../utils/layoutUtils';
-import { hasDividerBeforeLast } from '../../utils/likertUtils';
+import { hasDividerBefore } from '../../utils/likertUtils';
+import { getInlineOptions } from '../../utils/optionUtils';
 import { useAppBuilder } from '../../contexts/AppBuilderContext';
 import { usePageEditing } from '../PageEditing/PageEditingContext';
 import classes from './LikertPreview.module.css';
@@ -27,14 +28,9 @@ export function LikertPreview({ component }: LikertPreviewProps): ReactElement {
   const { layout } = usePageEditing();
   const { texts } = useAppBuilder();
   const questions = getChildComponents(layout, component);
-  const options: { value: string; label: string }[] = (
-    Array.isArray(component.options) ? component.options : []
-  ).map((option: Record<string, unknown>) => ({
-    value: String(option.value),
-    label: String(option.label),
-  }));
-  const hasDivider = hasDividerBeforeLast(component);
-  const isDividerColumn = (index: number): boolean => hasDivider && index === options.length - 1;
+  const options = getInlineOptions(component);
+  const dividerClass = (value: unknown): string =>
+    cn({ [classes.dividerBefore]: hasDividerBefore(component, value) });
   const titleKey = getTextKey(component, 'title');
   const descriptionKey = getTextKey(component, 'description');
   const labelId = getLabelId(component.id);
@@ -59,7 +55,7 @@ export function LikertPreview({ component }: LikertPreviewProps): ReactElement {
             <col />
             {options.map((option) => (
               <col
-                key={option.value}
+                key={String(option.value)}
                 style={{ width: `${Math.min(12, 66 / Math.max(options.length, 1))}%` }}
               />
             ))}
@@ -69,12 +65,8 @@ export function LikertPreview({ component }: LikertPreviewProps): ReactElement {
               <th scope='col'>
                 <span className={classes.srOnly}>{t('app_builder.likert.question_column')}</span>
               </th>
-              {options.map((option, index) => (
-                <th
-                  key={option.value}
-                  scope='col'
-                  className={cn({ [classes.dividerBefore]: isDividerColumn(index) })}
-                >
+              {options.map((option) => (
+                <th key={String(option.value)} scope='col' className={dividerClass(option.value)}>
                   {lang(option.label)}
                 </th>
               ))}
@@ -86,11 +78,8 @@ export function LikertPreview({ component }: LikertPreviewProps): ReactElement {
               return (
                 <tr key={question.id}>
                   <th scope='row'>{questionKey ? lang(questionKey) : question.id}</th>
-                  {options.map((option, index) => (
-                    <td
-                      key={option.value}
-                      className={cn({ [classes.dividerBefore]: isDividerColumn(index) })}
-                    >
+                  {options.map((option) => (
+                    <td key={String(option.value)} className={dividerClass(option.value)}>
                       <input
                         type='radio'
                         name={question.id}

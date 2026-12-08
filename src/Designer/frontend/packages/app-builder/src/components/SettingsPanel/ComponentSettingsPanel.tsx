@@ -18,7 +18,7 @@ import { SettingsPanelFrame, SettingsSection } from './SettingsPanelFrame';
 import { TextSetting } from './TextSetting';
 import { VisibilitySetting } from './VisibilitySetting';
 import { LikertSettings } from './LikertSettings';
-import { isLikertStatic } from '../../utils/likertUtils';
+import { isUnstableLikert } from '../../utils/likertUtils';
 import type { VisibilityTarget } from './VisibilitySetting';
 
 export type ComponentSettingsPanelProps = {
@@ -81,7 +81,7 @@ export function ComponentSettingsPanel({
         </StudioButton>
       }
     >
-      {isLikertStatic(component) ? (
+      {isUnstableLikert(component) ? (
         <LikertSettings component={component} />
       ) : (
         <>
@@ -150,7 +150,7 @@ function getMainTextLabel(component: LayoutComponent): string {
 }
 
 function getVisibilityTarget(component: LayoutComponent): VisibilityTarget {
-  if (isLikertStatic(component)) return 'table';
+  if (isUnstableLikert(component)) return 'table';
   if (isGroup(component)) return 'group';
   return isQuestionType(component.type) ? 'field' : 'text';
 }

@@ -20,7 +20,7 @@ import { hasCodeList, YES_NO_CODE_LIST_ID, yesNoOptions } from '../../utils/opti
 import {
   createLikert,
   hasLikertModel,
-  isLikertStatic,
+  isUnstableLikert,
   withLikertModel,
 } from '../../utils/likertUtils';
 import type { NewLikertValues } from '../../utils/likertUtils';
@@ -70,7 +70,7 @@ export const useAddFlow = (): AddFlow => {
   };
 
   const chooseType = (type: AddableComponentType, placement: Placement): void => {
-    if (isQuestionType(type) || isLikertStatic({ type })) {
+    if (isQuestionType(type) || isUnstableLikert({ type })) {
       startNewQuestion({ type, placement });
       return;
     }
@@ -137,15 +137,19 @@ export const useAddFlow = (): AddFlow => {
    */
   const addLikert = async (values: NewLikertValues): Promise<void> => {
     if (!newQuestion) return;
-    const likert = createLikert({ values, pageName, layouts, dataType: dataModel?.dataType });
-    const translations = Object.fromEntries(
-      Object.entries(likert.translations).filter(([language]) => languages.includes(language)),
-    );
+    const { likert, questions, texts, translations } = createLikert({
+      values,
+      pageName,
+      layouts,
+      dataType: dataModel?.dataType,
+    });
     await add({
-      component: likert.parent,
-      children: likert.children,
-      texts: likert.texts,
-      translations,
+      component: likert,
+      children: questions,
+      texts,
+      translations: Object.fromEntries(
+        Object.entries(translations).filter(([language]) => languages.includes(language)),
+      ),
       placement: newQuestion.placement,
       newSchema:
         dataModel && !hasLikertModel(dataModel.schema)

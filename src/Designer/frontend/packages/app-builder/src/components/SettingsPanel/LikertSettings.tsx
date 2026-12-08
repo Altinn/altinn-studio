@@ -17,10 +17,11 @@ import {
   getCategory,
   getLikertCategories,
   getQuestionKey,
-  LIKERT_MODEL_FIELD,
+  getReceiverExample,
   scaleChoices,
+  toLines,
 } from '../../utils/likertUtils';
-import type { ScaleChoiceId } from '../../utils/likertUtils';
+import type { Scale, ScaleChoiceId } from '../../utils/likertUtils';
 import { setProperty } from '../../utils/layoutUtils';
 import { getInlineOptions } from '../../utils/optionUtils';
 import { usePageEditing } from '../PageEditing/PageEditingContext';
@@ -104,43 +105,29 @@ function ScaleSetting({ component, optionTexts }: ScaleSettingProps): ReactEleme
   const { mutate: upsertTexts } = useUpsertTextResourcesMutation(org, app);
   const choiceId = findScaleChoice(optionTexts);
   const [isOwn, setIsOwn] = useState<boolean>(choiceId === 'own');
-  const keyFor = (n: number): string => `${pageName}.${component.id}.option${n}`;
+  const textKeyForOption = (number: number): string =>
+    `${pageName}.${component.id}.option${number}`;
 
-  const chooseScale = (id: ScaleChoiceId): void => {
-    if (id === 'own') return setIsOwn(true);
-    setIsOwn(false);
-    const scale = buildScale(id, keyFor);
-    saveTexts(scale.texts.nb);
-    (['nn', 'en'] as const)
-      .filter((language) => languages.includes(language))
-      .forEach((language) =>
+  // The texts in the app's other languages are saved too, so a ready-made scale is translated.
+  const applyScale = ({ options, columns, texts }: Scale): void => {
+    const { [EDITOR_LANGUAGE]: editedTexts = {}, ...translations } = texts;
+    saveTexts(editedTexts);
+    Object.entries(translations)
+      .filter(([language]) => languages.includes(language))
+      .forEach(([language, translated]) =>
         upsertTexts({
           language,
-          textResources: Object.entries(scale.texts[language]).map(([key, value]) => ({
-            id: key,
-            value,
-          })),
+          textResources: Object.entries(translated).map(([id, value]) => ({ id, value })),
         }),
       );
     updateComponent(component.id, (current) =>
-      setProperty(setProperty(current, 'options', scale.options), 'columns', scale.columns),
+      setProperty(setProperty(current, 'options', options), 'columns', columns),
     );
   };
 
-  const saveOwn = (texts: string[]): void => {
-    const filled = texts.map((text) => text.trim()).filter(Boolean);
-    saveTexts(Object.fromEntries(filled.map((text, i) => [keyFor(i + 1), text])));
-    updateComponent(component.id, (current) =>
-      setProperty(
-        setProperty(
-          current,
-          'options',
-          filled.map((_, i) => ({ value: `${i + 1}`, label: keyFor(i + 1) })),
-        ),
-        'columns',
-        undefined,
-      ),
-    );
+  const chooseScale = (id: ScaleChoiceId): void => {
+    setIsOwn(id === 'own');
+    if (id !== 'own') applyScale(buildScale(id, textKeyForOption));
   };
 
   return (
@@ -164,7 +151,9 @@ function ScaleSetting({ component, optionTexts }: ScaleSettingProps): ReactEleme
             className='ds-input'
             rows={Math.max(3, optionTexts.length)}
             defaultValue={optionTexts.join('\n')}
-            onBlur={(event) => saveOwn(event.target.value.split(/\r?\n/))}
+            onBlur={(event) =>
+              applyScale(buildScale('own', textKeyForOption, toLines(event.target.value)))
+            }
           />
         </label>
       ) : (
@@ -180,35 +169,28 @@ function QuestionsSection({ component }: LikertSettingsProps): ReactElement {
   const { saveTexts } = usePageEditing();
   const likert = useLikertQuestions(component);
   const [newText, setNewText] = useState<string>('');
-  const [isAdding, setIsAdding] = useState<boolean>(false);
   // The last removed question can be brought back until the user does something else.
   const [undo, setUndo] = useState<{ layout: PageLayout; text: string }>();
   const total = likert.questions.length;
 
-  const handleAdd = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault();
-    const text = newText.trim();
-    if (!text || isAdding) return;
-    setIsAdding(true);
+  const addQuestions = (questionTexts: string[]): void => {
     setUndo(undefined);
-    await likert.addQuestions([text]);
-    setIsAdding(false);
+    likert.addQuestions(questionTexts);
+  };
+
+  const handleAdd = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (!newText.trim()) return;
+    addQuestions([newText.trim()]);
     setNewText('');
   };
 
   // Several lines pasted at once give one question each, as when the table is added.
-  const handlePaste = async (event: ClipboardEvent<HTMLInputElement>): Promise<void> => {
-    const lines = event.clipboardData
-      .getData('text')
-      .split(/\r?\n/)
-      .map((line) => line.replace(/^\s*(\d+[.)]|[-•*–])\s*/, '').trim())
-      .filter(Boolean);
+  const handlePaste = (event: ClipboardEvent<HTMLInputElement>): void => {
+    const lines = toLines(event.clipboardData.getData('text'));
     if (lines.length < 2) return;
     event.preventDefault();
-    setIsAdding(true);
-    setUndo(undefined);
-    await likert.addQuestions(lines);
-    setIsAdding(false);
+    addQuestions(lines);
   };
 
   return (
@@ -273,21 +255,21 @@ function QuestionsSection({ component }: LikertSettingsProps): ReactElement {
           </StudioButton>
         </p>
       )}
-      <form className={classes.addQuestion} onSubmit={(event) => void handleAdd(event)}>
+      <form className={classes.addQuestion} onSubmit={handleAdd}>
         <input
           className='ds-input'
           aria-label={t('app_builder.likert.new_question')}
           placeholder={t('app_builder.likert.new_question_placeholder')}
           value={newText}
           onChange={(event) => setNewText(event.target.value)}
-          onPaste={(event) => void handlePaste(event)}
+          onPaste={handlePaste}
         />
         <StudioButton
           type='submit'
           variant='tertiary'
           data-size='sm'
           icon={<PlusIcon />}
-          disabled={!newText.trim() || isAdding}
+          disabled={!newText.trim()}
         >
           {t('app_builder.likert.add_question')}
         </StudioButton>
@@ -297,9 +279,9 @@ function QuestionsSection({ component }: LikertSettingsProps): ReactElement {
 }
 
 /**
- * What the receiver gets, shown as the data itself. The only thing to set is the category, which
- * tells this table apart from others in the same list. It is made from the heading when the table
- * is added, so most people never need to open this.
+ * What the receiver gets, shown as the data itself, and the keys it is found by: the category,
+ * which tells this table apart from others in the same list, and a key per question. Both are made
+ * from the texts when they are added, so most people never need to open this.
  */
 function ReceiverSection({ component }: LikertSettingsProps): ReactElement | null {
   const { t } = useTranslation();
@@ -315,20 +297,14 @@ function ReceiverSection({ component }: LikertSettingsProps): ReactElement | nul
   };
   const questionKeys = likert.questions.map(getQuestionKey);
   const firstOption = getInlineOptions(component)[0];
-  const example = {
-    [LIKERT_MODEL_FIELD]: [
-      {
-        category,
-        language: EDITOR_LANGUAGE,
-        questions: likert.questions.slice(0, 2).map((question) => ({
-          id: getQuestionKey(question),
-          text: questionText(question),
-          answer: firstOption ? String(firstOption.value) : '1',
-          answerText: firstOption ? (texts[firstOption.label] ?? '') : '',
-        })),
-      },
-    ],
-  };
+  const example = getReceiverExample(
+    category,
+    likert.questions.map((question) => ({
+      key: getQuestionKey(question),
+      text: questionText(question),
+    })),
+    firstOption && { value: String(firstOption.value), text: texts[firstOption.label] ?? '' },
+  );
 
   return (
     <Collapsible
@@ -404,7 +380,7 @@ function KeyField({
   };
 
   return (
-    <div className={classes.category}>
+    <div className={classes.keyField}>
       <label className='ds-label' htmlFor={id}>
         {label}
       </label>

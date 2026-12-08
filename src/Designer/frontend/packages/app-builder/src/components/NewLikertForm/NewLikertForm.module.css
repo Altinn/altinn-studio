@@ -60,12 +60,8 @@
   opacity: 1;
 }
 
-.below {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ds-size-2);
+.addQuestion {
+  align-self: flex-start;
 }
 
 /* Not sticky: a bar fixed over the form hid the field in focus on short screens (WCAG 2.4.11). */

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import cn from 'classnames';
 import { StudioButton, StudioHeading } from '@designer/components';
 import { PlusIcon, XMarkIcon } from '@designer/icons';
-import { getScaleOptionTexts, scaleChoices } from '../../utils/likertUtils';
+import { getScaleTexts, scaleChoices, toLines } from '../../utils/likertUtils';
 import type { NewLikertValues, ScaleChoiceId } from '../../utils/likertUtils';
 import formClasses from '../NewComponentForm/NewComponentForm.module.css';
 import classes from './NewLikertForm.module.css';
@@ -34,12 +34,7 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
   const titleRef = useRef<HTMLInputElement>(null);
   const questionRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  const choice = scaleChoices.find((c) => c.id === choiceId) ?? scaleChoices[0];
-  const optionTexts = getScaleOptionTexts({
-    scale: choice.scale,
-    ownOptions: ownOptions.filter(Boolean),
-    includeDontKnow: choice.dontKnow,
-  });
+  const isOwnScale = choiceId === 'own';
   const filled = questions.map((q) => q.trim()).filter(Boolean);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
@@ -51,9 +46,8 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
     if (newErrors.questions) return questionRefs.current[0]?.focus();
     onAdd({
       title: title.trim(),
-      scale: choice.scale,
-      ownOptions: ownOptions.map((o) => o.trim()).filter(Boolean),
-      includeDontKnow: choice.dontKnow,
+      scaleChoice: choiceId,
+      ownOptions: ownOptions.map((option) => option.trim()).filter(Boolean),
       questions: filled,
     });
   };
@@ -83,11 +77,7 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLInputElement>, index: number): void => {
-    const lines = event.clipboardData
-      .getData('text')
-      .split(/\r?\n/)
-      .map((line) => line.replace(/^\s*(\d+[.)]|[-•*–])\s*/, '').trim())
-      .filter(Boolean);
+    const lines = toLines(event.clipboardData.getData('text'));
     if (lines.length < 2) return;
     event.preventDefault();
     flushSync(() =>
@@ -113,13 +103,12 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
       className={cn(formClasses.newComponentForm, classes.form)}
       data-size='sm'
       onSubmit={handleSubmit}
-      // Escape only leaves an empty form. With text in it, it would throw away work without asking.
+      // Escape asks first when there is text, as the cancel button does. The canvas also closes
+      // what is open on Escape, so the key stops here.
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
-        // The canvas also closes what is open on Escape, so the key stops here while there is text.
         event.stopPropagation();
-        if (isDirty) setIsConfirmingCancel(true);
-        else onCancel();
+        requestCancel();
       }}
     >
       <StudioHeading level={2} data-size='xs'>
@@ -165,7 +154,7 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
             </option>
           ))}
         </select>
-        {choice.scale === 'own' ? (
+        {isOwnScale ? (
           <ol className={classes.ownOptions}>
             {ownOptions.map((option, index) => (
               <li key={index}>
@@ -189,7 +178,7 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
           </ol>
         ) : (
           <span id={`${id}-scale-options`} className={classes.quiet}>
-            {optionTexts.join(' · ')}
+            {getScaleTexts(choiceId).join(' · ')}
           </span>
         )}
       </div>
@@ -229,16 +218,15 @@ export function NewLikertForm({ isSaving, onAdd, onCancel }: NewLikertFormProps)
         {errors.questions && !hasQuestions && (
           <span className={formClasses.error}>{t('app_builder.likert.questions_missing')}</span>
         )}
-        <div className={classes.below}>
-          <StudioButton
-            variant='tertiary'
-            data-size='sm'
-            icon={<PlusIcon />}
-            onClick={() => addQuestionAfter(questions.length - 1)}
-          >
-            {t('app_builder.likert.add_question')}
-          </StudioButton>
-        </div>
+        <StudioButton
+          variant='tertiary'
+          data-size='sm'
+          icon={<PlusIcon />}
+          className={classes.addQuestion}
+          onClick={() => addQuestionAfter(questions.length - 1)}
+        >
+          {t('app_builder.likert.add_question')}
+        </StudioButton>
       </fieldset>
 
       <div className={classes.actions}>

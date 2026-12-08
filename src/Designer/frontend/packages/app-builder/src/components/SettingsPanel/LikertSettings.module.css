@@ -1,78 +1,3 @@
-.note {
-  color: var(--ds-color-neutral-text-subtle);
-}
-
-.questionList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-size-3);
-}
-
-.question {
-  display: grid;
-  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
-  gap: var(--ds-size-2);
-  align-items: start;
-  padding-bottom: var(--ds-size-3);
-  border-bottom: 1px solid var(--ds-color-neutral-border-subtle);
-}
-
-.number {
-  padding-top: var(--ds-size-1);
-  color: var(--ds-color-neutral-text-subtle);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.questionMain {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-size-1);
-  min-width: 0;
-}
-
-.field {
-  font-size: var(--ds-body-xs-font-size, 0.8125rem);
-  color: var(--ds-color-neutral-text-subtle);
-  overflow-wrap: anywhere;
-}
-
-.field code {
-  font-size: 0.8125rem;
-  background: var(--ds-color-neutral-background-tinted);
-  border-radius: 4px;
-  padding: 0 4px;
-}
-
-.requiredToggle {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-size-2);
-  font-size: var(--ds-body-sm-font-size, 0.875rem);
-}
-
-.questionActions {
-  display: flex;
-}
-
-.addQuestion {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-size-2);
-  align-items: flex-start;
-}
-
-.questionsHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ds-size-2);
-}
-
 /* Closed sections say what they hold, so the user sees the scale without opening it. */
 .collapsible {
   border-top: 1px solid var(--ds-color-neutral-border-subtle);
@@ -84,18 +9,15 @@
   cursor: pointer;
 }
 
-.collapsibleSummary {
-  display: block;
-  margin-top: 2px;
-  padding-left: var(--ds-size-4);
-}
-
 .collapsibleTitle {
   font-weight: 500;
   font-size: var(--ds-body-md-font-size, 1rem);
 }
 
 .collapsibleSummary {
+  display: block;
+  margin-top: 2px;
+  padding-left: var(--ds-size-4);
   font-size: var(--ds-body-sm-font-size, 0.875rem);
   color: var(--ds-color-neutral-text-subtle);
   min-width: 0;
@@ -109,7 +31,6 @@
   padding-top: var(--ds-size-3);
 }
 
-/* Compact rows: text and the row's tools, drawn only for the row in use. */
 .quiet {
   font-size: var(--ds-body-sm-font-size, 0.875rem);
   color: var(--ds-color-neutral-text-subtle);
@@ -124,6 +45,7 @@
   gap: var(--ds-size-2);
 }
 
+/* Compact rows: the text and the row's tools, drawn at full strength only for the row in use. */
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) calc(3 * 2.25rem);
@@ -133,7 +55,6 @@
 
 .rowActions {
   display: flex;
-  /* Always there and reachable, quiet until the row is in use. */
   opacity: 0.45;
 }
 
@@ -184,7 +105,7 @@
   white-space: pre;
 }
 
-.category {
+.keyField {
   display: flex;
   flex-direction: column;
   gap: var(--ds-size-1);

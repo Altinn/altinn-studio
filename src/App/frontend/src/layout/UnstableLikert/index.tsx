@@ -8,7 +8,7 @@ import { readDataFromState } from 'src/features/validation/nodeValidation/readDa
 import { UnstableLikertDef } from 'src/layout/UnstableLikert/config.def.generated';
 import { UnstableLikertComponent } from 'src/layout/UnstableLikert/UnstableLikertComponent';
 import { UnstableLikertSummary } from 'src/layout/UnstableLikert/UnstableLikertSummary';
-import { getAnswers } from 'src/layout/UnstableLikert/unstableLikertUtils';
+import { isEveryQuestionAnswered } from 'src/layout/UnstableLikert/unstableLikertUtils';
 import { claimNonRepeatingChildren } from 'src/utils/layout/plugins/claimNonRepeatingChildren';
 import { validateDataModelBindingsAny } from 'src/utils/layout/validation/utils';
 import type { ComponentValidation } from 'src/features/validation';
@@ -62,10 +62,10 @@ export class UnstableLikert extends UnstableLikertDef {
       returnType: ExprVal.Boolean,
       defaultValue: false,
     });
-    const answers = getAnswers(readDataFromState(formState, component.dataModelBindings?.group), component.category);
     const lookups = expressionDataSources.layout.getLookups();
-    const keys = component.children.map((id) => lookups?.getComponent(id, 'UnstableLikertItem').key);
-    if (!required || keys.every((key) => key && answers[key])) {
+    const questionKeys = component.children.map((id) => lookups?.getComponent(id, 'UnstableLikertItem').key ?? '');
+    const list = readDataFromState(formState, component.dataModelBindings?.group);
+    if (!required || isEveryQuestionAnswered(list, component.category, questionKeys)) {
       return [];
     }
     return [

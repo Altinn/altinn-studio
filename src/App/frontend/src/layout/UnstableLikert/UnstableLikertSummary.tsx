@@ -8,8 +8,8 @@ import { SingleValueSummary } from 'src/layout/Summary2/CommonSummaryComponents/
 import { EmptyChildrenBoundary, useReportSummaryRender } from 'src/layout/Summary2/isEmpty/EmptyChildrenContext';
 import { SummaryContains, SummaryFlexForContainer } from 'src/layout/Summary2/SummaryComponent2/ComponentSummary';
 import { useSummaryProp } from 'src/layout/Summary2/summaryStoreContext';
-import { useQuestions } from 'src/layout/UnstableLikert/UnstableLikertComponent';
 import { getAnswers } from 'src/layout/UnstableLikert/unstableLikertUtils';
+import { useLikertQuestions } from 'src/layout/UnstableLikert/useLikertQuestions';
 import { useComponentConfig, useDataModelBindingsFor } from 'src/utils/layout/hooks';
 import { useEvalExpression, useEvalOptionalText } from 'src/utils/layout/useEvalExpression';
 import type { Summary2Props } from 'src/layout/Summary2/SummaryComponent2/types';
@@ -27,7 +27,7 @@ function Summary({ targetBaseComponentId }: Summary2Props) {
   const config = useComponentConfig(targetBaseComponentId, 'UnstableLikert');
   const group = useDataModelBindingsFor(targetBaseComponentId, 'UnstableLikert')?.group;
   const answers = getAnswers(FormStore.data.useDebouncedPick(group), config.category);
-  const questions = useQuestions(targetBaseComponentId);
+  const questions = useLikertQuestions(targetBaseComponentId);
   const isCompact = useSummaryProp('isCompact');
   const hideEmptyFields = useSummaryProp('hideEmptyFields');
   const errors = validationsOfSeverity(useUnifiedValidationsForNode(targetBaseComponentId), 'error');
