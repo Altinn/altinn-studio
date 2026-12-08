@@ -12,4 +12,4 @@ data:
     maskinporten_controller.jwk_rotation_threshold=23d
     maskinporten_controller.jwk_expiry=30d
     keyvault_sync_controller.poll_interval=5m
-    app_secret_sync_controller.poll_interval=1m
+    app_secret_sync_controller.poll_interval=5m
