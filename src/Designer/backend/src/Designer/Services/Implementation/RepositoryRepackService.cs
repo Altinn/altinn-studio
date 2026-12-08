@@ -43,10 +43,23 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
     private const int LooseObjectFolders = 256;
     private const string SampledLooseObjectFolder = "17";
 
+    /// <summary>
+    /// The files a pack is written to before it's renamed: <c>.tmp-*</c> by git repack, <c>tmp_*</c> by git's other
+    /// pack writers, and <c>pack_git2_*</c> by libgit2's fetch. Git or Designer stopped while writing leaves them behind,
+    /// and only git prune, which Designer never runs, deletes them.
+    /// </summary>
+    private static readonly string[] s_temporaryPackFilePrefixes = [".tmp-", "tmp_", "pack_git2_"];
+
+    /// <summary>
+    /// Older than any repack or fetch could still be writing.
+    /// </summary>
+    private static readonly TimeSpan s_staleTemporaryPackFileAge = TimeSpan.FromDays(1);
+
     private readonly RepositoryCleanupSettings _settings;
     private readonly RepositoryCleanupCandidateSource _candidateSource;
     private readonly ILockService _lockService;
     private readonly GitCommandLine _git;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<RepositoryRepackService> _logger;
 
     public RepositoryRepackService(
@@ -54,6 +67,7 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
         RepositoryCleanupCandidateSource candidateSource,
         ILockService lockService,
         GitCommandLine git,
+        TimeProvider timeProvider,
         ILogger<RepositoryRepackService> logger
     )
     {
@@ -61,6 +75,7 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
         _candidateSource = candidateSource;
         _lockService = lockService;
         _git = git;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -159,6 +174,11 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
         {
             // If the lock's database connection drops, another pod can take the lock, so git stops too.
             using var lockHeld = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lockLost);
+            int deleted = DeleteStaleTemporaryPackFiles(repository.RepositoryPath);
+            if (deleted > 0)
+            {
+                activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.RepackTemporaryFilesDeleted, deleted);
+            }
             try
             {
                 await _git.RunAsync(
@@ -244,6 +264,44 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
     /// Estimates the loose objects as <c>git gc --auto</c> does, and counts the packs as git finds them: by their index,
     /// with the pack next to it, and without the packs a <c>.keep</c> file keeps.
     /// </summary>
+    private int DeleteStaleTemporaryPackFiles(string repositoryPath)
+    {
+        string packPath = Path.Combine(repositoryPath, ".git", "objects", "pack");
+        DateTime staleBefore = _timeProvider.GetUtcNow().UtcDateTime - s_staleTemporaryPackFileAge;
+        int deleted = 0;
+        try
+        {
+            if (!Directory.Exists(packPath))
+            {
+                return 0;
+            }
+
+            foreach (string path in Directory.EnumerateFiles(packPath))
+            {
+                string name = Path.GetFileName(path);
+                if (
+                    s_temporaryPackFilePrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal))
+                    && File.GetLastWriteTimeUtc(path) < staleBefore
+                )
+                {
+                    File.Delete(path);
+                    deleted++;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The repack goes on: leftovers only take space.
+            _logger.LogWarning(
+                exception,
+                "Failed to delete temporary pack files in local repository {RepositoryPath}.",
+                repositoryPath
+            );
+        }
+
+        return deleted;
+    }
+
     private bool TryReadObjectStore(string repositoryPath, out long looseObjects, out int packs)
     {
         string objectsPath = Path.Combine(repositoryPath, ".git", "objects");

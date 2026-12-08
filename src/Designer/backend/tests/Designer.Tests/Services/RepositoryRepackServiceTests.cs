@@ -91,6 +91,34 @@ public sealed class RepositoryRepackServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RepackAsync_DeletesStaleTemporaryPackFiles()
+    {
+        string repositoryPath = CreateRepositoryWithLooseObjects("leftovers", looseObjectsInSample: 2);
+        string packPath = Path.Combine(repositoryPath, ".git", "objects", "pack");
+        Directory.CreateDirectory(packPath);
+        string[] stale =
+        [
+            Path.Combine(packPath, ".tmp-123-pack-0123456789abcdef.pack"),
+            Path.Combine(packPath, "tmp_pack_AbCdEf"),
+            Path.Combine(packPath, "pack_git2_0123456789abcdef"),
+        ];
+        foreach (string path in stale)
+        {
+            File.WriteAllText(path, "partial");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-2));
+        }
+        string fresh = Path.Combine(packPath, ".tmp-456-pack-fedcba9876543210.pack");
+        File.WriteAllText(fresh, "being written");
+        RepositoryRepackService service = CreateService(CreateSettings());
+
+        RepositoryRepackResult result = await service.RepackAsync();
+
+        Assert.Equal(new RepositoryRepackResult(1, 1, 0, 0, 0), result);
+        Assert.All(stale, path => Assert.False(File.Exists(path)));
+        Assert.True(File.Exists(fresh));
+    }
+
+    [Fact]
     public async Task RepackAsync_SkipsALockedClone()
     {
         string repositoryPath = CreateRepositoryWithLooseObjects("locked", looseObjectsInSample: 2);
@@ -229,6 +257,7 @@ public sealed class RepositoryRepackServiceTests : IDisposable
             candidateSource,
             lockService,
             new GitCommandLine(),
+            TimeProvider.System,
             NullLogger<RepositoryRepackService>.Instance
         );
     }

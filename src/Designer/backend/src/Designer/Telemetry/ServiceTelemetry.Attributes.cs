@@ -109,6 +109,7 @@ internal static partial class ServiceTelemetry
             public const string RepackRemaining = Prefix + "repack_remaining";
             public const string RepackRepositories = Prefix + "repack_repositories";
             public const string RepackSkipped = Prefix + "repack_skipped";
+            public const string RepackTemporaryFilesDeleted = Prefix + "repack_temporary_files_deleted";
             public const string Repacked = Prefix + "repacked";
             public const string RetentionDays = Prefix + "retention_days";
             public const string ThreadsDeleted = Prefix + "threads_deleted";
@@ -267,6 +268,7 @@ internal static partial class ServiceTelemetry
             public const string RepackRemaining = Prefix + "repack_remaining";
             public const string RepackRepositories = Prefix + "repack_repositories";
             public const string RepackSkipped = Prefix + "repack_skipped";
+            public const string RepackTemporaryFilesDeleted = Prefix + "repack_temporary_files_deleted";
             public const string Repacked = Prefix + "repacked";
             public const string RetentionDays = Prefix + "retention_days";
             public const string Skipped = Prefix + "skipped";
