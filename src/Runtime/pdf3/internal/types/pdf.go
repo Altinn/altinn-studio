@@ -137,6 +137,35 @@ type Cookie struct {
 	Value    string `json:"value"`
 }
 
+// SecureOn reports whether pdf3 sets the cookie as Secure in a browser that loads pageURL. A secure
+// the request sets decides. Without one the cookie is Secure when its own url is https, or the
+// page's when it has none. Chrome also marks a cookie Secure when its own url is https, whatever
+// secure says.
+func (c Cookie) SecureOn(pageURL string) bool {
+	if c.Secure != nil {
+		return *c.Secure
+	}
+	if c.Url != "" {
+		return hasHTTPSScheme(c.Url)
+	}
+	return hasHTTPSScheme(pageURL)
+}
+
+// hasHTTPSScheme reads only the scheme, as Chrome does: without the tabs and newlines in the URL and
+// the spaces and control characters before it. Chrome loads URLs that net/url rejects, such as one
+// with a malformed escape in its fragment, and they are https to Chrome all the same.
+func hasHTTPSScheme(rawURL string) bool {
+	cleaned := strings.Map(func(r rune) rune {
+		if r == '\t' || r == '\n' || r == '\r' {
+			return -1
+		}
+		return r
+	}, rawURL)
+	cleaned = strings.TrimLeftFunc(cleaned, func(r rune) bool { return r <= ' ' })
+	scheme, _, found := strings.Cut(cleaned, ":")
+	return found && strings.EqualFold(scheme, "https")
+}
+
 type PdfResult struct {
 	Browser BrowserVersion
 	Data    []byte
@@ -320,7 +349,6 @@ func (r *PdfRequest) Validate() error {
 		if cookie.Value == "" {
 			return fmt.Errorf("cookie[%d]: %w", i, errCookieValueRequired)
 		}
-		//nolint:nestif // Cookie validation follows the external contract fields directly.
 		if cookie.SameSite != "" {
 			if cookie.SameSite != "Strict" && cookie.SameSite != "Lax" && cookie.SameSite != "None" {
 				return fmt.Errorf(
@@ -330,10 +358,8 @@ func (r *PdfRequest) Validate() error {
 					cookie.SameSite,
 				)
 			}
-			if cookie.SameSite == "None" {
-				if cookie.Secure == nil || !*cookie.Secure {
-					return fmt.Errorf("cookie[%d]: %w", i, errCookieSameSiteNoneRequiresSecure)
-				}
+			if cookie.SameSite == "None" && !cookie.SecureOn(r.URL) {
+				return fmt.Errorf("cookie[%d]: %w", i, errCookieSameSiteNoneRequiresSecure)
 			}
 		}
 	}
