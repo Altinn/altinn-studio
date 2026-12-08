@@ -132,15 +132,26 @@ export function mapBackendIssuesToComponentValidations(
   return componentValidations.length ? componentValidations : emptyArray;
 }
 
+/**
+ * Extracts validations for the task as a whole: issues linked to no component, and to no field in a data element
+ * (missing field and/or dataElementId)
+ */
 export function mapBackendIssuesToTaskValidations(issues: BackendValidationIssue[] | undefined): BaseValidation[] {
   if (!issues) {
     return emptyArray;
   }
   const taskValidations: BaseValidation[] = [];
   for (const issue of issues) {
-    const { field, source, noIncrementalUpdates } = issue;
-    if (field || issue.componentId) {
+    const { field, source, noIncrementalUpdates, dataElementId } = issue;
+    if (issue.componentId || (field && dataElementId)) {
       continue;
+    }
+    if (field) {
+      window.logWarnOnce(
+        `The validator '${source}' returned an issue with Field '${field}' but no DataElementId. An issue with Field ` +
+          `must also have DataElementId, the id of the data element the field is in. Without it, the issue is ` +
+          `shown in the error report instead of on the field.`,
+      );
     }
 
     const severity = getValidationIssueSeverity(issue);

@@ -41,7 +41,8 @@ Follow these steps to renew the JWK or to set up the client in a new environment
 1. Sign in with `az login` to an account that can read and update secrets in the environment's Key Vault.
 2. If the environment is new, create the client in the self-service UI.
 3. Create a JWK. The command prints the private JWK first and then the public JWK. The certificate expires after a
-   year unless you set `-not-after`.
+   year unless you set `-not-after`. The default signing algorithm is `RS512`. For a client that signs with
+   `RS256`, pass `-alg RS256` to set the algorithm on both JWKs and sign the certificate with SHA-256.
 
     ```sh
     go run cmd/utils/main.go create jwk -cert-org Digdir -cert-cn altinn_studio_operator_supplier_client

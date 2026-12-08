@@ -174,10 +174,10 @@ def test_the_agents_own_models_win_over_the_local_configuration():
     from benchmarks import provenance as prov
 
     local = prov.collect()
-    with_agent = prov.collect(agent_models={"actor": "claude-sonnet-5", "default": "claude-haiku-4-5"})
+    with_agent = prov.collect(agent_models={"actor": "claude-sonnet-5", "planner": "claude-haiku-4-5"})
 
     assert with_agent.models["actor"] == "claude-sonnet-5"
-    assert with_agent.models["default"] == "claude-haiku-4-5"
+    assert with_agent.models["planner"] == "claude-haiku-4-5"
     assert local.models != with_agent.models or local.models["actor"] == "claude-sonnet-5"
 
 

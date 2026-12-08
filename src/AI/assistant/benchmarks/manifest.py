@@ -28,7 +28,7 @@ FIX_KINDS = tuple(FIX_KIND_MEANINGS)
 
 SOURCES = ("code", "judge", "render")
 
-ROLES = ("actor", "planner", "default", "decision", "mixed")
+ROLES = ("actor", "planner", "decision", "mixed")
 
 
 @dataclass(frozen=True)

@@ -3,6 +3,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine@sha256:d8ee39817ca03a3757288e83c37
 WORKDIR /src
 
 COPY common/dotnet/Altinn.Studio.Common ./common/dotnet/Altinn.Studio.Common
+COPY common/app-contract/app-contract.props common/app-contract/app-contract.json ./common/app-contract/
+COPY common/app-contract/runtime-versions ./common/app-contract/runtime-versions
 COPY common/dotnet/Altinn.Studio.Common.Telemetry ./common/dotnet/Altinn.Studio.Common.Telemetry
 COPY cli/.editorconfig cli/Directory.Build.props cli/Directory.Packages.props ./cli/
 COPY cli/common/dotnet/Directory.Build.props ./cli/common/dotnet/

@@ -10,6 +10,25 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Changed
+
+- Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
+- Breaking: The `TooFewDataElementsOfType` and `TooManyDataElementsOfType` validation issues no longer have the data type in `field`. It is in `customTextParameters.dataType`. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
+- Moving the process to the next task, instantiating and resuming a failed task respond as soon as the work behind them has finished, also when that work takes more than a few seconds.
+
+### Fixed
+
+- In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
+- Creating an instance usually fails within the request when a step keeps failing: the workflow engine retries each step of the workflow that creates the instance for a minute. It retried for a day, while the request gave up after 100 seconds. The instance is kept, and the answer names the failed step and the `process/resume` endpoint. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
+- An exception from `IInstantiationProcessor.DataCreation` in the workflow that creates an instance fails the request at once, as in v8, with no retries. At a later task start it is retried as before. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
+- When creating an instance takes longer than the request waits, the answer is a 504 with `initializationState: workflowStillRunning` and `recommendedAction: inspectInstance`. It was a 500 that said the workflow had failed and pointed to `process/resume`, while the workflow was still running. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
+
+### Removed
+
+- Breaking: Obsolete unused APIs in `Altinn.App.Core`, such as `MetricsSettings`, `DataModel`, `DataModelWrapper`, `IgnorePropertiesWithPrefix`, `AddAltinn3CodeList`, `IFrontendFeatures.GetFrontendFeatures`, and legacy expression/translation/action overloads, are removed or internal. Use each member's documented v9 replacement instead. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+
+## [9.0.0-preview.17] - 2026-12-03
+
 ### Added
 
 - Repeating group rows show an icon for their most severe validation message. The icon lists the row's messages, each leading to its field, and rows edited in the table show them in a panel below the row. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853), [#19946](https://github.com/Altinn/altinn-studio/issues/19946))
@@ -26,11 +45,9 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- Submitting no longer fails without a visible message when a validator reports an error on a field without its data element. The error is shown in the error report. ([#22250](https://github.com/Altinn/altinn-studio/pull/22250))
 - A workflow step reads a file as it is now when Storage refuses to serve it by the version the step's state lists. Since 9.0.0-preview.16 the step failed then, also for a file that had not changed. ([#22233](https://github.com/Altinn/altinn-studio/pull/22233))
 - `UserProfile` prefill fills its fields again when a task starts, and when a process hook calls `IPrefill.PrefillDataModel`. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
-- Creating an instance usually fails within the request when a step keeps failing: the workflow engine retries each step of the workflow that creates the instance for a minute. It retried for a day, while the request gave up after 100 seconds. The instance is kept, and the answer names the failed step and the `process/resume` endpoint. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
-- An exception from `IInstantiationProcessor.DataCreation` in the workflow that creates an instance fails the request at once, as in v8, with no retries. At a later task start it is retried as before. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
-- When creating an instance takes longer than the request waits, the answer is a 504 with `initializationState: workflowStillRunning` and `recommendedAction: inspectInstance`. It was a 500 that said the workflow had failed and pointed to `process/resume`, while the workflow was still running. ([#22117](https://github.com/Altinn/altinn-studio/pull/22117))
 
 ### Security
 

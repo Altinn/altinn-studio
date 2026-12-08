@@ -221,8 +221,15 @@ and the [ADR](../../../../docs/adr/2026-07-10-workflow-engine-noncritical-side-e
 
 ## Waiting and failures
 
-A request that enqueues a transition polls the collection until its chain settles, and then reads the instance from
-Storage. The chain is the workflow it enqueued and every later primary workflow.
+A request that enqueues a transition waits until its chain settles, and then reads the instance from Storage. The
+chain is the workflow it enqueued and every later primary workflow. The wait follows the collection's
+[event stream](../../../Runtime/workflow-engine/docs/technical-guide.md#collection-events) until the collection has
+settled, and never polls. When every head in a snapshot has completed, the transition has succeeded, and the wait
+reads only the instance. That holds because every workflow that carries a transition on is enqueued from inside a
+step of the one before it, before that step settles, so a chain never shows every head completed while work
+remains. An enqueue from outside a step would break it. When every head is terminal but one did not complete, the
+wait lists the chain to report the failure. A chain that the list shows active again, after a resume for example,
+keeps the wait going.
 
 - The wait answers 504 after a fixed time. The workflow goes on, so the answer to an instantiation says that it is
   still running and tells the caller to read the instance instead of creating another. The read shows a failure only
@@ -234,9 +241,29 @@ Storage. The chain is the workflow it enqueued and every later primary workflow.
   not reach the workflow in time, when single attempts take most of the wait, or when two steps each retry for most of
   their minute, since a step's minute starts when the step before it completes.
 - When every active workflow in the chain is parked, on a deferring service task or as a receive workflow, the wait
-  returns on the first poll that sees it. The transition has committed by then, and the task goes on without the
+  returns on the first snapshot that shows it. The transition has committed by then, and the task goes on without the
   request: process/next and process/resume answer 202 with the process state, and instantiation answers 201 as usual.
+  The heads alone cannot show this, since a receive workflow heads the chain from its enqueue while the segment
+  before it still runs, so the wait lists the chain when a head is parked.
 - The server logs the detail of a failure. Clients get a generic message and the kind of failure.
+
+When the stream is refused, cannot be opened, breaks, ends before the wait is decided or stays silent for longer
+than a few missed sweeps, the wait opens it again, all within the same time limit. When the stream falls silent a
+second time, the wait answers 504 at once: a new stream gets past a hung replica or connection, but when the database
+fails every replica goes silent, and the old stream would have resumed as well.
+[`CollectionEventFollower`](../src/Altinn.App.Core/Internal/WorkflowEngine/Http/CollectionEventFollower.cs) holds the
+silence limit and the delays.
+
+- Every failure is retried, including a 404, since during a rolling engine deploy the next attempt can reach a
+  replica that serves the stream. A refused attempt costs the engine no database work.
+- The delay before the next attempt doubles up to a cap, and a random part of up to half is taken off, so that waits
+  refused together do not come back together. It starts over when a stream breaks or goes silent after a snapshot,
+  as when its engine replica is lost. A stream the engine ended keeps the delays growing: the engine ends a settled
+  stream again at once for as long as the list shows the chain active, and the wait cannot tell that end from a
+  replica that stops in an orderly way.
+- A wait with failed attempts logs one line with their number and the last failure: as information when the wait was
+  still decided, and as a warning when it ran out of time. A stream the engine ended is not a failed attempt. Each
+  failed attempt is logged at debug.
 
 Reads report the current task's transition: idle, processing or failed, the target task, and for a failure its kind
 and the workflow ID as a support reference. A deferred step also reports the task's reason for waiting. A read fails

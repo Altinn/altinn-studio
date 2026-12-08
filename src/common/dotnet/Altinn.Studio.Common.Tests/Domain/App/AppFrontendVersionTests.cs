@@ -37,11 +37,20 @@ public sealed partial class AppFrontendVersionTests
         Assert.Null(AppFrontendVersionReader.Read(html));
     }
 
+    // The page loads the script, so a meta tag that says otherwise does not change which frontend the app has.
     [Fact]
-    public void Read_PrefersTheMetaTagWhereverItIs()
+    public void Read_PrefersTheScriptToAMetaTagWhereverItIs()
+    {
+        string html = Page($"<meta data-altinn-app-frontend-version=\"5\" /><script src='{Script("4")}'></script>");
+
+        Assert.Equal("4", AppFrontendVersionReader.Read(html)?.Value);
+    }
+
+    [Fact]
+    public void Read_TakesTheMetaTagWithoutAScriptFromTheCdn()
     {
         string html = Page(
-            $"<script src='{Script("3")}'></script><meta data-altinn-app-frontend-version=\"4.5.0-local\" />"
+            "<script src='http://localhost:8080/altinn-app-frontend.js'></script><meta data-altinn-app-frontend-version=\"4.5.0-local\" />"
         );
 
         Assert.Equal("4.5.0-local", AppFrontendVersionReader.Read(html)?.Value);
@@ -299,9 +308,7 @@ public sealed partial class AppFrontendVersionTests
     [Fact]
     public void Read_NamesNoneWhenTheMetaTagIsNotAVersion()
     {
-        string html = Page(
-            $"<script src='{Script("4")}'></script><meta data-altinn-app-frontend-version=\"local build\" />"
-        );
+        string html = Page("<meta data-altinn-app-frontend-version=\"local build\" />");
 
         Assert.Null(AppFrontendVersionReader.Read(html));
     }
