@@ -62,14 +62,9 @@ func ReadCredential(content []byte) (Credential, error) {
 	}, nil
 }
 
-// NewClient returns a client of the credential's vault, whose requests, sign-in included, are in the operator's
-// telemetry.
-func NewClient(credential Credential) (*azsecrets.Client, error) {
-	return newClient(credential, http.DefaultTransport)
-}
-
-// newClient is NewClient over the transport base, which tests point at a fake vault.
-func newClient(credential Credential, base http.RoundTripper) (*azsecrets.Client, error) {
+// NewClient returns a client of the credential's vault over base, http.DefaultTransport outside tests. Its requests,
+// sign-in included, are in the operator's telemetry.
+func NewClient(credential Credential, base http.RoundTripper) (*azsecrets.Client, error) {
 	transport := &http.Client{Transport: otelhttp.NewTransport(base)}
 	tokens, err := azidentity.NewClientSecretCredential(
 		credential.TenantID, credential.ClientID, credential.clientSecret.reveal(),

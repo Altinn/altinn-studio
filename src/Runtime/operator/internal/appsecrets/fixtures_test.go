@@ -12,7 +12,6 @@ import (
 
 	"altinn.studio/common/domain/app"
 
-	"altinn.studio/operator/internal/appsecrets"
 	"altinn.studio/operator/internal/fakes"
 )
 
@@ -57,7 +56,8 @@ func TestFixtures(t *testing.T) {
 				t.Fatalf("read the fixture: %v", decodeErr)
 			}
 
-			vault := fakes.NewFakeKeyVaultClient()
+			azure := newAzure(t)
+			vault := azure.Vault
 			for _, secret := range fixture.Vault {
 				vault.PutSecret(fakes.FakeSecret{
 					Name:      secret.Name,
@@ -69,7 +69,7 @@ func TestFixtures(t *testing.T) {
 				})
 			}
 
-			listing, err := appsecrets.NewVault(vault.Client()).List(t.Context())
+			listing, err := vaultOf(t, azure, clientSecret).List(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}

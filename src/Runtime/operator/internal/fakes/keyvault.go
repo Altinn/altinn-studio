@@ -3,30 +3,23 @@ package fakes
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
-	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 )
 
 var errTransientNetwork = errors.New("transient network error")
 
-// fakeVaultURL is the vault the fake's secret IDs point at.
-const fakeVaultURL = "https://fake.vault.azure.net"
-
 // listPageSize is how many secrets Key Vault gives in each page of a listing.
 const listPageSize = 25
 
-// FakeKeyVaultClient is a vault for tests. GetSecret serves the operator's own Key Vault sync, and Client gives the
-// same vault as an azsecrets.Client. Like Key Vault, it compares names without regard to case, lists 25 secrets in a
-// page, and refuses to give the value of a disabled secret.
+// FakeKeyVaultClient is a vault for tests. GetSecret serves the operator's own Key Vault sync, and a KeyVaultServer
+// serves it to the Azure SDK. Like Key Vault, it compares names without regard to case, lists 25 secrets in a page, and
+// refuses to give the value of a disabled secret.
 type FakeKeyVaultClient struct {
 	secrets    map[string]*fakeSecret
 	errors     map[string]error
@@ -161,8 +154,11 @@ var errSecretDisabled = &azcore.ResponseError{StatusCode: http.StatusForbidden, 
 // page gives the secrets of a page of a listing of the vault as it is now, in the order Key Vault lists them, or the
 // page's error.
 func (f *FakeKeyVaultClient) page(page int) ([]*fakeSecret, error) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if page == 0 {
+		f.lists++
+	}
 	if err := f.listErrors[page]; err != nil {
 		return nil, err
 	}
@@ -172,103 +168,6 @@ func (f *FakeKeyVaultClient) page(page int) ([]*fakeSecret, error) {
 	}
 	slices.SortFunc(secrets, func(a, b *fakeSecret) int { return strings.Compare(a.secret.Name, b.secret.Name) })
 	return secrets, nil
-}
-
-// Client returns the vault as an azsecrets.Client.
-func (f *FakeKeyVaultClient) Client() *FakeSecretsClient {
-	return &FakeSecretsClient{vault: f}
-}
-
-// FakeSecretsClient has the methods of azsecrets.Client that read a vault.
-type FakeSecretsClient struct {
-	vault *FakeKeyVaultClient
-}
-
-func (c *FakeSecretsClient) GetSecret(
-	ctx context.Context,
-	name string,
-	version string,
-	options *azsecrets.GetSecretOptions,
-) (azsecrets.GetSecretResponse, error) {
-	f := c.vault
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	secret, err := f.get(name)
-	if err != nil {
-		return azsecrets.GetSecretResponse{}, err
-	}
-	properties := secret.properties()
-	return azsecrets.GetSecretResponse{Secret: azsecrets.Secret{
-		Attributes:  properties.Attributes,
-		ContentType: properties.ContentType,
-		ID:          properties.ID,
-		Value:       new(secret.secret.Value),
-	}}, nil
-}
-
-// NewListSecretPropertiesPager lists the vault as it is when the listing starts.
-func (c *FakeSecretsClient) NewListSecretPropertiesPager(
-	options *azsecrets.ListSecretPropertiesOptions,
-) *runtime.Pager[azsecrets.ListSecretPropertiesResponse] {
-	f := c.vault
-	f.mu.Lock()
-	secrets := make([]*azsecrets.SecretProperties, 0, len(f.secrets))
-	for _, secret := range f.secrets {
-		secrets = append(secrets, secret.properties())
-	}
-	f.lists++
-	f.mu.Unlock()
-	slices.SortFunc(secrets, func(a, b *azsecrets.SecretProperties) int {
-		return strings.Compare(a.ID.Name(), b.ID.Name())
-	})
-
-	return runtime.NewPager(runtime.PagingHandler[azsecrets.ListSecretPropertiesResponse]{
-		More: func(page azsecrets.ListSecretPropertiesResponse) bool { return page.NextLink != nil },
-		Fetcher: func(
-			ctx context.Context,
-			previous *azsecrets.ListSecretPropertiesResponse,
-		) (azsecrets.ListSecretPropertiesResponse, error) {
-			index := 0
-			if previous != nil {
-				var err error
-				if index, err = strconv.Atoi(*previous.NextLink); err != nil {
-					return azsecrets.ListSecretPropertiesResponse{}, fmt.Errorf("read the next link: %w", err)
-				}
-			}
-			f.mu.RLock()
-			err := f.listErrors[index]
-			f.mu.RUnlock()
-			if err != nil {
-				return azsecrets.ListSecretPropertiesResponse{}, err
-			}
-			start := min(index*listPageSize, len(secrets))
-			end := min(start+listPageSize, len(secrets))
-			page := azsecrets.ListSecretPropertiesResponse{}
-			page.Value = secrets[start:end]
-			if end < len(secrets) {
-				page.NextLink = new(strconv.Itoa(index + 1))
-			}
-			return page, nil
-		},
-	})
-}
-
-func (s *fakeSecret) properties() *azsecrets.SecretProperties {
-	id := azsecrets.ID(fakeVaultURL + "/secrets/" + s.secret.Name)
-	properties := &azsecrets.SecretProperties{
-		ID: &id,
-		Attributes: &azsecrets.SecretAttributes{
-			Enabled:   new(!s.secret.Disabled),
-			Expires:   s.secret.Expires,
-			NotBefore: s.secret.NotBefore,
-			Updated:   new(s.updated),
-		},
-	}
-	if s.secret.Managed {
-		properties.Managed = new(true)
-		properties.ContentType = new("application/x-pkcs12")
-	}
-	return properties
 }
 
 // NotFoundError returns an error that mimics Azure Key Vault 404 response.

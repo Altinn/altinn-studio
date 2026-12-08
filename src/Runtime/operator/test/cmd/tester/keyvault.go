@@ -29,9 +29,8 @@ const (
 	systemBundle = "/etc/ssl/certs/ca-certificates.crt"
 )
 
-// keyVaultFake gives the CA bundle the operator trusts with the authority of the certificate the fakes answer as
-// Entra ID and Key Vault with, the Secret that gives the fakes the certificate, and the cluster's vault credential, for
-// the fakes' service principal. The certificate is kept in cacheDir.
+// keyVaultFake adds the fakes' certificate authority to the CA bundle the operator trusts, and gives the cluster the
+// fakes' certificate and a vault credential for the fakes' service principal.
 func keyVaultFake(
 	cacheDir string,
 	bundle *cabundle.Bundle,
@@ -98,9 +97,8 @@ func keyVaultFake(
 	}, nil
 }
 
-// keyVaultCertificate gives the certificate kept in dir, or issues and keeps a new one when dir has none that lasts
-// another month and that its kept authority signed. The fakes load their certificate when they start, so a cluster
-// started again keeps trusting it.
+// keyVaultCertificate gives the certificate kept in dir, or issues a new one when that one expires within a month or its
+// kept authority did not sign it. A cluster started again keeps trusting the certificate it started with.
 func keyVaultCertificate(dir string) (fakes.TestCertificate, []byte, error) {
 	files := map[string]string{
 		"authority": filepath.Join(dir, "ca.crt"),

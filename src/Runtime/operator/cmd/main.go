@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"time"
 
@@ -35,7 +36,6 @@ import (
 	resourcesv1alpha1 "altinn.studio/operator/api/v1alpha1"
 
 	"altinn.studio/operator/internal"
-	"altinn.studio/operator/internal/appsecrets"
 	"altinn.studio/operator/internal/cnpgapi"
 	"altinn.studio/operator/internal/controller/appcodesync"
 	"altinn.studio/operator/internal/controller/appsecretsync"
@@ -307,9 +307,7 @@ func setupAppSecretSync(
 		exitAfterStartupFailure(span, otelShutdown)
 	}
 	if err = appsecretsync.NewReconciler(operator, mgr.GetClient(), mgr.GetAPIReader(), contract,
-		func(credential appsecrets.Credential) (appsecrets.SecretsClient, error) {
-			return appsecrets.NewClient(credential)
-		},
+		http.DefaultTransport,
 	).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "AppSecretSync")
 		exitAfterStartupFailure(span, otelShutdown)

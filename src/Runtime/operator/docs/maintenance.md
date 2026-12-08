@@ -95,8 +95,8 @@ The command authenticates with the credentials from Key Vault and prints the cli
 
 The operator writes each v9 app's secrets from the service owner's vault into the Secret
 `<org>-<app>-deployment-app-secrets`. Every poll interval it lists the vault with the service principal in
-`default/altinn-appsettings-secret`, and it writes an app's Secret when the app is deployed and when the listing
-changes. When it cannot write a Secret, it leaves it as it is, and a new app's pods wait for it.
+`default/altinn-appsettings-secret`, and then writes every v9 app's Secret that changed. When it cannot list the
+vault, the apps keep their Secrets, and a new app's pods wait for theirs.
 
 A failed listing is a failed run of the controller `appsecretsync_vault`, whose `error.type` says why. The operator
 lists the vault again at the next poll interval:
@@ -107,10 +107,10 @@ lists the vault again at the next poll interval:
   secrets.
 - `vault_unreachable`: the vault did not answer.
 - `vault_throttled`: the vault limited the operator's requests.
+- `secret_unreadable`: the vault listed a secret but did not give its value.
 
 A failed run of the controller `appsecretsync` is one app's:
 
-- `secret_unreadable`: the vault listed a secret but did not give it. Only the apps that read it wait.
 - `secret_not_owned`: a Secret with the app secrets' name that the operator did not write. Delete it, and the
   operator writes its own.
 - `too_large`: the app reads more than the 1 MiB a Secret holds, usually with `secrets.all`.

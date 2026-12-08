@@ -3,7 +3,6 @@ package appsecrets
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -15,14 +14,12 @@ import (
 // configuration does. This is the operator's rule, whatever vault it reads.
 const keySeparator = "--"
 
-// File is the secrets file of one app. Its content holds the values, so only the app's Secret gets it.
+// File is the secrets file of one app.
 type File struct {
-	// content is behind a pointer, so that printing a File prints its address.
+	// content is behind a pointer, so that printing a File prints an address, not the values.
 	content *[]byte
-	// Missing are the names the app lists in secrets.names that the vault does not have enabled.
+	// Missing are the names in secrets.names that the vault does not have.
 	Missing []string
-	// Secrets is the number of the vault's secrets in the file.
-	Secrets int
 }
 
 // Content returns the JSON document.
@@ -48,32 +45,15 @@ type entry struct {
 	tier tier
 }
 
-// File gives the file of the app that secrets let read, which is the app's secrets setting for the environment it runs
-// in. Without the setting, the app reads only its own secrets. The vault's names compare without regard to case, as
-// the vault compares them. When the value of a secret the app reads could not be read, File gives an error and no file.
+// File gives the app's file, from the app's secrets setting for its environment. Without the setting, the app reads only
+// its own secrets.
 func (l *Listing) File(appName app.Name, secrets *app.Secrets) (File, error) {
 	entries := l.selectSecrets(appName, secrets)
-
-	var names []string
-	var failures []error
-	for _, entry := range entries {
-		if slices.Contains(names, entry.name) {
-			continue
-		}
-		names = append(names, entry.name)
-		if err, failed := l.failed[entry.name]; failed {
-			failures = append(failures, err)
-		}
-	}
-	if len(failures) > 0 {
-		return File{}, fmt.Errorf("read %s's secrets: %w", appName, errors.Join(failures...))
-	}
-
 	content, err := render(winners(entries), l.values)
 	if err != nil {
 		return File{}, err
 	}
-	file := File{content: &content, Secrets: len(names)}
+	file := File{content: &content}
 	if secrets != nil {
 		for _, name := range secrets.Names {
 			if !slices.ContainsFunc(entries, func(entry entry) bool { return strings.EqualFold(entry.name, name) }) {

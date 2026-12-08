@@ -2,7 +2,6 @@ package appsecretsync
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -10,7 +9,6 @@ import (
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -29,11 +27,9 @@ const (
 	orgLabel       = "altinn.studio/org"
 	appLabel       = "altinn.studio/app"
 
-	// maxUpdateRetries is how many times a run updates the Secret when the update conflicts with another change.
 	maxUpdateRetries = 3
 )
 
-// secretName is the name the chart mounts the app's Secret by.
 func secretName(release string) string {
 	fullName := release + "-" + chartName
 	if len(fullName) > chartNameMaxLength {
@@ -42,13 +38,12 @@ func secretName(release string) string {
 	return strings.TrimSuffix(fullName, "-") + secretNameSuffix
 }
 
-// secretKey is the Secret the chart mounts for the HelmRelease's Helm release.
 func secretKey(release *helmv2.HelmRelease) client.ObjectKey {
 	return client.ObjectKey{Namespace: namespace, Name: secretName(release.Spec.ReleaseName)}
 }
 
-// releaseSecret gives the release's Secret, and whether it has one. A Secret with its name that the release does not
-// own is errNotOwned.
+// releaseSecret gives the release's Secret, and whether it has one. A Secret of that name the release does not own is
+// errNotOwned.
 func (r *Reconciler) releaseSecret(ctx context.Context, release *helmv2.HelmRelease) (*corev1.Secret, bool, error) {
 	secret := &corev1.Secret{}
 	key := secretKey(release)
@@ -80,7 +75,7 @@ func desiredSecret(
 				orgLabel:       deployment.Org.String(),
 				appLabel:       deployment.App.String(),
 			},
-			// The operator needs no rights on the HelmRelease's finalizers when the owner does not block deletion.
+			// Not blocking the owner's deletion, the operator needs no rights on HelmReleases' finalizers.
 			OwnerReferences: []metav1.OwnerReference{{
 				APIVersion:         helmv2.GroupVersion.String(),
 				Kind:               helmv2.HelmReleaseKind,
@@ -95,21 +90,7 @@ func desiredSecret(
 	}
 }
 
-// apply creates the Secret when the release has none, and updates it otherwise.
-func (r *Reconciler) apply(
-	ctx context.Context,
-	release *helmv2.HelmRelease,
-	current *corev1.Secret,
-	desired *corev1.Secret,
-) error {
-	if current == nil {
-		return r.create(ctx, release, desired)
-	}
-	return r.update(ctx, release, current, desired)
-}
-
-// create creates the Secret. When the Secret is there already, which the cache had not seen yet, it updates it
-// instead.
+// create creates the Secret, or updates it when it is there already and the cache had not seen it yet.
 func (r *Reconciler) create(ctx context.Context, release *helmv2.HelmRelease, desired *corev1.Secret) error {
 	err := r.k8sClient.Create(ctx, desired)
 	switch {
@@ -125,9 +106,8 @@ func (r *Reconciler) create(ctx context.Context, release *helmv2.HelmRelease, de
 	return r.update(ctx, release, current, desired)
 }
 
-// update updates the Secret when its file or labels changed. An update that conflicts with a change
-// since the Secret was read is tried again on the Secret as the API server has it, as the operator's other controllers
-// do.
+// update updates the Secret when its file or labels changed. An update that conflicts is tried again on the Secret as
+// the API server has it, as the operator's other controllers do.
 func (r *Reconciler) update(
 	ctx context.Context,
 	release *helmv2.HelmRelease,
@@ -155,7 +135,6 @@ func (r *Reconciler) update(
 	return fmt.Errorf("%w: %s after %d attempts", errUpdateRetryExhausted, key.Name, maxUpdateRetries)
 }
 
-// withDesired gives the Secret with the desired file and labels.
 func withDesired(current *corev1.Secret, desired *corev1.Secret) *corev1.Secret {
 	updated := current.DeepCopy()
 	updated.Data = desired.Data
@@ -166,8 +145,7 @@ func withDesired(current *corev1.Secret, desired *corev1.Secret) *corev1.Secret 
 	return updated
 }
 
-// reread reads the Secret from the API server, since the cache may not have the change that conflicted yet, and
-// checks it is still the release's.
+// reread reads the Secret from the API server, since the cache may not have the change that conflicted yet.
 func (r *Reconciler) reread(
 	ctx context.Context,
 	release *helmv2.HelmRelease,
@@ -175,7 +153,7 @@ func (r *Reconciler) reread(
 ) (*corev1.Secret, error) {
 	current := &corev1.Secret{}
 	if err := r.apiReader.Get(ctx, key, current); err != nil {
-		return nil, fmt.Errorf("refresh the Secret: %w", err)
+		return nil, fmt.Errorf("reread the Secret: %w", err)
 	}
 	if !metav1.IsControlledBy(current, release) {
 		return nil, fmt.Errorf("%w: %s", errNotOwned, key.Name)
@@ -183,7 +161,6 @@ func (r *Reconciler) reread(
 	return current, nil
 }
 
-// upToDate tells whether the Secret has the desired file and labels.
 func upToDate(current *corev1.Secret, desired *corev1.Secret) bool {
 	for name, value := range desired.Labels {
 		if current.Labels[name] != value {
@@ -191,38 +168,4 @@ func upToDate(current *corev1.Secret, desired *corev1.Secret) bool {
 		}
 	}
 	return maps.EqualFunc(current.Data, desired.Data, func(a, b []byte) bool { return string(a) == string(b) })
-}
-
-// removeSecret deletes the Secret of a HelmRelease that has no runtime version any more, once the release without
-// one has rolled out, so that no v9 pod still mounts it.
-func (r *Reconciler) removeSecret(ctx context.Context, release *helmv2.HelmRelease) error {
-	if !rolledOut(release) {
-		return nil
-	}
-	secret, found, err := r.releaseSecret(ctx, release)
-	switch {
-	case errors.Is(err, errNotOwned):
-		// Not the operator's to delete.
-		return nil
-	case err != nil:
-		return err
-	case !found:
-		return nil
-	}
-	// The UID makes sure the Secret deleted is the one the cache showed, and not another that took its name.
-	err = r.k8sClient.Delete(ctx, secret, client.Preconditions{UID: &secret.UID})
-	if client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("delete the Secret %s: %w", secret.Name, err)
-	}
-	log.FromContext(ctx).Info("deleted the app secrets of a release without a runtime version",
-		"helmRelease", release.Name, "secret", secret.Name)
-	return nil
-}
-
-// rolledOut tells whether helm-controller has rolled out the release's generation: it is Ready at that generation.
-// A suspended release has not, though helm-controller records its generation as observed and leaves Ready as it was.
-func rolledOut(release *helmv2.HelmRelease) bool {
-	ready := apimeta.FindStatusCondition(release.Status.Conditions, "Ready")
-	return !release.Spec.Suspend && release.Status.ObservedGeneration == release.Generation && ready != nil &&
-		ready.Status == metav1.ConditionTrue && ready.ObservedGeneration == release.Generation
 }

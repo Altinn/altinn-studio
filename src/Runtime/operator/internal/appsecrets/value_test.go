@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -15,15 +14,15 @@ import (
 
 	"altinn.studio/common/domain/app"
 	"altinn.studio/operator/internal/appsecrets"
-	"altinn.studio/operator/internal/fakes"
 )
 
 // TestValues_NeverPrint checks every way a value or a file could reach a log record, a span or an error: fmt's verbs,
 // a struct that holds one in an unexported field, JSON, slog and the operator's logger.
 func TestValues_NeverPrint(t *testing.T) {
-	vault := fakes.NewFakeKeyVaultClient()
+	azure := newAzure(t)
+	vault := azure.Vault
 	vault.SetSecret("myapp--ApiKey", sentinel)
-	reader := appsecrets.NewVault(vault.Client())
+	reader := vaultOf(t, azure, clientSecret)
 	listing, err := reader.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -63,13 +62,4 @@ func TestValues_NeverPrint(t *testing.T) {
 	if strings.Contains(out.String(), sentinel) {
 		t.Errorf("a value was printed:\n%s", out.String())
 	}
-}
-
-func mustURL(t *testing.T) *url.URL {
-	t.Helper()
-	parsed, err := url.Parse("https://fake.vault.azure.net/secrets/myapp--ApiKey")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return parsed
 }

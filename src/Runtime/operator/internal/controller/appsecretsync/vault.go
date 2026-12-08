@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync/atomic"
 	"time"
 
@@ -27,62 +28,53 @@ import (
 const vaultControllerName = "appsecretsync_vault"
 
 // The Secret every runtime cluster has for v8 apps that read Key Vault, with the service principal of the service
-// owner's vault. v9 app pods do not mount it.
+// owner's vault.
 const (
 	credentialSecretName = "altinn-appsettings-secret"      //nolint:gosec // The name of a Secret.
 	credentialSecretKey  = "altinn-appsettings-secret.json" //nolint:gosec // The name of a key in it.
 )
 
-// ClientFactory makes a client of the vault a credential reads.
-type ClientFactory func(appsecrets.Credential) (appsecrets.SecretsClient, error)
-
-// The named cases a refresh fails with, besides the vault's in package appsecrets, and a run without a listing.
 var (
 	errNoCredential         = errors.New("the cluster has no vault credential")
 	errCredentialUnreadable = errors.New("the operator cannot read the vault credential")
-	// errNoListing is a run without a listing of the vault, because the refresher has none yet or its latest refresh
-	// failed. The refresher reports why, and runs the app again once it has a listing.
+	// errNoListing is a run before the refresher's first listing, or after a failed one.
 	errNoListing = errors.New("the operator has no listing of the vault")
 )
 
-// refresher lists the service owner's vault every poll interval, with the credential the cluster has then, and
-// publishes the outcome for the runs to read. It is the only one that reads the credential and calls the vault, so the
-// runs never wait for the vault. When the outcome changes, it runs every v9 app again.
+// refresher lists the vault every poll interval with the credential the cluster has then, publishes the listing, and
+// runs every v9 app again. It is the only one that calls the vault, so runs never wait for it.
 type refresher struct {
 	k8sClient client.Client
 	runtime   rt.Runtime
-	newClient ClientFactory
+	transport http.RoundTripper
 	events    chan event.TypedGenericEvent[*helmv2.HelmRelease]
-	// latest is the latest refresh's outcome, which the runs and the vault age metric read from other goroutines.
+	// latest is the latest refresh's outcome, which the runs and the vault age metric read.
 	latest atomic.Pointer[vaultState]
-	// The rest is the refresher's own. queued is the outcome the apps were last run for, and vault reads the vault of
-	// the credential whose hash is credentialHash.
-	queued         *vaultState
+	// vault reads the vault of the credential whose hash is credentialHash.
 	vault          *appsecrets.Vault
 	credentialHash string
 }
 
-// vaultState is the outcome of a refresh: the vault's listing, or why there is none. It does not change once
-// published.
+// vaultState is a refresh's outcome, which does not change once published.
 type vaultState struct {
 	listing *appsecrets.Listing
 	err     error
-	// lastListed is when the latest successful refresh started. A failed refresh keeps the one before it.
+	// lastListed is when the latest successful refresh started.
 	lastListed time.Time
 }
 
-func newRefresher(runtime rt.Runtime, k8sClient client.Client, newClient ClientFactory) *refresher {
+func newRefresher(runtime rt.Runtime, k8sClient client.Client, transport http.RoundTripper) *refresher {
 	return &refresher{
 		k8sClient: k8sClient,
 		runtime:   runtime,
-		newClient: newClient,
+		transport: transport,
 		events:    make(chan event.TypedGenericEvent[*helmv2.HelmRelease], 1024),
 	}
 }
 
 func (rf *refresher) NeedLeaderElection() bool { return true }
 
-// Start refreshes the listing at once, and then every poll interval until ctx ends.
+// Start refreshes at once, and then every poll interval until ctx ends.
 func (rf *refresher) Start(ctx context.Context) error {
 	interval := rf.pollInterval()
 	ticker := rf.runtime.GetClock().NewTicker(interval)
@@ -105,8 +97,6 @@ func (rf *refresher) pollInterval() time.Duration {
 	return rf.runtime.GetConfigMonitor().Get().AppSecretSyncController.PollInterval
 }
 
-// refresh lists the vault and publishes the outcome. When the outcome differs from the one the apps last ran for, it
-// runs every v9 app again.
 func (rf *refresher) refresh(ctx context.Context) {
 	ctx, span := telemetry.StartRun(ctx, vaultControllerName, "appsecretsync.RefreshVault")
 	defer span.End()
@@ -123,26 +113,15 @@ func (rf *refresher) refresh(ctx context.Context) {
 	}
 	if next.err != nil {
 		commontelemetry.SetError(span, errorType(next.err), next.err)
-	} else {
-		next.lastListed = started
-		span.SetAttributes(attribute.Int("altinn.operator.appsecretsync.vault_secrets", len(next.listing.Names())))
-		if failed := next.listing.Failed(); len(failed) > 0 {
-			span.SetAttributes(attribute.StringSlice("altinn.operator.appsecretsync.unreadable", failed))
-		}
+		rf.latest.Store(next)
+		return
 	}
+	next.lastListed = started
+	span.SetAttributes(attribute.Int("altinn.operator.appsecretsync.vault_secrets", len(next.listing.Names())))
 	rf.latest.Store(next)
-
-	if !next.changedFrom(rf.queued) {
-		return
-	}
 	if err := rf.runApps(ctx); err != nil {
-		// The next refresh tries again, since the apps have not run for this outcome.
-		if next.err == nil {
-			commontelemetry.SetError(span, "list_helmreleases", err)
-		}
-		return
+		commontelemetry.SetError(span, "list_helmreleases", err)
 	}
-	rf.queued = next
 }
 
 // list reads the cluster's credential, makes a client of it when it changed, and lists the vault.
@@ -156,9 +135,9 @@ func (rf *refresher) list(ctx context.Context) (*appsecrets.Listing, error) {
 		if readErr != nil {
 			return nil, fmt.Errorf("read %s: %w", credentialSecretName, readErr)
 		}
-		vaultClient, clientErr := rf.newClient(read)
+		vaultClient, clientErr := appsecrets.NewClient(read, rf.transport)
 		if clientErr != nil {
-			return nil, clientErr
+			return nil, fmt.Errorf("make a client of %s: %w", credentialSecretName, clientErr)
 		}
 		rf.vault, rf.credentialHash = appsecrets.NewVault(vaultClient), credentialHash
 	}
@@ -169,7 +148,7 @@ func (rf *refresher) list(ctx context.Context) (*appsecrets.Listing, error) {
 	return listing, nil
 }
 
-// credential reads the cluster's vault credential from the manager's cache, as it is now, rotated or not.
+// credential reads the cluster's vault credential from the manager's cache, so a rotated one reaches the next refresh.
 func (rf *refresher) credential(ctx context.Context) ([]byte, error) {
 	secret := &corev1.Secret{}
 	key := client.ObjectKey{Namespace: namespace, Name: credentialSecretName}
@@ -188,22 +167,7 @@ func (rf *refresher) credential(ctx context.Context) ([]byte, error) {
 	return content, nil
 }
 
-// changedFrom tells whether a run writes anything else from the state than from previous: when there was none, when
-// the vault has failed or answered again since, or when the listing changed.
-func (s *vaultState) changedFrom(previous *vaultState) bool {
-	switch {
-	case previous == nil:
-		return true
-	case (s.err == nil) != (previous.err == nil):
-		return true
-	case s.err != nil:
-		return false
-	default:
-		return !s.listing.Equal(previous.listing)
-	}
-}
-
-// runApps queues a run of every v9 app.
+// runApps queues a run of every v9 app. A run writes nothing when the app's file did not change.
 func (rf *refresher) runApps(ctx context.Context) error {
 	releases := &helmv2.HelmReleaseList{}
 	if err := rf.k8sClient.List(ctx, releases, client.InNamespace(namespace)); err != nil {
@@ -211,7 +175,7 @@ func (rf *refresher) runApps(ctx context.Context) error {
 	}
 	for i := range releases.Items {
 		release := &releases.Items[i]
-		if _, ok := release.Annotations[apprelease.AppReleaseDeploymentAnnotation]; !ok {
+		if _, v9 := release.Annotations[apprelease.AppReleaseDeploymentAnnotation]; !v9 {
 			continue
 		}
 		select {
@@ -223,7 +187,6 @@ func (rf *refresher) runApps(ctx context.Context) error {
 	return nil
 }
 
-// listing gives the refresher's latest listing, or errNoListing.
 func (r *Reconciler) listing() (*appsecrets.Listing, error) {
 	state := r.refresher.latest.Load()
 	switch {

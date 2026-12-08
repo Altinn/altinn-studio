@@ -1,15 +1,13 @@
 // Package appsecretsync writes the secrets each v9 app may read from its service owner's vault into a Secret, which
-// the app chart mounts into the app's runtime directory.
-//
-// A refresher lists the vault every poll interval and publishes the listing. The runs read only the published listing,
-// one at a time, and the apps' states belong to that one worker. The listing and the metrics, which other goroutines
-// read, go through atomics, so nothing in the package takes a lock.
+// the app chart mounts into the app's runtime directory. A refresher lists the vault, and the runs write the apps'
+// Secrets from its latest listing.
 package appsecretsync
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 	"go.opentelemetry.io/otel/attribute"
@@ -19,7 +17,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -35,7 +32,7 @@ import (
 	"altinn.studio/operator/internal/telemetry"
 )
 
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;delete
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update
 // +kubebuilder:rbac:groups=helm.toolkit.fluxcd.io,resources=helmreleases,verbs=get;list;watch
 
 const (
@@ -48,7 +45,6 @@ const (
 	maxSecretSize = 1024 * 1024
 )
 
-// The named cases a run fails with, besides the vault's in package appsecrets.
 var (
 	errNotOwned   = errors.New("a Secret with the app secrets' name is not the operator's")
 	errTooLarge   = errors.New("the app's secrets are more than a Secret holds")
@@ -65,25 +61,24 @@ type Reconciler struct {
 	// apiReader reads past the manager's cache, for the Secret an update conflicted with.
 	apiReader client.Reader
 	refresher *refresher
-	apps      *appStates
 	contract  app.Contract
 }
 
-// NewReconciler makes the controller. apiReader is the manager's, and newClient is appsecrets.NewClient outside tests.
+// NewReconciler makes the controller. apiReader is the manager's, and transport reaches Azure: http.DefaultTransport
+// outside tests.
 func NewReconciler(
 	runtime rt.Runtime,
 	k8sClient client.Client,
 	apiReader client.Reader,
 	contract app.Contract,
-	newClient ClientFactory,
+	transport http.RoundTripper,
 ) *Reconciler {
 	return &Reconciler{
 		runtime:   runtime,
 		k8sClient: k8sClient,
 		apiReader: apiReader,
 		contract:  contract,
-		refresher: newRefresher(runtime, k8sClient, newClient),
-		apps:      newAppStates(),
+		refresher: newRefresher(runtime, k8sClient, transport),
 	}
 }
 
@@ -99,8 +94,6 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		WatchesRawSource(
 			source.Channel(r.refresher.events, &handler.TypedEnqueueRequestForObject[*helmv2.HelmRelease]{}),
 		).
-		// One run at a time, since the apps' states belong to the worker.
-		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(telemetry.QuietOnCancel(r)); err != nil {
 		return fmt.Errorf("complete the %s controller: %w", controllerName, err)
 	}
@@ -110,8 +103,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return r.registerMetrics()
 }
 
-// Reconcile writes the Secret of one app's HelmRelease from the refresher's latest listing. The refresher runs every v9
-// app again when the listing changes.
+// Reconcile writes the Secret of a v9 app's HelmRelease from the refresher's latest listing. A Secret goes with its
+// HelmRelease, and a release back on v8 keeps it until then.
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	ctx, span := telemetry.StartRun(ctx, controllerName, "appsecretsync.Reconcile",
 		telemetry.AttrObjectKind.String(helmv2.HelmReleaseKind),
@@ -123,111 +116,74 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	release := &helmv2.HelmRelease{}
 	if err := r.k8sClient.Get(ctx, req.NamespacedName, release); err != nil {
 		if apierrors.IsNotFound(err) {
-			// Kubernetes deletes the Secret with the HelmRelease that owns it.
-			r.apps.forget(req.NamespacedName)
 			return ctrl.Result{}, nil
 		}
 		commontelemetry.SetError(span, "get_helmrelease", err)
 		return ctrl.Result{}, fmt.Errorf("get the HelmRelease: %w", err)
 	}
-
-	if _, onRuntimeVersion := release.Annotations[apprelease.AppReleaseDeploymentAnnotation]; !onRuntimeVersion {
-		r.apps.forget(req.NamespacedName)
-		if err := r.removeSecret(ctx, release); err != nil {
-			commontelemetry.SetError(span, "delete_secret", err)
-			return ctrl.Result{}, err
-		}
+	if _, v9 := release.Annotations[apprelease.AppReleaseDeploymentAnnotation]; !v9 {
 		return ctrl.Result{}, nil
 	}
 
-	outcome, err := r.write(ctx, span, release)
-	r.apps.set(req.NamespacedName, outcome)
-	span.SetAttributes(attrState.String(string(outcome)))
+	err := r.write(ctx, span, release)
 	switch {
-	case errors.Is(err, errNoListing):
-		// The refresher reports why, and runs the app again once it has a listing.
+	case err == nil, errors.Is(err, errNoListing):
+		// Without a listing, the app keeps its Secret, and a new app waits. The refresher reports why, and runs the app
+		// again once it has one.
 		return ctrl.Result{}, nil
-	case errors.Is(err, errDeployment), errors.Is(err, errNoFile), errors.Is(err, errTooLarge),
-		errors.Is(err, appsecrets.ErrSecretUnreadable):
+	case errors.Is(err, errDeployment), errors.Is(err, errNoFile), errors.Is(err, errTooLarge):
 		commontelemetry.SetError(span, errorType(err), err)
 		// Trying again gives the same. A deploy, a new listing or a new operator fixes it, and each runs the app again.
 		//nolint:wrapcheck // controller-runtime reads a terminal error as it is.
 		return ctrl.Result{}, reconcile.TerminalError(err)
-	case err != nil:
+	default:
 		commontelemetry.SetError(span, errorType(err), err)
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{}, nil
 }
 
-// write writes the app's Secret, and gives the app's state.
-func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2.HelmRelease) (state, error) {
-	key := secretKey(release)
-	span.SetAttributes(attribute.String("altinn.operator.appsecretsync.secret", key.Name))
-	current, found, err := r.releaseSecret(ctx, release)
-	switch {
-	case errors.Is(err, errNotOwned):
-		return stateKept, err
-	case err != nil:
-		return stateWaiting, err
-	}
-	// unwritten is the app's state when the run writes nothing: an app keeps its Secret, and a new app waits.
-	unwritten := stateWaiting
-	if found {
-		unwritten = stateKept
-	}
-
+func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2.HelmRelease) error {
 	deployment, err := apprelease.ReadAppReleaseDeployment(release)
 	if err != nil {
-		return unwritten, fmt.Errorf("%w: %w", errDeployment, err)
+		return fmt.Errorf("%w: %w", errDeployment, err)
 	}
 	onVersion, err := deployment.Release(r.contract)
 	if err != nil {
-		return unwritten, fmt.Errorf("%w: %w", errDeployment, err)
+		return fmt.Errorf("%w: %w", errDeployment, err)
 	}
 	files := onVersion.Setup().RuntimeDirectory.AppSecrets.Files
 	if len(files) != 1 {
-		return unwritten, fmt.Errorf("%w: runtime version %d", errNoFile, onVersion.RuntimeVersion())
+		return fmt.Errorf("%w: runtime version %d", errNoFile, onVersion.RuntimeVersion())
 	}
 
 	listing, err := r.listing()
 	if err != nil {
-		return unwritten, err
+		return err
 	}
-	content, outcome, err := appFile(ctx, span, listing, deployment)
-	if err != nil {
-		return unwritten, err
-	}
-	desired := desiredSecret(key, release, deployment, files[0].Name, content)
-	if err := r.apply(ctx, release, current, desired); err != nil {
-		return unwritten, err
-	}
-	return outcome, nil
-}
-
-// appFile gives the app's file from the listing, and the app's state: incomplete when the vault does not have a name
-// the app lists, which the run reports.
-func appFile(
-	ctx context.Context,
-	span trace.Span,
-	listing *appsecrets.Listing,
-	deployment apprelease.AppReleaseDeploymentSpec,
-) ([]byte, state, error) {
 	file, err := listing.File(deployment.App, deployment.AppSpec.ForEnvironment(deployment.Environment).Secrets)
 	if err != nil {
-		return nil, "", fmt.Errorf("make the app's file: %w", err)
+		return fmt.Errorf("make the app's file: %w", err)
 	}
 	if size := len(file.Content()); size > maxSecretSize {
-		return nil, "", fmt.Errorf("%w: %d bytes", errTooLarge, size)
+		return fmt.Errorf("%w: %d bytes", errTooLarge, size)
 	}
-	span.SetAttributes(attribute.Int("altinn.operator.appsecretsync.secrets", file.Secrets))
-	if len(file.Missing) == 0 {
-		return file.Content(), stateCurrent, nil
+	if len(file.Missing) > 0 {
+		span.SetAttributes(attribute.StringSlice("altinn.operator.appsecretsync.missing", file.Missing))
+		log.FromContext(ctx).Info("the app lists secrets its vault does not have",
+			"app", deployment.ID().String(), "missing", file.Missing)
 	}
-	span.SetAttributes(attribute.StringSlice("altinn.operator.appsecretsync.missing", file.Missing))
-	log.FromContext(ctx).Info("the app lists secrets its vault does not have",
-		"app", deployment.ID().String(), "missing", file.Missing)
-	return file.Content(), stateIncomplete, nil
+
+	key := secretKey(release)
+	span.SetAttributes(attribute.String("altinn.operator.appsecretsync.secret", key.Name))
+	current, found, err := r.releaseSecret(ctx, release)
+	if err != nil {
+		return err
+	}
+	desired := desiredSecret(key, release, deployment, files[0].Name, file.Content())
+	if !found {
+		return r.create(ctx, release, desired)
+	}
+	return r.update(ctx, release, current, desired)
 }
 
 // errorType names a failed run's cause on its span and in the run metric.
