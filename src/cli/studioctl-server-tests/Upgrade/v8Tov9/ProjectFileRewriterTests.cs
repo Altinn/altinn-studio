@@ -452,6 +452,38 @@ public sealed class ProjectFileRewriterTests : IDisposable
     }
 
     [Fact]
+    public async Task Upgrade_KeepsAPullRequestBuildWhoseMetadataHasAnotherCondition()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.12.18">
+                  <PrivateAssets Condition="'$(TargetFramework)' == 'net10.0'">all</PrivateAssets>
+                </PackageReference>
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.1">
+                  <PrivateAssets Condition="'$(TargetFramework)' == 'net11.0'">all</PrivateAssets>
+                </PackageReference>
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        await new ProjectFileRewriter(path, targetVersion: "9.0.0-preview.16", targetFramework: "net11.0").Upgrade(
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        var references = XDocument.Load(path).Descendants("PackageReference").ToList();
+        Assert.Equal(2, references.Count);
+        Assert.Contains(
+            references,
+            reference =>
+                reference.Element("PrivateAssets")?.Attribute("Condition")?.Value == "'$(TargetFramework)' == 'net11.0'"
+        );
+    }
+
+    [Fact]
     public async Task Upgrade_SetsAVersionWrittenAsAnElement()
     {
         var path = _app.Write(

@@ -85,19 +85,20 @@ internal sealed class ServiceTaskResultApiDetector
     }
 
     /// <summary>
-    /// The match at its line in the rewritten file, or null when the rewritten file no longer has its name. The name's
-    /// occurrences are paired in order, which the rewrite keeps; when it changed their number, the line stays.
+    /// The match at its line in the rewritten file, or null when the migration ported it. The name's occurrences are
+    /// paired in order, which the rewrite keeps, counting each <c>FailedAbortProcessNext()</c> call the migration made
+    /// a <c>FailedPermanent</c> call where it was. When the rewrite changed their number, the match is kept at its line
+    /// while the rewritten file still has the name.
     /// </summary>
     private static CSharpApiMatch? InLiveFile(CSharpApiMatch match, ScannedCSharpFile pristine, ScannedCSharpFile live)
     {
         var name = match.Symbol[(match.Symbol.LastIndexOf('.') + 1)..];
-        var liveLines = Lines(live, name);
-        if (liveLines.Count == 0)
-            return null;
-
+        var liveNames = Occurrences(live, name);
         var pristineLines = Lines(pristine, name);
         var index = pristineLines.IndexOf(match.Line);
-        return index >= 0 && pristineLines.Count == liveLines.Count ? match with { Line = liveLines[index] } : match;
+        if (index >= 0 && pristineLines.Count == liveNames.Count)
+            return liveNames[index].Ported ? null : match with { Line = liveNames[index].Line };
+        return liveNames.Any(static occurrence => !occurrence.Ported) ? match : null;
     }
 
     private static List<int> Lines(ScannedCSharpFile file, string name) =>
@@ -107,6 +108,21 @@ internal sealed class ServiceTaskResultApiDetector
             .Where(node => node.Identifier.ValueText == name)
             .Select(file.GetLine)
             .ToList();
+
+    /// <summary>The name's occurrences, and the calls the migration ported from it, in the order they are written.</summary>
+    private static List<(int Line, bool Ported)> Occurrences(ScannedCSharpFile file, string name)
+    {
+        var portable = name == ServiceTaskExecuteMigration.AbortFactory;
+        return file
+            .Root.DescendantNodes()
+            .Where(node =>
+                node is SimpleNameSyntax simple
+                    ? simple.Identifier.ValueText == name
+                    : portable && node.HasAnnotation(ServiceTaskExecuteMigration.ConvertedAbortCall)
+            )
+            .Select(node => (file.GetLine(node), node is not SimpleNameSyntax))
+            .ToList();
+    }
 
     /// <summary>
     /// With the v8 compilation the removed factories bind to their symbols, so even <c>Failed</c> — too
