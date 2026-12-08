@@ -25,4 +25,5 @@ Each module page starts with the code paths it describes, so update the page whe
 - [Traces and usage](modules/observability.md)
 - [Benchmarks](modules/benchmarks.md)
 
-[AGENTS.md](AGENTS.md) has the rules for writing these pages.
+[AGENTS.md](AGENTS.md) has the rules for writing these pages. [coding-standards.md](coding-standards.md) has the rules
+for the assistant's code.
