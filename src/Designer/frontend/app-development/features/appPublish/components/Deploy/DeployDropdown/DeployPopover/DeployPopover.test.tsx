@@ -9,7 +9,7 @@ import { type AppRelease } from 'app-shared/types/AppRelease';
 import { appRelease } from 'app-shared/mocks/mocks';
 import { BuildResult } from 'app-shared/types/Build';
 import type { DeployWarning, DeployWarnings } from 'app-shared/types/api/DeployWarnings';
-import { app, org } from '@studio/testing/testids';
+import { app, org } from '@designer/testing/testids';
 import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
 import { ServerCodes } from 'app-shared/enums/ServerCodes';
 import userEvent from '@testing-library/user-event';
@@ -268,6 +268,44 @@ describe('DeployPopover', () => {
       expect(
         screen.getByText(textMock('app_deployment.deploy_warnings_loading')),
       ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: textMock('general.yes') })).toBeDisabled();
+    });
+
+    it('should check again each time the confirmation opens', async () => {
+      const user = userEvent.setup();
+      const getDeployWarnings = vi
+        .fn()
+        .mockResolvedValueOnce(noWarnings('9.0.0', null))
+        .mockResolvedValueOnce({
+          warnings: ['upgradeToV9'],
+          releaseAppLibVersion: '9.0.0',
+          environmentAppLibVersion: '8.7.2',
+        });
+      renderDeployPopover({ queries: { getDeployWarnings } });
+
+      await openConfirmation();
+      expectNoWarnings();
+      await user.click(screen.getByRole('button', { name: textMock('general.cancel') }));
+      await openConfirmation();
+
+      expect(screen.getByText(warningText('upgradeToV9', '9.0.0', '8.7.2'))).toBeInTheDocument();
+      expect(getDeployWarnings).toHaveBeenCalledTimes(2);
+    });
+
+    it('should wait for the new check when the confirmation opens again', async () => {
+      const user = userEvent.setup();
+      const getDeployWarnings = vi
+        .fn()
+        .mockResolvedValueOnce(noWarnings('9.0.0', null))
+        .mockReturnValueOnce(new Promise(() => {}));
+      renderDeployPopover({ queries: { getDeployWarnings } });
+
+      await openConfirmation();
+      await user.click(screen.getByRole('button', { name: textMock('general.cancel') }));
+      await user.click(
+        screen.getByRole('button', { name: textMock('app_deployment.btn_deploy_new_version') }),
+      );
+
       expect(screen.getByRole('button', { name: textMock('general.yes') })).toBeDisabled();
     });
 

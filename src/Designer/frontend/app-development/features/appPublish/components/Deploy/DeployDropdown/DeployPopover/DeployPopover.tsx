@@ -35,15 +35,6 @@ export const DeployPopover = ({
 }: DeployPopoverProps): ReactElement => {
   const { t } = useTranslation();
   const posthog = usePostHog();
-  const { org, app } = useStudioEnvironmentParams();
-  // Loading, not pending, since the query waits for a release to be chosen.
-  const { data: deployWarnings, isLoading: isCheckingVersions } = useDeployWarningsQuery(
-    org,
-    app,
-    envName,
-    selectedImageTag,
-    appDeployedVersion,
-  );
 
   const [isConfirmDeployDialogOpen, setIsConfirmDeployDialogOpen] = useState<boolean>();
 
@@ -71,46 +62,76 @@ export const DeployPopover = ({
         variant='tinted'
       >
         {isConfirmDeployDialogOpen && (
-          <>
-            {isCheckingVersions ? (
-              <StudioSpinner
-                aria-hidden
-                spinnerTitle={t('app_deployment.deploy_warnings_loading')}
-              />
-            ) : (
-              <DeployWarningTexts deployWarnings={deployWarnings} />
-            )}
-            <StudioParagraph spacing>
-              {appDeployedVersion
-                ? t('app_deployment.deploy_confirmation', {
-                    selectedImageTag,
-                    appDeployedVersion,
-                  })
-                : t('app_deployment.deploy_confirmation_short', { selectedImageTag })}
-            </StudioParagraph>
-            <div className={classes.buttonContainer}>
-              <StudioButton
-                data-color='first'
-                variant='primary'
-                onClick={handleDeployConfirm}
-                // Waits for the warnings, so a quick click does not deploy past one. The check gives up on an
-                // environment that does not answer within seconds, and a failed check shows no warnings.
-                disabled={isCheckingVersions}
-              >
-                {t('general.yes')}
-              </StudioButton>
-              <StudioButton
-                data-color='second'
-                variant='tertiary'
-                onClick={() => setIsConfirmDeployDialogOpen(false)}
-              >
-                {t('general.cancel')}
-              </StudioButton>
-            </div>
-          </>
+          <DeployConfirmation
+            appDeployedVersion={appDeployedVersion}
+            selectedImageTag={selectedImageTag}
+            envName={envName}
+            onConfirm={handleDeployConfirm}
+            onCancel={() => setIsConfirmDeployDialogOpen(false)}
+          />
         )}
       </StudioPopover>
     </StudioPopover.TriggerContext>
+  );
+};
+
+type DeployConfirmationProps = Pick<
+  DeployPopoverProps,
+  'appDeployedVersion' | 'selectedImageTag' | 'envName'
+> & {
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+
+// Checks the versions each time it opens, since a check that could not reach the app shows no warnings, and the app
+// may answer the next time.
+const DeployConfirmation = ({
+  appDeployedVersion,
+  selectedImageTag,
+  envName,
+  onConfirm,
+  onCancel,
+}: DeployConfirmationProps): ReactElement => {
+  const { t } = useTranslation();
+  const { org, app } = useStudioEnvironmentParams();
+  const { data: deployWarnings, isFetching: isCheckingVersions } = useDeployWarningsQuery(
+    org,
+    app,
+    envName,
+    selectedImageTag,
+  );
+
+  return (
+    <>
+      {isCheckingVersions ? (
+        <StudioSpinner aria-hidden spinnerTitle={t('app_deployment.deploy_warnings_loading')} />
+      ) : (
+        <DeployWarningTexts deployWarnings={deployWarnings} />
+      )}
+      <StudioParagraph spacing>
+        {appDeployedVersion
+          ? t('app_deployment.deploy_confirmation', {
+              selectedImageTag,
+              appDeployedVersion,
+            })
+          : t('app_deployment.deploy_confirmation_short', { selectedImageTag })}
+      </StudioParagraph>
+      <div className={classes.buttonContainer}>
+        <StudioButton
+          data-color='first'
+          variant='primary'
+          onClick={onConfirm}
+          // Waits for the warnings, so a quick click does not deploy past one. The check gives up on an
+          // environment that does not answer within seconds, and a failed check shows no warnings.
+          disabled={isCheckingVersions}
+        >
+          {t('general.yes')}
+        </StudioButton>
+        <StudioButton data-color='second' variant='tertiary' onClick={onCancel}>
+          {t('general.cancel')}
+        </StudioButton>
+      </div>
+    </>
   );
 };
 
