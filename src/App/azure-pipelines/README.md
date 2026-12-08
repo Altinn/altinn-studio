@@ -5,7 +5,7 @@ publish its deployment artifacts. Building an app image requires Docker. Deployi
 
 ## Deploy agent
 
-The deploy pipeline uses a Linux agent with Azure CLI, Bash, Git, curl, jq, tar and yq. Its existing Flux installation
+The deploy pipeline uses a Linux agent with Azure CLI, Bash, Git, curl, jq, Python 3, tar and yq. Its existing Flux installation
 also uses sudo. The agent must reach Gitea, the service owner's ACR, GitHub releases and GHCR, and retain the Azure
 service connection used by the pipeline.
 
@@ -26,7 +26,7 @@ the agent pool.
 
 ## Tests
 
-With Node.js, jq and yq installed:
+With Node.js, Python 3, jq and yq installed:
 
 ```sh
 node --test src/App/azure-pipelines/deploy-app.test.mjs

@@ -760,7 +760,12 @@ steps:
 
         # The published renderer is a static Go binary. Run only that binary, never the app image or app code.
         # Give it only the subscription key in its environment, without the registry or Azure credentials.
-        env -i SUBSCRIPTION_KEY="${SUBSCRIPTION_KEY}" "${RENDERER_DIR}/apprelease" render \
+        python3 -I -c '
+        import os
+        import sys
+
+        os.execve(sys.argv[1], sys.argv[1:], {"SUBSCRIPTION_KEY": os.environ["SUBSCRIPTION_KEY"]})
+        ' "${RENDERER_DIR}/apprelease" render \
           --image-labels image-labels.json \
           --out "${FLUX_ARTIFACT_DIR}" \
           --org "${APP_OWNER}" \
