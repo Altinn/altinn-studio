@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -30,8 +30,8 @@ internal static class AppContractParser
 
     public static AppContract Parse(string contract, IReadOnlyDictionary<string, string> runtimeVersionFiles)
     {
-        using JsonDocument document = Document(contract, "app-contract.json");
-        var root = new Json(document.RootElement, "app-contract.json");
+        using NanoJsonReader reader = Reader();
+        var root = new Json(Document(reader, contract, "app-contract.json"), "app-contract.json");
         root.Only("imageLabels", "formsApp");
 
         Json labels = root.Required("imageLabels");
@@ -47,7 +47,12 @@ internal static class AppContractParser
             throw labels.Error("Each image label needs a name of its own.");
         }
 
-        List<RuntimeVersionSetup> setups = [.. runtimeVersionFiles.Select(Setup).OrderBy(s => s.Version)];
+        // Their own reader, since the contract's values are read after them.
+        using NanoJsonReader setupReader = Reader();
+        List<RuntimeVersionSetup> setups =
+        [
+            .. runtimeVersionFiles.Select(file => Setup(file, setupReader)).OrderBy(s => s.Version),
+        ];
         Json formsApp = root.Required("formsApp");
         formsApp.Only("runtimeVersions");
         List<RuntimeVersionSupport> ranges = [.. formsApp.Required("runtimeVersions").Items().Select(Range)];
@@ -102,7 +107,7 @@ internal static class AppContractParser
         }
     }
 
-    private static RuntimeVersionSetup Setup(KeyValuePair<string, string> file)
+    private static RuntimeVersionSetup Setup(KeyValuePair<string, string> file, NanoJsonReader reader)
     {
         string name = $"runtime-versions/{file.Key}";
         string number = file.Key.EndsWith(FileExtension, StringComparison.Ordinal)
@@ -113,8 +118,7 @@ internal static class AppContractParser
             throw new InvalidDataException($"{name} is not named for a runtime version, such as 9.json.");
         }
 
-        using JsonDocument document = Document(file.Value, name);
-        var root = new Json(document.RootElement, name);
+        var root = new Json(Document(reader, file.Value, name), name);
         root.Only("ports", "routes", "health", "startupValues", "runtimeDirectory", "runtimeConfiguration", "formsApp");
         RuntimeDirectory directory = Directory(root.Required("runtimeDirectory"));
         ValueList<Port> ports = Ports(root.Required("ports"));
@@ -458,27 +462,22 @@ internal static class AppContractParser
             ? version
             : throw value.Error("This is not a semantic version.");
 
-    private static JsonDocument Document(string json, string name)
-    {
-        try
-        {
-            // A key twice would leave which value counts to the reader.
-            return JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
-        }
-        catch (JsonException e)
-        {
-            throw new InvalidDataException($"{name} is not JSON: {e.Message}", e);
-        }
-    }
+    // A key twice would leave which value counts to the reader.
+    private static NanoJsonReader Reader() => new(allowDuplicateKeys: false);
+
+    private static NanoJsonValue Document(NanoJsonReader reader, string json, string name) =>
+        reader.TryRead(json, out NanoJsonValue root, out NanoReadError error)
+            ? root
+            : throw new InvalidDataException($"{name} is not JSON: {error}");
 
     // A value in one of the files, and where it is, for the errors.
-    private readonly struct Json(JsonElement element, string path)
+    private readonly struct Json(NanoJsonValue element, string path)
     {
         public string Path { get; } = path;
 
         public void Only(params string[] names)
         {
-            foreach (JsonProperty property in Object().EnumerateObject())
+            foreach (NanoJsonProperty property in Object().EnumerateObject())
             {
                 if (Array.IndexOf(names, property.Name) < 0)
                 {
@@ -490,57 +489,59 @@ internal static class AppContractParser
         public Json Required(string name) => Optional(name) ?? throw Error($"{name} is missing.");
 
         public Json? Optional(string name) =>
-            Object().TryGetProperty(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null
+            Object().GetProperty(name) is { Type: not (NanoJsonType.Undefined or NanoJsonType.Null) } value
                 ? new Json(value, $"{Path}/{name}")
                 : null;
 
         public (string Name, Json Value) Variant(params string[] names)
         {
             Only(names);
-            List<(string Name, Json Value)> set = [.. Properties()];
+            List<(string Name, Json Value)> set = Properties();
             return set.Count == 1 ? set[0] : throw Error($"Set one of {string.Join(", ", names)}.");
         }
 
         public List<(string Name, Json Value)> Properties()
         {
-            string path = Path;
-            return Object().EnumerateObject().Select(p => (p.Name, new Json(p.Value, $"{path}/{p.Name}"))).ToList();
+            var properties = new List<(string Name, Json Value)>();
+            foreach (NanoJsonProperty property in Object().EnumerateObject())
+            {
+                string name = property.Name;
+                properties.Add((name, new Json(property.Value, $"{Path}/{name}")));
+            }
+
+            return properties;
         }
 
         public List<Json> Items()
         {
-            if (element.ValueKind != JsonValueKind.Array)
+            if (element.Type != NanoJsonType.Array)
             {
                 throw Error("This is not a list.");
             }
 
-            string path = Path;
-            return element
-                .EnumerateArray()
-                .Select((item, i) => new Json(item, $"{path}/{i.ToString(CultureInfo.InvariantCulture)}"))
-                .ToList();
+            var items = new List<Json>(element.Count);
+            foreach (NanoJsonValue item in element.EnumerateArray())
+            {
+                items.Add(new Json(item, $"{Path}/{items.Count.ToString(CultureInfo.InvariantCulture)}"));
+            }
+
+            return items;
         }
 
         public string String() =>
-            element.ValueKind == JsonValueKind.String && element.GetString() is { Length: > 0 } value
+            element.TryGetString(out string value) && value.Length > 0
                 ? value
                 : throw Error("This is not a string that has text.");
 
-        public int Integer() =>
-            element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out int value)
-                ? value
-                : throw Error("This is not a whole number.");
+        public int Integer() => element.TryGetInt32(out int value) ? value : throw Error("This is not a whole number.");
 
-        public bool Boolean() =>
-            element.ValueKind is JsonValueKind.True or JsonValueKind.False
-                ? element.GetBoolean()
-                : throw Error("This is not true or false.");
+        public bool Boolean() => element.TryGetBool(out bool value) ? value : throw Error("This is not true or false.");
 
-        public bool IsString => element.ValueKind == JsonValueKind.String;
+        public bool IsString => element.Type == NanoJsonType.String;
 
         public InvalidDataException Error(string message) => new($"{Path}: {message}");
 
-        private JsonElement Object() =>
-            element.ValueKind == JsonValueKind.Object ? element : throw Error("This is not an object.");
+        private NanoJsonValue Object() =>
+            element.Type == NanoJsonType.Object ? element : throw Error("This is not an object.");
     }
 }
