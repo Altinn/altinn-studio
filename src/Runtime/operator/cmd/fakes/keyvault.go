@@ -50,7 +50,7 @@ func serveKeyVault(ctx context.Context, vault *fakes.FakeKeyVaultClient) error {
 	)
 	httpServer := &http.Server{
 		Addr:              ":8053",
-		Handler:           logWithoutBodies("Key Vault", server.Handler()),
+		Handler:           loggingMiddleware("Key Vault", server.Handler()),
 		ReadHeaderTimeout: 5 * time.Second,
 		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12},
 		BaseContext:       func(net.Listener) context.Context { return ctx },
@@ -68,26 +68,10 @@ func serveKeyVault(ctx context.Context, vault *fakes.FakeKeyVaultClient) error {
 
 var errKeyVaultNotStarted = errors.New("not started")
 
-// keyVaultTestPath is where tests set up the fake Key Vault, on the self-service API.
-const keyVaultTestPath = "/test/keyvault/"
-
-// logWithoutBodies logs requests without their bodies or query strings, for the fake Key Vault, whose bodies hold
-// secret values and tokens, as Key Vault's and Entra ID's do.
-func logWithoutBodies(name string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		rec := &responseRecorder{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(rec, r)
-		//nolint:gosec // The method and path are sanitized, and the fakes run only in local clusters.
-		log.Printf("[%s] %s %s status=%d duration=%s", name, sanitizeForLog(r.Method), sanitizeForLog(r.URL.Path),
-			rec.status, time.Since(start))
-	})
-}
-
 // registerKeyVaultTestHandlers lets tests put the vault's secrets, and make its listing fail, as a service owner and
 // Key Vault would.
 func registerKeyVaultTestHandlers(mux *http.ServeMux, vault *fakes.FakeKeyVaultClient) {
-	mux.HandleFunc("PUT "+keyVaultTestPath+"secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /test/keyvault/secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Value    string `json:"value"`
 			Disabled bool   `json:"disabled"`
@@ -99,12 +83,12 @@ func registerKeyVaultTestHandlers(mux *http.ServeMux, vault *fakes.FakeKeyVaultC
 		vault.PutSecret(fakes.FakeSecret{Name: r.PathValue("name"), Value: body.Value, Disabled: body.Disabled})
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("DELETE "+keyVaultTestPath+"secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE /test/keyvault/secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
 		vault.DeleteSecret(r.PathValue("name"))
 		w.WriteHeader(http.StatusNoContent)
 	})
 	// The listing fails with the status, such as 503 for a vault that does not answer, until it is deleted.
-	mux.HandleFunc("PUT "+keyVaultTestPath+"list-error", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /test/keyvault/list-error", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Status int `json:"status"`
 		}
@@ -115,7 +99,7 @@ func registerKeyVaultTestHandlers(mux *http.ServeMux, vault *fakes.FakeKeyVaultC
 		vault.SetListError(0, &azcore.ResponseError{StatusCode: body.Status, ErrorCode: http.StatusText(body.Status)})
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("DELETE "+keyVaultTestPath+"list-error", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE /test/keyvault/list-error", func(w http.ResponseWriter, r *http.Request) {
 		vault.SetListError(0, nil)
 		w.WriteHeader(http.StatusNoContent)
 	})

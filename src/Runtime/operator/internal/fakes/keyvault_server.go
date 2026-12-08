@@ -168,7 +168,7 @@ func (s *KeyVaultServer) serveList(w http.ResponseWriter, r *http.Request) {
 	page := 0
 	if token := r.URL.Query().Get("$skiptoken"); token != "" {
 		var err error
-		if page, err = strconv.Atoi(token); err != nil || page < 0 {
+		if page, err = strconv.Atoi(token); err != nil {
 			writeVaultError(w, http.StatusBadRequest, "BadParameter", "Invalid skip token.", "")
 			return
 		}

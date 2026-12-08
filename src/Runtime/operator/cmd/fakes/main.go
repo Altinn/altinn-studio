@@ -82,10 +82,6 @@ func (r *responseRecorder) Write(b []byte) (int, error) {
 
 func loggingMiddleware(name string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, keyVaultTestPath) {
-			logWithoutBodies(name, next).ServeHTTP(w, r)
-			return
-		}
 		start := time.Now()
 
 		var reqBody []byte
