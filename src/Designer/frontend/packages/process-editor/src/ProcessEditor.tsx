@@ -1,4 +1,4 @@
-import React, { type JSX } from 'react';
+import React, { type JSX, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import {
@@ -103,12 +103,14 @@ export const ProcessEditor = ({
     allDataModelIdsPending ||
     isPendingCurrentPolicy;
 
+  const pendingBpmnSaves = useRef<Promise<unknown>>(Promise.resolve());
+
   const saveBpmn = async (xml: string, metadata?: MetadataForm): Promise<void> => {
     const formData = new FormData();
     formData.append('content', new Blob([xml]));
     formData.append('metadata', JSON.stringify(metadata));
 
-    await mutateBpmn(
+    const save = mutateBpmn(
       { form: formData },
       {
         onError: () => {
@@ -116,6 +118,8 @@ export const ProcessEditor = ({
         },
       },
     );
+    pendingBpmnSaves.current = Promise.allSettled([pendingBpmnSaves.current, save]);
+    await save;
   };
 
   const getSavedBpmn = async (): Promise<string> => {
@@ -132,7 +136,11 @@ export const ProcessEditor = ({
       addLayoutSet,
       addApplicationPolicyRule,
       async () => (await refetchPolicy({ throwOnError: true })).data,
-      (task) => trackTaskId(task, getSavedBpmn),
+      (task) =>
+        trackTaskId(task, async () => {
+          await pendingBpmnSaves.current;
+          return getSavedBpmn();
+        }),
       addDataTypeToAppMetadata,
     ).handleOnProcessTaskAdd(taskMetadata);
   };
