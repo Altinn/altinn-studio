@@ -96,6 +96,12 @@ public class MintMailboxTests
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
 
+        public IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamCollectionEvents(
+            string ns,
+            string key,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
+
         public Task<IReadOnlyList<WorkflowStatusResponse>> ListWorkflows(
             string ns,
             string? collectionKey = null,
@@ -221,10 +227,10 @@ public class MintMailboxTests
             InstanceDataMutator = mutatorMock.Object,
             CancellationToken = CancellationToken.None,
             StateCarry = carry ?? new WorkflowCallbackStateCarry(),
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = MintMailbox.Key,
-                Actor = new Actor { UserId = 1337 },
                 ExecutionReferenceTime = new DateTimeOffset(2026, 8, 19, 10, 0, 0, TimeSpan.Zero),
                 State = "{}",
                 WorkflowId = Guid.NewGuid(),

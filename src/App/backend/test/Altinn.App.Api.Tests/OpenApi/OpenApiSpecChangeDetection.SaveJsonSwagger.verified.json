@@ -8173,47 +8173,6 @@
         ],
         "type": "string"
       },
-      "Actor": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "orgId": {
-            "type": "string",
-            "nullable": true
-          },
-          "authenticationLevel": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "nationalIdentityNumber": {
-            "type": "string",
-            "nullable": true
-          },
-          "systemUserId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          },
-          "systemUserOwnerOrgNo": {
-            "type": "string",
-            "nullable": true
-          },
-          "systemUserName": {
-            "type": "string",
-            "nullable": true
-          },
-          "language": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
       "Address": {
         "type": "object",
         "properties": {
@@ -8339,7 +8298,6 @@
       },
       "AppCallbackPayload": {
         "required": [
-          "actor",
           "commandKey",
           "executionReferenceTime",
           "stepId",
@@ -8349,9 +8307,6 @@
         "properties": {
           "commandKey": {
             "type": "string"
-          },
-          "actor": {
-            "$ref": "#/components/schemas/Actor"
           },
           "payload": {
             "type": "string",

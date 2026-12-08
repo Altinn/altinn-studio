@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+
+import { LAST_RUNTIME_RING } from '../../../.github/scripts/construct-environments.mjs';
 
 // Run the actual pipeline step, not a second implementation of its merge logic.
 const pipeline = JSON.parse(
@@ -274,4 +285,269 @@ test('apps read Application Insights from the cluster, not from the deploy', (t)
       'AppSettings__AppVersion',
     ],
   );
+});
+
+// Exercise the pipeline's shell with a registry client double. Docker is deliberately unusable.
+const labelsStep = pipeline.steps.find(
+  (s) => s.displayName === 'Read app image labels from registry',
+);
+const renderStep = pipeline.steps.find(
+  (s) => s.displayName === 'Render the HelmRelease of a release with a runtime version',
+);
+assert.ok(labelsStep?.inputs.inlineScript);
+assert.ok(renderStep?.inputs.script);
+
+function registryFixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'deployment-registry-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  const writeTool = (name, script) => {
+    writeFileSync(join(bin, name), script);
+    chmodSync(join(bin, name), 0o755);
+  };
+  writeTool('docker', '#!/bin/sh\necho "Docker must not be called" >&2\nexit 99\n');
+  writeTool(
+    'az',
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.CALLS, JSON.stringify(['az', ...args]) + '\\n');
+if (!args.includes('--expose-token') || process.env.FAIL_AZ === 'true') process.exit(1);
+process.stdout.write('test-access-token\\n');
+`,
+  );
+  writeTool(
+    'crane',
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.CALLS, JSON.stringify(['crane', ...args]) + '\\n');
+if (process.env.FAIL_CRANE === args[0]) process.exit(1);
+switch (args[0]) {
+  case 'auth':
+    if (!args.includes('--password-stdin')) process.exit(2);
+    if (fs.readFileSync(0, 'utf8').trim() !== 'test-access-token') process.exit(3);
+    fs.writeFileSync(process.env.DOCKER_CONFIG + '/config.json', '{}');
+    fs.writeFileSync('auth-dir', process.env.DOCKER_CONFIG);
+    break;
+  case 'config': process.stdout.write(process.env.IMAGE_CONFIG); break;
+  case 'digest': process.stdout.write('ghcr.io/altinn/altinn-studio/runtime-apprelease@sha256:abc'); break;
+  case 'export': process.stdout.write(fs.readFileSync(process.env.RENDERER_TAR)); break;
+  default: process.exit(4);
+}
+`,
+  );
+  function run(script, overrides = {}) {
+    const result = spawnSync('bash', ['-c', script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        ...pipeline.variables,
+        PATH: `${bin}:${process.env.PATH}`,
+        DOCKER_HOST: 'unix:///no-docker-daemon.sock',
+        AGENT_TEMPDIRECTORY: dir,
+        DEPLOY_AGENT_PLATFORM: 'linux/amd64',
+        CALLS: join(dir, 'calls'),
+        APP_OWNER: 'ttd',
+        APP_REPO: 'my-app',
+        RELEASE_NAME: 'ttd-my-app',
+        TAGNAME: '9cf6fc1',
+        APP_ENVIRONMENT: 'tt02',
+        STUDIO_ENVIRONMENT: 'prod',
+        DEPLOYMENT_ID: '42',
+        BUILD_BUILDID: '1234',
+        IMAGE_CONFIG: JSON.stringify({ config: {} }),
+        ...overrides,
+      },
+    });
+    const calls = existsSync(join(dir, 'calls'))
+      ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').map(JSON.parse)
+      : [];
+    return { ...result, calls, dir };
+  }
+  return { dir, run, writeTool };
+}
+
+function readLabels(t, config, overrides = {}) {
+  const fixture = registryFixture(t);
+  return fixture.run(labelsStep.inputs.inlineScript, {
+    IMAGE_CONFIG: JSON.stringify(config),
+    ...overrides,
+  });
+}
+
+test('labels come from the image config without downloading app layers or using Docker', (t) => {
+  const contract = JSON.parse(
+    readFileSync(new URL('../../common/app-contract/app-contract.json', import.meta.url), 'utf8'),
+  );
+  const labels = {
+    [contract.imageLabels.runtimeVersion]: '9',
+    'studio.altinn.maskinporten.scopes': '["altinn:serviceowner/instances.read"]',
+  };
+  const result = readLabels(t, { config: { Labels: labels } });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /^##vso\[task\.setvariable variable=RUNTIME_VERSION;\]9$/m);
+  assert.deepEqual(JSON.parse(readFileSync(join(result.dir, 'image-labels.json'))), labels);
+  assert.deepEqual(
+    result.calls.filter(([tool]) => tool === 'crane'),
+    [
+      [
+        'crane',
+        'auth',
+        'login',
+        'ttdaltinnregistry01.azurecr.io',
+        '--username',
+        '00000000-0000-0000-0000-000000000000',
+        '--password-stdin',
+      ],
+      [
+        'crane',
+        'config',
+        '--platform',
+        'linux/amd64',
+        'ttdaltinnregistry01.azurecr.io/ttd-my-app:9cf6fc1',
+      ],
+    ],
+  );
+  assert.ok(result.calls.find(([tool]) => tool === 'az').includes('--expose-token'));
+  assert.equal((result.stdout + result.stderr).includes('test-access-token'), false);
+  assert.equal(existsSync(readFileSync(join(result.dir, 'auth-dir'), 'utf8')), false);
+});
+
+for (const config of [
+  { config: {} },
+  { config: { Labels: null } },
+  { config: { Labels: {} } },
+  { config: { Labels: { 'studio.altinn.maskinporten.scopes': '' } } },
+]) {
+  test(`older images retain empty scopes: ${JSON.stringify(config)}`, (t) => {
+    const result = readLabels(t, config);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /variable=APP_MASKINPORTEN_SCOPES_JSON;\]\[\]/);
+  });
+}
+
+for (const overrides of [
+  { FAIL_AZ: 'true' },
+  { FAIL_CRANE: 'auth' },
+  { FAIL_CRANE: 'config' },
+  { IMAGE_CONFIG: 'not-json' },
+  { IMAGE_CONFIG: 'null' },
+  { IMAGE_CONFIG: '{"config":{"Labels":false}}' },
+]) {
+  test(`registry failures stop deployment instead of dropping scopes: ${JSON.stringify(overrides)}`, (t) => {
+    const result = readLabels(t, { config: {} }, overrides);
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.stdout, /task.setvariable variable=APP_MASKINPORTEN_SCOPES_JSON/);
+    assert.equal(existsSync(join(result.dir, 'image-labels.json')), false);
+    if (existsSync(join(result.dir, 'auth-dir'))) {
+      assert.equal(existsSync(readFileSync(join(result.dir, 'auth-dir'), 'utf8')), false);
+    }
+  });
+}
+
+for (const scopes of ['null', '{}', '[""]', '["has whitespace"]', '[] []', '[1]']) {
+  test(`invalid scopes still fail: ${scopes}`, (t) => {
+    const result = readLabels(t, {
+      config: { Labels: { 'studio.altinn.maskinporten.scopes': scopes } },
+    });
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.stdout, /task.setvariable variable=APP_MASKINPORTEN_SCOPES_JSON/);
+  });
+}
+
+function render(t, overrides = {}, binary) {
+  const fixture = registryFixture(t);
+  const renderer = join(fixture.dir, 'apprelease');
+  writeFileSync(
+    renderer,
+    binary ??
+      `#!/bin/sh
+printf '%s\\n' "$@" > renderer-args
+printf '%s' "$SUBSCRIPTION_KEY" > renderer-key
+[ -z "\${SHOULD_NOT_REACH_RENDERER:-}" ] || exit 2
+[ -z "\${DOCKER_CONFIG:-}" ] || exit 3
+mkdir -p flux-artifact
+printf 'spec:\\n  values:\\n    platformProxy:\\n      subscriptionKey: the-key\\n' > flux-artifact/helmrelease.yaml
+`,
+  );
+  const archive = join(fixture.dir, 'renderer.tar');
+  execFileSync('tar', ['-cf', archive, '-C', fixture.dir, 'apprelease']);
+  return fixture.run(renderStep.inputs.script, {
+    IMAGE_CONFIG: JSON.stringify({ os: 'linux', architecture: 'amd64' }),
+    RENDERER_TAR: archive,
+    SUBSCRIPTION_KEY: 'the-key',
+    SHOULD_NOT_REACH_RENDERER: 'agent-credential',
+    ...overrides,
+  });
+}
+
+test("the ring's renderer is extracted by digest and run with only its required environment", (t) => {
+  const result = render(t);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const image = `ghcr.io/altinn/altinn-studio/runtime-apprelease:${LAST_RUNTIME_RING}`;
+  const ref = 'ghcr.io/altinn/altinn-studio/runtime-apprelease@sha256:abc';
+  assert.equal(pipeline.variables.APPRELEASE_IMAGE, image);
+  assert.deepEqual(result.calls, [
+    ['crane', 'digest', '--full-ref', '--platform', 'linux/amd64', image],
+    ['crane', 'config', ref],
+    ['crane', 'export', ref, '-'],
+  ]);
+  assert.ok(result.stdout.includes(`Renderer: ${ref}`));
+  const args = readFileSync(join(result.dir, 'renderer-args'), 'utf8').trim().split('\n');
+  assert.equal(args[0], 'render');
+  assert.ok(args.includes('image-labels.json'));
+  assert.ok(args.includes('--deployment-id'));
+  assert.equal(readFileSync(join(result.dir, 'renderer-key'), 'utf8'), 'the-key');
+  assert.equal(args.includes('the-key'), false);
+  assert.equal((result.stdout + result.stderr).includes('the-key'), false);
+  assert.deepEqual(
+    readdirSync(result.dir).filter((name) => name.startsWith('apprelease.')),
+    [],
+  );
+});
+
+test('an unpublished renderer fails before rendering', (t) => {
+  const result = render(t, { FAIL_CRANE: 'digest' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /is not available\. .* has tagged the last ring\./);
+  assert.equal(existsSync(join(result.dir, 'renderer-args')), false);
+});
+
+for (const overrides of [
+  { FAIL_CRANE: 'export' },
+  { IMAGE_CONFIG: '{"os":"linux","architecture":"arm64"}' },
+]) {
+  test(`an unusable renderer fails before execution: ${JSON.stringify(overrides)}`, (t) => {
+    const result = render(t, overrides);
+    assert.notEqual(result.status, 0);
+    assert.equal(existsSync(join(result.dir, 'renderer-args')), false);
+  });
+}
+
+test('renderer validation errors fail the deployment', (t) => {
+  const result = render(t, {}, '#!/bin/sh\nexit 7\n');
+  assert.equal(result.status, 7);
+});
+
+test('a corrupt registry client download fails before adding it to PATH', (t) => {
+  const fixture = registryFixture(t);
+  fixture.writeTool('curl', '#!/bin/sh\nfor last; do :; done\nprintf corrupt > "$last"\n');
+  const installer = pipeline.steps.find((step) => step.displayName === 'Install registry client');
+  const result = fixture.run(installer.inputs.script);
+  assert.notEqual(result.status, 0);
+  assert.doesNotMatch(result.stdout, /task.prependpath/);
+});
+
+test('deploy steps do not invoke Docker or daemon-based ACR login', () => {
+  for (const step of pipeline.steps) {
+    assert.doesNotMatch(step.task ?? '', /^Docker@/);
+    const script = step.inputs?.script ?? step.inputs?.inlineScript ?? '';
+    assert.doesNotMatch(script, /^\s*docker\s/m);
+    for (const line of script.split('\n').filter((line) => /^\s*az acr login\b/.test(line))) {
+      assert.ok(line.includes('--expose-token'));
+    }
+  }
 });

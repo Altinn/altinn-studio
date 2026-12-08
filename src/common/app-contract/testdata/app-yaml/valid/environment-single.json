@@ -1,0 +1,23 @@
+{
+  "apiVersion": "altinn.studio/v1",
+  "kind": "App",
+  "spec": {
+    "scaling": {
+      "horizontal": {
+        "autoscaling": {
+          "min": 2,
+          "max": 10
+        }
+      }
+    },
+    "environments": {
+      "tt02": {
+        "scaling": {
+          "horizontal": {
+            "single": {}
+          }
+        }
+      }
+    }
+  }
+}

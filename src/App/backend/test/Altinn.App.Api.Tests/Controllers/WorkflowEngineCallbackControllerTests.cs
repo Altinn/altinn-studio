@@ -55,6 +55,12 @@ namespace Altinn.App.Api.Tests.Controllers;
 public class WorkflowEngineCallbackControllerTests
 {
     private const int InstanceOwnerPartyId = 123456;
+    private static readonly Actor DefaultActor = new()
+    {
+        UserId = 42,
+        AuthenticationLevel = 2,
+        Language = "nb",
+    };
     private const string DataTypeId = "task-data";
     private const string ContentType = "application/json";
 
@@ -436,7 +442,10 @@ public class WorkflowEngineCallbackControllerTests
         IActionResult result = await setup.Execute(
             command.GetKey(),
             stepId: Guid.NewGuid(),
-            actor: new Actor { UserId = 42, Language = "en" }
+            actor: DefaultActor with
+            {
+                Language = "en",
+            }
         );
 
         Assert.IsType<OkObjectResult>(result);
@@ -534,7 +543,10 @@ public class WorkflowEngineCallbackControllerTests
             Guid.NewGuid(),
             CommandPayloadSerializer.Serialize(new ExecuteServiceTaskPayload("pdf", ItemIndex: 0)),
             collectionKey: "pdf-chain",
-            actor: new Actor { UserId = 42, Language = "en" }
+            actor: DefaultActor with
+            {
+                Language = "en",
+            }
         );
 
         Assert.IsType<OkObjectResult>(result);
@@ -2042,7 +2054,6 @@ public class WorkflowEngineCallbackControllerTests
             {
                 CommandKey = commandKey,
                 Payload = commandPayload,
-                Actor = actor ?? new Actor { UserId = 42, Language = "nb" },
                 WorkflowId = WorkflowId,
                 StepId = stepId,
                 ExecutionReferenceTime = executionReferenceTime,
@@ -2053,8 +2064,8 @@ public class WorkflowEngineCallbackControllerTests
                 new ClaimsIdentity(
                     [
                         new Claim(
-                            JwtClaimTypes.WorkflowCallback.ActorHash,
-                            WorkflowCallbackTokenGenerator.ActorHash(payload.Actor)
+                            JwtClaimTypes.WorkflowCallback.Actor,
+                            WorkflowCallbackActorClaim.Serialize(actor ?? DefaultActor)
                         ),
                     ],
                     WorkflowEngineCallbackDefaults.AuthenticationScheme

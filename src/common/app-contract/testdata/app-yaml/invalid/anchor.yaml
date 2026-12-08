@@ -1,0 +1,10 @@
+# expect: /spec/secrets AnchorOrAlias
+# expect: /spec/environments/tt02/secrets AnchorOrAlias
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  secrets: &shared
+    all: true
+  environments:
+    tt02:
+      secrets: *shared

@@ -97,8 +97,8 @@ Notes:
   rules scoped to a task stop matching. Users who should read their submitted instances need a rule without a task,
   or one scoped to the end event.
 - Starting an instance has no task yet, so give `instantiate` in a rule without a task.
-- Events use `urn:altinn:appresource` = `events`. The docs pages on app authorization show `urn:altinn:event`, which
-  nothing reads. Altinn checks events without a task or end event, so an events rule must not have one.
+- Events use `urn:altinn:appresource` = `events`. Altinn checks events without a task or end event, so an events rule
+  must not have one.
 - The authentication level is an obligation, not a rule. `urn:altinn:minimum-authenticationlevel` sets it for
   users and `urn:altinn:minimum-authenticationlevel-org` for the service owner. Change them only when the user asks.
 - When users need level 4, Studio can let system users in at level 3 with

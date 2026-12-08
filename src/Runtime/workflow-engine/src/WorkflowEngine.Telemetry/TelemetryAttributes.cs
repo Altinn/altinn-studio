@@ -210,6 +210,11 @@ public static class TelemetryAttributes
     /// </summary>
     public const string MailboxRendezvousState = "altinn.workflow_engine.mailbox.rendezvous.state";
 
+    /// <summary>
+    /// The PostgreSQL channel a notification arrived on: <c>status_changed</c> or <c>collection_changed</c>.
+    /// </summary>
+    public const string NotificationChannel = "altinn.workflow_engine.notification.channel";
+
     // OpenTelemetry semantic-convention keys the engine sets itself, spelled as the conventions spell them.
 
     /// <summary>
