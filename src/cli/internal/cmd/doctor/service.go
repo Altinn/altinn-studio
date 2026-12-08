@@ -100,8 +100,10 @@ type Prerequisites struct {
 	ContainerTools    []ContainerTool    `json:"containerTools,omitempty"`
 	Windows           *Check             `json:"windows,omitempty"`
 	DotnetRequirement *DotnetRequirement `json:"dotnetRequirement,omitempty"`
-	Dotnet            Check              `json:"dotnet"`
-	Container         Check              `json:"container"`
+	// DotnetErr is why Dotnet failed, for the text output to tell the failures apart.
+	DotnetErr error `json:"-"`
+	Dotnet    Check `json:"dotnet"`
+	Container Check `json:"container"`
 }
 
 // ContainerTool describes one detected container-related tool on PATH.

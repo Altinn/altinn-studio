@@ -20,6 +20,7 @@ func (s *Service) collectPrerequisites(ctx context.Context, app *App) *Prerequis
 	dotnetValue, dotnetRequirement, dotnetErr := s.probeDotnet(ctx, app)
 	prerequisites.DotnetValue = dotnetValue
 	prerequisites.DotnetRequirement = dotnetRequirement
+	prerequisites.DotnetErr = dotnetErr
 	prerequisites.Dotnet = Check{
 		Error: errorString(dotnetErr),
 		OK:    dotnetErr == nil,

@@ -27,14 +27,28 @@ const (
 )
 
 const (
-	globalJSONFileName = "global.json"
-	// defaultRollForward is the policy dotnet applies to a global.json that names a version and no policy.
-	defaultRollForward = "latestPatch"
+	globalJSONFileName      = "global.json"
+	directoryBuildPropsName = "Directory.Build.props"
+	hostSDKPath             = "$host$"
+	// defaultRollForward is the policy dotnet applies to a global.json that names a version and no policy: that
+	// version when it is installed, else its newest patch.
+	defaultRollForward = "patch"
+	// sdkResolveFailure is the status dotnet exits with when no installed SDK matches global.json, or none is
+	// installed. Windows passes the whole status on as the exit code, other platforms its lowest byte.
+	sdkResolveFailure        = 0x8000809b
+	sdkResolveFailureLowByte = sdkResolveFailure & 0xff
 )
 
 var (
-	errDotnetNoGlobalJSONMatch = errors.New("no installed .NET SDK matches global.json")
-	errDotnetTooOldForApp      = errors.New(".NET SDK too old for the app")
+	// ErrDotnetNotFound is returned when dotnet is not on PATH, or has no SDK installed.
+	ErrDotnetNotFound = errors.New("no .NET SDK found")
+	// ErrDotnetNoGlobalJSONMatch is returned when no installed SDK matches the version global.json asks for.
+	ErrDotnetNoGlobalJSONMatch = errors.New("no installed .NET SDK matches global.json")
+	// ErrDotnetSDKPaths is returned when global.json selects SDKs from its own sdk.paths. Asking dotnet which SDK
+	// that is would run the SDK, which then comes from the checkout rather than from the developer's installation.
+	ErrDotnetSDKPaths = errors.New("global.json selects SDKs from sdk.paths, which doctor does not run")
+
+	errDotnetTooOldForApp = errors.New(".NET SDK too old for the app")
 
 	// targetFrameworkPattern matches the frameworks an SDK version maps to: net8.0, net11.0, net8.0-windows and the
 	// older netcoreapp3.1. netstandard and .NET Framework monikers do not match.
@@ -53,6 +67,8 @@ type DotnetRequirement struct {
 	GlobalJSON  string `json:"globalJson,omitempty"`
 	SDKVersion  string `json:"sdkVersion,omitempty"`
 	RollForward string `json:"rollForward,omitempty"`
+	// sdkPaths lists the global.json's sdk.paths other than the dotnet installation itself.
+	sdkPaths string
 }
 
 // probeDotnet checks the .NET SDK the app needs when doctor runs inside one, and the lowest SDK any app builds with
@@ -69,24 +85,22 @@ func (s *Service) probeDotnet(ctx context.Context, app *App) (string, *DotnetReq
 	if readErr != nil {
 		s.debugf("reading the .NET SDK the app needs: %v", readErr)
 	}
-	if requirement == nil || (requirement.MinimumSDK == "" && requirement.SDKVersion == "") {
+	if requirement == nil || (requirement.MinimumSDK == "" && requirement.GlobalJSON == "") {
 		version, err := s.probeDotnetVersion(ctx)
 		return version, nil, err
+	}
+	if requirement.sdkPaths != "" {
+		return "", requirement, fmt.Errorf(
+			"%w: %s lists %s",
+			ErrDotnetSDKPaths,
+			requirement.GlobalJSON,
+			requirement.sdkPaths,
+		)
 	}
 
 	output, err := s.runDotnetVersionIn(ctx, filepath.Dir(requirement.Project))
 	if err != nil {
-		var exitErr *exec.ExitError
-		if requirement.SDKVersion != "" && errors.As(err, &exitErr) {
-			return "", requirement, fmt.Errorf(
-				"%w: %s requests %s with rollForward %s",
-				errDotnetNoGlobalJSONMatch,
-				requirement.GlobalJSON,
-				requirement.SDKVersion,
-				requirement.RollForward,
-			)
-		}
-		return "", requirement, fmt.Errorf("checking dotnet version: %w", err)
+		return "", requirement, dotnetVersionError(err, requirement)
 	}
 
 	version := lastLine(output)
@@ -104,9 +118,15 @@ func (s *Service) probeDotnet(ctx context.Context, app *App) (string, *DotnetReq
 
 // probeDotnetVersion checks the SDK dotnet selects in the current directory against the lowest any app needs.
 func (s *Service) probeDotnetVersion(ctx context.Context) (string, error) {
+	if dir, err := os.Getwd(); err == nil {
+		if file, readErr := readGlobalJSON(dir); readErr == nil && file.sdkPaths != "" {
+			return "", fmt.Errorf("%w: %s lists %s", ErrDotnetSDKPaths, file.path, file.sdkPaths)
+		}
+	}
+
 	output, err := s.runVersionOutput(ctx, "dotnet")
 	if err != nil {
-		return "", fmt.Errorf("checking dotnet version: %w", err)
+		return "", dotnetVersionError(err, nil)
 	}
 
 	version := strings.TrimSpace(string(output))
@@ -116,6 +136,30 @@ func (s *Service) probeDotnetVersion(ctx context.Context) (string, error) {
 	}
 
 	return version, nil
+}
+
+// dotnetVersionError tells why `dotnet --version` gave no version: dotnet is missing, it found no SDK for the
+// version global.json asks for, or it failed some other way.
+func dotnetVersionError(err error, requirement *DotnetRequirement) error {
+	var exitErr interface{ ExitCode() int }
+	resolveFailed := errors.As(err, &exitErr) &&
+		(exitErr.ExitCode() == sdkResolveFailureLowByte || int64(exitErr.ExitCode()) == sdkResolveFailure)
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		return fmt.Errorf("%w: %w", ErrDotnetNotFound, err)
+	case resolveFailed && requirement != nil && requirement.SDKVersion != "":
+		return fmt.Errorf(
+			"%w: %s requests %s with rollForward %s",
+			ErrDotnetNoGlobalJSONMatch,
+			requirement.GlobalJSON,
+			requirement.SDKVersion,
+			requirement.RollForward,
+		)
+	case resolveFailed:
+		return fmt.Errorf("%w: %w", ErrDotnetNotFound, err)
+	default:
+		return fmt.Errorf("checking dotnet version: %w", err)
+	}
 }
 
 func (s *Service) runDotnetVersionIn(ctx context.Context, dir string) ([]byte, error) {
@@ -135,7 +179,7 @@ func dotnetVersionInDir(ctx context.Context, dir string) ([]byte, error) {
 	return output, nil
 }
 
-// readDotnetRequirement reads the target framework from the app's project file and the SDK version from the
+// readDotnetRequirement reads the target framework the app's project builds for and the SDK version from the
 // global.json dotnet uses for it. A field it cannot read is left empty, and the check skips it.
 func readDotnetRequirement(appRoot string) (*DotnetRequirement, error) {
 	project, err := appsvc.ProjectPath(appRoot)
@@ -150,6 +194,7 @@ func readDotnetRequirement(appRoot string) (*DotnetRequirement, error) {
 		GlobalJSON:      "",
 		SDKVersion:      "",
 		RollForward:     "",
+		sdkPaths:        "",
 	}
 
 	var errs []error
@@ -161,28 +206,35 @@ func readDotnetRequirement(appRoot string) (*DotnetRequirement, error) {
 		requirement.MinimumSDK = strconv.Itoa(major) + "." + strconv.Itoa(minor)
 	}
 
-	globalJSON, version, rollForward, err := readGlobalJSON(filepath.Dir(project))
+	file, err := readGlobalJSON(filepath.Dir(project))
 	if err != nil {
 		errs = append(errs, err)
-	} else if version != "" {
-		requirement.GlobalJSON = globalJSON
-		requirement.SDKVersion = version
-		requirement.RollForward = rollForward
+	} else if file.version != "" || file.sdkPaths != "" {
+		requirement.GlobalJSON = file.path
+		requirement.SDKVersion = file.version
+		requirement.RollForward = file.rollForward
+		requirement.sdkPaths = file.sdkPaths
 	}
 
 	return requirement, errors.Join(errs...)
 }
 
-// readTargetFramework returns the framework the project builds for, or the highest of several. A value set through
-// an MSBuild property, or outside the project file, is not read.
+// readTargetFramework returns the framework the project builds for, or the highest of several. It reads the project
+// file, and the Directory.Build.props MSBuild imports for it when the project file sets none. It returns none when
+// the value depends on a condition or an MSBuild property, since which framework that is depends on the build.
 func readTargetFramework(project string) (string, error) {
-	data, err := os.ReadFile(project) //nolint:gosec // The project path is the detected app's project file.
+	frameworks, found, err := fileTargetFrameworks(project)
 	if err != nil {
-		return "", fmt.Errorf("read app project: %w", err)
+		return "", err
 	}
-	frameworks, err := projectTargetFrameworks(data)
-	if err != nil {
-		return "", fmt.Errorf("parse app project: %w", err)
+	if !found {
+		props, err := findUpwards(filepath.Dir(project), directoryBuildPropsName)
+		if err != nil || props == "" {
+			return "", err
+		}
+		if frameworks, _, err = fileTargetFrameworks(props); err != nil {
+			return "", err
+		}
 	}
 
 	highest := ""
@@ -196,33 +248,87 @@ func readTargetFramework(project string) (string, error) {
 	return highest, nil
 }
 
-// projectTargetFrameworks returns every framework a project file's TargetFramework and TargetFrameworks name.
-func projectTargetFrameworks(data []byte) ([]string, error) {
+// fileTargetFrameworks returns the frameworks an MSBuild file sets, and whether it sets any. It returns no
+// frameworks for a file that sets them in a way doctor cannot evaluate.
+func fileTargetFrameworks(path string) ([]string, bool, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // The app's project file or the props MSBuild imports for it.
+	if err != nil {
+		return nil, false, fmt.Errorf("read %s: %w", path, err)
+	}
+	frameworks, literal, err := projectTargetFrameworks(data)
+	if err != nil {
+		return nil, false, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if !literal {
+		return nil, true, nil
+	}
+	return frameworks, len(frameworks) > 0, nil
+}
+
+// projectTargetFrameworks returns every framework an MSBuild file's TargetFramework and TargetFrameworks name, and
+// whether they are all plain values that apply to every build: none set under a condition or through a property.
+func projectTargetFrameworks(data []byte) ([]string, bool, error) {
 	decoder := xml.NewDecoder(bytes.NewReader(data))
-	var frameworks []string
+	reader := frameworkReader{frameworks: nil, conditional: nil, literal: true}
 	for {
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) {
-			return frameworks, nil
+			return reader.frameworks, reader.literal, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("read project xml: %w", err)
+			return nil, false, fmt.Errorf("read xml: %w", err)
 		}
 
-		start, ok := token.(xml.StartElement)
-		if !ok || (start.Name.Local != "TargetFramework" && start.Name.Local != "TargetFrameworks") {
-			continue
-		}
-		var value string
-		if err := decoder.DecodeElement(&value, &start); err != nil {
-			return nil, fmt.Errorf("read %s: %w", start.Name.Local, err)
-		}
-		for framework := range strings.SplitSeq(value, ";") {
-			if framework = strings.TrimSpace(framework); framework != "" {
-				frameworks = append(frameworks, framework)
+		switch element := token.(type) {
+		case xml.EndElement:
+			reader.conditional = reader.conditional[:len(reader.conditional)-1]
+		case xml.StartElement:
+			if err := reader.start(decoder, element); err != nil {
+				return nil, false, err
 			}
 		}
 	}
+}
+
+// frameworkReader collects target frameworks while projectTargetFrameworks walks an MSBuild file. conditional holds,
+// for each open element, whether it applies only under a condition.
+type frameworkReader struct {
+	frameworks  []string
+	conditional []bool
+	literal     bool
+}
+
+func (r *frameworkReader) start(decoder *xml.Decoder, element xml.StartElement) error {
+	underCondition := (len(r.conditional) > 0 && r.conditional[len(r.conditional)-1]) ||
+		hasCondition(element) ||
+		element.Name.Local == "Otherwise"
+	if element.Name.Local != "TargetFramework" && element.Name.Local != "TargetFrameworks" {
+		r.conditional = append(r.conditional, underCondition)
+		return nil
+	}
+
+	var value string
+	if err := decoder.DecodeElement(&value, &element); err != nil {
+		return fmt.Errorf("read %s: %w", element.Name.Local, err)
+	}
+	if underCondition || strings.Contains(value, "$(") {
+		r.literal = false
+	}
+	for framework := range strings.SplitSeq(value, ";") {
+		if framework = strings.TrimSpace(framework); framework != "" {
+			r.frameworks = append(r.frameworks, framework)
+		}
+	}
+	return nil
+}
+
+func hasCondition(element xml.StartElement) bool {
+	for _, attr := range element.Attr {
+		if attr.Name.Local == "Condition" && strings.TrimSpace(attr.Value) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func targetFrameworkVersion(framework string) (int, int, bool) {
@@ -238,52 +344,92 @@ func targetFrameworkVersion(framework string) (int, int, bool) {
 	return major, minor, true
 }
 
-// readGlobalJSON finds the global.json dotnet uses in dir, the first one from dir upwards, and returns its path and
-// the SDK version and roll-forward policy it asks for. A global.json without a version leaves the choice to dotnet,
-// which then takes the newest SDK, and is reported as none.
-func readGlobalJSON(dir string) (string, string, string, error) {
+// globalJSON is what a global.json asks of the SDK. A global.json without a version leaves the choice to dotnet,
+// which then takes the newest SDK, and has no version here.
+type globalJSON struct {
+	path        string
+	version     string
+	rollForward string
+	// sdkPaths lists the directories it selects SDKs from other than the dotnet installation itself.
+	sdkPaths string
+}
+
+// readGlobalJSON reads the global.json dotnet uses in dir, the first one from dir upwards. It returns an empty path
+// when there is none.
+func readGlobalJSON(dir string) (globalJSON, error) {
+	path, err := findUpwards(dir, globalJSONFileName)
+	if err != nil || path == "" {
+		return globalJSON{path: "", version: "", rollForward: "", sdkPaths: ""}, err
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // The path is a fixed file name in a parent of the app project.
+	if err != nil {
+		return globalJSON{path: path, version: "", rollForward: "", sdkPaths: ""}, fmt.Errorf("read %s: %w", path, err)
+	}
+	file, err := parseGlobalJSON(data)
+	file.path = path
+	if err != nil {
+		return file, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return file, nil
+}
+
+// findUpwards returns the first file with the given name in dir or a parent of it, or an empty path.
+func findUpwards(dir, name string) (string, error) {
 	for current := dir; ; {
-		path := filepath.Join(current, globalJSONFileName)
-		data, err := os.ReadFile(path) //nolint:gosec // The path is a fixed file name in a parent of the app project.
+		path := filepath.Join(current, name)
+		_, err := os.Stat(path)
 		switch {
 		case err == nil:
-			version, rollForward, parseErr := parseGlobalJSON(data)
-			if parseErr != nil {
-				return path, "", "", fmt.Errorf("parse %s: %w", path, parseErr)
-			}
-			return path, version, rollForward, nil
+			return path, nil
 		case !errors.Is(err, os.ErrNotExist):
-			return "", "", "", fmt.Errorf("read %s: %w", path, err)
+			return "", fmt.Errorf("stat %s: %w", path, err)
 		}
 
 		parent := filepath.Dir(current)
 		if parent == current {
-			return "", "", "", nil
+			return "", nil
 		}
 		current = parent
 	}
 }
 
-func parseGlobalJSON(data []byte) (string, string, error) {
+func parseGlobalJSON(data []byte) (globalJSON, error) {
 	var file struct {
 		SDK struct {
-			Version     string `json:"version"`
-			RollForward string `json:"rollForward"`
+			Version     string   `json:"version"`
+			RollForward string   `json:"rollForward"`
+			Paths       []string `json:"paths"`
 		} `json:"sdk"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
-		return "", "", fmt.Errorf("decode global.json: %w", err)
+		return globalJSON{
+			path:        "",
+			version:     "",
+			rollForward: "",
+			sdkPaths:    "",
+		}, fmt.Errorf(
+			"decode global.json: %w",
+			err,
+		)
 	}
 
-	version := strings.TrimSpace(file.SDK.Version)
-	if version == "" {
-		return "", "", nil
+	var sdkPaths []string
+	for _, path := range file.SDK.Paths {
+		if path = strings.TrimSpace(path); path != hostSDKPath {
+			sdkPaths = append(sdkPaths, path)
+		}
 	}
-	rollForward := strings.TrimSpace(file.SDK.RollForward)
-	if rollForward == "" {
-		rollForward = defaultRollForward
+	result := globalJSON{path: "", version: "", rollForward: "", sdkPaths: strings.Join(sdkPaths, ", ")}
+
+	result.version = strings.TrimSpace(file.SDK.Version)
+	if result.version == "" {
+		return result, nil
 	}
-	return version, rollForward, nil
+	result.rollForward = strings.TrimSpace(file.SDK.RollForward)
+	if result.rollForward == "" {
+		result.rollForward = defaultRollForward
+	}
+	return result, nil
 }
 
 // sdkBuildsFramework reports whether an SDK version, such as 11.0.100 or 11.0.100-rc.2.25502.107, builds a target

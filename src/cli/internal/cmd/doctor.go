@@ -234,7 +234,7 @@ func (c *DoctorCommand) renderDoctorDotnetPrerequisite(table *ui.Table, prerequi
 	switch {
 	case prerequisites.Dotnet.OK:
 	case value == "":
-		value = notFoundValue
+		value = doctorDotnetMissingValue(prerequisites)
 	default:
 		value += " (" + doctorsvc.DotnetSDKForV8Apps + "+ required)"
 	}
@@ -242,6 +242,22 @@ func (c *DoctorCommand) renderDoctorDotnetPrerequisite(table *ui.Table, prerequi
 	table.Row(ui.Empty(), ui.Empty(), ui.Dim(
 		"v8 apps need "+doctorsvc.DotnetSDKForV8Apps+"+, v9 apps need "+doctorsvc.DotnetSDKForV9Apps+"+",
 	))
+}
+
+// doctorDotnetMissingValue says why there is no SDK version to show.
+func doctorDotnetMissingValue(prerequisites *doctorsvc.Prerequisites) string {
+	err := prerequisites.DotnetErr
+	requirement := prerequisites.DotnetRequirement
+	switch {
+	case errors.Is(err, doctorsvc.ErrDotnetSDKPaths):
+		return "not checked: global.json selects SDKs from sdk.paths"
+	case errors.Is(err, doctorsvc.ErrDotnetNoGlobalJSONMatch) && requirement != nil:
+		return "none matches global.json (" + requirement.SDKVersion + ", rollForward " + requirement.RollForward + ")"
+	case err == nil, errors.Is(err, doctorsvc.ErrDotnetNotFound):
+		return notFoundValue
+	default:
+		return "dotnet --version failed"
+	}
 }
 
 func doctorAppDotnetValue(prerequisites *doctorsvc.Prerequisites) string {
@@ -256,11 +272,10 @@ func doctorAppDotnetValue(prerequisites *doctorsvc.Prerequisites) string {
 
 	value := prerequisites.DotnetValue
 	switch {
-	case value == "" && requirement.SDKVersion != "":
-		// dotnet ran and found no SDK for the version global.json asks for.
-		return "none matches global.json (" + requirement.SDKVersion + ", rollForward " + requirement.RollForward + ")"
 	case value == "":
-		value = notFoundValue
+		if value = doctorDotnetMissingValue(prerequisites); value != notFoundValue {
+			return value
+		}
 	case !prerequisites.Dotnet.OK && requirement.SDKVersion != "":
 		value += " from global.json"
 	}

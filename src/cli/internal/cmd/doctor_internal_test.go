@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -271,6 +272,8 @@ func renderDoctorDotnet(t *testing.T, prerequisites *doctorsvc.Prerequisites) []
 	return strings.Split(strings.TrimSuffix(out.String(), osutil.LineBreak), osutil.LineBreak)
 }
 
+var errDotnetExited = errors.New("checking dotnet version: exit status 1")
+
 func v9AppRequirement() *doctorsvc.DotnetRequirement {
 	return &doctorsvc.DotnetRequirement{
 		Project:         "/apps/ttd/app/App/App.csproj",
@@ -305,6 +308,23 @@ func TestRenderDoctorDotnet_OutsideAnApp_FailsAnSDKOlderThanAnyAppNeeds(t *testi
 	}
 }
 
+func TestRenderDoctorDotnet_OutsideAnApp_TellsWhyThereIsNoVersion(t *testing.T) {
+	tests := map[error]string{
+		doctorsvc.ErrDotnetNotFound: "  [error] .NET SDK        not found",
+		doctorsvc.ErrDotnetSDKPaths: "  [error] .NET SDK        not checked: global.json selects SDKs from sdk.paths",
+		errDotnetExited:             "  [error] .NET SDK        dotnet --version failed",
+	}
+	for dotnetErr, want := range tests {
+		got := renderDoctorDotnet(t, &doctorsvc.Prerequisites{
+			DotnetErr: dotnetErr,
+			Dotnet:    doctorsvc.Check{Error: dotnetErr.Error(), OK: false},
+		})
+		if len(got) != 2 || got[0] != want {
+			t.Errorf("rendered lines for %v = %q, want %q", dotnetErr, got, want)
+		}
+	}
+}
+
 func TestRenderDoctorDotnet_InsideAnApp_StatesTheAppsTargetFramework(t *testing.T) {
 	got := renderDoctorDotnet(t, &doctorsvc.Prerequisites{
 		DotnetValue:       "11.0.100",
@@ -320,6 +340,7 @@ func TestRenderDoctorDotnet_InsideAnApp_StatesTheAppsTargetFramework(t *testing.
 
 func TestRenderDoctorDotnet_InsideAnApp_NamesTheSDKTheAppNeeds(t *testing.T) {
 	tests := []struct {
+		dotnetErr     error
 		name          string
 		value         string
 		globalVersion string
@@ -337,13 +358,32 @@ func TestRenderDoctorDotnet_InsideAnApp_NamesTheSDKTheAppNeeds(t *testing.T) {
 			want:          "  [error] .NET SDK        10.0.401 from global.json (app targets net11.0, needs 11.0+)",
 		},
 		{
-			name: "dotnet not found",
-			want: "  [error] .NET SDK        not found (app targets net11.0, needs 11.0+)",
+			name:      "dotnet not found",
+			dotnetErr: doctorsvc.ErrDotnetNotFound,
+			want:      "  [error] .NET SDK        not found (app targets net11.0, needs 11.0+)",
+		},
+		{
+			name:          "dotnet not found while global.json names a version",
+			dotnetErr:     doctorsvc.ErrDotnetNotFound,
+			globalVersion: "11.0.100",
+			want:          "  [error] .NET SDK        not found (app targets net11.0, needs 11.0+)",
 		},
 		{
 			name:          "no SDK matches global.json",
+			dotnetErr:     doctorsvc.ErrDotnetNoGlobalJSONMatch,
 			globalVersion: "11.0.100",
 			want:          "  [error] .NET SDK        none matches global.json (11.0.100, rollForward latestFeature)",
+		},
+		{
+			name:      "global.json selects SDKs from sdk.paths",
+			dotnetErr: doctorsvc.ErrDotnetSDKPaths,
+			want:      "  [error] .NET SDK        not checked: global.json selects SDKs from sdk.paths",
+		},
+		{
+			name:          "dotnet --version failed",
+			dotnetErr:     errDotnetExited,
+			globalVersion: "11.0.100",
+			want:          "  [error] .NET SDK        dotnet --version failed",
 		},
 	}
 	for _, tt := range tests {
@@ -357,6 +397,7 @@ func TestRenderDoctorDotnet_InsideAnApp_NamesTheSDKTheAppNeeds(t *testing.T) {
 			got := renderDoctorDotnet(t, &doctorsvc.Prerequisites{
 				DotnetValue:       tt.value,
 				DotnetRequirement: requirement,
+				DotnetErr:         tt.dotnetErr,
 				Dotnet:            doctorsvc.Check{Error: "failed", OK: false},
 			})
 
