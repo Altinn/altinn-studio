@@ -597,6 +597,7 @@ export function en() {
       'When data was loaded, a row-ID was missing. This is an error in the configuration of the form, and must be corrected using the migration tools. Check the logs in the developer tools for more information.',
     'missing_row_id_error.full_message':
       'The data model is missing the property {0} in the path {1}. This should be automatically added to the data model if you are using the correct version of the NuGet packages and have run the migration tools. Read more about the tools in the documentation: https://docs.altinn.studio/community/changelog/app-nuget/v8/migrating-from-v7/',
+    'likert.error_answer_all': 'You must answer all the questions.',
     'likert.left_column_default_header_text': 'Question',
     'process_error.submit_error_please_retry':
       'Something went wrong when submitting, please try again in a few minutes.',

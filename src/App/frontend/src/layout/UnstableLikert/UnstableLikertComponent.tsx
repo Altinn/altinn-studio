@@ -1,10 +1,12 @@
 import { BaseTable, getDescriptionId, getLabelId, RequiredIndicator } from '@app/form-component';
 import { Expressions } from '@app/layout-contract/generated/expressions.generated';
 import { Radio } from '@digdir/designsystemet-react';
+import { v4 as uuidv4 } from 'uuid';
 
 import type { PropsFromGenericComponent } from '..';
 
 import { FormStore } from 'src/features/form/FormContext';
+import { ALTINN_ROW_ID } from 'src/features/formData/types';
 import { Lang } from 'src/features/language/Lang';
 import { useCurrentLanguage } from 'src/features/language/LanguageProvider';
 import { useLanguage } from 'src/features/language/useLanguage';
@@ -29,7 +31,6 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
   const config = useComponentConfig(baseComponentId, 'UnstableLikert');
   const group = useDataModelBindingsFor(baseComponentId, 'UnstableLikert')?.group;
   const indexedId = useIndexedId(baseComponentId);
-  const layoutLookups = FormStore.bootstrap.useLayoutLookups();
   const list = FormStore.data.useCurrentPick(group);
   const appendToList = FormStore.data.useAppendToList();
   const setMultiLeafValues = FormStore.data.useSetMultiLeafValues();
@@ -51,10 +52,7 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
   );
   const labelId = getLabelId(indexedId);
   const answers = getAnswers(list, config.category);
-  const questions = config.children.map((id) => {
-    const title = layoutLookups.getComponent(id, 'UnstableLikertItem').textResourceBindings?.title;
-    return { id, title: typeof title === 'string' ? title : '' };
-  });
+  const questions = useQuestions(baseComponentId);
 
   // The text and the answer are saved as the user saw them, in the language they filled in.
   const saveAnswer = (question: LikertAnswer): void => {
@@ -63,14 +61,19 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
     }
     const entries = list as LikertEntry[] | undefined;
     const entryIndex = findEntryIndex(entries, config.category);
+    // New rows get their row id here, as other lists in the form do, so the form can match them to the saved data.
+    const row = { [ALTINN_ROW_ID]: uuidv4(), ...question };
     if (entryIndex === -1) {
-      appendToList({ reference: group, newValue: { category: config.category, language, questions: [question] } });
+      appendToList({
+        reference: group,
+        newValue: { [ALTINN_ROW_ID]: uuidv4(), category: config.category, language, questions: [row] },
+      });
       return;
     }
     const at = (path: string) => ({ ...group, field: `${group.field}[${entryIndex}].${path}` });
     const questionIndex = entries?.[entryIndex].questions?.findIndex((q) => q?.id === question.id) ?? -1;
     if (questionIndex === -1) {
-      appendToList({ reference: at('questions'), newValue: question });
+      appendToList({ reference: at('questions'), newValue: row });
     }
     const answerChanges =
       questionIndex === -1
@@ -106,6 +109,12 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
               help={help}
               componentId={indexedId}
               labelId={labelId}
+              indicator={
+                <RequiredIndicator
+                  required={required}
+                  readOnly={readOnly}
+                />
+              }
             />
           </caption>
         )}
@@ -136,10 +145,6 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
                 role='rowheader'
               >
                 <Lang id={question.title} />
-                <RequiredIndicator
-                  required={required}
-                  readOnly={readOnly}
-                />
               </BaseTable.Cell>
               {config.options.map((option, index) => (
                 <BaseTable.Cell
@@ -171,6 +176,15 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
       </BaseTable>
     </ComponentStructureWrapper>
   );
+}
+
+/** The table's questions, in order, with the text key of each. */
+export function useQuestions(baseComponentId: string): { id: string; title: string }[] {
+  const layoutLookups = FormStore.bootstrap.useLayoutLookups();
+  return useComponentConfig(baseComponentId, 'UnstableLikert').children.map((id) => {
+    const title = layoutLookups.getComponent(id, 'UnstableLikertItem').textResourceBindings?.title;
+    return { id, title: typeof title === 'string' ? title : '' };
+  });
 }
 
 function getDividerClass(columns: CompExternal<'UnstableLikert'>['columns'], value: unknown): string | undefined {

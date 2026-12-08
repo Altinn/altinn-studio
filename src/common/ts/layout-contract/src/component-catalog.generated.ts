@@ -12649,7 +12649,7 @@ const generatedContract = {
         renderInTabs: false,
       },
       behaviors: {
-        isSummarizable: false,
+        isSummarizable: true,
         canHaveLabel: false,
         canHaveOptions: false,
         canHaveAttachments: false,

@@ -23,6 +23,7 @@ export const Config = new CG.component({
     renderInTabs: false,
   },
 })
+  .makeSummarizable()
   .addProperty(CG.common('required'))
   .addProperty(CG.common('readOnly'))
   .addTextResource(

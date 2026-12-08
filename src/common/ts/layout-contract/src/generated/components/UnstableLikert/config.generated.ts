@@ -39,7 +39,7 @@ export const componentConfig = {
     renderInTabs: false,
   },
   behaviors: {
-    isSummarizable: false,
+    isSummarizable: true,
     canHaveLabel: false,
     canHaveOptions: false,
     canHaveAttachments: false,
@@ -54,4 +54,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: d5d50c59a40ae692fec239a36d5147f0c5bb6b61187a5336434d71a27e6f82d4
+// Source hash: 277600733efc8b7b87767ec55374729749392925c0be7b01b78e5178feb2d55b

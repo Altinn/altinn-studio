@@ -7,6 +7,7 @@ import { FrontendValidationSource, ValidationMask } from 'src/features/validatio
 import { readDataFromState } from 'src/features/validation/nodeValidation/readDataFromState';
 import { UnstableLikertDef } from 'src/layout/UnstableLikert/config.def.generated';
 import { UnstableLikertComponent } from 'src/layout/UnstableLikert/UnstableLikertComponent';
+import { UnstableLikertSummary } from 'src/layout/UnstableLikert/UnstableLikertSummary';
 import { getAnswers } from 'src/layout/UnstableLikert/unstableLikertUtils';
 import { claimNonRepeatingChildren } from 'src/utils/layout/plugins/claimNonRepeatingChildren';
 import { validateDataModelBindingsAny } from 'src/utils/layout/validation/utils';
@@ -18,6 +19,7 @@ import type {
 } from 'src/layout';
 import type { IDataModelBindings } from 'src/layout/layout';
 import type { ChildClaimerProps } from 'src/layout/LayoutComponent';
+import type { Summary2Props } from 'src/layout/Summary2/SummaryComponent2/types';
 
 export class UnstableLikert extends UnstableLikertDef {
   render = forwardRef<HTMLElement, PropsFromGenericComponent<'UnstableLikert'>>(
@@ -35,6 +37,15 @@ export class UnstableLikert extends UnstableLikertDef {
       'array',
     ]);
     return errors ?? [];
+  }
+
+  // The old Summary component is deprecated, so the table is only shown in Summary2 and the PDF.
+  renderSummary(): JSX.Element | null {
+    return null;
+  }
+
+  renderSummary2(props: Summary2Props): JSX.Element | null {
+    return <UnstableLikertSummary {...props} />;
   }
 
   claimChildren(props: ChildClaimerProps<'UnstableLikert'>): void {
@@ -55,15 +66,11 @@ export class UnstableLikert extends UnstableLikertDef {
     if (!required || component.children.every((id) => answers[id])) {
       return [];
     }
-    const title = component.textResourceBindings?.title;
     return [
       {
         source: FrontendValidationSource.EmptyField,
         bindingKey: 'group',
-        message: {
-          key: 'form_filler.error_required',
-          params: [{ key: typeof title === 'string' ? title : '', makeLowerCase: true }],
-        },
+        message: { key: 'likert.error_answer_all' },
         severity: 'error',
         category: ValidationMask.Required,
       },

@@ -7,6 +7,7 @@ import type { LayoutComponent } from '../../types';
 import { getStaticBoolean, getTextKey } from '../../utils/componentUtils';
 import { getChildComponents } from '../../utils/layoutUtils';
 import { hasDividerBeforeLast } from '../../utils/likertUtils';
+import { useAppBuilder } from '../../contexts/AppBuilderContext';
 import { usePageEditing } from '../PageEditing/PageEditingContext';
 import classes from './LikertPreview.module.css';
 
@@ -24,6 +25,7 @@ export function LikertPreview({ component }: LikertPreviewProps): ReactElement {
   const { t } = useTranslation();
   const { lang } = useAppTranslation();
   const { layout } = usePageEditing();
+  const { texts } = useAppBuilder();
   const questions = getChildComponents(layout, component);
   const options: { value: string; label: string }[] = (
     Array.isArray(component.options) ? component.options : []
@@ -89,7 +91,11 @@ export function LikertPreview({ component }: LikertPreviewProps): ReactElement {
                       key={option.value}
                       className={cn({ [classes.dividerBefore]: isDividerColumn(index) })}
                     >
-                      <input type='radio' name={question.id} aria-label={option.value} />
+                      <input
+                        type='radio'
+                        name={question.id}
+                        aria-label={texts[option.label] ?? option.label}
+                      />
                     </td>
                   ))}
                 </tr>

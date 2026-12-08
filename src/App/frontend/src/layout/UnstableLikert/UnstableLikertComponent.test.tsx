@@ -46,9 +46,12 @@ describe('UnstableLikertComponent', () => {
     expect(formDataMethods.appendToList).toHaveBeenCalledWith({
       reference: { field: 'likert', dataType: defaultDataTypeMock },
       newValue: {
+        altinnRowId: expect.any(String),
         category: 'tilfredshet',
         language: 'nb',
-        questions: [{ id: 'q1', text: 'Lett å forstå', answer: '1', answerText: 'Enig' }],
+        questions: [
+          { altinnRowId: expect.any(String), id: 'q1', text: 'Lett å forstå', answer: '1', answerText: 'Enig' },
+        ],
       },
     });
   });
