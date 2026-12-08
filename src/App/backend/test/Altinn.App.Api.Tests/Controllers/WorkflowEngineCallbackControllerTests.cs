@@ -551,8 +551,7 @@ public class WorkflowEngineCallbackControllerTests
 
         var response = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(result).Value);
         Assert.True(command.Executed);
-        JsonNode handedOn = JsonNode.Parse(response.State!)!;
-        Assert.Equal(WorkflowContract.Version, handedOn[WorkflowContract.VersionProperty]!.GetValue<int>());
+        Assert.Equal(WorkflowContract.Version, ContractVersionOf(response.State));
     }
 
     /// <summary>
@@ -572,13 +571,18 @@ public class WorkflowEngineCallbackControllerTests
 
         var response = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(result).Value);
         Assert.NotNull(response.Defer);
-        JsonNode handedOn = JsonNode.Parse(response.State!)!;
-        Assert.Equal(WorkflowContract.Version, handedOn[WorkflowContract.VersionProperty]!.GetValue<int>());
+        Assert.Equal(WorkflowContract.Version, ContractVersionOf(response.State));
         var signer = setup.ServiceProvider.GetRequiredService<WorkflowStateSigner>();
         Assert.Equal(
             signer.Verify(setup.State, SigningDomain.CallbackState),
-            signer.Verify(response.State!, SigningDomain.CallbackState)
+            signer.Verify(Assert.IsType<string>(response.State), SigningDomain.CallbackState)
         );
+    }
+
+    private static int ContractVersionOf(string? envelope)
+    {
+        JsonObject parsed = Assert.IsType<JsonObject>(JsonNode.Parse(Assert.IsType<string>(envelope)));
+        return Assert.IsAssignableFrom<JsonValue>(parsed[WorkflowContract.VersionProperty]).GetValue<int>();
     }
 
     private static AppCallbackDeferral AssertLeftToANewerPod(IActionResult result, string incomingState)
@@ -1924,7 +1928,7 @@ public class WorkflowEngineCallbackControllerTests
     private static Func<WorkflowStateSigner, Instance, string> StateUnderContractVersion(string? contractVersion) =>
         (signer, instance) =>
         {
-            JsonObject envelope = JsonNode.Parse(SignDefaultState(signer, instance))!.AsObject();
+            JsonObject envelope = Assert.IsType<JsonObject>(JsonNode.Parse(SignDefaultState(signer, instance)));
             envelope.Remove(WorkflowContract.VersionProperty);
             if (contractVersion is not null)
             {

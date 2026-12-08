@@ -68,9 +68,8 @@ public class WorkflowStateSignerTests
     }
 
     /// <summary>
-    /// The engine includes the state in its fingerprint of an enqueue, and answers another fingerprint under the same
-    /// idempotency key with 409. A retried step can land on another release of the library, so the envelope holds
-    /// nothing that follows the release, such as its package version.
+    /// The envelope names the contract version and nothing else that follows the library, such as its package
+    /// version, so the releases of one contract version write the same envelope.
     /// </summary>
     [Fact]
     public void Sign_WritesNothingThatDiffersBetweenReleasesOfOneContractVersion()
@@ -80,12 +79,15 @@ public class WorkflowStateSignerTests
 
         string signed = sut.Sign(Payload, SigningDomain.CallbackState);
 
-        JsonObject envelope = JsonNode.Parse(signed)!.AsObject();
+        JsonObject envelope = Assert.IsType<JsonObject>(JsonNode.Parse(signed));
         Assert.Equal(
             [WorkflowContract.VersionProperty, "payload", "signature", "secretId"],
             envelope.Select(property => property.Key)
         );
-        Assert.Equal(WorkflowContract.Version, envelope[WorkflowContract.VersionProperty]!.GetValue<int>());
+        Assert.Equal(
+            WorkflowContract.Version,
+            Assert.IsAssignableFrom<JsonValue>(envelope[WorkflowContract.VersionProperty]).GetValue<int>()
+        );
         Assert.Equal(signed, sut.Sign(Payload, SigningDomain.CallbackState));
     }
 

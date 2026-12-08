@@ -385,7 +385,8 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
     private static AppCallbackMailbox DeliveredUnderNewerContractVersion(IServiceProvider services)
     {
         AppCallbackMailbox delivered = Delivered(services);
-        JsonObject envelope = JsonNode.Parse(delivered.Delivery!.Payload)!.AsObject();
+        AppCallbackMailboxDelivery delivery = Assert.IsType<AppCallbackMailboxDelivery>(delivered.Delivery);
+        JsonObject envelope = Assert.IsType<JsonObject>(JsonNode.Parse(delivery.Payload));
         envelope[WorkflowContract.VersionProperty] = WorkflowContract.Version + 1;
         return new AppCallbackMailbox
         {
@@ -393,9 +394,9 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
             Seq = delivered.Seq,
             Delivery = new AppCallbackMailboxDelivery
             {
-                IdempotencyKey = delivered.Delivery.IdempotencyKey,
+                IdempotencyKey = delivery.IdempotencyKey,
                 Payload = envelope.ToJsonString(),
-                AcceptedAt = delivered.Delivery.AcceptedAt,
+                AcceptedAt = delivery.AcceptedAt,
             },
         };
     }

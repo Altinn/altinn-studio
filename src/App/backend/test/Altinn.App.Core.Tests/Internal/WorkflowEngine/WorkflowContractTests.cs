@@ -144,11 +144,11 @@ public class WorkflowContractTests
     [Fact]
     public void LibraryVersion_IsThePackageVersionWithoutBuildMetadata()
     {
-        string informational = typeof(WorkflowContract)
-            .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
-            .InformationalVersion;
+        AssemblyInformationalVersionAttribute? informational =
+            typeof(WorkflowContract).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
 
-        Assert.Equal(informational.Split('+')[0], WorkflowContract.LibraryVersion);
+        Assert.NotNull(informational);
+        Assert.Equal(informational.InformationalVersion.Split('+')[0], WorkflowContract.LibraryVersion);
     }
 
     private static string Describe()
@@ -218,5 +218,5 @@ public class WorkflowContractTests
     private static string[] Lines(string text) => text.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
 
     private static string SnapshotPath(int version, [CallerFilePath] string testFile = "") =>
-        Path.Combine(Path.GetDirectoryName(testFile)!, $"WorkflowContract.v{version}.json");
+        Path.Combine(Path.GetDirectoryName(testFile) ?? ".", $"WorkflowContract.v{version}.json");
 }

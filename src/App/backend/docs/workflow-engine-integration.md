@@ -357,7 +357,8 @@ same check.
   is rolled forward or their wait budget runs out. A workflow that ran out can be resumed once the newer version runs
   again.
 - An envelope without a version, from before versions existed, runs on any pod. A version that is not a whole number
-  counts as newer, since this library always writes one.
+  counts as newer, since this library always writes one. A pod on a library version from before the check, a v9
+  preview, ignores the version and runs the step.
 - The version is outside the signature. Lowering it makes an older pod read the payload as it would have without the
   version, and raising it makes pods leave the envelope alone. Neither lets a forged payload through.
 - The check cannot protect what runs before it. The callback token and the JSON around the state are read first, so a
