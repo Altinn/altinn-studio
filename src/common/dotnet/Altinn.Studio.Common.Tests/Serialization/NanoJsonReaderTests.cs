@@ -301,4 +301,74 @@ public class NanoJsonReaderTests(ITestOutputHelper output)
         Assert.Equal("e\bnd", end.GetString());
         Assert.Equal("\"e\\bnd\"", end.ToString());
     }
+
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("42", 42)]
+    [InlineData("-17", -17)]
+    [InlineData("2147483647", int.MaxValue)]
+    [InlineData("-2147483648", int.MinValue)]
+    public void TryGetInt32_ParsesExactIntegers(string json, int expected)
+    {
+        var value = JsonValue.Parse(json, JsonReadOptions.Strict);
+
+        Assert.True(value.TryGetInt32(out int actual));
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData("1.0")]
+    [InlineData("1.5")]
+    [InlineData("1e2")]
+    [InlineData("2147483648")]
+    [InlineData("-2147483649")]
+    [InlineData("\"42\"")]
+    [InlineData("true")]
+    public void TryGetInt32_RejectsNonIntegersAndOutOfRange(string json)
+    {
+        var value = JsonValue.Parse(json);
+
+        Assert.False(value.TryGetInt32(out _));
+    }
+
+    [Fact]
+    public void GetNumber_UsesInvariantCulture()
+    {
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("nb-NO");
+            var value = JsonValue.Parse("4.5");
+
+            Assert.Equal(4.5, value.GetNumber());
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"a": 1, "a": 2}""")]
+    [InlineData("""{"a": 1,}""")]
+    [InlineData("""[1,]""")]
+    [InlineData("""{"a": 1} trailing""")]
+    [InlineData("""{"a": 01}""")]
+    [InlineData("""{"a": 1.}""")]
+    [InlineData("""{"a": 1e}""")]
+    [InlineData("""{"a": +1}""")]
+    [InlineData("{\"a\": \"line1\nline2\"}")]
+    [InlineData("{\"bad\tkey\": 1}")]
+    public void ParseStrict_RejectsInvalidJson(string json)
+    {
+        Assert.Throws<NanoJsonException>(() => JsonValue.Parse(json, JsonReadOptions.Strict));
+    }
+
+    [Fact]
+    public void ParseStrict_EnforcesMaxDepth()
+    {
+        string deeplyNested = new string('[', 100) + new string(']', 100);
+
+        Assert.Throws<NanoJsonException>(() => JsonValue.Parse(deeplyNested, JsonReadOptions.Strict));
+    }
 }
