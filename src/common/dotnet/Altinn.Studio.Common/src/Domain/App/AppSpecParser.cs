@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Text;
-using YamlDotNet.Core;
-using YamlDotNet.RepresentationModel;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -25,7 +23,7 @@ internal sealed class AppSpecParser
     private const string Requests = "requests";
     private const string Limits = "limits";
 
-    // Deeper than any valid file. The YAML library builds its tree by recursion, so a deeper file could use up the stack.
+    // Deeper than any valid file, to keep nesting bounded.
     private const int MaxDepth = 32;
 
     // The build gets the record in one environment variable and writes it in one argument, and Linux takes at most
@@ -55,12 +53,6 @@ internal sealed class AppSpecParser
 
     public static AppSpecFile.Present Read(string text)
     {
-        // YAML allows a byte order mark at the start, which the YAML library would read as part of the first key.
-        if (text.Length > 0 && text[0] == '\uFEFF')
-        {
-            text = text.Substring(1);
-        }
-
         var parser = new AppSpecParser();
         AppSpec? spec = parser.Document(text);
         if (parser._problems.Count > 0)
@@ -80,58 +72,29 @@ internal sealed class AppSpecParser
 
     private AppSpec? Document(string text)
     {
-        var stream = new YamlStream();
+        IReadOnlyList<YamlNode> documents;
         try
         {
-            if (TooDeep(text) is { } mark)
-            {
-                Add("/", p => new AppSpecProblem.TooDeep(p, (int)mark.Line, (int)mark.Column, MaxDepth));
-                return null;
-            }
-
-            using var reader = new StringReader(text);
-            stream.Load(reader);
+            documents = NanoYamlParser.ParseDocuments(text, new YamlReadOptions(maxDepth: MaxDepth));
         }
-        catch (YamlException e)
+        catch (NanoYamlException e) when (e.IsMaxDepthExceeded)
         {
-            Add("/", p => new AppSpecProblem.NotYaml(p, (int)e.Start.Line, (int)e.Start.Column, e.Message));
+            Add("/", p => new AppSpecProblem.TooDeep(p, e.Line, e.Column, MaxDepth));
+            return null;
+        }
+        catch (NanoYamlException e)
+        {
+            Add("/", p => new AppSpecProblem.NotYaml(p, e.Line, e.Column, e.Message));
             return null;
         }
 
-        if (stream.Documents.Count == 1)
+        if (documents.Count == 1)
         {
-            return Root(stream.Documents[0].RootNode);
+            return Root(documents[0]);
         }
 
-        int count = stream.Documents.Count;
+        int count = documents.Count;
         Add("/", p => count == 0 ? new AppSpecProblem.Empty(p) : new AppSpecProblem.SeveralDocuments(p, count));
-        return null;
-    }
-
-    // Where the file first nests mappings and lists deeper than MaxDepth, or null when it does not. The parser gives
-    // events one at a time, without recursion.
-    private static Mark? TooDeep(string text)
-    {
-        using var reader = new StringReader(text);
-        var parser = new Parser(reader);
-        int depth = 0;
-        while (parser.MoveNext())
-        {
-            switch (parser.Current)
-            {
-                case YamlDotNet.Core.Events.MappingStart or YamlDotNet.Core.Events.SequenceStart:
-                    if (++depth > MaxDepth)
-                    {
-                        return parser.Current.Start;
-                    }
-
-                    break;
-                case YamlDotNet.Core.Events.MappingEnd or YamlDotNet.Core.Events.SequenceEnd:
-                    depth--;
-                    break;
-            }
-        }
-
         return null;
     }
 
@@ -153,7 +116,7 @@ internal sealed class AppSpecParser
         return Mapping(specNode, "/spec") is { } spec ? Spec(spec) : null;
     }
 
-    private AppSpec? Spec(YamlMappingNode? node)
+    private AppSpec? Spec(YamlMapping? node)
     {
         const string path = "/spec";
         Dictionary<string, YamlNode> fields = node is null
@@ -199,7 +162,7 @@ internal sealed class AppSpecParser
 
         var environments = new List<EnvironmentSettings>();
         bool valid = true;
-        foreach (KeyValuePair<YamlNode, YamlNode> entry in mapping.Children)
+        foreach (YamlMappingEntry entry in mapping.Entries)
         {
             if (Key(entry.Key, path) is not { } name)
             {
@@ -314,7 +277,7 @@ internal sealed class AppSpecParser
         if (name == Single)
         {
             // It has no fields yet, so each one is a field it does not know.
-            if (mapping.Children.Count == 0)
+            if (mapping.Entries.Count == 0)
             {
                 return new HorizontalScaling.SingleInstance();
             }
@@ -488,23 +451,23 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        if (value is not YamlSequenceNode sequence)
-        {
-            Add(variantPath, p => new AppSpecProblem.NotAList(p));
-            return null;
-        }
-
         if (!Plain(value, variantPath))
         {
             return null;
         }
 
+        if (value is not YamlSequence sequence)
+        {
+            Add(variantPath, p => new AppSpecProblem.NotAList(p));
+            return null;
+        }
+
         var names = new List<string>();
         bool valid = true;
-        for (int i = 0; i < sequence.Children.Count; i++)
+        for (int i = 0; i < sequence.Items.Count; i++)
         {
             string itemPath = $"{variantPath}/{i.ToString(CultureInfo.InvariantCulture)}";
-            if (String(sequence.Children[i], itemPath) is not { } secret)
+            if (String(sequence.Items[i], itemPath) is not { } secret)
             {
                 valid = false;
             }
@@ -541,7 +504,7 @@ internal sealed class AppSpecParser
         }
 
         Dictionary<string, YamlNode> fields = Fields(mapping, path, variants);
-        if (fields.Count == 1 && fields.Count == mapping.Children.Count)
+        if (fields.Count == 1 && fields.Count == mapping.Entries.Count)
         {
             KeyValuePair<string, YamlNode> only = fields.Single();
             return (only.Key, only.Value);
@@ -555,10 +518,10 @@ internal sealed class AppSpecParser
         return null;
     }
 
-    private Dictionary<string, YamlNode> Fields(YamlMappingNode mapping, string path, params string[] known)
+    private Dictionary<string, YamlNode> Fields(YamlMapping mapping, string path, params string[] known)
     {
         var fields = new Dictionary<string, YamlNode>(StringComparer.Ordinal);
-        foreach (KeyValuePair<YamlNode, YamlNode> entry in mapping.Children)
+        foreach (YamlMappingEntry entry in mapping.Entries)
         {
             if (Key(entry.Key, path) is not { } name)
             {
@@ -579,7 +542,7 @@ internal sealed class AppSpecParser
 
     private string? Key(YamlNode node, string path)
     {
-        if (node is YamlScalarNode scalar && Plain(node, path) && Resolve(scalar).Type == ScalarType.String)
+        if (node is YamlScalar scalar && Plain(node, path) && Resolve(scalar).Type == ScalarType.String)
         {
             return scalar.Value;
         }
@@ -663,37 +626,47 @@ internal sealed class AppSpecParser
 
     private (string Text, ScalarType Type)? Scalar(YamlNode node, string path)
     {
-        if (node is not YamlScalarNode scalar)
+        if (!Plain(node, path))
+        {
+            return null;
+        }
+
+        if (node is not YamlScalar scalar)
         {
             Add(path, p => new AppSpecProblem.NotASingleValue(p));
             return null;
         }
 
-        return Plain(node, path) ? Resolve(scalar) : null;
+        return Resolve(scalar);
     }
 
-    private YamlMappingNode? Mapping(YamlNode node, string path)
+    private YamlMapping? Mapping(YamlNode node, string path)
     {
-        if (node is not YamlMappingNode mapping)
+        if (!Plain(node, path))
+        {
+            return null;
+        }
+
+        if (node is not YamlMapping mapping)
         {
             Add(path, p => new AppSpecProblem.NotAMapping(p));
             return null;
         }
 
-        return Plain(node, path) ? mapping : null;
+        return mapping;
     }
 
     // Anchors and aliases could make a small file stand for a large one, and tags could change what a value is.
     private bool Plain(YamlNode node, string path)
     {
-        if (!node.Anchor.IsEmpty)
+        if (node is YamlAlias || node.Anchor is not null)
         {
             Add(path, p => new AppSpecProblem.AnchorOrAlias(p));
             return false;
         }
 
         // The non-specific tag ! makes a scalar a string, so it is a tag too.
-        if (!node.Tag.IsEmpty)
+        if (node.Tag is not null)
         {
             Add(path, p => new AppSpecProblem.Tag(p));
             return false;
@@ -703,10 +676,10 @@ internal sealed class AppSpecParser
     }
 
     // What a scalar is by the YAML 1.2 core schema. A quoted scalar is always a string.
-    private static (string Text, ScalarType Type) Resolve(YamlScalarNode scalar)
+    private static (string Text, ScalarType Type) Resolve(YamlScalar scalar)
     {
-        string text = scalar.Value ?? string.Empty;
-        if (scalar.Style is not (ScalarStyle.Plain or ScalarStyle.Any))
+        string text = scalar.Value;
+        if (!scalar.IsPlain)
         {
             return (text, ScalarType.String);
         }
