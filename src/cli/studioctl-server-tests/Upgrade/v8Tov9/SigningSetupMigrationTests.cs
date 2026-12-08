@@ -933,13 +933,22 @@ public sealed class SigningSetupMigrationTests : IDisposable
     }
 
     [Theory]
-    [InlineData("\"minCount\": 0", "\"minCount\": 1", true)]
+    [InlineData("\"minCount\": 0", "\"minCount\": 1", true, ListTheTask)]
     // A minCount that applies in no task: the signing validator makes it apply in this one.
-    [InlineData("\"minCount\": 2", "\"minCount\": 2", false)]
+    [InlineData("\"minCount\": 2", "\"minCount\": 2", false, ListTheTask)]
+    [InlineData(
+        "\"minCount\": 0, \"maxCount\": 2",
+        "\"minCount\": 1, \"maxCount\": 2",
+        true,
+        ListTheTask + ". Its maxCount of 2 then applies in the task too"
+    )]
+    // The minCount applies in the task without the validator as well.
+    [InlineData("\"taskIds\": [\"Task_2\"], \"minCount\": 0", "\"taskIds\": [\"Task_2\"], \"minCount\": 1", true, "")]
     public async Task ATaskWithASigneeProvider_GetsTheValidator_AndATodoToCheckIt(
         string properties,
         string propertiesAfter,
-        bool setsMinCount
+        bool setsMinCount,
+        string withoutValidator
     )
     {
         var process = Process(SigningTask("Task_2", SigneeProvider));
@@ -969,7 +978,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
                 + ". The validator this turns on also requires each signature to carry a national identity number "
                 + "or an organisation number. If a validator of the app's own lets the task end with fewer "
                 + "signatures, such as some of the signees or without an optional signee, or a signee signs without "
-                + "either number, set <altinn:runDefaultValidator> to false.",
+                + $"either number, set <altinn:runDefaultValidator> to false{withoutValidator}.",
             message.Text
         );
 
@@ -2373,6 +2382,10 @@ public sealed class SigningSetupMigrationTests : IDisposable
 
     private const string RunDefaultValidator = "<altinn:runDefaultValidator>true</altinn:runDefaultValidator>";
     private const string SigneeProvider = "<altinn:signeeProviderId>founders</altinn:signeeProviderId>";
+
+    private const string ListTheTask =
+        ", and list the task in the taskIds of the data type 'signatures', with any other task that uses the data "
+        + "type, so that its minCount still requires a signature in the task";
 
     /// <summary>
     /// A data type that is app-owned and restricted, with <paramref name="properties"/> after its id and

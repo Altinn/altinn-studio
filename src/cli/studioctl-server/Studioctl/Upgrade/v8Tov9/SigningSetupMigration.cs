@@ -725,13 +725,29 @@ internal static class SigningSetupMigration
         var changes = string.Join(" and ", done);
         if (task.AddsValidator)
         {
+            // Without the validator, the minCount applies in the task only through the data type's taskIds.
+            var withoutValidator = "set <altinn:runDefaultValidator> to false";
+            if (task.Signatures.TaskIds?.Contains(task.Task.Id) is not true)
+            {
+                withoutValidator +=
+                    $", and list the task in the taskIds of the data type '{task.Signatures.Id}', with any other "
+                    + "task that uses the data type, so that its minCount still requires a signature in the task";
+                if (task.Signatures.MaxCount is > 0 and var applies)
+                {
+                    withoutValidator += string.Create(
+                        CultureInfo.InvariantCulture,
+                        $". Its maxCount of {applies} then applies in the task too"
+                    );
+                }
+            }
+
             return new UpgradeMessage(
                 $"Check signing task '{task.Task.Id}': it now requires a signature from every signee that its "
                     + $"signee provider names, and at least one signature, before the instance can move on. The "
                     + $"upgrade {changes}. The validator this turns on also requires each signature to carry a "
                     + "national identity number or an organisation number. If a validator of the app's own lets "
                     + "the task end with fewer signatures, such as some of the signees or without an optional "
-                    + "signee, or a signee signs without either number, set <altinn:runDefaultValidator> to false.",
+                    + $"signee, or a signee signs without either number, {withoutValidator}.",
                 UpgradeMessageStatus.Todo
             );
         }

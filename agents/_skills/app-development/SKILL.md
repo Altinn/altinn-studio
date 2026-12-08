@@ -95,7 +95,9 @@ unsigned. When it set `taskIds`, the data type's `maxCount` applies in the task 
 raise `maxCount` if more people sign in the task than it allows. For a task with a signee provider the upgrade also
 adds `runDefaultValidator`, which requires every signee to sign, and leaves a TODO to check the task. Ask the
 developer whether a validator of the app's own lets the task end with fewer signatures; if so, set
-`runDefaultValidator` to `false`.
+`runDefaultValidator` to `false`, and do what the TODO says about `taskIds`: without the validator, `minCount` requires
+a signature in the task only when the signature data type's `taskIds` list the task, with any other task that uses the
+data type.
 
 A signing task that does not list `sign` gets a TODO and no `minCount`, since no one could then complete it. Ask the
 developer whether anyone signs in the task. If not, a task type other than `signing` fits it. The upgrade may have
