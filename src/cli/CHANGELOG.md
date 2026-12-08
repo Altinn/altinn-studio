@@ -12,6 +12,9 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
+- `studioctl app upgrade v9` moves `Altinn.App.Clients.Fiks` to the same v9 version as `Altinn.App.Api`. Before, Fiks Arkiv apps were left on the v8 package. Run the upgrade again on apps you have already upgraded. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
+- `studioctl app upgrade v9` upgrades apps on pull request builds of the app libraries, such as `Altinn.App.Api.Experimental`, and moves them to the released packages, saying that a release has a pull request's changes only once it is merged. Before, it stopped with "Version(s) in project file ... are not supported". ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
+- `studioctl app upgrade v9` ports v8 service tasks: it adds a `DefineExecute` that runs `Execute` as one stage, has `Execute` take a `StageContext`, and changes `FailedAbortProcessNext()` to `FailedPermanent(...)`. Before, the app did not build after the upgrade. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
 
 ## [0.1.0-preview.36] - 2026-12-08
 
@@ -30,9 +33,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- `studioctl app upgrade v9` moves `Altinn.App.Clients.Fiks` to the same v9 version as `Altinn.App.Api`. Before, Fiks Arkiv apps were left on the v8 package. Run the upgrade again on apps you have already upgraded. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
-- `studioctl app upgrade v9` upgrades apps on pull request builds of the app libraries, such as `Altinn.App.Api.Experimental`, and moves them to the released packages, saying that a release has a pull request's changes only once it is merged. Before, it stopped with "Version(s) in project file ... are not supported". ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
-- `studioctl app upgrade v9` ports v8 service tasks: it adds a `DefineExecute` that runs `Execute` as one stage, has `Execute` take a `StageContext`, and changes `FailedAbortProcessNext()` to `FailedPermanent(...)`. Before, the app did not build after the upgrade. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
 - Service tasks and PDFs in local runs no longer fail when your app's `testData.json` replaces the built-in test users. Localtest knows every service owner as a party and gives a service owner's token the org's own organization number. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 
 ## [0.1.0-preview.35] - 2026-11-30
