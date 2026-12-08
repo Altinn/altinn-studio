@@ -148,14 +148,23 @@ public class WorkflowEngineStepRerunTests(ITestOutputHelper output)
         Assert.Fail($"The transition did not settle within the deadline (last seen status: {lastSeenStatus}).");
     }
 
+    /// <summary>
+    /// Asserts that each message is a whole log line, after the ones before it. Whole lines, so that an expected
+    /// value does not also match a longer one that starts with it.
+    /// </summary>
     private static void AssertInOrder(string logs, params string[] messages)
     {
-        int previousIndex = -1;
+        string[] lines = logs.Split('\n', StringSplitOptions.TrimEntries);
+        int previousLine = -1;
         foreach (string message in messages)
         {
-            int index = logs.IndexOf(message, previousIndex + 1, StringComparison.Ordinal);
-            Assert.True(index >= 0, $"Could not find '{message}' after index {previousIndex} in logs:\n{logs}");
-            previousIndex = index;
+            int line = Array.FindIndex(
+                lines,
+                previousLine + 1,
+                candidate => candidate.EndsWith($"] {message}", StringComparison.Ordinal)
+            );
+            Assert.True(line >= 0, $"Could not find '{message}' after line {previousLine} in logs:\n{logs}");
+            previousLine = line;
         }
     }
 }
