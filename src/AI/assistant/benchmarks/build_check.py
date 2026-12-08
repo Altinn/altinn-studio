@@ -31,7 +31,7 @@ BUILD_DIR = "/build/"
 # MSBuild ends each line about the project with the project's path.
 PROJECT_SUFFIX = f" [{BUILD_DIR}App.csproj]"
 # The FROM line of the stage that builds the app. Docker reads its keywords and stage names in any case.
-BUILD_STAGE =re.compile(r"^FROM\s+(\S+)\s+AS\s+build\s*$", re.IGNORECASE | re.MULTILINE)
+BUILD_STAGE = re.compile(r"^FROM\s+(\S+)\s+AS\s+build\s*$", re.IGNORECASE | re.MULTILINE)
 
 
 class BuildUnavailable(Exception):
