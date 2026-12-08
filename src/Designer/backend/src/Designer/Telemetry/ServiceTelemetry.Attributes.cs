@@ -103,6 +103,13 @@ internal static partial class ServiceTelemetry
         {
             private const string Prefix = "altinn.designer.chat_cleanup.";
 
+            public const string RepackFailed = Prefix + "repack_failed";
+            public const string RepackLooseObjects = Prefix + "repack_loose_objects";
+            public const string RepackPacks = Prefix + "repack_packs";
+            public const string RepackRemaining = Prefix + "repack_remaining";
+            public const string RepackRepositories = Prefix + "repack_repositories";
+            public const string RepackSkipped = Prefix + "repack_skipped";
+            public const string Repacked = Prefix + "repacked";
             public const string RetentionDays = Prefix + "retention_days";
             public const string ThreadsDeleted = Prefix + "threads_deleted";
         }
@@ -251,16 +258,16 @@ internal static partial class ServiceTelemetry
             public const string Candidates = Prefix + "candidates";
             public const string Deleted = Prefix + "deleted";
             public const string Failed = Prefix + "failed";
-            public const string GcCollected = Prefix + "gc_collected";
-            public const string GcFailed = Prefix + "gc_failed";
-            public const string GcLooseObjects = Prefix + "gc_loose_objects";
-            public const string GcPacks = Prefix + "gc_packs";
-            public const string GcRemaining = Prefix + "gc_remaining";
-            public const string GcRepositories = Prefix + "gc_repositories";
-            public const string GcSkipped = Prefix + "gc_skipped";
             public const string LeftoversDeleted = Prefix + "leftovers_deleted";
             public const string LeftoversFailed = Prefix + "leftovers_failed";
             public const string LeftoversRemaining = Prefix + "leftovers_remaining";
+            public const string RepackFailed = Prefix + "repack_failed";
+            public const string RepackLooseObjects = Prefix + "repack_loose_objects";
+            public const string RepackPacks = Prefix + "repack_packs";
+            public const string RepackRemaining = Prefix + "repack_remaining";
+            public const string RepackRepositories = Prefix + "repack_repositories";
+            public const string RepackSkipped = Prefix + "repack_skipped";
+            public const string Repacked = Prefix + "repacked";
             public const string RetentionDays = Prefix + "retention_days";
             public const string Skipped = Prefix + "skipped";
             public const string TimeoutMinutes = Prefix + "timeout_minutes";

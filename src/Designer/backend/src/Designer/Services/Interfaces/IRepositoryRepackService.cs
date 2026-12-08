@@ -4,7 +4,7 @@ using Altinn.Studio.Designer.Services.Models;
 
 namespace Altinn.Studio.Designer.Services.Interfaces;
 
-public interface IRepositoryGcService
+public interface IRepositoryRepackService
 {
-    Task<RepositoryGcResult> RunGcAsync(CancellationToken cancellationToken = default);
+    Task<RepositoryRepackResult> RepackAsync(CancellationToken cancellationToken = default);
 }

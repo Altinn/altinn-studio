@@ -66,7 +66,7 @@ public static class ServiceRegistration
         services.AddTransient<RepositoryCleanupCandidateProcessor>();
         services.AddTransient<RepositoryFileTimestampScanner>();
         services.AddTransient<IRepositoryDirectoryCleaner, RepositoryDirectoryCleaner>();
-        services.AddTransient<IRepositoryGcService, RepositoryGcService>();
+        services.AddTransient<IRepositoryRepackService, RepositoryRepackService>();
         services.AddSingleton<GitCommandLine>();
 
         services.AddTransient<ISourceControl, SourceControlService>();

@@ -24,7 +24,7 @@ public class RepositoryCleanupJobTests
     }
 
     [Fact]
-    public async Task Execute_DeletesInactiveRepositoriesThenRunsGc()
+    public async Task Execute_DeletesInactiveRepositoriesThenRepacks()
     {
         var calls = new List<string>();
         var cleanupService = new Mock<IRepositoryCleanupService>();
@@ -32,17 +32,17 @@ public class RepositoryCleanupJobTests
             .Setup(service => service.DeleteInactiveRepositoriesAsync(It.IsAny<CancellationToken>()))
             .Callback(() => calls.Add("cleanup"))
             .ReturnsAsync(new RepositoryCleanupResult(1, 1, 0, 0, 0, 0));
-        var gcService = new Mock<IRepositoryGcService>();
-        gcService
-            .Setup(service => service.RunGcAsync(It.IsAny<CancellationToken>()))
-            .Callback(() => calls.Add("gc"))
-            .ReturnsAsync(new RepositoryGcResult(1, 1, 0, 0, 0));
-        var job = new RepositoryCleanupJob(cleanupService.Object, gcService.Object, new SchedulingSettings());
+        var repackService = new Mock<IRepositoryRepackService>();
+        repackService
+            .Setup(service => service.RepackAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("repack"))
+            .ReturnsAsync(new RepositoryRepackResult(1, 1, 0, 0, 0));
+        var job = new RepositoryCleanupJob(cleanupService.Object, repackService.Object, new SchedulingSettings());
         var context = new Mock<IJobExecutionContext>();
         context.SetupGet(instance => instance.CancellationToken).Returns(CancellationToken.None);
 
         await job.Execute(context.Object);
 
-        Assert.Equal(["cleanup", "gc"], calls);
+        Assert.Equal(["cleanup", "repack"], calls);
     }
 }

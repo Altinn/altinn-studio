@@ -1,0 +1,225 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Altinn.Studio.Designer.Configuration;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
+using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
+using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Models;
+using Altinn.Studio.Designer.Telemetry;
+using Microsoft.Extensions.Logging;
+
+namespace Altinn.Studio.Designer.Services.Implementation;
+
+/// <summary>
+/// Repacks the local clones that have many loose objects or packs. libgit2 never packs a clone, so each commit made
+/// through Designer leaves loose objects, and on the network share every loose object a git operation reads is a
+/// round trip.
+/// </summary>
+/// <remarks>
+/// It runs <c>git repack</c> rather than <c>git gc</c>, which also rewrites refs and reflogs: git killed while it
+/// holds a ref's lock leaves the lock file behind, and no commit to that branch works until it's removed. A repack
+/// only writes new packs and deletes the loose objects and packs they replace.
+/// </remarks>
+internal sealed class RepositoryRepackService : IRepositoryRepackService
+{
+    /// <summary>
+    /// Git spreads loose objects over 256 folders by the first byte of their hash. Like <c>git gc --auto</c>, the
+    /// estimate counts one of them.
+    /// </summary>
+    private const int LooseObjectFolders = 256;
+    private const string SampledLooseObjectFolder = "17";
+
+    private readonly RepositoryCleanupSettings _settings;
+    private readonly RepositoryCleanupCandidateSource _candidateSource;
+    private readonly ILockService _lockService;
+    private readonly GitCommandLine _git;
+    private readonly ILogger<RepositoryRepackService> _logger;
+
+    public RepositoryRepackService(
+        SchedulingSettings schedulingSettings,
+        RepositoryCleanupCandidateSource candidateSource,
+        ILockService lockService,
+        GitCommandLine git,
+        ILogger<RepositoryRepackService> logger
+    )
+    {
+        _settings = schedulingSettings.RepositoryCleanup;
+        _candidateSource = candidateSource;
+        _lockService = lockService;
+        _git = git;
+        _logger = logger;
+    }
+
+    public async Task<RepositoryRepackResult> RepackAsync(CancellationToken cancellationToken = default)
+    {
+        using Activity? activity = ServiceTelemetry.Source.StartActivity($"{nameof(RepositoryRepackService)}.Repack");
+        int repositories = 0;
+        int repacked = 0;
+        int failed = 0;
+        int skipped = 0;
+        int remaining = 0;
+
+        try
+        {
+            // Only completed repacks count toward the limit, so that clones where the repack fails don't hold the others
+            // back night after night. The job's timeout bounds a run. Past the limit, clones to repack are only counted.
+            foreach (RepositoryCleanupCandidate repository in _candidateSource.FindRepositories(cancellationToken))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                repositories++;
+                if (!TryReadObjectStore(repository.RepositoryPath, out long looseObjects, out int packs))
+                {
+                    continue;
+                }
+
+                if (looseObjects <= _settings.RepackLooseObjectThreshold && packs <= _settings.RepackPackThreshold)
+                {
+                    continue;
+                }
+
+                if (repacked >= _settings.MaxRepacksPerRun)
+                {
+                    remaining++;
+                    continue;
+                }
+
+                switch (await RepackRepositoryAsync(repository, looseObjects, packs, cancellationToken))
+                {
+                    case RepackOutcome.Repacked:
+                        repacked++;
+                        break;
+                    case RepackOutcome.Failed:
+                        failed++;
+                        break;
+                    case RepackOutcome.Skipped:
+                        skipped++;
+                        break;
+                    default:
+                        throw new InvalidOperationException("Unknown repack outcome.");
+                }
+            }
+        }
+        finally
+        {
+            Activity? jobSpan = RootSpan.OfJob();
+            jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.RepackRepositories, repositories);
+            jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Repacked, repacked);
+            jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.RepackFailed, failed);
+            jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.RepackSkipped, skipped);
+            jobSpan?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.RepackRemaining, remaining);
+        }
+
+        return new RepositoryRepackResult(repositories, repacked, failed, skipped, remaining);
+    }
+
+    private async Task<RepackOutcome> RepackRepositoryAsync(
+        RepositoryCleanupCandidate repository,
+        long looseObjects,
+        int packs,
+        CancellationToken cancellationToken
+    )
+    {
+        using Activity? activity = ServiceTelemetry.Source.StartActivity(
+            $"{nameof(RepositoryRepackService)}.RepackRepository"
+        );
+        activity.SetRepository(repository.EditingContext.Org, repository.EditingContext.Repo);
+        activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.RepackLooseObjects, looseObjects);
+        activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.RepackPacks, packs);
+
+        IAsyncDisposable repositoryLock;
+        try
+        {
+            repositoryLock = await _lockService.AcquireRepoUserWideLockAsync(
+                repository.EditingContext,
+                _settings.LockTimeout,
+                cancellationToken
+            );
+        }
+        catch (TimeoutException)
+        {
+            return RepackOutcome.Skipped;
+        }
+
+        await using (repositoryLock)
+        {
+            try
+            {
+                await _git.RunAsync(
+                    repository.RepositoryPath,
+                    // Everything goes into one pack. Unreachable objects are packed too rather than dropped, and the
+                    // files that serve dumb HTTP clients are left alone.
+                    ["repack", "-a", "-d", "-n", "-q", "--keep-unreachable"],
+                    _settings.RepackTimeout,
+                    cancellationToken
+                );
+                return RepackOutcome.Repacked;
+            }
+            catch (Exception exception) when (exception is GitCommandException or TimeoutException)
+            {
+                activity?.SetStatus(ActivityStatusCode.Error);
+                activity?.AddException(exception);
+                _logger.LogWarning(
+                    exception,
+                    "Failed to repack local repository {Developer}/{Org}/{Repository}.",
+                    repository.EditingContext.Developer,
+                    repository.EditingContext.Org,
+                    repository.EditingContext.Repo
+                );
+                return RepackOutcome.Failed;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Estimates the loose objects as <c>git gc --auto</c> does, and counts the packs as git finds them: by their index,
+    /// with the pack next to it, and without the packs a <c>.keep</c> file keeps.
+    /// </summary>
+    private bool TryReadObjectStore(string repositoryPath, out long looseObjects, out int packs)
+    {
+        string objectsPath = Path.Combine(repositoryPath, ".git", "objects");
+        try
+        {
+            string samplePath = Path.Combine(objectsPath, SampledLooseObjectFolder);
+            long sampled = Directory.Exists(samplePath)
+                ? Directory.EnumerateFiles(samplePath).LongCount(path => IsLooseObjectName(Path.GetFileName(path)))
+                : 0;
+            looseObjects = sampled * LooseObjectFolders;
+
+            string packPath = Path.Combine(objectsPath, "pack");
+            packs = Directory.Exists(packPath)
+                ? Directory
+                    .EnumerateFiles(packPath, "pack-*.idx")
+                    .Count(index =>
+                        File.Exists(Path.ChangeExtension(index, ".pack"))
+                        && !File.Exists(Path.ChangeExtension(index, ".keep"))
+                    )
+                : 0;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(
+                exception,
+                "Failed to read the objects of local repository {RepositoryPath}.",
+                repositoryPath
+            );
+            looseObjects = 0;
+            packs = 0;
+            return false;
+        }
+    }
+
+    private static bool IsLooseObjectName(string fileName) =>
+        fileName.Length is 38 or 62 && fileName.All(char.IsAsciiHexDigitLower);
+
+    private enum RepackOutcome
+    {
+        Repacked,
+        Failed,
+        Skipped,
+    }
+}

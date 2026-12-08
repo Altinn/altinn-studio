@@ -204,13 +204,16 @@ public static class SchedulingDependencyInjectionExtensions
             MaximumTimerDelayMinutes,
             $"{sectionPath}:{nameof(settings.JobTimeoutMinutes)}"
         );
-        ValidatePositive(settings.GcAutoThreshold, $"{sectionPath}:{nameof(settings.GcAutoThreshold)}");
-        ValidatePositive(settings.GcAutoPackLimit, $"{sectionPath}:{nameof(settings.GcAutoPackLimit)}");
-        ValidatePositive(settings.MaxGcPerRun, $"{sectionPath}:{nameof(settings.MaxGcPerRun)}");
+        ValidatePositive(
+            settings.RepackLooseObjectThreshold,
+            $"{sectionPath}:{nameof(settings.RepackLooseObjectThreshold)}"
+        );
+        ValidatePositive(settings.RepackPackThreshold, $"{sectionPath}:{nameof(settings.RepackPackThreshold)}");
+        ValidatePositive(settings.MaxRepacksPerRun, $"{sectionPath}:{nameof(settings.MaxRepacksPerRun)}");
         ValidateRange(
-            settings.GcTimeoutMinutes,
+            settings.RepackTimeoutMinutes,
             MaximumTimerDelayMinutes,
-            $"{sectionPath}:{nameof(settings.GcTimeoutMinutes)}"
+            $"{sectionPath}:{nameof(settings.RepackTimeoutMinutes)}"
         );
         if (!CronExpression.IsValidExpression(settings.CronExpression))
         {

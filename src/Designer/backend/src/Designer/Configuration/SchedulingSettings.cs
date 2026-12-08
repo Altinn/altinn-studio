@@ -49,26 +49,26 @@ public class RepositoryCleanupSettings
     public string CronExpression { get; set; } = "0 0 0 * * ?";
 
     /// <summary>
-    /// Git's <c>gc.auto</c> for the clones: how many loose objects a clone has before the cleanup runs git gc in it.
-    /// Git's own default, 6700, suits a local disk. On a network share each loose object costs a round trip.
+    /// How many loose objects a clone has before the cleanup repacks it. Git's own threshold for packing, its
+    /// <c>gc.auto</c> of 6700, suits a local disk. On a network share each loose object costs a round trip.
     /// </summary>
-    public int GcAutoThreshold { get; set; } = 256;
+    public int RepackLooseObjectThreshold { get; set; } = 256;
 
     /// <summary>
-    /// Git's <c>gc.autoPackLimit</c> for the clones: how many packs a clone has before the cleanup runs git gc in it.
+    /// How many packs a clone has before the cleanup repacks it into one.
     /// </summary>
-    public int GcAutoPackLimit { get; set; } = 10;
+    public int RepackPackThreshold { get; set; } = 10;
 
     /// <summary>
-    /// How many clones one run runs git gc in at most.
+    /// How many clones one run repacks at most.
     /// </summary>
-    public int MaxGcPerRun { get; set; } = 50;
-    public int GcTimeoutMinutes { get; set; } = 30;
+    public int MaxRepacksPerRun { get; set; } = 50;
+    public int RepackTimeoutMinutes { get; set; } = 30;
 
     public TimeSpan RetentionPeriod => TimeSpan.FromDays(RetentionDays);
     public TimeSpan LeftoverGracePeriod => TimeSpan.FromHours(LeftoverGracePeriodHours);
     public TimeSpan LockTimeout => TimeSpan.FromSeconds(LockTimeoutSeconds);
     public TimeSpan JobTimeout => TimeSpan.FromMinutes(JobTimeoutMinutes);
     public TimeSpan DeletionRetryDelay => TimeSpan.FromMilliseconds(DeletionRetryDelayMilliseconds);
-    public TimeSpan GcTimeout => TimeSpan.FromMinutes(GcTimeoutMinutes);
+    public TimeSpan RepackTimeout => TimeSpan.FromMinutes(RepackTimeoutMinutes);
 }

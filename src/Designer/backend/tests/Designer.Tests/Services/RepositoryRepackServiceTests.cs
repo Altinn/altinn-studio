@@ -20,20 +20,20 @@ using Signature = LibGit2Sharp.Signature;
 
 namespace Designer.Tests.Services;
 
-public sealed class RepositoryGcServiceTests : IDisposable
+public sealed class RepositoryRepackServiceTests : IDisposable
 {
     private readonly string _rootDirectory = Directory.CreateTempSubdirectory().FullName;
 
     [Fact]
-    public async Task RunGcAsync_PacksAClonePastTheThreshold()
+    public async Task RepackAsync_PacksAClonePastTheThreshold()
     {
         string repositoryPath = CreateRepositoryWithLooseObjects("many-objects", looseObjectsInSample: 2);
         string headCommit = ReadHeadCommit(repositoryPath);
-        RepositoryGcService service = CreateService(CreateSettings());
+        RepositoryRepackService service = CreateService(CreateSettings());
 
-        RepositoryGcResult result = await service.RunGcAsync();
+        RepositoryRepackResult result = await service.RepackAsync();
 
-        Assert.Equal(new RepositoryGcResult(1, 1, 0, 0, 0), result);
+        Assert.Equal(new RepositoryRepackResult(1, 1, 0, 0, 0), result);
         Assert.Equal(0, CountLooseObjects(repositoryPath));
         Assert.Single(Directory.GetFiles(Path.Combine(repositoryPath, ".git", "objects", "pack"), "*.pack"));
         using var repository = new Repository(repositoryPath);
@@ -42,37 +42,55 @@ public sealed class RepositoryGcServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RunGcAsync_LeavesAClonePastNeitherThreshold()
+    public async Task RepackAsync_LeavesAClonePastNeitherThreshold()
     {
         string repositoryPath = CreateRepositoryWithLooseObjects("few-objects", looseObjectsInSample: 1);
         int looseObjects = CountLooseObjects(repositoryPath);
-        RepositoryGcService service = CreateService(CreateSettings());
+        RepositoryRepackService service = CreateService(CreateSettings());
 
-        RepositoryGcResult result = await service.RunGcAsync();
+        RepositoryRepackResult result = await service.RepackAsync();
 
-        Assert.Equal(new RepositoryGcResult(1, 0, 0, 0, 0), result);
+        Assert.Equal(new RepositoryRepackResult(1, 0, 0, 0, 0), result);
         Assert.Equal(looseObjects, CountLooseObjects(repositoryPath));
     }
 
     [Fact]
-    public async Task RunGcAsync_PacksAClonePastThePackLimit()
+    public async Task RepackAsync_PacksAClonePastThePackLimit()
     {
         string repositoryPath = CreateRepositoryWithLooseObjects("many-packs", looseObjectsInSample: 1);
         SchedulingSettings settings = CreateSettings();
-        for (int pack = 0; pack <= settings.RepositoryCleanup.GcAutoPackLimit; pack++)
+        for (int pack = 0; pack <= settings.RepositoryCleanup.RepackPackThreshold; pack++)
         {
             AddCommitInItsOwnPack(repositoryPath, pack);
         }
-        RepositoryGcService service = CreateService(settings);
+        RepositoryRepackService service = CreateService(settings);
 
-        RepositoryGcResult result = await service.RunGcAsync();
+        RepositoryRepackResult result = await service.RepackAsync();
 
-        Assert.Equal(new RepositoryGcResult(1, 1, 0, 0, 0), result);
+        Assert.Equal(new RepositoryRepackResult(1, 1, 0, 0, 0), result);
         Assert.Single(Directory.GetFiles(Path.Combine(repositoryPath, ".git", "objects", "pack"), "*.pack"));
     }
 
     [Fact]
-    public async Task RunGcAsync_SkipsALockedClone()
+    public async Task RepackAsync_DoesNotCountPackFilesWithoutAnIndex()
+    {
+        string repositoryPath = CreateRepositoryWithLooseObjects("orphan-packs", looseObjectsInSample: 1);
+        SchedulingSettings settings = CreateSettings();
+        string packPath = Path.Combine(repositoryPath, ".git", "objects", "pack");
+        Directory.CreateDirectory(packPath);
+        for (int pack = 0; pack <= settings.RepositoryCleanup.RepackPackThreshold; pack++)
+        {
+            File.WriteAllText(Path.Combine(packPath, $"pack-{pack:x40}.pack"), "");
+        }
+        RepositoryRepackService service = CreateService(settings);
+
+        RepositoryRepackResult result = await service.RepackAsync();
+
+        Assert.Equal(new RepositoryRepackResult(1, 0, 0, 0, 0), result);
+    }
+
+    [Fact]
+    public async Task RepackAsync_SkipsALockedClone()
     {
         string repositoryPath = CreateRepositoryWithLooseObjects("locked", looseObjectsInSample: 2);
         int looseObjects = CountLooseObjects(repositoryPath);
@@ -86,39 +104,39 @@ public sealed class RepositoryGcServiceTests : IDisposable
                 )
             )
             .ThrowsAsync(new TimeoutException());
-        RepositoryGcService service = CreateService(CreateSettings(), lockService.Object);
+        RepositoryRepackService service = CreateService(CreateSettings(), lockService.Object);
 
-        RepositoryGcResult result = await service.RunGcAsync();
+        RepositoryRepackResult result = await service.RepackAsync();
 
-        Assert.Equal(new RepositoryGcResult(1, 0, 0, 1, 0), result);
+        Assert.Equal(new RepositoryRepackResult(1, 0, 0, 1, 0), result);
         Assert.Equal(looseObjects, CountLooseObjects(repositoryPath));
     }
 
     [Fact]
-    public async Task RunGcAsync_CountsClonesPastTheRunLimit()
+    public async Task RepackAsync_CountsClonesPastTheRunLimit()
     {
         CreateRepositoryWithLooseObjects("first", looseObjectsInSample: 2);
         CreateRepositoryWithLooseObjects("second", looseObjectsInSample: 2);
         SchedulingSettings settings = CreateSettings();
-        settings.RepositoryCleanup.MaxGcPerRun = 1;
-        RepositoryGcService service = CreateService(settings);
+        settings.RepositoryCleanup.MaxRepacksPerRun = 1;
+        RepositoryRepackService service = CreateService(settings);
 
-        RepositoryGcResult result = await service.RunGcAsync();
+        RepositoryRepackResult result = await service.RepackAsync();
 
-        Assert.Equal(new RepositoryGcResult(2, 1, 0, 0, 1), result);
+        Assert.Equal(new RepositoryRepackResult(2, 1, 0, 0, 1), result);
     }
 
     [Fact]
-    public async Task RunGcAsync_CountsAFailedGcAndGoesOn()
+    public async Task RepackAsync_CountsAFailedRepackAndGoesOn()
     {
         string brokenRepository = CreateRepositoryWithLooseObjects("broken", looseObjectsInSample: 2);
         File.AppendAllText(Path.Combine(brokenRepository, ".git", "config"), "\n[[not a section\n");
         string goodRepository = CreateRepositoryWithLooseObjects("good", looseObjectsInSample: 2);
-        RepositoryGcService service = CreateService(CreateSettings());
+        RepositoryRepackService service = CreateService(CreateSettings());
 
-        RepositoryGcResult result = await service.RunGcAsync();
+        RepositoryRepackResult result = await service.RepackAsync();
 
-        Assert.Equal(new RepositoryGcResult(2, 1, 1, 0, 0), result);
+        Assert.Equal(new RepositoryRepackResult(2, 1, 1, 0, 0), result);
         Assert.Equal(0, CountLooseObjects(goodRepository));
     }
 
@@ -132,15 +150,15 @@ public sealed class RepositoryGcServiceTests : IDisposable
         {
             RepositoryCleanup = new RepositoryCleanupSettings
             {
-                GcAutoThreshold = 256,
-                GcAutoPackLimit = 3,
-                MaxGcPerRun = 10,
-                GcTimeoutMinutes = 1,
+                RepackLooseObjectThreshold = 256,
+                RepackPackThreshold = 3,
+                MaxRepacksPerRun = 10,
+                RepackTimeoutMinutes = 1,
                 LockTimeoutSeconds = 1,
             },
         };
 
-    private RepositoryGcService CreateService(SchedulingSettings settings, ILockService lockService = null)
+    private RepositoryRepackService CreateService(SchedulingSettings settings, ILockService lockService = null)
     {
         if (lockService is null)
         {
@@ -155,12 +173,12 @@ public sealed class RepositoryGcServiceTests : IDisposable
             new RepositoryFileTimestampScanner(NullLogger<RepositoryFileTimestampScanner>.Instance),
             NullLogger<RepositoryCleanupCandidateSource>.Instance
         );
-        return new RepositoryGcService(
+        return new RepositoryRepackService(
             settings,
             candidateSource,
             lockService,
             new GitCommandLine(),
-            NullLogger<RepositoryGcService>.Instance
+            NullLogger<RepositoryRepackService>.Instance
         );
     }
 
