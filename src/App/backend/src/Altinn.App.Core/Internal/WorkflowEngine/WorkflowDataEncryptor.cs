@@ -33,6 +33,12 @@ internal enum WorkflowDataKind
 /// retried enqueue rebuilds the payload. A random nonce would make that retry a conflict. An equal nonce only ever
 /// comes with an equal plaintext, so reusing it reveals no more than that two values are the same.
 /// </para>
+/// <para>
+/// So that a retry also encrypts under the same code, encryption uses the newest code that has been issued for at
+/// least <see cref="CodeSettleTime"/>, by which time every pod has loaded it, and all pods switch at the same moment.
+/// A retry that still crosses the switch, or a change of the setting, is answered by
+/// <see cref="EarlierWriters"/>.
+/// </para>
 /// </remarks>
 internal sealed class WorkflowDataEncryptor
 {
@@ -42,11 +48,21 @@ internal sealed class WorkflowDataEncryptor
     private const int NonceSize = 12;
     private const int TagSize = 16;
 
+    /// <summary>
+    /// How long a new code waits before encryption uses it: far longer than a mounted secret takes to reach every pod.
+    /// </summary>
+    internal static readonly TimeSpan CodeSettleTime = TimeSpan.FromHours(1);
+
     // Same skew as WorkflowStateSigner, so an encrypted value fails together with the state and the callback token.
     private static readonly TimeSpan _clockSkew = TimeSpan.FromMinutes(5);
 
+    // A request written up to a few minutes ago used one of these: the current code, the one before it, or the next
+    // one on a pod whose clock runs ahead.
+    private const int CodesAnEarlierWriterMayHaveUsed = 3;
+
     private readonly IWorkflowCallbackSecretProvider _secretProvider;
     private readonly TimeProvider _timeProvider;
+    private readonly AppCode? _pinnedCode;
 
     public WorkflowDataEncryptor(
         IWorkflowCallbackSecretProvider secretProvider,
@@ -62,6 +78,19 @@ internal sealed class WorkflowDataEncryptor
             appSettings.Value.EncryptWorkflowEngineData
             ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment)
                 is not (HostingEnvironment.Development or HostingEnvironment.Staging);
+    }
+
+    private WorkflowDataEncryptor(
+        IWorkflowCallbackSecretProvider secretProvider,
+        TimeProvider timeProvider,
+        bool encryptsOnWrite,
+        AppCode? pinnedCode
+    )
+    {
+        _secretProvider = secretProvider;
+        _timeProvider = timeProvider;
+        EncryptsOnWrite = encryptsOnWrite;
+        _pinnedCode = pinnedCode;
     }
 
     /// <summary>Whether <see cref="Protect"/> encrypts.</summary>
@@ -88,9 +117,51 @@ internal sealed class WorkflowDataEncryptor
     public static bool IsEncrypted(string value) => value.StartsWith(Marker, StringComparison.Ordinal);
 
     /// <summary>
+    /// Encryptors that write as another pod of this app may have written a few minutes ago: under another recent code,
+    /// or with the setting the other way. Rebuilding a request with each of them reproduces the bytes an earlier
+    /// attempt sent, so a retry the engine refused as a conflict can be matched to it.
+    /// </summary>
+    public IEnumerable<WorkflowDataEncryptor> EarlierWriters()
+    {
+        AppCode? current = EncryptsOnWrite ? CurrentCode() : null;
+        if (current is not null)
+            yield return new WorkflowDataEncryptor(_secretProvider, _timeProvider, encryptsOnWrite: false, null);
+
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        IEnumerable<AppCode> recent = _secretProvider
+            .GetValidationSecrets()
+            .Where(c => c.ExpiresAt > now)
+            .OrderByDescending(c => c.IssuedAt)
+            .Take(CodesAnEarlierWriterMayHaveUsed);
+        foreach (AppCode code in recent)
+        {
+            if (code.Id != current?.Id)
+                yield return new WorkflowDataEncryptor(_secretProvider, _timeProvider, encryptsOnWrite: true, code);
+        }
+    }
+
+    /// <summary>
+    /// The newest code issued at least <see cref="CodeSettleTime"/> ago, or the signing code while none is, such as
+    /// right after the app's first code was issued.
+    /// </summary>
+    private AppCode CurrentCode()
+    {
+        if (_pinnedCode is not null)
+            return _pinnedCode;
+
+        AppCode signing = _secretProvider.GetSigningSecret();
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        return _secretProvider
+                .GetValidationSecrets()
+                .Where(c => c.ExpiresAt > now && c.IssuedAt <= now - CodeSettleTime)
+                .MaxBy(c => c.IssuedAt)
+            ?? signing;
+    }
+
+    /// <summary>
     /// <c>enc.v1.{base64url(code id)}.{base64url(nonce ‖ ciphertext ‖ tag)}</c>, AES-256-GCM under a key derived from
-    /// the current signing code, with everything before the ciphertext as associated data. The nonce is the first bytes
-    /// of an HMAC-SHA256 of the header and plaintext, under a key of its own.
+    /// the current code (see <see cref="CodeSettleTime"/>), with everything before the ciphertext as associated data.
+    /// The nonce is the first bytes of an HMAC-SHA256 of the header and plaintext, under a key of its own.
     /// </summary>
     /// <param name="plaintext">The value to encrypt.</param>
     /// <param name="kind">What the value is.</param>
@@ -101,7 +172,7 @@ internal sealed class WorkflowDataEncryptor
     /// </param>
     public string Encrypt(string plaintext, WorkflowDataKind kind, string? binding = null)
     {
-        AppCode code = _secretProvider.GetSigningSecret();
+        AppCode code = CurrentCode();
         string header = $"{Marker}{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(code.Id))}.";
 
         byte[] plainBytes = Encoding.UTF8.GetBytes(plaintext);

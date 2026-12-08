@@ -72,16 +72,16 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     ) =>
         EnqueueAndWaitForWorkflow(
             instance,
-            () =>
-                CreateWorkflowEnqueueEnvelope(
+            factory =>
+                factory.CreateChainInitiating(
                     instance,
                     processStateChange,
                     CreateProcessNextIdempotencyKey(instance, instanceVersions),
                     state,
-                    isInstantiation,
-                    prefill,
-                    notification,
-                    language
+                    isInstantiation: isInstantiation,
+                    prefill: prefill,
+                    notification: notification,
+                    language: language
                 ),
             cancellationToken
         );
@@ -96,8 +96,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     ) =>
         EnqueueAndWaitForWorkflow(
             instance,
-            () =>
-                _processNextRequestFactory.CreateAcquire(
+            factory =>
+                factory.CreateAcquire(
                     instance,
                     processStateChange,
                     state,
@@ -108,18 +108,18 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         );
 
     /// <param name="instance">The instance the workflow is enqueued for.</param>
-    /// <param name="createEnvelope">Builds the enqueue request.</param>
+    /// <param name="createEnvelope">Builds the enqueue request with the factory it is given.</param>
     /// <param name="cancellationToken">Cancels the enqueue and the wait.</param>
     internal async Task<ProcessNextWorkflowResult> EnqueueAndWaitForWorkflow(
         Instance instance,
-        Func<Task<WorkflowEnqueueEnvelope>> createEnvelope,
+        Func<ProcessNextRequestFactory, Task<WorkflowEnqueueEnvelope>> createEnvelope,
         CancellationToken cancellationToken
     )
     {
         WorkflowEnqueueEnvelope bundle;
         try
         {
-            bundle = await createEnvelope();
+            bundle = await createEnvelope(_processNextRequestFactory);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -140,7 +140,12 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         Guid enqueuedWorkflowId;
         try
         {
-            (enqueuedWorkflowId, _) = await EnqueueWorkflowEnvelope(bundle, collectionKey, cancellationToken);
+            enqueuedWorkflowId = await EnqueueOrJoinAnEarlierAttempt(
+                bundle,
+                createEnvelope,
+                collectionKey,
+                cancellationToken
+            );
         }
         catch (Exception exception) when (IsDefinitiveNotAccepted(exception, out HttpStatusCode? statusCode))
         {
@@ -400,26 +405,38 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         }
     }
 
-    private Task<WorkflowEnqueueEnvelope> CreateWorkflowEnqueueEnvelope(
-        Instance instance,
-        ProcessStateChange processStateChange,
-        string idempotencyKey,
-        string? state = null,
-        bool isInstantiation = false,
-        Dictionary<string, string>? prefill = null,
-        InstantiationNotification? notification = null,
-        string? language = null
-    ) =>
-        _processNextRequestFactory.CreateChainInitiating(
-            instance,
-            processStateChange,
-            idempotencyKey,
-            state,
-            isInstantiation: isInstantiation,
-            prefill: prefill,
-            notification: notification,
-            language: language
-        );
+    /// <summary>
+    /// Enqueues the request. On a conflict, an earlier attempt under the same key may have been accepted with its
+    /// answer lost, from a pod that encrypted the payloads under another code or with the setting the other way, which
+    /// the engine fingerprints as a different request. The request is then rebuilt as each such pod would have built
+    /// it, and the one that reproduces the earlier attempt joins its workflow. A conflict none of them reproduces is a
+    /// different transition and is rethrown.
+    /// </summary>
+    private async Task<Guid> EnqueueOrJoinAnEarlierAttempt(
+        WorkflowEnqueueEnvelope bundle,
+        Func<ProcessNextRequestFactory, Task<WorkflowEnqueueEnvelope>> createEnvelope,
+        string collectionKey,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            return (await EnqueueWorkflowEnvelope(bundle, collectionKey, cancellationToken)).WorkflowId;
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
+        {
+            foreach (ProcessNextRequestFactory earlierWriter in _processNextRequestFactory.EarlierWriters())
+            {
+                WorkflowEnqueueEnvelope rebuilt = await createEnvelope(earlierWriter);
+                try
+                {
+                    return (await EnqueueWorkflowEnvelope(rebuilt, collectionKey, cancellationToken)).WorkflowId;
+                }
+                catch (HttpRequestException again) when (again.StatusCode == HttpStatusCode.Conflict) { }
+            }
+            throw;
+        }
+    }
 
     private async Task<(Guid WorkflowId, string? CollectionKey)> EnqueueWorkflowEnvelope(
         WorkflowEnqueueEnvelope bundle,

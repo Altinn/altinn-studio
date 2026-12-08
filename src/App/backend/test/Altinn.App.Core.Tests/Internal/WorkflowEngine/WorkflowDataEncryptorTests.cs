@@ -177,6 +177,74 @@ public class WorkflowDataEncryptorTests
         Assert.Equal(Plaintext, encryptor.Protect(Plaintext, WorkflowDataKind.CallbackState));
     }
 
+    [Fact]
+    public void Encrypt_UsesANewCodeOnlyOnceItHasSettled()
+    {
+        AppCode fresh = new()
+        {
+            Id = "code-3",
+            Code = "fresh-code-long-enough-for-hmac",
+            IssuedAt = _now.AddMinutes(-30),
+            ExpiresAt = _now.AddDays(365),
+        };
+
+        string beforeSettled = Create(signing: fresh, validation: [fresh, _current])
+            .Encrypt(Plaintext, WorkflowDataKind.CommandPayload);
+        string afterSettled = Create(
+                signing: fresh,
+                validation: [fresh, _current],
+                now: fresh.IssuedAt + WorkflowDataEncryptor.CodeSettleTime
+            )
+            .Encrypt(Plaintext, WorkflowDataKind.CommandPayload);
+
+        Assert.Equal(_current.Id, CodeId(beforeSettled));
+        Assert.Equal(fresh.Id, CodeId(afterSettled));
+    }
+
+    [Fact]
+    public void Encrypt_OnlyCodeNotSettledYet_UsesTheSigningCode()
+    {
+        AppCode fresh = new()
+        {
+            Id = "code-1",
+            Code = "only-code-long-enough-for-hmac",
+            IssuedAt = _now.AddMinutes(-1),
+            ExpiresAt = _now.AddDays(365),
+        };
+
+        string encrypted = Create(signing: fresh, validation: [fresh])
+            .Encrypt(Plaintext, WorkflowDataKind.CallbackState);
+
+        Assert.Equal(fresh.Id, CodeId(encrypted));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EarlierWriters_IncludeEveryOtherWayARecentPodWrote(bool encrypt)
+    {
+        WorkflowDataEncryptor encryptor = Create(
+            signing: _current,
+            validation: [_current, _previous],
+            encrypt: encrypt
+        );
+        string mine = encryptor.Protect(Plaintext, WorkflowDataKind.CommandPayload);
+        string[] others =
+        [
+            Plaintext,
+            Create(signing: _current, validation: [_current]).Encrypt(Plaintext, WorkflowDataKind.CommandPayload),
+            Create(signing: _previous, validation: [_previous]).Encrypt(Plaintext, WorkflowDataKind.CommandPayload),
+        ];
+
+        string[] written =
+        [
+            .. encryptor.EarlierWriters().Select(w => w.Protect(Plaintext, WorkflowDataKind.CommandPayload)),
+        ];
+
+        Assert.DoesNotContain(mine, written);
+        Assert.Equal(others.Where(o => o != mine).Order(StringComparer.Ordinal), written.Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [InlineData("enc.v1.hello")]
     [InlineData("enc.v1.a.b")]
@@ -254,6 +322,16 @@ public class WorkflowDataEncryptorTests
         Assert.Equal(
             JsonSerializer.Serialize(step.ToStepRequest(resolver, encryptor).Command),
             JsonSerializer.Serialize(step.ToStepRequest(resolver, encryptor).Command)
+        );
+    }
+
+    private static string CodeId(string encrypted)
+    {
+        int separator = encrypted.IndexOf('.', WorkflowDataEncryptor.Marker.Length);
+        return System.Text.Encoding.UTF8.GetString(
+            System.Buffers.Text.Base64Url.DecodeFromChars(
+                encrypted.AsSpan(WorkflowDataEncryptor.Marker.Length, separator - WorkflowDataEncryptor.Marker.Length)
+            )
         );
     }
 

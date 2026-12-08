@@ -192,10 +192,12 @@ engine reads stays readable: the request context with the acting user, labels, d
 forwarded message counts against the engine's mailbox size limit encrypted, which makes it about a third larger.
 
 The same plaintext encrypts to the same value under the same app code, so a retried enqueue still matches the
-fingerprint the engine stored for its idempotency key. A key rotation or a change of the setting between an enqueue
-whose answer was lost and its retry changes the fingerprint. A callback's enqueue then finds the workflow the first
-attempt enqueued, but a user's retried process-next is told its transition was not accepted, though that transition
-still runs.
+fingerprint the engine stored for its idempotency key. Encryption uses the newest app code only once it has been issued
+for an hour, so every pod has loaded it and all pods switch at the same moment. A retry can still land on a pod that
+encrypts differently: across that switch, or during a deploy that changes the setting. When the engine refuses a
+process-next as a conflict, the app rebuilds the request as such a pod would have built it, under each recent code and
+in plain form, and joins the workflow whose request one of them reproduces. A callback's enqueue finds the workflow the
+first attempt enqueued by its labels instead.
 
 Only writing follows the setting. The app recognizes an encrypted value by its `enc.v1.` prefix and reads plain ones
 too, so turning it on or off does not break workflows in flight. A plain value that already starts with `enc.v1.` is

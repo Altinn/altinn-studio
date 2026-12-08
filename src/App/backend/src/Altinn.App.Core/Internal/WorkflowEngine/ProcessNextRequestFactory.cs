@@ -137,6 +137,25 @@ internal sealed class ProcessNextRequestFactory
         _appMetadata = appMetadata;
     }
 
+    private ProcessNextRequestFactory(ProcessNextRequestFactory other, WorkflowDataEncryptor encryptor)
+    {
+        _appImplementationFactory = other._appImplementationFactory;
+        _authenticationContext = other._authenticationContext;
+        _appIdentifier = other._appIdentifier;
+        _appSettings = other._appSettings;
+        _callbackTokenGenerator = other._callbackTokenGenerator;
+        _stepOptionsResolver = other._stepOptionsResolver;
+        _encryptor = encryptor;
+        _appMetadata = other._appMetadata;
+    }
+
+    /// <summary>
+    /// The factories that build a request as another pod of this app may have built it a few minutes ago.
+    /// </summary>
+    /// <remarks>See <see cref="WorkflowDataEncryptor.EarlierWriters"/>.</remarks>
+    internal IEnumerable<ProcessNextRequestFactory> EarlierWriters() =>
+        _encryptor.EarlierWriters().Select(encryptor => new ProcessNextRequestFactory(this, encryptor));
+
     /// <summary>
     /// Creates a WorkflowEnqueueEnvelope from the process state change.
     /// The bundle contains the request body plus the metadata (namespace, idempotency key,

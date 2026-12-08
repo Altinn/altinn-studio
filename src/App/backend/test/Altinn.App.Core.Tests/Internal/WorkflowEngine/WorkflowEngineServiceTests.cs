@@ -4,6 +4,7 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -21,6 +22,7 @@ using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -383,7 +385,7 @@ public class WorkflowEngineServiceTests
         var service = CreateService(client, Mock.Of<IInstanceClientWithStorageMetadata>());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.EnqueueAndWaitForWorkflow(instance, () => Task.FromResult(envelope), CancellationToken.None)
+            service.EnqueueAndWaitForWorkflow(instance, _ => Task.FromResult(envelope), CancellationToken.None)
         );
         client.VerifyNoOtherCalls();
     }
@@ -557,17 +559,19 @@ public class WorkflowEngineServiceTests
         await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
             firstActorService.EnqueueAndWaitForInitialProcessState(instance, versions, firstTransition)
         );
+        int secondActorsFirstRequest = requests.Count;
         await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
             secondActorService.EnqueueAndWaitForInitialProcessState(instance, versions, secondTransition)
         );
 
-        Assert.Equal(2, keys.Count);
-        Assert.Equal(keys[0], keys[1]);
+        WorkflowEnqueueRequest first = requests[0];
+        WorkflowEnqueueRequest second = requests[secondActorsFirstRequest];
+        Assert.Single(keys.Distinct(StringComparer.Ordinal));
         Assert.Equal($"process-next-operation-{new InstanceIdentifier(instance).InstanceGuid:N}-9", keys[0]);
-        Assert.NotEqual(JsonSerializer.Serialize(requests[0]), JsonSerializer.Serialize(requests[1]));
+        Assert.NotEqual(JsonSerializer.Serialize(first), JsonSerializer.Serialize(second));
         Assert.NotEqual(
-            requests[0].Context!.Value.GetProperty("actor").GetProperty("userId").GetInt32(),
-            requests[1].Context!.Value.GetProperty("actor").GetProperty("userId").GetInt32()
+            first.Context!.Value.GetProperty("actor").GetProperty("userId").GetInt32(),
+            second.Context!.Value.GetProperty("actor").GetProperty("userId").GetInt32()
         );
     }
 
@@ -693,6 +697,162 @@ public class WorkflowEngineServiceTests
         Assert.Single(keys.Distinct(StringComparer.Ordinal));
         Assert.Equal($"process-next-operation-{instanceGuid:N}-17", keys[0]);
         Assert.All(requests, request => Assert.False(request.Context!.Value.TryGetProperty("lockToken", out _)));
+    }
+
+    public static TheoryData<string> EarlierAttemptWriters => ["before-rotation", "setting-off", "setting-on"];
+
+    /// <summary>
+    /// The first attempt is accepted but its answer is lost, and the retry runs on a pod that encrypts differently:
+    /// after the code rotated, or with the setting the other way during a deploy. The engine refuses any request under
+    /// the key whose commands differ from the first, as it fingerprints them, so the retry must reproduce them.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EarlierAttemptWriters))]
+    public async Task EnqueueAndWaitForProcessNext_RetryOnAPodThatEncryptsDifferently_JoinsTheAcceptedAttempt(
+        string earlierAttempt
+    )
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        Guid workflowId = Guid.NewGuid();
+        var instance = CreateInstance(instanceGuid);
+        var versions = new StorageVersionMetadata(InstanceVersion: 17, ProcessStateVersion: 5);
+        var refreshedInstance = CreateInstanceOnTask("Task_2", instanceGuid);
+        var refreshedVersions = new StorageVersionMetadata(InstanceVersion: 18, ProcessStateVersion: 6);
+        ProcessStateChange transition = CreateProcessStateChange(instance);
+        string collectionKey = instanceGuid.ToString();
+
+        DateTimeOffset now = new(2026, 12, 8, 12, 0, 0, TimeSpan.Zero);
+        AppCode previousCode = new()
+        {
+            Id = "previous",
+            Code = "previous-code-long-enough-for-hmac",
+            IssuedAt = now.AddDays(-24),
+            ExpiresAt = now.AddDays(340),
+        };
+        AppCode newCode = new()
+        {
+            Id = "new",
+            Code = "new-code-long-enough-for-hmac",
+            IssuedAt = now - WorkflowDataEncryptor.CodeSettleTime - TimeSpan.FromSeconds(1),
+            ExpiresAt = now.AddDays(364),
+        };
+        WorkflowDataEncryptor retryingPod = CreateEncryptor([newCode, previousCode], encrypt: true, now);
+        WorkflowDataEncryptor firstPod = earlierAttempt switch
+        {
+            "before-rotation" => CreateEncryptor([newCode, previousCode], encrypt: true, now.AddSeconds(-2)),
+            "setting-off" => CreateEncryptor([newCode, previousCode], encrypt: false, now),
+            "setting-on" => CreateEncryptor([newCode, previousCode], encrypt: true, now),
+            _ => throw new ArgumentOutOfRangeException(nameof(earlierAttempt)),
+        };
+        if (earlierAttempt == "setting-on")
+            retryingPod = CreateEncryptor([newCode, previousCode], encrypt: false, now);
+
+        string? acceptedCommands = null;
+        int enqueues = 0;
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c =>
+                c.EnqueueWorkflows(
+                    Namespace,
+                    It.IsAny<string>(),
+                    collectionKey,
+                    It.IsAny<WorkflowEnqueueRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Returns<string, string, string?, WorkflowEnqueueRequest, CancellationToken>(
+                (_, _, _, request, _) =>
+                {
+                    enqueues++;
+                    string commands = JsonSerializer.Serialize(
+                        request.Workflows.SelectMany(w => w.Steps).Select(s => s.Command)
+                    );
+                    if (acceptedCommands is null)
+                    {
+                        acceptedCommands = commands;
+                        return Task.FromException<WorkflowEnqueueResponse.Accepted>(
+                            new HttpRequestException("Response lost")
+                        );
+                    }
+                    return commands == acceptedCommands
+                        ? Task.FromResult(
+                            new WorkflowEnqueueResponse.Accepted
+                            {
+                                Workflows = [new WorkflowResult { DatabaseId = workflowId, Namespace = Namespace }],
+                            }
+                        )
+                        : Task.FromException<WorkflowEnqueueResponse.Accepted>(
+                            new HttpRequestException("idempotency conflict", null, HttpStatusCode.Conflict)
+                        );
+                }
+            );
+        client
+            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                new WorkflowCollectionDetailResponse
+                {
+                    Key = collectionKey,
+                    Namespace = Namespace,
+                    Heads =
+                    [
+                        new CollectionHeadStatus { DatabaseId = workflowId, Status = PersistentItemStatus.Completed },
+                    ],
+                    CreatedAt = DateTimeOffset.UtcNow,
+                }
+            );
+        client
+            .Setup(c => c.ListWorkflows(Namespace, collectionKey, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new WorkflowStatusResponse
+                {
+                    DatabaseId = workflowId,
+                    OperationId = "Process next",
+                    IdempotencyKey = $"process-next-operation-{instanceGuid:N}-{versions.InstanceVersion}",
+                    Namespace = Namespace,
+                    CollectionKey = collectionKey,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    OverallStatus = PersistentItemStatus.Completed,
+                    Role = WorkflowRole.Primary,
+                    Steps = [],
+                },
+            ]);
+        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
+        instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    instance,
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(refreshedInstance, refreshedVersions));
+        Task<ProcessNextWorkflowResult> Submit(WorkflowDataEncryptor encryptor) =>
+            CreateService(client, instanceClient.Object, encryptor: encryptor)
+                .EnqueueAndWaitForProcessNext(instance, versions, "state", transition, language: null);
+
+        WorkflowSubmissionFailedException lost = await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
+            Submit(firstPod)
+        );
+        Assert.Equal(WorkflowSubmissionFailureKind.Unknown, lost.Kind);
+        int beforeRetry = enqueues;
+        ProcessNextWorkflowResult retry = await Submit(retryingPod);
+
+        Assert.Null(retry.WorkflowFailure);
+        Assert.Same(refreshedInstance, retry.Instance);
+        Assert.True(enqueues - beforeRetry > 1, "The retry's own request should differ from the first attempt's.");
+    }
+
+    private static WorkflowDataEncryptor CreateEncryptor(IReadOnlyList<AppCode> codes, bool encrypt, DateTimeOffset now)
+    {
+        var secretProvider = new Mock<IWorkflowCallbackSecretProvider>(MockBehavior.Strict);
+        secretProvider.Setup(x => x.GetSigningSecret()).Returns(codes[0]);
+        secretProvider.Setup(x => x.GetValidationSecrets()).Returns(codes);
+        return new WorkflowDataEncryptor(
+            secretProvider.Object,
+            Options.Create(new AppSettings { EncryptWorkflowEngineData = encrypt }),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development),
+            new FakeTimeProvider(now)
+        );
     }
 
     [Fact]
@@ -2290,10 +2450,11 @@ public class WorkflowEngineServiceTests
         IInstanceClientWithStorageMetadata instanceClient,
         Authenticated? authentication = null,
         TimeProvider? timeProvider = null,
-        IServiceTask? serviceTask = null
+        IServiceTask? serviceTask = null,
+        WorkflowDataEncryptor? encryptor = null
     ) =>
         new(
-            CreateRequestFactory(authentication, serviceTask),
+            CreateRequestFactory(authentication, serviceTask, encryptor),
             client.Object,
             instanceClient,
             new AppIdentifier(Org, App),
@@ -2321,7 +2482,8 @@ public class WorkflowEngineServiceTests
 
     private static ProcessNextRequestFactory CreateRequestFactory(
         Authenticated? currentAuthentication = null,
-        IServiceTask? serviceTask = null
+        IServiceTask? serviceTask = null,
+        WorkflowDataEncryptor? encryptor = null
     )
     {
         var services = new ServiceCollection();
@@ -2350,7 +2512,7 @@ public class WorkflowEngineServiceTests
             Options.Create(new AppSettings()),
             callbackTokenGenerator.Object,
             new ProcessStepOptionsResolver([]),
-            TestWorkflowDataEncryptor.Create(),
+            encryptor ?? TestWorkflowDataEncryptor.Create(),
             Mock.Of<IAppMetadata>(metadata => metadata.ApplicationMetadata == new ApplicationMetadata(Namespace))
         );
     }
