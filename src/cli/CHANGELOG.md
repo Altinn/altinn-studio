@@ -9,6 +9,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- `studioctl app upgrade v9` moves email and SMS orders from `IEmailNotificationClient` and `ISmsNotificationClient` to `INotificationOrderClient`, and lists the orders it cannot move. Altinn Notifications is removing the endpoints the old clients call. ([notifications](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/), [Altinn/altinn-notifications#1483](https://github.com/Altinn/altinn-notifications/issues/1483))
+
 ### Fixed
 
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))

@@ -1,0 +1,580 @@
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Microsoft.CodeAnalysis;
+
+namespace Studioctl.Tests.Upgrade.v8Tov9;
+
+/// <summary>
+/// The call shapes come from the production apps that ordered email and SMS through the old clients in a survey
+/// on 2026-12-08: pat (11 apps), staf, digdir, dpa and brg. Every migrated app is compiled against a stub of the
+/// v9 notification API, so a rewrite that reads right but does not bind fails here.
+/// </summary>
+public sealed class NotificationClientMigrationTests : IDisposable
+{
+    private readonly TempAppFolder _app = new();
+
+    public void Dispose() => _app.Dispose();
+
+    private string AppFolder => Path.Combine(_app.Root, "App");
+
+    /// <summary>The v9 surface the migrated code binds to. The old clients are still there, obsolete.</summary>
+    private static readonly Lazy<MetadataReference> _v9Sdk = new(static () =>
+        SemanticScannerFactory.EmitStubAssembly(
+            "Altinn.App.Core",
+            """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Models.Notifications.Email;
+            using Altinn.App.Core.Models.Notifications.Future;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            namespace Altinn.App.Core.Features
+            {
+                public interface IEmailNotificationClient
+                {
+                    Task<EmailOrderResponse> Order(EmailNotification emailNotification, CancellationToken cancellationToken);
+                }
+
+                public interface ISmsNotificationClient
+                {
+                    Task<SmsOrderResponse> Order(SmsNotification smsNotification, CancellationToken cancellationToken);
+                }
+
+                public interface INotificationOrderClient
+                {
+                    Task<NotificationOrderResponse> Order(NotificationOrderRequest request, CancellationToken cancellationToken);
+                }
+            }
+
+            namespace Altinn.App.Core.Models.Notifications.Email
+            {
+                public sealed record EmailNotification
+                {
+                    public required string Subject { get; init; }
+                    public required string Body { get; init; }
+                    public required string SendersReference { get; init; }
+                    public required IReadOnlyList<EmailRecipient> Recipients { get; init; }
+                    public string ContentType { get; init; } = "Plain";
+                    public DateTime? RequestedSendTime { get; init; }
+                }
+
+                public sealed record EmailRecipient(string EmailAddress);
+
+                public sealed record EmailOrderResponse(string OrderId);
+
+                public sealed class EmailNotificationException : Exception { }
+            }
+
+            namespace Altinn.App.Core.Models.Notifications.Sms
+            {
+                public sealed record SmsNotification
+                {
+                    public required string SenderNumber { get; init; }
+                    public required string Body { get; init; }
+                    public required string SendersReference { get; init; }
+                    public required IReadOnlyList<SmsRecipient> Recipients { get; init; }
+                    public DateTime? RequestedSendTime { get; init; }
+                }
+
+                public sealed record SmsRecipient(string MobileNumber, string? OrganizationNumber = null, string? NationalIdentityNumber = null);
+
+                public sealed record SmsOrderResponse(string OrderId);
+
+                public sealed class SmsNotificationException : Exception { }
+            }
+
+            namespace Altinn.App.Core.Models.Notifications.Future
+            {
+                public sealed record NotificationOrderRequest
+                {
+                    public required string IdempotencyId { get; init; }
+                    public required string SendersReference { get; init; }
+                    public DateTime RequestedSendTime { get; init; }
+                    public required NotificationRecipient Recipient { get; init; }
+                }
+
+                public sealed record NotificationRecipient
+                {
+                    public RecipientEmail? RecipientEmail { get; init; }
+                    public RecipientSms? RecipientSms { get; init; }
+                }
+
+                public sealed record RecipientEmail
+                {
+                    public required string EmailAddress { get; init; }
+                    public required EmailSendingOptions Settings { get; init; }
+                }
+
+                public sealed record RecipientSms
+                {
+                    public required string PhoneNumber { get; init; }
+                    public required SmsSendingOptions Settings { get; init; }
+                }
+
+                public sealed record EmailSendingOptions
+                {
+                    public required string Subject { get; init; }
+                    public required string Body { get; init; }
+                    public EmailContentType ContentType { get; init; }
+                }
+
+                public sealed record SmsSendingOptions
+                {
+                    public string? Sender { get; init; }
+                    public required string Body { get; init; }
+                }
+
+                public enum EmailContentType
+                {
+                    Plain,
+                    Html,
+                }
+
+                public sealed record NotificationOrderResponse
+                {
+                    public required Guid OrderChainId { get; init; }
+                }
+
+                public sealed class NotificationOrderException : Exception { }
+            }
+            """
+        )
+    );
+
+    private (MigrationResult Result, string Migrated) Migrate(string relativePath, string source)
+    {
+        _app.Write(relativePath, source);
+        var result = new NotificationClientMigration(new CSharpSourceScanner(AppFolder)).Migrate();
+        return (result, _app.Read(relativePath));
+    }
+
+    private void AssertCompilesAgainstV9()
+    {
+        var errors = SemanticScannerFactory.CompileErrors(AppFolder, _v9Sdk.Value);
+        Assert.True(errors.Count == 0, "Migrated app does not compile against v9:\n" + string.Join("\n", errors));
+    }
+
+    private static IEnumerable<string> Locations(MigrationResult result) =>
+        result.Warnings.Where(static w => w.Contains(".cs:", StringComparison.Ordinal));
+
+    /// <summary>
+    /// The documentation's example, as brg's signeringsoppgave-sorm uses it, for both channels: each in its own
+    /// try block, with the same local names.
+    /// </summary>
+    [Fact]
+    public void Migration_RewritesTheDocumentedExampleForEmailAndSms()
+    {
+        var (result, migrated) = Migrate(
+            "logic/VarslingService.cs",
+            """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class VarslingService(IEmailNotificationClient emailNotificationClient, ISmsNotificationClient smsNotificationClient)
+            {
+                public async Task Start(string reference, string epostAdresse, string smsNummer)
+                {
+                    try
+                    {
+                        var order = new EmailNotification
+                        {
+                            Subject = "Klar til signering",
+                            Body = "Meldingen er klar til signering.",
+                            SendersReference = reference,
+                            Recipients = [new(epostAdresse)],
+                        };
+                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                        var orderResult = await emailNotificationClient.Order(order, cts.Token);
+                        Console.WriteLine($"Email sent to {order.Recipients[0].EmailAddress} - OrderId={orderResult.OrderId}");
+                    }
+                    catch (Exception e)
+                    {
+                        Console.WriteLine(e);
+                    }
+
+                    try
+                    {
+                        var order = new SmsNotification
+                        {
+                            SenderNumber = "Altinn",
+                            Body = "Meldingen er klar til signering.",
+                            SendersReference = reference,
+                            Recipients = [new("0047" + smsNummer)],
+                        };
+                        var orderResult = await smsNotificationClient.Order(order, default);
+                        Console.WriteLine($"SMS sent to {order.Recipients[0].MobileNumber} - OrderId={orderResult.OrderId}");
+                    }
+                    catch (Exception e)
+                    {
+                        Console.WriteLine(e);
+                    }
+                }
+            }
+            """
+        );
+
+        Assert.Empty(result.Todos);
+        Assert.Equal(2, Locations(result).Count());
+        Assert.Contains(
+            "INotificationOrderClient emailNotificationClient, INotificationOrderClient smsNotificationClient",
+            migrated
+        );
+        Assert.Contains("using Altinn.App.Core.Models.Notifications.Future;", migrated);
+        Assert.Contains("IdempotencyId = Guid.NewGuid().ToString(),", migrated);
+        Assert.Contains("EmailAddress = epostAdresse,", migrated);
+        Assert.Contains("PhoneNumber = \"0047\" + smsNummer,", migrated);
+        Assert.Contains("Sender = \"Altinn\",", migrated);
+        Assert.Contains("order.Recipient.RecipientEmail!.EmailAddress", migrated);
+        Assert.Contains("order.Recipient.RecipientSms!.PhoneNumber", migrated);
+        Assert.Contains("orderResult.OrderChainId.ToString()", migrated);
+        Assert.Contains("emailNotificationClient.Order(order, cts.Token)", migrated);
+        AssertCompilesAgainstV9();
+    }
+
+    /// <summary>staf: a field set in the constructor, a List initializer, and a catch for the old exception.</summary>
+    [Fact]
+    public void Migration_RewritesFieldsListInitializersAndCatches()
+    {
+        var (result, migrated) = Migrate(
+            "logic/InstantiationProcessor.cs",
+            """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class InstantiationProcessor
+            {
+                private readonly IEmailNotificationClient _emailNotificationClient;
+
+                public InstantiationProcessor(IEmailNotificationClient emailNotificationClient)
+                {
+                    _emailNotificationClient = emailNotificationClient;
+                }
+
+                public async Task DataCreation(string instanceId, string recipientEmail)
+                {
+                    try
+                    {
+                        var order = new EmailNotification
+                        {
+                            Subject = "Du har mottatt en melding i Altinn",
+                            Body =
+                                "Linje en"
+                                + Environment.NewLine
+                                + "Linje to",
+                            // Sporings-ID
+                            SendersReference = instanceId,
+                            Recipients = new List<EmailRecipient>
+                            {
+                                new EmailRecipient(recipientEmail)
+                            }
+                        };
+
+                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                        var orderResult = await _emailNotificationClient.Order(order, cts.Token);
+                        Console.WriteLine(orderResult.OrderId);
+                    }
+                    catch (EmailNotificationException e)
+                    {
+                        Console.WriteLine(e);
+                    }
+                }
+            }
+            """
+        );
+
+        Assert.Empty(result.Todos);
+        Assert.Contains("private readonly INotificationOrderClient _emailNotificationClient;", migrated);
+        Assert.Contains("InstantiationProcessor(INotificationOrderClient emailNotificationClient)", migrated);
+        Assert.Contains("catch (NotificationOrderException e)", migrated);
+        Assert.DoesNotContain("EmailNotificationException", migrated);
+        AssertCompilesAgainstV9();
+    }
+
+    /// <summary>
+    /// digdir: HTML content and a send time of now, in a file without <c>using System;</c>, and the catch in the
+    /// method that calls the one that orders.
+    /// </summary>
+    [Fact]
+    public void Migration_TranslatesContentTypeAndSendTime()
+    {
+        var (result, migrated) = Migrate(
+            "logic/EmailOnSend.cs",
+            """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class EmailOnSend(IEmailNotificationClient emailNotificationClient)
+            {
+                public async Task End(string instanceId, string email, string body)
+                {
+                    try
+                    {
+                        await Send(instanceId, email, body);
+                    }
+                    catch (EmailNotificationException e)
+                    {
+                        System.Console.WriteLine(e);
+                    }
+                }
+
+                private async Task Send(string instanceId, string email, string body)
+                {
+                    var order = new EmailNotification
+                    {
+                        Subject = "Søknad mottatt",
+                        Body = body,
+                        SendersReference = instanceId,
+                        ContentType = "Html",
+                        RequestedSendTime = System.DateTime.Now,
+                        Recipients = [new(email)],
+                    };
+                    await emailNotificationClient.Order(order, default);
+                }
+            }
+            """
+        );
+
+        Assert.Empty(result.Todos);
+        Assert.Contains("ContentType = EmailContentType.Html,", migrated);
+        Assert.Contains("RequestedSendTime = System.DateTime.UtcNow,", migrated);
+        Assert.Contains("IdempotencyId = System.Guid.NewGuid().ToString(),", migrated);
+        Assert.Contains("catch (NotificationOrderException e)", migrated);
+        AssertCompilesAgainstV9();
+    }
+
+    /// <summary>dpa: the catch filters on the message, whose wording changes. Rewritten, but reported.</summary>
+    [Fact]
+    public void Migration_ReportsCatchesThatReadTheMessage()
+    {
+        var (result, migrated) = Migrate(
+            "logic/EmailOnEnd.cs",
+            """
+            using System;
+            using System.Net.Http;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class EmailOnEnd
+            {
+                private readonly IEmailNotificationClient _emailNotificationClient;
+
+                public EmailOnEnd(IEmailNotificationClient emailNotificationClient) =>
+                    _emailNotificationClient = emailNotificationClient;
+
+                public async Task End(string emailAddress)
+                {
+                    try
+                    {
+                        var order = new EmailNotification
+                        {
+                            Subject = "Kvittering",
+                            Body = "Takk",
+                            SendersReference = "<min-skjema-ref>",
+                            Recipients = [new(emailAddress)],
+                        };
+                        var orderResult = await _emailNotificationClient.Order(order, default);
+                    }
+                    catch (EmailNotificationException e) when (e.InnerException is HttpRequestException)
+                    {
+                        if (e.Message.Contains("StatusCode=NotFound"))
+                        {
+                            Console.WriteLine("Not available locally");
+                        }
+                    }
+                }
+            }
+            """
+        );
+
+        Assert.Contains("catch (NotificationOrderException e) when", migrated);
+        Assert.Single(result.Todos);
+        Assert.Contains(
+            result.Warnings,
+            w => w.StartsWith("logic", StringComparison.Ordinal) && w.Contains("catch (EmailNotificationException)")
+        );
+        AssertCompilesAgainstV9();
+    }
+
+    /// <summary>brg/virksomhetsregistrering: the order is built by a helper with a recipient per signee.</summary>
+    [Fact]
+    public void Migration_LeavesOrdersBuiltElsewhereAndReportsThem()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class SigneeNotificationService(ISmsNotificationClient smsNotificationClient)
+            {
+                public async Task<string> Notify(List<string> phoneNumbers)
+                {
+                    var smsNotification = Create(phoneNumbers);
+                    var response = await smsNotificationClient.Order(smsNotification, CancellationToken.None);
+                    return response.OrderId;
+                }
+
+                private static SmsNotification Create(List<string> phoneNumbers) =>
+                    new()
+                    {
+                        SenderNumber = "Altinn",
+                        Body = "Til signering",
+                        SendersReference = "signing",
+                        Recipients = phoneNumbers.Select(p => new SmsRecipient(p)).ToList(),
+                    };
+            }
+            """;
+        var (result, migrated) = Migrate("logic/SigneeNotificationService.cs", source);
+
+        Assert.Equal(source, migrated);
+        Assert.Single(result.Todos);
+        Assert.Contains(
+            Locations(result),
+            w => w.Contains("SigneeNotificationService.cs:13") && w.Contains("object initializer")
+        );
+    }
+
+    /// <summary>digdir/tilgangsoknad-svv: two recipients need two orders. The file is left whole.</summary>
+    [Fact]
+    public void Migration_LeavesTheWholeFileWhenOneOrderHasSeveralRecipients()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class EmailOnSend(IEmailNotificationClient emailNotificationClient)
+            {
+                public async Task Send(string id, string applicant)
+                {
+                    var order = new EmailNotification
+                    {
+                        Subject = "Ny søknad",
+                        Body = "Ny søknad",
+                        SendersReference = id,
+                        Recipients = [new EmailRecipient("a@example.com"), new EmailRecipient("b@example.com")],
+                    };
+                    await emailNotificationClient.Order(order, default);
+
+                    var receipt = new EmailNotification
+                    {
+                        Subject = "Kvittering",
+                        Body = "Kvittering",
+                        SendersReference = id,
+                        Recipients = [new(applicant)],
+                    };
+                    await emailNotificationClient.Order(receipt, default);
+                }
+            }
+            """;
+        var (result, migrated) = Migrate("logic/EmailOnSend.cs", source);
+
+        Assert.Equal(source, migrated);
+        Assert.Contains(Locations(result), w => w.Contains("EmailOnSend.cs:16") && w.Contains("2 recipients"));
+        Assert.DoesNotContain(Locations(result), w => w.Contains("EmailOnSend.cs:25"));
+    }
+
+    [Fact]
+    public void Migration_LeavesTheFileWhenAClientIsPassedOn()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Sender(IEmailNotificationClient emailNotificationClient)
+            {
+                public Helper Create() => new Helper(emailNotificationClient);
+            }
+
+            public class Helper(IEmailNotificationClient client) { }
+            """;
+        var (result, migrated) = Migrate("logic/Sender.cs", source);
+
+        Assert.Equal(source, migrated);
+        Assert.Contains(Locations(result), w => w.Contains("Sender.cs:7") && w.Contains("other than to order"));
+    }
+
+    /// <summary>A catch in the caller would stop seeing the failures without a word.</summary>
+    [Fact]
+    public void Migration_ReportsReferencesLeftInOtherFiles()
+    {
+        _app.Write(
+            "logic/Caller.cs",
+            """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Caller(Mailer mailer)
+            {
+                public async Task Run()
+                {
+                    try
+                    {
+                        await mailer.Send("a@example.com");
+                    }
+                    catch (EmailNotificationException)
+                    {
+                    }
+                }
+            }
+            """
+        );
+        var (result, _) = Migrate(
+            "logic/Mailer.cs",
+            """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient client)
+            {
+                public async Task Send(string to)
+                {
+                    var order = new EmailNotification
+                    {
+                        Subject = "Hei",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new(to)],
+                    };
+                    await client.Order(order, default);
+                }
+            }
+            """
+        );
+
+        Assert.Contains(Locations(result), w => w.Contains("Caller.cs:12") && w.Contains("EmailNotificationException"));
+        AssertCompilesAgainstV9();
+    }
+
+    [Fact]
+    public void Migration_IsCleanWithoutTheOldClients()
+    {
+        var (result, _) = Migrate(
+            "logic/Other.cs",
+            """
+            public class Other
+            {
+                public void Order(string what) { }
+            }
+            """
+        );
+
+        Assert.Empty(result.Messages);
+    }
+}
