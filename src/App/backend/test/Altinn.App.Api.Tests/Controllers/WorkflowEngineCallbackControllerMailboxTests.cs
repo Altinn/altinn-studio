@@ -414,8 +414,14 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
             }
         );
 
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, outcome.Status);
+        Assert.Equal(HttpStatusCode.OK, outcome.Status);
+        AppCallbackResponse? response = JsonSerializer.Deserialize<AppCallbackResponse>(
+            outcome.Body,
+            JsonSerializerOptions
+        );
+        Assert.NotNull(response?.Defer);
         Assert.False(handled);
+        Assert.Empty(outcome.Recorder.Calls);
     }
 
     private static AppCallbackMailbox Closed(IServiceProvider _) =>

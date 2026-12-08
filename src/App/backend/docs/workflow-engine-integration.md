@@ -59,6 +59,7 @@ and returns the re-signed state.
 | 409                     | A binary element changed and its captured version is gone. See [known gaps](#known-gaps).     |
 | 422                     | A permanent failure, such as invalid state or a stale save.                                   |
 | 500                     | A retryable failure, including an exception that a command throws.                            |
+| 503                     | The state is from a newer contract version. See [in-flight workflows](#in-flight-workflows).  |
 
 - The 404 and 422 answers set `nonRetryable: true` in their problem details. The engine fails the step on a 4xx other
   than 408, 418 and 429, but retries a 404 without the marker, since that means no route matched: a pod on an app
@@ -324,41 +325,49 @@ workflows keep working or fail with a permanent error that names the problem.
 
 A pod never runs a step whose callback state another pod wrote under a newer workflow contract version than its own.
 The contract is what one pod hands another through the engine: the steps a transition plans, each command's key and
-payload, and the callback state. A newer version may have planned a command, a payload or a state field that the
-older one lacks, and the older one would fail the workflow permanently or drop the field for the steps after it.
+payload, the callback state, the actor in the callback token and the stages of the built-in service tasks. A newer
+version may have planned a command, a payload, a state field or a stage that the older one lacks. The older one would
+fail the workflow permanently, run another stage, or drop the field for the steps after it.
 
 Every signed envelope therefore names the contract version of the library that wrote it, as `contractVersion`. It
 sits in the envelope the app owns, so the engine carries it without reading it. A pod reads `contractVersion` before
 it checks the actor, verifies or restores the state, or looks up the command. When it is higher than
-`WorkflowContract.Version`, the pod answers 503 without the `nonRetryable` marker and logs a warning that names both
-contract versions and its own package version. The engine retries the step under its retry strategy, which gives up
-after a day by default. A message delivered to a mailbox is sealed the same way and gets the same check.
+`WorkflowContract.Version`, the pod defers the step with the state it came with, and logs a warning that names both
+contract versions and its own package version. A message delivered to a mailbox is sealed the same way and gets the
+same check.
 
+- The step waits on its wait budget, which starts at the first refusal and is a day by default. Its retry strategy
+  would not do: it may allow few retries or none, and a receive step that a reply releases after a long wait counts
+  its retries from its creation. The delay doubles from 5 seconds with each deferral of the step, up to 5 minutes.
+- On the step's final wait check a deferral would fail it, so the pod answers 503 without the `nonRetryable` marker
+  instead. The step then retries under its retry strategy, counted from its last deferral. A step that already waited
+  for something else before it reached an older pod has less of its wait budget left.
 - Raise `WorkflowContract.Version` in the change that makes the library plan or write something a pod on the previous
-  version cannot run or would drop. `WorkflowContractTests` keeps a snapshot of the command keys, the command payloads
-  and the callback state for each version, and fails when they change. A release that changes none of them keeps the
-  version, so a rollback across it continues every workflow.
-- A step hands on its state under the version of the pod that ran it. A workflow therefore never returns to a pod
-  older than one that has planned or run a part of it.
-- A rolling deploy heals by itself, since a retry reaches a pod on the new version.
-- After a rollback across a version that raised the contract version, the steps written under it retry until the app
-  is rolled forward or their retry strategy runs out. A workflow that ran out can be resumed once the newer version
-  runs again.
+  version cannot run or would drop. A release that changes none of them keeps the version, so a rollback across it
+  continues every workflow.
+- `WorkflowContractTests` keeps a snapshot for each version, and fails when a shape in it changes: the command keys,
+  the command payloads, the callback state with the Storage types it carries, the actor in the callback token, and the
+  stages of the built-in service tasks by kind and method name. `FiksArkivServiceTaskTest` guards the stages of the
+  Fiks arkiv service task. A change of meaning under the same shape, such as a command that does something else with
+  the same payload, still needs someone to raise the version.
+- A step hands on its state under the version of the pod that ran it, also when it defers. A workflow therefore never
+  returns to a pod older than one that has planned or run a part of it.
+- A rolling deploy heals by itself, since a later attempt reaches a pod on the new version.
+- After a rollback across a version that raised the contract version, the steps written under it wait until the app
+  is rolled forward or their wait budget runs out. A workflow that ran out can be resumed once the newer version runs
+  again.
 - An envelope without a version, from before versions existed, runs on any pod. A version that is not a whole number
   counts as newer, since this library always writes one.
 - The version is outside the signature. Lowering it makes an older pod read the payload as it would have without the
   version, and raising it makes pods leave the envelope alone. Neither lets a forged payload through.
 - The check cannot protect what runs before it. The callback token and the JSON around the state are read first, so a
   version must keep both readable by the previous one.
-- The envelope holds nothing else that follows the library, such as its package version. The engine includes the state
-  in its idempotency hash, so a retried step that lands on another release must write the same envelope as its first
-  attempt. A retry on a pod with a newer contract version does not, and gets the 409 that
-  [identity and idempotency](#identity-and-idempotency) describes.
 
 The rest of this section is about a pod that reads the state's contract version. It runs every step, and a command it
 does not have fails permanently.
 
-A step names its pipeline item by position, so reshaping a pipeline in flight is the same problem. The
+A step names its pipeline item by position, so reshaping a pipeline in flight is the same problem. For the built-in
+service tasks it is part of the contract above. For an app's own service tasks the
 [authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app developer, and the
 app does not guard against it. Names would not help either, since a redeploy can change what a stage does.
 

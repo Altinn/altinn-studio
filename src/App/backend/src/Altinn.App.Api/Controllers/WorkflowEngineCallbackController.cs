@@ -56,6 +56,7 @@ public class WorkflowEngineCallbackController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> ExecuteCommand(
         [FromRoute] string org,
         [FromRoute] string app,
@@ -372,7 +373,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                 return Ok(
                     new AppCallbackResponse
                     {
-                        State = payload.State,
+                        State = WorkflowContract.StampWithThisVersion(payload.State),
                         Defer = new AppCallbackDeferral { Delay = deferred.Delay, Reason = deferred.Reason },
                     }
                 );
@@ -528,9 +529,12 @@ public class WorkflowEngineCallbackController : ControllerBase
 
     /// <summary>
     /// Leaves a step whose callback state or delivered message was written under a newer
-    /// <see cref="WorkflowContract.Version"/> to a newer pod, by answering without the <c>nonRetryable</c> marker so
-    /// the engine retries it. During a rolling deploy a retry reaches a pod on the new version. After a rollback the
-    /// step retries until the app is rolled forward or its retry strategy runs out.
+    /// <see cref="WorkflowContract.Version"/> to a newer pod. The step defers with the state it came with, so its wait
+    /// starts at this refusal and is bounded by its wait budget. Its retry strategy would have been no use: it may
+    /// allow few retries or none, and for a step released by a reply after a long wait it counts from the step's
+    /// creation. On the final wait check a deferral would fail the step, so the pod answers 503 without the
+    /// <c>nonRetryable</c> marker instead, and the step retries under its retry strategy, counted from its last
+    /// deferral.
     /// </summary>
     private ObjectResult NewerWorkflowContract(
         string commandKey,
@@ -541,7 +545,7 @@ public class WorkflowEngineCallbackController : ControllerBase
     )
     {
         _logger.LogWarning(
-            "Workflow step carries an envelope written under workflow contract version {ContractVersion}, and this pod, on app library {PodVersion}, reads up to version {PodContractVersion}. Answering 503 so the workflow engine retries it until it reaches a pod that reads it. CommandKey: {CommandKey}, Instance: {InstanceId}, WorkflowId: {WorkflowId}, StepId: {StepId}.",
+            "Workflow step carries an envelope written under workflow contract version {ContractVersion}, and this pod, on app library {PodVersion}, reads up to version {PodContractVersion}. Leaving it to the workflow engine to run again until it reaches a pod that reads it. CommandKey: {CommandKey}, Instance: {InstanceId}, WorkflowId: {WorkflowId}, StepId: {StepId}.",
             LogSanitizer.Sanitize(version),
             WorkflowContract.LibraryVersion,
             WorkflowContract.Version,
@@ -552,10 +556,26 @@ public class WorkflowEngineCallbackController : ControllerBase
         );
 
         activity?.SetStatus(ActivityStatusCode.Error, "Written under a newer workflow contract version");
-        return Problem(
-            title: "Newer Workflow Contract Version",
-            detail: $"This step carries state or a message written under a newer workflow contract version than this pod, on app library {WorkflowContract.LibraryVersion}, reads. It runs once a retry reaches a pod that reads it.",
-            statusCode: StatusCodes.Status503ServiceUnavailable
+        string reason =
+            $"Waiting for a pod that reads a newer workflow contract version than this pod, on app library {WorkflowContract.LibraryVersion}.";
+        if (payload.IsFinalWaitCheck)
+        {
+            return Problem(
+                title: "Newer Workflow Contract Version",
+                detail: reason,
+                statusCode: StatusCodes.Status503ServiceUnavailable
+            );
+        }
+
+        // Doubles from 5 seconds with each deferral of the step, up to 5 minutes. A rolling deploy reaches a newer
+        // pod within the first few, and after a rollback the step does not call the app every few seconds for a day.
+        TimeSpan delay = TimeSpan.FromSeconds(Math.Min(5 * Math.Pow(2, Math.Min(payload.DeferCount, 6)), 300));
+        return Ok(
+            new AppCallbackResponse
+            {
+                State = payload.State,
+                Defer = new AppCallbackDeferral { Delay = delay, Reason = reason },
+            }
         );
     }
 

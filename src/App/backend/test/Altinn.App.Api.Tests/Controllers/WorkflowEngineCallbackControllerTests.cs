@@ -426,7 +426,7 @@ public class WorkflowEngineCallbackControllerTests
 
     [Theory]
     [MemberData(nameof(NewerContractVersions))]
-    public async Task ExecuteCommand_StateUnderNewerContractVersion_AnswersRetryableWithoutRestoringStateOrRunningTheCommand(
+    public async Task ExecuteCommand_StateUnderNewerContractVersion_DefersWithoutRestoringStateOrRunningTheCommand(
         string contractVersion
     )
     {
@@ -438,8 +438,8 @@ public class WorkflowEngineCallbackControllerTests
 
         IActionResult result = await setup.Execute(command.GetKey(), stepId: Guid.NewGuid());
 
-        ProblemDetails problem = AssertNewerWorkflowContract(result);
-        Assert.Contains(WorkflowContract.LibraryVersion, problem.Detail, StringComparison.Ordinal);
+        AppCallbackDeferral deferral = AssertLeftToANewerPod(result, setup.State);
+        Assert.Contains(WorkflowContract.LibraryVersion, deferral.Reason, StringComparison.Ordinal);
         Assert.False(command.Executed);
         Assert.Empty(setup.Services.Storage.RequestsResponses);
         Assert.Contains(
@@ -455,7 +455,7 @@ public class WorkflowEngineCallbackControllerTests
     /// this pod would fail the workflow permanently.
     /// </summary>
     [Fact]
-    public async Task ExecuteCommand_CommandThisPodLacks_StateUnderNewerContractVersion_AnswersRetryable()
+    public async Task ExecuteCommand_CommandThisPodLacks_StateUnderNewerContractVersion_Defers()
     {
         await using ControllerSetup setup = CreateSetup(
             _ => { },
@@ -464,11 +464,54 @@ public class WorkflowEngineCallbackControllerTests
 
         IActionResult result = await setup.Execute("CommandFromANewerVersion", stepId: Guid.NewGuid());
 
-        AssertNewerWorkflowContract(result);
+        AssertLeftToANewerPod(result, setup.State);
+    }
+
+    /// <summary>
+    /// A deferral on the final wait check would fail the step, so the pod answers with a status the engine retries.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteCommand_StateUnderNewerContractVersion_OnTheFinalWaitCheck_AnswersRetryable()
+    {
+        var command = new TrackingNoOpCommand();
+        await using ControllerSetup setup = CreateSetup(
+            services => services.Services.AddSingleton<IWorkflowEngineCommand>(command),
+            createState: StateUnderContractVersion(NextContractVersion)
+        );
+
+        IActionResult result = await setup.Execute(command.GetKey(), Guid.NewGuid(), isFinalWaitCheck: true);
+
+        var error = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, error.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(error.Value);
+        Assert.Equal("Newer Workflow Contract Version", problem.Title);
+        Assert.False(problem.Extensions.ContainsKey("nonRetryable"));
+        Assert.False(command.Executed);
+    }
+
+    [Theory]
+    [InlineData(0, 5)]
+    [InlineData(1, 10)]
+    [InlineData(5, 160)]
+    [InlineData(6, 300)]
+    [InlineData(100, 300)]
+    public async Task ExecuteCommand_StateUnderNewerContractVersion_DefersLongerWithEachDeferralOfTheStep(
+        int deferCount,
+        int expectedSeconds
+    )
+    {
+        await using ControllerSetup setup = CreateSetup(
+            _ => { },
+            createState: StateUnderContractVersion(NextContractVersion)
+        );
+
+        IActionResult result = await setup.Execute("AnyCommand", Guid.NewGuid(), deferCount: deferCount);
+
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), AssertLeftToANewerPod(result, setup.State).Delay);
     }
 
     [Fact]
-    public async Task ExecuteCommand_AcquireWithStateUnderNewerContractVersion_AnswersRetryableWithoutClaimingTheInstance()
+    public async Task ExecuteCommand_AcquireWithStateUnderNewerContractVersion_DefersWithoutClaimingTheInstance()
     {
         await using ControllerSetup setup = CreateSetup(
             _ => { },
@@ -482,7 +525,7 @@ public class WorkflowEngineCallbackControllerTests
             collectionKey: "acquire-chain"
         );
 
-        AssertNewerWorkflowContract(result);
+        AssertLeftToANewerPod(result, setup.State);
         Assert.Empty(setup.Services.Storage.RequestsResponses);
     }
 
@@ -512,14 +555,37 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Equal(WorkflowContract.Version, handedOn[WorkflowContract.VersionProperty]!.GetValue<int>());
     }
 
-    private static ProblemDetails AssertNewerWorkflowContract(IActionResult result)
+    /// <summary>
+    /// A step that defers hands on the state it was called with under its own version, as it does when it writes
+    /// new state, so the workflow does not return to an older pod.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ReadableContractVersions))]
+    public async Task ExecuteCommand_CommandDefers_HandsOnTheStateUnderItsOwnVersion(string? contractVersion)
     {
-        var error = Assert.IsType<ObjectResult>(result);
-        Assert.Equal(StatusCodes.Status503ServiceUnavailable, error.StatusCode);
-        var problem = Assert.IsType<ProblemDetails>(error.Value);
-        Assert.Equal("Newer Workflow Contract Version", problem.Title);
-        Assert.False(problem.Extensions.ContainsKey("nonRetryable"));
-        return problem;
+        await using ControllerSetup setup = CreateSetup(
+            services => services.Services.AddSingleton<IWorkflowEngineCommand>(new DeferringCommand()),
+            createState: StateUnderContractVersion(contractVersion)
+        );
+
+        IActionResult result = await setup.Execute(DeferringCommand.Key, stepId: Guid.NewGuid());
+
+        var response = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.NotNull(response.Defer);
+        JsonNode handedOn = JsonNode.Parse(response.State!)!;
+        Assert.Equal(WorkflowContract.Version, handedOn[WorkflowContract.VersionProperty]!.GetValue<int>());
+        var signer = setup.ServiceProvider.GetRequiredService<WorkflowStateSigner>();
+        Assert.Equal(
+            signer.Verify(setup.State, SigningDomain.CallbackState),
+            signer.Verify(response.State!, SigningDomain.CallbackState)
+        );
+    }
+
+    private static AppCallbackDeferral AssertLeftToANewerPod(IActionResult result, string incomingState)
+    {
+        var response = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.Equal(incomingState, response.State);
+        return Assert.IsType<AppCallbackDeferral>(response.Defer);
     }
 
     [Fact]
@@ -1936,6 +2002,18 @@ public class WorkflowEngineCallbackControllerTests
         }
     }
 
+    private sealed class DeferringCommand : IWorkflowEngineCommand
+    {
+        public const string Key = "DeferForCallbackTest";
+
+        public string GetKey() => Key;
+
+        public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context) =>
+            Task.FromResult<WorkflowEngineCommandResult>(
+                new DeferredWorkflowEngineCommandResult { Delay = TimeSpan.FromMinutes(1) }
+            );
+    }
+
     // Like app code a command runs without catching, such as IInstantiationProcessor.DataCreation.
     private sealed class ThrowWrappedForbiddenCommand : IWorkflowEngineCommand
     {
@@ -2157,8 +2235,20 @@ public class WorkflowEngineCallbackControllerTests
             Guid stepId,
             string? commandPayload = null,
             string? collectionKey = null,
-            Actor? actor = null
-        ) => Execute(commandKey, stepId, commandPayload, FixtureExecutionReferenceTime, collectionKey, actor);
+            Actor? actor = null,
+            bool isFinalWaitCheck = false,
+            int deferCount = 0
+        ) =>
+            Execute(
+                commandKey,
+                stepId,
+                commandPayload,
+                FixtureExecutionReferenceTime,
+                collectionKey,
+                actor,
+                isFinalWaitCheck,
+                deferCount
+            );
 
         public async Task<IActionResult> Execute(
             string commandKey,
@@ -2166,7 +2256,9 @@ public class WorkflowEngineCallbackControllerTests
             string? commandPayload,
             DateTimeOffset executionReferenceTime,
             string? collectionKey = null,
-            Actor? actor = null
+            Actor? actor = null,
+            bool isFinalWaitCheck = false,
+            int deferCount = 0
         )
         {
             Controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
@@ -2183,6 +2275,8 @@ public class WorkflowEngineCallbackControllerTests
                 StepId = stepId,
                 ExecutionReferenceTime = executionReferenceTime,
                 State = State,
+                IsFinalWaitCheck = isFinalWaitCheck,
+                DeferCount = deferCount,
             };
             // What the callback scheme would authenticate for a token minted for this actor.
             Controller.HttpContext.User = new ClaimsPrincipal(

@@ -6,15 +6,16 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 
 /// <summary>
 /// The version of what one pod of an app hands to another through the workflow engine: the steps a transition plans,
-/// each command's key and payload, and the callback state. Every <see cref="SignedWorkflowState"/> names the version
-/// of the library that wrote it, and the engine carries the envelope without reading it.
+/// each command's key and payload, the callback state, the actor in the callback token and the stages of the built-in
+/// service tasks. Every <see cref="SignedWorkflowState"/> names the version of the library that wrote it, and the
+/// engine carries the envelope without reading it.
 /// </summary>
 /// <remarks>
 /// A pod never runs a step whose callback state was written under a newer version than its own. It may lack a command,
-/// a payload field or a state field, and would fail the workflow permanently or drop the field for the steps after it.
-/// The callback controller answers such a step with a status the engine retries, so the step runs once it reaches a
-/// pod that reads the version. A step hands on its state under the version of the pod that ran it, so a workflow never
-/// returns to a pod older than one that has planned or run a part of it.
+/// a payload field, a state field or a stage, and would fail the workflow permanently, run another stage, or drop the
+/// field for the steps after it. The callback controller defers such a step, so it runs once it reaches a pod that
+/// reads the version. A step hands on its state under the version of the pod that ran it, so a workflow never returns
+/// to a pod older than one that has planned or run a part of it.
 /// </remarks>
 internal static class WorkflowContract
 {
@@ -24,15 +25,14 @@ internal static class WorkflowContract
     /// <summary>
     /// The version this library writes, and the highest it reads. Raise it in the change that makes the library plan or
     /// write something a pod on the previous version cannot run or would drop: a new command, a changed command
-    /// payload, or changed callback state. <c>WorkflowContractTests</c> fails when their shape changes.
+    /// payload, changed callback state, or a reshaped built-in service task. <c>WorkflowContractTests</c> fails when
+    /// their shape changes, and a change of meaning under the same shape needs the same decision without it.
     /// </summary>
     public const int Version = 1;
 
     /// <summary>
     /// This pod's Altinn.App.Core package version without build metadata, such as <c>9.0.0-preview.10</c>, for the
-    /// message a refusing pod logs. It is never compared, and never written into an envelope: the engine includes the
-    /// state in its fingerprint of an enqueue, so an envelope must not differ between releases under one
-    /// <see cref="Version"/>.
+    /// message a refusing pod logs. It is never compared, and never written into an envelope.
     /// </summary>
     public static string LibraryVersion { get; } = ResolveLibraryVersion(typeof(WorkflowContract).Assembly);
 
@@ -72,6 +72,20 @@ internal static class WorkflowContract
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// The envelope a step hands on unchanged, such as when it defers, under this pod's version when the envelope
+    /// names an older one or none. A pod that has run a step thereby keeps it from older pods, as when it writes new
+    /// state. The version is outside the signature, so the payload and its signature stay as they are.
+    /// </summary>
+    /// <param name="envelopeJson">An envelope this pod has verified.</param>
+    public static string StampWithThisVersion(string envelopeJson)
+    {
+        SignedWorkflowState? envelope = JsonSerializer.Deserialize<SignedWorkflowState>(envelopeJson);
+        return envelope is null || envelope.ContractVersion >= Version
+            ? envelopeJson
+            : JsonSerializer.Serialize(envelope with { ContractVersion = Version });
     }
 
     private static string ResolveLibraryVersion(Assembly assembly)

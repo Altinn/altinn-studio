@@ -3,9 +3,12 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
+using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
+using Altinn.App.Tests.Common.Utils;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine;
 
@@ -16,8 +19,9 @@ public class WorkflowContractTests
     private static readonly JsonSerializerOptions _indented = new() { WriteIndented = true };
 
     /// <summary>
-    /// Fails when the commands this library can plan, their payloads or the callback state change shape. An older pod
-    /// reads none of the code that changed, so the snapshot is where the change gets a decision.
+    /// Fails when the commands this library can plan, their payloads, the callback state, the actor in the callback
+    /// token or the pipelines of the built-in service tasks change shape, also in the Storage types they carry. An
+    /// older pod reads none of the code that changed, so the snapshot is where the change gets a decision.
     /// </summary>
     [Fact]
     public void Shape_MatchesTheSnapshotOfThisVersion()
@@ -104,6 +108,39 @@ public class WorkflowContractTests
         Assert.Equal(contractVersion, version);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public void StampWithThisVersion_NoVersionOrAnOlderOne_SetsThisVersionAndKeepsTheRest(int? contractVersion)
+    {
+        var envelope = new SignedWorkflowState
+        {
+            ContractVersion = contractVersion,
+            Payload = "{\"a\":\"<b>\"}",
+            Signature = "signature",
+            SecretId = "1",
+        };
+
+        string stamped = WorkflowContract.StampWithThisVersion(JsonSerializer.Serialize(envelope));
+
+        Assert.Equal(
+            envelope with
+            {
+                ContractVersion = WorkflowContract.Version,
+            },
+            JsonSerializer.Deserialize<SignedWorkflowState>(stamped)
+        );
+    }
+
+    [Fact]
+    public void StampWithThisVersion_ThisVersion_LeavesTheEnvelopeAsItIs()
+    {
+        string envelope =
+            $$"""{"contractVersion":{{WorkflowContract.Version}},"payload":"p","signature":"s","secretId":"1"}""";
+
+        Assert.Same(envelope, WorkflowContract.StampWithThisVersion(envelope));
+    }
+
     [Fact]
     public void LibraryVersion_IsThePackageVersionWithoutBuildMetadata()
     {
@@ -123,6 +160,8 @@ public class WorkflowContractTests
             ["commandPayload"] = Schema(typeof(CommandRequestPayload), CommandPayloadJsonContext.Default.Options),
             ["signedEnvelope"] = Schema(typeof(SignedWorkflowState), JsonSerializerOptions.Default),
             ["callbackState"] = Schema(typeof(WorkflowCallbackState), JsonSerializerOptions.Default),
+            ["callbackTokenActor"] = Schema(typeof(Actor), JsonSerializerOptions.Default),
+            ["builtInServiceTaskPipelines"] = BuiltInServiceTaskPipelines(),
         };
         return description.ToJsonString(_indented) + "\n";
     }
@@ -149,25 +188,32 @@ public class WorkflowContractTests
     }
 
     /// <summary>
-    /// The JSON shape of a type as the serializer writes it. A type from another assembly, such as Storage's
-    /// <c>Instance</c>, is named and not described: its shape follows a package version this library does not own.
+    /// The pipeline of each service task this library ships, by its task type. The Fiks arkiv service task ships in
+    /// another package, and <c>FiksArkivServiceTaskTest</c> guards its pipeline.
     /// </summary>
-    private static JsonNode Schema(Type type, JsonSerializerOptions options)
+    private static JsonObject BuiltInServiceTaskPipelines()
     {
-        Assembly core = typeof(WorkflowContract).Assembly;
-        var exporterOptions = new JsonSchemaExporterOptions
-        {
-            TransformSchemaNode = (context, node) =>
-            {
-                Type described = Nullable.GetUnderlyingType(context.TypeInfo.Type) ?? context.TypeInfo.Type;
-                bool foreign =
-                    described.Assembly != core
-                    && described.Namespace?.StartsWith("System", StringComparison.Ordinal) != true;
-                return foreign ? new JsonObject { ["typeFromAnotherAssembly"] = described.FullName } : node;
-            },
-        };
-        return options.GetJsonSchemaAsNode(type, exporterOptions);
+        IEnumerable<Type> serviceTasks = typeof(WorkflowContract)
+            .Assembly.GetTypes()
+            .Where(type => type is { IsClass: true, IsAbstract: false } && typeof(IServiceTask).IsAssignableFrom(type));
+
+        return new JsonObject(
+            serviceTasks
+                .Select(type =>
+                    KeyValuePair.Create(
+                        ((IServiceTask)RuntimeHelpers.GetUninitializedObject(type)).Type,
+                        (JsonNode?)ServiceTaskPipelineShape.Describe(type)
+                    )
+                )
+                .OrderBy(pipeline => pipeline.Key, StringComparer.Ordinal)
+        );
     }
+
+    /// <summary>
+    /// The JSON shape of a type as the serializer writes it, including the types of Storage's package it carries,
+    /// such as <c>Instance</c>. An older pod would drop a field that a newer Storage package adds to them.
+    /// </summary>
+    private static JsonNode Schema(Type type, JsonSerializerOptions options) => options.GetJsonSchemaAsNode(type);
 
     private static string[] Lines(string text) => text.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
 
