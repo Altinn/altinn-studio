@@ -233,6 +233,7 @@ func gatewayClusterOptions(includeMonitoring bool) kind.KindContainerRuntimeOpti
 		IncludeMonitoring:                 includeMonitoring,
 		IncludeTestserver:                 false,
 		IncludeLinkerd:                    false,
+		IncludeApps:                       false,
 		IncludeFluxNotificationController: true,
 	}
 }

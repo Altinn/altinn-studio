@@ -9,6 +9,7 @@ Each app is a .NET project in its own repository, built on the backend libraries
 - [codelists](codelists/README.md) and [fileanalyzers](fileanalyzers/README.md) are optional packages that an app
   registers for shared code lists and for analysis of uploaded files.
 - [template](template/README.md) holds the templates that Designer creates new apps from.
+- [base-images](base-images/README.md) holds the images that a v9 app's Dockerfile builds on.
 - [azure-pipelines](azure-pipelines) holds the Azure DevOps pipelines that Designer starts to build and
   [deploy](../../docs/infrastructure/environments.md#runtime-clusters) an app.
 

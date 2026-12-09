@@ -35,7 +35,8 @@ Each service owner has one runtime cluster per environment it uses.
 - Designer deploys apps through
   [`deploy-app.yaml`](../../src/App/azure-pipelines/deploy-app.yaml). The pipeline
   publishes the app's deployment manifests as an OCI artifact. The manifests use
-  the Helm chart in [altinn-studio-charts](https://github.com/Altinn/altinn-studio-charts).
+  the [app chart](../../charts/app/README.md) at the cluster's release ring, so a
+  new version of the chart reaches every app in a ring without a deploy.
 - Designer maintains the apps syncroot in the Gitea repository `als/<service-owner>-gitops`.
   The deployment pipeline publishes the syncroot as a separate OCI artifact.
   [`apps-syncroot.yaml`](../../infra/runtime/syncroot/base/apps-syncroot.yaml)
@@ -70,10 +71,10 @@ The platform team runs DIS Edge, the public ingress for services in DIS Core.
 
 The platform cluster runs shared Altinn services.
 
-- Services include [altinn-storage](https://github.com/Altinn/altinn-storage),
-  [altinn-receipt](https://github.com/Altinn/altinn-receipt), and
+- Services include [Storage](../../src/platform/storage/README.md),
+  [altinn-receipt](https://github.com/Altinn/altinn-receipt) and
   [altinn-file-scan](https://github.com/Altinn/altinn-file-scan).
-  Each service has its own repository.
+  Receipt and File Scan each have their own repository.
 - Apps connect to these services through the endpoints configured in
   [`infra/runtime/apps-config`](../../infra/runtime/apps-config).
 

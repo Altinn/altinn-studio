@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Constants;
@@ -16,7 +15,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 internal interface IWorkflowCallbackTokenGenerator
 {
     /// <summary>
-    /// Generates a signed JWT bound to <paramref name="instanceGuid"/>, to <paramref name="actor"/>, and to
+    /// Generates a signed JWT bound to <paramref name="instanceGuid"/>, carrying <paramref name="actor"/>, and bound to
     /// the app commands in <paramref name="workflows"/>: the callbacks the enqueue it rides on can make.
     /// The token is signed with the newest available <c>WorkflowEngineCallback</c> code and expires when
     /// that code expires.
@@ -55,7 +54,7 @@ internal sealed class WorkflowCallbackTokenGenerator : IWorkflowCallbackTokenGen
             {
                 [JwtClaimTypes.JwtId] = instanceGuid.ToString(),
                 [JwtClaimTypes.AppCode.SecretId] = appCode.Id,
-                [JwtClaimTypes.WorkflowCallback.ActorHash] = ActorHash(actor),
+                [JwtClaimTypes.WorkflowCallback.Actor] = WorkflowCallbackActorClaim.Serialize(actor),
                 [JwtClaimTypes.WorkflowCallback.Commands] = CommandKeys(workflows),
             },
             // Bind the token lifetime to the signing code: the engine replays the same token on every
@@ -67,32 +66,6 @@ internal sealed class WorkflowCallbackTokenGenerator : IWorkflowCallbackTokenGen
 
         var handler = new JsonWebTokenHandler();
         return handler.CreateToken(tokenDescriptor);
-    }
-
-    /// <summary>
-    /// A base64url SHA-256 over the actor's identity fields: the value of the actor claim, which the callback
-    /// controller recomputes from the actor a callback claims.
-    /// </summary>
-    /// <remarks>
-    /// Covers a fixed field list rather than the whole record: the engine host keeps its own copy of
-    /// <see cref="Actor"/> and echoes only the fields it knows, so a field added here alone must not change
-    /// the hash. <see cref="Actor.Language"/> is left out: it is not identity but the language the caller chose,
-    /// a value any caller can send with process/next.
-    /// The fields are hashed as a JSON array, so every value is escaped and a null stays distinct from an
-    /// empty string: no two actors share an encoding.
-    /// </remarks>
-    internal static string ActorHash(Actor actor)
-    {
-        byte[] canonical = JsonSerializer.SerializeToUtf8Bytes<object?[]>([
-            actor.UserId,
-            actor.OrgId,
-            actor.AuthenticationLevel,
-            actor.NationalIdentityNumber,
-            actor.SystemUserId,
-            actor.SystemUserOwnerOrgNo,
-            actor.SystemUserName,
-        ]);
-        return Base64UrlEncoder.Encode(SHA256.HashData(canonical));
     }
 
     /// <summary>

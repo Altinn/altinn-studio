@@ -1,0 +1,54 @@
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { StudioAlert, StudioHeading, StudioList } from '@designer/components';
+import type { ApiError, ApiProblem } from 'app-shared/types/api/ApiError';
+import type { HttpError } from 'app-shared/utils/networking';
+
+export type ReleaseRefusalProps = {
+  error: HttpError<ApiError>;
+};
+
+/** Why Studio refused to create a release: the error code's text, then each problem with where it is. */
+export function ReleaseRefusal({ error }: ReleaseRefusalProps) {
+  const { t } = useTranslation();
+  const { errorCode, problems = [] } = error.response?.data ?? {};
+  return (
+    <StudioAlert data-color='danger'>
+      <StudioHeading data-size='xs'>{t(`api_errors.${errorCode}`)}</StudioHeading>
+      <StudioList.Root data-size='sm'>
+        <StudioList.Unordered>
+          {problems.map((problem, index) => (
+            <StudioList.Item key={`${index}-${problem.kind}`}>
+              {problem.path && (
+                <>
+                  <code>{problem.path}</code>:{' '}
+                </>
+              )}
+              {problemText(problem, t)}
+            </StudioList.Item>
+          ))}
+        </StudioList.Unordered>
+      </StudioList.Root>
+    </StudioAlert>
+  );
+}
+
+// A list is joined for the text, and a text can have a variant for an empty list, `{kind}_empty`.
+const problemText = (problem: ApiProblem, t: TFunction): string => {
+  const values: Record<string, string | number> = {};
+  let hasEmptyList = false;
+  for (const [name, value] of Object.entries(problem.values ?? {})) {
+    if (Array.isArray(value)) {
+      hasEmptyList ||= value.length === 0;
+      values[name] = value.join(', ');
+    } else {
+      values[name] = value;
+    }
+  }
+  return t(`api_errors.problems.${problem.kind}`, {
+    ...values,
+    context: hasEmptyList ? 'empty' : undefined,
+    // React escapes the text, and paths and versions have characters that i18next would escape again.
+    interpolation: { escapeValue: false },
+  });
+};

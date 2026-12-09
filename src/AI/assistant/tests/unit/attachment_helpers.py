@@ -1,13 +1,12 @@
-"""Attachments and an LLM client stub, for tests of how attachments reach the model."""
+"""Attachments, and the content each provider receives for them, for tests of how attachments reach the model."""
 
 from __future__ import annotations
 
 from base64 import b64encode
 from pathlib import Path
 
-from langchain_core.messages import HumanMessage
-
-from agents.services.llm.llm_client import LLMClient
+from agents.core.llm_adapter import _message_to_anthropic, _message_to_openai, attachment_blocks
+from agents.core.messages import ContentBlock, TextBlock, UserMessage
 from shared.models.attachments import AgentAttachment
 
 
@@ -23,17 +22,31 @@ def make_attachment(tmp_path: Path, name: str, mime: str, payload: bytes) -> Age
     )
 
 
-def stub_llm_client() -> LLMClient:
-    """A client that can build messages without an API key."""
-    client = LLMClient.__new__(LLMClient)
-    client.supports_vision = True
-    client.model = "test-model"
-    return client
+def attachment_block(attachment: AgentAttachment) -> ContentBlock:
+    """What one attachment becomes, between the delimiters."""
+    return attachment_blocks([attachment])[1]
 
 
-def content_blocks(message: HumanMessage) -> list[dict]:
-    """The content blocks of a multimodal message. Fail when the content is plain text."""
-    assert isinstance(message.content, list)
-    blocks = [block for block in message.content if isinstance(block, dict)]
-    assert len(blocks) == len(message.content)
-    return blocks
+def _message(prompt: str, attachments: list[AgentAttachment]) -> UserMessage:
+    return UserMessage(content=[TextBlock(text=prompt), *attachment_blocks(attachments)])
+
+
+def anthropic_content(prompt: str, attachments: list[AgentAttachment]) -> list[dict]:
+    """The content blocks of the user message the Anthropic adapter sends."""
+    content = _message_to_anthropic(_message(prompt, attachments))["content"]
+    assert isinstance(content, list)
+    return content
+
+
+def openai_content(prompt: str, attachments: list[AgentAttachment]) -> list[dict]:
+    """The content parts of the user message the OpenAI adapter sends. Fail when the content is plain text."""
+    [message] = _message_to_openai(_message(prompt, attachments))
+    assert isinstance(message["content"], list)
+    return message["content"]
+
+
+def openai_text(prompt: str, attachments: list[AgentAttachment]) -> str:
+    """The user message the OpenAI adapter sends when every block is text. Fail when the content has parts."""
+    [message] = _message_to_openai(_message(prompt, attachments))
+    assert isinstance(message["content"], str)
+    return message["content"]

@@ -1,6 +1,7 @@
 using System.Text;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -21,12 +22,10 @@ internal interface IWorkflowCallbackTokenValidator
 }
 
 /// <summary>
-/// A callback token that passed validation, carrying what the request itself must still be checked against.
+/// A callback token that passed validation.
 /// </summary>
-/// <param name="ActorHash">
-/// <see cref="WorkflowCallbackTokenGenerator.ActorHash"/> of the actor the token was minted for.
-/// </param>
-internal sealed record ValidatedWorkflowCallbackToken(string ActorHash);
+/// <param name="Actor">The actor the token was minted for.</param>
+internal sealed record ValidatedWorkflowCallbackToken(Actor Actor);
 
 /// <inheritdoc />
 internal sealed class WorkflowCallbackTokenValidator : IWorkflowCallbackTokenValidator
@@ -173,19 +172,17 @@ internal sealed class WorkflowCallbackTokenValidator : IWorkflowCallbackTokenVal
             return null;
         }
 
-        if (
-            !validatedJwt.TryGetPayloadValue(JwtClaimTypes.WorkflowCallback.ActorHash, out string? actorHash)
-            || string.IsNullOrEmpty(actorHash)
-        )
+        validatedJwt.TryGetPayloadValue(JwtClaimTypes.WorkflowCallback.Actor, out string? actorClaim);
+        if (WorkflowCallbackActorClaim.Deserialize(actorClaim) is not { } actor)
         {
             _logger.LogWarning(
-                "Workflow callback token validation failed: token has no actor binding for instance {InstanceGuid}.",
+                "Workflow callback token validation failed: token has no valid actor for instance {InstanceGuid}.",
                 instanceGuid
             );
             return null;
         }
 
-        return new ValidatedWorkflowCallbackToken(actorHash);
+        return new ValidatedWorkflowCallbackToken(actor);
     }
 
     /// <summary>

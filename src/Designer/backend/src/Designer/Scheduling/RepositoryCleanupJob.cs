@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Altinn.Studio.Common.Telemetry;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Services.Interfaces;
-using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.Telemetry;
 using Quartz;
 
@@ -15,14 +14,17 @@ namespace Altinn.Studio.Designer.Scheduling;
 public class RepositoryCleanupJob : IJob
 {
     private readonly IRepositoryCleanupService _repositoryCleanupService;
+    private readonly IRepositoryRepackService _repositoryRepackService;
     private readonly SchedulingSettings _schedulingSettings;
 
     public RepositoryCleanupJob(
         IRepositoryCleanupService repositoryCleanupService,
+        IRepositoryRepackService repositoryRepackService,
         SchedulingSettings schedulingSettings
     )
     {
         _repositoryCleanupService = repositoryCleanupService;
+        _repositoryRepackService = repositoryRepackService;
         _schedulingSettings = schedulingSettings;
     }
 
@@ -43,13 +45,9 @@ public class RepositoryCleanupJob : IJob
 
         try
         {
-            RepositoryCleanupResult result = await _repositoryCleanupService.DeleteInactiveRepositoriesAsync(
-                timeoutCancellationTokenSource.Token
-            );
-            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Candidates, result.Candidates);
-            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Deleted, result.Deleted);
-            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Failed, result.Failed);
-            activity?.SetTag(ServiceTelemetry.Attributes.RepositoryCleanup.Skipped, result.Skipped);
+            // The services put their counts on the job's span.
+            await _repositoryCleanupService.DeleteInactiveRepositoriesAsync(timeoutCancellationTokenSource.Token);
+            await _repositoryRepackService.RepackAsync(timeoutCancellationTokenSource.Token);
         }
         catch (OperationCanceledException exception)
             when (timeoutCancellationTokenSource.IsCancellationRequested
