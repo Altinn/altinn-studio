@@ -216,9 +216,9 @@ internal sealed class ProjectFileRewriter
 
     /// <summary>
     /// Sets <paramref name="version"/> on each <c>PackageReference</c> that includes or updates
-    /// <paramref name="packageName"/> and whose own <c>Version</c> <paramref name="replace"/> selects, also inside a
-    /// <c>Choose</c>. A reference without a <c>Version</c> of its own, as under central package management, is kept as
-    /// it is.
+    /// <paramref name="packageName"/> and whose own <c>Version</c>, an attribute or a child element,
+    /// <paramref name="replace"/> selects, also inside a <c>Choose</c>. A reference without a <c>Version</c> of its own,
+    /// as under central package management, is kept as it is.
     /// </summary>
     /// <returns>The versions that were replaced.</returns>
     public async Task<IReadOnlyList<string>> ReplacePackageReferenceVersions(
@@ -229,20 +229,26 @@ internal sealed class ProjectFileRewriter
     )
     {
         var replaced = new List<string>();
-        var attributes = _doc.Descendants("PackageReference")
+        var references = _doc.Descendants("PackageReference")
             .Where(element =>
                 string.Equals(element.Attribute("Include")?.Value, packageName, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(element.Attribute("Update")?.Value, packageName, StringComparison.OrdinalIgnoreCase)
-            )
-            .Select(element => element.Attribute("Version"))
-            .OfType<XAttribute>();
-        foreach (var attribute in attributes)
+            );
+        foreach (var reference in references)
         {
-            if (!replace(attribute.Value))
-                continue;
+            if (reference.Attribute("Version") is { } attribute)
+            {
+                if (!replace(attribute.Value))
+                    continue;
 
-            replaced.Add(attribute.Value);
-            attribute.SetValue(version);
+                replaced.Add(attribute.Value);
+                attribute.SetValue(version);
+            }
+            else if (reference.Element("Version") is { } element && replace(element.Value.Trim()))
+            {
+                replaced.Add(element.Value.Trim());
+                element.SetValue(version);
+            }
         }
 
         await Save(cancellationToken);

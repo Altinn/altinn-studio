@@ -121,8 +121,9 @@ internal sealed class ProjectChecks
 
     /// <summary>
     /// The <c>Version</c> of each <c>PackageReference</c> that includes <paramref name="packageId"/>, or updates its
-    /// version, in the project file, also inside a <c>Choose</c>. It is null for an <c>Include</c> without one, as under
-    /// central package management. An <c>Update</c> without a <c>Version</c> changes other metadata and is left out.
+    /// version, in the project file, also inside a <c>Choose</c> and as a child element. It is null for an
+    /// <c>Include</c> without one, as under central package management. An <c>Update</c> without a <c>Version</c>
+    /// changes other metadata and is left out.
     /// </summary>
     public IReadOnlyList<string?> PackageReferenceVersions(string packageId) => PackageVersions(_doc, packageId);
 
@@ -130,16 +131,31 @@ internal sealed class ProjectChecks
     public IReadOnlyList<string?> InheritedPackageReferenceVersions(string packageId) =>
         PackageVersions(_directoryBuildProps, packageId);
 
+    /// <summary>
+    /// Whether the project file sets the version of <paramref name="packageId"/> with an <c>Update</c>, which replaces
+    /// the version Directory.Build.props includes it with, since the project's items come after the import.
+    /// </summary>
+    public bool UpdatesPackageVersion(string packageId) =>
+        _doc.Descendants("PackageReference")
+            .Any(reference =>
+                string.Equals(reference.Attribute("Update")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
+                && PackageReferenceVersion(reference) is not null
+            );
+
+    /// <summary>The <c>Version</c> of a <c>PackageReference</c>, as an attribute or as a child element.</summary>
+    private static string? PackageReferenceVersion(XElement reference) =>
+        reference.Attribute("Version")?.Value ?? reference.Element("Version")?.Value.Trim();
+
     private static List<string?> PackageVersions(XDocument? document, string packageId) =>
         (document?.Descendants("PackageReference") ?? [])
             .Where(reference =>
                 string.Equals(reference.Attribute("Include")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
                 || (
                     string.Equals(reference.Attribute("Update")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
-                    && reference.Attribute("Version") is not null
+                    && PackageReferenceVersion(reference) is not null
                 )
             )
-            .Select(reference => reference.Attribute("Version")?.Value)
+            .Select(PackageReferenceVersion)
             .ToList();
 
     /// <summary>

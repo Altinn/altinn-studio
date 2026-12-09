@@ -52,14 +52,16 @@ internal sealed class CompanionPackageMigration
         {
             cancellationToken.ThrowIfCancellationRequested();
             var own = checks.PackageReferenceVersions(id);
-            var inherited = checks.InheritedPackageReferenceVersions(id);
+            IReadOnlyList<string?> inherited = checks.UpdatesPackageVersion(id)
+                ? []
+                : checks.InheritedPackageReferenceVersions(id);
             var reason = $"Releases before {minimum} do not work with Altinn.App v{_targetMajorVersion}.";
             var outdated = own.OfType<string>().Where(version => Classify(version, minimum) == State.Outdated).ToList();
             var outdatedInherited = inherited.Any(version => Classify(version, minimum) == State.Outdated);
             if (outdated.Count > 0 || outdatedInherited)
             {
                 string? latest;
-                var notFound = "The app's NuGet sources have no such release.";
+                string? lookupError = null;
                 try
                 {
                     latest = await _resolveLatestVersion(id, minimum, cancellationToken);
@@ -68,8 +70,8 @@ internal sealed class CompanionPackageMigration
                 {
                     // The other package may already be moved, so its report must survive this one's failure.
                     latest = null;
-                    notFound =
-                        $"The upgrade could not search the app's NuGet sources: {ex.Message.Trim().TrimEnd('.')}.";
+                    var firstLine = ex.Message.Trim().Split('\n', 2)[0].TrimEnd('\r', ' ', '.');
+                    lookupError = $"The upgrade could not search the app's NuGet sources: {firstLine}.";
                 }
 
                 var target = latest ?? $"{minimum} or later";
@@ -89,12 +91,15 @@ internal sealed class CompanionPackageMigration
                 {
                     messages.Todo(
                         $"Move {id} from {string.Join(", ", outdated.Distinct(StringComparer.Ordinal))} to {target}. "
-                            + $"{notFound} {reason}"
+                            + $"{lookupError ?? "The app's NuGet sources have no such release."} {reason}"
                     );
                 }
 
                 if (outdatedInherited)
-                    messages.Todo($"Set {id} to {target} in Directory.Build.props. {reason}");
+                    messages.Todo(
+                        $"Set {id} to {target} in Directory.Build.props. "
+                            + (lookupError is null ? reason : $"{lookupError} {reason}")
+                    );
             }
 
             foreach (

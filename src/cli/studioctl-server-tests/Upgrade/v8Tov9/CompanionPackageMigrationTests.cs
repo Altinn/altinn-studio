@@ -324,4 +324,80 @@ public sealed class CompanionPackageMigrationTests : IDisposable
             StringComparison.Ordinal
         );
     }
+
+    [Fact]
+    public async Task VersionAsAChildElementOfAnUpdateIsReadAndMoved()
+    {
+        _app.Write(
+            "Directory.Build.props",
+            "<Project><ItemGroup><PackageReference Include=\"Altinn.Codelists\" Version=\"9.0.0-preview.2\" /></ItemGroup></Project>"
+        );
+        var project = WriteProject(
+            """
+            <PackageReference Update="Altinn.Codelists">
+              <Version>8.0.3</Version>
+            </PackageReference>
+            """
+        );
+
+        var result = await Migrate(project);
+
+        Assert.Equal(
+            LatestCodelists,
+            XDocument
+                .Parse(_app.Read("App.csproj"))
+                .Descendants("PackageReference")
+                .Single(reference => reference.Attribute("Update")?.Value == "Altinn.Codelists")
+                .Element("Version")
+                ?.Value
+        );
+        Assert.Equal(
+            [new UpgradeMessage($"Altinn.Codelists moved from 8.0.3 to {LatestCodelists}", UpgradeMessageStatus.Ok)],
+            result.Messages
+        );
+    }
+
+    [Fact]
+    public async Task UpdateInTheProjectReplacesAnInheritedV8Default()
+    {
+        _app.Write(
+            "Directory.Build.props",
+            "<Project><ItemGroup><PackageReference Include=\"Altinn.Codelists\" Version=\"8.0.3\" /></ItemGroup></Project>"
+        );
+        var project = WriteProject("<PackageReference Update=\"Altinn.Codelists\" Version=\"9.0.0-preview.2\" />");
+
+        var result = await Migrate(project);
+
+        Assert.Empty(_lookups);
+        Assert.Equal(
+            [new UpgradeMessage("Altinn.Codelists is already on 9.0.0-preview.2", UpgradeMessageStatus.Skip)],
+            result.Messages
+        );
+    }
+
+    [Fact]
+    public async Task FailedLookupForAnInheritedReferenceNamesTheFirstLineOfTheError()
+    {
+        _app.Write(
+            "Directory.Build.props",
+            "<Project><ItemGroup><PackageReference Include=\"Altinn.Codelists\" Version=\"8.0.3\" /></ItemGroup></Project>"
+        );
+        var project = WriteProject("");
+
+        var result = await new CompanionPackageMigration(
+            project,
+            targetMajorVersion: 9,
+            (_, _, _) =>
+                throw new InvalidOperationException(
+                    "Response status code does not indicate success: 401 (Unauthorized).\n   at the feed"
+                )
+        ).Migrate(TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            "Set Altinn.Codelists to 9.0.0-preview.2 or later in Directory.Build.props. The upgrade could not search "
+                + "the app's NuGet sources: Response status code does not indicate success: 401 (Unauthorized). "
+                + "Releases before 9.0.0-preview.2 do not work with Altinn.App v9.",
+            Assert.Single(result.Todos)
+        );
+    }
 }
