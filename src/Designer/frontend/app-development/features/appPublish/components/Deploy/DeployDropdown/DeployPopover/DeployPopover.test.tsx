@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { DEPLOY_EVENT_NAME, DeployPopover, type DeployPopoverProps } from './DeployPopover';
 import { textMock } from '@designer/testing/mocks/i18nMock';
 import '@testing-library/jest-dom';
@@ -143,7 +143,13 @@ describe('DeployPopover', () => {
 
       await openConfirmation();
 
-      expect(getDeployWarnings).toHaveBeenCalledWith(org, app, '1.1.0', 'production');
+      expect(getDeployWarnings).toHaveBeenCalledWith(
+        org,
+        app,
+        '1.1.0',
+        'production',
+        expect.any(AbortSignal),
+      );
     });
 
     it('should show the confirmation as before when both versions are on the same major', async () => {
@@ -307,6 +313,64 @@ describe('DeployPopover', () => {
       );
 
       expect(screen.getByRole('button', { name: textMock('general.yes') })).toBeDisabled();
+    });
+
+    it('should cancel a check that has not answered when the confirmation closes', async () => {
+      const user = userEvent.setup();
+      const signals: AbortSignal[] = [];
+      const getDeployWarnings = vi
+        .fn()
+        .mockImplementationOnce(
+          (_org: string, _app: string, _tagName: string, _envName: string, signal: AbortSignal) => {
+            signals.push(signal);
+            return new Promise(() => {});
+          },
+        )
+        .mockResolvedValueOnce({
+          warnings: ['upgradeToV9'],
+          releaseAppLibVersion: '9.0.0',
+          environmentAppLibVersion: '8.7.2',
+        });
+      renderDeployPopover({ queries: { getDeployWarnings } });
+
+      await user.click(
+        screen.getByRole('button', { name: textMock('app_deployment.btn_deploy_new_version') }),
+      );
+      await user.click(screen.getByRole('button', { name: textMock('general.cancel') }));
+      await openConfirmation();
+
+      expect(signals[0].aborted).toBe(true);
+      expect(screen.getByText(warningText('upgradeToV9', '9.0.0', '8.7.2'))).toBeInTheDocument();
+      expect(getDeployWarnings).toHaveBeenCalledTimes(2);
+    });
+
+    it('should check again when the running version changes while the confirmation is open', async () => {
+      let answerSecondCheck: (warnings: DeployWarnings) => void = () => {};
+      const getDeployWarnings = vi
+        .fn()
+        .mockResolvedValueOnce(noWarnings('8.7.2', '8.7.2'))
+        .mockReturnValueOnce(
+          new Promise<DeployWarnings>((resolve) => {
+            answerSecondCheck = resolve;
+          }),
+        );
+      const { renderResult } = renderDeployPopover({ queries: { getDeployWarnings } });
+      await openConfirmation();
+
+      renderResult.rerender(<DeployPopover {...defaultProps} appDeployedVersion='2.0.0' />);
+
+      expect(screen.getByRole('button', { name: textMock('general.yes') })).toBeDisabled();
+      await act(async () =>
+        answerSecondCheck({
+          warnings: ['rollbackFromV9'],
+          releaseAppLibVersion: '8.7.2',
+          environmentAppLibVersion: '9.0.0',
+        }),
+      );
+      expect(
+        await screen.findByText(warningText('rollbackFromV9', '8.7.2', '9.0.0')),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: textMock('general.yes') })).toBeEnabled();
     });
 
     it('should show the confirmation as before when the check fails', async () => {

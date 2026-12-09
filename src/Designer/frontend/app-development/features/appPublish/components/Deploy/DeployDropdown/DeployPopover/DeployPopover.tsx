@@ -83,8 +83,8 @@ type DeployConfirmationProps = Pick<
   onCancel: () => void;
 };
 
-// Checks the versions each time it opens, since a check that could not reach the app shows no warnings, and the app
-// may answer the next time.
+// Checks the versions each time it opens and each time the running version changes, since a check that could not
+// reach the app shows no warnings, and the app may answer the next time.
 const DeployConfirmation = ({
   appDeployedVersion,
   selectedImageTag,
@@ -99,6 +99,7 @@ const DeployConfirmation = ({
     app,
     envName,
     selectedImageTag,
+    appDeployedVersion,
   );
 
   return (

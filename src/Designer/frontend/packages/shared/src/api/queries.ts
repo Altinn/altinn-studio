@@ -174,7 +174,7 @@ export const getDataModelsXsd = (owner: string, app: string) => get<DataModelMet
 export const getDataType = (org: string, app: string, dataModelName: string) => get<DataType>(dataTypePath(org, app, dataModelName));
 export const getDeployPermissions = (owner: string, app: string) => get<string[]>(deployPermissionsPath(owner, app));
 export const getDeployments = (owner: string, app: string) => get<DeploymentsResponse>(deploymentsPath(owner, app, 'Descending'));
-export const getDeployWarnings = (owner: string, app: string, tagName: string, envName: string) => get<DeployWarnings>(deployWarningsPath(owner, app, tagName, envName));
+export const getDeployWarnings = (owner: string, app: string, tagName: string, envName: string, signal?: AbortSignal) => get<DeployWarnings>(deployWarningsPath(owner, app, tagName, envName), { signal });
 export const getEnvironments = () => get<Environment[]>(envConfigPath());
 export const getFormLayoutSettings = (owner: string, app: string, layoutSetName: string) => get<ILayoutSettings>(layoutSettingsPath(owner, app, layoutSetName));
 export const getValidationOnNavigationLayoutSettings = (owner: string, app: string) => get<IValidationOnNavigationLayoutSettings[]>(validateNavigationLayoutSettingsPath(owner, app));
