@@ -157,11 +157,13 @@ internal static class Endpoints
         new(
             model.Name,
             [.. model.Files.Select(file => new DataModelFileResponse(file.Path, ToFileStatusWire(file.Status)))],
-            model.DataType is { } dataType
-                ? new DataModelDataTypeResponse(dataType.Id, dataType.ClassRef, ToDataTypeStatusWire(dataType.Status))
-                : null,
+            model.DataType is { } dataType ? ToDataTypeResponse(dataType) : null,
+            model.OtherDataTypes.Count > 0 ? [.. model.OtherDataTypes.Select(ToDataTypeResponse)] : null,
             model.Error is { } error ? new DataModelErrorResponse(error.Code, error.Message, error.Details) : null
         );
+
+    private static DataModelDataTypeResponse ToDataTypeResponse(DataModelDataType dataType) =>
+        new(dataType.Id, dataType.ClassRef, ToDataTypeStatusWire(dataType.Status));
 
     private static string ToFileStatusWire(DataModelFileStatus status) =>
         status switch
@@ -260,6 +262,8 @@ internal static class Endpoints
         string Name,
         IReadOnlyList<DataModelFileResponse> Files,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DataModelDataTypeResponse? DataType,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            IReadOnlyList<DataModelDataTypeResponse>? OtherDataTypes,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DataModelErrorResponse? Error
     );
 

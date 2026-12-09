@@ -453,6 +453,98 @@ public sealed class AppDataModelServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Generate_RenamedClass_GivesDataTypesSharingTheClassTheNewClassRef()
+    {
+        WriteMetadataWithSharedClass();
+        _app.WriteSchema("main", DataModelApp.Schema("New", "name"));
+
+        var model = Assert.Single(Completed(await _app.Generate("main")).Models);
+
+        Assert.Null(model.Error);
+        Assert.Equal(
+            new DataModelDataType("main", "Altinn.App.Models.New.New", AppDataTypeChange.Updated),
+            model.DataType
+        );
+        Assert.Equal(
+            [new DataModelDataType("copy", "Altinn.App.Models.New.New", AppDataTypeChange.Updated)],
+            model.OtherDataTypes
+        );
+        var copy = DataType(_app.Metadata(), "copy");
+        Assert.Equal("Altinn.App.Models.New.New", (string?)copy["appLogic"]?["classRef"]);
+        Assert.Equal(false, (bool?)copy["appLogic"]?["autoCreate"]);
+        Assert.Equal("kept", (string?)copy["custom"]);
+    }
+
+    [Fact]
+    public async Task Generate_RenamedClass_LeavesADataTypeWithItsOwnModelFiles()
+    {
+        WriteMetadataWithSharedClass();
+        _app.WriteText("App/models/copy.cs", "namespace Altinn.App.Models.Old;\n");
+        _app.WriteSchema("main", DataModelApp.Schema("New", "name"));
+
+        var model = Assert.Single(Completed(await _app.Generate("main")).Models);
+
+        Assert.Null(model.Error);
+        Assert.Empty(model.OtherDataTypes);
+        Assert.Equal("Altinn.App.Models.Old.Old", (string?)DataType(_app.Metadata(), "copy")["appLogic"]?["classRef"]);
+    }
+
+    [Fact]
+    public async Task Generate_UnchangedClass_ListsNoOtherDataTypes()
+    {
+        WriteMetadataWithSharedClass();
+        _app.WriteSchema("main", DataModelApp.Schema("Old", "name"));
+
+        var model = Assert.Single(Completed(await _app.Generate("main")).Models);
+
+        Assert.Null(model.Error);
+        Assert.Equal(AppDataTypeChange.Unchanged, model.DataType?.Status);
+        Assert.Empty(model.OtherDataTypes);
+    }
+
+    [Fact]
+    public async Task DryRun_RenamedClass_ListsTheOtherDataTypesAndWritesNothing()
+    {
+        WriteMetadataWithSharedClass();
+        _app.WriteSchema("main", DataModelApp.Schema("New", "name"));
+        _app.BackdateFiles();
+        var before = _app.Snapshot();
+
+        var model = Assert.Single(Completed(await _app.DryRun("main")).Models);
+
+        AssertUnchanged(before, _app.Snapshot());
+        Assert.Equal(
+            [new DataModelDataType("copy", "Altinn.App.Models.New.New", AppDataTypeChange.Updated)],
+            model.OtherDataTypes
+        );
+    }
+
+    private void WriteMetadataWithSharedClass() =>
+        _app.WriteMetadata(
+            """
+            {
+              "dataTypes": [
+                {
+                  "id": "main",
+                  "appLogic": {
+                    "classRef": "Altinn.App.Models.Old.Old"
+                  }
+                },
+                {
+                  "id": "copy",
+                  "custom": "kept",
+                  "appLogic": {
+                    "autoCreate": false,
+                    "classRef": "Altinn.App.Models.Old.Old"
+                  }
+                }
+              ]
+            }
+
+            """
+        );
+
+    [Fact]
     public async Task Generate_FlatClassRef_IsKeptWithAFlatNamespace()
     {
         _app.WriteMetadata(
@@ -826,7 +918,7 @@ public sealed class AppDataModelServiceTests : IDisposable
     }
 
     private static string Describe(DataModelResult model) =>
-        $"{model.Name} {model.DataType} {model.Error} "
+        $"{model.Name} {model.DataType} {string.Join(", ", model.OtherDataTypes)} {model.Error} "
         + string.Join(", ", model.Files.Select(file => $"{file.Path}={file.Status}"));
 
     private static void AssertUnchanged(

@@ -262,12 +262,14 @@ type DataModelError struct {
 }
 
 // DataModelResult is the outcome for one model. A model with an Error has no DataType, and nothing was
-// written for it.
+// written for it. OtherDataTypes are the data types without model files of their own that had the model's old
+// class reference and got its new one.
 type DataModelResult struct {
-	DataType *DataModelDataType `json:"dataType,omitempty"`
-	Error    *DataModelError    `json:"error,omitempty"`
-	Name     string             `json:"name"`
-	Files    []DataModelFile    `json:"files"`
+	DataType       *DataModelDataType  `json:"dataType,omitempty"`
+	Error          *DataModelError     `json:"error,omitempty"`
+	Name           string              `json:"name"`
+	Files          []DataModelFile     `json:"files"`
+	OtherDataTypes []DataModelDataType `json:"otherDataTypes,omitempty"`
 }
 
 // DataModelGenerateResult describes a studioctl-server data model generation result.

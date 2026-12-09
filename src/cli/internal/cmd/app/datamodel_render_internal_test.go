@@ -37,7 +37,8 @@ func generatedModel() studioctlserver.DataModelResult {
 			ClassRef: "Altinn.App.Models.model.model",
 			Status:   studioctlserver.DataModelDataTypeAdded,
 		},
-		Error: nil,
+		OtherDataTypes: nil,
+		Error:          nil,
 	}
 }
 
@@ -55,6 +56,32 @@ func TestPrintDataModelResultRendersFilesAndDataType(t *testing.T) {
 		" deleted    App/models/model.metadata.json",
 		" updated    App/config/applicationmetadata.json",
 		" added      data type model (Altinn.App.Models.model.model)",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines = %q, want %q", got, want)
+	}
+}
+
+func TestPrintDataModelResultRendersOtherDataTypesAfterTheModelsOwn(t *testing.T) {
+	model := generatedModel()
+	model.Files = nil
+	model.DataType = &studioctlserver.DataModelDataType{
+		ID:       "model",
+		ClassRef: "Altinn.App.Models.New.New",
+		Status:   studioctlserver.DataModelDataTypeUpdated,
+	}
+	model.OtherDataTypes = []studioctlserver.DataModelDataType{
+		{ID: "copy", ClassRef: "Altinn.App.Models.New.New", Status: studioctlserver.DataModelDataTypeUpdated},
+	}
+	got := renderedDataModelLines(t, studioctlserver.DataModelGenerateResult{
+		DryRun: false,
+		Models: []studioctlserver.DataModelResult{model},
+	})
+
+	want := []string{
+		"model",
+		" updated    data type model (Altinn.App.Models.New.New)",
+		" updated    data type copy (Altinn.App.Models.New.New)",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("lines = %q, want %q", got, want)

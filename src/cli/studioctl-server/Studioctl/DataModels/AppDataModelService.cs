@@ -150,6 +150,7 @@ internal sealed class AppDataModelService : IDisposable
         AppDataModel dataModel;
         JsonObject metadata;
         AppDataTypeChange dataTypeChange;
+        List<DataModelDataType> otherDataTypes;
         try
         {
             string schema;
@@ -175,6 +176,7 @@ internal sealed class AppDataModelService : IDisposable
             ThrowIfAnotherModelHasClass(app, name, dataTypes, dataModel.ClassRef);
             metadata = (JsonObject)app.Metadata.DeepClone();
             dataTypeChange = AppDataTypeJson.Apply(metadata, name, dataModel.ClassRef, app.IsV9OrNewer);
+            otherDataTypes = ApplyToDataTypesSharingClass(app, metadata, name, dataTypes, dataModel.ClassRef);
         }
         catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException or OperationCanceledException))
         {
@@ -230,7 +232,47 @@ internal sealed class AppDataModelService : IDisposable
             Apply(app, changes);
 
         app.Metadata = metadata;
-        return new DataModelResult(name, files, new DataModelDataType(name, dataModel.ClassRef, dataTypeChange), null);
+        return new DataModelResult(
+            name,
+            files,
+            new DataModelDataType(name, dataModel.ClassRef, dataTypeChange),
+            otherDataTypes,
+            null
+        );
+    }
+
+    /// <summary>
+    /// Gives the new class reference of a model whose class was renamed to the other data types that had its old
+    /// class reference, so that they do not name a class that no longer exists. A data type with model files of its
+    /// own declares the class itself and is left as it is.
+    /// </summary>
+    private static List<DataModelDataType> ApplyToDataTypesSharingClass(
+        AppState app,
+        JsonObject metadata,
+        string name,
+        IReadOnlyList<AppDataType> dataTypes,
+        string classRef
+    )
+    {
+        var oldClassRef = dataTypes.FirstOrDefault(dataType => dataType.Id == name)?.ClassRef;
+        if (oldClassRef is null || oldClassRef == classRef)
+            return [];
+
+        var ids = dataTypes
+            .Where(dataType =>
+                dataType.Id != name
+                && string.Equals(dataType.ClassRef, oldClassRef, StringComparison.Ordinal)
+                && !HasModelFile(app, dataType.Id)
+            )
+            .Select(dataType => dataType.Id)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var updated = new List<DataModelDataType>();
+        foreach (var id in ids)
+            updated.Add(
+                new DataModelDataType(id, classRef, AppDataTypeJson.Apply(metadata, id, classRef, app.IsV9OrNewer))
+            );
+        return updated;
     }
 
     /// <summary>
@@ -538,12 +580,15 @@ internal sealed record DataModelFile(string Path, DataModelFileStatus Status);
 internal sealed record DataModelDataType(string Id, string ClassRef, AppDataTypeChange Status);
 
 /// <summary>The outcome for one model. A model with an error has no data type and no files, and nothing was written for it.</summary>
+/// <param name="OtherDataTypes">The data types without model files of their own that had the model's old class
+/// reference and got its new one.</param>
 internal sealed record DataModelResult(
     string Name,
     IReadOnlyList<DataModelFile> Files,
     DataModelDataType? DataType,
+    IReadOnlyList<DataModelDataType> OtherDataTypes,
     DataModelingError? Error
 )
 {
-    public static DataModelResult Failed(string name, DataModelingError error) => new(name, [], null, error);
+    public static DataModelResult Failed(string name, DataModelingError error) => new(name, [], null, [], error);
 }

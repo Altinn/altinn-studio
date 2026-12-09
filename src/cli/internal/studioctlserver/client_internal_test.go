@@ -146,7 +146,8 @@ func TestGenerateDataModelsPostsRequestAndDecodesResult(t *testing.T) {
 				}
 				body := `{"dryRun":true,"models":[{"name":"model",` +
 					`"files":[{"path":"App/models/model.cs","status":"updated"}],` +
-					`"dataType":{"id":"model","classRef":"Altinn.App.Models.model.model","status":"added"}},` +
+					`"dataType":{"id":"model","classRef":"Altinn.App.Models.model.model","status":"updated"},` +
+					`"otherDataTypes":[{"id":"copy","classRef":"Altinn.App.Models.model.model","status":"updated"}]},` +
 					`{"name":"broken","files":[],"error":{"code":"DM_01","message":"failed","details":["x"]}}]}`
 				return &http.Response{
 					StatusCode: http.StatusOK,
@@ -190,8 +191,15 @@ func assertDataModelResult(t *testing.T, result DataModelGenerateResult) {
 	if !result.DryRun || len(result.Models) != 2 {
 		t.Fatalf("result = %+v, want two models in a dry run", result)
 	}
-	if dataType := result.Models[0].DataType; dataType == nil || dataType.Status != DataModelDataTypeAdded {
-		t.Fatalf("data type = %+v, want added", dataType)
+	if dataType := result.Models[0].DataType; dataType == nil || dataType.Status != DataModelDataTypeUpdated {
+		t.Fatalf("data type = %+v, want updated", dataType)
+	}
+	if others := result.Models[0].OtherDataTypes; len(others) != 1 || others[0].ID != "copy" ||
+		others[0].ClassRef != "Altinn.App.Models.model.model" || others[0].Status != DataModelDataTypeUpdated {
+		t.Fatalf("other data types = %+v, want copy updated", others)
+	}
+	if others := result.Models[1].OtherDataTypes; others != nil {
+		t.Fatalf("other data types of the failed model = %+v, want none", others)
 	}
 	if result.Models[0].Files[0].Status != DataModelFileUpdated {
 		t.Fatalf("file status = %q, want updated", result.Models[0].Files[0].Status)
