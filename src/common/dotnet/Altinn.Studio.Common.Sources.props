@@ -16,4 +16,11 @@
       LinkBase="AltinnStudioCommon/Serialization"
     />
   </ItemGroup>
+
+  <ItemGroup Condition="'$(AltinnStudioCommonNanoYaml)' == 'true'">
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoYaml*.cs"
+      LinkBase="AltinnStudioCommon/Serialization"
+    />
+  </ItemGroup>
 </Project>
