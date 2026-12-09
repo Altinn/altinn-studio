@@ -168,13 +168,34 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
                         It.IsAny<CancellationToken>()
                     )
                 )
-                .ReturnsAsync(() =>
-                    new PreparedInstanceMutation(
-                        _preparedMutationId,
-                        DateTimeOffset.UtcNow.AddMinutes(2),
-                        wouldBe ?? throw new InvalidOperationException("Nothing to prepare from."),
-                        []
-                    )
+                .ReturnsAsync(
+                    (
+                        int _,
+                        Guid _,
+                        StorageInstanceMutationPrepareRequest prepare,
+                        IReadOnlyDictionary<string, StorageInstanceMutationContent> _,
+                        StorageAuthenticationMethod _,
+                        StorageWritePreconditions _,
+                        CancellationToken _
+                    ) =>
+                    {
+                        Instance instanceAfter =
+                            JsonSerializer.Deserialize<Instance>(JsonSerializer.SerializeToUtf8Bytes(wouldBe))
+                            ?? throw new InvalidOperationException("Nothing to prepare from.");
+                        List<Guid> created = [.. prepare.CreateDataElements.Select(_ => Guid.NewGuid())];
+                        instanceAfter.Data.AddRange(
+                            prepare.CreateDataElements.Zip(
+                                created,
+                                (create, id) => new DataElement { Id = id.ToString(), DataType = create.DataType }
+                            )
+                        );
+                        return new PreparedInstanceMutation(
+                            _preparedMutationId,
+                            DateTimeOffset.UtcNow.AddMinutes(2),
+                            instanceAfter,
+                            created
+                        );
+                    }
                 );
 
             WrappedServiceProvider provider = services.BuildServiceProvider();
