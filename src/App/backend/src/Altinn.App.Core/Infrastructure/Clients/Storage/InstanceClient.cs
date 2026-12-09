@@ -70,7 +70,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
     {
         ValidatorStorageReadCheck.NoticeRead(instanceId, CallName(nameof(GetInstance)));
         return (
-            await GetInstanceWithStorageMetadata(
+            await ((IInstanceClientWithStorageMetadata)this).GetInstanceWithStorageMetadata(
                 app,
                 org,
                 instanceOwnerPartyId,
@@ -82,13 +82,13 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
     }
 
     /// <inheritdoc />
-    public async Task<InstanceWithStorageMetadata> GetInstanceWithStorageMetadata(
+    async Task<InstanceWithStorageMetadata> IInstanceClientWithStorageMetadata.GetInstanceWithStorageMetadata(
         string app,
         string org,
         int instanceOwnerPartyId,
         Guid instanceId,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        CancellationToken cancellationToken = default
+        StorageAuthenticationMethod? authenticationMethod,
+        CancellationToken cancellationToken
     )
     {
         using var activity = _telemetry?.StartGetInstanceByGuidActivity(instanceId);
@@ -131,14 +131,20 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
             new InstanceIdentifier(instance).InstanceGuid,
             CallName(nameof(GetInstance))
         );
-        return (await GetInstanceWithStorageMetadata(instance, authenticationMethod, cancellationToken)).Instance;
+        return (
+            await ((IInstanceClientWithStorageMetadata)this).GetInstanceWithStorageMetadata(
+                instance,
+                authenticationMethod,
+                cancellationToken
+            )
+        ).Instance;
     }
 
     /// <inheritdoc />
-    public async Task<InstanceWithStorageMetadata> GetInstanceWithStorageMetadata(
+    async Task<InstanceWithStorageMetadata> IInstanceClientWithStorageMetadata.GetInstanceWithStorageMetadata(
         Instance instance,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        CancellationToken cancellationToken = default
+        StorageAuthenticationMethod? authenticationMethod,
+        CancellationToken cancellationToken
     )
     {
         Guid instanceGuid = Guid.Parse(instance.Id.Split("/")[1]);
@@ -147,7 +153,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         string org = instance.Org;
         int instanceOwnerPartyId = int.Parse(instance.InstanceOwner.PartyId, CultureInfo.InvariantCulture);
 
-        return await GetInstanceWithStorageMetadata(
+        return await ((IInstanceClientWithStorageMetadata)this).GetInstanceWithStorageMetadata(
             app,
             org,
             instanceOwnerPartyId,
@@ -263,7 +269,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         CancellationToken cancellationToken = default
     ) =>
         (
-            await UpdateProcessAndEventsWithStorageMetadata(
+            await ((IInstanceClientWithStorageMetadata)this).UpdateProcessAndEventsWithStorageMetadata(
                 instance,
                 events,
                 authenticationMethod,
@@ -272,12 +278,12 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         ).Instance;
 
     /// <inheritdoc />
-    public async Task<InstanceWithStorageMetadata> UpdateProcessAndEventsWithStorageMetadata(
+    async Task<InstanceWithStorageMetadata> IInstanceClientWithStorageMetadata.UpdateProcessAndEventsWithStorageMetadata(
         Instance instance,
         List<InstanceEvent> events,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        StorageWritePreconditions? preconditions = null,
-        CancellationToken cancellationToken = default
+        StorageAuthenticationMethod? authenticationMethod,
+        StorageWritePreconditions? preconditions,
+        CancellationToken cancellationToken
     )
     {
         using var activity = _telemetry?.StartUpdateProcessActivity(instance, events.Count);
@@ -332,16 +338,22 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         CancellationToken cancellationToken = default
     ) =>
         (
-            await CreateInstanceWithStorageMetadata(org, app, instanceTemplate, authenticationMethod, cancellationToken)
+            await ((IInstanceClientWithStorageMetadata)this).CreateInstanceWithStorageMetadata(
+                org,
+                app,
+                instanceTemplate,
+                authenticationMethod,
+                cancellationToken
+            )
         ).Instance;
 
     /// <inheritdoc/>
-    public async Task<InstanceWithStorageMetadata> CreateInstanceWithStorageMetadata(
+    async Task<InstanceWithStorageMetadata> IInstanceClientWithStorageMetadata.CreateInstanceWithStorageMetadata(
         string org,
         string app,
         Instance instanceTemplate,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        CancellationToken cancellationToken = default
+        StorageAuthenticationMethod? authenticationMethod,
+        CancellationToken cancellationToken
     )
     {
         using var activity = _telemetry?.StartCreateInstanceActivity();
@@ -494,7 +506,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         CancellationToken cancellationToken = default
     ) =>
         (
-            await UpdatePresentationTextsWithStorageMetadata(
+            await ((IInstanceClientWithStorageMetadata)this).UpdatePresentationTextsWithStorageMetadata(
                 instanceOwnerPartyId,
                 instanceGuid,
                 presentationTexts,
@@ -504,13 +516,13 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         ).Instance;
 
     /// <inheritdoc />
-    public async Task<InstanceWithStorageMetadata> UpdatePresentationTextsWithStorageMetadata(
+    async Task<InstanceWithStorageMetadata> IInstanceClientWithStorageMetadata.UpdatePresentationTextsWithStorageMetadata(
         int instanceOwnerPartyId,
         Guid instanceGuid,
         PresentationTexts presentationTexts,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        StorageWritePreconditions? preconditions = null,
-        CancellationToken cancellationToken = default
+        StorageAuthenticationMethod? authenticationMethod,
+        StorageWritePreconditions? preconditions,
+        CancellationToken cancellationToken
     )
     {
         using var activity = _telemetry?.StartUpdatePresentationTextActivity(instanceGuid, instanceOwnerPartyId);
@@ -550,7 +562,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         CancellationToken cancellationToken = default
     ) =>
         (
-            await UpdateDataValuesWithStorageMetadata(
+            await ((IInstanceClientWithStorageMetadata)this).UpdateDataValuesWithStorageMetadata(
                 instanceOwnerPartyId,
                 instanceGuid,
                 dataValues,
@@ -560,13 +572,13 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         ).Instance;
 
     /// <inheritdoc />
-    public async Task<InstanceWithStorageMetadata> UpdateDataValuesWithStorageMetadata(
+    async Task<InstanceWithStorageMetadata> IInstanceClientWithStorageMetadata.UpdateDataValuesWithStorageMetadata(
         int instanceOwnerPartyId,
         Guid instanceGuid,
         DataValues dataValues,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        StorageWritePreconditions? preconditions = null,
-        CancellationToken cancellationToken = default
+        StorageAuthenticationMethod? authenticationMethod,
+        StorageWritePreconditions? preconditions,
+        CancellationToken cancellationToken
     )
     {
         using var activity = _telemetry?.StartUpdateDataValuesActivity(instanceGuid, instanceOwnerPartyId);

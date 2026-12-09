@@ -130,12 +130,9 @@ public sealed class InstanceClientTests : IDisposable
         InstanceClient target = CreateTarget(httpClient);
 
         // Act
-        InstanceWithStorageMetadata result = await target.GetInstanceWithStorageMetadata(
-            "app",
-            "org",
-            1337,
-            Guid.NewGuid()
-        );
+        InstanceWithStorageMetadata result = await (
+            (IInstanceClientWithStorageMetadata)target
+        ).GetInstanceWithStorageMetadata("app", "org", 1337, Guid.NewGuid());
 
         // Assert
         Assert.Equal(17, result.Metadata.InstanceVersion);
@@ -176,7 +173,9 @@ public sealed class InstanceClientTests : IDisposable
         InstanceClient target = CreateTarget(httpClient);
 
         // Act
-        InstanceWithStorageMetadata result = await target.CreateInstanceWithStorageMetadata(org, app, instanceTemplate);
+        InstanceWithStorageMetadata result = await (
+            (IInstanceClientWithStorageMetadata)target
+        ).CreateInstanceWithStorageMetadata(org, app, instanceTemplate);
 
         // Assert
         Assert.Equal(createdInstance.Id, result.Instance.Id);
@@ -227,7 +226,9 @@ public sealed class InstanceClientTests : IDisposable
         InstanceClient target = CreateTarget(httpClient);
 
         // Act
-        InstanceWithStorageMetadata result = await target.GetInstanceWithStorageMetadata(instance);
+        InstanceWithStorageMetadata result = await (
+            (IInstanceClientWithStorageMetadata)target
+        ).GetInstanceWithStorageMetadata(instance);
 
         // Assert
         Assert.Equal(fetchedInstance.Id, result.Instance.Id);
@@ -260,7 +261,7 @@ public sealed class InstanceClientTests : IDisposable
         InstanceClient target = CreateTarget(httpClient);
 
         // Act
-        await target.UpdatePresentationTextsWithStorageMetadata(
+        await ((IInstanceClientWithStorageMetadata)target).UpdatePresentationTextsWithStorageMetadata(
             instanceOwnerId,
             instanceGuid,
             new PresentationTexts(),
@@ -304,7 +305,7 @@ public sealed class InstanceClientTests : IDisposable
         InstanceClient target = CreateTarget(httpClient);
 
         // Act
-        await target.UpdateDataValuesWithStorageMetadata(
+        await ((IInstanceClientWithStorageMetadata)target).UpdateDataValuesWithStorageMetadata(
             instanceOwnerId,
             instanceGuid,
             new DataValues { Values = new Dictionary<string, string> { ["key"] = "value" } },
@@ -351,7 +352,9 @@ public sealed class InstanceClientTests : IDisposable
         InstanceClient target = CreateTarget(httpClient);
 
         // Act
-        InstanceWithStorageMetadata result = await target.UpdateProcessAndEventsWithStorageMetadata(
+        InstanceWithStorageMetadata result = await (
+            (IInstanceClientWithStorageMetadata)target
+        ).UpdateProcessAndEventsWithStorageMetadata(
             instance,
             [],
             preconditions: new StorageWritePreconditions(ProcessStateVersion: 8, InstanceVersion: 12)
