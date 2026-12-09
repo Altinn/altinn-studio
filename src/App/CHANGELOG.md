@@ -12,23 +12,23 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- `process/next` answers 503 with `processNextState` `abandoned` when the move to the next task could not start in time. Nothing changed, and the call can be repeated.
+- `process/next` answers 503 with `processNextState` `abandoned` when the move to the next task could not start in time. Nothing changed, and the call can be repeated. ([#22460](https://github.com/Altinn/altinn-studio/pull/22460))
 
 ### Changed
 
 - Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Breaking: The `TooFewDataElementsOfType` and `TooManyDataElementsOfType` validation issues no longer have the data type in `field`. It is in `customTextParameters.dataType`. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Moving the process to the next task, instantiating and resuming a failed task respond as soon as the work behind them has finished, also when that work takes more than a few seconds.
-- Breaking: In `process/next`, the changes an action makes through `DataMutator` are saved together with the move to the next task, and are discarded when validation fails. They used to be saved before validation.
-- Breaking: `process/next` removes hidden data, row IDs and shadow fields from the task's form data before the task ends, so the stages of an `IProcessTask`'s `DefineEnd` see the cleaned data.
-- Breaking: The cleaned form data is last changed by the user or service owner who moved the process on, not the app, unless an action wrote data as the service owner. A user's own submit no longer marks the instance as unread in the inbox.
-- Breaking: A task that signs its own form data, such as sign and submit, is signed by submitting it, and refuses a sign through the signing panel or a custom button. To have several signers, sign in a separate signing task. ([#22095](https://github.com/Altinn/altinn-studio/issues/22095))
-- Breaking: A validator that reads the instance it validates through `IDataClient` or `IInstanceClient` fails in Development and logs a warning elsewhere. Read it through the `IInstanceDataAccessor` the validator gets, which has data Storage may not have yet.
+- Breaking: In `process/next`, the changes an action makes through `DataMutator` are saved together with the move to the next task, and are discarded when validation fails. They used to be saved before validation. ([#22460](https://github.com/Altinn/altinn-studio/pull/22460))
+- Breaking: `process/next` removes hidden data, row IDs and shadow fields from the task's form data before the task ends, so the stages of an `IProcessTask`'s `DefineEnd` see the cleaned data. ([#22460](https://github.com/Altinn/altinn-studio/pull/22460))
+- Breaking: The cleaned form data is last changed by the user or service owner who moved the process on, not the app, unless an action wrote data as the service owner. A user's own submit no longer marks the instance as unread in the inbox. ([#22460](https://github.com/Altinn/altinn-studio/pull/22460))
+- Breaking: A task that signs its own form data, such as sign and submit, is signed by submitting it, and refuses a sign through the signing panel or a custom button. To have several signers, sign in a separate signing task. ([#22411](https://github.com/Altinn/altinn-studio/pull/22411))
+- Breaking: A validator that reads the instance it validates through `IDataClient` or `IInstanceClient` fails in Development and logs a warning elsewhere. Read it through the `IInstanceDataAccessor` the validator gets, which has data Storage may not have yet. ([#22461](https://github.com/Altinn/altinn-studio/pull/22461))
 - Build check `ALTINNAPP0002` reports invalid JSON anywhere in `config/applicationmetadata.json`, such as the number `01` or text after the last `}`, which the app cannot start with. ([#22392](https://github.com/Altinn/altinn-studio/pull/22392))
 
 ### Fixed
 
-- Form data signed in the task it belongs to, such as with sign and submit, matches its signature. A sign and submit that fails validation signs nothing. ([#22095](https://github.com/Altinn/altinn-studio/issues/22095))
+- Form data signed in the task it belongs to, such as with sign and submit, matches its signature. A sign and submit that fails validation signs nothing. ([#22411](https://github.com/Altinn/altinn-studio/pull/22411))
 - Build checks accept comments in `config/applicationmetadata.json` and in a UI folder's `Settings.json`, as the app does. A comment gave the warning `ALTINNAPP0002` and stopped the other checks of the file. ([#22392](https://github.com/Altinn/altinn-studio/pull/22392))
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 
