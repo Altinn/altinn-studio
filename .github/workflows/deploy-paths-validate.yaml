@@ -6,6 +6,8 @@ on:
     # Besides imports and project files, a new file can change the paths, when a build includes files by a wildcard.
     paths:
       - "src/**"
+      # Such as a Directory.Build.props or go.work, which builds below would pick up.
+      - "*"
       - ".github/workflows/deploy-*.yaml"
       - ".github/scripts/deploy-paths-generate.mjs"
       - ".github/workflows/deploy-paths-validate.yaml"
