@@ -4,7 +4,10 @@ namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>The name of an app, such as <c>apps-test</c>, which is also the name of its repository.</summary>
 /// <remarks>
-/// Follows the rule Designer's routes use, <c>^(?!datamodels$)[a-z][a-z0-9-]{1,28}[a-z0-9]$</c>.
+/// Follows the rule Designer's routes use, <c>^(?!datamodels$)[a-z][a-z0-9-]{1,28}[a-z0-9]$</c>, and has no <c>--</c>.
+/// An app gets the secrets in its service owner's vault whose names start with its name and <c>--</c>, so with
+/// <c>--</c> in a name, the secrets of app <c>claims--archive</c> would also be secrets of app <c>claims</c>.
+/// Designer's routes still take a name with <c>--</c>, so that a repository with one opens in Studio.
 /// It is a struct, so <c>default</c> is an instance that no parsing produced. Reading its value throws.
 /// </remarks>
 public readonly record struct AppName
@@ -46,6 +49,11 @@ public readonly record struct AppName
             {
                 return false;
             }
+        }
+
+        if (value.Contains("--", StringComparison.Ordinal))
+        {
+            return false;
         }
 
         app = new AppName(value);
