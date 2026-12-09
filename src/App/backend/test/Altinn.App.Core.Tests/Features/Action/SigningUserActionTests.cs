@@ -612,6 +612,56 @@ public class SigningUserActionTests
         fixture.SignClient.VerifyNoOtherCalls();
     }
 
+    /// <summary>
+    /// A separate signing task signs form data that an earlier task made final, which the action signs at once.
+    /// </summary>
+    [Fact]
+    public async Task HandleAction_OutsideProcessNext_SignsFormDataOfAnEarlierTask()
+    {
+        var fixture = Fixture.Create(
+            overrideCorrespondences:
+            [
+                new CorrespondenceDetailsResponse
+                {
+                    Recipient = OrganizationOrPersonIdentifier.Create(NationalIdentityNumber.Parse("17858296439")),
+                    CorrespondenceId = Guid.NewGuid(),
+                },
+            ]
+        );
+        var appMetadata = new ApplicationMetadata("org/id")
+        {
+            DataTypes =
+            [
+                new DataType
+                {
+                    Id = "Model",
+                    TaskIds = ["Task1"],
+                    AppLogic = new ApplicationLogic { ClassRef = "App.Models.Model" },
+                },
+            ],
+        };
+        fixture.AppMetadata.Setup(x => x.ApplicationMetadata).Returns(appMetadata);
+
+        UserActionResult result = await fixture.SigningUserAction.HandleAction(
+            new UserActionContext(
+                fixture.InstanceDataMutatorMock.Object,
+                1337,
+                authentication: TestAuthentication.GetUserAuthentication(1337, applicationMetadata: appMetadata)
+            )
+        );
+
+        Assert.Equal(ResultType.Success, result.ResultType);
+        fixture.SignClient.Verify(
+            x =>
+                x.SignDataElements(
+                    It.IsAny<SignatureContext>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+    }
+
     private static (SigningUserAction SigningUserAction, Mock<ISignClient> SignClientMock) CreateSigningUserAction(
         ApplicationMetadata applicationMetadataToReturn,
         PlatformHttpException platformHttpExceptionToThrow = null!,
