@@ -53,8 +53,8 @@ public static class ClaimsPrincipalExtensions
 
     /// <summary>
     /// The caller as one key: <c>user:</c> and the user id, <c>systemuser:</c> and the system user id, or <c>org:</c>
-    /// and the organisation number, or null. Unlike <see cref="GetUserOrOrgNo"/>, which gives a system user's owner
-    /// organisation, it tells system users apart, so one system user cannot act on what another one, or its owner,
+    /// and the organization number, or null. Unlike <see cref="GetUserOrOrgNo"/>, which gives a system user's owner
+    /// organization, it tells system users apart, so one system user cannot act on what another one, or its owner,
     /// started.
     /// </summary>
     public static string? GetCallerKey(this ClaimsPrincipal user)
