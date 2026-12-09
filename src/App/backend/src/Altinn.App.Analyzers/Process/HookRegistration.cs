@@ -190,40 +190,50 @@ internal sealed class HookRegistration
     }
 
     /// <summary>
-    /// Whether <paramref name="body"/>, its lambdas and local functions included, assigns <paramref name="variable"/>
-    /// after its declaration, or takes a reference to it, either of which can give it another collection.
+    /// Whether <paramref name="body"/>, its lambdas and local functions included, may assign <paramref name="variable"/>
+    /// after its declaration, or take a reference to it, either of which can give it another collection. Any mention
+    /// of the variable in the target of an assignment or in a reference counts, such as an arm of
+    /// <c>ref (enabled ? ref services : ref other)</c>.
     /// </summary>
     private static bool IsAssignedOrReferenced(ISymbol variable, IOperation body) =>
         body.Descendants()
             .Any(operation =>
                 operation switch
                 {
-                    IAssignmentOperation { Target: var target } assignment => IsVariable(target, variable)
+                    IAssignmentOperation { Target: var target } assignment => Mentions(target, variable)
                         || (
                             assignment is ISimpleAssignmentOperation { IsRef: true }
-                            && IsVariable(assignment.Value, variable)
+                            && Mentions(assignment.Value, variable)
                         ),
-                    IVariableDeclaratorOperation { Symbol.IsRef: true, Initializer.Value: var value } => IsVariable(
+                    IVariableDeclaratorOperation { Symbol.IsRef: true, Initializer.Value: var value } => Mentions(
                         value,
                         variable
                     ),
-                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: var value } =>
-                        IsVariable(value, variable),
+                    IArgumentOperation { Parameter.RefKind: not RefKind.None, Value: var value } => Mentions(
+                        value,
+                        variable
+                    ),
                     _ => false,
                 }
             );
 
-    private static bool IsVariable(IOperation operation, ISymbol variable) =>
-        operation switch
-        {
-            ILocalReferenceOperation { Local: var local } => SymbolEqualityComparer.Default.Equals(local, variable),
-            IParameterReferenceOperation { Parameter: var parameter } => SymbolEqualityComparer.Default.Equals(
-                parameter,
-                variable
-            ),
-            ITupleOperation { Elements: var elements } => elements.Any(element => IsVariable(element, variable)),
-            _ => false,
-        };
+    private static bool Mentions(IOperation operation, ISymbol variable) =>
+        operation
+            .DescendantsAndSelf()
+            .Any(mention =>
+                mention switch
+                {
+                    ILocalReferenceOperation { Local: var local } => SymbolEqualityComparer.Default.Equals(
+                        local,
+                        variable
+                    ),
+                    IParameterReferenceOperation { Parameter: var parameter } => SymbolEqualityComparer.Default.Equals(
+                        parameter,
+                        variable
+                    ),
+                    _ => false,
+                }
+            );
 
     /// <summary>
     /// The class a <c>typeof</c>, a <c>new</c> expression or a lambda that returns one names, or null for any other

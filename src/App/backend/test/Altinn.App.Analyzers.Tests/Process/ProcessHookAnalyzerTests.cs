@@ -332,6 +332,12 @@ public class ProcessHookAnalyzerTests
         "ref var current = ref services; services.AddTransient<IOnTaskStartingHandler, Everywhere>(); current = new ServiceCollection(); services.AddTransient<IOnTaskStartingHandler, Second>();"
     )]
     [InlineData(
+        "IServiceCollection scratch = new ServiceCollection(); ref var current = ref (enabled ? ref services : ref scratch); services.AddTransient<IOnTaskStartingHandler, Everywhere>(); current = new ServiceCollection(); services.AddTransient<IOnTaskStartingHandler, Second>();"
+    )]
+    [InlineData(
+        "IServiceCollection scratch = new ServiceCollection(); services.AddTransient<IOnTaskStartingHandler, Everywhere>(); (enabled ? ref services : ref scratch) = new ServiceCollection(); services.AddTransient<IOnTaskStartingHandler, Second>();"
+    )]
+    [InlineData(
         "Action reset = () => services = new ServiceCollection(); void Register() { services.AddTransient<IOnTaskStartingHandler, Everywhere>(); reset(); services.AddTransient<IOnTaskStartingHandler, Second>(); } Register();"
     )]
     public async Task Registrations_On_Different_Collections_Do_Not_Add_Up(string registrations)
