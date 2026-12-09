@@ -26,7 +26,7 @@ public class DeployWarningsServiceTests
     private const string Org = "ttd";
     private const string App = "deploy-warnings";
     private const string TagName = "2.0";
-    private const string Commit = "c0ffee";
+    private const string Commit = "c0ffeec0ffeec0ffeec0ffeec0ffeec0ffeec0ff";
     private const string Production = "production";
     private const string TestEnvironment = "tt02";
 
@@ -95,6 +95,20 @@ public class DeployWarningsServiceTests
         Assert.NotNull(warnings);
         Assert.Equal([DeployWarning.UpgradeToV9, DeployWarning.PrereleaseToProduction], warnings.Warnings);
         Assert.Equal("9.0.0-preview.10", warnings.ReleaseAppLibVersion);
+    }
+
+    [Fact]
+    public async Task Get_ReleaseFromBeforeTheRecordThatNamesABranch_GivesNoWarningThatNeedsIt()
+    {
+        _release.TargetCommitish = "master";
+        SetupEnvironmentVersion(Production, "9.0.0.0");
+
+        DeployWarnings? warnings = await CreateService().Get(Org, App, TagName, Production, CancellationToken.None);
+
+        Assert.NotNull(warnings);
+        Assert.Empty(warnings.Warnings);
+        Assert.Null(warnings.ReleaseAppLibVersion);
+        VerifyProjectFileNotRead();
     }
 
     [Fact]

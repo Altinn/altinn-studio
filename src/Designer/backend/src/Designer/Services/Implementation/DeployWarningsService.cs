@@ -71,8 +71,9 @@ public sealed class DeployWarningsService(
     }
 
     // Designer records the version of the app libraries when it accepts a release. A release from before that has no
-    // record, so its version is read as accepting would read it from App/App.csproj alone. A version that a condition,
-    // another file or a central package version decides is then unknown (issue #20309).
+    // record, so its version is read as accepting would read it from App/App.csproj alone, at the commit the release
+    // names. A version that a condition, another file or a central package version decides is then unknown (issue
+    // #20309), and so is the version of a release that names a branch, which may have moved since the release built.
     private async Task<SemanticVersion?> GetReleaseAppLibVersion(
         string org,
         string app,
@@ -89,16 +90,15 @@ public sealed class DeployWarningsService(
                 : null;
         }
 
+        if (!CommitSha.TryParse(release.TargetCommitish, out CommitSha commit))
+        {
+            return null;
+        }
+
         FileSystemObject? appProject;
         try
         {
-            appProject = await giteaClient.GetFileAsync(
-                org,
-                app,
-                AppProjectPath,
-                release.TargetCommitish,
-                cancellationToken
-            );
+            appProject = await giteaClient.GetFileAsync(org, app, AppProjectPath, commit.Value, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -107,7 +107,7 @@ public sealed class DeployWarningsService(
                 "Could not fetch App.csproj for deploy warnings for {Org}/{App} at {Commit}.",
                 org.WithoutLineBreaks(),
                 app.WithoutLineBreaks(),
-                release.TargetCommitish
+                commit.Value
             );
             return null;
         }
