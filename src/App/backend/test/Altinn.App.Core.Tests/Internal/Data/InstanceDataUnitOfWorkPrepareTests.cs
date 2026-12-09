@@ -355,6 +355,31 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
         );
     }
 
+    /// <summary>
+    /// Storage takes a sign only with the signer's own token, so changes that need the service owner's cannot go with
+    /// it.
+    /// </summary>
+    [Fact]
+    public async Task Prepare_ASignWithChangesThatNeedTheServiceOwnersToken_Throws()
+    {
+        await using Setup setup = await Setup.Create(new GroupModel { Group = [new GroupRow { Value = "a" }] });
+        InstanceDataUnitOfWork data = setup.Data;
+        data.OverrideAuthenticationMethod(
+            setup.Services.AppMetadata.DataTypes.Single(dataType => dataType.Id == "attachment"),
+            StorageAuthenticationMethod.ServiceOwner()
+        );
+        data.AddBinaryDataElement("attachment", "application/pdf", "a.pdf", "%PDF"u8.ToArray());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            data.Prepare(
+                _nothingChangedBeforeACleanup,
+                new SignRequest { DataElementSignatures = [] },
+                CancellationToken.None
+            )
+        );
+        Assert.Empty(setup.Services.Mock<IInstanceMutationClient>().Invocations);
+    }
+
     [Fact]
     public async Task Prepare_WithNothingChanged_PreparesNothing()
     {
