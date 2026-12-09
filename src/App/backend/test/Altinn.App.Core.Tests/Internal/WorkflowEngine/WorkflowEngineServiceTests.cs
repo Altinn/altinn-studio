@@ -2160,6 +2160,44 @@ public partial class WorkflowEngineServiceTests
     }
 
     [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_ReleaseFails_NamesTheUnfinishedCreation()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Failed,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                CreateStep(CommonTaskInitialization.Key, PersistentItemStatus.Completed),
+                CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Failed),
+                CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Enqueued),
+            ],
+            out Guid workflowId
+        );
+
+        Assert.Equal(ReleaseProcessingStatus.Key, result.Failure?.WorkflowFailure.StepOperationId);
+        Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_AuxiliaryEnqueueFailsAfterTheRelease_TheInstanceIsCreated()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Failed,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                CreateStep(CommonTaskInitialization.Key, PersistentItemStatus.Completed),
+                CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Completed),
+                CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Failed),
+            ],
+            out _
+        );
+
+        Assert.Equal(EnqueueAuxiliaryWorkflows.Key, result.Failure?.WorkflowFailure.StepOperationId);
+        Assert.Null(result.UnfinishedCreationWorkflowId);
+    }
+
+    [Fact]
     public async Task EnqueueAndWaitForInitialProcessState_CreationNotFinishedInTime_TimesOutWithTheStepItReached()
     {
         ProcessNextWorkflowResult result = await WaitForInstanceCreation(

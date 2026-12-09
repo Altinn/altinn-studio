@@ -212,7 +212,10 @@ command. The engine's technical guide defines
 and the [ADR](../../../../docs/adr/2026-07-10-workflow-engine-noncritical-side-effects.md) records why.
 
 - They are enqueued in one atomic batch: right after the task-start steps for a task transition, and after the
-  release for a process end, so `completed` is announced only for a finished process.
+  release for a process end, so `completed` is announced only for a finished process. The workflow that creates an
+  instance also enqueues them after the release, so an [aborted creation](#creating-an-instance) has announced
+  nothing. When the first task is a service task, they are enqueued before that task's first step, since the instance
+  exists from there and the step must stay last in its workflow.
 - They exist only once the transition has committed and its task has started; a failure before that schedules nothing
   until a resume gets past it. They carry their own state, and run independently of the primary workflow. The
   `process/next` wait, the next transition and status reads ignore them.
@@ -271,6 +274,8 @@ the instance again. v8 created the instance within the request and deleted it wh
 - The instance is created when its first task has started and the workflow has released it. When the first task is a
   service task, the instance is created when the workflow reaches that task's first step, and the task goes on as
   after any other transition.
+- The workflow enqueues the [auxiliary workflows](#auxiliary-workflows) after the release, as its last step. A
+  failure there leaves the instance created with a failed workflow, like a service task that failed.
 - The engine retries each step of the creation for 45 seconds, not for its default of a day. A step that keeps failing
   then fails the workflow while the request waits, and the answer names the step and its last error. A step that
   declares a shorter retry budget keeps it.
@@ -287,7 +292,8 @@ the instance again. v8 created the instance within the request and deleted it wh
   state versions the request read. Storage refuses it when the workflow has written or released the instance since.
   After the delete Storage takes no more writes to the instance, so the workflow cannot go on writing to it.
 - The request reads the workflow again before each delete. A workflow that someone resumed after it failed is
-  canceled again, and one that completed makes the instance created after all.
+  canceled again, and one that has released the instance makes the instance created after all. If the cancel stopped
+  that workflow before its last step, the request resumes it.
 - A delete that Storage does not answer may have been applied. The request reads the instance again and reports it
   as deleted when it is gone.
 - The request deletes an instance the workflow holds as the service owner. Storage takes a delete of a `processing`
@@ -298,11 +304,12 @@ the instance again. v8 created the instance within the request and deleted it wh
 | ------------------------------------------------ | ---------- | -------------------------------------- | ----------------------- | ----------------- |
 | A step failed for good                           | 500        | `workflowFailed`                       | `retryInstanceCreation` | `true`            |
 | The instance was not created within the minute   | 504        | `workflowTimedOut`                     | `retryInstanceCreation` | `true`            |
-| The workflow completed before the cancel landed  | 201        |                                        |                         |                   |
+| The workflow released before the cancel landed   | 201        |                                        |                         |                   |
 | The request could not delete the instance        | 500 or 504 | `workflowFailed` or `workflowTimedOut` | `resumeCurrentTask`     | `false`           |
 | The engine did not take the cancellation         | 504        | `workflowStillRunning`                 | `inspectInstance`       | `false`           |
 | The first task is a service task that failed     | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
 | The first task is a service task that still runs | 504        | `workflowStillRunning`                 | `inspectInstance`       | absent            |
+| The enqueue of the auxiliary workflows failed    | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
 
 An abort does not undo what the completed steps did outside Storage, such as a call from a task-start hook. See
 [known gaps](#known-gaps) for what it does not reach.
@@ -409,8 +416,6 @@ app does not guard against it. Names would not help either, since a redeploy can
   fails before it commits the first task, the failure shows only in the failure alert.
 - A workflow whose cancellation had not landed when the request deleted the instance cannot be abandoned yet. It
   counts as a failed workflow until an operator abandons it.
-- An aborted creation leaves the auxiliary workflows it had already enqueued. They are enqueued after the task-start
-  steps, so this takes a failure in the last steps of the creation, and they then announce an instance that is deleted.
 - The recovery from a 409 on a retried enqueue does not cover the receive and continuation workflows of a mailbox
   exchange.
 - If a service task's type is missing from dependency injection, its mint and service task steps fail as retryable

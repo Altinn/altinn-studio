@@ -5,6 +5,7 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine;
+using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models;
@@ -28,6 +29,7 @@ public class InstanceCreationAborterTests
     private readonly Mock<IWorkflowEngineClient> _engine = new(MockBehavior.Strict);
     private readonly Mock<IInstanceClientWithStorageMetadata> _instanceClient = new(MockBehavior.Strict);
     private readonly Mock<IInstanceMutationClient> _mutationClient = new(MockBehavior.Strict);
+    private IReadOnlyList<StepStatusResponse> _workflowSteps = [];
     private readonly List<(
         StorageInstanceMutationRequest Mutation,
         StorageWritePreconditions? Preconditions,
@@ -146,6 +148,55 @@ public class InstanceCreationAborterTests
         aborter.WorkflowStopTimeoutMs = 200;
 
         InstanceCreationAbortResult result = await aborter.Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Created, result.Outcome);
+        Assert.Same(stored, result.CreatedInstance);
+        Assert.Empty(_deletes);
+    }
+
+    [Fact]
+    public async Task Abort_CancelLandsAfterTheWorkflowReleasedTheInstance_KeepsTheInstanceAndResumesTheWorkflow()
+    {
+        _workflowSteps =
+        [
+            CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Completed),
+            CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Canceled),
+        ];
+        SetupWorkflowStatuses(PersistentItemStatus.Processing, PersistentItemStatus.Canceled);
+        _engine
+            .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CancelWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, false));
+        _engine
+            .Setup(c => c.ResumeWorkflow(Namespace, _workflowId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResumeWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, []));
+        Instance stored = SetupStoredInstance(
+            new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4),
+            ProcessStatus.Idle
+        );
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Created, result.Outcome);
+        Assert.Same(stored, result.CreatedInstance);
+        Assert.Empty(_deletes);
+        _engine.Verify(c => c.ResumeWorkflow(Namespace, _workflowId, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Abort_WorkflowFailedAfterItReleasedTheInstance_KeepsTheInstance()
+    {
+        _workflowSteps =
+        [
+            CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Completed),
+            CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Failed),
+        ];
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        Instance stored = SetupStoredInstance(
+            new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4),
+            ProcessStatus.Idle
+        );
+
+        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Created, result.Outcome);
         Assert.Same(stored, result.CreatedInstance);
@@ -389,10 +440,20 @@ public class InstanceCreationAborterTests
                     CreatedAt = DateTimeOffset.UtcNow,
                     OverallStatus = statuses[Math.Min(reads++, statuses.Length - 1)],
                     Role = WorkflowRole.Primary,
-                    Steps = [],
+                    Steps = _workflowSteps,
                 }
             );
     }
+
+    private static StepStatusResponse CreateStep(string operationId, PersistentItemStatus status) =>
+        new()
+        {
+            OperationId = operationId,
+            ProcessingOrder = 0,
+            Command = new StepStatusResponse.CommandDetails { Type = "app" },
+            Status = status,
+            RetryCount = 0,
+        };
 
     private Instance SetupStoredInstance(
         StorageVersionMetadata versions,

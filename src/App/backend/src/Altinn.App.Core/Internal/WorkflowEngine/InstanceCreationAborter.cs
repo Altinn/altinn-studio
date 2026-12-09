@@ -34,7 +34,7 @@ internal enum InstanceCreationAbortOutcome
     NotStopped,
 
     /// <summary>
-    /// The workflow completed before it could be stopped, so the instance is created after all.
+    /// The workflow released the instance before it could be stopped, so the instance is created after all.
     /// </summary>
     Created,
 }
@@ -200,13 +200,14 @@ internal sealed class InstanceCreationAborter
                     return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
                 }
 
-                // Read after the instance, so that a workflow that is not completed here had not released the
-                // instance that was just read.
+                // Read after the instance, so that a workflow that has not created the instance here had not
+                // released the instance that was just read.
                 WorkflowStatusResponse latest =
                     await _workflowEngineClient.GetWorkflow(GetNamespace(), workflow.DatabaseId, cancellationToken)
                     ?? workflow;
-                if (latest.OverallStatus == PersistentItemStatus.Completed)
+                if (WorkflowEngineService.HasCreatedInstance(latest))
                 {
+                    await TryResumeStoppedWorkflow(instance, latest, cancellationToken);
                     InstanceWithStorageMetadata created = await _instanceClient.GetInstanceWithStorageMetadata(
                         instance,
                         cancellationToken: cancellationToken
@@ -326,6 +327,51 @@ internal sealed class InstanceCreationAborter
                         or HttpStatusCode.TooManyRequests
                 }
                 or OperationCanceledException;
+
+    /// <summary>
+    /// Resumes a workflow that was stopped after it had created the instance, so that it runs what it has left:
+    /// the step that enqueues the auxiliary workflows, or the service task that is the first task.
+    /// </summary>
+    private async Task TryResumeStoppedWorkflow(
+        Instance instance,
+        WorkflowStatusResponse workflow,
+        CancellationToken cancellationToken
+    )
+    {
+        if (workflow.OverallStatus == PersistentItemStatus.Completed)
+        {
+            return;
+        }
+
+        if (workflow.OverallStatus != PersistentItemStatus.Canceled)
+        {
+            _logger.LogWarning(
+                "Workflow {WorkflowId} had created instance {InstanceId} when its creation was aborted, and is {Status}. If it was told to stop, it must be resumed to run its last steps.",
+                workflow.DatabaseId,
+                instance.Id,
+                workflow.OverallStatus
+            );
+            return;
+        }
+
+        try
+        {
+            await _workflowEngineClient.ResumeWorkflow(
+                GetNamespace(),
+                workflow.DatabaseId,
+                cancellationToken: cancellationToken
+            );
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(
+                exception,
+                "Could not resume workflow {WorkflowId}, which was stopped after it had created instance {InstanceId}. It must be resumed to run its last steps.",
+                workflow.DatabaseId,
+                instance.Id
+            );
+        }
+    }
 
     private async Task TryAbandonWorkflow(Instance instance, Guid workflowId, CancellationToken cancellationToken)
     {

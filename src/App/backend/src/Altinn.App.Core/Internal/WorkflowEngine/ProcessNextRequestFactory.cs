@@ -293,8 +293,8 @@ internal sealed class ProcessNextRequestFactory
             processStateChange.NewProcessState?.CurrentTask?.ElementId
         );
 
-        // One EnqueueAuxiliaryWorkflows step after the entered task's start schedules the transition's
-        // auxiliary workflows, so they exist only once the transition has committed and the task started.
+        // One EnqueueAuxiliaryWorkflows step schedules the transition's auxiliary workflows, so they exist
+        // only once the transition has committed and the task started.
         List<StepRequest> auxiliary = [];
         if (assembled.Auxiliary.Count > 0)
         {
@@ -331,8 +331,12 @@ internal sealed class ProcessNextRequestFactory
         // Auxiliary workflows announce a transition once it is complete. A task transition is complete
         // once the entered task has started, so they go before slow post-commit work such as a service
         // task. A process end is complete only after its post-commit steps release the instance, so they
-        // wait for those.
-        List<StepRequest> steps = assembled.EndsProcess
+        // wait for those. So does an instantiation: an instance whose creation fails before the release is
+        // deleted, and must not have been announced. A service task that is the first task is the exception.
+        // The instance exists once that task has started, and the task's step must stay last in its workflow.
+        bool announceAfterPostCommit =
+            assembled.EndsProcess || (isInstantiation && !assembled.ServiceTaskFollowsCommit);
+        List<StepRequest> steps = announceAfterPostCommit
             ? [.. assembled.ThroughTaskStart, .. assembled.PrimaryPostCommit, .. auxiliary]
             : [.. assembled.ThroughTaskStart, .. auxiliary, .. assembled.PrimaryPostCommit];
 
@@ -408,7 +412,8 @@ internal sealed class ProcessNextRequestFactory
         List<StepRequest> ThroughTaskStart,
         List<StepRequest> PrimaryPostCommit,
         List<StepRequest> Auxiliary,
-        bool EndsProcess
+        bool EndsProcess,
+        bool ServiceTaskFollowsCommit
     );
 
     private AssembledSteps AssembleSteps(
@@ -515,7 +520,13 @@ internal sealed class ProcessNextRequestFactory
             primaryPostCommitSteps.Add(release);
         }
 
-        return new AssembledSteps(throughTaskStart, primaryPostCommitSteps, auxiliarySteps, endsProcess);
+        return new AssembledSteps(
+            throughTaskStart,
+            primaryPostCommitSteps,
+            auxiliarySteps,
+            endsProcess,
+            serviceTaskFollowsCommit
+        );
     }
 
     private WorkflowStepSet? GetWorkflowStepsForInstanceEvent(

@@ -519,7 +519,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             streamFellSilent = !creating.IsCancellationRequested;
         }
 
-        // An instance that is created leaves the rest of the wait to a service task that is its first task
+        // An instance that is created leaves the rest of the wait to what its workflow has left: the enqueue of the
+        // auxiliary workflows, or a service task that is its first task
         if (
             !streamFellSilent
             && await FollowUntilDecided(
@@ -839,8 +840,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     }
 
     /// <summary>
-    /// Whether the workflow that creates an instance has not created it yet. The instance exists once its first task
-    /// has started, so the steps of a service task that is the first task are not part of creating it.
+    /// Whether the workflow that creates an instance has not created it yet.
     /// </summary>
     internal static bool IsCreationUnfinished(
         IReadOnlyList<WorkflowStatusResponse> currentChain,
@@ -850,17 +850,27 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         WorkflowStatusResponse? creationWorkflow = currentChain.FirstOrDefault(workflow =>
             workflow.DatabaseId == creationWorkflowId
         );
-        if (creationWorkflow is null)
+        return creationWorkflow is null || !HasCreatedInstance(creationWorkflow);
+    }
+
+    /// <summary>
+    /// Whether the workflow that creates an instance has created it. The instance exists once the workflow has
+    /// released it, which leaves only the step that enqueues the auxiliary workflows. When a service task is the
+    /// first task, the instance exists once that task has started, so the task's steps are not part of creating it.
+    /// </summary>
+    internal static bool HasCreatedInstance(WorkflowStatusResponse creationWorkflow)
+    {
+        if (
+            creationWorkflow.OverallStatus == PersistentItemStatus.Completed
+            || creationWorkflow.Steps.Any(step =>
+                step.OperationId == ReleaseProcessingStatus.Key && step.Status == PersistentItemStatus.Completed
+            )
+        )
         {
             return true;
         }
 
-        if (creationWorkflow.OverallStatus == PersistentItemStatus.Completed)
-        {
-            return false;
-        }
-
-        return FirstUnfinishedStep(creationWorkflow) is not { } reachedStep || !IsServiceTaskStep(reachedStep);
+        return FirstUnfinishedStep(creationWorkflow) is { } reachedStep && IsServiceTaskStep(reachedStep);
     }
 
     private static bool IsTransientReadFailure(Exception exception, CancellationToken cancellationToken) =>
