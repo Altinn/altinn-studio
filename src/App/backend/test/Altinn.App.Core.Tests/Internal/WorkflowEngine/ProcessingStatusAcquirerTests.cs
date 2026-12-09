@@ -204,7 +204,7 @@ public class ProcessingStatusAcquirerTests
             Guid.NewGuid()
         );
 
-        Assert.IsType<ProcessingStatusAcquisition.Abandoned>(result);
+        Assert.Equal("The deadline passed.", Assert.IsType<ProcessingStatusAcquisition.Abandoned>(result).Reason);
         // The commit after the discard can only replay one that an earlier attempt made.
         Assert.Equal(["discard", "commit"], setup.StorageCalls);
         Assert.Empty(setup.EnqueuedTransitions);
@@ -268,7 +268,10 @@ public class ProcessingStatusAcquirerTests
             Guid.NewGuid()
         );
 
-        Assert.IsType<ProcessingStatusAcquisition.Abandoned>(result);
+        Assert.Equal(
+            "The prepared mutation is gone.",
+            Assert.IsType<ProcessingStatusAcquisition.Abandoned>(result).Reason
+        );
         Assert.Equal(["commit"], setup.StorageCalls);
         Assert.Empty(setup.EnqueuedTransitions);
     }
@@ -403,7 +406,7 @@ public class ProcessingStatusAcquirerTests
         }
         else
         {
-            Assert.IsType<ProcessingStatusAcquisition.Abandoned>(result);
+            Assert.Equal("The deadline passed.", Assert.IsType<ProcessingStatusAcquisition.Abandoned>(result).Reason);
             Assert.Empty(setup.EnqueuedTransitions);
         }
     }
