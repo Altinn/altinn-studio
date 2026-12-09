@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using Altinn.App.Api.Infrastructure.Authentication;
-using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Process;
@@ -71,25 +71,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         var appId = new AppIdentifier(org, app);
         var instanceId = new InstanceIdentifier(instanceOwnerPartyId, instanceGuid);
 
-        // The engine echoes the actor from its stored context; the token binds the one it was minted for.
-        if (
-            payload.Actor is not { } actor
-            || User.FindFirst(JwtClaimTypes.WorkflowCallback.ActorHash)?.Value
-                != WorkflowCallbackTokenGenerator.ActorHash(actor)
-        )
-        {
-            _logger.LogError(
-                "Callback actor does not match the actor the callback token was minted for. CommandKey: {CommandKey}, Instance: {InstanceId}.",
-                commandKey,
-                instanceId
-            );
-            activity?.SetStatus(ActivityStatusCode.Error, "Actor mismatch");
-            return NonRetryableProblem(
-                "Actor Mismatch",
-                "The callback actor does not match the callback token.",
-                StatusCodes.Status422UnprocessableEntity
-            );
-        }
+        Actor actor = WorkflowCallbackActorClaim.Read(User);
 
         if (payload.State is null)
         {
@@ -108,7 +90,14 @@ public class WorkflowEngineCallbackController : ControllerBase
 
         if (commandKey == ProcessingStatusAcquirer.Key)
         {
-            return await AcquireProcessingStatus(instanceId, payload, payload.State, activity, cancellationToken);
+            return await AcquireProcessingStatus(
+                instanceId,
+                payload,
+                actor,
+                payload.State,
+                activity,
+                cancellationToken
+            );
         }
 
         IWorkflowEngineCommand? command = _serviceProvider
@@ -137,7 +126,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             (instanceDataUnitOfWork, stateCarry) = await _workflowCallbackStateService.RestoreState(
                 instanceId,
                 payload.State,
-                payload.Actor.Language
+                actor.Language
             );
         }
         catch (WorkflowCallbackStateException e)
@@ -157,17 +146,30 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
 
         string? currentTaskId = instanceDataUnitOfWork.Instance.Process?.CurrentTask?.ElementId;
-        WorkflowEngineCommandResult result = await command.Execute(
-            new WorkflowEngineCommandContext
-            {
-                AppId = appId,
-                InstanceId = instanceId,
-                InstanceDataMutator = instanceDataUnitOfWork,
-                CancellationToken = cancellationToken,
-                Payload = payload,
-                StateCarry = stateCarry,
-            }
-        );
+        WorkflowEngineCommandResult result;
+        try
+        {
+            result = await command.Execute(
+                new WorkflowEngineCommandContext
+                {
+                    AppId = appId,
+                    InstanceId = instanceId,
+                    InstanceDataMutator = instanceDataUnitOfWork,
+                    CancellationToken = cancellationToken,
+                    Payload = payload,
+                    Actor = actor,
+                    StateCarry = stateCarry,
+                }
+            );
+        }
+        // A command that lets a 403 escape, such as from app code it runs, gets the same diagnosis as one that
+        // reports it. The exception still reaches the engine as a retryable 500, like any other a command throws.
+        catch (Exception ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
+        {
+            ReportServiceOwnerDenial(command.GetKey(), instanceId, activity);
+            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            throw;
+        }
 
         switch (result)
         {
@@ -241,6 +243,31 @@ public class WorkflowEngineCallbackController : ControllerBase
                         StatusCodes.Status422UnprocessableEntity
                     );
                 }
+                catch (PlatformHttpException ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
+                {
+                    const string rejection = "Storage rejected workflow callback save with 403 Forbidden.";
+                    _logger.LogError(
+                        ex,
+                        rejection + " CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                        command.GetKey(),
+                        instanceId,
+                        currentTaskId
+                    );
+                    ReportServiceOwnerDenial(command.GetKey(), instanceId, activity);
+                    activity?.SetStatus(ActivityStatusCode.Error, rejection);
+
+                    // Retryable, like a 403 inside a command. Storage also answers 403 when Altinn Authorization
+                    // fails to reach a decision, and its response does not distinguish that from a missing grant, so
+                    // a permanent failure would fail every in-flight step during an Authorization outage. Storage
+                    // authorizes before it commits anything, so the same step saves once the cause is gone. The
+                    // answer is a 500 and not Storage's 403 because the engine's default retry strategy stops on
+                    // a 403.
+                    return Problem(
+                        title: ex.GetType().Name,
+                        detail: rejection,
+                        statusCode: StatusCodes.Status500InternalServerError
+                    );
+                }
 
                 string updatedState = await _workflowCallbackStateService.CaptureState(
                     instanceDataUnitOfWork,
@@ -248,16 +275,16 @@ public class WorkflowEngineCallbackController : ControllerBase
                 );
 
                 // Successors need the saved, signed state, including Storage-assigned IDs.
-                if (success.MailboxContinuation is { } continuation)
+                if (success.ServiceTaskContinuation is { } continuation)
                 {
-                    await RunMailboxRelay(
+                    await RunServiceTaskRelay(
                         continuation,
                         appId,
                         instanceId,
                         payload,
+                        actor,
                         instanceDataUnitOfWork,
                         updatedState,
-                        success.ProcessNextContinuation is not null,
                         success.ProcessNextContinuation?.Action,
                         cancellationToken
                     );
@@ -277,7 +304,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                         .GetRequiredService<IProcessEngine>()
                         .EnqueueProcessNext(
                             instanceDataUnitOfWork,
-                            payload.Actor,
+                            actor,
                             payload.WorkflowId,
                             collectionKey,
                             updatedState,
@@ -343,23 +370,6 @@ public class WorkflowEngineCallbackController : ControllerBase
                 );
 
             case FailedWorkflowEngineCommandResult failed:
-                // A permanent failure still concludes the exchange — the mailbox must stop accepting messages.
-                // Before the response, so a retried step repeats it.
-                if (failed.MailboxContinuation is { } failedContinuation)
-                {
-                    await RunMailboxRelay(
-                        failedContinuation,
-                        appId,
-                        instanceId,
-                        payload,
-                        instanceDataUnitOfWork,
-                        state: null,
-                        autoAdvanceProcess: false,
-                        autoAdvanceAction: null,
-                        cancellationToken
-                    );
-                }
-
                 if (failed.Exception is DataElementContentConflictException contentConflict)
                 {
                     activity?.SetStatus(ActivityStatusCode.Error, "Data element content conflict");
@@ -376,23 +386,9 @@ public class WorkflowEngineCallbackController : ControllerBase
                     failed.ExceptionType
                 );
 
-                // A service-owner 403 reads as a platform failure but is a policy gap; logged and tagged
-                // separately so ops can tell a policy change from a redrive. The app's own metadata names the
-                // app — route values are caller-supplied.
                 if (failed.ServiceOwnerAuthorizationDenied)
                 {
-                    activity?.SetTag(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied, true);
-
-                    ApplicationMetadata appMetadata = _serviceProvider
-                        .GetRequiredService<IAppMetadata>()
-                        .ApplicationMetadata;
-
-                    _logger.LogError(
-                        "{ServiceOwnerAuthorizationDiagnosis} CommandKey: {CommandKey}, Instance: {InstanceId}.",
-                        ServiceOwnerAuthorizationDiagnostics.Describe(appMetadata),
-                        command.GetKey(),
-                        instanceId
-                    );
+                    ReportServiceOwnerDenial(command.GetKey(), instanceId, activity);
                 }
 
                 activity?.SetStatus(ActivityStatusCode.Error, failed.ErrorMessage);
@@ -423,9 +419,27 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
     }
 
+    // A service-owner 403 reads as a platform failure but is usually a policy gap. It is logged and tagged separately so
+    // ops can tell a policy change from a redrive. The app's own metadata names the app, because route values are
+    // caller-supplied.
+    private void ReportServiceOwnerDenial(string commandKey, InstanceIdentifier instanceId, Activity? activity)
+    {
+        activity?.SetTag(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied, true);
+
+        ApplicationMetadata appMetadata = _serviceProvider.GetRequiredService<IAppMetadata>().ApplicationMetadata;
+
+        _logger.LogError(
+            "{ServiceOwnerAuthorizationDiagnosis} CommandKey: {CommandKey}, Instance: {InstanceId}.",
+            ServiceOwnerAuthorizationDiagnostics.Describe(appMetadata),
+            commandKey,
+            instanceId
+        );
+    }
+
     private async Task<IActionResult> AcquireProcessingStatus(
         InstanceIdentifier instanceId,
         AppCallbackPayload payload,
+        Actor actor,
         string state,
         Activity? activity,
         CancellationToken cancellationToken
@@ -443,7 +457,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         {
             acquisition = await _serviceProvider
                 .GetRequiredService<ProcessingStatusAcquirer>()
-                .Acquire(instanceId, payload, state, collectionKey, cancellationToken);
+                .Acquire(instanceId, payload, actor, state, collectionKey, cancellationToken);
         }
         catch (WorkflowCallbackStateException e)
         {
@@ -459,6 +473,14 @@ public class WorkflowEngineCallbackController : ControllerBase
                 "Workflow callback state could not be restored for this instance.",
                 StatusCodes.Status422UnprocessableEntity
             );
+        }
+        // The acquire also saves to Storage as the service owner, so a 403 on it gets the same diagnosis before it
+        // reaches the engine as a retryable 500.
+        catch (Exception e) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(e))
+        {
+            ReportServiceOwnerDenial(ProcessingStatusAcquirer.Key, instanceId, activity);
+            activity?.SetStatus(ActivityStatusCode.Error, e.Message);
+            throw;
         }
 
         switch (acquisition)
@@ -518,29 +540,29 @@ public class WorkflowEngineCallbackController : ControllerBase
         );
     }
 
-    private Task RunMailboxRelay(
-        MailboxContinuation continuation,
+    private Task RunServiceTaskRelay(
+        ServiceTaskContinuation continuation,
         AppIdentifier appId,
         InstanceIdentifier instanceId,
         AppCallbackPayload payload,
+        Actor actor,
         InstanceDataUnitOfWork unitOfWork,
-        string? state,
-        bool autoAdvanceProcess,
+        string state,
         string? autoAdvanceAction,
         CancellationToken cancellationToken
     )
     {
-        var relay = _serviceProvider.GetRequiredService<MailboxRelay>();
+        var relay = _serviceProvider.GetRequiredService<ServiceTaskRelay>();
         return relay.Continue(
             continuation,
-            new MailboxRelayRequest
+            new ServiceTaskRelayRequest
             {
                 AppId = appId,
                 InstanceId = instanceId,
                 Payload = payload,
+                Actor = actor,
                 DataAccessor = unitOfWork,
                 State = state,
-                AutoAdvanceProcess = autoAdvanceProcess,
                 AutoAdvanceAction = autoAdvanceAction,
             },
             cancellationToken

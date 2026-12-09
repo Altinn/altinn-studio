@@ -3,8 +3,8 @@ import {
   FormComponentProps,
   IRawDataModelBinding,
   TRBFormComp,
-} from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 
 export type CompAddToListSerialized = {
   type: 'AddToList';
@@ -15,4 +15,4 @@ export type CompAddToListSerialized = {
 } & ComponentBase &
   FormComponentProps;
 
-// Source hash: 05db9acdac5c440c07c710a00be9228993884b93058c48d688dc0d9c1a1c9fd1
+// Source hash: 549d75d8fca6c076aa9eb456caecdd81b5673c5b3d3f6d568eee68ea4b2a680b

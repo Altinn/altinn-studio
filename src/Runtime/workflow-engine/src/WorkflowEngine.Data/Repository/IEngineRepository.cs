@@ -113,6 +113,14 @@ internal interface IEngineRepository
     Task<WorkflowStatusCounts> CountWorkflowsByStatus(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Gets the number of incomplete and failed workflows per namespace and status, with the enqueued workflows that
+    /// have a future <c>StartAt</c> counted apart as scheduled. Every count comes from one statement.
+    /// </summary>
+    Task<IReadOnlyList<NamespaceStatusCount>> CountIncompleteAndFailedWorkflowsByNamespace(
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Gets the status of a workflow by its database ID and namespace, or null if not found.
     /// </summary>
     Task<PersistentItemStatus?> GetWorkflowStatus(
@@ -337,6 +345,15 @@ internal interface IEngineRepository
     Task<WorkflowCollectionDetailResponse?> GetCollection(
         string key,
         string ns,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Gets what <see cref="GetCollection"/> returns for each of <paramref name="collections"/>, in one round of
+    /// queries on one database slot and from one database snapshot. A collection that does not exist has no entry.
+    /// </summary>
+    Task<IReadOnlyDictionary<CollectionId, WorkflowCollectionDetailResponse>> GetCollectionDetails(
+        IReadOnlyCollection<CollectionId> collections,
         CancellationToken cancellationToken = default
     );
 

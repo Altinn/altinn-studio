@@ -1,5 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Maskinporten;
@@ -107,7 +105,7 @@ public class AuthenticationTokenResolverTest
         // Arrange: the ambient principal is an app callback (Authenticated.App), as during a workflow-engine
         // callback. There is no citizen user, so a CurrentUser() request must fall back to a service-owner
         // token rather than handing out the callback JWT (which Storage/PDF/register reject with 401).
-        var appAuth = CreateAppCallbackAuthentication();
+        var appAuth = TestAuthentication.GetAppAuthentication(applicationMetadata: _appMetadata);
         await using var fixture = Fixture.Create(currentAuth: appAuth);
 
         // Act
@@ -132,19 +130,6 @@ public class AuthenticationTokenResolverTest
                     It.IsAny<CancellationToken>()
                 ),
             Times.Once
-        );
-    }
-
-    private static Authenticated CreateAppCallbackAuthentication()
-    {
-        var jwt = new JwtSecurityToken(claims: [new Claim("jti", Guid.NewGuid().ToString())]);
-        var token = new JwtSecurityTokenHandler().WriteToken(jwt);
-        return Authenticated.FromApp(
-            tokenStr: token,
-            parsedToken: null,
-            appId: new AppIdentifier("test-org", "test-app"),
-            instanceId: null,
-            appMetadata: _appMetadata
         );
     }
 

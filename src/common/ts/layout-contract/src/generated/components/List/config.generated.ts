@@ -9,8 +9,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompListExternal extends ComponentBase, FormComponentProps, LabeledComponentProps {
   type: 'List';
@@ -79,4 +80,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: ListSummaryOverridesWithRef;
 };
 
-// Source hash: f5dd3863d4fefca4dae8d6525297caf6a5ad312d526eff95ff5c0b11f5b441ab
+// Source hash: 0ecc32e4c7055bd928cc0e07ac4e78fddb10acaeea80a753f9a4b8a993c8e9ac

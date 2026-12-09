@@ -26,6 +26,8 @@ browsers.
   router sends it their telemetry unsampled. The platform's collector samples and filters it by its own rules, and
   stores it in the cluster's Application Insights and Azure Monitor Workspace. It finds each service's pod by
   `k8s.pod.uid`, so without it the telemetry looks like the router's.
+- In a runtime cluster, v9 apps export to the same router. Their telemetry belongs to the service owner, so the
+  gateway sends it to the service owner's Application Insights, not to ours.
 
 [infra/observability](../infra/observability) configures the collectors.
 [The pipeline's contract](#the-pipelines-contract) below lists what they do to a service's telemetry.
@@ -210,6 +212,7 @@ its current names. Our own `altinn.` names are only for what the conventions don
 | Runtime environment an operation targets   | `altinn.environment`             | Span, metric and log attribute in services outside the runtime, such as Designer deploying to `tt02`                    | Yes                                              |
 | Repository type                            | `altinn.repo_type`               | Span, metric and log attribute wherever work concerns a Studio repository                                               | Yes                                              |
 | App library version                        | `altinn.app_lib.version`         | Resource in v9 apps. Missing means v8                                                                                   | Yes                                              |
+| App runtime version                        | `altinn.app_runtime.version`     | Resource in v9 apps, set by the runtime. The version of the app's contract with the runtime, not of a library           | Yes                                              |
 | Process task type                          | `altinn.process.task.type`       | Span, metric and log attribute                                                                                          | Yes                                              |
 | Process task                               | `altinn.process.task.id`         | Span and log attribute. Metric attribute within an app                                                                  | Within an app only                               |
 | Instance                                   | `altinn.instance.guid`           | Span and log attribute, on both sides of linked work                                                                    | No                                               |
@@ -297,7 +300,7 @@ usernames, may be on spans and logs. Their values grow with use, so they never g
 - Record a URL without its query string, fragment and user info. When a URL's path can carry a secret or a national
   identity number, record its route template instead, or redact it.
 - To describe a payload, record its size, type or count, not its content.
-- The service that emits telemetry is responsible for keeping these out of it. The pipeline doesn't redact.
+- The service that emits telemetry is responsible for keeping these out of it.
 
 ## The pipeline's contract
 
@@ -320,7 +323,7 @@ section.
 - The gateway samples traces, as [Sampling](#sampling) describes. A service sets `altinn.sampling` only to mark a
   trace to be kept.
 
-The pipeline doesn't derive metrics from spans. A service emits the metrics it needs itself.
+A service emits the metrics it needs itself.
 
 ## Querying
 
@@ -405,3 +408,4 @@ The team decides in review.
 | Service             | Rule                                          | Instead                                                                                             | Why                                                                                             |
 | ------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | observability-proxy | Metrics over OTLP, named `altinn.<service>.…` | vmagent scrapes its metrics every 30 s, under Prometheus names, and writes them directly to storage | OTLP from the proxy goes through the proxy itself, so a broken proxy would hide its own metrics |
+| load balancer       | A service emits its own metrics               | The Studio gateway makes its `http.server.request.duration` from its spans                          | nginx's OpenTelemetry module exports traces, not metrics                                        |

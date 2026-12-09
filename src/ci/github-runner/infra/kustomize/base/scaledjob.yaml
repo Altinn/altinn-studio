@@ -47,6 +47,9 @@ spec:
           - name: prepare-image
             image: altinntjenestercontainerregistry.azurecr.io/altinn-studio/github-runner-prepared:latest
             imagePullPolicy: IfNotPresent
+            # Microsandbox refuses a Provider home below a folder other accounts can write to, unless
+            # the folder is sticky like /tmp on a host. Kubernetes creates the emptyDir as 0777.
+            command: ["/bin/sh", "-c", "chmod 1777 /tmp && exec /usr/local/bin/sandbox-image import"]
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:

@@ -1,7 +1,7 @@
 """Langfuse tracking utilities"""
 
 from contextlib import contextmanager
-from typing import Literal
+from typing import Any, Literal
 
 from langfuse import Langfuse, get_client
 from opentelemetry import context as otel_context
@@ -9,6 +9,7 @@ from opentelemetry.sdk.trace import SpanProcessor
 
 from shared.config.base_config import get_config
 from shared.utils.logging_utils import get_logger
+from shared.utils.pii_masking import current_masker, map_strings
 
 log = get_logger(__name__)
 config = get_config()
@@ -47,6 +48,11 @@ def propagate_span_attributes(attributes: dict[str, str]):
         otel_context.detach(token)
 
 
+def mask_personal_data(*, data: Any, **kwargs: Any) -> Any:
+    """Mask the identifiers in `data` with the placeholders that the model calls of the session use."""
+    return map_strings(data, current_masker().mask)
+
+
 def init_langfuse():
     """Initialize Langfuse with proper configuration"""
     global _client, _initialized
@@ -75,6 +81,7 @@ def init_langfuse():
             release=config.LANGFUSE_RELEASE,
             environment=config.LANGFUSE_ENVIRONMENT,
             tracer_provider=langfuse_provider,
+            mask=mask_personal_data,
         )
 
         # Reset the global OTel provider to a bare no-op (no exporters/processors).
@@ -115,7 +122,7 @@ def get_raw_langfuse_prompt(prompt_name: str, **kwargs):
     """Return the raw Langfuse prompt object (not compiled) for linking to generation spans.
 
     Returns None if Langfuse is disabled, unavailable, or the prompt is not found.
-    Pass the returned object to call_sync/call_async via the langfuse_prompt parameter.
+    Pass the returned object as the `prompt` of the model call's `Generation`.
     """
     client = get_langfuse_client()
     if not client:

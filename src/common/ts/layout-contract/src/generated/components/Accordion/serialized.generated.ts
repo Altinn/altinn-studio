@@ -1,9 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  HeadingLevel,
-  TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, HeadingLevel, TRBSummarizable } from '../../common.generated';
 
 export type CompAccordionSerialized = {
   type: 'Accordion';
@@ -16,4 +12,4 @@ export type CompAccordionSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 5c0390c742fe29521cdbda64bfe26311a7295e3114cec3fed7045acc9c56472a
+// Source hash: 955cf48e86734940febda10a970125797ab1d8f1659e71c267625658811155b9
