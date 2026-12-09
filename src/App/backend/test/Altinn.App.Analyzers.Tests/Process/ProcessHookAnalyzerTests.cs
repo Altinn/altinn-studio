@@ -325,6 +325,15 @@ public class ProcessHookAnalyzerTests
     [InlineData(
         "{ var s = services; s.AddTransient<IOnTaskStartingHandler, Everywhere>(); } { var s = new ServiceCollection(); s.AddTransient<IOnTaskStartingHandler, Second>(); }"
     )]
+    [InlineData(
+        "var holder = new Holder(); holder.Services.AddTransient<IOnTaskStartingHandler, Everywhere>(); holder.Services = new ServiceCollection(); holder.Services.AddTransient<IOnTaskStartingHandler, Second>();"
+    )]
+    [InlineData(
+        "ref var current = ref services; services.AddTransient<IOnTaskStartingHandler, Everywhere>(); current = new ServiceCollection(); services.AddTransient<IOnTaskStartingHandler, Second>();"
+    )]
+    [InlineData(
+        "Action reset = () => services = new ServiceCollection(); void Register() { services.AddTransient<IOnTaskStartingHandler, Everywhere>(); reset(); services.AddTransient<IOnTaskStartingHandler, Second>(); } Register();"
+    )]
     public async Task Registrations_On_Different_Collections_Do_Not_Add_Up(string registrations)
     {
         var diagnostics = await Analyze(
@@ -336,6 +345,11 @@ public class ProcessHookAnalyzerTests
                     public static IServiceCollection Fresh(this IServiceCollection services) => new ServiceCollection();
 
                     public static void Reset(ref IServiceCollection services) => services = new ServiceCollection();
+                }
+
+                public sealed class Holder
+                {
+                    public IServiceCollection Services { get; set; } = new ServiceCollection();
                 }
 
                 """
@@ -428,10 +442,13 @@ public class ProcessHookAnalyzerTests
     [InlineData("services[0] = ServiceDescriptor.Transient<Unrelated, Unrelated>();")]
     [InlineData("if (enabled) services.RemoveAll<IOnTaskStartingHandler>();")]
     [InlineData("Action<ServiceDescriptor> remove = d => services.Remove(d); remove(services[0]);")]
-    [InlineData("Helpers.Cleanup(services);")]
+    [InlineData(
+        "void Cleanup(IServiceCollection collection) => collection.RemoveAll<IOnTaskStartingHandler>(); Cleanup(services);"
+    )]
     [InlineData("Helpers.RemoveDefaults(services);")]
     [InlineData("services.RemoveAllKeyed<IOnTaskStartingHandler>(null);")]
     [InlineData("object key = \"test\"; services.RemoveAllKeyed<IOnTaskStartingHandler>(key);")]
+    [InlineData("services.Replace(Helpers.Make(\"label\"));")]
     public async Task A_Hook_The_App_May_Remove_Or_Replace_Does_Not_Add_Up(string removal)
     {
         var diagnostics = await Analyze(
@@ -442,9 +459,11 @@ public class ProcessHookAnalyzerTests
 
                 public static class Helpers
                 {
-                    public static void Cleanup(IServiceCollection services) => services.RemoveAll<IOnTaskStartingHandler>();
-
                     public static void RemoveDefaults(IServiceCollection services) { }
+
+                    // An unkeyed descriptor, whatever its parameter is called.
+                    public static ServiceDescriptor Make(string serviceKey) =>
+                        ServiceDescriptor.Transient<IOnTaskStartingHandler, Second>();
                 }
 
                 """

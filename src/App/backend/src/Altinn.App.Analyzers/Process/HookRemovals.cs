@@ -109,8 +109,15 @@ internal sealed class HookRemovals
             HasServiceKey(invocation.Arguments)
             || HookRegistration.Argument(invocation.Arguments, 1) switch
             {
-                IInvocationOperation descriptor => HasServiceKey(descriptor.Arguments),
-                IObjectCreationOperation descriptor => HasServiceKey(descriptor.Arguments),
+                IInvocationOperation descriptor
+                    when SymbolEqualityComparer.Default.Equals(
+                        descriptor.TargetMethod.ContainingType,
+                        _serviceDescriptor
+                    ) => HasServiceKey(descriptor.Arguments),
+                IObjectCreationOperation descriptor
+                    when SymbolEqualityComparer.Default.Equals(descriptor.Type, _serviceDescriptor) => HasServiceKey(
+                    descriptor.Arguments
+                ),
                 _ => false,
             }
         );

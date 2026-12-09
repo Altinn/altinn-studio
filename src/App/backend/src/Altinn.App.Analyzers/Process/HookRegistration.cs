@@ -45,8 +45,10 @@ internal sealed class HookRegistration
     internal ISymbol Method { get; }
 
     /// <summary>
-    /// The service collection the registration adds to: a local or parameter, or a property read from one, that the
-    /// method does not assign again. Null when the analyzer cannot tell, so the registration adds up with no other.
+    /// The service collection the registration adds to: a local or by-value parameter of the method itself, which the
+    /// method never assigns again or takes a reference to. Null when the analyzer cannot tell, so the registration adds
+    /// up with no other. A property read may give another collection each time, and so may a variable that a lambda
+    /// or another method can change.
     /// </summary>
     internal string? Collection { get; }
 
@@ -139,7 +141,7 @@ internal sealed class HookRegistration
             knownImplementation,
             name,
             containingMethod,
-            CollectionOf(invocation, body),
+            CollectionOf(invocation, containingMethod, body),
             LocationOf(invocation)
         );
     }
@@ -151,10 +153,10 @@ internal sealed class HookRegistration
             : null;
 
     /// <summary>
-    /// The <see cref="Collection"/> a registration in <paramref name="body"/> adds to, past the registrations chained in
-    /// front of it, which return the collection they were given.
+    /// The <see cref="Collection"/> a registration in <paramref name="method"/> adds to, past the registrations chained
+    /// in front of it, which return the collection they were given.
     /// </summary>
-    private static string? CollectionOf(IInvocationOperation invocation, IOperation body)
+    private static string? CollectionOf(IInvocationOperation invocation, ISymbol method, IOperation body)
     {
         var receiver = Argument(invocation.Arguments, 0);
         while (
@@ -168,39 +170,43 @@ internal sealed class HookRegistration
             receiver = Argument(chained.Arguments, 0);
         }
 
-        IPropertySymbol? property = null;
-        if (receiver is IPropertyReferenceOperation { Property.IsIndexer: false, Instance: { } instance } read)
-        {
-            property = read.Property;
-            receiver = Unwrap(instance);
-        }
-
         ISymbol? variable = receiver switch
         {
-            ILocalReferenceOperation { Local: var local } => local,
-            IParameterReferenceOperation { Parameter: var parameter } => parameter,
+            ILocalReferenceOperation { Local: { IsRef: false } local } => local,
+            IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter } => parameter,
             _ => null,
         };
-        if (variable is null || IsAssigned(variable, body))
+        if (
+            variable is null
+            || !SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, method)
+            || IsAssignedOrReferenced(variable, body)
+        )
         {
             return null;
         }
 
         // Where the variable is declared tells it apart from another of the same name in the method.
-        var key = $"{variable.Name}@{variable.Locations.FirstOrDefault()?.SourceSpan.Start}";
-        return property is null ? key : $"{key}.{property.Name}";
+        return $"{variable.Name}@{variable.Locations.FirstOrDefault()?.SourceSpan.Start}";
     }
 
     /// <summary>
-    /// Whether <paramref name="body"/> assigns <paramref name="variable"/> after its declaration, or passes it by
-    /// reference, either of which can give it another collection.
+    /// Whether <paramref name="body"/>, its lambdas and local functions included, assigns <paramref name="variable"/>
+    /// after its declaration, or takes a reference to it, either of which can give it another collection.
     /// </summary>
-    private static bool IsAssigned(ISymbol variable, IOperation body) =>
+    private static bool IsAssignedOrReferenced(ISymbol variable, IOperation body) =>
         body.Descendants()
             .Any(operation =>
                 operation switch
                 {
-                    IAssignmentOperation { Target: var target } => IsVariable(target, variable),
+                    IAssignmentOperation { Target: var target } assignment => IsVariable(target, variable)
+                        || (
+                            assignment is ISimpleAssignmentOperation { IsRef: true }
+                            && IsVariable(assignment.Value, variable)
+                        ),
+                    IVariableDeclaratorOperation { Symbol.IsRef: true, Initializer.Value: var value } => IsVariable(
+                        value,
+                        variable
+                    ),
                     IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: var value } =>
                         IsVariable(value, variable),
                     _ => false,
