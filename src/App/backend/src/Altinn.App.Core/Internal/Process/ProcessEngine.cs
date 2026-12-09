@@ -539,23 +539,37 @@ internal class ProcessEngine : IProcessEngine
         PreparedTransition prepared = preparation.Ok;
 
         // The authorized action is complete; gateways now read data as ServiceOwner, as the user has it.
-        InstanceDataUnitOfWork transitionData = prepared.UserView.CopyWith(
-            StorageAuthenticationMethod.ServiceOwner(),
-            await _authenticationContext.Current.GetLanguage(request.Language)
+        InstanceDataUnitOfWork transitionData = await DiscardPreparedOnFailure(
+            prepared,
+            async () =>
+                prepared.UserView.CopyWith(
+                    StorageAuthenticationMethod.ServiceOwner(),
+                    await _authenticationContext.Current.GetLanguage(request.Language)
+                )
         );
         ProcessStateChange processStateChange;
         IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> signedFormData;
         try
         {
-            processStateChange = restartServiceTask
-                ? CreateTaskRestart(instance)
-                : await ComputeNextTransition(transitionData, processNextAction);
+            processStateChange = await DiscardPreparedOnFailure(
+                prepared,
+                async () =>
+                    restartServiceTask
+                        ? CreateTaskRestart(instance)
+                        : await ComputeNextTransition(transitionData, processNextAction)
+            );
             // The receipt attaches the signed form data as committed, taken now, since the chain can delete it.
             SignatureContext? signature = signAndSubmit.AfterSubmit is null ? null : signAndSubmit.Signature;
             signedFormData = signature is null
                 ? ImmutableDictionary<Guid, ReadOnlyMemory<byte>>.Empty
-                : await prepared.UserView.GetCommittedFormData(
-                    signature.DataElementSignatures.Select(signed => new DataElementIdentifier(signed.DataElementId))
+                : await DiscardPreparedOnFailure(
+                    prepared,
+                    () =>
+                        prepared.UserView.GetCommittedFormData(
+                            signature.DataElementSignatures.Select(signed => new DataElementIdentifier(
+                                signed.DataElementId
+                            ))
+                        )
                 );
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -566,7 +580,6 @@ internal class ProcessEngine : IProcessEngine
                 LogSanitizer.Sanitize(currentTaskId),
                 LogSanitizer.Sanitize(processNextAction ?? "none")
             );
-            await DiscardPrepared(prepared);
             var transitionFailedResult = new ProcessChangeResult
             {
                 Success = false,
@@ -770,7 +783,7 @@ internal class ProcessEngine : IProcessEngine
     /// <summary>
     /// Makes the ending task's form data final in <paramref name="data"/>, and prepares what it then holds in Storage. Validators see the form data as the user has it, with what the prepare
     /// adds to the instance: the cleanup deletes hidden repeating-group rows, so an issue path into the final data
-    /// would point at another row in the user's copy. A failed validation discards the prepared mutation.
+    /// would point at another row in the user's copy. A failed or throwing validation discards the prepared mutation.
     /// </summary>
     private async Task<ServiceResult<PreparedTransition, ProcessChangeResult>> PrepareTransition(
         InstanceDataUnitOfWork data,
@@ -809,13 +822,37 @@ internal class ProcessEngine : IProcessEngine
         }
 
         var prepared = new PreparedTransition(userView, data, preparedMutation?.Id, RequestFinalizedTask: endsTask);
-        if (validate && await GetValidationError(prepared.UserView, currentTaskId, language) is { } validationError)
+        if (
+            validate
+            && await DiscardPreparedOnFailure(
+                prepared,
+                () => GetValidationError(prepared.UserView, currentTaskId, language)
+            )
+                is { } validationError
+        )
         {
             await DiscardPrepared(prepared);
             return validationError;
         }
 
         return prepared;
+    }
+
+    /// <summary>
+    /// Runs a step of the request between the prepare and the enqueue of the acquire, which then owns the prepared
+    /// mutation, and discards the prepared mutation when the step throws.
+    /// </summary>
+    private async Task<T> DiscardPreparedOnFailure<T>(PreparedTransition prepared, Func<Task<T>> step)
+    {
+        try
+        {
+            return await step();
+        }
+        catch
+        {
+            await DiscardPrepared(prepared);
+            throw;
+        }
     }
 
     /// <summary>
@@ -1251,7 +1288,10 @@ internal class ProcessEngine : IProcessEngine
         using var activity = _telemetry?.StartProcessMoveToNextActivity(committed.Instance, action);
 
         // The workflow goes on from the data as the acquire commits it, at the versions the acquire expects.
-        string state = await _workflowCallbackStateService.CaptureState(committed);
+        string state = await DiscardPreparedOnFailure(
+            prepared,
+            () => _workflowCallbackStateService.CaptureState(committed)
+        );
 
         // The deadline starts as the acquire is enqueued, so slow validation does not use it up.
         var commit = new TransitionCommit(
