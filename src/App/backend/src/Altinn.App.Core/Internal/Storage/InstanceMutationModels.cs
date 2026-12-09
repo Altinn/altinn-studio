@@ -4,7 +4,12 @@ using Newtonsoft.Json;
 
 namespace Altinn.App.Core.Internal.Storage;
 
-internal sealed class StorageInstanceMutationRequest
+/// <summary>
+/// The JSON body of a request to Storage's instance mutations endpoint.
+/// </summary>
+internal interface IStorageInstanceMutationBody;
+
+internal sealed class StorageInstanceMutationRequest : IStorageInstanceMutationBody
 {
     [JsonProperty(PropertyName = "expectedProcessStatus", NullValueHandling = NullValueHandling.Ignore)]
     public ProcessStatus? ExpectedProcessStatus { get; set; }
@@ -38,7 +43,7 @@ internal sealed class StorageInstanceMutationRequest
 /// The body of a prepare: an aggregate mutation's data writes. Storage stages them under the caller's token, and
 /// commits nothing until the app commits them.
 /// </summary>
-internal sealed class StorageInstanceMutationPrepareRequest
+internal sealed class StorageInstanceMutationPrepareRequest : IStorageInstanceMutationBody
 {
     [JsonProperty(PropertyName = "createDataElements")]
     public required List<StorageInstanceMutationCreateDataElement> CreateDataElements { get; init; }
@@ -54,15 +59,25 @@ internal sealed class StorageInstanceMutationPrepareRequest
 
     [JsonProperty(PropertyName = "presentationTexts")]
     public required Dictionary<string, string?> PresentationTexts { get; init; }
+
+    /// <summary>
+    /// The prepare of <paramref name="request"/>'s data writes.
+    /// </summary>
+    public static StorageInstanceMutationPrepareRequest From(StorageInstanceMutationRequest request) =>
+        new()
+        {
+            CreateDataElements = request.CreateDataElements,
+            UpdateDataElements = request.UpdateDataElements,
+            DeleteDataElements = request.DeleteDataElements,
+            DataValues = request.DataValues,
+            PresentationTexts = request.PresentationTexts,
+        };
 }
 
 internal sealed class StorageInstanceMutationPrepareResponse
 {
     [JsonProperty(PropertyName = "id")]
     public Guid? Id { get; init; }
-
-    [JsonProperty(PropertyName = "expires")]
-    public DateTimeOffset? Expires { get; init; }
 
     [JsonProperty(PropertyName = "createdDataElementIds")]
     public List<Guid>? CreatedDataElementIds { get; init; }
@@ -75,7 +90,7 @@ internal sealed class StorageInstanceMutationPrepareResponse
 /// The body of the commit of a prepared mutation. It carries nothing else, so a Storage without prepared mutations
 /// sees a request without operations and commits nothing.
 /// </summary>
-internal sealed class StorageInstanceMutationCommitPreparedRequest
+internal sealed class StorageInstanceMutationCommitPreparedRequest : IStorageInstanceMutationBody
 {
     [JsonProperty(PropertyName = "expectedProcessStatus")]
     public required ProcessStatus ExpectedProcessStatus { get; init; }
@@ -97,18 +112,12 @@ internal sealed class StorageInstanceMutationCommitPrepared
 }
 
 /// <summary>
-/// A mutation Storage has prepared and keeps until <see cref="Expires"/>, which nobody sees until it is committed.
+/// A mutation Storage has prepared, which nobody sees until it is committed.
 /// </summary>
 /// <param name="Id">The prepared mutation's id, which the commit and the discard name.</param>
-/// <param name="Expires">When Storage removes the prepared mutation.</param>
 /// <param name="Instance">The instance as the commit will leave it, apart from the claim's process status.</param>
 /// <param name="CreatedDataElementIds">The ids of the prepared creates, in their order.</param>
-internal sealed record PreparedInstanceMutation(
-    Guid Id,
-    DateTimeOffset Expires,
-    Instance Instance,
-    IReadOnlyList<Guid> CreatedDataElementIds
-);
+internal sealed record PreparedInstanceMutation(Guid Id, Instance Instance, IReadOnlyList<Guid> CreatedDataElementIds);
 
 internal sealed class StorageInstanceMutationCreateDataElement
 {
@@ -213,7 +222,16 @@ internal sealed record StorageInstanceMutationContent(
     ReadOnlyMemory<byte> Bytes,
     string ContentType,
     string? Filename = null
-);
+)
+{
+    /// <summary>
+    /// The content parts of a mutation that writes no content.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, StorageInstanceMutationContent> None = new Dictionary<
+        string,
+        StorageInstanceMutationContent
+    >(StringComparer.Ordinal);
+}
 
 internal sealed record InstanceMutationWithStorageMetadata
 {

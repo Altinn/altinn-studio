@@ -2092,7 +2092,9 @@ public class DataClientTests
             async (request, cancellationToken) =>
             {
                 platformRequest = request;
-                requestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                requestBody = request.Content is { } content
+                    ? await content.ReadAsStringAsync(cancellationToken)
+                    : null;
                 return new HttpResponseMessage
                 {
                     StatusCode = HttpStatusCode.Created,
@@ -2125,7 +2127,7 @@ public class DataClientTests
             123,
             instanceGuid,
             prepare,
-            new Dictionary<string, StorageInstanceMutationContent>(),
+            StorageInstanceMutationContent.None,
             StorageAuthenticationMethod.CurrentUser(),
             new StorageWritePreconditions(ProcessStateVersion: 2, InstanceVersion: 4),
             CancellationToken.None
@@ -2139,10 +2141,10 @@ public class DataClientTests
         Assert.Equal("4", Assert.Single(platformRequest.Headers.GetValues("If-Instance-Version-Match")));
         Assert.Equal("2", Assert.Single(platformRequest.Headers.GetValues("If-Process-State-Version-Match")));
         Assert.False(platformRequest.Headers.Contains("Idempotency-Key"));
-        var requestJson = Newtonsoft.Json.Linq.JObject.Parse(requestBody!);
+        Assert.NotNull(requestBody);
+        var requestJson = Newtonsoft.Json.Linq.JObject.Parse(requestBody);
         Assert.Equal("paid", requestJson["dataValues"]?["status"]?.ToObject<string>());
         Assert.Equal(preparedId, prepared.Id);
-        Assert.Equal(new DateTimeOffset(2026, 12, 9, 12, 2, 0, TimeSpan.Zero), prepared.Expires);
         Assert.Equal([createdId], prepared.CreatedDataElementIds);
         Assert.Equal(createdId.ToString(), Assert.Single(prepared.Instance.Data).Id);
     }
@@ -2158,7 +2160,9 @@ public class DataClientTests
             async (request, cancellationToken) =>
             {
                 platformRequest = request;
-                requestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                requestBody = request.Content is { } content
+                    ? await content.ReadAsStringAsync(cancellationToken)
+                    : null;
                 var response = new HttpResponseMessage
                 {
                     StatusCode = HttpStatusCode.OK,
@@ -2199,7 +2203,8 @@ public class DataClientTests
             expectedAuth: _testTokens.ServiceOwnerToken
         );
         Assert.Equal("step", Assert.Single(platformRequest.Headers.GetValues("Idempotency-Key")));
-        var requestJson = Newtonsoft.Json.Linq.JObject.Parse(requestBody!);
+        Assert.NotNull(requestBody);
+        var requestJson = Newtonsoft.Json.Linq.JObject.Parse(requestBody);
         Assert.Equal(["expectedProcessStatus", "commitPrepared"], requestJson.Properties().Select(p => p.Name));
         Assert.Equal(preparedId, requestJson["commitPrepared"]?["id"]?.ToObject<Guid>());
         Assert.Equal("processing", requestJson["commitPrepared"]?["processStatus"]?.ToObject<string>());
@@ -2278,7 +2283,6 @@ public class DataClientTests
             123,
             instanceGuid,
             preparedId,
-            StorageAuthenticationMethod.ServiceOwner(),
             CancellationToken.None
         );
 

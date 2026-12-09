@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using Altinn.App.Core.Features.Signing.Extensions;
 using Altinn.App.Core.Features.Signing.Models;
 using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Internal.App;
@@ -105,20 +106,15 @@ internal sealed class SignatureHashValidator(
     )
     {
         Instance instance = dataAccessor.Instance;
-        DataType dataType = GetDataType(applicationMetadata, instance, dataElementSignature.DataElementId);
-        // The user may not be allowed to read a data type with a read action of its own, so it is read as the service
-        // owner, as it always was here.
-        if (
-            !string.IsNullOrEmpty(dataType.ActionRequiredToRead)
-            && !dataAccessor.AuthenticationMethodOverrides.ContainsKey(dataType)
-        )
-        {
-            dataAccessor.OverrideAuthenticationMethod(dataType, StorageAuthenticationMethod.ServiceOwner());
-        }
-
-        ReadOnlyMemory<byte> data = await dataAccessor.GetBinaryData(
-            new DataElementIdentifier(dataElementSignature.DataElementId)
+        var dataElementIdentifier = new DataElementIdentifier(dataElementSignature.DataElementId);
+        // The user may not be allowed to read a data type with an action of its own, so the service owner reads it.
+        dataAccessor.OverrideAuthenticationMethodForRestrictedDataTypes(
+            applicationMetadata,
+            [dataAccessor.GetDataType(dataElementIdentifier).Id],
+            StorageAuthenticationMethod.ServiceOwner()
         );
+
+        ReadOnlyMemory<byte> data = await dataAccessor.GetBinaryData(dataElementIdentifier);
         string sha256Hash = FormatShaDigest(SHA256.HashData(data.Span));
 
         if (sha256Hash != dataElementSignature.Sha256Hash)
@@ -140,20 +136,6 @@ internal sealed class SignatureHashValidator(
         }
 
         return null;
-    }
-
-    private static DataType GetDataType(
-        ApplicationMetadata applicationMetadata,
-        Instance instance,
-        string dataElementId
-    )
-    {
-        DataElement? dataElement = instance.Data.FirstOrDefault(de => de.Id == dataElementId);
-        string? dataTypeId = dataElement?.DataType;
-        return applicationMetadata.DataTypes.FirstOrDefault(dt => dt.Id == dataTypeId)
-            ?? throw new ApplicationConfigException(
-                $"Unable to find data type {dataTypeId} for data element {dataElementId} in applicationmetadata.json."
-            );
     }
 
     /// <summary>

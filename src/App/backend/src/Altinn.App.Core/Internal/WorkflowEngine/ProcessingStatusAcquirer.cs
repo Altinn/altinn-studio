@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
@@ -11,7 +10,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
-using Altinn.App.Core.Models.Process;
+using Altinn.App.Core.Models.Result;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 
@@ -21,8 +20,9 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 /// What the acquire of a transition the request prepared commits with its claim, and until when.
 /// </summary>
 /// <param name="PreparedMutationId">The mutation the request prepared in Storage, or null when it had no changes.</param>
+/// <param name="RequestFinalizedTask">Whether the request made the ending task's form data final.</param>
 /// <param name="Deadline">When the acquire gives up, so the request can still answer that nothing changed.</param>
-internal sealed record TransitionCommit(Guid? PreparedMutationId, DateTimeOffset Deadline);
+internal sealed record TransitionCommit(Guid? PreparedMutationId, bool RequestFinalizedTask, DateTimeOffset Deadline);
 
 /// <summary>
 /// Claims processing ownership and enqueues the transition from the workflow's signed snapshot.
@@ -50,8 +50,7 @@ internal sealed class ProcessingStatusAcquirer
         ),
     };
 
-    private static readonly IReadOnlyDictionary<string, StorageInstanceMutationContent> _noContentParts =
-        new Dictionary<string, StorageInstanceMutationContent>(StringComparer.Ordinal);
+    private static readonly ProcessingStatusAcquisition.Abandoned _deadlinePassed = new("The deadline passed.");
 
     private readonly WorkflowCallbackStateService _stateService;
     private readonly IInstanceMutationClient _mutationClient;
@@ -105,10 +104,13 @@ internal sealed class ProcessingStatusAcquirer
             );
         }
 
-        ProcessStateChange? transition = acquirePayload?.ProcessStateChange;
-        if (transition is not null)
+        if (acquirePayload is not null)
         {
-            ProcessEngine.ApplyExecutionContext(transition, actor, payload.ExecutionReferenceTime);
+            ProcessEngine.ApplyExecutionContext(
+                acquirePayload.ProcessStateChange,
+                actor,
+                payload.ExecutionReferenceTime
+            );
         }
 
         // StepId is stable across retries and prevents duplicate Storage mutations.
@@ -120,10 +122,10 @@ internal sealed class ProcessingStatusAcquirer
         // Past the deadline the request no longer waits for the acquire, so it only takes on what an earlier attempt
         // of this step committed, whose answer was lost, and otherwise completes without a transition.
         bool pastDeadline = acquirePayload?.Deadline is { } deadline && _timeProvider.GetUtcNow() > deadline;
-        InstanceMutationWithStorageMetadata result;
+        ServiceResult<InstanceMutationWithStorageMetadata, ProcessingStatusAcquisition.Abandoned> committed;
         try
         {
-            result = acquirePayload is PreparedTransitionAcquirePayload prepared
+            committed = acquirePayload is PreparedTransitionAcquirePayload prepared
                 ? await CommitPrepared(
                     instanceId,
                     prepared.PreparedMutationId,
@@ -133,18 +135,7 @@ internal sealed class ProcessingStatusAcquirer
                 )
                 : await Claim(instanceId, process, pastDeadline, preconditions, cancellationToken);
         }
-        catch (StoragePreparedMutationGoneException)
-        {
-            return new ProcessingStatusAcquisition.Abandoned(
-                pastDeadline ? "The deadline passed." : "The prepared mutation is gone."
-            );
-        }
-        catch (StorageProcessStatusConflictException)
-            when (pastDeadline && acquirePayload is not PreparedTransitionAcquirePayload)
-        {
-            return new ProcessingStatusAcquisition.Abandoned("The deadline passed.");
-        }
-        catch (PlatformHttpException exception) when (IsLostRace(exception))
+        catch (PlatformHttpException exception) when (StorageInstanceMoved.Is(exception))
         {
             return acquirePayload is null
                 ? new ProcessingStatusAcquisition.Rejected(
@@ -153,6 +144,13 @@ internal sealed class ProcessingStatusAcquirer
                 )
                 : new ProcessingStatusAcquisition.Superseded(exception);
         }
+
+        if (!committed.Success)
+        {
+            return committed.Error;
+        }
+
+        InstanceMutationWithStorageMetadata result = committed.Ok;
 
         if (
             result.Metadata.InstanceVersion is not { } instanceVersion
@@ -190,19 +188,18 @@ internal sealed class ProcessingStatusAcquirer
             }
         );
 
-        if (transition is not null)
+        if (acquirePayload is not null)
         {
             await _workflowEngineService.EnqueueDependentProcessNext(
                 result.Instance,
-                transition,
+                acquirePayload.ProcessStateChange,
                 payload.WorkflowId,
                 collectionKey
                     ?? throw new InvalidOperationException("A process-next continuation requires a collection key."),
                 acquiredState,
                 actor,
+                acquirePayload.RequestFinalizedTask,
                 idempotencyKey: null,
-                // A deadline comes from a version that made the task's data final in the request.
-                requestFinalizedTask: acquirePayload?.Deadline is not null,
                 cancellationToken
             );
         }
@@ -215,7 +212,7 @@ internal sealed class ProcessingStatusAcquirer
     /// replays an earlier attempt's claim, and otherwise refuses it with a process status conflict: it checks the
     /// idempotency key before the process status.
     /// </summary>
-    private Task<InstanceMutationWithStorageMetadata> Claim(
+    private async Task<ServiceResult<InstanceMutationWithStorageMetadata, ProcessingStatusAcquisition.Abandoned>> Claim(
         InstanceIdentifier instanceId,
         ProcessState process,
         bool pastDeadline,
@@ -226,26 +223,39 @@ internal sealed class ProcessingStatusAcquirer
         // Storage replaces the whole process; version fences protect this snapshot copy.
         ProcessState processingState = process.Copy();
         processingState.Status = ProcessStatus.Processing;
-        return _mutationClient.CommitInstanceMutationWithStorageMetadata(
-            instanceId.InstanceOwnerPartyId,
-            instanceId.InstanceGuid,
-            new StorageInstanceMutationRequest
-            {
-                ExpectedProcessStatus = pastDeadline ? ProcessStatus.Processing : ProcessStatus.Idle,
-                ProcessState = new StorageInstanceMutationProcessStateUpdate { State = processingState, Events = [] },
-            },
-            _noContentParts,
-            StorageAuthenticationMethod.ServiceOwner(),
-            preconditions,
-            cancellationToken
-        );
+        try
+        {
+            return await _mutationClient.CommitInstanceMutationWithStorageMetadata(
+                instanceId.InstanceOwnerPartyId,
+                instanceId.InstanceGuid,
+                new StorageInstanceMutationRequest
+                {
+                    ExpectedProcessStatus = pastDeadline ? ProcessStatus.Processing : ProcessStatus.Idle,
+                    ProcessState = new StorageInstanceMutationProcessStateUpdate
+                    {
+                        State = processingState,
+                        Events = [],
+                    },
+                },
+                StorageInstanceMutationContent.None,
+                StorageAuthenticationMethod.ServiceOwner(),
+                preconditions,
+                cancellationToken
+            );
+        }
+        catch (StorageProcessStatusConflictException) when (pastDeadline)
+        {
+            return _deadlinePassed;
+        }
     }
 
     /// <summary>
     /// Commits the mutation the request prepared together with the claim. Past the deadline the prepared mutation is
     /// discarded first, so the commit only replays an earlier attempt's commit, and otherwise finds it gone.
     /// </summary>
-    private async Task<InstanceMutationWithStorageMetadata> CommitPrepared(
+    private async Task<
+        ServiceResult<InstanceMutationWithStorageMetadata, ProcessingStatusAcquisition.Abandoned>
+    > CommitPrepared(
         InstanceIdentifier instanceId,
         Guid preparedMutationId,
         bool pastDeadline,
@@ -259,26 +269,34 @@ internal sealed class ProcessingStatusAcquirer
                 instanceId.InstanceOwnerPartyId,
                 instanceId.InstanceGuid,
                 preparedMutationId,
-                StorageAuthenticationMethod.ServiceOwner(),
                 cancellationToken
             );
         }
 
-        return await _mutationClient.CommitPreparedInstanceMutation(
-            instanceId.InstanceOwnerPartyId,
-            instanceId.InstanceGuid,
-            new StorageInstanceMutationCommitPreparedRequest
-            {
-                ExpectedProcessStatus = ProcessStatus.Idle,
-                CommitPrepared = new StorageInstanceMutationCommitPrepared
+        try
+        {
+            return await _mutationClient.CommitPreparedInstanceMutation(
+                instanceId.InstanceOwnerPartyId,
+                instanceId.InstanceGuid,
+                new StorageInstanceMutationCommitPreparedRequest
                 {
-                    Id = preparedMutationId,
-                    ProcessStatus = ProcessStatus.Processing,
+                    ExpectedProcessStatus = ProcessStatus.Idle,
+                    CommitPrepared = new StorageInstanceMutationCommitPrepared
+                    {
+                        Id = preparedMutationId,
+                        ProcessStatus = ProcessStatus.Processing,
+                    },
                 },
-            },
-            preconditions,
-            cancellationToken
-        );
+                preconditions,
+                cancellationToken
+            );
+        }
+        catch (StoragePreparedMutationGoneException)
+        {
+            return pastDeadline
+                ? _deadlinePassed
+                : new ProcessingStatusAcquisition.Abandoned("The prepared mutation is gone.");
+        }
     }
 
     private static bool TryReadPayload(string? payload, out AcquireProcessingStatusPayload? acquirePayload)
@@ -317,10 +335,6 @@ internal sealed class ProcessingStatusAcquirer
                 instanceEvent is { EventType.Length: > 0, ProcessInfo: not null }
             );
     }
-
-    private static bool IsLostRace(PlatformHttpException exception) =>
-        exception is StorageProcessStatusConflictException
-        || exception.Response.StatusCode == HttpStatusCode.PreconditionFailed;
 }
 
 internal abstract record ProcessingStatusAcquisition

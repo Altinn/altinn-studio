@@ -235,8 +235,8 @@ public sealed partial class ProcessEngineTest
                     "collection",
                     "state",
                     actor,
-                    "continuation-key",
                     false,
+                    "continuation-key",
                     It.IsAny<CancellationToken>()
                 )
             )

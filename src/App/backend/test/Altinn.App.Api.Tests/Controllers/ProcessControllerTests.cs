@@ -330,14 +330,12 @@ public class ProcessControllerTests : ApiTestBase
             int instanceOwnerPartyId,
             Guid instanceGuid,
             Guid preparedMutationId,
-            StorageAuthenticationMethod authenticationMethod,
             CancellationToken cancellationToken
         ) =>
             inner.DiscardPreparedInstanceMutation(
                 instanceOwnerPartyId,
                 instanceGuid,
                 preparedMutationId,
-                authenticationMethod,
                 cancellationToken
             );
 

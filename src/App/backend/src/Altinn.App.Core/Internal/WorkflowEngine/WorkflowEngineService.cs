@@ -186,8 +186,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         string collectionKey,
         string state,
         Actor actor,
+        bool requestFinalizedTask,
         string? idempotencyKey = null,
-        bool requestFinalizedTask = false,
         CancellationToken cancellationToken = default
     ) =>
         EnqueueDependentWorkflow(
@@ -197,8 +197,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             collectionKey,
             state,
             actor,
-            idempotencyKey,
             requestFinalizedTask,
+            idempotencyKey,
             cancellationToken
         );
 
@@ -341,8 +341,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         string collectionKey,
         string state,
         Actor actor,
-        string? idempotencyKey,
         bool requestFinalizedTask,
+        string? idempotencyKey,
         CancellationToken cancellationToken
     )
     {

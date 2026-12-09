@@ -1377,6 +1377,39 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.True(storedData[setup.DataElement.Id].AsSpan().SequenceEqual(updatedBytes));
     }
 
+    /// <summary>
+    /// A workflow-owned save leaves nothing of its form data change pending, so the next save does not send it again.
+    /// </summary>
+    [Fact]
+    public async Task SaveWorkflowOwnedAggregate_FormDataUpdate_LeavesNothingPending()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            """{"status":"existing"}"""u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1)
+        );
+        ProcessState process =
+            setup.DataMutator.Instance.Process ?? throw new InvalidOperationException("The instance has no process.");
+        process.Status = ProcessStatus.Processing;
+        DataElement formDataElement = AddPersistedPaymentForm(
+            setup,
+            new PaymentForm { Status = "created" },
+            blobVersionId: BlobVersion(1)
+        );
+        var form = (PaymentForm)await setup.DataMutator.GetFormData(formDataElement);
+        form.Status = "paid";
+
+        WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
+            setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
+            "workflow-form-save",
+            CancellationToken.None
+        );
+
+        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Empty(setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false).AllChanges);
+    }
+
     [Fact]
     public async Task SaveWorkflowOwnedAggregate_BinaryUpdate_KeepsReferencesAndCachesTheWrittenBytes()
     {

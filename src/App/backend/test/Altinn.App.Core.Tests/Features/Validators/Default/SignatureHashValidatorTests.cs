@@ -203,7 +203,7 @@ public class SignatureHashValidatorTests
     }
 
     [Fact]
-    public async Task Validate_WithDataTypeNotFoundInApplicationMetadata_ThrowsApplicationConfigException()
+    public async Task Validate_WithDataTypeNotFoundInApplicationMetadata_Throws()
     {
         const string testData = "test data";
         const string expectedHash = "916f0027a575074ce72a331777c3478d6513f786a591bd892da1a577bf2335f9";
@@ -213,14 +213,11 @@ public class SignatureHashValidatorTests
 
         SetupMocks(signingConfiguration, applicationMetadata, [signeeContext], testData);
 
-        var exception = await Assert.ThrowsAsync<ApplicationConfigException>(() =>
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _validator.Validate(_dataAccessorMock.Object, "signing-task", LanguageConst.Nb)
         );
 
-        Assert.Equal(
-            "Unable to find data type form for data element 550e8400-e29b-41d4-a716-446655440001 in applicationmetadata.json.",
-            exception.Message
-        );
+        Assert.Equal("Data type form not found in applicationmetadata.json (found: )", exception.Message);
     }
 
     [Fact]
@@ -418,5 +415,12 @@ public class SignatureHashValidatorTests
         _dataAccessorMock
             .Setup(x => x.GetBinaryData(It.IsAny<DataElementIdentifier>()))
             .ReturnsAsync(() => Encoding.UTF8.GetBytes(dataElementStringContent));
+        _dataAccessorMock.Setup(x => x.DataTypes).Returns(applicationMetadata.DataTypes);
+        _dataAccessorMock
+            .Setup(x => x.GetDataElement(It.IsAny<DataElementIdentifier>()))
+            .Returns(
+                (DataElementIdentifier identifier) =>
+                    _dataAccessorMock.Object.Instance.Data.Single(dataElement => dataElement.Id == identifier.Id)
+            );
     }
 }

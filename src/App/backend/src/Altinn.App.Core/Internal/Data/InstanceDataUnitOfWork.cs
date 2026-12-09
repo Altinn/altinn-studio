@@ -91,11 +91,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private bool _stagedCompleteConfirmation;
     private readonly Dictionary<string, string?> _stagedInstanceDataValues = new(StringComparer.Ordinal);
 
-    // The content a prepared mutation writes to each element whose content it changes, and the content the element had
-    // before.
-    private readonly Dictionary<Guid, (ReadOnlyMemory<byte>? Before, ReadOnlyMemory<byte> Written)> _preparedWrites =
-    [];
-
     // The instance as Storage last returned it. A save sends the data values and presentation texts the app has
     // changed on Instance since then.
     private byte[] _instanceSnapshot;
@@ -795,21 +790,18 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             );
 
     /// <summary>
-    /// Prepares this unit of work's changes in Storage at the versions it read, with the token
-    /// <see cref="SaveChanges"/> would save them with, or does nothing and returns null when there are none. The unit
-    /// of work then holds the instance as the commit will leave it, with the written content in memory, since Storage
-    /// shows the prepared mutation to nobody until the app commits it. Its versions stay those the mutation was
-    /// prepared at, which the commit expects.
+    /// Prepares this unit of work's changes in Storage as a save would, and then holds the data as the commit leaves it.
+    /// The view shows the form data as the user has it: as <paramref name="userFormData"/>, taken before a cleanup.
     /// </summary>
-    internal async Task<PreparedInstanceMutation?> Prepare(CancellationToken cancellationToken)
+    internal async Task<(PreparedInstanceMutation? Mutation, InstanceDataUnitOfWork UserView)> Prepare(
+        IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> userFormData,
+        CancellationToken cancellationToken
+    )
     {
-        ValidateCanSaveChangesOrThrow(workflowOwned: false);
         DataElementChanges changes = GetDataElementChanges(initializeAltinnRowId: false);
-        AggregateMutationPlan mutationPlan = BuildAggregateMutationPlan(changes);
-        ApplyInstanceFieldChanges(mutationPlan.Request);
-        if (!mutationPlan.HasMutations)
+        if (PlanWrite(changes, workflowOwned: false) is not { } mutationPlan)
         {
-            return null;
+            return (null, this);
         }
 
         if (_storageVersions.InstanceVersion is not { } instanceVersion)
@@ -817,100 +809,69 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             throw new InvalidOperationException("A prepare requires the instance version the data was read at.");
         }
 
-        StorageAuthenticationMethod authenticationMethod = ResolveAggregateAuthenticationMethod(
-            mutationPlan.AuthenticationMethods,
-            _defaultAuthenticationMethod
+        PreparedInstanceMutation prepared = await SendWrite(
+            _mutationClient.PrepareInstanceMutation(
+                _instanceOwnerPartyId,
+                _instanceGuid,
+                StorageInstanceMutationPrepareRequest.From(mutationPlan.Request),
+                mutationPlan.ContentParts,
+                ResolveAggregateAuthenticationMethod(mutationPlan.AuthenticationMethods, _defaultAuthenticationMethod),
+                new StorageWritePreconditions(
+                    ProcessStateVersion: _storageVersions.ProcessStateVersion,
+                    InstanceVersion: instanceVersion
+                ),
+                cancellationToken
+            )
         );
 
-        StorageInstanceMutationRequest request = mutationPlan.Request;
-        PreparedInstanceMutation prepared = await _mutationClient.PrepareInstanceMutation(
-            _instanceOwnerPartyId,
-            _instanceGuid,
-            new StorageInstanceMutationPrepareRequest
+        Dictionary<Guid, ReadOnlyMemory<byte>> shownToTheUser = [];
+        foreach (FormDataChange change in changes.FormDataChanges.Where(change => change.Type == ChangeType.Updated))
+        {
+            ReadOnlyMemory<byte> written = change.CurrentBinaryData.GetValueOrDefault();
+            ReadOnlyMemory<byte> userHas = userFormData.TryGetValue(
+                change.DataElementIdentifier.Guid,
+                out ReadOnlyMemory<byte> beforeCleanup
+            )
+                ? beforeCleanup
+                : change.PreviousBinaryData;
+            if (!userHas.Span.SequenceEqual(written.Span))
             {
-                CreateDataElements = request.CreateDataElements,
-                UpdateDataElements = request.UpdateDataElements,
-                DeleteDataElements = request.DeleteDataElements,
-                DataValues = request.DataValues,
-                PresentationTexts = request.PresentationTexts,
-            },
-            mutationPlan.ContentParts,
-            authenticationMethod,
-            new StorageWritePreconditions(
-                ProcessStateVersion: _storageVersions.ProcessStateVersion,
-                InstanceVersion: instanceVersion
-            ),
-            cancellationToken
-        );
+                shownToTheUser[change.DataElementIdentifier.Guid] = userHas;
+            }
+        }
 
-        ApplyAggregateMutationResult(
+        // Storage shows the prepared mutation to nobody until the commit, so the unit of work keeps what it wrote. Its
+        // versions stay those the mutation was prepared at, which the commit expects.
+        AcceptWrites(
             changes,
             mutationPlan,
             new InstanceMutationWithStorageMetadata(prepared.Instance, _storageVersions, prepared.CreatedDataElementIds)
         );
-
-        // Storage serves none of the content the prepared writes leave until the commit.
-        foreach (DataElementChange change in changes.AllChanges.Where(change => change.Type == ChangeType.Updated))
-        {
-            (ReadOnlyMemory<byte>? before, ReadOnlyMemory<byte> written) = change switch
-            {
-                BinaryDataChange binaryDataChange => (
-                    binaryDataChange.PreviousBinaryData,
-                    binaryDataChange.CurrentBinaryData
-                ),
-                FormDataChange { CurrentBinaryData: { } currentBinaryData } formDataChange => (
-                    formDataChange.PreviousBinaryData,
-                    currentBinaryData
-                ),
-                _ => throw new UnreachableException("An updated change must be a form or binary data change"),
-            };
-            _binaryCache.Set(change.DataElementIdentifier, written);
-            _preparedWrites[change.DataElementIdentifier.Guid] = (before, written);
-        }
-
-        ClearTrackedChanges();
-        return prepared;
+        return (prepared, CreateUserView(shownToTheUser));
     }
 
     /// <summary>
-    /// Discards a mutation this unit of work prepared, as the app that owns the instance, whoever prepared it.
+    /// Discards a mutation this unit of work prepared.
     /// </summary>
     internal Task DiscardPrepared(Guid preparedMutationId, CancellationToken cancellationToken) =>
         _mutationClient.DiscardPreparedInstanceMutation(
             _instanceOwnerPartyId,
             _instanceGuid,
             preparedMutationId,
-            StorageAuthenticationMethod.ServiceOwner(),
             cancellationToken
         );
 
     /// <summary>
-    /// A unit of work over the instance as this one's prepared mutation leaves it, but with the form data as the user
-    /// has it: as <paramref name="changedFormData"/> holds it, by data element, for the elements the request changed
-    /// before a cleanup did, and as Storage has it for the others. Validators read it, so that their issues point into
-    /// the user's copy of the data.
+    /// A copy of this unit of work that shows <paramref name="shown"/> as the content of those form data elements.
     /// </summary>
-    internal InstanceDataUnitOfWork CreateUserView(IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> changedFormData)
+    private InstanceDataUnitOfWork CreateUserView(Dictionary<Guid, ReadOnlyMemory<byte>> shown)
     {
         InstanceDataUnitOfWork view = CopyWith(authenticationMethod: null, _language);
-        foreach ((Guid dataElementId, (ReadOnlyMemory<byte>? before, ReadOnlyMemory<byte> written)) in _preparedWrites)
+        foreach ((Guid dataElementId, ReadOnlyMemory<byte> content) in shown)
         {
             var identifier = new DataElementIdentifier(dataElementId);
-            if (this.GetDataType(identifier).AppLogic?.ClassRef is null)
-            {
-                continue;
-            }
-
-            ReadOnlyMemory<byte> shown = changedFormData.TryGetValue(dataElementId, out ReadOnlyMemory<byte> changed)
-                ? changed
-                : before ?? written;
-            if (shown.Span.SequenceEqual(written.Span))
-            {
-                continue;
-            }
-
             view._formDataCache.Remove(identifier);
-            view._binaryCache.Set(identifier, shown);
+            view._binaryCache.Set(identifier, content);
         }
 
         return view;
@@ -923,16 +884,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     /// </summary>
     internal InstanceDataUnitOfWork CopyWith(StorageAuthenticationMethod? authenticationMethod, string? language)
     {
-        if (
-            !_changesForCreation.IsEmpty
-            || !_changesForDeletion.IsEmpty
-            || !_changesForBinaryUpdate.IsEmpty
-            || _stagedProcessStateChange is not null
-            || _stagedProcessingRelease
-            || _stagedInstanceDeletion
-            || _stagedCompleteConfirmation
-            || _stagedInstanceDataValues.Count > 0
-        )
+        if (HasUncommittedChanges())
         {
             throw new InvalidOperationException("A unit of work with unsaved changes cannot be copied.");
         }
@@ -1047,7 +999,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             throw new InvalidOperationException("Workflow-owned aggregate save requires an idempotency key.");
         }
 
-        WorkflowAggregateSaveOutcome outcome = await SaveAggregate(
+        return await SaveAggregate(
             changes,
             workflowOwned: true,
             StorageAuthenticationMethod.ServiceOwner(),
@@ -1055,24 +1007,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             expectedProcessStatus: ProcessStatus.Processing,
             cancellationToken
         );
-
-        if (outcome == WorkflowAggregateSaveOutcome.Saved)
-        {
-            // The cache still holds an updated binary element's previous bytes, kept for post-save validation of
-            // user saves. Once the change is committed and cleared, the cache must hold what was written, since
-            // the state captured next may carry it.
-            foreach (BinaryDataChange change in changes.BinaryDataChanges.Where(c => c.Type == ChangeType.Updated))
-            {
-                _binaryCache.Set(change.DataElementIdentifier, change.CurrentBinaryData);
-            }
-
-            // The updated state blob is captured from this unit of work after the save; committed
-            // changes must not linger as pending or the next callback would recommit them. User
-            // saves deliberately do NOT clear: the validation flow re-derives the changes after
-            // SaveChanges to verify validators did not mutate data.
-            ClearTrackedChanges();
-        }
-        return outcome;
     }
 
     private async Task<WorkflowAggregateSaveOutcome> SaveAggregate(
@@ -1084,19 +1018,12 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         CancellationToken cancellationToken
     )
     {
-        ValidateCanSaveChangesOrThrow(workflowOwned);
-
-        var mutationPlan = BuildAggregateMutationPlan(changes);
-        mutationPlan.Request.ExpectedProcessStatus = expectedProcessStatus;
-        ApplyStagedProcessState(mutationPlan.Request);
-        ApplyStagedInstanceDeletion(mutationPlan.Request);
-        ApplyStagedCompleteConfirmation(mutationPlan.Request);
-        ApplyInstanceFieldChanges(mutationPlan.Request);
-        ApplyStagedInstanceDataValues(mutationPlan.Request);
-        if (!mutationPlan.HasMutations)
+        if (PlanWrite(changes, workflowOwned) is not { } mutationPlan)
         {
             return WorkflowAggregateSaveOutcome.NothingToSave;
         }
+
+        mutationPlan.Request.ExpectedProcessStatus = expectedProcessStatus;
 
         if (preconditions.IdempotencyKey is not null && preconditions.InstanceVersion is null)
         {
@@ -1122,10 +1049,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             );
         }
 
-        InstanceMutationWithStorageMetadata result;
-        try
-        {
-            result = await _mutationClient.CommitInstanceMutationWithStorageMetadata(
+        InstanceMutationWithStorageMetadata result = await SendWrite(
+            _mutationClient.CommitInstanceMutationWithStorageMetadata(
                 _instanceOwnerPartyId,
                 _instanceGuid,
                 mutationPlan.Request,
@@ -1133,13 +1058,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 authenticationMethod,
                 preconditions,
                 cancellationToken
-            );
-        }
-        catch (PlatformHttpException exception)
-            when (exception.Response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed)
-        {
-            throw new InstanceDataStaleException(exception);
-        }
+            )
+        );
 
         // Replay can only occur for preconditions carrying an idempotency key (workflow-owned saves).
         if (result.Replayed)
@@ -1150,9 +1070,72 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             );
         }
 
-        ApplyAggregateMutationResult(changes, mutationPlan, result);
-        ClearStagedInstanceMutations();
+        if (workflowOwned)
+        {
+            // The state captured next carries what was written, and the next callback must not commit it again.
+            AcceptWrites(changes, mutationPlan, result);
+        }
+        else
+        {
+            // A user save keeps its changes, and an updated binary element's previous content: the validation flow
+            // derives them again after the save, to check that validators changed nothing.
+            ApplyAggregateMutationResult(changes, mutationPlan, result);
+            ClearStagedInstanceMutations();
+        }
+
         return WorkflowAggregateSaveOutcome.Saved;
+    }
+
+    /// <summary>
+    /// The aggregate mutation that writes <paramref name="changes"/> and the staged instance changes, or null when
+    /// there is nothing to write.
+    /// </summary>
+    private AggregateMutationPlan? PlanWrite(DataElementChanges changes, bool workflowOwned)
+    {
+        ValidateCanSaveChangesOrThrow(workflowOwned);
+        AggregateMutationPlan mutationPlan = BuildAggregateMutationPlan(changes);
+        ApplyStagedProcessState(mutationPlan.Request);
+        ApplyStagedInstanceDeletion(mutationPlan.Request);
+        ApplyStagedCompleteConfirmation(mutationPlan.Request);
+        ApplyInstanceFieldChanges(mutationPlan.Request);
+        ApplyStagedInstanceDataValues(mutationPlan.Request);
+        return mutationPlan.HasMutations ? mutationPlan : null;
+    }
+
+    /// <summary>
+    /// Sends a write to Storage, which refuses one at versions the instance has moved on from.
+    /// </summary>
+    /// <exception cref="InstanceDataStaleException">when the instance moved on since the unit of work read it</exception>
+    private static async Task<T> SendWrite<T>(Task<T> write)
+    {
+        try
+        {
+            return await write;
+        }
+        catch (PlatformHttpException exception)
+            when (exception.Response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed)
+        {
+            throw new InstanceDataStaleException(exception);
+        }
+    }
+
+    /// <summary>
+    /// Takes on a write Storage accepted: the instance as the write leaves it, and the content written, which the unit
+    /// of work then serves. Nothing of the write is pending any more.
+    /// </summary>
+    private void AcceptWrites(
+        DataElementChanges changes,
+        AggregateMutationPlan mutationPlan,
+        InstanceMutationWithStorageMetadata result
+    )
+    {
+        ApplyAggregateMutationResult(changes, mutationPlan, result);
+        foreach (DataElementChange change in changes.AllChanges.Where(change => change.Type == ChangeType.Updated))
+        {
+            StoreCurrentDataElementContent(change, change.DataElementIdentifier);
+        }
+
+        ClearCommittedAggregateState();
     }
 
     private void ValidateCanSaveChangesOrThrow(bool workflowOwned)
@@ -1453,6 +1436,17 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         _stagedInstanceDataValues.Clear();
     }
 
+    // What a commit leaves nothing of: the tracked creates, updates and deletes, and the staged instance mutations.
+    private bool HasUncommittedChanges() =>
+        !_changesForCreation.IsEmpty
+        || !_changesForDeletion.IsEmpty
+        || !_changesForBinaryUpdate.IsEmpty
+        || _stagedProcessStateChange is not null
+        || _stagedProcessingRelease
+        || _stagedInstanceDeletion
+        || _stagedCompleteConfirmation
+        || _stagedInstanceDataValues.Count > 0;
+
     private void ClearCommittedAggregateState()
     {
         ClearTrackedChanges();
@@ -1689,19 +1683,19 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         _storageVersions = result.Metadata;
     }
 
-    private void StoreCurrentDataElementContent(DataElementChange change, DataElement dataElement)
+    private void StoreCurrentDataElementContent(DataElementChange change, DataElementIdentifier dataElementIdentifier)
     {
         var bytes = change switch
         {
             BinaryDataChange binaryDataChange => binaryDataChange.CurrentBinaryData,
             FormDataChange { CurrentBinaryData: { } currentBinaryData } => currentBinaryData,
-            _ => throw new UnreachableException("Created change must be a form or binary data change"),
+            _ => throw new UnreachableException("A written change must be a form or binary data change"),
         };
 
-        _binaryCache.Set(dataElement, bytes);
+        _binaryCache.Set(dataElementIdentifier, bytes);
         if (change is FormDataChange formDataChange)
         {
-            _formDataCache.Set(dataElement, formDataChange.CurrentFormDataWrapper);
+            _formDataCache.Set(dataElementIdentifier, formDataChange.CurrentFormDataWrapper);
         }
     }
 

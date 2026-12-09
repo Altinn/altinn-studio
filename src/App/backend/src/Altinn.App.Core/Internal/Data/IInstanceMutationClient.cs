@@ -30,13 +30,13 @@ internal interface IInstanceMutationClient
     );
 
     /// <summary>
-    /// Discards a prepared mutation. Discarding one that is gone, as after a commit or its expiry, succeeds.
+    /// Discards a prepared mutation as the app that owns the instance, whoever prepared it. Discarding one that is
+    /// gone, as after a commit or its expiry, succeeds.
     /// </summary>
     Task DiscardPreparedInstanceMutation(
         int instanceOwnerPartyId,
         Guid instanceGuid,
         Guid preparedMutationId,
-        StorageAuthenticationMethod authenticationMethod,
         CancellationToken cancellationToken = default
     );
 

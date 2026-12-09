@@ -37,11 +37,15 @@ internal sealed record ProcessTaskStagePayload(int? StageIndex) : CommandRequest
 internal record AcquireProcessingStatusPayload(ProcessStateChange ProcessStateChange) : CommandRequestPayload
 {
     /// <summary>
-    /// When the acquire gives up, while the request still waits for it. Set by a version that makes the task's data
-    /// final in the request, so the transition's task end leaves it alone. Null from an earlier version, whose task end
-    /// makes it final.
+    /// When the acquire gives up, while the request still waits for it. Null from an earlier version.
     /// </summary>
     public DateTimeOffset? Deadline { get; init; }
+
+    /// <summary>
+    /// Whether the request made the ending task's form data final, so the transition's task end leaves it alone. False
+    /// from an earlier version, whose task end makes it final.
+    /// </summary>
+    public bool RequestFinalizedTask { get; init; }
 }
 
 /// <summary>

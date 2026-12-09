@@ -107,7 +107,11 @@ public class WorkflowEngineCommandRegistrationTests
             keys
         );
         CollectCommandKeys(
-            WorkflowStepSet.GetTaskEndSteps(CreateLifecyclePipeline(), Mock.Of<IOnTaskEndingHandler>()),
+            WorkflowStepSet.GetTaskEndSteps(
+                CreateLifecyclePipeline(),
+                Mock.Of<IOnTaskEndingHandler>(),
+                requestFinalizedTask: false
+            ),
             keys
         );
         CollectCommandKeys(

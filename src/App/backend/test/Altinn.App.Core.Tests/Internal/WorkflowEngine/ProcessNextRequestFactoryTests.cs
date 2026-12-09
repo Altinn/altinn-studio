@@ -537,7 +537,8 @@ public class ProcessNextRequestFactoryTests
             CreateTaskToTaskTransition(),
             SignedTestState,
             "acquire-key",
-            language: null
+            language: null,
+            _anyCommit
         );
         var dependent = await factory.CreateDependent(
             TestInstance,
@@ -545,7 +546,8 @@ public class ProcessNextRequestFactoryTests
             "saved-state",
             dependentActor,
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "dependent-key"
+            "dependent-key",
+            requestFinalizedTask: false
         );
 
         Assert.Equal(TestAuthentication.DefaultUserId, GetActor(acquire).UserId);
@@ -593,7 +595,14 @@ public class ProcessNextRequestFactoryTests
         var factory = CreateFactory();
         var transition = toProcessEnd ? CreateTaskToEndTransition() : CreateTaskToTaskTransition();
         var instance = new Instance { Id = TestInstance.Id, Process = transition.OldProcessState };
-        var acquire = await factory.CreateAcquire(instance, transition, SignedTestState, "acquire-key", language: null);
+        var acquire = await factory.CreateAcquire(
+            instance,
+            transition,
+            SignedTestState,
+            "acquire-key",
+            language: null,
+            _anyCommit
+        );
         var workflow = Assert.Single(acquire.Request.Workflows);
         Assert.Equal("Process next: Mark instance as processing", workflow.OperationId);
         var step = Assert.Single(workflow.Steps);
@@ -617,7 +626,8 @@ public class ProcessNextRequestFactoryTests
             "saved-state",
             GetActor(acquire),
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "dependent-key"
+            "dependent-key",
+            requestFinalizedTask: false
         );
         Assert.Equal("Task_1", acquire.Request.Labels![ProcessNextRequestFactory.ProcessNextSourceTaskLabel]);
         Assert.Equal("0", acquire.Request.Labels[ProcessNextRequestFactory.ProcessNextSourceFlowLabel]);
@@ -636,6 +646,15 @@ public class ProcessNextRequestFactoryTests
     /// <summary>
     /// The request waits for the acquire, so it retries soon, and no longer than Storage keeps a prepared mutation.
     /// </summary>
+    // How long Storage keeps a prepared mutation.
+    private static readonly TimeSpan _preparedMutationLifetime = TimeSpan.FromMinutes(2);
+
+    private static readonly TransitionCommit _anyCommit = new(
+        PreparedMutationId: null,
+        RequestFinalizedTask: true,
+        new DateTimeOffset(2026, 12, 9, 12, 0, 25, TimeSpan.Zero)
+    );
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -646,6 +665,7 @@ public class ProcessNextRequestFactoryTests
         var instance = new Instance { Id = TestInstance.Id, Process = transition.OldProcessState };
         var commit = new TransitionCommit(
             prepared ? Guid.Parse("6d2b8f0e-7c1a-4b8e-9e1f-2a3b4c5d6e7f") : null,
+            RequestFinalizedTask: true,
             new DateTimeOffset(2026, 12, 9, 12, 0, 25, TimeSpan.Zero)
         );
 
@@ -668,14 +688,15 @@ public class ProcessNextRequestFactoryTests
             CommandPayloadSerializer.Deserialize<CommandRequestPayload>(command.Payload)
         );
         Assert.Equal(commit.Deadline, payload.Deadline);
+        Assert.True(payload.RequestFinalizedTask);
         Assert.Equal(commit.PreparedMutationId, (payload as PreparedTransitionAcquirePayload)?.PreparedMutationId);
         Assert.Equal(prepared, payload is PreparedTransitionAcquirePayload);
         Assert.Equal(JsonSerializer.Serialize(transition), JsonSerializer.Serialize(payload.ProcessStateChange));
         Assert.NotNull(step.RetryStrategy);
-        Assert.Equal(BackoffType.Exponential, step.RetryStrategy.BackoffType);
-        Assert.Equal(TimeSpan.FromMilliseconds(500), step.RetryStrategy.BaseInterval);
-        Assert.Equal(TimeSpan.FromSeconds(5), step.RetryStrategy.MaxDelay);
-        Assert.Equal(TimeSpan.FromMinutes(2), step.RetryStrategy.MaxDuration);
+        Assert.Equivalent(ProcessingStatusAcquirer.StepOptions.RetryStrategy?.ToRetryStrategy(), step.RetryStrategy);
+        // The acquire retries past the deadline, to discard what the request prepared, but not past Storage's expiry.
+        Assert.True(ProcessingStatusAcquirer.CommitWindow < step.RetryStrategy.MaxDuration);
+        Assert.True(step.RetryStrategy.MaxDuration <= _preparedMutationLifetime);
     }
 
     /// <summary>
@@ -722,7 +743,8 @@ public class ProcessNextRequestFactoryTests
             CreateTaskToTaskTransition(),
             SignedTestState,
             "acquire-key",
-            requested
+            requested,
+            _anyCommit
         );
 
         Assert.Equal(expected, GetActor(acquire).Language);
@@ -752,7 +774,8 @@ public class ProcessNextRequestFactoryTests
             CreateTaskToTaskTransition(),
             SignedTestState,
             "acquire-key",
-            requested
+            requested,
+            _anyCommit
         );
 
         Assert.Equal(expected, GetActor(acquire).Language);
@@ -771,14 +794,16 @@ public class ProcessNextRequestFactoryTests
             CreateTaskToTaskTransition(),
             SignedTestState,
             "acquire-key",
-            "en"
+            "en",
+            _anyCommit
         );
         var bokmal = await factory.CreateAcquire(
             instance,
             CreateTaskToTaskTransition(),
             SignedTestState,
             "acquire-key",
-            "nb"
+            "nb",
+            _anyCommit
         );
 
         Assert.Equal("en", GetActor(english).Language);
@@ -805,7 +830,8 @@ public class ProcessNextRequestFactoryTests
             CreateTaskToTaskTransition(),
             SignedTestState,
             "acquire-key",
-            "en"
+            "en",
+            _anyCommit
         );
 
         // W2 is built in W1's callback from the actor the engine echoes, not from the callback's authentication.
@@ -815,7 +841,8 @@ public class ProcessNextRequestFactoryTests
             "saved-state",
             GetActor(acquire),
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "dependent-key"
+            "dependent-key",
+            requestFinalizedTask: false
         );
 
         Assert.Equal("en", GetActor(dependent).Language);
@@ -876,7 +903,8 @@ public class ProcessNextRequestFactoryTests
             SignedTestState,
             new Actor { UserId = 42 },
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "test-process-next-idempotency-key"
+            "test-process-next-idempotency-key",
+            requestFinalizedTask: false
         );
 
         // Assert
@@ -920,7 +948,8 @@ public class ProcessNextRequestFactoryTests
             SignedTestState,
             new Actor { UserId = 42 },
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "test-process-next-idempotency-key"
+            "test-process-next-idempotency-key",
+            requestFinalizedTask: false
         );
 
         // Assert
@@ -963,7 +992,8 @@ public class ProcessNextRequestFactoryTests
             SignedTestState,
             new Actor { UserId = 42 },
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "test-process-next-idempotency-key"
+            "test-process-next-idempotency-key",
+            requestFinalizedTask: false
         );
 
         // Assert
@@ -996,7 +1026,8 @@ public class ProcessNextRequestFactoryTests
             SignedTestState,
             new Actor { UserId = 42 },
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "test-process-next-idempotency-key"
+            "test-process-next-idempotency-key",
+            requestFinalizedTask: false
         );
 
         // Assert: ExecuteServiceTask runs for the entering task but stays unlabeled, because it sits
@@ -1052,7 +1083,8 @@ public class ProcessNextRequestFactoryTests
             "{}",
             new Actor { UserId = 42 },
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "test-process-next-idempotency-key"
+            "test-process-next-idempotency-key",
+            requestFinalizedTask: false
         );
 
         // Assert
@@ -1096,7 +1128,8 @@ public class ProcessNextRequestFactoryTests
             SignedTestState,
             new Actor { UserId = 42 },
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "test-process-next-idempotency-key"
+            "test-process-next-idempotency-key",
+            requestFinalizedTask: false
         );
 
         // Assert
@@ -1138,7 +1171,8 @@ public class ProcessNextRequestFactoryTests
             SignedTestState,
             new Actor { UserId = 42 },
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "test-process-next-idempotency-key"
+            "test-process-next-idempotency-key",
+            requestFinalizedTask: false
         );
 
         var keys = ExtractCommandKeys(bundle);
@@ -1166,7 +1200,8 @@ public class ProcessNextRequestFactoryTests
             SignedTestState,
             new Actor { UserId = 42 },
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "test-process-next-idempotency-key"
+            "test-process-next-idempotency-key",
+            requestFinalizedTask: false
         );
 
         Assert.Equal(
@@ -1250,7 +1285,8 @@ public class ProcessNextRequestFactoryTests
             SignedTestState,
             new Actor { UserId = 42 },
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "test-process-next-idempotency-key"
+            "test-process-next-idempotency-key",
+            requestFinalizedTask: false
         );
 
         // Assert
@@ -1403,7 +1439,8 @@ public class ProcessNextRequestFactoryTests
             SignedTestState,
             new Actor { UserId = 42 },
             [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
-            "test-process-next-idempotency-key"
+            "test-process-next-idempotency-key",
+            requestFinalizedTask: false
         );
 
         // Assert - ExecuteServiceTask is primary: it stays in the primary workflow, after the commit boundary.
@@ -2200,7 +2237,8 @@ public class ProcessNextRequestFactoryTests
             "signed-state",
             new Actor { UserId = 1337 },
             [dependency],
-            "dependent-idempotency-key"
+            "dependent-idempotency-key",
+            requestFinalizedTask: false
         );
 
         var keys = ExtractCommandKeys(bundle);
@@ -2225,7 +2263,8 @@ public class ProcessNextRequestFactoryTests
                 "signed-state",
                 new Actor { UserId = 1337 },
                 [Guid.NewGuid()],
-                "dependent-key"
+                "dependent-key",
+                requestFinalizedTask: false
             ),
         ];
 

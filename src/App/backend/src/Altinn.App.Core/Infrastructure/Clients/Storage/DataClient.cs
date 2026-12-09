@@ -692,12 +692,12 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
                 JsonConvert.DeserializeObject<StorageInstanceMutationPrepareResponse>(
                     await response.Content.ReadAsStringAsync(cts.Token)
                 );
-            if (prepared is not { Id: { } id, Expires: { } expires, Instance: { } instance })
+            if (prepared is not { Id: { } id, Instance: { } instance })
             {
                 throw new JsonException("Could not deserialize the prepared instance mutation from Storage");
             }
 
-            return new PreparedInstanceMutation(id, expires, instance, prepared.CreatedDataElementIds ?? []);
+            return new PreparedInstanceMutation(id, instance, prepared.CreatedDataElementIds ?? []);
         }
 
         if (await StorageProcessStatusConflictException.TryCreate(response, cts.Token) is { } processStatusConflict)
@@ -712,13 +712,12 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         int instanceOwnerPartyId,
         Guid instanceGuid,
         Guid preparedMutationId,
-        StorageAuthenticationMethod authenticationMethod,
         CancellationToken cancellationToken
     )
     {
         using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
         JwtToken token = await _authenticationTokenResolver.GetAccessToken(
-            authenticationMethod,
+            StorageAuthenticationMethod.ServiceOwner(),
             cancellationToken: cts.Token
         );
 
@@ -752,10 +751,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             cancellationToken: cts.Token
         );
 
-        using HttpContent content = CreateInstanceMutationContent(
-            commit,
-            new Dictionary<string, StorageInstanceMutationContent>()
-        );
+        using HttpContent content = CreateInstanceMutationContent(commit, StorageInstanceMutationContent.None);
         using HttpResponseMessage response = await SendStorageRequest(
             HttpMethod.Post,
             token,
@@ -803,7 +799,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         $"{_platformSettings.ApiStorageEndpoint}instances/{instanceOwnerPartyId}/{instanceGuid}/mutations";
 
     private static HttpContent CreateInstanceMutationContent(
-        object mutation,
+        IStorageInstanceMutationBody mutation,
         IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts
     )
     {

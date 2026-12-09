@@ -66,8 +66,8 @@ internal interface IWorkflowEngineService
         string collectionKey,
         string state,
         Actor actor,
+        bool requestFinalizedTask,
         string? idempotencyKey = null,
-        bool requestFinalizedTask = false,
         CancellationToken cancellationToken = default
     );
 }

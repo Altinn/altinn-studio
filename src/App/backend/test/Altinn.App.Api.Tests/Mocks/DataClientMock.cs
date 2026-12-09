@@ -799,14 +799,13 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
             new Dictionary<string, StorageInstanceMutationContent>(contentParts, StringComparer.Ordinal),
             createdDataElementIds
         );
-        return new PreparedInstanceMutation(id, DateTimeOffset.UtcNow.AddMinutes(2), instance, createdDataElementIds);
+        return new PreparedInstanceMutation(id, instance, createdDataElementIds);
     }
 
     Task IInstanceMutationClient.DiscardPreparedInstanceMutation(
         int instanceOwnerPartyId,
         Guid instanceGuid,
         Guid preparedMutationId,
-        StorageAuthenticationMethod authenticationMethod,
         CancellationToken cancellationToken
     )
     {

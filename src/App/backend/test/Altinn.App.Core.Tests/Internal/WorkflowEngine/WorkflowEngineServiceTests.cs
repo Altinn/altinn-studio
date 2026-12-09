@@ -135,7 +135,7 @@ public partial class WorkflowEngineServiceTests
                     versions,
                     "state",
                     CreateProcessStateChange(instance),
-                    new TransitionCommit(null, DateTimeOffset.UtcNow.AddSeconds(25)),
+                    new TransitionCommit(null, RequestFinalizedTask: true, DateTimeOffset.UtcNow.AddSeconds(25)),
                     language: null
                 )
         );
@@ -352,6 +352,7 @@ public partial class WorkflowEngineServiceTests
                 collectionKey,
                 "state",
                 new Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand.Actor(),
+                requestFinalizedTask: false,
                 idempotencyKey: key
             );
         if (scenario == "matching")
@@ -502,7 +503,7 @@ public partial class WorkflowEngineServiceTests
                     versions,
                     "state",
                     CreateProcessStateChange(instance),
-                    new TransitionCommit(null, DateTimeOffset.UtcNow.AddSeconds(25)),
+                    new TransitionCommit(null, RequestFinalizedTask: true, DateTimeOffset.UtcNow.AddSeconds(25)),
                     language: null
                 )
                 : service.EnqueueAndWaitForInitialProcessState(instance, versions, CreateProcessStateChange(instance))

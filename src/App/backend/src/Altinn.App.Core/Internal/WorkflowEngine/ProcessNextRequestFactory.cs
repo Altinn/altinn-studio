@@ -163,12 +163,13 @@ internal sealed class ProcessNextRequestFactory
             dependsOn: null,
             prefill,
             notification,
-            idempotencyKey
+            idempotencyKey,
+            requestFinalizedTask: false
         );
 
     /// <summary>
-    /// Creates the acquire-only workflow for process/next. With <paramref name="commit"/>, from a request that prepared
-    /// the transition, the acquire commits what the request prepared with its claim, and gives up at the deadline.
+    /// Creates the acquire-only workflow for process/next. The acquire commits what <paramref name="commit"/> names
+    /// with its claim, and gives up at its deadline.
     /// </summary>
     public async Task<WorkflowEnqueueEnvelope> CreateAcquire(
         Instance instance,
@@ -176,7 +177,7 @@ internal sealed class ProcessNextRequestFactory
         string state,
         string idempotencyKey,
         string? language,
-        TransitionCommit? commit = null
+        TransitionCommit commit
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
@@ -189,21 +190,21 @@ internal sealed class ProcessNextRequestFactory
                 OperationId = $"{PrimaryOperationIdPrefix} Mark instance as processing",
                 Steps =
                 [
-                    commit is null
-                        ? CreateStep(
-                            ProcessingStatusAcquirer.Key,
-                            new AcquireProcessingStatusPayload(processStateChange)
-                        )
-                        : CreateStep(
-                            ProcessingStatusAcquirer.Key,
-                            commit.PreparedMutationId is { } preparedMutationId
-                                ? new PreparedTransitionAcquirePayload(processStateChange, preparedMutationId)
-                                {
-                                    Deadline = commit.Deadline,
-                                }
-                                : new AcquireProcessingStatusPayload(processStateChange) { Deadline = commit.Deadline },
-                            ProcessingStatusAcquirer.StepOptions
-                        ),
+                    CreateStep(
+                        ProcessingStatusAcquirer.Key,
+                        commit.PreparedMutationId is { } preparedMutationId
+                            ? new PreparedTransitionAcquirePayload(processStateChange, preparedMutationId)
+                            {
+                                Deadline = commit.Deadline,
+                                RequestFinalizedTask = commit.RequestFinalizedTask,
+                            }
+                            : new AcquireProcessingStatusPayload(processStateChange)
+                            {
+                                Deadline = commit.Deadline,
+                                RequestFinalizedTask = commit.RequestFinalizedTask,
+                            },
+                        ProcessingStatusAcquirer.StepOptions
+                    ),
                 ],
                 State = state,
             },
@@ -246,7 +247,7 @@ internal sealed class ProcessNextRequestFactory
         Actor actor,
         IEnumerable<WorkflowRef> dependsOn,
         string idempotencyKey,
-        bool requestFinalizedTask = false
+        bool requestFinalizedTask
     ) =>
         Create(
             instance,
@@ -275,7 +276,7 @@ internal sealed class ProcessNextRequestFactory
         Dictionary<string, string>? prefill,
         InstantiationNotification? notification,
         string idempotencyKey,
-        bool requestFinalizedTask = false
+        bool requestFinalizedTask
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
@@ -429,9 +430,9 @@ internal sealed class ProcessNextRequestFactory
         ProcessStateChange processStateChange,
         bool acquireProcessingStatus,
         bool isInstantiation,
-        Dictionary<string, string>? prefill = null,
-        InstantiationNotification? notification = null,
-        bool requestFinalizedTask = false
+        Dictionary<string, string>? prefill,
+        InstantiationNotification? notification,
+        bool requestFinalizedTask
     )
     {
         var taskEndSteps = new List<StepRequest>();
@@ -566,7 +567,7 @@ internal sealed class ProcessNextRequestFactory
                 return WorkflowStepSet.GetTaskEndSteps(
                     ResolveProcessTaskPipeline(altinnTaskType, LifecyclePhase.End),
                     FindTaskHook<IOnTaskEndingHandler>(taskId, (hook, id) => hook.ShouldRunForTask(id)),
-                    finalizeTaskData: !requestFinalizedTask
+                    requestFinalizedTask
                 );
             }
             case InstanceEventType.process_AbandonTask:

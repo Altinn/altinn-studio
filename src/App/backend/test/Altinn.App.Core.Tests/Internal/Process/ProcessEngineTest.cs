@@ -371,14 +371,7 @@ public sealed partial class ProcessEngineTest
                     sentPreconditions = preconditions;
                 }
             )
-            .ReturnsAsync(
-                new PreparedInstanceMutation(
-                    preparedMutationId,
-                    DateTimeOffset.UtcNow.AddMinutes(2),
-                    preparedInstance,
-                    []
-                )
-            );
+            .ReturnsAsync(new PreparedInstanceMutation(preparedMutationId, preparedInstance, []));
 
         string? capturedState = null;
         StorageVersionMetadata? capturedVersions = null;

@@ -151,7 +151,11 @@ public class ProcessingStatusAcquirerTests
 
         ProcessingStatusAcquisition result = await setup.Acquire(
             setup.CreatePayload(
-                commit: new TransitionCommit(_preparedMutationId, setup.Time.GetUtcNow().AddSeconds(25))
+                commit: new TransitionCommit(
+                    _preparedMutationId,
+                    RequestFinalizedTask: true,
+                    setup.Time.GetUtcNow().AddSeconds(25)
+                )
             ),
             stepId
         );
@@ -191,7 +195,11 @@ public class ProcessingStatusAcquirerTests
 
         ProcessingStatusAcquisition result = await setup.Acquire(
             setup.CreatePayload(
-                commit: new TransitionCommit(_preparedMutationId, setup.Time.GetUtcNow().AddSeconds(-1))
+                commit: new TransitionCommit(
+                    _preparedMutationId,
+                    RequestFinalizedTask: true,
+                    setup.Time.GetUtcNow().AddSeconds(-1)
+                )
             ),
             Guid.NewGuid()
         );
@@ -223,7 +231,11 @@ public class ProcessingStatusAcquirerTests
 
         ProcessingStatusAcquisition result = await setup.Acquire(
             setup.CreatePayload(
-                commit: new TransitionCommit(_preparedMutationId, setup.Time.GetUtcNow().AddSeconds(-1))
+                commit: new TransitionCommit(
+                    _preparedMutationId,
+                    RequestFinalizedTask: true,
+                    setup.Time.GetUtcNow().AddSeconds(-1)
+                )
             ),
             Guid.NewGuid()
         );
@@ -247,7 +259,11 @@ public class ProcessingStatusAcquirerTests
 
         ProcessingStatusAcquisition result = await setup.Acquire(
             setup.CreatePayload(
-                commit: new TransitionCommit(_preparedMutationId, setup.Time.GetUtcNow().AddSeconds(25))
+                commit: new TransitionCommit(
+                    _preparedMutationId,
+                    RequestFinalizedTask: true,
+                    setup.Time.GetUtcNow().AddSeconds(25)
+                )
             ),
             Guid.NewGuid()
         );
@@ -271,7 +287,11 @@ public class ProcessingStatusAcquirerTests
 
         ProcessingStatusAcquisition result = await setup.Acquire(
             setup.CreatePayload(
-                commit: new TransitionCommit(_preparedMutationId, setup.Time.GetUtcNow().AddSeconds(25))
+                commit: new TransitionCommit(
+                    _preparedMutationId,
+                    RequestFinalizedTask: true,
+                    setup.Time.GetUtcNow().AddSeconds(25)
+                )
             ),
             Guid.NewGuid()
         );
@@ -286,7 +306,13 @@ public class ProcessingStatusAcquirerTests
         var setup = new Setup();
 
         ProcessingStatusAcquisition result = await setup.Acquire(
-            setup.CreatePayload(commit: new TransitionCommit(Guid.Empty, setup.Time.GetUtcNow().AddSeconds(25))),
+            setup.CreatePayload(
+                commit: new TransitionCommit(
+                    Guid.Empty,
+                    RequestFinalizedTask: true,
+                    setup.Time.GetUtcNow().AddSeconds(25)
+                )
+            ),
             Guid.NewGuid()
         );
 
@@ -295,10 +321,13 @@ public class ProcessingStatusAcquirerTests
     }
 
     /// <summary>
-    /// A request with nothing to prepare still gives the acquire a deadline, and the acquire claims alone until then.
+    /// A request with nothing to prepare still gives the acquire a deadline, and the acquire claims alone until then. It
+    /// passes on whether the request made the task's data final, as a reject leaves it.
     /// </summary>
-    [Fact]
-    public async Task Acquire_WithADeadlineAndNothingPrepared_ClaimsAlone()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Acquire_WithADeadlineAndNothingPrepared_ClaimsAlone(bool requestFinalizedTask)
     {
         var setup = new Setup();
         StorageInstanceMutationRequest? sentMutation = null;
@@ -316,7 +345,9 @@ public class ProcessingStatusAcquirerTests
         );
 
         ProcessingStatusAcquisition result = await setup.Acquire(
-            setup.CreatePayload(commit: new TransitionCommit(null, setup.Time.GetUtcNow().AddSeconds(25))),
+            setup.CreatePayload(
+                commit: new TransitionCommit(null, requestFinalizedTask, setup.Time.GetUtcNow().AddSeconds(25))
+            ),
             Guid.NewGuid()
         );
 
@@ -324,7 +355,7 @@ public class ProcessingStatusAcquirerTests
         Assert.Equal(ProcessStatus.Idle, sentMutation?.ExpectedProcessStatus);
         Assert.Equal(ProcessStatus.Processing, sentMutation?.ProcessState?.State?.Status);
         Assert.Single(setup.EnqueuedTransitions);
-        Assert.True(setup.EnqueuedRequestFinalizedTask);
+        Assert.Equal(requestFinalizedTask, setup.EnqueuedRequestFinalizedTask);
     }
 
     /// <summary>
@@ -358,7 +389,9 @@ public class ProcessingStatusAcquirerTests
         );
 
         ProcessingStatusAcquisition result = await setup.Acquire(
-            setup.CreatePayload(commit: new TransitionCommit(null, setup.Time.GetUtcNow().AddSeconds(-1))),
+            setup.CreatePayload(
+                commit: new TransitionCommit(null, RequestFinalizedTask: true, setup.Time.GetUtcNow().AddSeconds(-1))
+            ),
             Guid.NewGuid()
         );
 
@@ -376,10 +409,11 @@ public class ProcessingStatusAcquirerTests
     }
 
     /// <summary>
-    /// An acquire an earlier version enqueued has no deadline, and its request left the task's data to task end.
+    /// The payload of an acquire an earlier version enqueued has no deadline and does not say that the request made the
+    /// task's data final, so task end does.
     /// </summary>
     [Fact]
-    public async Task Acquire_WithoutADeadline_LeavesTheTasksDataToTaskEnd()
+    public async Task Acquire_FromAnEarlierVersion_LeavesTheTasksDataToTaskEnd()
     {
         var setup = new Setup();
         setup.SetupCommit(
@@ -391,7 +425,7 @@ public class ProcessingStatusAcquirerTests
                     )
                 )
         );
-        // Far past any deadline: without one, the acquire claims as it always did.
+        // Far past any deadline: without one, the acquire never gives up.
         setup.Time.Advance(TimeSpan.FromDays(1));
 
         ProcessingStatusAcquisition result = await setup.Acquire(setup.CreatePayload(), Guid.NewGuid());
@@ -704,12 +738,12 @@ public class ProcessingStatusAcquirerTests
                         It.IsAny<string>(),
                         It.IsAny<string>(),
                         It.IsAny<Actor>(),
-                        null,
                         It.IsAny<bool>(),
+                        null,
                         It.IsAny<CancellationToken>()
                     )
                 )
-                .Callback<Instance, ProcessStateChange, Guid, string, string, Actor, string?, bool, CancellationToken>(
+                .Callback<Instance, ProcessStateChange, Guid, string, string, Actor, bool, string?, CancellationToken>(
                     (
                         instance,
                         transition,
@@ -717,8 +751,8 @@ public class ProcessingStatusAcquirerTests
                         collectionKey,
                         state,
                         actor,
-                        _,
                         requestFinalizedTask,
+                        _,
                         cancellationToken
                     ) =>
                     {
@@ -868,8 +902,13 @@ public class ProcessingStatusAcquirerTests
                 )
                 {
                     Deadline = commit.Deadline,
+                    RequestFinalizedTask = commit.RequestFinalizedTask,
                 },
-                _ => new AcquireProcessingStatusPayload(transition) { Deadline = commit.Deadline },
+                _ => new AcquireProcessingStatusPayload(transition)
+                {
+                    Deadline = commit.Deadline,
+                    RequestFinalizedTask = commit.RequestFinalizedTask,
+                },
             };
             return CommandPayloadSerializer.Serialize(payload)
                 ?? throw new InvalidOperationException("Prepared payload was not serialized.");
@@ -882,7 +921,6 @@ public class ProcessingStatusAcquirerTests
                         PartyId,
                         InstanceGuid,
                         preparedMutationId,
-                        StorageAuthenticationMethod.ServiceOwner(),
                         It.IsAny<CancellationToken>()
                     )
                 )

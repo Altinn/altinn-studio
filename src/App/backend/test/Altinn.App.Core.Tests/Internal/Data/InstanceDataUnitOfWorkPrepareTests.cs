@@ -23,6 +23,7 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
 {
     private const string TaskId = "Task_1";
     private static readonly Guid _preparedMutationId = Guid.Parse("6d2b8f0e-7c1a-4b8e-9e1f-2a3b4c5d6e7f");
+    private static readonly Dictionary<Guid, ReadOnlyMemory<byte>> _nothingChangedBeforeACleanup = [];
 
     public sealed class GroupModel
     {
@@ -189,12 +190,7 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
                                 (create, id) => new DataElement { Id = id.ToString(), DataType = create.DataType }
                             )
                         );
-                        return new PreparedInstanceMutation(
-                            _preparedMutationId,
-                            DateTimeOffset.UtcNow.AddMinutes(2),
-                            instanceAfter,
-                            created
-                        );
+                        return new PreparedInstanceMutation(_preparedMutationId, instanceAfter, created);
                     }
                 );
 
@@ -241,10 +237,12 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
         InstanceDataUnitOfWork data = setup.Data;
         IServiceProvider provider = setup.Provider;
 
-        Dictionary<Guid, ReadOnlyMemory<byte>> changed = data.GetChangedFormData();
+        Dictionary<Guid, ReadOnlyMemory<byte>> userFormData = data.GetChangedFormData();
         await provider.GetRequiredService<TaskFormDataFinalizer>().Finalize(data, TaskId);
-        PreparedInstanceMutation? prepared = await data.Prepare(CancellationToken.None);
-        InstanceDataUnitOfWork userView = data.CreateUserView(changed);
+        (PreparedInstanceMutation? prepared, InstanceDataUnitOfWork userView) = await data.Prepare(
+            userFormData,
+            CancellationToken.None
+        );
         List<ValidationIssueWithSource> issues = await provider
             .GetRequiredService<IValidationService>()
             .ValidateInstanceAtTask(userView, TaskId, ignoredValidators: null, onlyIncrementalValidators: null, null);
@@ -261,9 +259,13 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
     {
         await using Setup setup = await Setup.Create(new GroupModel { Group = [new GroupRow { Value = "a" }] });
 
-        PreparedInstanceMutation? prepared = await setup.Data.Prepare(CancellationToken.None);
+        (PreparedInstanceMutation? prepared, InstanceDataUnitOfWork userView) = await setup.Data.Prepare(
+            _nothingChangedBeforeACleanup,
+            CancellationToken.None
+        );
 
         Assert.Null(prepared);
+        Assert.Same(setup.Data, userView);
         setup
             .Services.Mock<IInstanceMutationClient>()
             .Verify(
@@ -294,7 +296,10 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
         var model = (GroupModel)await data.GetFormData(dataElement);
         model.Group?.Add(new GroupRow { Value = "b" });
 
-        PreparedInstanceMutation? prepared = await data.Prepare(CancellationToken.None);
+        (PreparedInstanceMutation? prepared, _) = await data.Prepare(
+            _nothingChangedBeforeACleanup,
+            CancellationToken.None
+        );
 
         Assert.NotNull(prepared);
         IInvocation prepare = Assert.Single(setup.Services.Mock<IInstanceMutationClient>().Invocations);
@@ -325,7 +330,7 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
         );
         data.AddBinaryDataElement("attachment", "application/pdf", "a.pdf", "%PDF"u8.ToArray());
 
-        await data.Prepare(CancellationToken.None);
+        await data.Prepare(_nothingChangedBeforeACleanup, CancellationToken.None);
 
         IInvocation prepare = Assert.Single(setup.Services.Mock<IInstanceMutationClient>().Invocations);
         Assert.Equal(StorageAuthenticationMethod.ServiceOwner(), prepare.Arguments[4]);

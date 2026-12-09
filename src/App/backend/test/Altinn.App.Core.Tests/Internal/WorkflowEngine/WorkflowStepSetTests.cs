@@ -94,12 +94,33 @@ public class WorkflowStepSetTests
         Assert.Equal([CompletedAltinnEvent.Key], Keys(stepSet.AuxiliarySteps));
     }
 
+    /// <summary>
+    /// A transition whose request did not make the task's data final, as one a service task starts, makes it final.
+    /// </summary>
     [Fact]
-    public void GetTaskEndSteps_HasNoPostCommitSteps()
+    public void GetTaskEndSteps_WhereTheRequestDidNotFinalizeTheTask_MakesItsDataFinal()
     {
-        var stepSet = WorkflowStepSet.GetTaskEndSteps(SingleStagePipeline(), Mock.Of<IOnTaskEndingHandler>());
+        var stepSet = WorkflowStepSet.GetTaskEndSteps(
+            SingleStagePipeline(),
+            Mock.Of<IOnTaskEndingHandler>(),
+            requestFinalizedTask: false
+        );
 
         Assert.Equal([EndTask.Key, CommonTaskFinalization.Key, OnTaskEndingHook.Key], Keys(stepSet.LifecycleSteps));
+        Assert.Empty(stepSet.PrimaryPostCommitSteps);
+        Assert.Empty(stepSet.AuxiliarySteps);
+    }
+
+    [Fact]
+    public void GetTaskEndSteps_WhereTheRequestFinalizedTheTask_LeavesItsDataAlone()
+    {
+        var stepSet = WorkflowStepSet.GetTaskEndSteps(
+            SingleStagePipeline(),
+            Mock.Of<IOnTaskEndingHandler>(),
+            requestFinalizedTask: true
+        );
+
+        Assert.Equal([EndTask.Key, OnTaskEndingHook.Key], Keys(stepSet.LifecycleSteps));
         Assert.Empty(stepSet.PrimaryPostCommitSteps);
         Assert.Empty(stepSet.AuxiliarySteps);
     }
@@ -133,7 +154,11 @@ public class WorkflowStepSetTests
 
         Assert.Equal(
             [EndTask.Key, CommonTaskFinalization.Key],
-            Keys(WorkflowStepSet.GetTaskEndSteps(SingleStagePipeline(), endingHook: null).LifecycleSteps)
+            Keys(
+                WorkflowStepSet
+                    .GetTaskEndSteps(SingleStagePipeline(), endingHook: null, requestFinalizedTask: false)
+                    .LifecycleSteps
+            )
         );
         Assert.Equal(
             [AbandonTask.Key],
@@ -211,7 +236,11 @@ public class WorkflowStepSetTests
     {
         Assert.Equal(
             [EndTask.Key, EndTask.Key, EndTask.Key, CommonTaskFinalization.Key, OnTaskEndingHook.Key],
-            Keys(WorkflowStepSet.GetTaskEndSteps(ThreeStagePipeline(), Mock.Of<IOnTaskEndingHandler>()).LifecycleSteps)
+            Keys(
+                WorkflowStepSet
+                    .GetTaskEndSteps(ThreeStagePipeline(), Mock.Of<IOnTaskEndingHandler>(), requestFinalizedTask: false)
+                    .LifecycleSteps
+            )
         );
         Assert.Equal(
             [AbandonTask.Key, AbandonTask.Key, AbandonTask.Key, OnTaskAbandonHook.Key],
@@ -265,7 +294,7 @@ public class WorkflowStepSetTests
             .ToPipeline();
 
         List<PlannedStep> stageSteps = WorkflowStepSet
-            .GetTaskEndSteps(pipeline, endingHook: null)
+            .GetTaskEndSteps(pipeline, endingHook: null, requestFinalizedTask: true)
             .LifecycleSteps.Where(step => step.CommandKey == EndTask.Key)
             .ToList();
 

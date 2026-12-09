@@ -105,7 +105,7 @@ public sealed partial class ProcessEngineTest
             .Mock<IAppMetadata>()
             .Setup(x => x.ApplicationMetadata)
             .Returns(new ApplicationMetadata("org/app") { DataTypes = [_rowsDataType, _attachmentDataType] });
-        fixture.Mock<IAppModel>().Setup(m => m.GetModelType(typeof(RowsModel).FullName!)).Returns(typeof(RowsModel));
+        fixture.Mock<IAppModel>().Setup(m => m.GetModelType(It.IsAny<string>())).Returns(typeof(RowsModel));
         fixture.Mock<IAppResources>().Setup(r => r.GetLayoutSettingsForFolder("Task_1")).Returns((LayoutSettings?)null);
         fixture
             .Mock<IDataClientWithStorageMetadata>()
@@ -153,12 +153,7 @@ public sealed partial class ProcessEngineTest
                     wouldBe.Data.AddRange(
                         created.Select(id => new DataElement { Id = id.ToString(), DataType = "attachment" })
                     );
-                    return new PreparedInstanceMutation(
-                        _preparedMutationId,
-                        _preparedAt.AddMinutes(2),
-                        wouldBe,
-                        created
-                    );
+                    return new PreparedInstanceMutation(_preparedMutationId, wouldBe, created);
                 }
             );
         fixture
@@ -168,7 +163,6 @@ public sealed partial class ProcessEngineTest
                     _instanceOwnerPartyId,
                     _instanceGuid,
                     _preparedMutationId,
-                    It.IsAny<StorageAuthenticationMethod>(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -230,7 +224,6 @@ public sealed partial class ProcessEngineTest
                         _instanceOwnerPartyId,
                         _instanceGuid,
                         _preparedMutationId,
-                        It.IsAny<StorageAuthenticationMethod>(),
                         It.IsAny<CancellationToken>()
                     ),
                 times
@@ -289,7 +282,11 @@ public sealed partial class ProcessEngineTest
 
         IInvocation enqueue = Assert.Single(Enqueues(fixture));
         Assert.Equal(
-            new TransitionCommit(_preparedMutationId, _preparedAt + ProcessingStatusAcquirer.CommitWindow),
+            new TransitionCommit(
+                _preparedMutationId,
+                RequestFinalizedTask: true,
+                _preparedAt + ProcessingStatusAcquirer.CommitWindow
+            ),
             enqueue.Arguments[4]
         );
         WorkflowCallbackState state =
@@ -339,7 +336,11 @@ public sealed partial class ProcessEngineTest
                 Times.Never()
             );
         Assert.Equal(
-            new TransitionCommit(null, _preparedAt + ProcessingStatusAcquirer.CommitWindow),
+            new TransitionCommit(
+                null,
+                RequestFinalizedTask: false,
+                _preparedAt + ProcessingStatusAcquirer.CommitWindow
+            ),
             Assert.Single(Enqueues(fixture)).Arguments[4]
         );
     }
@@ -360,7 +361,7 @@ public sealed partial class ProcessEngineTest
             invocation => invocation.Method.Name == nameof(IInstanceMutationClient.PrepareInstanceMutation)
         );
         Assert.Equal(
-            new TransitionCommit(null, _preparedAt + ProcessingStatusAcquirer.CommitWindow),
+            new TransitionCommit(null, RequestFinalizedTask: true, _preparedAt + ProcessingStatusAcquirer.CommitWindow),
             Assert.Single(Enqueues(fixture)).Arguments[4]
         );
     }

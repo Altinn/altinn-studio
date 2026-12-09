@@ -415,10 +415,10 @@ internal class ProcessEngine : IProcessEngine
         string checkedAction = request.Action ?? ConvertTaskTypeToAction(altinnTaskType);
         bool isServiceTask = CheckIfServiceTask(altinnTaskType) is not null;
         string? processNextAction = request.Action;
+        bool abandonsTask = AbandonsTask(processNextAction);
 
         // A reject abandons the task; it is only honored when the bpmn allows it for this task.
-        bool rejectAllowedForTask =
-            checkedAction == "reject" && _processReader.IsActionAllowedForTask(currentTaskId, checkedAction);
+        bool rejectAllowedForTask = abandonsTask && _processReader.IsActionAllowedForTask(currentTaskId, checkedAction);
 
         // Collection dependencies fence earlier workflows; checking them here would race the enqueue.
         // Only the process status refuses up front, and the task's workflow says whether to wait or resume.
@@ -455,7 +455,7 @@ internal class ProcessEngine : IProcessEngine
             currentTaskId,
             request.Language
         );
-        if (request.Action is not "reject" && !restartServiceTask)
+        if (!abandonsTask && !restartServiceTask)
         {
             if (request.Action is not null)
             {
@@ -495,22 +495,20 @@ internal class ProcessEngine : IProcessEngine
             }
         }
 
-        bool validate = true;
+        bool validate = !rejectAllowedForTask && !isServiceTask;
         if (rejectAllowedForTask)
         {
-            validate = false;
             _logger.LogInformation(
                 "Skipping validation during process next because the action is 'reject' and the task is being abandoned."
             );
         }
         else if (isServiceTask)
         {
-            validate = false;
             _logger.LogInformation("Skipping validation during process next because the task is a service task.");
         }
 
         // A transition that ends the task makes its form data final here, as the user, and not in the workflow.
-        bool endsTask = !restartServiceTask && processNextAction is not "reject";
+        bool endsTask = !restartServiceTask && !abandonsTask;
         ServiceResult<PreparedTransition, ProcessChangeResult> preparation = await PrepareTransition(
             data,
             currentTaskId,
@@ -609,18 +607,10 @@ internal class ProcessEngine : IProcessEngine
 
         if (!HasAdvanced(instance.Process, newProcessState))
         {
-            var instanceChangedResult = new ProcessChangeResult(
+            ProcessChangeResult instanceChangedResult = CreateInstanceChangedResult(
                 workflowResult.Instance,
                 workflowResult.InstanceVersions
-            )
-            {
-                Success = false,
-                ErrorType = ProcessErrorType.Conflict,
-                ErrorTitle = "The instance changed before the transition started.",
-                ErrorMessage =
-                    "The instance changed after this request read it, so the process did not move on. Refresh the instance and try again.",
-                ProcessNextState = ProcessNextState.InstanceChanged,
-            };
+            );
             activity?.SetProcessChangeResult(instanceChangedResult);
             return instanceChangedResult;
         }
@@ -740,8 +730,7 @@ internal class ProcessEngine : IProcessEngine
     }
 
     /// <summary>
-    /// Makes the ending task's form data final in <paramref name="data"/>, as task end did in the workflow, and
-    /// prepares what it then holds in Storage. Validators see the form data as the user has it, with what the prepare
+    /// Makes the ending task's form data final in <paramref name="data"/>, and prepares what it then holds in Storage. Validators see the form data as the user has it, with what the prepare
     /// adds to the instance: the cleanup deletes hidden repeating-group rows, so an issue path into the final data
     /// would point at another row in the user's copy. A failed validation discards the prepared mutation.
     /// </summary>
@@ -754,31 +743,21 @@ internal class ProcessEngine : IProcessEngine
         CancellationToken cancellationToken
     )
     {
-        Dictionary<Guid, ReadOnlyMemory<byte>> changedFormData = data.GetChangedFormData();
+        Dictionary<Guid, ReadOnlyMemory<byte>> userFormData = data.GetChangedFormData();
         if (endsTask)
         {
             await _taskFormDataFinalizer.Finalize(data, currentTaskId);
         }
 
         PreparedInstanceMutation? preparedMutation;
+        InstanceDataUnitOfWork userView;
         try
         {
-            preparedMutation = await data.Prepare(cancellationToken);
+            (preparedMutation, userView) = await data.Prepare(userFormData, cancellationToken);
         }
-        catch (PlatformHttpException exception)
-            when (exception is StorageProcessStatusConflictException
-                || exception.StatusCode == HttpStatusCode.PreconditionFailed
-            )
+        catch (Exception exception) when (StorageInstanceMoved.Is(exception))
         {
-            return new ProcessChangeResult
-            {
-                Success = false,
-                ErrorType = ProcessErrorType.Conflict,
-                ErrorTitle = "The instance changed before the transition started.",
-                ErrorMessage =
-                    "The instance changed after this request read it, so the process did not move on. Refresh the instance and try again.",
-                ProcessNextState = ProcessNextState.InstanceChanged,
-            };
+            return CreateInstanceChangedResult(current: null, StorageVersionMetadata.Empty);
         }
         catch (PlatformHttpException exception) when (exception.StatusCode == HttpStatusCode.Forbidden)
         {
@@ -791,10 +770,11 @@ internal class ProcessEngine : IProcessEngine
         }
 
         var prepared = new PreparedTransition(
-            preparedMutation is null ? data : data.CreateUserView(changedFormData),
+            userView,
             data,
             new TransitionCommit(
                 preparedMutation?.Id,
+                RequestFinalizedTask: endsTask,
                 _timeProvider.GetUtcNow() + ProcessingStatusAcquirer.CommitWindow
             )
         );
@@ -1036,7 +1016,7 @@ internal class ProcessEngine : IProcessEngine
                 ElementId = nextElementId,
                 Name = nextElement.Name,
                 AltinnTaskType = task?.ExtensionElements?.TaskExtension?.TaskType,
-                FlowType = action is "reject"
+                FlowType = AbandonsTask(action)
                     ? ProcessSequenceFlowType.AbandonCurrentMoveToNext.ToString()
                     : ProcessSequenceFlowType.CompleteCurrentMoveToNext.ToString(),
             };
@@ -1056,9 +1036,34 @@ internal class ProcessEngine : IProcessEngine
     }
 
     private static string GetLeaveEventType(string? action) =>
-        action is "reject"
+        AbandonsTask(action)
             ? InstanceEventType.process_AbandonTask.ToString()
             : InstanceEventType.process_EndTask.ToString();
+
+    /// <summary>
+    /// Whether process/next with <paramref name="action"/> abandons the task rather than end it.
+    /// </summary>
+    private static bool AbandonsTask(string? action) => action is "reject";
+
+    /// <summary>
+    /// The answer when the instance changed after the request read it, with the instance as Storage has it now when
+    /// the request knows it.
+    /// </summary>
+    private static ProcessChangeResult CreateInstanceChangedResult(
+        Instance? current,
+        StorageVersionMetadata currentVersions
+    ) =>
+        new()
+        {
+            Success = false,
+            ErrorType = ProcessErrorType.Conflict,
+            ErrorTitle = "The instance changed before the transition started.",
+            ErrorMessage =
+                "The instance changed after this request read it, so the process did not move on. Refresh the instance and try again.",
+            ProcessNextState = ProcessNextState.InstanceChanged,
+            MutatedInstance = current,
+            MutatedInstanceVersions = currentVersions,
+        };
 
     private static InstanceEvent CreateInstanceEvent(
         string eventType,
@@ -1238,6 +1243,7 @@ internal class ProcessEngine : IProcessEngine
         ProcessStateChange processStateChange = await ComputeNextTransition(dataAccessor, action);
         ApplyExecutionContext(processStateChange, actor, executionReferenceTime);
 
+        // No request made the ending task's data final, so its task end does.
         await _workflowEngineService.EnqueueDependentProcessNext(
             instance,
             processStateChange,
@@ -1245,8 +1251,9 @@ internal class ProcessEngine : IProcessEngine
             collectionKey,
             state,
             actor,
+            requestFinalizedTask: false,
             idempotencyKey,
-            cancellationToken: cancellationToken
+            cancellationToken
         );
     }
 

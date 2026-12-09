@@ -79,12 +79,12 @@ public class WorkflowEngineCallbackControllerTests
                     "acquire-chain",
                     It.IsAny<string>(),
                     It.IsAny<Actor>(),
-                    null,
                     false,
+                    null,
                     It.IsAny<CancellationToken>()
                 )
             )
-            .Callback<Instance, ProcessStateChange, Guid, string, string, Actor, string?, bool, CancellationToken>(
+            .Callback<Instance, ProcessStateChange, Guid, string, string, Actor, bool, string?, CancellationToken>(
                 (instance, transition, dependency, _, state, actor, _, _, _) =>
                 {
                     Assert.Equal(setup!.WorkflowId, dependency);
