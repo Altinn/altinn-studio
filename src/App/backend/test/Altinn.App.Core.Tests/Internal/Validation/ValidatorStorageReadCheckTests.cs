@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Moq;
+using OpenTelemetry.Logs;
 
 namespace Altinn.App.Core.Tests.Internal.Validation;
 
@@ -131,8 +132,7 @@ public sealed class ValidatorStorageReadCheckTests
     }
 
     // ITaskValidator and IDataElementValidator get the instance but no IInstanceDataAccessor, so the content of the
-    // instance's data elements is only in Storage for them. The way out is to implement IValidator instead, as the docs
-    // say, but the message tells them to read through "the IInstanceDataAccessor the validator receives".
+    // instance's data elements is only in Storage for them. The way out is to implement IValidator instead.
     [Theory]
     [InlineData(nameof(ITaskValidator))]
     [InlineData(nameof(IDataElementValidator))]
@@ -171,7 +171,67 @@ public sealed class ValidatorStorageReadCheckTests
         );
 
         Assert.Contains("TheReader", exception.Message, StringComparison.Ordinal);
-        Assert.Contains(nameof(IValidator), exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "IInstanceDataAccessor that IValidator.Validate receives",
+            exception.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "a validator of another kind that needs them an IValidator",
+            exception.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Theory]
+    [MemberData(nameof(Reads))]
+    public async Task Production_EachReadOfTheInstanceAValidatorValidates_CountsOnce(string read)
+    {
+        var fixture = new Fixture(Environments.Production);
+        fixture.AddValidator(
+            "TheValidator",
+            async (sp, _) =>
+                // The fake Storage does not serve every read as its client expects; only the count matters here.
+                await Record.ExceptionAsync(() => _reads[read].Read(sp, fixture.Validated))
+        );
+        await using WrappedServiceProvider provider = fixture.Build();
+
+        await GetValidationService(provider)
+            .ValidateInstanceAtTask(
+                await fixture.CreateAccessor(provider, fixture.Validated),
+                TaskId,
+                null,
+                null,
+                null
+            );
+
+        Assert.Equal(1, CountedReads(provider));
+        Assert.Single(Warnings(provider));
+    }
+
+    /// <summary>
+    /// The check sits in each public read of the clients that names an instance, so a new one needs its own. Overloads
+    /// that only fill in defaults call these.
+    /// </summary>
+    [Fact]
+    public void EveryPublicReadOfTheClients_IsCheckedOrExcludedWithAReason()
+    {
+        Dictionary<string, string> excluded = new() { ["IInstanceClient.GetInstances"] = "a query names no instance" };
+        string[] implemented =
+        [
+            .. new[] { typeof(IDataClient), typeof(IInstanceClient) }
+                .SelectMany(client =>
+                    client
+                        .GetMethods()
+                        .Where(method => method.IsAbstract && method.Name.StartsWith("Get", StringComparison.Ordinal))
+                        .Select(method => $"{client.Name}.{method.Name}")
+                )
+                .Where(call => !excluded.ContainsKey(call))
+                .Order(StringComparer.Ordinal),
+        ];
+        string[] covered = [.. _reads.Values.Select(read => read.Call).Order(StringComparer.Ordinal)];
+
+        Assert.Equal(implemented, covered);
     }
 
     [Fact]
@@ -203,15 +263,8 @@ public sealed class ValidatorStorageReadCheckTests
         }
 
         Assert.Equal(6, fixture.Services.Storage.RequestsResponses.Count(r => r.RequestMethod == HttpMethod.Get));
-        double counted = provider
-            .GetRequiredService<TelemetrySink>()
-            .CapturedMetrics.Single(metric => metric.Key.Name == Telemetry.Validation.MetricNameValidatorStorageReads)
-            .Value.Sum(measurement => measurement.Value);
-        Assert.Equal(6, counted);
-        string?[] warnedValidators = provider
-            .Logs.Where(log =>
-                log.LogLevel == LogLevel.Warning && log.CategoryName == typeof(ValidatorStorageReadCheck).FullName
-            )
+        Assert.Equal(6, CountedReads(provider));
+        string?[] warnedValidators = Warnings(provider)
             .Select(log => log.Attributes?.Single(attribute => attribute.Key == "ValidatorSource").Value as string)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -375,6 +428,16 @@ public sealed class ValidatorStorageReadCheckTests
         Assert.IsType<InvalidOperationException>(ownReads[fixture.Validated.Instance.Id]);
         Assert.IsType<InvalidOperationException>(ownReads[fixture.Other.Instance.Id]);
     }
+
+    private static double CountedReads(IServiceProvider sp) =>
+        sp.GetRequiredService<TelemetrySink>()
+            .CapturedMetrics.Single(metric => metric.Key.Name == Telemetry.Validation.MetricNameDirectStorageReads)
+            .Value.Sum(measurement => measurement.Value);
+
+    private static IEnumerable<LogRecord> Warnings(WrappedServiceProvider provider) =>
+        provider.Logs.Where(log =>
+            log.LogLevel == LogLevel.Warning && log.CategoryName == typeof(ValidatorStorageReadCheck).FullName
+        );
 
     private static IDataClient DataClient(IServiceProvider sp) => sp.GetRequiredService<IDataClient>();
 

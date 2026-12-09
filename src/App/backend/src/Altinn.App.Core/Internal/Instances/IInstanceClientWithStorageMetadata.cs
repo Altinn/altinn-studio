@@ -4,6 +4,10 @@ using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.Instances;
 
+/// <summary>
+/// The instance client's reads and writes with Storage's versions. The unit of work reads through it, so
+/// <see cref="Validation.ValidatorStorageReadCheck"/> does not check its reads.
+/// </summary>
 internal interface IInstanceClientWithStorageMetadata
 {
     Task<InstanceWithStorageMetadata> GetInstanceWithStorageMetadata(

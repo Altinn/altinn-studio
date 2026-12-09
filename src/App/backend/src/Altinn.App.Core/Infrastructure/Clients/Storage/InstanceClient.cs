@@ -68,7 +68,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         CancellationToken cancellationToken = default
     )
     {
-        ValidatorStorageReadCheck.NoticeRead(instanceId, $"{nameof(IInstanceClient)}.{nameof(GetInstance)}");
+        ValidatorStorageReadCheck.NoticeRead(instanceId, CallName(nameof(GetInstance)));
         return (
             await GetInstanceWithStorageMetadata(
                 app,
@@ -128,8 +128,8 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
     )
     {
         ValidatorStorageReadCheck.NoticeRead(
-            Guid.Parse(instance.Id.Split("/")[1]),
-            $"{nameof(IInstanceClient)}.{nameof(GetInstance)}"
+            new InstanceIdentifier(instance).InstanceGuid,
+            CallName(nameof(GetInstance))
         );
         return (await GetInstanceWithStorageMetadata(instance, authenticationMethod, cancellationToken)).Instance;
     }
@@ -630,6 +630,8 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
 
         throw await PlatformHttpException.Create(response, cancellationToken);
     }
+
+    private static string CallName(string method) => $"{nameof(IInstanceClient)}.{method}";
 
     private async Task<HttpResponseMessage> SendStorageRequest(
         HttpMethod method,

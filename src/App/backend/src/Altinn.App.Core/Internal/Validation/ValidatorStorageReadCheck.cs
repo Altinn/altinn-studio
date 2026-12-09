@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
+using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -12,8 +13,8 @@ namespace Altinn.App.Core.Internal.Validation;
 /// Notices a validator that reads the instance it validates through <see cref="IDataClient"/> or
 /// <see cref="IInstanceClient"/>. Storage may not have the data being validated yet, such as the changes
 /// <c>process/next</c> validates before it commits them, so a validator reads through the
-/// <see cref="IInstanceDataAccessor"/> it receives. The accessor reads through the clients' internal interfaces,
-/// which are not checked.
+/// <see cref="IInstanceDataAccessor"/> that <see cref="IValidator.Validate"/> receives. The accessor reads through the
+/// clients' internal interfaces, which are not checked.
 /// </summary>
 internal sealed class ValidatorStorageReadCheck(
     IHostEnvironment hostEnvironment,
@@ -21,6 +22,10 @@ internal sealed class ValidatorStorageReadCheck(
     Telemetry? telemetry = null
 )
 {
+    private const string Advice =
+        "Read the instance and its data through the IInstanceDataAccessor that IValidator.Validate receives, and make a "
+        + "validator of another kind that needs them an IValidator.";
+
     private static readonly AsyncLocal<ValidatorRun?> _current = new();
 
     private readonly ConcurrentDictionary<string, byte> _warnedValidators = new(StringComparer.Ordinal);
@@ -32,12 +37,12 @@ internal sealed class ValidatorStorageReadCheck(
     /// </summary>
     internal IDisposable? Enter(Instance instance, IValidator validator)
     {
-        if (instance.Id?.Split('/') is not [_, var guidPart] || !Guid.TryParse(guidPart, out Guid instanceGuid))
+        if (string.IsNullOrEmpty(instance.Id))
         {
             return null;
         }
 
-        ValidatorRun run = new(this, instanceGuid, validator);
+        ValidatorRun run = new(this, new InstanceIdentifier(instance).InstanceGuid, validator.ValidationSource);
         _current.Value = run;
         return run;
     }
@@ -57,25 +62,24 @@ internal sealed class ValidatorStorageReadCheck(
 
     private void Report(ValidatorRun run, string call)
     {
-        string validatorSource = run.Validator.ValidationSource;
         if (hostEnvironment.IsDevelopment())
         {
             throw new InvalidOperationException(
-                $"Validator {validatorSource} read instance {run.InstanceGuid}, which it validates, through "
+                $"Validator {run.ValidatorSource} read instance {run.InstanceGuid}, which it validates, through "
                     + $"{call}. Storage may not have the data being validated yet, such as the changes process/next "
-                    + "validates before it saves them. Read the instance and its data through the "
-                    + "IInstanceDataAccessor the validator receives."
+                    + $"validates before it commits them. {Advice}"
             );
         }
 
         telemetry?.ValidatorReadStorageDirectly();
-        if (_warnedValidators.TryAdd(validatorSource, 0))
+        if (_warnedValidators.TryAdd(run.ValidatorSource, 0))
         {
             logger.LogWarning(
                 "Validator {ValidatorSource} read instance {InstanceGuid}, which it validates, through {StorageCall}. "
-                    + "Storage may not have the data being validated yet. Read it through the IInstanceDataAccessor "
-                    + "the validator receives. This is logged once per validator.",
-                validatorSource,
+                    + "Storage may not have the data being validated yet. "
+                    + Advice
+                    + " This is logged once per validator.",
+                run.ValidatorSource,
                 run.InstanceGuid,
                 call
             );
@@ -86,12 +90,8 @@ internal sealed class ValidatorStorageReadCheck(
     /// One validator's run. Disposing it ends it, also for work the validator left running, which still carries it in
     /// its async flow.
     /// </summary>
-    private sealed class ValidatorRun(
-        ValidatorStorageReadCheck check,
-        Guid instanceGuid,
-        /* altinn:injection:ignore */
-        IValidator validator
-    ) : IDisposable
+    private sealed class ValidatorRun(ValidatorStorageReadCheck check, Guid instanceGuid, string validatorSource)
+        : IDisposable
     {
         private int _ended;
 
@@ -99,7 +99,7 @@ internal sealed class ValidatorStorageReadCheck(
 
         public Guid InstanceGuid => instanceGuid;
 
-        public IValidator Validator => validator;
+        public string ValidatorSource => validatorSource;
 
         public bool IsEnded => Volatile.Read(ref _ended) == 1;
 

@@ -8,10 +8,10 @@ partial class Telemetry
 {
     private void InitValidation(InitContext context)
     {
-        InitMetricCounter(context, MetricNameValidatorStorageReads, static m => m.Add(0));
+        InitMetricCounter(context, MetricNameDirectStorageReads, init: static m => m.Add(0));
     }
 
-    internal void ValidatorReadStorageDirectly() => _counters[MetricNameValidatorStorageReads].Add(1);
+    internal void ValidatorReadStorageDirectly() => _counters[MetricNameDirectStorageReads].Add(1);
 
     internal Activity? StartValidateInstanceAtTaskActivity(string taskId)
     {
@@ -55,7 +55,7 @@ partial class Telemetry
     internal static class Validation
     {
         internal const string Prefix = "Validation";
-        internal static readonly string MetricNameValidatorStorageReads = Metrics.CreateLibName(
+        internal static readonly string MetricNameDirectStorageReads = Metrics.CreateLibName(
             "validation_direct_storage_reads"
         );
     }

@@ -51,7 +51,10 @@ public interface IValidator
     /// <summary>
     /// Run this validator and return all the issues this validator is aware of.
     /// </summary>
-    /// <param name="dataAccessor">Use this to access the form data from <see cref="DataElement"/>s</param>
+    /// <param name="dataAccessor">
+    /// Use this to access the form data from <see cref="DataElement"/>s. Read the instance and its data through this, not
+    /// through <c>IDataClient</c> or <c>IInstanceClient</c>: Storage may not have the data being validated yet.
+    /// </param>
     /// <param name="taskId">The current task. </param>
     /// <param name="language">Language for messages, if the messages are too dynamic for the translation system</param>
     /// <returns></returns>
@@ -61,7 +64,10 @@ public interface IValidator
     /// For patch requests we typically don't run all validators, because some validators will predictably produce the same issues as previously.
     /// This method is used to determine if the validator has relevant changes, or if the cached issues list can be used.
     /// </summary>
-    /// <param name="dataAccessor">Use this to access instance and data from data elements</param>
+    /// <param name="dataAccessor">
+    /// Use this to access instance and data from data elements. Read the instance and its data through this, not through
+    /// <c>IDataClient</c> or <c>IInstanceClient</c>: Storage may not have the data being validated yet.
+    /// </param>
     /// <param name="taskId">The current task ID</param>
     /// <param name="changes">List of changed data elements with current and previous value</param>
     /// <returns></returns>

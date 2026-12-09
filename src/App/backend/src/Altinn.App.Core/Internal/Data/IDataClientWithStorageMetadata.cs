@@ -5,6 +5,10 @@ using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.Data;
 
+/// <summary>
+/// The data client's reads and writes with Storage's versions. The unit of work reads through it, so
+/// <see cref="Validation.ValidatorStorageReadCheck"/> does not check its reads.
+/// </summary>
 internal interface IDataClientWithStorageMetadata
 {
     Task<byte[]> GetDataBytesWithExpectedBlobVersionId(

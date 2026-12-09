@@ -221,7 +221,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         CancellationToken cancellationToken = default
     )
     {
-        ValidatorStorageReadCheck.NoticeRead(instanceGuid, $"{nameof(IDataClient)}.{nameof(GetBinaryData)}");
+        ValidatorStorageReadCheck.NoticeRead(instanceGuid, CallName(nameof(GetBinaryData)));
         using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
         using var activity = _telemetry?.StartGetBinaryDataActivity(instanceGuid, dataId);
         string instanceIdentifier = $"{instanceOwnerPartyId}/{instanceGuid}";
@@ -258,7 +258,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         CancellationToken cancellationToken = default
     )
     {
-        ValidatorStorageReadCheck.NoticeRead(instanceGuid, $"{nameof(IDataClient)}.{nameof(GetBinaryDataStream)}");
+        ValidatorStorageReadCheck.NoticeRead(instanceGuid, CallName(nameof(GetBinaryDataStream)));
         using var cts = cancellationToken.WithTimeout(timeout ?? _httpOperationTimeout);
         using Activity? activity = _telemetry?.StartGetBinaryDataActivity(instanceGuid, dataId);
         var instanceIdentifier = $"{instanceOwnerPartyId}/{instanceGuid}";
@@ -298,7 +298,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         CancellationToken cancellationToken = default
     )
     {
-        ValidatorStorageReadCheck.NoticeRead(instanceGuid, $"{nameof(IDataClient)}.{nameof(GetFormData)}");
+        ValidatorStorageReadCheck.NoticeRead(instanceGuid, CallName(nameof(GetFormData)));
         using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
         using var activity = _telemetry?.StartGetFormDataActivity(instanceGuid, instanceOwnerPartyId);
         string instanceIdentifier = $"{instanceOwnerPartyId}/{instanceGuid}";
@@ -347,6 +347,8 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
     {
         ArgumentNullException.ThrowIfNull(instance);
         ArgumentNullException.ThrowIfNull(dataElement);
+        InstanceIdentifier instanceIdentifier = new(instance);
+        ValidatorStorageReadCheck.NoticeRead(instanceIdentifier.InstanceGuid, CallName(nameof(GetFormData)));
         using var activity = _telemetry?.StartGetFormDataActivity(instance);
 
         var appMetadata = _appMetadata.ApplicationMetadata;
@@ -356,11 +358,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
                 $"Data type {dataElement.DataType} not found in applicationmetadata.json"
             );
 
-        InstanceIdentifier instanceIdentifier = new(instance);
-        ValidatorStorageReadCheck.NoticeRead(
-            instanceIdentifier.InstanceGuid,
-            $"{nameof(IDataClient)}.{nameof(GetFormData)}"
-        );
         var data = await ((IDataClientWithStorageMetadata)this).GetDataBytesWithExpectedBlobVersionId(
             instanceIdentifier.InstanceOwnerPartyId,
             instanceIdentifier.InstanceGuid,
@@ -382,7 +379,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         CancellationToken cancellationToken = default
     )
     {
-        ValidatorStorageReadCheck.NoticeRead(instanceGuid, $"{nameof(IDataClient)}.{nameof(GetDataBytes)}");
+        ValidatorStorageReadCheck.NoticeRead(instanceGuid, CallName(nameof(GetDataBytes)));
         return await ((IDataClientWithStorageMetadata)this).GetDataBytesWithExpectedBlobVersionId(
             instanceOwnerPartyId,
             instanceGuid,
@@ -488,7 +485,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         CancellationToken cancellationToken = default
     )
     {
-        ValidatorStorageReadCheck.NoticeRead(instanceGuid, $"{nameof(IDataClient)}.{nameof(GetBinaryDataList)}");
+        ValidatorStorageReadCheck.NoticeRead(instanceGuid, CallName(nameof(GetBinaryDataList)));
         using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
         using var activity = _telemetry?.StartGetBinaryDataListActivity(instanceGuid, instanceOwnerPartyId);
         string instanceIdentifier = $"{instanceOwnerPartyId}/{instanceGuid}";
@@ -1211,6 +1208,8 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         );
         throw await PlatformHttpException.Create(response, cts.Token);
     }
+
+    private static string CallName(string method) => $"{nameof(IDataClient)}.{method}";
 
     private async Task<HttpResponseMessage> SendStorageRequest(
         HttpMethod method,

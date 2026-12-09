@@ -71,12 +71,11 @@ commits it with its claim.
 5. The acquire commits the prepared mutation together with its claim, or claims alone when nothing was prepared. The
    workflow goes on from the data as the commit leaves it.
 
-Storage shows none of this before the commit, so a validator reads the instance through the `IInstanceDataAccessor` it
-receives, not through `IDataClient` or `IInstanceClient`. While a validator runs, the app's Storage clients check that.
-A read of the instance under validation throws in Development, which is how apps run in localtest. Elsewhere it logs a
-warning once per validator and counts in `altinn_app_lib_validation_direct_storage_reads`. The accessor reads through
-the clients' internal interfaces, which
-[`ValidatorStorageReadCheck`](../src/Altinn.App.Core/Internal/Validation/ValidatorStorageReadCheck.cs) leaves alone.
+Storage shows none of this before the commit, so a validator reads the instance and its data through the
+`IInstanceDataAccessor` that `IValidator.Validate` receives.
+[`ValidatorStorageReadCheck`](../src/Altinn.App.Core/Internal/Validation/ValidatorStorageReadCheck.cs) reports a
+validator that reads them through `IDataClient` or `IInstanceClient`, also through `IDataService`, which uses
+`IDataClient`.
 
 The acquire of a prepared transition has a deadline 25 seconds after it is enqueued, after validation, and retries as
 [`ProcessingStatusAcquirer`](../src/Altinn.App.Core/Internal/WorkflowEngine/ProcessingStatusAcquirer.cs) sets out, past
