@@ -182,7 +182,10 @@ public sealed class CSharpApiMigrationTests : IDisposable
         Assert.Contains(Summaries(result), s => s.Contains("IOnProcessEndedHandler"));
         Assert.Contains(
             Summaries(result),
-            s => s.Contains("IOnTaskEndingHandler") && s.Contains("IOnTaskAbandoningHandler")
+            s =>
+                s.Contains("IOnTaskEndingHandler")
+                && s.Contains("IOnTaskAbandoningHandler")
+                && s.Contains("repeat the gateway's condition")
         );
         Assert.Contains(Locations(result), w => w.Contains("MyAppEvents.cs") && w.Contains("MyAppEvents : IAppEvents"));
         Assert.Contains(Locations(result), w => w.Contains("Program.cs") && w.Contains("IAppEvents"));

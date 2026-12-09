@@ -23,7 +23,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Removed
 
 - Breaking: Obsolete unused APIs in `Altinn.App.Core`, such as `MetricsSettings`, `DataModel`, `DataModelWrapper`, `IgnorePropertiesWithPrefix`, `AddAltinn3CodeList`, `IFrontendFeatures.GetFrontendFeatures`, and legacy expression/translation/action overloads, are removed or internal. Use each member's documented v9 replacement instead. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-- Breaking: `IAppEvents` is removed. Version 9 never called it, so an implementation did nothing. Move the code in `OnEndAppEvent` to an `IOnProcessEndedHandler`, or to the `IOnTaskEndingHandler` of the task before the end event if it must be able to stop the process from ending. `studioctl app upgrade v9` reports each use. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
+- Breaking: `IAppEvents` is removed. Version 9 never called it, so an implementation did nothing. Move the code in `OnEndAppEvent` to an `IOnProcessEndedHandler`. Code that must be able to stop the process from ending goes in the last task's `IOnTaskEndingHandler`, or `IOnTaskAbandoningHandler` when a rejection ends the process. `studioctl app upgrade v9` reports each use. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
 
 ## [9.0.0-preview.17] - 2026-12-03
 
