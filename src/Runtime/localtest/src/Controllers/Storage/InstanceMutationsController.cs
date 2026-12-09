@@ -1703,10 +1703,26 @@ public class InstanceMutationsController(
 
         try
         {
-            TRequest request = JsonConvert.DeserializeObject<TRequest>(
-                mutationJson,
-                new JsonSerializerSettings { MissingMemberHandling = missingMemberHandling }
-            );
+            // Storage refuses a prepare's unknown members with MissingMemberHandling.Error. The Storage.Interface
+            // package LocalTest uses is older than Storage's models, so nested members Storage knows, such as an
+            // update's deleteStatus, would be refused too. LocalTest refuses the request's own unknown members, the
+            // ones the rule is for, and reads the rest as the aggregate mutation does.
+            if (
+                missingMemberHandling == MissingMemberHandling.Error
+                && Newtonsoft.Json.Linq.JToken.Parse(mutationJson) is Newtonsoft.Json.Linq.JObject members
+                && members.Properties().FirstOrDefault(member => !IsMemberOf<TRequest>(member.Name)) is { } unknown
+            )
+            {
+                return (
+                    null,
+                    null,
+                    BadRequest(
+                        $"Unable to parse mutation request JSON: Could not find member '{unknown.Name}' on object of type '{typeof(TRequest).Name}'."
+                    )
+                );
+            }
+
+            TRequest request = JsonConvert.DeserializeObject<TRequest>(mutationJson);
             return request is null
                 ? (null, null, BadRequest("The mutation request body is required."))
                 : (request, contentParts, null);
@@ -1720,6 +1736,18 @@ public class InstanceMutationsController(
             );
         }
     }
+
+    private static bool IsMemberOf<T>(string jsonName) =>
+        typeof(T)
+            .GetProperties()
+            .Any(property =>
+                string.Equals(
+                    property.GetCustomAttributes(typeof(JsonPropertyAttribute), true).OfType<JsonPropertyAttribute>().FirstOrDefault()?.PropertyName
+                        ?? property.Name,
+                    jsonName,
+                    StringComparison.OrdinalIgnoreCase
+                )
+            );
 
     private static string GetMultipartFileName(ContentDispositionHeaderValue contentDisposition)
     {

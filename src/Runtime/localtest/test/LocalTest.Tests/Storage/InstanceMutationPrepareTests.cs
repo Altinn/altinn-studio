@@ -430,6 +430,33 @@ public sealed class InstanceMutationPrepareTests
         Assert.Equal(before, ReadStagedState(storage, instance));
     }
 
+    /// <summary>
+    /// The app sends the members of Storage's newer models, such as an update's deleteStatus, which the
+    /// Storage.Interface package LocalTest uses does not have. Only the prepare's own unknown members are refused.
+    /// </summary>
+    [Fact]
+    public async Task PrepareMutation_UpdateWithAMemberOfStoragesNewerModels_IsPrepared()
+    {
+        await using var storage = new LocalStorageFixture();
+        Instance instance = await CreateInstanceInTask(storage);
+        DataElement formData = await CreateFormData(storage, instance, "draft");
+
+        ActionResult<InstanceMutationPrepareResponse> result = await Prepare(
+            storage,
+            instance,
+            UpdateAndSign(formData),
+            EndUser(),
+            editJson: json =>
+                (
+                    json.SelectToken("updateDataElements[0]") as JObject
+                    ?? throw new InvalidOperationException("The prepare has no update.")
+                )["deleteStatus"] = null,
+            parts: ("form", "final")
+        );
+
+        Assert.IsType<CreatedResult>(result.Result);
+    }
+
     [Theory]
     [InlineData(UnsignableElement.Missing)]
     [InlineData(UnsignableElement.DeletedByThePrepare)]
@@ -633,7 +660,14 @@ public sealed class InstanceMutationPrepareTests
             instance,
             SignOnly(Sign(UserSignee(), formData.Id))
         );
-        EditStoredPrepared(storage, prepared.Id, stored => stored["Prepared"]!["Expires"] = DateTime.UtcNow.AddSeconds(-1));
+        EditStoredPrepared(
+            storage,
+            prepared.Id,
+            stored =>
+                (
+                    stored["Prepared"] as JObject ?? throw new InvalidOperationException("No prepared mutation.")
+                )["Expires"] = DateTime.UtcNow.AddSeconds(-1)
+        );
         VisibleState before = await ReadVisibleState(storage, instance);
 
         ActionResult<InstanceMutationResponse> result = await CommitPrepared(storage, instance, prepared.Id);
@@ -773,7 +807,7 @@ public sealed class InstanceMutationPrepareTests
             SignOnly(Sign(UserSignee(), formData.Id))
         );
         InstanceMutationRequestWithCommitPrepared request = CommitPreparedRequest(prepared.Id);
-        request.CommitPrepared!.ProcessStatus = null;
+        request.CommitPrepared = new InstanceMutationCommitPrepared { Id = prepared.Id };
 
         ActionResult<InstanceMutationResponse> result = await Commit(storage, instance, request, App());
 
@@ -1098,6 +1132,7 @@ public sealed class InstanceMutationPrepareTests
         MutationHeaders? headers = null,
         Policies? policies = null,
         (string Name, JToken Value)? extraMember = null,
+        Action<JObject>? editJson = null,
         params (string PartName, string Content)[] parts
     )
     {
@@ -1107,6 +1142,8 @@ public sealed class InstanceMutationPrepareTests
         {
             json[member.Name] = member.Value;
         }
+
+        editJson?.Invoke(json);
 
         HttpContext httpContext = await CreateHttpContext(caller, json.ToString(), headers, parts);
         return await CreateController(storage, httpContext, policies ?? new Policies())
