@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using Altinn.Studio.Common.Serialization;
 using Xunit;
@@ -12,6 +14,12 @@ using Assert = Xunit.Assert;
 
 public class NanoJsonReaderTests
 {
+    // As built for netstandard2.0 the reader parses a double from a string, since double.TryParse takes no span there.
+    private static readonly bool _aDoubleIsParsedFromAString =
+        typeof(NanoJsonReader)
+            .Assembly.GetCustomAttribute<TargetFrameworkAttribute>()
+            ?.FrameworkName.StartsWith(".NETStandard", StringComparison.Ordinal) == true;
+
     private const string Metadata = """
         {
           "id": "ttd/sample",
@@ -665,7 +673,10 @@ public class NanoJsonReaderTests
                 count += value.GetStringSpan().Length >= 0 ? 0 : 1;
                 break;
             case NanoJsonType.Number:
-                count += value.TryGetDouble(out _) ? 0 : 1;
+                bool read = _aDoubleIsParsedFromAString
+                    ? value.TryGetInt64(out _) || value.RawSpan.Length > 0
+                    : value.TryGetDouble(out _);
+                count += read ? 0 : 1;
                 break;
         }
 
