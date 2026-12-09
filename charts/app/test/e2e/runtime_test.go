@@ -4,8 +4,11 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,7 +22,12 @@ import (
 	"altinn.studio/app-chart/test/deploy"
 )
 
-const proxyNamespace = "runtime-platform-proxy"
+const (
+	proxyNamespace = "runtime-platform-proxy"
+	// appSecret is the one secret the e2e tests give an app of runtime version 9, whose value must not leave the pod.
+	appSecret      = "Probe"
+	appSecretValue = "e2e-app-secret-value"
+)
 
 var (
 	namespaces = schema.GroupVersionResource{Version: "v1", Resource: "namespaces"}
@@ -74,7 +82,7 @@ func (c *cluster) runtimeVersion9(t *testing.T, release string) {
 	appSecrets := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "v1", "kind": "Secret",
 		"metadata":   map[string]any{"name": release + "-deployment-app-secrets", "namespace": namespace},
-		"stringData": map[string]any{"secrets.json": "{}"},
+		"stringData": map[string]any{"secrets.json": fmt.Sprintf(`{%q:%q}`, appSecret, appSecretValue)},
 	}}
 	c.apply(t, secrets, appSecrets)
 	// The chart writes the Secret, so a release that is installing may not have it yet.
@@ -355,6 +363,101 @@ func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
 			c.runtimeVersion9(t, release)
 			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
 			c.waitForPods(t, release)
+			c.reportsWhatItGot(t, release)
 		})
+	}
+}
+
+// standInReport is the part of the stand-in's report at /{org}/{app}/ that the cluster decides.
+type standInReport struct {
+	StartupValues []struct {
+		Name  string  `json:"name"`
+		Value *string `json:"value"`
+	} `json:"startupValues"`
+	RuntimeDirectory struct {
+		Files []struct {
+			Path string `json:"path"`
+		} `json:"files"`
+		AppSecrets []string `json:"appSecrets"`
+		Errors     []string `json:"errors"`
+	} `json:"runtimeDirectory"`
+	Identity struct {
+		UID        string `json:"uid"`
+		CapEff     string `json:"capEff"`
+		NoNewPrivs string `json:"noNewPrivs"`
+		Writes     []struct {
+			What     string `json:"what"`
+			Expected bool   `json:"expected"`
+			Writable bool   `json:"writable"`
+		} `json:"writes"`
+	} `json:"identity"`
+}
+
+// reportsWhatItGot fails the test unless the stand-in's report shows what version 9's setup gives it, as it shows it
+// in a real environment. It reads the report through the API server, since the Chiseled image has nothing to fetch it
+// with. The cluster runs no platform proxy, so the report's calls to the platform fail, and the test ignores them.
+func (c *cluster) reportsWhatItGot(t *testing.T, release string) {
+	t.Helper()
+	path := fmt.Sprintf("/api/v1/namespaces/%s/pods/%s:5005/proxy/ttd/stand-in/?format=json", namespace, c.runningPod(t, release))
+	out, err := exec.CommandContext(t.Context(), "kubectl", "--context", c.context, "get", "--raw", path).Output()
+	if err != nil {
+		t.Fatalf("get the report: %v", err)
+	}
+	if strings.Contains(string(out), appSecretValue) {
+		t.Error("the report has the value of an app secret")
+	}
+	var report standInReport
+	if err := json.Unmarshal(out, &report); err != nil {
+		t.Fatalf("read the report: %v\n%s", err, out)
+	}
+
+	values := map[string]string{}
+	for _, value := range report.StartupValues {
+		if value.Value == nil {
+			t.Errorf("the app lacks the startup value %s", value.Name)
+			continue
+		}
+		values[value.Name] = *value.Value
+	}
+	for name, want := range map[string]string{
+		"ALTINN_ENVIRONMENT":       "at22",
+		"ALTINN_RUNTIME_DIRECTORY": "/mnt/altinn-runtime",
+		"ALTINN_KEYS_DIRECTORY":    "/mnt/keys",
+	} {
+		if values[name] != want {
+			t.Errorf("the startup value %s is %q, not %q", name, values[name], want)
+		}
+	}
+
+	var files []string
+	for _, file := range report.RuntimeDirectory.Files {
+		files = append(files, file.Path)
+	}
+	for _, want := range []string{
+		"runtime-config/10-common.json",
+		"runtime-config/20-environment.json",
+		"app-secrets/secrets.json",
+		"provisioned-secrets/app-codes.json",
+	} {
+		if !slices.Contains(files, want) {
+			t.Errorf("the runtime directory lacks %s, and has %v", want, files)
+		}
+	}
+	if !slices.Equal(report.RuntimeDirectory.AppSecrets, []string{appSecret}) {
+		t.Errorf("the app's secrets are %v, not [%s]", report.RuntimeDirectory.AppSecrets, appSecret)
+	}
+	for _, problem := range report.RuntimeDirectory.Errors {
+		t.Errorf("the runtime directory: %s", problem)
+	}
+
+	identity := report.Identity
+	if identity.UID != "1654" || strings.Trim(identity.CapEff, "0") != "" || identity.NoNewPrivs != "1" {
+		t.Errorf("the app runs as uid %s with capabilities %s and no new privileges %s, not as 1654 with none",
+			identity.UID, identity.CapEff, identity.NoNewPrivs)
+	}
+	for _, write := range identity.Writes {
+		if write.Writable != write.Expected {
+			t.Errorf("%s is writable: %t", write.What, write.Writable)
+		}
 	}
 }
