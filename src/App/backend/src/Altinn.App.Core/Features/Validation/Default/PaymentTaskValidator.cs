@@ -80,7 +80,10 @@ internal sealed class PaymentTaskValidator : IValidator
         if (paymentDataElements.Count > 1)
         {
             // The end stage needs exactly one payment. The task validator already reports a count over maxCount.
-            bool countReported = dataType.IsBoundToTask(taskId) && dataType.MaxCount > 0;
+            bool countReported =
+                dataType.IsBoundToTask(taskId)
+                && dataType.MaxCount > 0
+                && dataType.MaxCount < paymentDataElements.Count;
             return countReported ? [] : [BuiltInValidationIssues.TooManyDataElements(1, paymentDataType)];
         }
 

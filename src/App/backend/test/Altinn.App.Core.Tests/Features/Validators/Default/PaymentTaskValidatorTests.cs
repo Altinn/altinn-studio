@@ -115,9 +115,13 @@ public class PaymentTaskValidatorTests
         Assert.Empty(issues);
     }
 
-    [Fact]
-    public async Task Validate_SeveralPaymentsWithoutMaxCount_IsAnError()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Validate_SeveralPaymentsWithinMaxCount_IsAnError(int maxCount)
     {
+        _paymentDataType.TaskIds = [TaskId];
+        _paymentDataType.MaxCount = maxCount;
         StorePayment(PaymentStatus.Paid);
         StorePayment(PaymentStatus.Paid);
 
