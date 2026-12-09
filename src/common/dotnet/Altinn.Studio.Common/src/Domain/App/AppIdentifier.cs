@@ -14,7 +14,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// <remarks>
 /// It is a struct, so <c>default</c> is an instance that no parsing produced. Reading the values of its parts throws.
 /// </remarks>
-public readonly record struct AppIdentifier(ServiceOwnerCode Org, AppName App)
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+readonly record struct AppIdentifier(ServiceOwnerCode Org, AppName App)
 {
     /// <summary>Parses a service owner code and an app's name.</summary>
     public static bool TryParse(string? org, string? app, out AppIdentifier identifier)

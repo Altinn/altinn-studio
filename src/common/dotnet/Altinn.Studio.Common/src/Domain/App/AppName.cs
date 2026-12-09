@@ -10,7 +10,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// Designer's routes still take a name with <c>--</c>, so that a repository with one opens in Studio.
 /// It is a struct, so <c>default</c> is an instance that no parsing produced. Reading its value throws.
 /// </remarks>
-public readonly record struct AppName
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+readonly record struct AppName
 {
     private const int MinLength = 3;
     private const int MaxLength = 30;

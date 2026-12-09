@@ -7,7 +7,12 @@ namespace Altinn.Studio.Common;
 /// <summary>
 /// Extensions for configuring graceful host shutdown.
 /// </summary>
-public static class GracefulShutdownExtensions
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class GracefulShutdownExtensions
 {
     /// <summary>
     /// Delays host shutdown while endpoint removal propagates, then configures the time allowed to drain active work.

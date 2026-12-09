@@ -7,7 +7,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// An attribute in <c>.gitattributes</c> that makes <c>git archive</c> leave a file out or change it. A release is
 /// read from such an archive and built from a clone of the commit, which these do not change.
 /// </summary>
-public enum ExportAttributeKind
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+enum ExportAttributeKind
 {
     /// <summary><c>export-ignore</c>, which leaves the file out.</summary>
     ExportIgnore,
@@ -19,7 +24,12 @@ public enum ExportAttributeKind
 /// <summary>A <c>.gitattributes</c> that names an <see cref="ExportAttributeKind"/>.</summary>
 /// <param name="File">The <c>.gitattributes</c>, in any folder.</param>
 /// <param name="Attribute">The attribute it names.</param>
-public sealed record ExportAttributeUse(AppFilePath File, ExportAttributeKind Attribute)
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record ExportAttributeUse(AppFilePath File, ExportAttributeKind Attribute)
 {
     /// <summary>The attribute as the file writes it, such as <c>export-ignore</c>.</summary>
     public string Name => NameOf(Attribute);
