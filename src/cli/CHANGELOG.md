@@ -11,7 +11,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- `studioctl app upgrade v9` moves email and SMS orders from `IEmailNotificationClient` and `ISmsNotificationClient` to `INotificationOrderClient`, and lists the orders it cannot move. Altinn Notifications is removing the endpoints the old clients call. ([notifications](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/), [Altinn/altinn-notifications#1483](https://github.com/Altinn/altinn-notifications/issues/1483))
+- `studioctl app upgrade v9` moves email and SMS orders from `IEmailNotificationClient` and `ISmsNotificationClient` to `INotificationOrderClient`, and lists the orders it cannot move. v9 no longer has the old clients. ([notifications](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/), [Altinn/altinn-notifications#1483](https://github.com/Altinn/altinn-notifications/issues/1483))
 
 ### Fixed
 

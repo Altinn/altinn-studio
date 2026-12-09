@@ -106,9 +106,9 @@ internal sealed class NotificationClientMigration
         if (unresolved.Count > 0)
         {
             messages.Todo(
-                $"These files still order notifications through {EmailClient} or {SmsClient}, which call Altinn "
-                    + "Notifications endpoints that are being removed. They are left unchanged. Move every order in "
-                    + $"them to {NewClient}, with one NotificationOrderRequest per recipient: "
+                $"These files still order notifications through {EmailClient} or {SmsClient}, which v9 does not "
+                    + "have, so they do not compile. They are left unchanged. Move every order in them to "
+                    + $"{NewClient}, with one NotificationOrderRequest per recipient: "
                     + V9MigrationDocs.Notifications
             );
             messages.WarnRange(unresolved);
@@ -127,8 +127,8 @@ internal sealed class NotificationClientMigration
         if (leftovers.Count > 0)
         {
             messages.Todo(
-                $"These references to the old notification clients or their exceptions remain. {NewClient} throws "
-                    + $"{NewException}, so a catch for {EmailException} or {SmsException} no longer sees its failures:"
+                "These references to the old notification clients or their exceptions remain. v9 does not have "
+                    + $"these types, so the code does not compile. Remove them; {NewClient} throws {NewException}:"
             );
             messages.WarnRange(leftovers);
         }
