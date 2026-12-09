@@ -288,6 +288,9 @@ public sealed class InstanceMutationRepository(
         CancellationToken cancellationToken = default
     )
     {
+        // Storage deletes the row in a transaction of its own, which waits for a commit that holds it. LocalTest takes
+        // the lock the commit takes, so a discard cannot answer while a commit that read the plan is still applying it.
+        using IDisposable preparedLock = await _preparedLocks.Lock(preparedMutationId);
         if (await ReadPrepared(instanceGuid, preparedMutationId, cancellationToken) is not null)
         {
             File.Delete(GetPreparedPath(preparedMutationId));
