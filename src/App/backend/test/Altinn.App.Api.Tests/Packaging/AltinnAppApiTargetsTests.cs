@@ -18,13 +18,14 @@ public class AltinnAppApiTargetsTests
     [InlineData(Compile, "Altinn.Codelists", "8.0.3")]
     [InlineData(Compile, "Altinn.FileAnalyzers", "8.0.0-rc.1")]
     [InlineData(Runtime, "Altinn.FileAnalyzers", "8.0.0")]
-    public async Task V8Release_FailsTheBuild(string assetType, string packageId, string version)
+    [InlineData(Compile, "Altinn.Codelists", "9.0.0-preview.1")]
+    public async Task ReleaseThatDoesNotWorkWithV9_FailsTheBuild(string assetType, string packageId, string version)
     {
         var (exitCode, errors) = await Build(isAltinnApp: true, (assetType, packageId, version));
 
         Assert.NotEqual(0, exitCode);
         var error = Assert.Single(errors);
-        Assert.StartsWith($"{packageId} {version} is built for version 8", error);
+        Assert.StartsWith($"{packageId} {version} does not work with version 9", error);
     }
 
     [Fact]
@@ -44,14 +45,18 @@ public class AltinnAppApiTargetsTests
     }
 
     [Theory]
-    [InlineData(true, "9.0.0-preview.1")]
-    [InlineData(false, "8.0.0")]
-    public async Task V9ReleaseOrAProjectThatIsNotAnApp_Builds(bool isAltinnApp, string version)
+    [InlineData(true, "9.0.0-preview.2", "9.0.0-preview.1")]
+    [InlineData(false, "8.0.3", "8.0.0")]
+    public async Task ReleasesThatWorkWithV9OrAProjectThatIsNotAnApp_Build(
+        bool isAltinnApp,
+        string codelistsVersion,
+        string fileAnalyzersVersion
+    )
     {
         var (exitCode, errors) = await Build(
             isAltinnApp,
-            (Compile, "Altinn.Codelists", version),
-            (Runtime, "Altinn.FileAnalyzers", version),
+            (Compile, "Altinn.Codelists", codelistsVersion),
+            (Runtime, "Altinn.FileAnalyzers", fileAnalyzersVersion),
             (Compile, "Other.Package", "1.0.0")
         );
 
