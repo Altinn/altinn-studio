@@ -63,6 +63,9 @@ type Deployment struct {
 	Image  Image             `json:"image"`
 	Org    serviceowner.Code `json:"org"`
 	App    app.Name          `json:"app"`
+	// Commit is the commit of the app's repository that the release was built from. Annotations written before deploys
+	// gave it have none.
+	Commit string `json:"commit,omitempty"`
 	// Environment is the runtime environment, such as tt02 or production.
 	Environment environment.Runtime `json:"environment"`
 	// StudioEnvironment is the Studio environment that deploys the app: dev, staging or prod.
@@ -124,6 +127,10 @@ func Render(
 ) (*helmv2.HelmRelease, error) {
 	if err := deployment.validate(); err != nil {
 		return nil, err
+	}
+	// Only rendering requires the commit, so that readers still take annotations written without it.
+	if deployment.Commit == "" {
+		return nil, fmt.Errorf("%w: commit missing", errInvalidReleaseDeployment)
 	}
 	setup := release.Setup()
 	library, _ := release.LibraryVersion()
@@ -260,7 +267,7 @@ func values(
 		"runtimeVersion": setup.Version,
 		"app": map[string]any{
 			"org": spec.Org.String(), "name": spec.App.String(), "version": spec.Image.Tag,
-			"environment": spec.Environment.String(),
+			"environment": spec.Environment.String(), "commit": spec.Commit,
 		},
 		"ports":  ports,
 		"health": health,
