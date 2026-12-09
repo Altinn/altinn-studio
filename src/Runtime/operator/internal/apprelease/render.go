@@ -73,8 +73,11 @@ type Deployment struct {
 }
 
 type Image struct {
-	Repository string `json:"repository"`
-	Tag        string `json:"tag"`
+	// DefaultPackaging is there when Studio built the image with its default Dockerfile, from the image's labels, with
+	// the base image it was built on. Annotations written before deploys read it have none.
+	DefaultPackaging *app.DefaultPackaging `json:"defaultPackaging,omitempty"`
+	Repository       string                `json:"repository"`
+	Tag              string                `json:"tag"`
 }
 
 // Deploy identifies the deploy in Studio.
@@ -263,6 +266,16 @@ func values(
 	} {
 		health[name] = map[string]any{"port": check.Port, "path": check.Path}
 	}
+	image := map[string]any{
+		"repository":  spec.Image.Repository,
+		"tag":         spec.Image.Tag,
+		"pullSecrets": []any{},
+	}
+	// The chart does not read it. It records, for as long as the release runs, that the image is a base image of a line
+	// with the app's files, which a chart could run on a later base image of that line.
+	if spec.Image.DefaultPackaging != nil {
+		image["defaultPackaging"] = spec.Image.DefaultPackaging
+	}
 	result := map[string]any{
 		"runtimeVersion": setup.Version,
 		"app": map[string]any{
@@ -271,11 +284,7 @@ func values(
 		},
 		"ports":  ports,
 		"health": health,
-		"image": map[string]any{
-			"repository":  spec.Image.Repository,
-			"tag":         spec.Image.Tag,
-			"pullSecrets": []any{},
-		},
+		"image":  image,
 		// The gateway reads these from the pod template to tell Designer which deploy runs.
 		"podAnnotations": map[string]any{
 			"altinn.studio/deployment-id":      spec.Deploy.DeploymentID,
