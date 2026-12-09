@@ -75,10 +75,11 @@ public sealed partial class ProcessEngineTest
     /// </summary>
     private static Fixture SignAndSubmitFixture(
         Func<Instance, StorageVersionMetadata, ProcessNextWorkflowResult> result,
-        Func<IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>>, CancellationToken, Task>? afterSubmit = null
+        Func<IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>>, CancellationToken, Task>? afterSubmit = null,
+        SignatureContext? signature = null
     )
     {
-        Fixture fixture = PrepareFixture([DeferringSignAction(afterSubmit)]);
+        Fixture fixture = PrepareFixture([DeferringSignAction(afterSubmit, signature)]);
         fixture
             .Mock<IInstanceMutationClient>()
             .Setup(client =>
@@ -248,6 +249,31 @@ public sealed partial class ProcessEngineTest
             ValidationIssueCodes.InstanceCodes.TooFewDataElementsOfType,
             Assert.Single(result.ValidationIssues ?? []).Code
         );
+        Assert.False(receiptSent);
+        VerifyDiscarded(fixture, Times.Once());
+        Assert.Empty(Enqueues(fixture));
+    }
+
+    [Fact]
+    public async Task Next_SignAndSubmit_WhenTheSignedFormDataCannotBeReadForTheReceipt_DiscardsThePreparedSign()
+    {
+        bool receiptSent = false;
+        SignatureContext signature = SignAndSubmitSign();
+        signature.DataElementSignatures.Add(new DataElementSignature("00000000-0000-4000-8000-0000000000ff"));
+        await using Fixture fixture = SignAndSubmitFixture(
+            Ended,
+            afterSubmit: (_, _) =>
+            {
+                receiptSent = true;
+                return Task.CompletedTask;
+            },
+            signature
+        );
+
+        ProcessChangeResult result = await fixture.ProcessEngine.Next(SignRequest(), CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal(ProcessErrorType.Internal, result.ErrorType);
         Assert.False(receiptSent);
         VerifyDiscarded(fixture, Times.Once());
         Assert.Empty(Enqueues(fixture));
