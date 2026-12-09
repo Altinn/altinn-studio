@@ -193,10 +193,7 @@ public class ProcessAuthorizer : IProcessAuthorizer
         return false;
     }
 
-    /// <summary>
-    /// Whether the caller is the app that owns the instance. Storage cannot yet tell an app token
-    /// from other service owner tokens, so any token for the org that owns the app qualifies.
-    /// </summary>
-    private bool IsCalledByApp(Instance instance) =>
+    /// <inheritdoc/>
+    public bool IsCalledByApp(Instance instance) =>
         _claimsPrincipalProvider.GetUser().GetOrg() is { } org && org == instance.Org;
 }

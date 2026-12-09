@@ -572,7 +572,8 @@ public sealed class DataControllerGetBlobVersionTests
                     provider.GetUser() == httpContext.User
                 ),
                 settings
-            )
+            ),
+            Mock.Of<ISigningService>()
         )
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

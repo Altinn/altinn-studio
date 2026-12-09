@@ -1,8 +1,10 @@
 using System;
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 
 using Altinn.AccessManagement.Core.Models;
+using Altinn.Platform.Storage.Interface.Models;
 using AltinnCore.Authentication.Constants;
 
 namespace Altinn.Platform.Storage.Helpers;
@@ -47,6 +49,42 @@ public static class ClaimsPrincipalExtensions
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The caller as one key: <c>user:</c> and the user id, <c>systemuser:</c> and the system user id, or <c>org:</c>
+    /// and the organisation number, or null. Unlike <see cref="GetUserOrOrgNo"/>, which gives a system user's owner
+    /// organisation, it tells system users apart, so one system user cannot act on what another one, or its owner,
+    /// started.
+    /// </summary>
+    public static string? GetCallerKey(this ClaimsPrincipal user)
+    {
+        if (GetUserId(user) is { } userId)
+        {
+            return $"user:{userId.ToString(CultureInfo.InvariantCulture)}";
+        }
+
+        if (GetSystemUserId(user) is { } systemUserId)
+        {
+            return $"systemuser:{systemUserId}";
+        }
+
+        return GetOrgNumber(user) is { } orgNumber ? $"org:{orgNumber}" : null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="signee"/> is the caller: its user id is the token's user id and its system user id
+    /// the token's system user id, each absent when the token has none. A token that is neither a user nor a system
+    /// user is never a signee.
+    /// </summary>
+    public static bool IsSignee(this ClaimsPrincipal user, Signee signee)
+    {
+        string? userId = GetUserId(user)?.ToString(CultureInfo.InvariantCulture);
+        Guid? systemUserId = GetSystemUserId(user);
+        string? signeeUserId = string.IsNullOrEmpty(signee.UserId) ? null : signee.UserId;
+        return (userId is not null || systemUserId is not null)
+            && signeeUserId == userId
+            && signee.SystemUserId == systemUserId;
     }
 
     /// <summary>

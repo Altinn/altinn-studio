@@ -51,4 +51,10 @@ public interface IProcessAuthorizer
     /// Has a bypass for the sync adapter scope.
     /// </summary>
     Task<bool> AuthorizeDataValuesUpdate(Instance instance, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether the caller is the app that owns <paramref name="instance"/>: its token's org is the
+    /// instance's org.
+    /// </summary>
+    bool IsCalledByApp(Instance instance);
 }

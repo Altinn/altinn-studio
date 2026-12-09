@@ -51,16 +51,9 @@ public class SignController : ControllerBase
         CancellationToken cancellationToken
     )
     {
-        if (
-            string.IsNullOrEmpty(signRequest?.Signee?.UserId)
-            && signRequest?.Signee?.SystemUserId is null
-        )
+        if (SigningService.ValidateSignRequest(signRequest) is { } signRequestError)
         {
-            return Problem(
-                "The 'UserId' or 'SystemUserId' parameter must be defined for signee.",
-                null,
-                400
-            );
+            return Problem(signRequestError.ErrorMessage, null, signRequestError.ErrorCode);
         }
 
         var performedBy = User.GetUserOrOrgNo();

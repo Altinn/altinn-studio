@@ -56,6 +56,26 @@ public class SigningService : ISigningService
         _logger = logger;
     }
 
+    /// <summary>
+    /// Validates a sign request as both the sign endpoint and an aggregate instance mutation's sign take it.
+    /// </summary>
+    /// <returns>Null when the request is valid, otherwise the error to answer with.</returns>
+    public static ServiceError ValidateSignRequest(SignRequest signRequest)
+    {
+        if (
+            string.IsNullOrEmpty(signRequest?.Signee?.UserId)
+            && signRequest?.Signee?.SystemUserId is null
+        )
+        {
+            return new ServiceError(
+                400,
+                "The 'UserId' or 'SystemUserId' parameter must be defined for signee."
+            );
+        }
+
+        return null;
+    }
+
     /// <inheritdoc/>
     public async Task<SignDocumentCreateResult> CreateSignDocument(
         Guid instanceGuid,
@@ -103,75 +123,40 @@ public class SigningService : ISigningService
             return new SignDocumentCreateResult(false, serviceError);
         }
 
-        SignDocument signDocument = CreateSignDocument(instanceGuid, signRequest);
-
-        foreach (
-            SignRequest.DataElementSignature dataElementSignature in signRequest.DataElementSignatures
-        )
+        (SignDocument signDocument, serviceError) = await CreateSignDocument(
+            instanceGuid,
+            signRequest,
+            DateTime.UtcNow,
+            dataElementId =>
+                _dataService.GenerateSha256Hash(
+                    instance.Org,
+                    instanceGuid,
+                    dataElementId,
+                    app.StorageAccountNumber
+                )
+        );
+        if (signDocument is null)
         {
-            (string base64Sha256Hash, serviceError) = await _dataService.GenerateSha256Hash(
-                instance.Org,
-                instanceGuid,
-                Guid.Parse(dataElementSignature.DataElementId),
-                app.StorageAccountNumber
-            );
-            if (string.IsNullOrEmpty(base64Sha256Hash))
-            {
-                return new SignDocumentCreateResult(false, serviceError);
-            }
-
-            signDocument.DataElementSignatures.Add(
-                new SignDocument.DataElementSignature
-                {
-                    DataElementId = dataElementSignature.DataElementId,
-                    Sha256Hash = base64Sha256Hash,
-                    Signed = dataElementSignature.Signed,
-                }
-            );
+            return new SignDocumentCreateResult(false, serviceError);
         }
 
-        DataElement dataElement = DataElementHelper.CreateDataElement(
-            signRequest.SignatureDocumentDataType,
-            null,
-            instance,
-            signDocument.SignedTime,
-            "application/json",
-            $"{signRequest.SignatureDocumentDataType}.json",
-            0,
-            performedBy,
-            signRequest.GeneratedFromTask
-        );
+        IReadOnlyList<SignDocDownloadResult> existingSignDocuments =
+            await FindExistingSignDocumentsForSignee(
+                instance,
+                app,
+                signRequest.SignatureDocumentDataType,
+                signDocument.SigneeInfo,
+                cancellationToken
+            );
 
-        dataElement.Locked = true; // Lock the data element to prevent changes after signing
-        signDocument.Id = dataElement.Id;
-
-        SignDocDownloadResult existingSignDocument = await FindExistingSignDocumentForSignee(
+        (DataElement stagedDataElement, string stagedBlobVersionId) = await StageSignDocument(
             instance,
             app,
-            signRequest.SignatureDocumentDataType,
-            signDocument.SigneeInfo,
+            signRequest,
+            signDocument,
+            performedBy,
             cancellationToken
         );
-
-        string stagedBlobVersionId;
-        using (var fileStream = new MemoryStream())
-        {
-            await JsonSerializer.SerializeAsync(
-                fileStream,
-                signDocument,
-                _jsonSerializerOptions,
-                cancellationToken
-            );
-
-            fileStream.Position = 0;
-            stagedBlobVersionId = await StageSignDocumentDataElementBlob(
-                instance,
-                fileStream,
-                dataElement,
-                app.StorageAccountNumber,
-                cancellationToken
-            );
-        }
 
         try
         {
@@ -179,7 +164,7 @@ public class SigningService : ISigningService
             [
                 _instanceEventService.BuildInstanceEvent(InstanceEventType.Signed, instance),
             ];
-            if (existingSignDocument is not null)
+            foreach (SignDocDownloadResult existingSignDocument in existingSignDocuments)
             {
                 instanceEvents.Add(
                     _instanceEventService.BuildInstanceEvent(
@@ -191,11 +176,16 @@ public class SigningService : ISigningService
             }
 
             InstanceMutationCommit mutation = new(
-                [dataElement],
+                [stagedDataElement],
                 [],
-                existingSignDocument is null
-                    ? []
-                    : [new InstanceMutationDataElementDelete(existingSignDocument.DataElement, IgnoreLock: true)],
+                [
+                    .. existingSignDocuments.Select(
+                        existingSignDocument => new InstanceMutationDataElementDelete(
+                            existingSignDocument.DataElement,
+                            IgnoreLock: true
+                        )
+                    ),
+                ],
                 instance,
                 [],
                 expectedInstanceVersion,
@@ -216,8 +206,8 @@ public class SigningService : ISigningService
             await DeleteAllocatedBlobVersion(
                 instance.Org,
                 instanceGuid,
-                Guid.Parse(dataElement.Id),
-                dataElement.BlobStoragePath,
+                Guid.Parse(stagedDataElement.Id),
+                stagedDataElement.BlobStoragePath,
                 stagedBlobVersionId,
                 app.StorageAccountNumber
             );
@@ -234,7 +224,7 @@ public class SigningService : ISigningService
             cancellationToken
         );
 
-        if (existingSignDocument is not null)
+        foreach (SignDocDownloadResult existingSignDocument in existingSignDocuments)
         {
             await _dataService.CleanupDeletedDataElementBlobs(
                 updatedInstance,
@@ -252,7 +242,89 @@ public class SigningService : ISigningService
         );
     }
 
-    private async Task<SignDocDownloadResult> FindExistingSignDocumentForSignee(
+    /// <inheritdoc/>
+    public async Task<(
+        PreparedSignDocument SignDocument,
+        ServiceError ServiceError
+    )> PrepareSignDocument(
+        Guid instanceGuid,
+        Instance instance,
+        Application application,
+        SignRequest signRequest,
+        IReadOnlyDictionary<Guid, string> signedBlobStoragePaths,
+        DateTime signedTime,
+        string createdBy,
+        CancellationToken cancellationToken
+    )
+    {
+        (SignDocument signDocument, ServiceError serviceError) = await CreateSignDocument(
+            instanceGuid,
+            signRequest,
+            signedTime,
+            dataElementId =>
+                _dataService.GenerateBlobSha256Hash(
+                    instance.Org,
+                    dataElementId,
+                    signedBlobStoragePaths[dataElementId],
+                    application.StorageAccountNumber
+                )
+        );
+        if (signDocument is null)
+        {
+            return (null, serviceError);
+        }
+
+        IReadOnlyList<SignDocDownloadResult> existingSignDocuments =
+            await FindExistingSignDocumentsForSignee(
+                instance,
+                application,
+                signRequest.SignatureDocumentDataType,
+                signDocument.SigneeInfo,
+                cancellationToken
+            );
+
+        // The sign deletes the signee's earlier sign document, so that document cannot be among the signed elements.
+        if (
+            existingSignDocuments.FirstOrDefault(existingSignDocument =>
+                signedBlobStoragePaths.ContainsKey(Guid.Parse(existingSignDocument.DataElement.Id))
+            ) is
+            { } signedSignDocument
+        )
+        {
+            return (
+                null,
+                new ServiceError(
+                    400,
+                    $"Data element {signedSignDocument.DataElement.Id} cannot be signed: the sign replaces it."
+                )
+            );
+        }
+
+        (DataElement stagedDataElement, string stagedBlobVersionId) = await StageSignDocument(
+            instance,
+            application,
+            signRequest,
+            signDocument,
+            createdBy,
+            cancellationToken
+        );
+
+        return (
+            new PreparedSignDocument(
+                stagedDataElement,
+                stagedBlobVersionId,
+                signDocument,
+                [
+                    .. existingSignDocuments.Select(existingSignDocument =>
+                        existingSignDocument.DataElement
+                    ),
+                ]
+            ),
+            null
+        );
+    }
+
+    private async Task<IReadOnlyList<SignDocDownloadResult>> FindExistingSignDocumentsForSignee(
         Instance instance,
         Application application,
         string signDocDataType,
@@ -301,22 +373,26 @@ public class SigningService : ISigningService
             downloadAndDeserializeSignDocumentTasks
         );
 
+        List<SignDocDownloadResult> existingSignDocuments = [];
         foreach (SignDocDownloadResult result in results)
         {
-            if (result is null || !SigneesAreEqual(result.SignDocument.SigneeInfo, signee))
+            if (
+                result?.SignDocument is null
+                || !SigneesAreEqual(result.SignDocument.SigneeInfo, signee)
+            )
             {
                 continue;
             }
 
             _logger.LogInformation(
-                "Sign document already exists for this signee. Replacing existing sign document. Data element id: {DataElementId}",
+                "Sign document already exists for this signee and will be replaced. Data element id: {DataElementId}",
                 result.DataElement.Id
             );
 
-            return result;
+            existingSignDocuments.Add(result);
         }
 
-        return null;
+        return existingSignDocuments;
     }
 
     private async Task<string> StageSignDocumentDataElementBlob(
@@ -411,12 +487,20 @@ public class SigningService : ISigningService
         }
     }
 
-    private static SignDocument CreateSignDocument(Guid instanceGuid, SignRequest signRequest)
+    private static async Task<(
+        SignDocument SignDocument,
+        ServiceError ServiceError
+    )> CreateSignDocument(
+        Guid instanceGuid,
+        SignRequest signRequest,
+        DateTime signedTime,
+        Func<Guid, Task<(string FileHash, ServiceError ServiceError)>> generateSha256Hash
+    )
     {
         var signDocument = new SignDocument
         {
             InstanceGuid = instanceGuid.ToString(),
-            SignedTime = DateTime.UtcNow,
+            SignedTime = signedTime,
             SigneeInfo = new Signee
             {
                 UserId = signRequest.Signee.UserId,
@@ -426,7 +510,75 @@ public class SigningService : ISigningService
             },
         };
 
-        return signDocument;
+        foreach (
+            SignRequest.DataElementSignature dataElementSignature in signRequest.DataElementSignatures
+        )
+        {
+            (string base64Sha256Hash, ServiceError serviceError) = await generateSha256Hash(
+                Guid.Parse(dataElementSignature.DataElementId)
+            );
+            if (string.IsNullOrEmpty(base64Sha256Hash))
+            {
+                return (null, serviceError);
+            }
+
+            signDocument.DataElementSignatures.Add(
+                new SignDocument.DataElementSignature
+                {
+                    DataElementId = dataElementSignature.DataElementId,
+                    Sha256Hash = base64Sha256Hash,
+                    Signed = dataElementSignature.Signed,
+                }
+            );
+        }
+
+        signDocument.Id = Guid.NewGuid().ToString();
+        return (signDocument, null);
+    }
+
+    // LocalTest has no StageDataElementBlob: the sign document's data element is made with the sign document's id, as
+    // DataElementCreateOptions would make it, and its blob is written to a new blob version.
+    private async Task<(DataElement DataElement, string BlobVersionId)> StageSignDocument(
+        Instance instance,
+        Application application,
+        SignRequest signRequest,
+        SignDocument signDocument,
+        string createdBy,
+        CancellationToken cancellationToken
+    )
+    {
+        DataElement dataElement = DataElementHelper.CreateDataElement(
+            signRequest.SignatureDocumentDataType,
+            null,
+            instance,
+            signDocument.SignedTime,
+            "application/json",
+            $"{signRequest.SignatureDocumentDataType}.json",
+            0,
+            createdBy,
+            signRequest.GeneratedFromTask
+        );
+        dataElement.Id = signDocument.Id;
+        dataElement.Locked = true; // Lock the data element to prevent changes after signing
+
+        using var fileStream = new MemoryStream();
+        await JsonSerializer.SerializeAsync(
+            fileStream,
+            signDocument,
+            _jsonSerializerOptions,
+            cancellationToken
+        );
+
+        fileStream.Position = 0;
+        string blobVersionId = await StageSignDocumentDataElementBlob(
+            instance,
+            fileStream,
+            dataElement,
+            application.StorageAccountNumber,
+            cancellationToken
+        );
+
+        return (dataElement, blobVersionId);
     }
 
     private static bool SigneesAreEqual(Signee signee1, Signee signee2) =>

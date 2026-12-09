@@ -51,6 +51,21 @@ public interface IDataService
     );
 
     /// <summary>
+    /// Create SHA-256 hash of a blob of the given data element, in the format of
+    /// <see cref="GenerateSha256Hash(string, Guid, Guid, int?)"/>.
+    /// </summary>
+    /// <param name="org">The application owner id.</param>
+    /// <param name="dataElementId">The data element guid.</param>
+    /// <param name="blobStoragePath">The path of the blob to hash.</param>
+    /// <param name="storageAccountNumber">Storage container number for when a Storage account has more than one container.</param>
+    Task<(string FileHash, ServiceError ServiceError)> GenerateBlobSha256Hash(
+        string org,
+        Guid dataElementId,
+        string blobStoragePath,
+        int? storageAccountNumber
+    );
+
+    /// <summary>
     /// Upload file and save dataElement
     /// </summary>
     /// <param name="org">The application owner id.</param>

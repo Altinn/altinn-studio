@@ -59,7 +59,18 @@ namespace Altinn.Platform.Storage.Services
                 return (null, new ServiceError(404, $"DataElement not found, dataElementId: {dataElementId}"));
             }
 
-            using Stream filestream = await _blobRepository.ReadBlob(org, dataElement.BlobStoragePath, altinnMainVersion);
+            return await GenerateBlobSha256Hash(org, dataElementId, dataElement.BlobStoragePath, altinnMainVersion);
+        }
+
+        /// <inheritdoc/>
+        public async Task<(string FileHash, ServiceError ServiceError)> GenerateBlobSha256Hash(
+            string org,
+            Guid dataElementId,
+            string blobStoragePath,
+            int? storageAccountNumber
+        )
+        {
+            using Stream filestream = await _blobRepository.ReadBlob(org, blobStoragePath, storageAccountNumber);
             if (filestream == null || !filestream.CanRead)
             {
                 return (null, new ServiceError(404, $"Failed reading file, dataElementId: {dataElementId}"));

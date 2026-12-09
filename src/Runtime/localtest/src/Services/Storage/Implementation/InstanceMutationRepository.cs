@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
+using Altinn.Platform.Storage.Models;
 using Altinn.Platform.Storage.Repository;
 using LocalTest.Configuration;
 using Microsoft.Extensions.Options;
@@ -22,6 +23,35 @@ public sealed class InstanceMutationRepository(
 {
     private static readonly PartitionedAsyncLock _aggregateLocks = new PartitionedAsyncLock();
     private static readonly PartitionedAsyncLock _idempotencyKeyLocks = new PartitionedAsyncLock();
+    private static readonly PartitionedAsyncLock _preparedLocks = new PartitionedAsyncLock();
+
+    /// <summary>
+    /// The format of the stored <see cref="PreparedInstanceMutationPlan"/>. Change it whenever the plan record or the
+    /// shape this repository applies changes, so that plans of the earlier format read as gone instead of being
+    /// committed in a shape the repository no longer takes.
+    /// </summary>
+    private const int PreparedPlanFormat = 1;
+
+    // The types of the update properties that UpdateWithoutVersionBump reads, to restore them from a stored plan.
+    private static readonly Dictionary<string, Type> _updatePropertyTypes = new(StringComparer.Ordinal)
+    {
+        ["/contentType"] = typeof(string),
+        ["/deleteStatus"] = typeof(DeleteStatus),
+        ["/filename"] = typeof(string),
+        ["/fileScanResult"] = typeof(FileScanResult),
+        ["/blobStoragePath"] = typeof(string),
+        ["/currentBlobVersion"] = typeof(string),
+        ["/isRead"] = typeof(bool),
+        ["/lastChangedBy"] = typeof(string),
+        ["/lastChanged"] = typeof(DateTime),
+        ["/locked"] = typeof(bool),
+        ["/refs"] = typeof(List<Guid>),
+        ["/references"] = typeof(List<Reference>),
+        ["/size"] = typeof(long),
+        ["/tags"] = typeof(List<string>),
+        ["/userDefinedMetadata"] = typeof(List<KeyValueEntry>),
+        ["/metadata"] = typeof(List<KeyValueEntry>),
+    };
 
     private readonly LocalPlatformSettings _localPlatformSettings = localPlatformSettings.Value;
     private readonly IInstanceRepository _instanceRepository = instanceRepository;
@@ -62,6 +92,298 @@ public sealed class InstanceMutationRepository(
             idempotencyKey,
             cancellationToken
         );
+    }
+
+    /// <inheritdoc/>
+    public async Task<InstanceMutationApplyResult> FindCommittedMutation(
+        Guid instanceGuid,
+        int expectedInstanceVersion,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default
+    )
+    {
+        using IDisposable aggregateLock = await _aggregateLocks.Lock(instanceGuid.ToString());
+        using IDisposable idempotencyKeyLock = await _idempotencyKeyLocks.Lock(idempotencyKey);
+        if (await ReadIdempotencyRecord(idempotencyKey, cancellationToken) is null)
+        {
+            return null;
+        }
+
+        InstanceVersionResult currentVersions = await _instanceRepository.ReadVersions(
+            instanceGuid,
+            cancellationToken
+        );
+        return await TryReplayIdempotentMutation(
+            instanceGuid,
+            currentVersions,
+            expectedInstanceVersion,
+            idempotencyKey,
+            cancellationToken
+        );
+    }
+
+    /// <inheritdoc/>
+    public async Task<InstanceMutationApplyResult> Prepare(
+        Guid instanceGuid,
+        long instanceInternalId,
+        Guid preparedMutationId,
+        string preparedBy,
+        DateTime expires,
+        InstanceMutationCommit mutation,
+        IReadOnlyList<PreparedFileScan> fileScans,
+        CancellationToken cancellationToken = default
+    )
+    {
+        NormalizeMutationPayload(mutation);
+        DeleteExpiredPrepared();
+
+        // The plan is stored as the controller built it, before the check below stamps the writes.
+        IReadOnlyList<string> instanceUpdateProperties = mutation.InstanceUpdateProperties ?? [];
+        PreparedInstanceMutation prepared = new(
+            preparedMutationId,
+            instanceGuid,
+            new InstanceVersionResult(
+                mutation.ExpectedInstanceVersion
+                    ?? throw new InvalidOperationException("A prepare needs the instance version."),
+                mutation.ExpectedProcessStateVersion
+                    ?? throw new InvalidOperationException("A prepare needs the process state version.")
+            ),
+            preparedBy,
+            expires,
+            new PreparedInstanceMutationPlan(
+                [.. mutation.CreateDataElements ?? []],
+                [.. mutation.UnlistedCreateDataElements ?? []],
+                [
+                    .. (mutation.UpdateDataElements ?? []).Select(update => new PreparedDataElementUpdate(
+                        update.DataElementId,
+                        new Dictionary<string, object>(update.Properties, StringComparer.Ordinal),
+                        update.ExpectedCurrentBlobVersion,
+                        update.IgnoreLock
+                    )),
+                ],
+                [
+                    .. (mutation.DeleteDataElements ?? []).Select(delete => new PreparedDataElementDelete(
+                        delete.DataElement,
+                        delete.IgnoreLock
+                    )),
+                ],
+                [.. mutation.InstanceEvents ?? []],
+                instanceUpdateProperties.Contains(nameof(Instance.DataValues))
+                    ? mutation.InstanceUpdates.DataValues
+                    : null,
+                instanceUpdateProperties.Contains(nameof(Instance.PresentationTexts))
+                    ? mutation.InstanceUpdates.PresentationTexts
+                    : null,
+                mutation.LastChangedBy,
+                [.. (mutation.DeleteDataElements ?? []).Select(delete => Guid.Parse(delete.DataElement.Id))],
+                fileScans
+            )
+        );
+        string serializedPrepared = SerializePrepared(prepared);
+
+        (DateTime mutationLastChanged, string mutationLastChangedBy) = GetMutationStamp(mutation);
+        using IDisposable aggregateLock = await _aggregateLocks.Lock(instanceGuid.ToString());
+
+        // Storage runs the commit's function in a transaction it rolls back. LocalTest applies the mutation under the
+        // locks a commit takes, reads the instance, and puts the files back as they were.
+        Instance preview = null;
+        await _localInstanceRepository.RunWithInstanceLock(
+            mutation.InstanceUpdates,
+            () =>
+                InstanceVersionMetadataStore.Mutate(
+                    _localPlatformSettings,
+                    instanceGuid,
+                    mutation.ExpectedInstanceVersion,
+                    mutation.ExpectedProcessStateVersion,
+                    bumpInstanceVersion: false,
+                    bumpProcessStateVersion: false,
+                    async () =>
+                    {
+                        MutationSnapshot snapshot = CreateMutationSnapshot(
+                            instanceGuid,
+                            mutation.InstanceUpdates
+                        );
+                        try
+                        {
+                            await ApplyMutationUnderVersionLock(
+                                instanceGuid,
+                                instanceInternalId,
+                                mutation,
+                                mutationLastChanged,
+                                mutationLastChangedBy,
+                                instanceLockHeld: true,
+                                cancellationToken
+                            );
+                            (preview, _) = await _localInstanceRepository.GetOneWithoutLock(
+                                instanceGuid,
+                                true,
+                                cancellationToken
+                            );
+                        }
+                        finally
+                        {
+                            RestoreSnapshot(snapshot);
+                            DeleteSnapshot(snapshot);
+                        }
+                    },
+                    cancellationToken
+                )
+        );
+
+        string path = GetPreparedPath(preparedMutationId);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, serializedPrepared, cancellationToken);
+
+        return new InstanceMutationApplyResult(
+            false,
+            GetCreatedDataElementIds(mutation),
+            preview,
+            prepared.BaseVersions
+        );
+    }
+
+    /// <inheritdoc/>
+    public async Task<PreparedInstanceMutation> ReadPrepared(
+        Guid instanceGuid,
+        Guid preparedMutationId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        string path = GetPreparedPath(preparedMutationId);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        StoredPreparedMutation stored = JsonConvert.DeserializeObject<StoredPreparedMutation>(
+            await File.ReadAllTextAsync(path, cancellationToken)
+        );
+        if (stored?.Prepared is not { } prepared
+            || stored.Format != PreparedPlanFormat
+            || prepared.InstanceGuid != instanceGuid
+        )
+        {
+            return null;
+        }
+
+        return prepared with
+        {
+            Plan = prepared.Plan with
+            {
+                UpdateElements =
+                [
+                    .. prepared.Plan.UpdateElements.Select(update => update with
+                    {
+                        Properties = RestorePropertyTypes(update.Properties),
+                    }),
+                ],
+            },
+        };
+    }
+
+    /// <inheritdoc/>
+    public async Task DeletePrepared(
+        Guid instanceGuid,
+        Guid preparedMutationId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (await ReadPrepared(instanceGuid, preparedMutationId, cancellationToken) is not null)
+        {
+            File.Delete(GetPreparedPath(preparedMutationId));
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<InstanceMutationApplyResult> CommitPrepared(
+        Instance instance,
+        long instanceInternalId,
+        PreparedInstanceMutation prepared,
+        ProcessState claimedProcess,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default
+    )
+    {
+        // Storage reads, applies and removes the prepared mutation in one transaction, so a second commit of it under
+        // another key finds it gone. LocalTest holds a lock on the prepared mutation for the same.
+        using IDisposable preparedLock = await _preparedLocks.Lock(prepared.Id);
+        Guid instanceGuid = prepared.InstanceGuid;
+        PreparedInstanceMutation current = await ReadPrepared(instanceGuid, prepared.Id, cancellationToken);
+        if (current is null)
+        {
+            throw new PreparedInstanceMutationNotFoundException();
+        }
+
+        if (current.Expires <= DateTime.UtcNow)
+        {
+            throw new PreparedInstanceMutationExpiredException();
+        }
+
+        PreparedInstanceMutationPlan plan = current.Plan;
+        List<string> instanceUpdateProperties = [];
+        if (plan.PresentationTexts?.Count > 0)
+        {
+            instanceUpdateProperties.Add(nameof(Instance.PresentationTexts));
+        }
+
+        if (plan.DataValues?.Count > 0)
+        {
+            instanceUpdateProperties.Add(nameof(Instance.DataValues));
+        }
+
+        if (claimedProcess is not null)
+        {
+            instanceUpdateProperties.Add(nameof(Instance.Process));
+        }
+
+        Instance instanceUpdates = new()
+        {
+            Id = instance.Id,
+            InstanceOwner = instance.InstanceOwner,
+            Org = instance.Org,
+            AppId = instance.AppId,
+            Created = instance.Created,
+            Process = claimedProcess ?? instance.Process,
+            PresentationTexts = plan.PresentationTexts,
+            DataValues = plan.DataValues,
+        };
+
+        InstanceMutationApplyResult result = await Apply(
+            instanceGuid,
+            instanceInternalId,
+            new InstanceMutationCommit(
+                plan.CreateElements,
+                [
+                    .. plan.UpdateElements.Select(update => new InstanceMutationDataElementUpdate(
+                        update.DataElementId,
+                        update.Properties,
+                        update.ExpectedCurrentBlobVersion,
+                        update.IgnoreLock
+                    )),
+                ],
+                [
+                    .. plan.DeleteElements.Select(delete => new InstanceMutationDataElementDelete(
+                        delete.DataElement,
+                        delete.IgnoreLock
+                    )),
+                ],
+                instanceUpdates,
+                instanceUpdateProperties,
+                current.BaseVersions.InstanceVersion,
+                current.BaseVersions.ProcessStateVersion,
+                claimedProcess,
+                plan.Events,
+                idempotencyKey,
+                // The prepared writes are the preparer's, so the commit records them as theirs, at its own time.
+                DateTime.UtcNow,
+                plan.LastChangedBy,
+                plan.UnlistedCreateElements
+            ),
+            cancellationToken
+        );
+
+        File.Delete(GetPreparedPath(prepared.Id));
+        return result;
     }
 
     public async Task<InstanceMutationApplyResult> Apply(
@@ -200,7 +522,7 @@ public sealed class InstanceMutationRepository(
 
     private static bool HasStoredInstanceUpdate(InstanceMutationCommit mutation) =>
         HasInstanceUpdate(mutation)
-        || mutation.CreateDataElements?.Count > 0
+        || GetAllCreateDataElements(mutation).Count > 0
         || mutation.UpdateDataElements?.Count > 0
         || mutation.DeleteDataElements?.Count > 0
         || HasExplicitMutationStamp(mutation);
@@ -294,7 +616,7 @@ public sealed class InstanceMutationRepository(
 
         try
         {
-            foreach (DataElement dataElement in mutation.CreateDataElements ?? [])
+            foreach (DataElement dataElement in GetAllCreateDataElements(mutation))
             {
                 StampDataElement(dataElement, mutationLastChanged, mutationLastChangedBy);
                 await _localDataRepository.CreateWithoutVersionBump(
@@ -403,7 +725,7 @@ public sealed class InstanceMutationRepository(
             );
         }
 
-        ApplyReadStatusTransitions(instanceUpdates, mutation.CreateDataElements ?? []);
+        ApplyReadStatusTransitions(instanceUpdates, GetAllCreateDataElements(mutation));
 
         await _localInstanceRepository.UpdateWithoutVersionBumpUnderExistingLock(
             instanceUpdates,
@@ -595,7 +917,7 @@ public sealed class InstanceMutationRepository(
 
     private static void NormalizeMutationPayload(InstanceMutationCommit mutation)
     {
-        foreach (DataElement dataElement in mutation.CreateDataElements ?? [])
+        foreach (DataElement dataElement in GetAllCreateDataElements(mutation))
         {
             if (dataElement.Created is { } created)
             {
@@ -783,6 +1105,11 @@ public sealed class InstanceMutationRepository(
     private static IReadOnlyList<string> GetCreatedDataElementIds(
         InstanceMutationCommit mutation
     ) => [.. (mutation.CreateDataElements ?? []).Select(dataElement => dataElement.Id)];
+
+    // An unlisted create, such as a sign document, is left out of the ids that callers match to their creates.
+    private static IReadOnlyList<DataElement> GetAllCreateDataElements(
+        InstanceMutationCommit mutation
+    ) => [.. mutation.CreateDataElements ?? [], .. mutation.UnlistedCreateDataElements ?? []];
 
     private string GetInstancePath(Instance instance) =>
         Path.Combine(GetInstanceFolder() + instance.Id.Replace("/", "_") + ".json");
@@ -1128,6 +1455,64 @@ public sealed class InstanceMutationRepository(
             );
         }
     }
+
+    // Storage removes expired prepared mutations with its scheduled cleanup. LocalTest has none, so a prepare removes
+    // them.
+    private void DeleteExpiredPrepared()
+    {
+        string folder = GetPreparedFolder();
+        if (!Directory.Exists(folder))
+        {
+            return;
+        }
+
+        foreach (string path in Directory.GetFiles(folder, "*.json"))
+        {
+            try
+            {
+                StoredPreparedMutation stored = JsonConvert.DeserializeObject<StoredPreparedMutation>(
+                    File.ReadAllText(path)
+                );
+                if (stored?.Prepared is null || stored.Prepared.Expires <= DateTime.UtcNow)
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or JsonException)
+            {
+                _logger.LogWarning(exception, "Could not sweep the prepared mutation {Path}.", path);
+            }
+        }
+    }
+
+    private static string SerializePrepared(PreparedInstanceMutation prepared) =>
+        JsonConvert.SerializeObject(new StoredPreparedMutation(PreparedPlanFormat, prepared));
+
+    private static Dictionary<string, object> RestorePropertyTypes(Dictionary<string, object> properties)
+    {
+        Dictionary<string, object> restored = new(StringComparer.Ordinal);
+        foreach ((string name, object value) in properties)
+        {
+            restored[name] =
+                value is not null && _updatePropertyTypes.TryGetValue(name, out Type type)
+                    ? Newtonsoft.Json.Linq.JToken.FromObject(value).ToObject(type)
+                    : value;
+        }
+
+        return restored;
+    }
+
+    private string GetPreparedPath(Guid preparedMutationId) =>
+        Path.Combine(GetPreparedFolder(), $"{preparedMutationId}.json");
+
+    private string GetPreparedFolder() =>
+        Path.Combine(
+            _localPlatformSettings.LocalTestingStorageBasePath
+                + _localPlatformSettings.DocumentDbFolder,
+            ".preparedmutations"
+        );
+
+    private sealed record StoredPreparedMutation(int Format, PreparedInstanceMutation Prepared);
 
     private sealed record InstanceMutationIdempotencyRecord(
         Guid InstanceGuid,

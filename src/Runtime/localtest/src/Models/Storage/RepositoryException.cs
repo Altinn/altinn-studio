@@ -142,3 +142,27 @@ public sealed class ProcessStateVersionMismatchException : StorageVersionMismatc
             currentProcessStateVersion
         ) { }
 }
+
+/// <summary>
+/// Exception thrown when a prepared instance mutation does not exist for the instance.
+/// </summary>
+public sealed class PreparedInstanceMutationNotFoundException : RepositoryException
+{
+    /// <summary>
+    /// Create PreparedInstanceMutationNotFoundException with the not found status.
+    /// </summary>
+    public PreparedInstanceMutationNotFoundException()
+        : base("The prepared mutation was not found.", HttpStatusCode.NotFound) { }
+}
+
+/// <summary>
+/// Exception thrown when a prepared instance mutation has expired.
+/// </summary>
+public sealed class PreparedInstanceMutationExpiredException : RepositoryException
+{
+    /// <summary>
+    /// Create PreparedInstanceMutationExpiredException with the gone status.
+    /// </summary>
+    public PreparedInstanceMutationExpiredException()
+        : base("The prepared mutation has expired.", HttpStatusCode.Gone) { }
+}

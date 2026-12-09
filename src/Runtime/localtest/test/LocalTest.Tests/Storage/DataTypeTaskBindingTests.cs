@@ -1261,7 +1261,8 @@ public sealed class DataTypeTaskBindingTests
                 authorization,
                 Mock.Of<IClaimsPrincipalProvider>(provider => provider.GetUser() == httpContext.User),
                 settings
-            )
+            ),
+            Mock.Of<ISigningService>()
         )
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
