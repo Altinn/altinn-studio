@@ -650,7 +650,7 @@ internal static class V8Tov9Upgrade
                     )
             );
             return ReportMigrationResult(
-                await migration.MigrateAsync(cancellationToken),
+                await migration.Migrate(cancellationToken),
                 cleanText: "The app references neither Altinn.Codelists nor Altinn.FileAnalyzers",
                 cleanStatus: UpgradeMessageStatus.Skip
             );

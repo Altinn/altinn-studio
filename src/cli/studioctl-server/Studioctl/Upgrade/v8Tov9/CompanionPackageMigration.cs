@@ -39,7 +39,7 @@ internal sealed class CompanionPackageMigration
         _resolveLatestVersion = resolveLatestVersion;
     }
 
-    public async Task<MigrationResult> MigrateAsync(CancellationToken cancellationToken)
+    public async Task<MigrationResult> Migrate(CancellationToken cancellationToken)
     {
         var messages = new List<UpgradeMessage>();
         var checks = new ProjectChecks.ProjectChecks(_projectFile);
@@ -50,46 +50,55 @@ internal sealed class CompanionPackageMigration
             cancellationToken.ThrowIfCancellationRequested();
             var own = checks.PackageReferenceVersions(id);
             var inherited = checks.InheritedPackageReferenceVersions(id);
-            var outdated = own.OfType<string>().Where(version => Classify(version, minimum) == State.Outdated).ToList();
-            var unreadable = own.Any(version => Classify(version, minimum) == State.Unreadable);
-            var outdatedInherited = inherited.Any(version => Classify(version, minimum) != State.Current);
-            if (outdated.Count == 0 && !unreadable && !outdatedInherited)
-            {
-                foreach (var version in own.Concat(inherited).OfType<string>().Distinct(StringComparer.Ordinal))
-                    messages.Add(new UpgradeMessage($"{id} is already on {version}", UpgradeMessageStatus.Skip));
-                continue;
-            }
-
-            var latest = await _resolveLatestVersion(id, minimum, cancellationToken);
-            var target = latest ?? $"{minimum} or later";
             var reason = $"Releases before {minimum} do not work with Altinn.App v{_targetMajorVersion}.";
-            if (outdated.Count > 0 && latest is not null)
+            var outdated = own.OfType<string>().Where(version => Classify(version, minimum) == State.Outdated).ToList();
+            var outdatedInherited = inherited.Any(version => Classify(version, minimum) == State.Outdated);
+            if (outdated.Count > 0 || outdatedInherited)
             {
-                var replaced = await rewriter.ReplacePackageReferenceVersions(
-                    id,
-                    latest,
-                    version => Classify(version, minimum) == State.Outdated,
-                    cancellationToken
-                );
-                messages.Ok(
-                    $"{id} moved from {string.Join(", ", replaced.Distinct(StringComparer.Ordinal))} to {latest}"
-                );
-            }
-            else if (outdated.Count > 0)
-            {
-                messages.Todo(
-                    $"Move {id} from {string.Join(", ", outdated.Distinct(StringComparer.Ordinal))} to {target}. "
-                        + $"The app's NuGet sources have no such release. {reason}"
-                );
+                var latest = await _resolveLatestVersion(id, minimum, cancellationToken);
+                var target = latest ?? $"{minimum} or later";
+                if (outdated.Count > 0 && latest is not null)
+                {
+                    var replaced = await rewriter.ReplacePackageReferenceVersions(
+                        id,
+                        latest,
+                        version => Classify(version, minimum) == State.Outdated,
+                        cancellationToken
+                    );
+                    messages.Ok(
+                        $"{id} moved from {string.Join(", ", replaced.Distinct(StringComparer.Ordinal))} to {latest}"
+                    );
+                }
+                else if (outdated.Count > 0)
+                {
+                    messages.Todo(
+                        $"Move {id} from {string.Join(", ", outdated.Distinct(StringComparer.Ordinal))} to {target}. "
+                            + $"The app's NuGet sources have no such release. {reason}"
+                    );
+                }
+
+                if (outdatedInherited)
+                    messages.Todo($"Set {id} to {target} in Directory.Build.props. {reason}");
             }
 
-            if (unreadable)
-                messages.Todo(
-                    $"Make sure {id} resolves to {target}: the upgrade cannot tell which version {projectFileName} gives it. {reason}"
-                );
+            foreach (
+                var version in own.Concat(inherited)
+                    .OfType<string>()
+                    .Where(version => Classify(version, minimum) == State.Current)
+                    .Distinct(StringComparer.Ordinal)
+            )
+                messages.Add(new UpgradeMessage($"{id} is already on {version}", UpgradeMessageStatus.Skip));
 
-            if (outdatedInherited)
-                messages.Todo($"Set {id} to {target} in Directory.Build.props. {reason}");
+            // The developer may already have set such a version right, and ALTINNAPP0605 fails the build if not, so
+            // this is not a to-do that would keep every later run from finishing cleanly.
+            foreach (var (file, versions) in new[] { (projectFileName, own), ("Directory.Build.props", inherited) })
+            {
+                if (versions.Any(version => Classify(version, minimum) == State.Unreadable))
+                    messages.Warn(
+                        $"The upgrade cannot tell which version of {id} {file} gives the app. {reason} "
+                            + "The build fails with ALTINNAPP0605 if the app gets one."
+                    );
+            }
         }
 
         return new MigrationResult(messages);

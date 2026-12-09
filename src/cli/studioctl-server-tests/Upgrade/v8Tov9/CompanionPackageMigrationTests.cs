@@ -40,7 +40,7 @@ public sealed class CompanionPackageMigrationTests : IDisposable
                     packageId == "Altinn.Codelists" ? LatestCodelists : LatestFileAnalyzers
                 );
             }
-        ).MigrateAsync(TestContext.Current.CancellationToken);
+        ).Migrate(TestContext.Current.CancellationToken);
 
     private string? VersionOf(string packageId) =>
         XDocument
@@ -153,7 +153,7 @@ public sealed class CompanionPackageMigrationTests : IDisposable
     [Theory]
     [InlineData("<PackageReference Include=\"Altinn.FileAnalyzers\" />")]
     [InlineData("<PackageReference Include=\"Altinn.FileAnalyzers\" Version=\"$(FileAnalyzersVersion)\" />")]
-    public async Task VersionTheUpgradeCannotReadIsKeptAndNamesTheVersionToUse(string reference)
+    public async Task VersionTheUpgradeCannotReadIsKeptWithAWarningThatLetsTheUpgradeFinish(string reference)
     {
         var project = WriteProject(reference);
         var original = _app.ReadBytes("App.csproj");
@@ -161,11 +161,41 @@ public sealed class CompanionPackageMigrationTests : IDisposable
         var result = await Migrate(project);
 
         Assert.Equal(original, _app.ReadBytes("App.csproj"));
-        var todo = Assert.Single(result.Todos);
-        Assert.Contains(
-            $"Make sure Altinn.FileAnalyzers resolves to {LatestFileAnalyzers}",
-            todo,
+        Assert.Empty(_lookups);
+        Assert.False(result.RequiresManualFollowUp);
+        var warning = Assert.Single(result.Messages);
+        Assert.Equal(UpgradeMessageStatus.Warning, warning.Status);
+        Assert.StartsWith(
+            "The upgrade cannot tell which version of Altinn.FileAnalyzers App.csproj gives the app.",
+            warning.Text,
             StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task ReferenceInsideAChooseIsMoved()
+    {
+        var project = _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <Choose>
+                <When Condition="'$(Configuration)' == 'Debug'">
+                  <ItemGroup>
+                    <PackageReference Include="Altinn.Codelists" Version="8.0.3" />
+                  </ItemGroup>
+                </When>
+              </Choose>
+            </Project>
+            """
+        );
+
+        var result = await Migrate(project);
+
+        Assert.Equal(LatestCodelists, VersionOf("Altinn.Codelists"));
+        Assert.Equal(
+            [new UpgradeMessage($"Altinn.Codelists moved from 8.0.3 to {LatestCodelists}", UpgradeMessageStatus.Ok)],
+            result.Messages
         );
     }
 
@@ -193,5 +223,27 @@ public sealed class CompanionPackageMigrationTests : IDisposable
             );
         else
             Assert.Empty(_lookups);
+    }
+
+    [Fact]
+    public async Task ReferenceWithoutAVersionInDirectoryBuildPropsGetsAWarningForThatFile()
+    {
+        _app.Write(
+            "Directory.Build.props",
+            "<Project><ItemGroup><PackageReference Include=\"Altinn.Codelists\" /></ItemGroup></Project>"
+        );
+        var project = WriteProject("");
+
+        var result = await Migrate(project);
+
+        Assert.Empty(_lookups);
+        Assert.False(result.RequiresManualFollowUp);
+        var warning = Assert.Single(result.Messages);
+        Assert.Equal(UpgradeMessageStatus.Warning, warning.Status);
+        Assert.StartsWith(
+            "The upgrade cannot tell which version of Altinn.Codelists Directory.Build.props gives the app.",
+            warning.Text,
+            StringComparison.Ordinal
+        );
     }
 }

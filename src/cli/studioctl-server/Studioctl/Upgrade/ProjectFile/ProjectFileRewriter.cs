@@ -216,8 +216,8 @@ internal sealed class ProjectFileRewriter
 
     /// <summary>
     /// Sets <paramref name="version"/> on each <c>PackageReference</c> to <paramref name="packageName"/> whose own
-    /// <c>Version</c> <paramref name="replace"/> selects. A reference without a <c>Version</c> of its own, as under
-    /// central package management, is kept as it is.
+    /// <c>Version</c> <paramref name="replace"/> selects, also inside a <c>Choose</c>. A reference without a
+    /// <c>Version</c> of its own, as under central package management, is kept as it is.
     /// </summary>
     /// <returns>The versions that were replaced.</returns>
     public async Task<IReadOnlyList<string>> ReplacePackageReferenceVersions(
@@ -228,7 +228,10 @@ internal sealed class ProjectFileRewriter
     )
     {
         var replaced = new List<string>();
-        var attributes = (GetPackageReferenceElement(packageName) ?? [])
+        var attributes = _doc.Descendants("PackageReference")
+            .Where(element =>
+                string.Equals(element.Attribute("Include")?.Value, packageName, StringComparison.OrdinalIgnoreCase)
+            )
             .Select(element => element.Attribute("Version"))
             .OfType<XAttribute>();
         foreach (var attribute in attributes)

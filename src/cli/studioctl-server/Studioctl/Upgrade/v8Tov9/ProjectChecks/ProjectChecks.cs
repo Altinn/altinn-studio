@@ -120,8 +120,8 @@ internal sealed class ProjectChecks
     }
 
     /// <summary>
-    /// The <c>Version</c> of each <c>PackageReference</c> to <paramref name="packageId"/> in the project file, or null
-    /// for a reference without one, as under central package management.
+    /// The <c>Version</c> of each <c>PackageReference</c> to <paramref name="packageId"/> in the project file, also inside
+    /// a <c>Choose</c>, or null for a reference without one, as under central package management.
     /// </summary>
     public IReadOnlyList<string?> PackageReferenceVersions(string packageId) => PackageVersions(_doc, packageId);
 
@@ -130,7 +130,7 @@ internal sealed class ProjectChecks
         PackageVersions(_directoryBuildProps, packageId);
 
     private static List<string?> PackageVersions(XDocument? document, string packageId) =>
-        (document?.Root?.Elements("ItemGroup").Elements("PackageReference") ?? [])
+        (document?.Descendants("PackageReference") ?? [])
             .Where(reference =>
                 string.Equals(reference.Attribute("Include")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
             )
