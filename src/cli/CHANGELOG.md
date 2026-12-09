@@ -12,7 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
-- `studioctl doctor` no longer passes a .NET SDK the app cannot build with. In an app, it checks the SDK the app's `global.json` or target framework needs and names that version, also in `--json` under `prerequisites.dotnetRequirement`. Elsewhere, it states that v8 apps need SDK 8.0 and v9 apps SDK 11.0. ([#21880](https://github.com/Altinn/altinn-studio/issues/21880))
+- `studioctl doctor` no longer passes a .NET SDK the app cannot build with. In an app, it names the SDK the app's `global.json` or target framework needs, also under `prerequisites.dotnetRequirement` in `--json`, and warns when the framework is unclear. It runs no SDK that `global.json` selects from `sdk.paths`. Elsewhere, it states that v8 apps need SDK 8.0, v9 apps 11.0. ([#21880](https://github.com/Altinn/altinn-studio/issues/21880))
 - `studioctl run` no longer prints "App ready" when the local environment is not running. It stops the app and fails with "localtest is not reachable: run 'studioctl env up'", after waiting up to 10 seconds for a Localtest that is starting. ([#21880](https://github.com/Altinn/altinn-studio/issues/21880))
 
 ## [0.1.0-preview.36] - 2026-12-08

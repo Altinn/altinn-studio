@@ -310,9 +310,10 @@ func TestRenderDoctorDotnet_OutsideAnApp_FailsAnSDKOlderThanAnyAppNeeds(t *testi
 
 func TestRenderDoctorDotnet_OutsideAnApp_TellsWhyThereIsNoVersion(t *testing.T) {
 	tests := map[error]string{
-		doctorsvc.ErrDotnetNotFound: "  [error] .NET SDK        not found",
-		doctorsvc.ErrDotnetSDKPaths: "  [error] .NET SDK        not checked: global.json selects SDKs from sdk.paths",
-		errDotnetExited:             "  [error] .NET SDK        dotnet --version failed",
+		doctorsvc.ErrDotnetNotFound:             "  [error] .NET SDK        not found",
+		doctorsvc.ErrDotnetSDKPaths:             "  [error] .NET SDK        not checked: global.json selects SDKs from sdk.paths",
+		doctorsvc.ErrDotnetGlobalJSONUnreadable: "  [error] .NET SDK        not checked: could not read global.json",
+		errDotnetExited:                         "  [error] .NET SDK        dotnet --version failed",
 	}
 	for dotnetErr, want := range tests {
 		got := renderDoctorDotnet(t, &doctorsvc.Prerequisites{
@@ -322,6 +323,26 @@ func TestRenderDoctorDotnet_OutsideAnApp_TellsWhyThereIsNoVersion(t *testing.T) 
 		if len(got) != 2 || got[0] != want {
 			t.Errorf("rendered lines for %v = %q, want %q", dotnetErr, got, want)
 		}
+	}
+}
+
+func TestRenderDoctorDotnet_InsideAnAppWithAnUnknownFramework_WarnsAndNamesWhatEachAppVersionNeeds(t *testing.T) {
+	got := renderDoctorDotnet(t, &doctorsvc.Prerequisites{
+		DotnetValue: "10.0.400",
+		DotnetRequirement: &doctorsvc.DotnetRequirement{
+			Project:                "/apps/ttd/app/App/App.csproj",
+			TargetFrameworkUnknown: "set under a condition",
+		},
+		DotnetErr: doctorsvc.ErrDotnetTargetFrameworkUnknown,
+		Dotnet:    doctorsvc.Check{Error: "could not tell which framework the app targets", OK: false},
+	})
+
+	want := []string{
+		"  [error] .NET SDK        WARN: 10.0.400, app's target framework unknown: set under a condition",
+		"                          v8 apps need 8.0+, v9 apps need 11.0+",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("rendered lines =\n%q\nwant\n%q", got, want)
 	}
 }
 

@@ -224,10 +224,11 @@ func (c *DoctorCommand) renderDoctorPrerequisitesSection(table *ui.Table, prereq
 }
 
 // renderDoctorDotnetPrerequisite states the SDK dotnet selects. Inside an app it states what the app needs next to
-// it; outside one it names the SDK each app version needs, since doctor cannot tell which app comes next.
+// it. Outside one, or where doctor cannot tell which framework the app targets, it names the SDK each app version
+// needs instead.
 func (c *DoctorCommand) renderDoctorDotnetPrerequisite(table *ui.Table, prerequisites *doctorsvc.Prerequisites) {
 	requirement := prerequisites.DotnetRequirement
-	if requirement != nil {
+	if requirement != nil && requirement.TargetFramework != "" {
 		doctorKeyValueStatus(table, prerequisites.Dotnet.OK, ".NET SDK", doctorAppDotnetValue(prerequisites))
 		return
 	}
@@ -237,6 +238,8 @@ func (c *DoctorCommand) renderDoctorDotnetPrerequisite(table *ui.Table, prerequi
 	case prerequisites.Dotnet.OK:
 	case value == "":
 		value = doctorDotnetMissingValue(prerequisites)
+	case errors.Is(prerequisites.DotnetErr, doctorsvc.ErrDotnetTargetFrameworkUnknown) && requirement != nil:
+		value = "WARN: " + value + ", app's target framework unknown: " + requirement.TargetFrameworkUnknown
 	default:
 		value += " (" + doctorsvc.DotnetSDKForV8Apps + "+ required)"
 	}
@@ -253,6 +256,8 @@ func doctorDotnetMissingValue(prerequisites *doctorsvc.Prerequisites) string {
 	switch {
 	case errors.Is(err, doctorsvc.ErrDotnetSDKPaths):
 		return "not checked: global.json selects SDKs from sdk.paths"
+	case errors.Is(err, doctorsvc.ErrDotnetGlobalJSONUnreadable):
+		return "not checked: could not read global.json"
 	case errors.Is(err, doctorsvc.ErrDotnetNoGlobalJSONMatch) && requirement != nil:
 		return "none matches global.json (" + requirement.SDKVersion + ", rollForward " + requirement.RollForward + ")"
 	case err == nil, errors.Is(err, doctorsvc.ErrDotnetNotFound):
@@ -262,14 +267,12 @@ func doctorDotnetMissingValue(prerequisites *doctorsvc.Prerequisites) string {
 	}
 }
 
+// doctorAppDotnetValue states the SDK dotnet selects for an app whose target framework doctor knows.
 func doctorAppDotnetValue(prerequisites *doctorsvc.Prerequisites) string {
 	requirement := prerequisites.DotnetRequirement
-	need := ""
-	if requirement.TargetFramework != "" {
-		need = "app targets " + requirement.TargetFramework
-		if !prerequisites.Dotnet.OK {
-			need += ", needs " + requirement.MinimumSDK + "+"
-		}
+	need := "app targets " + requirement.TargetFramework
+	if !prerequisites.Dotnet.OK {
+		need += ", needs " + requirement.MinimumSDK + "+"
 	}
 
 	value := prerequisites.DotnetValue
@@ -280,9 +283,6 @@ func doctorAppDotnetValue(prerequisites *doctorsvc.Prerequisites) string {
 		}
 	case !prerequisites.Dotnet.OK && requirement.SDKVersion != "":
 		value += " from global.json"
-	}
-	if need == "" {
-		return value
 	}
 	return value + " (" + need + ")"
 }

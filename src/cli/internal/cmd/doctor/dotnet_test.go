@@ -300,55 +300,215 @@ func TestReadDotnetRequirement_ReadsATargetFrameworkFromDirectoryBuildProps(t *t
 	}
 }
 
-func TestReadDotnetRequirement_LeavesATargetFrameworkThatDependsOnTheBuildUnknown(t *testing.T) {
-	projects := map[string]string{
-		"set for Release only": `<Project>
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <TargetFramework>net11.0</TargetFramework>
-  </PropertyGroup>
-</Project>`,
-		"set in a Choose": `<Project>
+// noDotnet returns a service that fails the test if it runs dotnet.
+func noDotnet(t *testing.T) *Service {
+	t.Helper()
+	return &Service{
+		debugf: func(string, ...any) {},
+		versionOutput: func(context.Context, string, ...string) ([]byte, error) {
+			t.Fatal("dotnet --version ran")
+			return nil, errUnexpectedTool
+		},
+		dotnetVersionIn: func(context.Context, string) ([]byte, error) {
+			t.Fatal("dotnet --version ran")
+			return nil, errUnexpectedTool
+		},
+	}
+}
+
+func TestProbeDotnet_InsideAnApp_ReportsAFrameworkDoctorCannotTellAsUnknown(t *testing.T) {
+	const plainProject = `<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+</Project>`
+	tests := []struct {
+		files map[string]string
+		name  string
+	}{
+		{name: "set for Release only", files: map[string]string{"App/App.csproj": `<Project>
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'"><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+</Project>`}},
+		{name: "set for Debug only", files: map[string]string{"App/App.csproj": `<Project>
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <PropertyGroup><TargetFramework Condition="'$(Configuration)' == 'Debug'">net11.0</TargetFramework></PropertyGroup>
+</Project>`}},
+		{name: "set in a Choose", files: map[string]string{"App/App.csproj": `<Project>
   <Choose>
     <When Condition="'$(OS)' == 'Windows_NT'"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></When>
     <Otherwise><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Otherwise>
   </Choose>
-</Project>`,
-		"set through a property": `<Project>
-  <PropertyGroup>
-    <TargetFramework>$(AppTargetFramework)</TargetFramework>
-  </PropertyGroup>
-</Project>`,
+</Project>`}},
+		{name: "set through a property", files: map[string]string{"App/App.csproj": `<Project>
+  <PropertyGroup><TargetFramework>$(AppTargetFramework)</TargetFramework></PropertyGroup>
+</Project>`}},
+		{name: "an import after it", files: map[string]string{"App/App.csproj": `<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <Import Project="framework.props" />
+</Project>`}},
+		{name: "a third-party MSBuild SDK", files: map[string]string{"App/App.csproj": `<Project Sdk="Some.Sdk/1.0.0">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+</Project>`}},
+		{name: "Directory.Build.props imports another file", files: map[string]string{
+			"App/App.csproj":        plainProject,
+			"Directory.Build.props": `<Project><Import Project="../Directory.Build.props" /></Project>`,
+		}},
+		{name: "Directory.Build.targets sets it", files: map[string]string{
+			"App/App.csproj":          plainProject,
+			"Directory.Build.targets": `<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>`,
+		}},
+		{
+			name:  "set nowhere doctor reads",
+			files: map[string]string{"App/App.csproj": `<Project Sdk="Microsoft.NET.Sdk.Web" />`},
+		},
 	}
-	for name, project := range projects {
-		t.Run(name, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeTestFile(t, filepath.Join(root, "App", "App.csproj"), project)
-			writeTestFile(t, filepath.Join(root, "Directory.Build.props"), `<Project>
-  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
-</Project>`)
+			for name, content := range tt.files {
+				writeTestFile(t, filepath.Join(root, filepath.FromSlash(name)), content)
+			}
+
+			value, requirement, err := dotnetService(t, sdk10, nil).probeDotnet(t.Context(), foundApp(root))
+			if !errors.Is(err, ErrDotnetTargetFrameworkUnknown) {
+				t.Fatalf("probeDotnet() error = %v, want %v", err, ErrDotnetTargetFrameworkUnknown)
+			}
+			if value != sdk10 || requirement == nil || requirement.TargetFramework != "" ||
+				requirement.TargetFrameworkUnknown == "" {
+				t.Fatalf("probeDotnet() = %q, %#v; want the SDK and why the framework is unknown", value, requirement)
+			}
+		})
+	}
+}
+
+func TestProbeDotnet_InsideAnAppWithAnUnknownFramework_FailsAnSDKOlderThanAnyAppNeeds(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "App", "App.csproj"), `<Project Sdk="Microsoft.NET.Sdk.Web" />`)
+
+	_, _, err := dotnetService(t, "7.0.410", nil).probeDotnet(t.Context(), foundApp(root))
+	if !errors.Is(err, errDotnetVersionTooOld) {
+		t.Fatalf("probeDotnet() error = %v, want %v", err, errDotnetVersionTooOld)
+	}
+}
+
+func TestReadDotnetRequirement_TakesTheLastValueMSBuildSets(t *testing.T) {
+	tests := []struct {
+		files map[string]string
+		name  string
+		want  string
+	}{
+		{name: "set twice in the project", want: "net10.0", files: map[string]string{"App/App.csproj": `<Project>
+  <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+</Project>`}},
+		{name: "project over Directory.Build.props", want: "net10.0", files: map[string]string{
+			"App/App.csproj":        `<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>`,
+			"Directory.Build.props": `<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>`,
+		}},
+		{
+			name: "TargetFrameworks from Directory.Build.props over TargetFramework",
+			want: net11,
+			files: map[string]string{
+				"App/App.csproj":        `<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>`,
+				"Directory.Build.props": `<Project><PropertyGroup><TargetFrameworks>net8.0;net11.0</TargetFrameworks></PropertyGroup></Project>`,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			for name, content := range tt.files {
+				writeTestFile(t, filepath.Join(root, filepath.FromSlash(name)), content)
+			}
 
 			requirement, err := readDotnetRequirement(root)
 			if err != nil {
 				t.Fatalf("readDotnetRequirement() error = %v", err)
 			}
-			if requirement.TargetFramework != "" || requirement.MinimumSDK != "" {
-				t.Fatalf("readDotnetRequirement() = %#v, want no target framework", *requirement)
-			}
-
-			svc := &Service{
-				debugf: func(string, ...any) {},
-				versionOutput: func(context.Context, string, ...string) ([]byte, error) {
-					return []byte(sdk10), nil
-				},
-			}
-			value, requirement, err := svc.probeDotnet(t.Context(), foundApp(root))
-			if err != nil || value != sdk10 || requirement != nil {
-				t.Fatalf("probeDotnet() = %q, %#v, %v; want the general check", value, requirement, err)
+			if requirement.TargetFramework != tt.want {
+				t.Fatalf("readDotnetRequirement() = %#v, want %s", *requirement, tt.want)
 			}
 		})
+	}
+}
+
+func TestProbeDotnet_InsideAnApp_DoesNotRunDotnetForAGlobalJSONItReadsDifferentlyFromDotnet(t *testing.T) {
+	tests := []struct {
+		wantErr    error
+		name       string
+		globalJSON string
+	}{
+		{
+			name:       "comments",
+			globalJSON: "{ // local SDK\n  \"sdk\": { /* here */ \"paths\": [\".dotnet\"] } }",
+			wantErr:    ErrDotnetSDKPaths,
+		},
+		{
+			name:       "text after the object",
+			globalJSON: `{"sdk":{"paths":[".dotnet"]}} not json`,
+			wantErr:    ErrDotnetSDKPaths,
+		},
+		{
+			name:       "a later sdk member that only names the installation",
+			globalJSON: `{"sdk":{"paths":[".dotnet"]},"sdk":{"paths":["$host$"]}}`,
+			wantErr:    ErrDotnetSDKPaths,
+		},
+		{name: "other letter case", globalJSON: `{"SDK":{"Paths":[".dotnet"]}}`, wantErr: ErrDotnetSDKPaths},
+		{name: "spaces around $host$", globalJSON: `{"sdk":{"paths":[" $host$ "]}}`, wantErr: ErrDotnetSDKPaths},
+		{name: "an escaped member name", globalJSON: `{"sdk":{"pa\u0074hs":[".dotnet"]}}`, wantErr: ErrDotnetSDKPaths},
+		{
+			name:       "a byte order mark",
+			globalJSON: "\xef\xbb\xbf" + `{"sdk":{"paths":[".dotnet"]}}`,
+			wantErr:    ErrDotnetSDKPaths,
+		},
+		{name: "paths that are not a list", globalJSON: `{"sdk":{"paths":".dotnet"}}`, wantErr: ErrDotnetSDKPaths},
+		{
+			name:       "a trailing comma",
+			globalJSON: `{"sdk":{"paths":[".dotnet"],}}`,
+			wantErr:    ErrDotnetGlobalJSONUnreadable,
+		},
+		{name: "a comment that is not closed", globalJSON: `{"sdk":{} /* `, wantErr: ErrDotnetGlobalJSONUnreadable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := writeTestApp(t)
+			writeTestFile(t, filepath.Join(root, "global.json"), tt.globalJSON)
+
+			_, requirement, err := noDotnet(t).probeDotnet(t.Context(), foundApp(root))
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("probeDotnet() error = %v, want %v", err, tt.wantErr)
+			}
+			if requirement == nil || requirement.GlobalJSON != filepath.Join(root, "global.json") {
+				t.Fatalf("probeDotnet() requirement = %#v, want the global.json", requirement)
+			}
+		})
+	}
+}
+
+func TestReadDotnetRequirement_ReadsAGlobalJSONWithCommentsAsDotnetDoes(t *testing.T) {
+	root := writeTestApp(t)
+	writeTestFile(t, filepath.Join(root, "global.json"), "\xef\xbb\xbf"+`{
+  // The SDK the app builds with.
+  "sdk": { "version": "11.0.100", /* and newer */ "rollForward": "latestFeature", "paths": ["$host$"] },
+  "Sdk": { "version": "8.0.100" }
+}`)
+
+	requirement, err := readDotnetRequirement(root)
+	if err != nil || requirement.globalJSONErr != nil {
+		t.Fatalf("readDotnetRequirement() = %#v, %v", requirement, err)
+	}
+	if requirement.SDKVersion != sdk11 || requirement.RollForward != "latestFeature" {
+		t.Fatalf("readDotnetRequirement() = %#v, want the version of the first sdk member", *requirement)
+	}
+}
+
+func TestProbeDotnet_OutsideAnApp_DoesNotRunDotnetForAGlobalJSONItCannotRead(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "global.json"), `{"sdk":{"paths":[".dotnet"],}}`)
+	t.Chdir(dir)
+
+	_, _, err := noDotnet(t).probeDotnet(t.Context(), &App{Found: false})
+	if !errors.Is(err, ErrDotnetGlobalJSONUnreadable) {
+		t.Fatalf("probeDotnet() error = %v, want %v", err, ErrDotnetGlobalJSONUnreadable)
 	}
 }
 
