@@ -1,0 +1,15 @@
+using Microsoft.AspNetCore.DataProtection;
+
+// Stands in for a forms app on runtime version 9 in the e2e tests. It starts only once it has written where an app
+// writes, a temporary file and a data protection key, so a pod that becomes ready shows that the chart lets it.
+var builder = WebApplication.CreateBuilder(args);
+var keys =
+    Environment.GetEnvironmentVariable("ALTINN_KEYS_DIRECTORY")
+    ?? throw new InvalidOperationException("ALTINN_KEYS_DIRECTORY is not set");
+builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keys));
+
+var app = builder.Build();
+File.WriteAllText(Path.GetTempFileName(), "written");
+app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("e2e").Protect("written");
+app.MapGet("/health", () => "Healthy");
+app.Run();

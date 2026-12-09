@@ -27,10 +27,10 @@ public class EndTaskTests
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = mutatorMock.Object,
             CancellationToken = new CancellationToken(canceled: true),
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = EndTask.Key,
-                Actor = new Actor { UserId = 1337 },
                 State = "{}",
                 WorkflowId = Guid.Empty,
                 StepId = Guid.NewGuid(),
@@ -67,21 +67,19 @@ public class EndTaskTests
     {
         public string Type => "data";
 
-        public ProcessTaskPipeline DefineEnd(PipelineBuilder pipeline) =>
-            pipeline
-                .Stage(context =>
-                {
-                    seen.Add(context);
-                    return Task.FromResult(StageResult.Completed());
-                })
-                .Build();
+        public void DefineEnd(PipelineBuilder.Lifecycle pipeline) =>
+            pipeline.Stage(context =>
+            {
+                seen.Add(context);
+                return Task.FromResult(StageResult.Completed());
+            });
     }
 
     private sealed class ThrowingTask(Exception exception) : IProcessTask
     {
         public string Type => "data";
 
-        public ProcessTaskPipeline DefineEnd(PipelineBuilder pipeline) => pipeline.Stage(_ => throw exception).Build();
+        public void DefineEnd(PipelineBuilder.Lifecycle pipeline) => pipeline.Stage(_ => throw exception);
     }
 
     [Fact]

@@ -22,8 +22,12 @@ public static class ServiceCollectionExtensions
         /// </summary>
         public IServiceCollection AddWorkflowEngineHost(string engineConfigSection = "EngineSettings")
         {
+            // A zero interval would make the collectors query the database back to back, so the defaults also apply
+            // to settings the host registered itself.
             if (!services.IsConfigured<EngineSettings>())
                 services.ConfigureEngine(engineConfigSection);
+            else
+                services.AddOptions<EngineSettings>().SetEngineSettingsDefaults();
 
             services.TryAddSingleton(TimeProvider.System);
 
@@ -60,7 +64,9 @@ public static class ServiceCollectionExtensions
 
             services.AddSingleton<AsyncSignal>();
             services.AddSingleton<StatusChangeSignal>();
-            services.AddHostedService(sp => sp.GetRequiredService<StatusChangeSignal>());
+            services.AddSingleton<CollectionEventHub>();
+            services.AddHostedService(sp => sp.GetRequiredService<CollectionEventHub>());
+            services.AddHostedService<DatabaseNotificationListener>();
             services.AddSingleton<InFlightTracker>();
 
             services.AddSingleton<WorkflowWriteBuffer>();
@@ -87,6 +93,7 @@ public static class ServiceCollectionExtensions
             services.AddHostedService<CancellationWatcherService>();
             services.AddHostedService<WorkflowProcessor>();
             services.AddHostedService<MetricsCollector>();
+            services.AddHostedService<WorkflowCountCollector>();
 
             services.AddScoped<WorkflowHandler>();
 
@@ -175,6 +182,9 @@ public static class OptionsBuilderExtensions
                 if (config.MetricsCollectionInterval <= TimeSpan.Zero)
                     config.MetricsCollectionInterval = Defaults.EngineSettings.MetricsCollectionInterval;
 
+                if (config.WorkflowCountCollectionInterval <= TimeSpan.Zero)
+                    config.WorkflowCountCollectionInterval = Defaults.EngineSettings.WorkflowCountCollectionInterval;
+
                 if (config.DefaultStepCommandTimeout <= TimeSpan.Zero)
                     config.DefaultStepCommandTimeout = Defaults.EngineSettings.DefaultStepCommandTimeout;
 
@@ -246,6 +256,15 @@ public static class OptionsBuilderExtensions
                         .EngineSettings
                         .Concurrency
                         .BackpressureThreshold;
+
+                if (config.CollectionEvents.MaxBatchSize <= 0)
+                    config.CollectionEvents.MaxBatchSize = Defaults.EngineSettings.CollectionEvents.MaxBatchSize;
+
+                if (config.CollectionEvents.SweepInterval <= TimeSpan.Zero)
+                    config.CollectionEvents.SweepInterval = Defaults.EngineSettings.CollectionEvents.SweepInterval;
+
+                if (config.CollectionEvents.MaxStreams <= 0)
+                    config.CollectionEvents.MaxStreams = Defaults.EngineSettings.CollectionEvents.MaxStreams;
 
                 if (config.Retention.RetentionPeriod <= TimeSpan.Zero)
                     config.Retention.RetentionPeriod = Defaults.EngineSettings.Retention.RetentionPeriod;
@@ -441,6 +460,21 @@ public static class OptionsBuilderExtensions
             builder.Validate(
                 config => config.Concurrency.BackpressureThreshold >= config.WriteBuffer.MaxQueueSize,
                 $"{ns}.{nameof(EngineSettings.Concurrency)}.{nameof(EngineSettings.Concurrency.BackpressureThreshold)} must be greater than or equal to {ns}.{nameof(EngineSettings.WriteBuffer)}.{nameof(EngineSettings.WriteBuffer.MaxQueueSize)}."
+            );
+
+            builder.Validate(
+                config => config.CollectionEvents.MaxBatchSize >= 2,
+                $"{ns}.{nameof(EngineSettings.CollectionEvents)}.{nameof(CollectionEventSettings.MaxBatchSize)} must be at least 2, so that a batch has room for a changed and a swept collection."
+            );
+
+            builder.Validate(
+                config => config.CollectionEvents.SweepInterval > TimeSpan.Zero,
+                $"{ns}.{nameof(EngineSettings.CollectionEvents)}.{nameof(CollectionEventSettings.SweepInterval)} must be greater than zero."
+            );
+
+            builder.Validate(
+                config => config.CollectionEvents.MaxStreams > 0,
+                $"{ns}.{nameof(EngineSettings.CollectionEvents)}.{nameof(CollectionEventSettings.MaxStreams)} must be greater than zero."
             );
 
             builder.Validate(

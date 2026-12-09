@@ -105,15 +105,6 @@ public class LayoutEvaluatorState
     public TimeZoneInfo? GetTimeZone() => _timeZone;
 
     /// <summary>
-    /// Get component from componentModel
-    /// </summary>
-    [Obsolete("You need to get a context, not a component", true)]
-    public void GetComponent(string pageName, string componentId)
-    {
-        throw new NotSupportedException("GetComponent is not supported, use GetComponentContext instead.");
-    }
-
-    /// <summary>
     /// Get a specific component context from the state relative to another contexts subform data element and row indexes.
     /// </summary>
     public async Task<ComponentContext?> GetComponentContext(string componentId, ComponentContext relativeContext)

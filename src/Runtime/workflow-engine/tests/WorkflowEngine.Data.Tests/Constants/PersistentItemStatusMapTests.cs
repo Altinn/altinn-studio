@@ -50,6 +50,10 @@ public class PersistentItemStatusMapTests
             PersistentItemStatusMap.ToSqlList(PersistentItemStatusMap.Successful)
         );
         Assert.Equal(
+            PersistentItemStatusMap.EnqueuedSqlLiteral,
+            PersistentItemStatusMap.ToSqlList([PersistentItemStatus.Enqueued])
+        );
+        Assert.Equal(
             PersistentItemStatusMap.ProcessingSqlLiteral,
             PersistentItemStatusMap.ToSqlList([PersistentItemStatus.Processing])
         );

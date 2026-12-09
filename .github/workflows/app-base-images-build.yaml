@@ -1,0 +1,65 @@
+name: App - build base images
+
+# Builds and smoke-tests the forms app base images (src/App/base-images) on each architecture, and writes what they
+# change to the run's summary. deploy-runtime-app-base-images.yaml publishes them.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+    paths:
+      - src/App/base-images/**
+      # The smoke test builds and starts the v9 app template.
+      - src/App/template/v9/src/**
+      - .github/workflows/app-base-images-build.yaml
+      - '!**/*.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-base-images-build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Each architecture builds and runs its images on a native runner.
+  build:
+    if: ${{ !github.event.pull_request.draft }}
+    name: Build and smoke-test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    defaults:
+      run:
+        working-directory: src/App/base-images
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Ubuntu 26.04 runners give BuildKit RUN steps a stacked AppArmor label (docker-default//&unconfined), and
+      # the docker-default profile then denies signals between a container's own processes. .NET's GC relies on
+      # such a signal, so csc dies with exit code 139. Remove when Docker ships the profile fix for
+      # https://github.com/moby/moby/issues/54099.
+      - name: Let container processes signal each other (moby/moby#54099)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0
+
+      - name: Build
+        env:
+          COMMIT: ${{ github.sha }}
+          BUILD_FLAGS: --provenance=false --sbom=false
+        run: COMMIT="${COMMIT::10}" node build.mjs
+
+      - name: Smoke test
+        run: node test/smoke.mjs
+
+      - name: Summarize the change
+        if: ${{ matrix.arch == 'amd64' }}
+        run: node summary.mjs

@@ -103,7 +103,7 @@ public class DefaultTaskValidatorTests
         var issue = issues.Should().ContainSingle().Which;
         issue.Code.Should().Be("TooFewDataElementsOfType");
         issue.Severity.Should().Be(ValidationIssueSeverity.Error);
-        issue.Field.Should().Be(OneRequiredDataType);
+        issue.Field.Should().BeNull();
         issue.CustomTextKey.Should().Be("validation_errors.too_few_data_elements");
         issue
             .CustomTextParameters.Should()
@@ -119,7 +119,7 @@ public class DefaultTaskValidatorTests
         var issue = issues.Should().ContainSingle().Which;
         issue.Code.Should().Be("TooManyDataElementsOfType");
         issue.Severity.Should().Be(ValidationIssueSeverity.Error);
-        issue.Field.Should().Be(OneRequiredDataType);
+        issue.Field.Should().BeNull();
         issue.CustomTextKey.Should().Be("validation_errors.too_many_data_elements");
         issue
             .CustomTextParameters.Should()
@@ -145,7 +145,7 @@ public class DefaultTaskValidatorTests
         var issues = await _sut.ValidateTask(_instance, taskId, null);
 
         issues
-            .Where(i => i.Field == "SharedDataId")
+            .Where(i => i.CustomTextParameters?.GetValueOrDefault("dataType") == "SharedDataId")
             .Select(i => i.Code)
             .Should()
             .BeEquivalentTo(expectError ? ["TooFewDataElementsOfType"] : Array.Empty<string>());

@@ -4,9 +4,9 @@ import type { DeploymentStatusProps } from './DeploymentStatus';
 import { DeploymentStatus } from './DeploymentStatus';
 import { APP_DEVELOPMENT_BASENAME } from 'app-shared/constants';
 import { renderWithProviders } from '../../../../../test/testUtils';
-import { textMock } from '@studio/testing/mocks/i18nMock';
+import { textMock } from '@designer/testing/mocks/i18nMock';
 import { runningApp } from 'app-shared/mocks/mocks';
-import { app, org } from '@studio/testing/testids';
+import { app, org } from '@designer/testing/testids';
 
 // Test data
 const defaultProps: DeploymentStatusProps = {
@@ -52,6 +52,12 @@ describe('DeploymentStatus', () => {
     render();
 
     expect(screen.getByText(textMock('app_deployment.status.none'))).toBeInTheDocument();
+  });
+
+  it('warns that the app does not run when the deploy history may leave it in the environment', async () => {
+    render({ mayBeInEnvironment: true });
+
+    expect(screen.getByText(textMock('app_deployment.status.not_running'))).toBeInTheDocument();
   });
 
   it('shows alert when no app is deployed when app is decommissioned', async () => {

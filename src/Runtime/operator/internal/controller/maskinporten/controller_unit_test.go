@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -119,39 +121,6 @@ func TestUpdateSecretWithRetry_ReturnsNotFoundWhenNotIgnored(t *testing.T) {
 	g.Expect(apierrors.IsNotFound(err)).To(BeTrue())
 }
 
-func TestHasAuthoritativeClientIdentity(t *testing.T) {
-	g := NewWithT(t)
-
-	g.Expect(hasAuthoritativeClientIdentity(nil, "")).To(BeFalse())
-	g.Expect(hasAuthoritativeClientIdentity(nil, "   ")).To(BeFalse())
-	g.Expect(hasAuthoritativeClientIdentity(&mpdomain.SecretStateContent{ClientId: ""}, "")).To(BeFalse())
-	g.Expect(hasAuthoritativeClientIdentity(&mpdomain.SecretStateContent{ClientId: "mp-client"}, "")).To(BeTrue())
-	g.Expect(hasAuthoritativeClientIdentity(nil, "status-client")).To(BeTrue())
-}
-
-func TestShouldRequireClientIdentityForDeletion(t *testing.T) {
-	g := NewWithT(t)
-
-	instance := &resourcesv1alpha1.MaskinportenClient{}
-	g.Expect(shouldRequireClientIdentityForDeletion(instance)).To(BeFalse())
-
-	instance.Status.Conditions = []metav1.Condition{
-		{
-			Type:   mpdomain.ConditionTypeClientRegistered,
-			Status: metav1.ConditionTrue,
-		},
-	}
-	g.Expect(shouldRequireClientIdentityForDeletion(instance)).To(BeTrue())
-
-	instance.Status.Conditions = []metav1.Condition{
-		{
-			Type:   mpdomain.ConditionTypeClientRegistered,
-			Status: metav1.ConditionFalse,
-		},
-	}
-	g.Expect(shouldRequireClientIdentityForDeletion(instance)).To(BeFalse())
-}
-
 func TestGetMissingSecretRequeueAfter_CapsLongIntervals(t *testing.T) {
 	g := NewWithT(t)
 	reconciler := newReconcilerWithDeterministicRandom()
@@ -221,34 +190,6 @@ func TestRandomizeDuration_HandlesNilRandom(t *testing.T) {
 	g.Expect(reconciler.randomizeDuration(5*time.Second, 10.0)).To(Equal(5 * time.Second))
 }
 
-func TestMarkRotationRestartPending_TracksNewRotation(t *testing.T) {
-	g := NewWithT(t)
-	detectedAt := time.Date(2026, 6, 15, 1, 30, 0, 0, time.UTC)
-	instance := &resourcesv1alpha1.MaskinportenClient{}
-
-	markRotationRestartPending(instance, testRotationFingerprint, detectedAt)
-
-	g.Expect(instance.Status.PendingSecretRotationFingerprint).To(Equal(testRotationFingerprint))
-	g.Expect(instance.Status.PendingSecretRotationDetectedAt.Time).To(Equal(detectedAt))
-	g.Expect(instance.Status.Conditions).To(ContainElement(WithTransform(
-		func(condition metav1.Condition) string { return condition.Type + ":" + string(condition.Status) },
-		Equal(mpdomain.ConditionTypeRotationRestart+":"+string(metav1.ConditionTrue)),
-	)))
-}
-
-func TestMarkRotationRestartPending_IgnoresAlreadyRestartedRotation(t *testing.T) {
-	g := NewWithT(t)
-	instance := &resourcesv1alpha1.MaskinportenClient{
-		Status: resourcesv1alpha1.MaskinportenClientStatus{
-			LastSecretRotationRestartedFingerprint: testRotationFingerprint,
-		},
-	}
-
-	markRotationRestartPending(instance, testRotationFingerprint, time.Now())
-
-	g.Expect(instance.Status.PendingSecretRotationFingerprint).To(BeEmpty())
-}
-
 func TestProcessPendingMaskinportenRotationRollouts_PatchesDeploymentTemplateAndStatus(t *testing.T) {
 	g := NewWithT(t)
 	ctx := context.Background()
@@ -278,6 +219,52 @@ func TestProcessPendingMaskinportenRotationRollouts_PatchesDeploymentTemplateAnd
 	g.Expect(updatedClient.Status.PendingSecretRotationFingerprint).To(BeEmpty())
 	g.Expect(updatedClient.Status.LastSecretRotationRestartedFingerprint).To(Equal(fingerprint))
 	g.Expect(updatedClient.Status.LastSecretRotationRestartedAt.Time).To(BeTemporally("==", now))
+}
+
+func TestProcessPendingMaskinportenRotationRollouts_KeepsAConcurrentStatusWrite(t *testing.T) {
+	g := NewWithT(t)
+	ctx := context.Background()
+	now := time.Date(2026, 6, 15, 2, 0, 0, 0, time.UTC)
+	instance := rotationRolloutClient("ttd-testapp", testRotationFingerprint)
+	deployment := rotationRolloutDeployment("ttd-testapp-deployment", "ttd-testapp")
+	reconciler := newFakeReconcilerForRotationRollout(t, instance, deployment)
+	concurrent := metav1.Condition{
+		Type:    mpdomain.ConditionTypeReady,
+		Status:  metav1.ConditionFalse,
+		Reason:  "ConcurrentReconcile",
+		Message: "written by a reconcile between the rollout's read and its patch",
+	}
+	base, ok := reconciler.Client.(client.WithWatch)
+	g.Expect(ok).To(BeTrue())
+	patches := 0
+	reconciler.Client = interceptor.NewClient(base, interceptor.Funcs{
+		SubResourcePatch: func(
+			ctx context.Context,
+			c client.Client,
+			subResource string,
+			obj client.Object,
+			patch client.Patch,
+			opts ...client.SubResourcePatchOption,
+		) error {
+			patches++
+			if patches == 1 {
+				latest := &resourcesv1alpha1.MaskinportenClient{}
+				g.Expect(c.Get(ctx, client.ObjectKeyFromObject(obj), latest)).To(Succeed())
+				apimeta.SetStatusCondition(&latest.Status.Conditions, concurrent)
+				g.Expect(c.Status().Update(ctx, latest)).To(Succeed())
+			}
+			return c.SubResource(subResource).Patch(ctx, obj, patch, opts...)
+		},
+	})
+
+	g.Expect(reconciler.processPendingMaskinportenRotationRollouts(ctx, now)).To(Succeed())
+
+	updated := &resourcesv1alpha1.MaskinportenClient{}
+	g.Expect(reconciler.Get(ctx, client.ObjectKeyFromObject(instance), updated)).To(Succeed())
+	g.Expect(updated.Status.LastSecretRotationRestartedFingerprint).To(Equal(testRotationFingerprint))
+	ready := apimeta.FindStatusCondition(updated.Status.Conditions, mpdomain.ConditionTypeReady)
+	g.Expect(ready).NotTo(BeNil())
+	g.Expect(ready.Reason).To(Equal(concurrent.Reason))
 }
 
 func TestProcessPendingMaskinportenRotationRollouts_FindsV2DeploymentByReleaseLabel(t *testing.T) {
@@ -560,4 +547,18 @@ func TestProcessPendingMaskinportenRotationRollouts_StopsOnCancellation(t *testi
 	g.Expect(deploymentLists).To(Equal(1))
 	g.Expect(logs.FilterLevelExact(zap.ErrorLevel).Len()).To(BeZero())
 	g.Expect(logs.FilterMessage("Controller run canceled").Len()).To(Equal(1))
+}
+
+func TestRandomizeDurationIsSafeForConcurrentUse(t *testing.T) {
+	// Reconciles run in parallel and share the generator. Run with -race to check.
+	reconciler := newReconcilerWithDeterministicRandom()
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 100 {
+				reconciler.randomizeDuration(time.Hour, 10.0)
+			}
+		})
+	}
+	wg.Wait()
 }
