@@ -7,7 +7,6 @@ using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Sign;
 using Altinn.App.Core.Models;
-using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -69,32 +68,6 @@ internal sealed class SignClient : ISignClient
         );
     }
 
-    private static JsonContent BuildSignRequest(SignatureContext signatureContext)
-    {
-        SignRequest signRequest = new SignRequest()
-        {
-            Signee = new()
-            {
-                UserId = signatureContext.Signee.UserId,
-                PersonNumber = signatureContext.Signee.PersonNumber,
-                OrganisationNumber = signatureContext.Signee.OrganizationNumber,
-                SystemUserId = signatureContext.Signee.SystemUserId,
-            },
-            SignatureDocumentDataType = signatureContext.SigneeStatesDataTypeId,
-            DataElementSignatures = new(),
-            GeneratedFromTask = signatureContext.GeneratedFromTask,
-        };
-        foreach (var dataElementSignature in signatureContext.DataElementSignatures)
-        {
-            signRequest.DataElementSignatures.Add(
-                new SignRequest.DataElementSignature()
-                {
-                    DataElementId = dataElementSignature.DataElementId,
-                    Signed = dataElementSignature.Signed,
-                }
-            );
-        }
-
-        return JsonContent.Create(signRequest);
-    }
+    private static JsonContent BuildSignRequest(SignatureContext signatureContext) =>
+        JsonContent.Create(signatureContext.ToSignRequest());
 }

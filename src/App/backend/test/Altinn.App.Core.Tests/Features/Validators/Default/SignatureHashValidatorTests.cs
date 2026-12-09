@@ -119,10 +119,10 @@ public class SignatureHashValidatorTests
 
     /// <summary>
     /// The data accessor serves what process/next holds in memory, such as the changes it prepared, which Storage
-    /// shows nobody yet.
+    /// shows nobody yet, as the transition commits them.
     /// </summary>
     [Fact]
-    public async Task Validate_ReadsTheSignedDataThroughTheDataAccessor()
+    public async Task Validate_ReadsTheSignedDataThroughTheDataAccessorAsItIsCommitted()
     {
         const string expectedHash = "916f0027a575074ce72a331777c3478d6513f786a591bd892da1a577bf2335f9";
         AltinnSignatureConfiguration signingConfiguration = new() { SignatureDataType = "signature" };
@@ -147,7 +147,7 @@ public class SignatureHashValidatorTests
         Assert.Empty(result);
         _dataAccessorMock.Verify(
             x =>
-                x.GetBinaryData(
+                x.GetCommittedBinaryData(
                     It.Is<DataElementIdentifier>(identifier => identifier.Id == "550e8400-e29b-41d4-a716-446655440001")
                 ),
             Times.Once
@@ -245,7 +245,7 @@ public class SignatureHashValidatorTests
         );
 
         Assert.Empty(result);
-        _dataAccessorMock.Verify(x => x.GetBinaryData(It.IsAny<DataElementIdentifier>()), Times.Exactly(2));
+        _dataAccessorMock.Verify(x => x.GetCommittedBinaryData(It.IsAny<DataElementIdentifier>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -278,7 +278,7 @@ public class SignatureHashValidatorTests
         );
 
         Assert.Empty(result);
-        _dataAccessorMock.Verify(x => x.GetBinaryData(It.IsAny<DataElementIdentifier>()), Times.Never);
+        _dataAccessorMock.Verify(x => x.GetCommittedBinaryData(It.IsAny<DataElementIdentifier>()), Times.Never);
     }
 
     [Fact]
@@ -413,7 +413,7 @@ public class SignatureHashValidatorTests
             .ReturnsAsync(signeeContexts);
 
         _dataAccessorMock
-            .Setup(x => x.GetBinaryData(It.IsAny<DataElementIdentifier>()))
+            .Setup(x => x.GetCommittedBinaryData(It.IsAny<DataElementIdentifier>()))
             .ReturnsAsync(() => Encoding.UTF8.GetBytes(dataElementStringContent));
         _dataAccessorMock.Setup(x => x.DataTypes).Returns(applicationMetadata.DataTypes);
         _dataAccessorMock

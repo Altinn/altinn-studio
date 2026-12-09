@@ -40,8 +40,8 @@ internal sealed class StorageInstanceMutationRequest : IStorageInstanceMutationB
 }
 
 /// <summary>
-/// The body of a prepare: an aggregate mutation's data writes. Storage stages them under the caller's token, and
-/// commits nothing until the app commits them.
+/// The body of a prepare: an aggregate mutation's data writes, and a sign. Storage stages them under the caller's
+/// token, hashing each signed element as the writes leave it, and commits nothing until the app commits them.
 /// </summary>
 internal sealed class StorageInstanceMutationPrepareRequest : IStorageInstanceMutationBody
 {
@@ -60,10 +60,16 @@ internal sealed class StorageInstanceMutationPrepareRequest : IStorageInstanceMu
     [JsonProperty(PropertyName = "presentationTexts")]
     public required Dictionary<string, string?> PresentationTexts { get; init; }
 
+    [JsonProperty(PropertyName = "sign", NullValueHandling = NullValueHandling.Ignore)]
+    public SignRequest? Sign { get; init; }
+
     /// <summary>
-    /// The prepare of <paramref name="request"/>'s data writes.
+    /// The prepare of <paramref name="request"/>'s data writes, and <paramref name="sign"/>.
     /// </summary>
-    public static StorageInstanceMutationPrepareRequest From(StorageInstanceMutationRequest request) =>
+    public static StorageInstanceMutationPrepareRequest From(
+        StorageInstanceMutationRequest request,
+        SignRequest? sign
+    ) =>
         new()
         {
             CreateDataElements = request.CreateDataElements,
@@ -71,6 +77,7 @@ internal sealed class StorageInstanceMutationPrepareRequest : IStorageInstanceMu
             DeleteDataElements = request.DeleteDataElements,
             DataValues = request.DataValues,
             PresentationTexts = request.PresentationTexts,
+            Sign = sign,
         };
 }
 
@@ -84,6 +91,9 @@ internal sealed class StorageInstanceMutationPrepareResponse
 
     [JsonProperty(PropertyName = "instance")]
     public Instance? Instance { get; init; }
+
+    [JsonProperty(PropertyName = "signDocument")]
+    public SignDocument? SignDocument { get; init; }
 }
 
 /// <summary>
@@ -116,8 +126,15 @@ internal sealed class StorageInstanceMutationCommitPrepared
 /// </summary>
 /// <param name="Id">The prepared mutation's id, which the commit and the discard name.</param>
 /// <param name="Instance">The instance as the commit will leave it, apart from the claim's process status.</param>
-/// <param name="CreatedDataElementIds">The ids of the prepared creates, in their order.</param>
-internal sealed record PreparedInstanceMutation(Guid Id, Instance Instance, IReadOnlyList<Guid> CreatedDataElementIds);
+/// <param name="CreatedDataElementIds">The ids of the prepared creates, in their order. Not the sign document.</param>
+/// <param name="SignDocument">The sign document of a prepare with a sign, whose id is its data element's in
+/// <paramref name="Instance"/>.</param>
+internal sealed record PreparedInstanceMutation(
+    Guid Id,
+    Instance Instance,
+    IReadOnlyList<Guid> CreatedDataElementIds,
+    SignDocument? SignDocument
+);
 
 internal sealed class StorageInstanceMutationCreateDataElement
 {

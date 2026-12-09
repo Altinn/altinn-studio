@@ -75,6 +75,13 @@ public interface IInstanceDataAccessor
     Task<ReadOnlyMemory<byte>> GetBinaryData(DataElementIdentifier dataElementIdentifier);
 
     /// <summary>
+    /// Gets the raw binary data of a data element as Storage will commit it. In <c>process/next</c>, validators see the
+    /// form data as the user has it, while the transition commits it as task end leaves it.
+    /// </summary>
+    internal Task<ReadOnlyMemory<byte>> GetCommittedBinaryData(DataElementIdentifier dataElementIdentifier) =>
+        GetBinaryData(dataElementIdentifier);
+
+    /// <summary>
     /// Get a data element from an instance by id,
     /// </summary>
     /// <exception cref="InvalidOperationException">If the data element is not found on the instance</exception>

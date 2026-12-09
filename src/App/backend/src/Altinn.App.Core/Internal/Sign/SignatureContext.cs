@@ -1,4 +1,5 @@
 using Altinn.App.Core.Models;
+using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.Sign;
 
@@ -77,6 +78,31 @@ public class SignatureContext
     /// The task which should be linked to this signature
     /// </summary>
     public string GeneratedFromTask { get; }
+
+    /// <summary>
+    /// The sign as Storage takes it.
+    /// </summary>
+    internal SignRequest ToSignRequest() =>
+        new()
+        {
+            Signee = new()
+            {
+                UserId = Signee.UserId,
+                PersonNumber = Signee.PersonNumber,
+                OrganisationNumber = Signee.OrganizationNumber,
+                SystemUserId = Signee.SystemUserId,
+            },
+            SignatureDocumentDataType = SigneeStatesDataTypeId,
+            DataElementSignatures =
+            [
+                .. DataElementSignatures.Select(dataElementSignature => new SignRequest.DataElementSignature
+                {
+                    DataElementId = dataElementSignature.DataElementId,
+                    Signed = dataElementSignature.Signed,
+                }),
+            ],
+            GeneratedFromTask = GeneratedFromTask,
+        };
 }
 
 /// <summary>

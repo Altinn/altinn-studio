@@ -1,5 +1,6 @@
 using System.Globalization;
 using Altinn.App.Core.Exceptions;
+using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Correspondence.Models;
 using Altinn.App.Core.Features.Signing.Exceptions;
@@ -110,17 +111,23 @@ internal class SigningUserAction : IUserAction
                 "Faulty configuration for signing task. Unable to get data type for signature."
             );
 
-        List<DataElementSignature>? dataElementSignatures = GetDataElementSignatures(
-            context.Instance.Data,
-            dataTypesToSign
+        // A task that signs its own form data has one signer, who signs by submitting: process/next signs the data
+        // as the task hands it on, so no signature sits on data that can still change. Only process/next hands the
+        // action a SignAndSubmitDeferral.
+        bool signsOwnFormData = dataTypesToSign.Exists(dataType =>
+            dataType.AppLogic?.ClassRef is not null && dataType.IsBoundToTask(currentTask.Id)
         );
-        SignatureContext signatureContext = new(
-            new InstanceIdentifier(context.Instance),
-            currentTask.Id,
-            signatureDataType,
-            await GetSignee(context),
-            dataElementSignatures
-        );
+        if (signsOwnFormData && context.SignAndSubmit is null)
+        {
+            return UserActionResult.FailureResult(
+                error: new ActionError()
+                {
+                    Code = "SignBySubmitting",
+                    Message = "This task signs its own form data, so it is signed by submitting it.",
+                },
+                errorType: ProcessErrorType.Conflict
+            );
+        }
 
         if (!string.IsNullOrEmpty(context.OnBehalfOf))
         {
@@ -136,6 +143,35 @@ internal class SigningUserAction : IUserAction
                     errorType: ProcessErrorType.Unauthorized
                 );
             }
+        }
+
+        List<DataElementSignature> dataElementSignatures = GetDataElementSignatures(
+            context.Instance.Data,
+            dataTypesToSign
+        );
+        SignatureContext signatureContext = new(
+            new InstanceIdentifier(context.Instance),
+            currentTask.Id,
+            signatureDataType,
+            await GetSignee(context),
+            dataElementSignatures
+        );
+
+        if (signsOwnFormData && context.SignAndSubmit is { } signAndSubmit)
+        {
+            signAndSubmit.Defer(
+                signatureContext,
+                (signedData, afterSubmitCancellationToken) =>
+                    SendSignatureReceipt(
+                        context,
+                        signatureContext.Signee,
+                        dataElementSignatures,
+                        signatureConfiguration,
+                        signedData,
+                        afterSubmitCancellationToken
+                    )
+            );
+            return UserActionResult.SuccessResult();
         }
 
         try
@@ -159,20 +195,45 @@ internal class SigningUserAction : IUserAction
             );
         }
 
+        await SendSignatureReceipt(
+            context,
+            signatureContext.Signee,
+            dataElementSignatures,
+            signatureConfiguration,
+            context.DataMutator,
+            cancellationToken
+        );
+        return UserActionResult.SuccessResult();
+    }
+
+    /// <summary>
+    /// Sends the signer a receipt when the task configures correspondence resources, with the signed data as
+    /// <paramref name="signedData"/> holds it. A failure is logged, not thrown, since the sign stands.
+    /// </summary>
+    private async Task SendSignatureReceipt(
+        UserActionContext context,
+        Signee signee,
+        List<DataElementSignature> dataElementSignatures,
+        AltinnSignatureConfiguration signatureConfiguration,
+        IInstanceDataAccessor signedData,
+        CancellationToken cancellationToken
+    )
+    {
         int correspondenceResourcesCount = signatureConfiguration.CorrespondenceResources?.Count ?? 0;
 
         if (correspondenceResourcesCount == 0)
         {
             _logger.LogWarning("No correspondence resources found. Skipping sending correspondence.");
-            return UserActionResult.SuccessResult();
+            return;
         }
 
         ServiceResult<SendCorrespondenceResponse?, Exception> res = await CatchError(() =>
             _signingReceiptService.SendSignatureReceipt(
-                signatureContext.InstanceIdentifier,
-                signatureContext.Signee,
+                new InstanceIdentifier(context.Instance),
+                signee,
                 dataElementSignatures,
                 context,
+                signedData,
                 signatureConfiguration.CorrespondenceResources,
                 cancellationToken
             )
@@ -200,8 +261,6 @@ internal class SigningUserAction : IUserAction
             // TODO: What do we do here? This failure is pretty silent... but throwing would cause havoc
             _logger.LogWarning("Correspondence configuration error: {Exception}", res.Error.Message);
         }
-
-        return UserActionResult.SuccessResult();
     }
 
     internal async Task<bool> HandleOnBehalfOf(

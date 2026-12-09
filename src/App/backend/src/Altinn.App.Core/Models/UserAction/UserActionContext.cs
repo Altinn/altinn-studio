@@ -1,5 +1,6 @@
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
+using Altinn.App.Core.Features.Signing;
 using Altinn.App.Core.Internal.AltinnCdn;
 using Altinn.Platform.Storage.Interface.Models;
 
@@ -97,4 +98,9 @@ public class UserActionContext
     public CancellationToken CancellationToken { get; }
 
     internal IAltinnCdnClient? AltinnCdnClient { get; set; }
+
+    /// <summary>
+    /// Set when the action runs in <c>process/next</c>, which can submit a sign of the task's own form data.
+    /// </summary>
+    internal SignAndSubmitDeferral? SignAndSubmit { get; init; }
 }

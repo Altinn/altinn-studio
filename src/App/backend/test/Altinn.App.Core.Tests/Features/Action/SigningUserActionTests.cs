@@ -5,6 +5,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Correspondence.Models;
+using Altinn.App.Core.Features.Signing;
 using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
@@ -78,6 +79,7 @@ public class SigningUserActionTests
                         It.IsAny<Signee>(),
                         It.IsAny<IEnumerable<DataElementSignature>>(),
                         It.IsAny<UserActionContext>(),
+                        It.IsAny<IInstanceDataAccessor>(),
                         It.IsAny<List<AltinnEnvironmentConfig>>(),
                         CancellationToken.None
                     )
@@ -540,6 +542,74 @@ public class SigningUserActionTests
             await userAction.HandleAction(userActionContext)
         );
         signClientMock.VerifyNoOtherCalls();
+    }
+
+    private static readonly ApplicationMetadata _ownFormDataAppMetadata = new("org/id")
+    {
+        DataTypes =
+        [
+            new DataType
+            {
+                Id = "Model",
+                TaskIds = ["Task2"],
+                AppLogic = new ApplicationLogic { ClassRef = "App.Models.Model" },
+            },
+        ],
+    };
+
+    [Fact]
+    public async Task HandleAction_InProcessNext_DefersTheSignOfTheTasksOwnFormData()
+    {
+        var fixture = Fixture.Create();
+        fixture.AppMetadata.Setup(x => x.ApplicationMetadata).Returns(_ownFormDataAppMetadata);
+        var signAndSubmit = new SignAndSubmitDeferral();
+
+        UserActionResult result = await fixture.SigningUserAction.HandleAction(
+            new UserActionContext(
+                fixture.InstanceDataMutatorMock.Object,
+                1337,
+                authentication: TestAuthentication.GetUserAuthentication(
+                    1337,
+                    applicationMetadata: _ownFormDataAppMetadata
+                )
+            )
+            {
+                SignAndSubmit = signAndSubmit,
+            }
+        );
+
+        Assert.Equal(ResultType.Success, result.ResultType);
+        SignatureContext? sign = signAndSubmit.Signature;
+        Assert.NotNull(sign);
+        Assert.Equal("Task2", sign.GeneratedFromTask);
+        Assert.Equal("signature", sign.SigneeStatesDataTypeId);
+        Assert.Equal("1337", sign.Signee.UserId);
+        Assert.Equal(
+            ["a499c3ef-e88a-436b-8650-1c43e5037ada"],
+            sign.DataElementSignatures.Select(signature => signature.DataElementId)
+        );
+        fixture.SignClient.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task HandleAction_OutsideProcessNext_RefusesTheSignOfTheTasksOwnFormData()
+    {
+        var fixture = Fixture.Create();
+        fixture.AppMetadata.Setup(x => x.ApplicationMetadata).Returns(_ownFormDataAppMetadata);
+
+        UserActionResult result = await fixture.SigningUserAction.HandleAction(
+            new UserActionContext(
+                fixture.InstanceDataMutatorMock.Object,
+                1337,
+                authentication: TestAuthentication.GetUserAuthentication(
+                    1337,
+                    applicationMetadata: _ownFormDataAppMetadata
+                )
+            )
+        );
+
+        Assert.Equal((ResultType.Failure, ProcessErrorType.Conflict), (result.ResultType, result.ErrorType));
+        fixture.SignClient.VerifyNoOtherCalls();
     }
 
     private static (SigningUserAction SigningUserAction, Mock<ISignClient> SignClientMock) CreateSigningUserAction(

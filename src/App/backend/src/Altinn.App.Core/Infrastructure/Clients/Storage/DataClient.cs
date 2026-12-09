@@ -697,7 +697,17 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
                 throw new JsonException("Could not deserialize the prepared instance mutation from Storage");
             }
 
-            return new PreparedInstanceMutation(id, instance, prepared.CreatedDataElementIds ?? []);
+            if (prepare.Sign is not null && prepared.SignDocument is null)
+            {
+                throw new JsonException("Storage prepared a sign without a sign document");
+            }
+
+            return new PreparedInstanceMutation(
+                id,
+                instance,
+                prepared.CreatedDataElementIds ?? [],
+                prepared.SignDocument
+            );
         }
 
         if (await StorageProcessStatusConflictException.TryCreate(response, cts.Token) is { } processStatusConflict)

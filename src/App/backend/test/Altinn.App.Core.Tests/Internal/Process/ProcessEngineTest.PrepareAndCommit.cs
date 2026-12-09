@@ -153,7 +153,7 @@ public sealed partial class ProcessEngineTest
                     wouldBe.Data.AddRange(
                         created.Select(id => new DataElement { Id = id.ToString(), DataType = "attachment" })
                     );
-                    return new PreparedInstanceMutation(_preparedMutationId, wouldBe, created);
+                    return new PreparedInstanceMutation(_preparedMutationId, wouldBe, created, SignDocument: null);
                 }
             );
         fixture

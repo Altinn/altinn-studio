@@ -16,7 +16,7 @@ internal interface IInstanceMutationClient
     );
 
     /// <summary>
-    /// Prepares data writes under the token of <paramref name="authenticationMethod"/>. Storage keeps the
+    /// Prepares data writes, and a sign, under the token of <paramref name="authenticationMethod"/>. Storage keeps the
     /// prepared mutation for a short while, and nobody sees it until the app commits it.
     /// </summary>
     Task<PreparedInstanceMutation> PrepareInstanceMutation(

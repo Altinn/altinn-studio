@@ -16,7 +16,8 @@ namespace Altinn.App.Core.Features.Validation.Default;
 
 /// <summary>
 /// Validates that signature hashes are still valid. It reads the data through the data accessor, which in
-/// <c>process/next</c> holds what Storage does not show yet.
+/// <c>process/next</c> holds what Storage does not show yet, as the transition commits it: a sign and submit's sign
+/// hashed the form data as task end leaves it.
 /// </summary>
 internal sealed class SignatureHashValidator(
     ISigningService signingService,
@@ -114,7 +115,7 @@ internal sealed class SignatureHashValidator(
             StorageAuthenticationMethod.ServiceOwner()
         );
 
-        ReadOnlyMemory<byte> data = await dataAccessor.GetBinaryData(dataElementIdentifier);
+        ReadOnlyMemory<byte> data = await dataAccessor.GetCommittedBinaryData(dataElementIdentifier);
         string sha256Hash = FormatShaDigest(SHA256.HashData(data.Span));
 
         if (sha256Hash != dataElementSignature.Sha256Hash)

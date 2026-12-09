@@ -91,6 +91,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private bool _stagedCompleteConfirmation;
     private readonly Dictionary<string, string?> _stagedInstanceDataValues = new(StringComparer.Ordinal);
 
+    // In a view of a prepared transition, the content the prepared mutation writes, by data element.
+    private readonly Dictionary<Guid, ReadOnlyMemory<byte>> _committedBinaryData = [];
+
     // The instance as Storage last returned it. A save sends the data values and presentation texts the app has
     // changed on Instance since then.
     private byte[] _instanceSnapshot;
@@ -781,6 +784,18 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         );
     }
 
+    Task<ReadOnlyMemory<byte>> IInstanceDataAccessor.GetCommittedBinaryData(
+        DataElementIdentifier dataElementIdentifier
+    ) =>
+        _committedBinaryData.TryGetValue(dataElementIdentifier.Guid, out ReadOnlyMemory<byte> committed)
+            ? Task.FromResult(committed)
+            : GetBinaryData(dataElementIdentifier);
+
+    /// <summary>
+    /// In a view of a prepared transition, the content the prepared mutation writes, by data element.
+    /// </summary>
+    internal IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> CommittedBinaryData => _committedBinaryData;
+
     /// <summary>
     /// The content of the form data elements this unit of work changed, as it is now, by data element.
     /// </summary>
@@ -793,32 +808,49 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             );
 
     /// <summary>
-    /// Prepares this unit of work's changes in Storage as a save would, and then holds the data as the commit leaves it.
-    /// The view shows the form data as the user has it: as <paramref name="userFormData"/>, taken before a cleanup.
+    /// Prepares this unit of work's changes in Storage as a save would, and <paramref name="sign"/> with the user's
+    /// token, and then holds the data as the commit leaves it. The view shows the form data as the user has it: as
+    /// <paramref name="userFormData"/>, taken before a cleanup.
     /// </summary>
     internal async Task<(PreparedInstanceMutation? Mutation, InstanceDataUnitOfWork UserView)> Prepare(
         IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> userFormData,
+        SignRequest? sign,
         CancellationToken cancellationToken
     )
     {
         DataElementChanges changes = GetDataElementChanges(initializeAltinnRowId: false);
-        if (PlanWrite(changes, workflowOwned: false) is not { } mutationPlan)
+        AggregateMutationPlan? plannedWrite = PlanWrite(changes, workflowOwned: false);
+        if (plannedWrite is null && sign is null)
         {
             return (null, this);
         }
+
+        AggregateMutationPlan mutationPlan = plannedWrite ?? BuildAggregateMutationPlan(new DataElementChanges([]));
 
         if (_storageVersions.InstanceVersion is not { } instanceVersion)
         {
             throw new InvalidOperationException("A prepare requires the instance version the data was read at.");
         }
 
+        StorageAuthenticationMethod authenticationMethod = ResolvePrepareAuthenticationMethod(
+            mutationPlan.AuthenticationMethods
+        );
+        if (sign is not null && authenticationMethod.Request is not AuthenticationMethod.UserToken)
+        {
+            throw new InvalidOperationException(
+                "A task that signs its own form data cannot be submitted together with changes that need "
+                    + $"{authenticationMethod.Request.GetType().Name} authentication: Storage takes a sign only with "
+                    + "the signer's own token, so the action must not write data as the service owner."
+            );
+        }
+
         PreparedInstanceMutation prepared = await SendWrite(
             _mutationClient.PrepareInstanceMutation(
                 _instanceOwnerPartyId,
                 _instanceGuid,
-                StorageInstanceMutationPrepareRequest.From(mutationPlan.Request),
+                StorageInstanceMutationPrepareRequest.From(mutationPlan.Request, sign),
                 mutationPlan.ContentParts,
-                ResolvePrepareAuthenticationMethod(mutationPlan.AuthenticationMethods),
+                authenticationMethod,
                 new StorageWritePreconditions(
                     ProcessStateVersion: _storageVersions.ProcessStateVersion,
                     InstanceVersion: instanceVersion
@@ -850,7 +882,26 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             mutationPlan,
             new InstanceMutationWithStorageMetadata(prepared.Instance, _storageVersions, prepared.CreatedDataElementIds)
         );
-        return (prepared, CreateUserView(shownToTheUser));
+        if (prepared.SignDocument is { } signDocument)
+        {
+            _binaryCache.Set(
+                new DataElementIdentifier(signDocument.Id),
+                JsonSerializer.SerializeToUtf8Bytes(signDocument, JsonSerializerOptions.Web)
+            );
+        }
+
+        InstanceDataUnitOfWork view = CreateUserView(shownToTheUser);
+        foreach (DataElementChange change in changes.AllChanges.Where(change => change.Type != ChangeType.Deleted))
+        {
+            view._committedBinaryData[change.DataElementIdentifier.Guid] = change switch
+            {
+                BinaryDataChange binaryDataChange => binaryDataChange.CurrentBinaryData,
+                FormDataChange formDataChange => formDataChange.CurrentBinaryData.GetValueOrDefault(),
+                _ => throw new UnreachableException("A written change must be a form or binary data change"),
+            };
+        }
+
+        return (prepared, view);
     }
 
     /// <summary>

@@ -190,7 +190,12 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
                                 (create, id) => new DataElement { Id = id.ToString(), DataType = create.DataType }
                             )
                         );
-                        return new PreparedInstanceMutation(_preparedMutationId, instanceAfter, created);
+                        return new PreparedInstanceMutation(
+                            _preparedMutationId,
+                            instanceAfter,
+                            created,
+                            SignDocument: null
+                        );
                     }
                 );
 
@@ -241,6 +246,7 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
         await provider.GetRequiredService<TaskFormDataFinalizer>().Finalize(data, TaskId);
         (PreparedInstanceMutation? prepared, InstanceDataUnitOfWork userView) = await data.Prepare(
             userFormData,
+            sign: null,
             CancellationToken.None
         );
         List<ValidationIssueWithSource> issues = await provider
@@ -271,12 +277,82 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
 
         Dictionary<Guid, ReadOnlyMemory<byte>> userFormData = data.GetChangedFormData();
         await provider.GetRequiredService<TaskFormDataFinalizer>().Finalize(data, TaskId);
-        (_, InstanceDataUnitOfWork userView) = await data.Prepare(userFormData, CancellationToken.None);
+        (_, InstanceDataUnitOfWork userView) = await data.Prepare(userFormData, sign: null, CancellationToken.None);
         List<ValidationIssueWithSource> issues = await provider
             .GetRequiredService<IValidationService>()
             .ValidateInstanceAtTask(userView, TaskId, ignoredValidators: null, onlyIncrementalValidators: null, null);
 
         Assert.Equal("group[1].value", Assert.Single(issues, issue => issue.Code == "invalid").Field);
+    }
+
+    /// <summary>
+    /// A prepared sign hashed the form data as task end leaves it, so the signature hash check reads it as committed,
+    /// while the other validators read it as the user has it. The sign document is served from memory.
+    /// </summary>
+    [Fact]
+    public async Task UserView_OfAPreparedSign_ServesTheCommittedContentAndTheSignDocument()
+    {
+        await using Setup setup = await Setup.Create(
+            new GroupModel
+            {
+                Group = [new GroupRow { HideRow = true, Value = "hidden" }, new GroupRow { Value = "shown" }],
+            }
+        );
+        InstanceDataUnitOfWork data = setup.Data;
+        DataElement formElement = data.Instance.Data.Single();
+        ReadOnlyMemory<byte> usersContent = await data.GetBinaryData(formElement);
+        var signDocument = new SignDocument { Id = Guid.NewGuid().ToString(), InstanceGuid = data.Instance.Id };
+        setup
+            .Services.Mock<IInstanceMutationClient>()
+            .Setup(c =>
+                c.PrepareInstanceMutation(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<StorageInstanceMutationPrepareRequest>(),
+                    It.IsAny<IReadOnlyDictionary<string, StorageInstanceMutationContent>>(),
+                    It.IsAny<StorageAuthenticationMethod>(),
+                    It.IsAny<StorageWritePreconditions>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+            {
+                Instance wouldBe =
+                    JsonSerializer.Deserialize<Instance>(JsonSerializer.SerializeToUtf8Bytes(data.Instance))
+                    ?? throw new InvalidOperationException("The instance could not be copied.");
+                wouldBe.Data.Add(new DataElement { Id = signDocument.Id, DataType = "signatures" });
+                return new PreparedInstanceMutation(_preparedMutationId, wouldBe, [], signDocument);
+            });
+
+        Dictionary<Guid, ReadOnlyMemory<byte>> userFormData = data.GetChangedFormData();
+        await setup.Provider.GetRequiredService<TaskFormDataFinalizer>().Finalize(data, TaskId);
+        (_, InstanceDataUnitOfWork userView) = await data.Prepare(
+            userFormData,
+            new SignRequest { DataElementSignatures = [] },
+            CancellationToken.None
+        );
+
+        IInvocation prepare = Assert.Single(setup.Services.Mock<IInstanceMutationClient>().Invocations);
+        var body = (StorageInstanceMutationPrepareRequest)prepare.Arguments[2];
+        var content = (IReadOnlyDictionary<string, StorageInstanceMutationContent>)prepare.Arguments[3];
+        ReadOnlyMemory<byte> written = content[Assert.Single(body.UpdateDataElements).ContentPartName].Bytes;
+        Assert.NotNull(body.Sign);
+        Assert.True((await userView.GetBinaryData(formElement)).Span.SequenceEqual(usersContent.Span));
+        Assert.True(
+            (await ((IInstanceDataAccessor)userView).GetCommittedBinaryData(formElement)).Span.SequenceEqual(
+                written.Span
+            )
+        );
+        Assert.True(userView.CommittedBinaryData[Guid.Parse(formElement.Id)].Span.SequenceEqual(written.Span));
+        Assert.Equal(
+            signDocument.Id,
+            JsonSerializer
+                .Deserialize<SignDocument>(
+                    (await userView.GetBinaryData(new DataElementIdentifier(signDocument.Id))).Span,
+                    JsonSerializerOptions.Web
+                )
+                ?.Id
+        );
     }
 
     [Fact]
@@ -286,6 +362,7 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
 
         (PreparedInstanceMutation? prepared, InstanceDataUnitOfWork userView) = await setup.Data.Prepare(
             _nothingChangedBeforeACleanup,
+            sign: null,
             CancellationToken.None
         );
 
@@ -323,6 +400,7 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
 
         (PreparedInstanceMutation? prepared, _) = await data.Prepare(
             _nothingChangedBeforeACleanup,
+            sign: null,
             CancellationToken.None
         );
 
@@ -355,7 +433,7 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
         );
         data.AddBinaryDataElement("attachment", "application/pdf", "a.pdf", "%PDF"u8.ToArray());
 
-        await data.Prepare(_nothingChangedBeforeACleanup, CancellationToken.None);
+        await data.Prepare(_nothingChangedBeforeACleanup, sign: null, CancellationToken.None);
 
         IInvocation prepare = Assert.Single(setup.Services.Mock<IInstanceMutationClient>().Invocations);
         Assert.Equal(StorageAuthenticationMethod.ServiceOwner(), prepare.Arguments[4]);

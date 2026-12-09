@@ -2149,6 +2149,55 @@ public class DataClientTests
         Assert.Equal(createdId.ToString(), Assert.Single(prepared.Instance.Data).Id);
     }
 
+    /// <summary>
+    /// A prepare with a sign that brings back no sign document, as from a Storage that ignores the sign, fails.
+    /// </summary>
+    [Fact]
+    public async Task PrepareInstanceMutation_WithASignButNoSignDocumentInTheAnswer_Throws()
+    {
+        Guid instanceGuid = Guid.Parse("3fbf6371-f8ba-4c09-a292-f732d6bf2346");
+        await using var fixture = Fixture.Create(
+            (_, _) =>
+                Task.FromResult(
+                    new HttpResponseMessage
+                    {
+                        StatusCode = HttpStatusCode.Created,
+                        Content = new StringContent(
+                            $$"""
+                            {
+                              "id": "6d2b8f0e-7c1a-4b8e-9e1f-2a3b4c5d6e7f",
+                              "expires": "2026-12-09T12:02:00Z",
+                              "instance": { "id": "123/{{instanceGuid}}", "data": [] }
+                            }
+                            """,
+                            Encoding.UTF8,
+                            "application/json"
+                        ),
+                    }
+                )
+        );
+
+        await Assert.ThrowsAsync<Newtonsoft.Json.JsonException>(() =>
+            ((IInstanceMutationClient)fixture.DataClient).PrepareInstanceMutation(
+                123,
+                instanceGuid,
+                new StorageInstanceMutationPrepareRequest
+                {
+                    CreateDataElements = [],
+                    UpdateDataElements = [],
+                    DeleteDataElements = [],
+                    DataValues = [],
+                    PresentationTexts = [],
+                    Sign = new SignRequest { DataElementSignatures = [] },
+                },
+                new Dictionary<string, StorageInstanceMutationContent>(),
+                StorageAuthenticationMethod.CurrentUser(),
+                new StorageWritePreconditions(InstanceVersion: 4),
+                CancellationToken.None
+            )
+        );
+    }
+
     [Fact]
     public async Task CommitPreparedInstanceMutation_SendsNothingButTheCommitAndTheClaim_AsTheServiceOwner()
     {

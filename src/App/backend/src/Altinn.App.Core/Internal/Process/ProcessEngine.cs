@@ -7,6 +7,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Features.Signing;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
@@ -455,11 +456,19 @@ internal class ProcessEngine : IProcessEngine
             currentTaskId,
             request.Language
         );
+        // A task that signs its own form data is signed by submitting it: the sign action checks the signer and defers
+        // the sign to this request, which prepares it with the task's final form data.
+        var signAndSubmit = new SignAndSubmitDeferral();
         if (!abandonsTask && !restartServiceTask)
         {
             if (request.Action is not null)
             {
-                UserActionResult userActionResult = await HandleUserAction(data, request, cancellationToken);
+                UserActionResult userActionResult = await HandleUserAction(
+                    data,
+                    request,
+                    signAndSubmit,
+                    cancellationToken
+                );
 
                 if (userActionResult.ResultType is ResultType.Failure)
                 {
@@ -515,6 +524,7 @@ internal class ProcessEngine : IProcessEngine
             request.Language,
             endsTask,
             validate,
+            signAndSubmit.Signature?.ToSignRequest(),
             cancellationToken
         );
         if (!preparation.Success)
@@ -613,6 +623,23 @@ internal class ProcessEngine : IProcessEngine
             );
             activity?.SetProcessChangeResult(instanceChangedResult);
             return instanceChangedResult;
+        }
+
+        if (signAndSubmit.AfterSubmit is { } afterSubmit)
+        {
+            // The process has moved on with the sign, so a failure here is logged, not answered.
+            try
+            {
+                await afterSubmit(prepared.Committed, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogError(
+                    exception,
+                    "The sign action failed after the process moved on with its sign. Task ID: {CurrentTaskId}.",
+                    LogSanitizer.Sanitize(currentTaskId)
+                );
+            }
         }
 
         var changeResult = new ProcessChangeResult(workflowResult.Instance, workflowResult.InstanceVersions)
@@ -740,6 +767,7 @@ internal class ProcessEngine : IProcessEngine
         string? language,
         bool endsTask,
         bool validate,
+        SignRequest? sign,
         CancellationToken cancellationToken
     )
     {
@@ -753,7 +781,7 @@ internal class ProcessEngine : IProcessEngine
         InstanceDataUnitOfWork userView;
         try
         {
-            (preparedMutation, userView) = await data.Prepare(userFormData, cancellationToken);
+            (preparedMutation, userView) = await data.Prepare(userFormData, sign, cancellationToken);
         }
         catch (Exception exception) when (StorageInstanceMoved.Is(exception))
         {
@@ -850,10 +878,12 @@ internal class ProcessEngine : IProcessEngine
 
     /// <summary>
     /// Runs the action on <paramref name="cachedDataMutator"/>, which keeps its writes for the transition to prepare.
+    /// A sign action defers a sign of the task's own form data to <paramref name="signAndSubmit"/>.
     /// </summary>
     private async Task<UserActionResult> HandleUserAction(
         InstanceDataUnitOfWork cachedDataMutator,
         ProcessNextRequest request,
+        SignAndSubmitDeferral signAndSubmit,
         CancellationToken cancellationToken
     )
     {
@@ -883,6 +913,9 @@ internal class ProcessEngine : IProcessEngine
                 onBehalfOf: request.ActionOnBehalfOf,
                 cancellationToken: cancellationToken
             )
+            {
+                SignAndSubmit = signAndSubmit,
+            }
         );
 
         if (actionResult.ResultType == ResultType.Failure)

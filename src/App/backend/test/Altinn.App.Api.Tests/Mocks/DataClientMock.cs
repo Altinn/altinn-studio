@@ -813,7 +813,7 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
             new Dictionary<string, StorageInstanceMutationContent>(contentParts, StringComparer.Ordinal),
             createdDataElementIds
         );
-        return new PreparedInstanceMutation(id, instance, createdDataElementIds);
+        return new PreparedInstanceMutation(id, instance, createdDataElementIds, SignDocument: null);
     }
 
     Task IInstanceMutationClient.DiscardPreparedInstanceMutation(
