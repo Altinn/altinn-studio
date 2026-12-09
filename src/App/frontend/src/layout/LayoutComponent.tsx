@@ -127,6 +127,14 @@ export abstract class AnyComponent<Type extends CompTypes> {
     return supportsRequired ? required : undefined;
   }
 
+  /**
+   * Whether `useIsRequired` can return true for this config, without evaluating expressions. Override it together
+   * with `useIsRequired`.
+   */
+  canBeRequired(config: CompExternal<Type>): boolean {
+    return 'required' in config && config.required !== false;
+  }
+
   getOptionsEffectValueType(): OptionsValueType | undefined {
     return undefined;
   }
