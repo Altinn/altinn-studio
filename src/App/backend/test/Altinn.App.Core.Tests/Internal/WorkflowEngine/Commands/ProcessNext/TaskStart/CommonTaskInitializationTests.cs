@@ -548,7 +548,7 @@ public class CommonTaskInitializationTests
         Assert.Equal(nameof(InvalidOperationException), failed.ExceptionType);
         Assert.IsType<InvalidOperationException>(failed.Exception);
         Assert.Equal(
-            "IInstantiationProcessor.DataCreation failed for data type 'model': The register has no such unit",
+            "IInstantiationProcessor.DataCreation failed for data type 'model'. See the app's log for the exception.",
             failed.ErrorMessage
         );
         mutatorMock.Verify(x => x.AddFormDataElement(It.IsAny<string>(), It.IsAny<object>()), Times.Never());

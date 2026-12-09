@@ -712,6 +712,10 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         return new ProcessNextWorkflowResult(freshInstance.Instance, freshInstance.Metadata, failure, parked);
     }
 
+    /// <summary>
+    /// The result of a wait that ended without a deciding snapshot. A chain that settled after the last snapshot is
+    /// reported as settled, so that a caller is not told to wait for a workflow that has already failed.
+    /// </summary>
     private async Task<ProcessNextWorkflowResult> CreateTimeoutResult(
         Instance instance,
         string collectionKey,
@@ -719,10 +723,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         CancellationToken cancellationToken
     )
     {
-        InstanceWithStorageMetadata freshInstance = await _instanceClient.GetInstanceWithStorageMetadata(
-            instance,
-            cancellationToken: cancellationToken
-        );
         IReadOnlyList<WorkflowStatusResponse> currentChain = ScopeToCurrentChain(
             await _workflowEngineClient.ListWorkflows(
                 GetNamespace(),
@@ -730,6 +730,22 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                 cancellationToken: cancellationToken
             ),
             sinceWorkflowId
+        );
+        if (currentChain.Count > 0 && !currentChain.Any(IsActiveWorkflowStatus))
+        {
+            return await RefetchInstance(
+                instance,
+                BuildWorkflowFailure(currentChain) is { } workflowFailure
+                    ? new ProcessNextWorkflowFailure(workflowFailure, HasCommittedProcessState(currentChain))
+                    : null,
+                parked: false,
+                cancellationToken
+            );
+        }
+
+        InstanceWithStorageMetadata freshInstance = await _instanceClient.GetInstanceWithStorageMetadata(
+            instance,
+            cancellationToken: cancellationToken
         );
         return new ProcessNextWorkflowResult(
             freshInstance.Instance,
@@ -785,21 +801,25 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             workflow.DatabaseId == creationWorkflowId
         );
         StepStatusResponse? reachedStep = FirstUnfinishedStep(creationWorkflow);
-        var failure = new ProcessNextWorkflowFailure(
-            // Names the step the workflow had reached and that step's last error, since a step that is still being
-            // retried is the usual reason
-            new WorkflowFailure
-            {
-                Kind = WorkflowFailureKind.Timeout,
-                WorkflowId = creationWorkflowId,
-                WorkflowOperationId = creationWorkflow?.OperationId,
-                StepOperationId = reachedStep?.OperationId,
-                CommandType = reachedStep?.Command.Type,
-                RetryCount = reachedStep?.RetryCount,
-                LastError = ToWorkflowFailureError(reachedStep?.ErrorHistory?.LastOrDefault()),
-            },
-            HasCommittedProcessState(currentChain)
-        );
+        // A chain that failed after the last snapshot is reported as failed. Otherwise the failure names the step
+        // the workflow had reached and that step's last error, since a step that is still being retried is the
+        // usual reason
+        WorkflowFailure workflowFailure =
+            currentChain.Count > 0
+            && !currentChain.Any(IsActiveWorkflowStatus)
+            && BuildWorkflowFailure(currentChain) is { } settledFailure
+                ? settledFailure
+                : new WorkflowFailure
+                {
+                    Kind = WorkflowFailureKind.Timeout,
+                    WorkflowId = creationWorkflowId,
+                    WorkflowOperationId = creationWorkflow?.OperationId,
+                    StepOperationId = reachedStep?.OperationId,
+                    CommandType = reachedStep?.Command.Type,
+                    RetryCount = reachedStep?.RetryCount,
+                    LastError = ToWorkflowFailureError(reachedStep?.ErrorHistory?.LastOrDefault()),
+                };
+        var failure = new ProcessNextWorkflowFailure(workflowFailure, HasCommittedProcessState(currentChain));
 
         ProcessNextWorkflowResult result;
         try

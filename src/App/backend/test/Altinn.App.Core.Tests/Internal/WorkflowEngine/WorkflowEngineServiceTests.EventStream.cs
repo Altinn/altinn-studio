@@ -360,8 +360,8 @@ public partial class WorkflowEngineServiceTests
     [InlineData(StreamFault.SilentAfterTheFirstEvent)]
     public async Task ResumeAndWaitForWorkflow_WhenTheStreamFallsSilentTwice_EndsWithTheTimeoutResult(StreamFault fault)
     {
-        // Arrange: a third stream would settle the chain
-        var wait = ArrangeWait(PersistentItemStatus.Completed);
+        // Arrange: the chain still runs, and a third stream would settle it
+        var wait = ArrangeWait(PersistentItemStatus.Processing);
         int opened = 0;
         wait.Client.Setup(c => c.StreamCollectionEvents(Namespace, wait.CollectionKey, It.IsAny<CancellationToken>()))
             .Returns(

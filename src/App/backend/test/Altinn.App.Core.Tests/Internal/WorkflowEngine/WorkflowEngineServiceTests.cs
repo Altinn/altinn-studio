@@ -952,6 +952,89 @@ public partial class WorkflowEngineServiceTests
         Assert.False(result.Parked);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResumeAndWaitForWorkflow_ChainSettlesAfterTheLastSnapshot_ReportsItAsSettledNotATimeout(
+        bool failed
+    )
+    {
+        Guid workflowId = Guid.NewGuid();
+        var instance = CreateInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+
+        var time = new FakeTimeProvider();
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c => c.ResumeWorkflow(Namespace, workflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
+        ServeEventStream(
+            client,
+            collectionKey,
+            () => CreateCollection(collectionKey, workflowId, PersistentItemStatus.Processing),
+            time
+        );
+        WorkflowStatusResponse settled = failed
+            ? CreateFailedWorkflow(
+                workflowId,
+                CommonTaskInitialization.Key,
+                processingOrder: 1,
+                httpStatusCode: StatusCodes.Status422UnprocessableEntity,
+                wasRetryable: false
+            )
+            : CreateWorkflowStatus(DateTimeOffset.UtcNow, databaseId: workflowId);
+        client
+            .Setup(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    collectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([settled]);
+
+        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
+        instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    instance,
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
+
+        var service = new WorkflowEngineService(
+            processNextRequestFactory: null!,
+            client.Object,
+            instanceClient.Object,
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance,
+            time
+        )
+        {
+            WorkflowWaitTimeoutMs = 500,
+        };
+
+        ProcessNextWorkflowResult result = await RunOnFakeClock(
+            time,
+            () => service.ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
+        );
+
+        if (failed)
+        {
+            Assert.NotNull(result.Failure);
+            Assert.Equal(WorkflowFailureKind.StepFailed, result.Failure.WorkflowFailure.Kind);
+            Assert.Equal(CommonTaskInitialization.Key, result.Failure.WorkflowFailure.StepOperationId);
+        }
+        else
+        {
+            Assert.Null(result.Failure);
+        }
+    }
+
     [Fact]
     public async Task ResumeAndWaitForWorkflow_LaterStageWorkflowThatDefersAfterResume_ReleasesEarlyAsParked()
     {
@@ -2143,6 +2226,25 @@ public partial class WorkflowEngineServiceTests
         Assert.Equal(WorkflowFailureKind.Timeout, result.Failure?.WorkflowFailure.Kind);
         Assert.Equal(CommitProcessState.Key, result.Failure?.WorkflowFailure.StepOperationId);
         Assert.True(time.GetUtcNow() - startedAt < TimeSpan.FromSeconds(60));
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_CreationFailsAfterTheLastSnapshot_ReportsTheFailureNotATimeout()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Failed,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Failed),
+            ],
+            out Guid workflowId,
+            silentStreamOn: new FakeTimeProvider()
+        );
+
+        Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
+        WorkflowFailure failure = Assert.IsType<WorkflowFailure>(result.Failure?.WorkflowFailure);
+        Assert.Equal(WorkflowFailureKind.StepFailed, failure.Kind);
+        Assert.Equal(CommitProcessState.Key, failure.StepOperationId);
     }
 
     [Fact]
