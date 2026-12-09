@@ -67,7 +67,8 @@ public class AwaitNotificationDeliveryTests
         DateTimeOffset? requestedSendTime,
         int deferCount = 0,
         bool isFinalWaitCheck = false,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        DateTimeOffset? executionDeadline = null
     )
     {
         var mutator = new Mock<IInstanceDataMutator>();
@@ -96,6 +97,7 @@ public class AwaitNotificationDeliveryTests
                 ExecutionReferenceTime = _now,
                 DeferCount = deferCount,
                 IsFinalWaitCheck = isFinalWaitCheck,
+                ExecutionDeadline = executionDeadline,
             },
         };
     }
@@ -275,9 +277,7 @@ public class AwaitNotificationDeliveryTests
         Assert.Contains(_shipmentId.ToString(), failed.ErrorMessage);
     }
 
-    [Fact]
-    public async Task Execute_ReadThatHangs_GivesUpInTimeToDefer()
-    {
+    private void ReadingTheShipmentHangs() =>
         _shipmentClient
             .Setup(x => x.GetShipment(_shipmentId, It.IsAny<CancellationToken>()))
             .Returns<Guid, CancellationToken>(
@@ -288,10 +288,39 @@ public class AwaitNotificationDeliveryTests
                 }
             );
 
+    [Fact]
+    public async Task Execute_ReadThatHangs_GivesUpInTimeToDefer()
+    {
+        ReadingTheShipmentHangs();
+
         Task<WorkflowEngineCommandResult> execution = CreateCommand().Execute(CreateContext(_now.AddMinutes(-5)));
         _time.Advance(ReadTimeout);
 
         Assert.IsType<DeferredWorkflowEngineCommandResult>(await execution);
+    }
+
+    [Fact]
+    public async Task Execute_ReadThatHangsNearTheExecutionDeadline_GivesUpBeforeIt()
+    {
+        ReadingTheShipmentHangs();
+        TimeSpan leftForTheRead = TimeSpan.FromSeconds(5);
+
+        Task<WorkflowEngineCommandResult> execution = CreateCommand()
+            .Execute(CreateContext(_now.AddMinutes(-5), executionDeadline: _now + leftForTheRead + AnswerMargin));
+        _time.Advance(leftForTheRead);
+
+        Assert.IsType<DeferredWorkflowEngineCommandResult>(await execution);
+    }
+
+    [Fact]
+    public async Task Execute_ExecutionDeadlineTooNearToRead_DefersWithoutWaiting()
+    {
+        ReadingTheShipmentHangs();
+
+        var result = await CreateCommand()
+            .Execute(CreateContext(_now.AddMinutes(-5), executionDeadline: _now + AnswerMargin));
+
+        Assert.IsType<DeferredWorkflowEngineCommandResult>(result);
     }
 
     [Fact]

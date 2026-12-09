@@ -65,8 +65,18 @@ internal sealed class NotificationShipmentClient : INotificationShipmentClient
         }
 
         string content = await httpResponseMessage.Content.ReadAsStringAsync(cancellationToken);
-        return JsonSerializer.Deserialize<NotificationShipmentStatus>(content)
-            ?? throw new JsonException($"Couldn't deserialize notification shipment {shipmentId}.");
+        NotificationShipmentStatus? shipment = JsonSerializer.Deserialize<NotificationShipmentStatus>(content);
+        // Required members can still arrive as null, and a reader of the statuses would then fail far from here.
+        if (
+            shipment?.Status is null
+            || shipment.Recipients is null
+            || shipment.Recipients.Any(recipient => recipient?.Status is null)
+        )
+        {
+            throw new JsonException($"Notification shipment {shipmentId} came back without its statuses.");
+        }
+
+        return shipment;
     }
 }
 

@@ -36,11 +36,16 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
     internal static readonly TimeSpan WaitBudget = TimeSpan.FromDays(4);
 
     /// <summary>
-    /// How long one read of the shipment may take. Well inside the engine's step timeout (100 seconds by default), so
-    /// a hung read is answered with a deferral under <see cref="WaitBudget"/> instead of timing the step out, which
-    /// the engine would retry under its own policy.
+    /// How long one read of the shipment may take, and less when the engine's deadline for this attempt is nearer
+    /// (see <see cref="AnswerMargin"/>). A hung read is then answered with a deferral under <see cref="WaitBudget"/>
+    /// instead of timing the step out, which the engine would retry under its own policy.
     /// </summary>
     internal static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The time kept back before the engine's deadline for this attempt to answer the callback after a read gives up.
+    /// </summary>
+    internal static readonly TimeSpan AnswerMargin = TimeSpan.FromSeconds(5);
 
     private readonly INotificationShipmentClient _shipmentClient;
     private readonly INotificationService _notificationService;
@@ -107,7 +112,7 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
         NotificationShipmentStatus status;
         try
         {
-            using var readTimeout = new CancellationTokenSource(ReadTimeout, _timeProvider);
+            using var readTimeout = new CancellationTokenSource(ReadTimeoutFor(context.Payload), _timeProvider);
             using var read = CancellationTokenSource.CreateLinkedTokenSource(
                 context.CancellationToken,
                 readTimeout.Token
@@ -251,6 +256,17 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
         }
 
         return status.Contains("_Failed", StringComparison.Ordinal) ? DeliveryOutcome.Failed : DeliveryOutcome.Pending;
+    }
+
+    private TimeSpan ReadTimeoutFor(AppCallbackPayload payload)
+    {
+        if (payload.ExecutionDeadline is not { } deadline)
+        {
+            return ReadTimeout;
+        }
+
+        TimeSpan untilDeadline = deadline - _timeProvider.GetUtcNow() - AnswerMargin;
+        return untilDeadline < ReadTimeout ? TimeSpan.FromTicks(Math.Max(untilDeadline.Ticks, 0)) : ReadTimeout;
     }
 
     /// <summary>

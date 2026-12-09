@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Notifications.Future;
 using Altinn.App.Core.Internal.App;
@@ -79,6 +80,23 @@ public class NotificationShipmentClientTests
                 Assert.Equal("SMS_Failed_Expired", sms.Status);
             }
         );
+    }
+
+    [Theory]
+    [InlineData("""{ "status": null, "recipients": [] }""")]
+    [InlineData("""{ "status": "Order_Completed", "recipients": null }""")]
+    [InlineData("""{ "status": "Order_Completed", "recipients": [null] }""")]
+    [InlineData("""{ "status": "Order_Completed", "recipients": [{ "type": "Email", "status": null }] }""")]
+    public async Task GetShipment_WithoutItsStatuses_FailsAsUnreadable(string body)
+    {
+        NotificationShipmentClient client = CreateClient(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            }
+        );
+
+        await Assert.ThrowsAsync<JsonException>(() => client.GetShipment(_shipmentId, CancellationToken.None));
     }
 
     [Fact]
