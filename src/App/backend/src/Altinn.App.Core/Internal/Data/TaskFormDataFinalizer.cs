@@ -44,12 +44,15 @@ internal sealed class TaskFormDataFinalizer
     }
 
     /// <summary>
-    /// Finalizes the form data bound to the task on the data mutator. The caller saves.
+    /// Finalizes the form data bound to the task on the data mutator, including what it has staged for creation. The
+    /// caller saves.
     /// </summary>
     public async Task Finalize(IInstanceDataMutator dataMutator, string taskId)
     {
         Instance instance = dataMutator.Instance;
         ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
+        // Taken before the cleanup, which can stage a form data element of its own.
+        List<DataElement> dataElements = [.. instance.Data, .. dataMutator.GetDataElementsStagedForCreation()];
 
         List<Task> tasks = [];
         foreach (
@@ -63,7 +66,7 @@ internal sealed class TaskFormDataFinalizer
                 continue;
             }
 
-            foreach (var dataElement in instance.Data.Where(de => de.DataType == dataType.Id))
+            foreach (var dataElement in dataElements.Where(de => de.DataType == dataType.Id))
             {
                 tasks.Add(RemoveFieldsOnTaskComplete(dataMutator, taskId, applicationMetadata, dataElement, dataType));
             }

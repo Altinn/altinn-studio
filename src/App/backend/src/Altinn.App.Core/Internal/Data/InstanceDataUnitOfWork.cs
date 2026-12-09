@@ -505,6 +505,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private DataElementChange? GetChangeForCreation(DataElementIdentifier dataElementIdentifier) =>
         _changesForCreation.FirstOrDefault(change => change.DataElementIdentifier == dataElementIdentifier);
 
+    IEnumerable<DataElement> IInstanceDataMutator.GetDataElementsStagedForCreation() =>
+        _changesForCreation.Select(change => change.DataElement).OfType<DataElement>();
+
     private FormDataChange? GetFormDataChangeForCreation(DataElementIdentifier dataElementIdentifier) =>
         GetChangeForCreation(dataElementIdentifier) as FormDataChange;
 

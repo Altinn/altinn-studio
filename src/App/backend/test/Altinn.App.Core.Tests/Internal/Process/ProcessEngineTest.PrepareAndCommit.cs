@@ -367,6 +367,43 @@ public sealed partial class ProcessEngineTest
     }
 
     /// <summary>
+    /// Form data of the ending task that the action creates is made final with the rest.
+    /// </summary>
+    [Fact]
+    public async Task Next_FormDataTheActionCreates_IsPreparedFinal()
+    {
+        var action = new Mock<IUserAction>(MockBehavior.Strict);
+        action.Setup(a => a.Id).Returns("create");
+        action
+            .Setup(a => a.HandleAction(It.IsAny<UserActionContext>()))
+            .ReturnsAsync(
+                (UserActionContext context) =>
+                {
+                    context.DataMutator.AddFormDataElement(
+                        _rowsDataType.Id,
+                        new RowsModel { Rows = [new Row { AltinnRowId = _rowId, Value = "b" }] }
+                    );
+                    return UserActionResult.SuccessResult();
+                }
+            );
+        await using Fixture fixture = PrepareFixture([action.Object]);
+        fixture.Mock<IAppModel>().Setup(m => m.Create(It.IsAny<string>())).Returns(() => new RowsModel());
+
+        ProcessChangeResult result = await fixture.ProcessEngine.Next(NextRequest(CreateTask1Instance(), "create"));
+
+        Assert.True(result.Success);
+        IInvocation prepare = Assert.Single(
+            fixture.Mock<IInstanceMutationClient>().Invocations,
+            invocation => invocation.Method.Name == nameof(IInstanceMutationClient.PrepareInstanceMutation)
+        );
+        var prepareRequest = (StorageInstanceMutationPrepareRequest)prepare.Arguments[2];
+        var preparedContent = (IReadOnlyDictionary<string, StorageInstanceMutationContent>)prepare.Arguments[3];
+        StorageInstanceMutationCreateDataElement create = Assert.Single(prepareRequest.CreateDataElements);
+        RowsModel? created = JsonSerializer.Deserialize<RowsModel>(preparedContent[create.ContentPartName].Bytes.Span);
+        Assert.Equal(Guid.Empty, created?.Rows?.Single().AltinnRowId);
+    }
+
+    /// <summary>
     /// The action's write is prepared, not saved, so a failed validation leaves nothing behind.
     /// </summary>
     [Fact]

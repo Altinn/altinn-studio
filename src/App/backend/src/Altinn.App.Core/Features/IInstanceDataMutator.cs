@@ -107,6 +107,11 @@ public interface IInstanceDataMutator : IInstanceDataAccessor
     /// </summary>
     /// <param name="validationIssues"></param>
     void AbandonAllChanges(IEnumerable<ValidationIssue> validationIssues);
+
+    /// <summary>
+    /// The data elements staged for creation, which saving the changes creates.
+    /// </summary>
+    internal IEnumerable<DataElement> GetDataElementsStagedForCreation() => [];
 }
 
 /// <summary>
