@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.EnvTopology;
 using LocalTest.Configuration;
 using LocalTest.Controllers;
 using LocalTest.Models;
@@ -10,6 +11,7 @@ using LocalTest.Services.Correspondence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Moq;
 using Xunit;
 
 namespace LocalTest.Tests.Notifications;
@@ -34,9 +36,42 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     private LocalFutureOrdersController Controller(string storageBasePath) =>
         new(
             Options.Create(new LocalPlatformSettings { LocalTestingStorageBasePath = storageBasePath }),
-            _app,
-            NullLogger<LocalFutureOrdersController>.Instance
+            new LocalSendConditionClient(_app, Topology("ttd/app"), NullLogger<LocalSendConditionClient>.Instance)
         );
+
+    /// <summary>Localtest's routes with the given apps running, as studioctl registers them.</summary>
+    private static BoundTopologyIndexAccessor Topology(params string[] appIds)
+    {
+        var config = new BoundTopologyConfig
+        {
+            Version = 1,
+            Routes =
+            [
+                .. appIds.Select(
+                    (appId, index) =>
+                        new BoundTopologyRoute
+                        {
+                            Component = "app",
+                            Enabled = true,
+                            Destination = new BoundTopologyDestination
+                            {
+                                Kind = "http",
+                                Location = "host",
+                                Url = $"http://host.test:{5005 + index}",
+                            },
+                            Match = new BoundTopologyRouteMatch { Host = "local.altinn.cloud", PathPrefix = $"/{appId}" },
+                            Metadata =
+                            [
+                                new BoundTopologyMetadataEntry { Key = BoundTopologyMetadataKeys.AppId, Value = appId },
+                            ],
+                        }
+                ),
+            ],
+        };
+        var monitor = new Mock<IOptionsMonitor<BoundTopologyConfig>>();
+        monitor.Setup(m => m.Get(It.IsAny<string?>())).Returns(config);
+        return new BoundTopologyIndexAccessor(monitor.Object, new BoundTopologyOptions());
+    }
 
     /// <summary>
     /// The app's send condition. It says send unless told otherwise, and records each time it is asked.
@@ -569,6 +604,115 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
 
         Assert.IsType<BadRequestObjectResult>(await _controller.Post(onTheOrder));
         Assert.IsType<BadRequestObjectResult>(await _controller.Post(onAReminder));
+
+        Assert.Empty(await MessagesPageOrdersBySendTime());
+    }
+
+    [Theory]
+    // Whoever places an order picks the URL, so Localtest calls only an app it routes to.
+    [InlineData("http://example.com/condition")]
+    [InlineData("http://local.altinn.cloud:8000/ttd/other-app/api/v1/notification-webhook-listener/1337/abc?code=token")]
+    public async Task GetShipment_SendConditionNotAtARunningApp_IsNotAskedAndSentRegardless(string conditionEndpoint)
+    {
+        var order = Body(
+            await _controller.Post(
+                Order("order-19", DateTimeOffset.UtcNow.AddMinutes(-1), "4", conditionEndpoint: $"\"{conditionEndpoint}\"")
+            )
+        );
+
+        var first = await Shipment(ShipmentId(order));
+        var second = await Shipment(ShipmentId(order));
+
+        Assert.Equal("Order_Retrying", first.GetProperty("status").GetString());
+        Assert.Equal("Order_Completed", second.GetProperty("status").GetString());
+        Assert.Empty(_app.Asked);
+    }
+
+    [Fact]
+    public async Task Clear_RemovesTheOrderChains_SoTheAppCanOrderAgain()
+    {
+        var request = Order("order-20", DateTimeOffset.UtcNow.AddMinutes(-1), "4");
+        request["reminders"] = new JsonArray(Reminder(SevenDaysLater));
+        var order = Body(await _controller.Post(request));
+
+        var settings = Options.Create(
+            new LocalPlatformSettings { LocalTestingStorageBasePath = _storagePath + Path.DirectorySeparatorChar }
+        );
+        using (var repository = new LocalCorrespondenceRepository(settings, NullLogger<LocalCorrespondenceRepository>.Instance))
+        {
+            await new MessagesController(repository, settings).Clear();
+        }
+
+        Assert.IsType<NotFoundResult>(await _controller.GetShipment(ShipmentId(order)));
+        var again = Order("order-20", DateTimeOffset.UtcNow.AddMinutes(-1), "4");
+        again["reminders"] = new JsonArray(Reminder(SevenDaysLater));
+        Assert.IsType<CreatedResult>(await _controller.Post(again));
+        Assert.Equal(2, (await MessagesPageOrdersBySendTime()).Count);
+    }
+
+    [Fact]
+    public async Task Post_OrderNotStored_RetryListsTheOrderOnce()
+    {
+        // A file where the idempotency records belong fails the last write, after the shipments are written.
+        string recordsFolder = Path.Join(_storagePath, "notifications", "future-orders");
+        Directory.CreateDirectory(Path.GetDirectoryName(recordsFolder)!);
+        await File.WriteAllTextAsync(recordsFolder, "");
+        var request = Order("order-21", DateTimeOffset.UtcNow, "4");
+        request["reminders"] = new JsonArray(Reminder(SevenDaysLater));
+        await Assert.ThrowsAnyAsync<IOException>(() => _controller.Post(request));
+        File.Delete(recordsFolder);
+
+        var retry = Order("order-21", DateTimeOffset.UtcNow, "4");
+        retry["reminders"] = new JsonArray(Reminder(SevenDaysLater));
+        Assert.IsType<CreatedResult>(await _controller.Post(retry));
+
+        Assert.Equal(2, (await MessagesPageOrdersBySendTime()).Count);
+    }
+
+    [Theory]
+    // Notifications refuses these, so Localtest must not take them, nor fail on them.
+    [InlineData("reminders not a list")]
+    [InlineData("reminder not an object")]
+    [InlineData("reminder without a recipient")]
+    [InlineData("empty recipient")]
+    [InlineData("two recipients")]
+    [InlineData("recipient not an object")]
+    [InlineData("idempotencyId not text")]
+    [InlineData("sendersReference not text")]
+    public async Task Post_MalformedOrder_IsRefusedAndStoresNothing(string malformed)
+    {
+        var request = Order("order-22", DateTimeOffset.UtcNow, "4");
+        var reminder = Reminder(SevenDaysLater).AsObject();
+        request["reminders"] = new JsonArray(reminder);
+        switch (malformed)
+        {
+            case "reminders not a list":
+                request["reminders"] = JsonNode.Parse("{}");
+                break;
+            case "reminder not an object":
+                request["reminders"] = JsonNode.Parse("[42]");
+                break;
+            case "reminder without a recipient":
+                reminder.Remove("recipient");
+                break;
+            case "empty recipient":
+                request["recipient"] = JsonNode.Parse("{}");
+                break;
+            case "two recipients":
+                request["recipient"]!["recipientEmail"] = JsonNode.Parse("""{ "emailAddress": "ola@example.com" }""");
+                break;
+            case "recipient not an object":
+                request["recipient"] = JsonNode.Parse("""{ "recipientEmail": "ola@example.com" }""");
+                break;
+            case "idempotencyId not text":
+                request["idempotencyId"] = JsonNode.Parse("22");
+                break;
+            default:
+                request["sendersReference"] = JsonNode.Parse("22");
+                break;
+        }
+
+        Assert.IsType<BadRequestObjectResult>(await _controller.Post(request));
 
         Assert.Empty(await MessagesPageOrdersBySendTime());
     }

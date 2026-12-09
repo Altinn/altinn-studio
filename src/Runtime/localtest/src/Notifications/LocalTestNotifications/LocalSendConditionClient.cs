@@ -1,0 +1,66 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+using Altinn.Studio.EnvTopology;
+
+namespace LocalTest.Notifications.LocalTestNotifications;
+
+/// <summary>
+/// Asks an app whether a notification should still go out, at the send condition URL the app gave with the order,
+/// and reads the answer the way Notifications does. Whoever places an order chooses that URL, so only a URL that
+/// Localtest routes to a running app is called, and a redirect is not followed.
+/// </summary>
+public sealed class LocalSendConditionClient(
+    IHttpClientFactory httpClientFactory,
+    BoundTopologyIndexAccessor topology,
+    ILogger<LocalSendConditionClient> logger
+)
+{
+    /// <summary>The HTTP client the send condition is checked with, registered without redirects.</summary>
+    public const string HttpClientName = nameof(LocalSendConditionClient);
+
+    /// <summary>
+    /// The app's answer: whether to send. <c>null</c> when there is none: the URL is not a running app's, the call
+    /// failed, or the response is not a success with a <c>sendNotification</c> flag.
+    /// </summary>
+    public async Task<bool?> ShouldSend(Uri endpoint)
+    {
+        // The query holds the token the app checks, which is not for the log.
+        string where = endpoint.GetLeftPart(UriPartial.Path);
+        if (topology.Current.MatchRequest(endpoint.Host, endpoint.AbsolutePath)?.Route.Component != "app")
+        {
+            logger.LogWarning("The send condition at {Endpoint} was not asked: it is not a running app's", where);
+            return null;
+        }
+
+        try
+        {
+            using HttpClient client = httpClientFactory.CreateClient(HttpClientName);
+            using HttpResponseMessage response = await client.GetAsync(endpoint);
+            string body = await response.Content.ReadAsStringAsync();
+            if (
+                response.IsSuccessStatusCode
+                && JsonNode.Parse(body) is JsonObject answer
+                && answer["sendNotification"] is JsonValue flag
+                && flag.TryGetValue(out bool send)
+            )
+            {
+                logger.LogInformation("The send condition at {Endpoint} says {Send}", where, send ? "send" : "do not send");
+                return send;
+            }
+
+            logger.LogWarning(
+                "The send condition at {Endpoint} gave no answer: {StatusCode} {Body}",
+                where,
+                (int)response.StatusCode,
+                body.Length > 200 ? body[..200] : body
+            );
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            logger.LogWarning(e, "The send condition at {Endpoint} could not be checked", where);
+        }
+
+        return null;
+    }
+}

@@ -77,7 +77,9 @@ public class MessagesController(LocalCorrespondenceRepository repository, IOptio
 
     /// <summary>
     /// Deletes what this page shows: the stored correspondence with its attachments, and the notification orders.
-    /// Nothing else Localtest stores is touched, so a developer can start over without resetting the environment.
+    /// The order chains' shipments and idempotency records go with them, so an app that orders again gets a new
+    /// order. Nothing else Localtest stores is touched, so a developer can start over without resetting the
+    /// environment.
     /// </summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
@@ -85,12 +87,15 @@ public class MessagesController(LocalCorrespondenceRepository repository, IOptio
     {
         await repository.Clear();
 
-        var orders = NotificationOrdersDirectory();
-        if (orders.Exists)
+        foreach (var folder in new[] { "orders", "shipments", "future-orders" })
         {
-            foreach (var file in orders.GetFiles("*.json"))
+            var directory = NotificationsDirectory(folder);
+            if (directory.Exists)
             {
-                file.Delete();
+                foreach (var file in directory.GetFiles("*.json"))
+                {
+                    file.Delete();
+                }
             }
         }
 
@@ -158,12 +163,14 @@ public class MessagesController(LocalCorrespondenceRepository repository, IOptio
     }
 
     /// <summary>Where the emulated Notifications API stores its orders, one JSON file per order.</summary>
-    private DirectoryInfo NotificationOrdersDirectory() =>
+    private DirectoryInfo NotificationOrdersDirectory() => NotificationsDirectory("orders");
+
+    private DirectoryInfo NotificationsDirectory(string folder) =>
         new(
             Path.Join(
                 settings.Value.LocalTestingStorageBasePath,
                 settings.Value.NotificationsStorageFolder,
-                "orders"
+                folder
             )
         );
 

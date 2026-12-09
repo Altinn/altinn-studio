@@ -11,5 +11,5 @@ copy more of it:
 The order chain API (`future/orders`) and the shipment status (`future/shipment/{id}`) are the exception: a small
 stand-in in `LocalTestNotifications/LocalFutureOrdersController.cs` records orders and reports each shipment as
 delivered, or with the outcome a marker in the order's text picks. Like Notifications, it first asks the app's send
-condition, and reports a shipment the app says no to as not sent. Replace it if the real order chain code is copied
-in.
+condition, and reports a shipment the app says no to as not sent. It asks only at a running app's address, since
+anyone who can reach Localtest can place an order. Replace it if the real order chain code is copied in.

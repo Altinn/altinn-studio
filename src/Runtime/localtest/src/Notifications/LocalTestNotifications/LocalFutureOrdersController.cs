@@ -29,13 +29,9 @@ namespace LocalTest.Notifications.LocalTestNotifications;
 [ApiController]
 public class LocalFutureOrdersController(
     IOptions<LocalPlatformSettings> settings,
-    IHttpClientFactory httpClientFactory,
-    ILogger<LocalFutureOrdersController> logger
+    LocalSendConditionClient sendCondition
 ) : ControllerBase
 {
-    /// <summary>The HTTP client the send condition is checked with.</summary>
-    public const string SendConditionClient = nameof(LocalFutureOrdersController) + ".SendCondition";
-
     private const string ConditionMet = "met";
     private const string ConditionNotMet = "notMet";
     private const string ConditionInconclusive = "inconclusive";
@@ -57,10 +53,9 @@ public class LocalFutureOrdersController(
     [Produces("application/json")]
     public async Task<IActionResult> Post([FromBody] JsonObject request)
     {
-        string? idempotencyId = request["idempotencyId"]?.GetValue<string>();
-        if (string.IsNullOrWhiteSpace(idempotencyId) || request["recipient"] is not JsonObject recipient)
+        if (ReadOrder(request, out string idempotencyId, out List<PlannedShipment> planned) is { } refused)
         {
-            return BadRequest("The order needs an idempotencyId and a recipient.");
+            return BadRequest(refused);
         }
 
         await _lock.WaitAsync();
@@ -78,54 +73,24 @@ public class LocalFutureOrdersController(
                 : text.Contains("localtest:reserved", StringComparison.Ordinal) ? "reserved"
                 : text.Contains("localtest:pending", StringComparison.Ordinal) ? "pending"
                 : "delivered";
-            string[] channels = Channels(recipient);
-            string? sendersReference = request["sendersReference"]?.GetValue<string>();
-            if (!TryRead(request["requestedSendTime"], out DateTimeOffset? requestedSendTime))
-            {
-                return BadRequest("requestedSendTime must be a date and time, such as 2026-11-10T12:00:00Z.");
-            }
-            DateTimeOffset sendTime = requestedSendTime ?? DateTimeOffset.UtcNow;
-            if (!TryReadConditionEndpoint(request["conditionEndpoint"], out string? conditionEndpoint))
-            {
-                return BadRequest(ConditionEndpointRefused);
-            }
-
-            var shipments = new List<StoredShipment>
-            {
-                new(Guid.NewGuid(), "Notification", sendersReference, sendTime, channels, outcome, conditionEndpoint),
-            };
-            var shipmentRecipients = new List<JsonObject> { recipient };
-            foreach (JsonNode? reminder in request["reminders"]?.AsArray() ?? [])
-            {
-                if (ReminderSendTime(reminder, sendTime) is not { } reminderSendTime)
-                {
-                    return BadRequest(
-                        "A reminder needs either delayDays, a number of days from 1, or requestedSendTime, a date and time, but not both."
-                    );
-                }
-
-                if (!TryReadConditionEndpoint(reminder?["conditionEndpoint"], out string? reminderConditionEndpoint))
-                {
-                    return BadRequest(ConditionEndpointRefused);
-                }
-
-                JsonObject reminderRecipient = reminder?["recipient"] as JsonObject ?? recipient;
-                shipments.Add(
-                    new(
-                        Guid.NewGuid(),
-                        "Reminder",
-                        reminder?["sendersReference"]?.GetValue<string>(),
-                        reminderSendTime,
-                        Channels(reminderRecipient),
-                        outcome,
-                        reminderConditionEndpoint
-                    )
-                );
-                shipmentRecipients.Add(reminderRecipient);
-            }
+            List<StoredShipment> shipments =
+            [
+                .. planned.Select(
+                    (shipment, i) =>
+                        new StoredShipment(
+                            DerivedId(idempotencyId, $"shipment {i}"),
+                            shipment.Type,
+                            shipment.SendersReference,
+                            shipment.SendTime,
+                            Channels(shipment.Recipient),
+                            outcome,
+                            shipment.ConditionEndpoint
+                        )
+                ),
+            ];
 
             var response = new OrderResponse(
-                Guid.NewGuid(),
+                DerivedId(idempotencyId, "order"),
                 new ShipmentReference(shipments[0].ShipmentId, shipments[0].SendersReference),
                 [.. shipments.Skip(1).Select(s => new ShipmentReference(s.ShipmentId, s.SendersReference))]
             );
@@ -134,7 +99,7 @@ public class LocalFutureOrdersController(
             for (int i = 0; i < shipments.Count; i++)
             {
                 await Write(ShipmentFile(shipments[i].ShipmentId), shipments[i]);
-                await Write(MessagesPageFile(shipments[i].ShipmentId), MessagesPageOrder(shipments[i], shipmentRecipients[i], created));
+                await Write(MessagesPageFile(shipments[i].ShipmentId), MessagesPageOrder(shipments[i], planned[i].Recipient, created));
             }
             // Last, since a repeated idempotency id returns this order: it must not name shipments never written.
             await Write(orderFile, new StoredOrder(response));
@@ -146,6 +111,115 @@ public class LocalFutureOrdersController(
             _lock.Release();
         }
     }
+
+    /// <summary>
+    /// Reads an order chain into its shipments, the notification first. Returns why Notifications would refuse the
+    /// order, or <c>null</c> when it takes it.
+    /// </summary>
+    private static string? ReadOrder(JsonObject request, out string idempotencyId, out List<PlannedShipment> shipments)
+    {
+        idempotencyId = string.Empty;
+        shipments = [];
+        if (!TryReadText(request["idempotencyId"], out string? id) || string.IsNullOrWhiteSpace(id))
+        {
+            return "The order needs an idempotencyId.";
+        }
+        idempotencyId = id;
+
+        if (ReadShipment(request, "Notification", DateTimeOffset.UtcNow, out PlannedShipment? notification) is { } refused)
+        {
+            return refused;
+        }
+        shipments.Add(notification!);
+
+        JsonNode? reminders = request["reminders"];
+        if (reminders is not null and not JsonArray)
+        {
+            return "reminders must be a list.";
+        }
+
+        foreach (JsonNode? reminder in reminders?.AsArray() ?? [])
+        {
+            if (ReadShipment(reminder, "Reminder", notification!.SendTime, out PlannedShipment? planned) is { } refusedReminder)
+            {
+                return refusedReminder;
+            }
+            shipments.Add(planned!);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Reads the notification or a reminder of an order chain. Returns why Notifications would refuse it, or
+    /// <c>null</c> when it takes it.
+    /// </summary>
+    private static string? ReadShipment(
+        JsonNode? node,
+        string type,
+        DateTimeOffset orderSendTime,
+        out PlannedShipment? shipment
+    )
+    {
+        shipment = null;
+        if (node is not JsonObject request)
+        {
+            return $"The {type.ToLowerInvariant()} must be an object.";
+        }
+
+        DateTimeOffset? sendTime;
+        if (type == "Reminder")
+        {
+            sendTime = ReminderSendTime(request, orderSendTime);
+            if (sendTime is null)
+            {
+                return "A reminder needs either delayDays, a number of days from 1, or requestedSendTime, a date and time, but not both.";
+            }
+        }
+        else if (!TryRead(request["requestedSendTime"], out sendTime))
+        {
+            return "requestedSendTime must be a date and time, such as 2026-11-10T12:00:00Z.";
+        }
+
+        if (request["recipient"] is not JsonObject recipient || !IsRecipient(recipient))
+        {
+            return $"The {type.ToLowerInvariant()} needs a recipient with exactly one of {string.Join(", ", _recipientKinds)}.";
+        }
+
+        if (!TryReadText(request["sendersReference"], out string? sendersReference))
+        {
+            return "sendersReference must be text.";
+        }
+
+        if (!TryReadConditionEndpoint(request["conditionEndpoint"], out string? conditionEndpoint))
+        {
+            return "conditionEndpoint must be an absolute http or https URL.";
+        }
+
+        shipment = new PlannedShipment(type, sendersReference, sendTime ?? orderSendTime, recipient, conditionEndpoint);
+        return null;
+    }
+
+    private static readonly string[] _recipientKinds =
+    [
+        "recipientEmail",
+        "recipientSms",
+        "recipientPerson",
+        "recipientOrganization",
+        "recipientExternalIdentity",
+    ];
+
+    /// <summary>Notifications takes a recipient that is exactly one of its kinds.</summary>
+    private static bool IsRecipient(JsonObject recipient) =>
+        _recipientKinds.Count(kind => recipient[kind] is not null) == 1
+        && _recipientKinds.Any(kind => recipient[kind] is JsonObject);
+
+    /// <summary>
+    /// An id that follows from the order's idempotency id, so a retry after a failed write writes the same files again
+    /// rather than a second copy of the order.
+    /// </summary>
+    private static Guid DerivedId(string idempotencyId, string part) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes($"{idempotencyId}\n{part}")).AsSpan(0, 16));
 
     /// <summary>
     /// The shipment's status, and each channel's once its requested send time has passed and it goes out.
@@ -221,7 +295,7 @@ public class LocalFutureOrdersController(
             return shipment;
         }
 
-        string result = await SendConditionMet(new Uri(shipment.ConditionEndpoint)) switch
+        string result = await sendCondition.ShouldSend(new Uri(shipment.ConditionEndpoint)) switch
         {
             true => ConditionMet,
             false => ConditionNotMet,
@@ -250,47 +324,6 @@ public class LocalFutureOrdersController(
     }
 
     /// <summary>
-    /// The app's answer to whether a shipment should go out, read the way Notifications reads it: a success status
-    /// with a <c>sendNotification</c> flag. <c>null</c> when there is no such answer.
-    /// </summary>
-    private async Task<bool?> SendConditionMet(Uri endpoint)
-    {
-        // The query holds the token the app checks, which is not for the log.
-        string where = endpoint.GetLeftPart(UriPartial.Path);
-        try
-        {
-            using HttpClient client = httpClientFactory.CreateClient(SendConditionClient);
-            using HttpResponseMessage response = await client.GetAsync(endpoint);
-            string body = await response.Content.ReadAsStringAsync();
-            if (
-                response.IsSuccessStatusCode
-                && JsonNode.Parse(body) is JsonObject answer
-                && TryRead(answer["sendNotification"], out bool? sendNotification)
-                && sendNotification is { } send
-            )
-            {
-                logger.LogInformation("The send condition at {Endpoint} says {Send}", where, send ? "send" : "do not send");
-                return send;
-            }
-
-            logger.LogWarning(
-                "The send condition at {Endpoint} gave no answer: {StatusCode} {Body}",
-                where,
-                (int)response.StatusCode,
-                body.Length > 200 ? body[..200] : body
-            );
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
-        {
-            logger.LogWarning(e, "The send condition at {Endpoint} could not be checked", where);
-        }
-
-        return null;
-    }
-
-    private const string ConditionEndpointRefused = "conditionEndpoint must be an absolute http or https URL.";
-
-    /// <summary>
     /// Reads a send condition that may be left out. Notifications refuses one that is not an absolute http or https
     /// URL, which is <c>false</c> here.
     /// </summary>
@@ -303,10 +336,9 @@ public class LocalFutureOrdersController(
         }
 
         if (
-            node is JsonValue value
-            && value.TryGetValue(out string? text)
+            TryReadText(node, out string? text)
             && Uri.IsWellFormedUriString(text, UriKind.Absolute)
-            && new Uri(text).Scheme is "http" or "https"
+            && new Uri(text!).Scheme is "http" or "https"
         )
         {
             endpoint = text;
@@ -314,6 +346,15 @@ public class LocalFutureOrdersController(
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Reads text that may be left out. <c>false</c> when it is there but is not text.
+    /// </summary>
+    private static bool TryReadText(JsonNode? node, out string? text)
+    {
+        text = node is JsonValue value && value.TryGetValue(out string? read) ? read : null;
+        return node is null || text is not null;
     }
 
     private static string ChannelStatus(string channel, string outcome) =>
@@ -487,6 +528,14 @@ public class LocalFutureOrdersController(
     /// </summary>
     private string StoragePath() =>
         Path.Join(settings.Value.LocalTestingStorageBasePath, settings.Value.NotificationsStorageFolder);
+
+    private sealed record PlannedShipment(
+        string Type,
+        string? SendersReference,
+        DateTimeOffset SendTime,
+        JsonObject Recipient,
+        string? ConditionEndpoint
+    );
 
     private sealed record StoredOrder(OrderResponse Response);
 
