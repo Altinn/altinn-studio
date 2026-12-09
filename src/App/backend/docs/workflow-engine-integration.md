@@ -89,8 +89,9 @@ replaces. `SignatureHashValidator` reads the signed form data as the transition 
 read it as the user has it.
 
 - `/actions` refuses such a sign with a 409, since nothing there would make the data final first.
-- The signing receipt is sent once the process has moved on. It attaches the signed data the transition wrote as it was
-  committed, from the request's memory, and streams the other signed data from Storage, as a signing task does.
+- The signing receipt is sent once the process has moved on. It attaches the signed form data as the transition
+  committed it, from the request's memory, and streams other signed data, such as attachments, from Storage, as a
+  signing task does.
 
 ## Callbacks
 
@@ -404,7 +405,8 @@ app does not guard against it. Names would not help either, since a redeploy can
 ## Known gaps
 
 - A sign and submit sends its signing receipt only from the request, after the process moved on. A chain that fails
-  after the commit, or one a resume finishes, sends none.
+  after the commit, or one a resume finishes, sends none. The receipt streams signed attachments from Storage after the
+  chain, so one that the process end deletes (`autoDeleteOnProcessEnd`) is missing from it.
 - With the deprecated `RemoveHiddenData` setting, the request removes hidden data only from form data the instance had
   when it read it, not from form data the action creates.
 - A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on

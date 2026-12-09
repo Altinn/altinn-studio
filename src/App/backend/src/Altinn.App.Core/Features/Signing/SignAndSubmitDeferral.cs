@@ -16,7 +16,7 @@ internal sealed class SignAndSubmitDeferral
 
     /// <summary>
     /// What the action does once the process has moved on with the sign, such as sending the signing receipt. It gets
-    /// the content the transition committed, by data element, for the elements it wrote.
+    /// the signed form data as the transition committed it, by data element.
     /// </summary>
     public Func<IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>>, CancellationToken, Task>? AfterSubmit
     {

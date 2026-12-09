@@ -42,7 +42,8 @@ public sealed partial class ProcessEngineTest
         );
 
     private static IUserAction DeferringSignAction(
-        Func<IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>>, CancellationToken, Task>? afterSubmit = null
+        Func<IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>>, CancellationToken, Task>? afterSubmit = null,
+        SignatureContext? signature = null
     )
     {
         var userActionMock = new Mock<IUserAction>(MockBehavior.Strict);
@@ -52,7 +53,7 @@ public sealed partial class ProcessEngineTest
             .Returns(
                 (UserActionContext context) =>
                 {
-                    context.SignAndSubmit?.Defer(SignAndSubmitSign(), afterSubmit);
+                    context.SignAndSubmit?.Defer(signature ?? SignAndSubmitSign(), afterSubmit);
                     return Task.FromResult(UserActionResult.SuccessResult());
                 }
             );
@@ -344,7 +345,14 @@ public sealed partial class ProcessEngineTest
                 {
                     inReceipt = JsonSerializer.Deserialize<RowsModel>(committedContent[_formDataGuid].Span);
                     return Task.CompletedTask;
-                }
+                },
+                new SignatureContext(
+                    new InstanceIdentifier(_instanceOwnerPartyId, _instanceGuid),
+                    "Task_1",
+                    "signatures",
+                    new Signee { UserId = "1337", PersonNumber = "22927774937" },
+                    new DataElementSignature(_formDataGuid.ToString())
+                )
             ),
         ]);
 
@@ -373,5 +381,61 @@ public sealed partial class ProcessEngineTest
         ProcessChangeResult result = await fixture.ProcessEngine.Next(SignRequest(), CancellationToken.None);
 
         Assert.True(result.Success);
+    }
+
+    /// <summary>
+    /// The chain can end the process and delete the data, so the receipt gets every signed form from memory, also one
+    /// the cleanup left as it was.
+    /// </summary>
+    [Fact]
+    public async Task Next_SignAndSubmit_HandsTheReceiptEverySignedFormFromMemory()
+    {
+        IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>>? receiptContent = null;
+        var action = new Mock<IUserAction>(MockBehavior.Strict);
+        action.Setup(a => a.Id).Returns("sign");
+        action
+            .Setup(a => a.HandleAction(It.IsAny<UserActionContext>()))
+            .ReturnsAsync(
+                (UserActionContext context) =>
+                {
+                    context.SignAndSubmit?.Defer(
+                        new SignatureContext(
+                            new InstanceIdentifier(_instanceOwnerPartyId, _instanceGuid),
+                            "Task_1",
+                            "signatures",
+                            new Signee { UserId = "1337", PersonNumber = "22927774937" },
+                            new DataElementSignature(_formDataGuid.ToString())
+                        ),
+                        (content, _) =>
+                        {
+                            receiptContent = content;
+                            return Task.CompletedTask;
+                        }
+                    );
+                    return UserActionResult.SuccessResult();
+                }
+            );
+        await using Fixture fixture = PrepareFixture([action.Object]);
+        // A form without repeating-group rows, hidden data or shadow fields: the cleanup leaves it as it is.
+        byte[] form = JsonSerializer.SerializeToUtf8Bytes(new RowsModel { Rows = [new Row { Value = "a" }] });
+        fixture
+            .Mock<IDataClientWithStorageMetadata>()
+            .Setup(c =>
+                c.GetDataBytesWithExpectedBlobVersionId(
+                    _instanceOwnerPartyId,
+                    _instanceGuid,
+                    _formDataGuid,
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(form);
+
+        ProcessChangeResult result = await fixture.ProcessEngine.Next(NextRequest(FormInstance(), "sign"));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.NotNull(receiptContent);
+        Assert.True(receiptContent[_formDataGuid].Span.SequenceEqual(form));
     }
 }

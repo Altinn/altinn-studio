@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
@@ -13,10 +14,12 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.Base;
+using Altinn.App.Core.Internal.Sign;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
+using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.Result;
@@ -541,11 +544,19 @@ internal class ProcessEngine : IProcessEngine
             await _authenticationContext.Current.GetLanguage(request.Language)
         );
         ProcessStateChange processStateChange;
+        IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> signedFormData;
         try
         {
             processStateChange = restartServiceTask
                 ? CreateTaskRestart(instance)
                 : await ComputeNextTransition(transitionData, processNextAction);
+            // The receipt attaches the signed form data as committed, taken now, since the chain can delete it.
+            SignatureContext? signature = signAndSubmit.AfterSubmit is null ? null : signAndSubmit.Signature;
+            signedFormData = signature is null
+                ? ImmutableDictionary<Guid, ReadOnlyMemory<byte>>.Empty
+                : await prepared.UserView.GetCommittedFormData(
+                    signature.DataElementSignatures.Select(signed => new DataElementIdentifier(signed.DataElementId))
+                );
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -630,7 +641,7 @@ internal class ProcessEngine : IProcessEngine
             // The process has moved on with the sign, so a failure here is logged, not answered.
             try
             {
-                await afterSubmit(prepared.UserView.CommittedBinaryData, cancellationToken);
+                await afterSubmit(signedFormData, cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

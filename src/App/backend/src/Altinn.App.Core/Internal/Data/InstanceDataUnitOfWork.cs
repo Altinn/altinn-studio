@@ -792,9 +792,24 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             : GetBinaryData(dataElementIdentifier);
 
     /// <summary>
-    /// In a view of a prepared transition, the content the prepared mutation writes, by data element.
+    /// The content the transition commits for each of <paramref name="dataElements"/> that is form data, by data
+    /// element. The request has read the ending task's form data already, so that is served from memory.
     /// </summary>
-    internal IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> CommittedBinaryData => _committedBinaryData;
+    internal async Task<Dictionary<Guid, ReadOnlyMemory<byte>>> GetCommittedFormData(
+        IEnumerable<DataElementIdentifier> dataElements
+    )
+    {
+        Dictionary<Guid, ReadOnlyMemory<byte>> formData = [];
+        foreach (DataElementIdentifier dataElement in dataElements)
+        {
+            if (this.GetDataType(dataElement).AppLogic?.ClassRef is not null)
+            {
+                formData[dataElement.Guid] = await ((IInstanceDataAccessor)this).GetCommittedBinaryData(dataElement);
+            }
+        }
+
+        return formData;
+    }
 
     /// <summary>
     /// The content of the form data elements this unit of work changed, as it is now, by data element.

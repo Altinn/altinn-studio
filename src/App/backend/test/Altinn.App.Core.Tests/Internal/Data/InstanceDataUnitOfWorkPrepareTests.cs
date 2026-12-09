@@ -343,7 +343,6 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
                 written.Span
             )
         );
-        Assert.True(userView.CommittedBinaryData[Guid.Parse(formElement.Id)].Span.SequenceEqual(written.Span));
         Assert.Equal(
             signDocument.Id,
             JsonSerializer
@@ -370,13 +369,14 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
         );
         data.AddBinaryDataElement("attachment", "application/pdf", "a.pdf", "%PDF"u8.ToArray());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             data.Prepare(
                 _nothingChangedBeforeACleanup,
                 new SignRequest { DataElementSignatures = [] },
                 CancellationToken.None
             )
         );
+        Assert.Contains("signer's own token", exception.Message, StringComparison.Ordinal);
         Assert.Empty(setup.Services.Mock<IInstanceMutationClient>().Invocations);
     }
 
