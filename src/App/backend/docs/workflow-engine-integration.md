@@ -59,9 +59,11 @@ commits it with its claim.
    the instance and versions Storage has after the handler.
 2. A transition that ends the task makes its form data final in the unit of work: row IDs, hidden data and shadow
    fields, also in form data the action created. A reject abandons the task and leaves it alone.
-3. When the unit of work has changes, the request prepares them in Storage at the versions it read, with the token a
-   save would use, normally the user's. Storage stages them and shows them to nobody. The caller is then the one who
-   last changed the cleaned form data, and as with any write of the user's own, it does not mark the instance unread.
+3. When the unit of work has changes, the request prepares them in Storage at the versions it read, with the user's
+   token, or with the service owner's when any change needs it, which then writes the others too. Storage stages them
+   and shows them to nobody. The caller, or the app with the service owner's token, is then the one who last changed
+   the cleaned form data, and as with any write of the user's own, a prepare with the user's token does not mark the
+   instance unread.
 4. The validators see the form data as the user has it, with the instance as the prepare leaves it. The cleanup deletes
    hidden repeating-group rows, so an issue path into the final data would point at another row in the user's copy.
    The gateways read the same view, as the service owner. When validation fails, or the transition cannot be computed,
@@ -69,12 +71,13 @@ commits it with its claim.
 5. The acquire commits the prepared mutation together with its claim, or claims alone when nothing was prepared. The
    workflow goes on from the data as the commit leaves it.
 
-The acquire has a deadline 25 seconds after the prepare, and retries as
+The acquire of a prepared transition has a deadline 25 seconds after it is enqueued, after validation, and retries as
 [`ProcessingStatusAcquirer`](../src/Altinn.App.Core/Internal/WorkflowEngine/ProcessingStatusAcquirer.cs) sets out, past
-the deadline but within the two minutes Storage keeps a prepared mutation. Past the deadline it discards the
-prepared mutation and commits again, which only replays a commit an earlier attempt made, and otherwise completes
-without a transition. With nothing prepared it claims with the instance expected to be processing already, with the
-same effect. The request then answers 503 with `processNextState` `abandoned`, and nothing has changed.
+the deadline but within the two minutes Storage keeps a prepared mutation after the prepare. Past the deadline it
+discards the prepared mutation and commits again, which only replays a commit an earlier attempt made, and otherwise
+completes without a transition. The request then answers 503 with `processNextState` `abandoned`, and nothing has
+changed. With nothing prepared there is no deadline: the acquire claims the idle instance with the step's own retries,
+and a resume finishes it when it fails.
 
 ## Callbacks
 
@@ -117,8 +120,8 @@ across retries.
 - Acquired: the callback enqueues the primary workflow.
 - Superseded: the instance changed, or another transition holds it. The step succeeds and enqueues nothing, because a
   failed acquire workflow would condemn the workflows queued behind it.
-- Abandoned: the deadline passed, or the prepared mutation is gone. The step succeeds, commits nothing and enqueues
-  nothing.
+- Abandoned: a prepared transition's deadline passed, or its prepared mutation is gone. The step succeeds, commits
+  nothing and enqueues nothing.
 - Rejected: an invalid payload, or a lost claim during instantiation, fails permanently.
 
 Every later save expects `processing`. `ReleaseProcessingStatus` moves the instance back to `idle` in the last save,
@@ -179,8 +182,10 @@ The gateways also run as the service owner, through the data accessor they are g
 
 ## Identity and idempotency
 
-- The acquire workflow is keyed on the instance version alone, not the action or target. Two different transitions
-  from the same version collide, and a repeated identical request joins the first.
+- The acquire workflow is keyed on the instance version, not the action or target, and a prepared transition's also on
+  its prepared mutation. Without a prepare, two different transitions from the same version collide, and a repeated
+  identical request joins the first. Each press that prepares has an acquire of its own, so a press after an abandoned
+  acquire starts a new one.
 - The engine leaves the workflow context, the state and the labels of workflows and steps out of its idempotency
   hash. Requests that differ only in actor or language share the acquire workflow, and the first request's language
   applies to the whole chain.
@@ -196,8 +201,9 @@ The gateways also run as the service owner, through the data accessor they are g
 and the enqueue. Its own workflow's outcome answers it. Each answer below is a 409 with that `processNextState`:
 
 - While the instance is processing, `retrying` while the transition runs, or `resumeRequired` once it has failed.
-- From the same version with the same transition, such as a double click, the request joins the first workflow. With a
-  different transition it gets `concurrentTransition` at once.
+- From the same version with the same transition, such as a double click, a request with nothing to prepare joins the
+  first workflow, and with a different transition it gets `concurrentTransition` at once. A request that prepares has
+  an acquire of its own, which loses at Storage's version check once another has committed: it is superseded.
 - Queued behind a terminally failed workflow, the request is condemned and answers `resumeRequired`. A resume with
   cascade revives it, and its compare-and-set decides whether it moves the process.
 - With a superseded acquire, the request answers `instanceChanged` when the task and its flow number are unchanged.
@@ -371,8 +377,8 @@ app does not guard against it. Names would not help either, since a redeploy can
   every attempt, so calls keyed on the step id stay apart. Only the first stage can defer, since the step cannot save
   between stages; a later stage that defers fails the step permanently with `ProcessTaskStageDeferredAfterOthers`.
 - An acquire that commits a prepared mutation has a payload type of its own, so an earlier version refuses it before it
-  claims the instance, rather than move on without the prepared changes. An acquire from an earlier version has no
-  deadline, and its transition's task end makes the form data final. A transition enqueued by an earlier version keeps
+  claims the instance, rather than move on without the prepared changes. Only that payload has a deadline. An acquire
+  from an earlier version does not say that the request made the form data final, so its transition's task end does. A transition enqueued by an earlier version keeps
   its order of task-end steps, with `CommonTaskFinalization` after the `EndTask` stages.
 - A hook step runs the handler that matches when it runs, and does nothing if a redeploy removed it. A handler that a
   redeploy adds runs only where the transition already has a step for its hook. A workflow from a version that
