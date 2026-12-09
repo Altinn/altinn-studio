@@ -13,6 +13,7 @@ using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine;
+using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
@@ -96,10 +97,14 @@ public sealed partial class ProcessEngineTest
     /// A fixture at <see cref="_preparedAt"/> whose app has a form with a row and an attachment type on Task_1, and whose
     /// Storage prepares whatever it is sent.
     /// </summary>
-    private static Fixture PrepareFixture(IEnumerable<IUserAction>? userActions = null)
+    private static Fixture PrepareFixture(
+        IEnumerable<IUserAction>? userActions = null,
+        Action<IServiceCollection>? configureServices = null
+    )
     {
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(_preparedAt));
+        configureServices?.Invoke(services);
         Fixture fixture = Fixture.Create(services, userActions: userActions);
         fixture
             .Mock<IAppMetadata>()
@@ -544,6 +549,24 @@ public sealed partial class ProcessEngineTest
             .ThrowsAsync(new OperationCanceledException());
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            fixture.ProcessEngine.Next(NextRequest(CreateTask1Instance(), "attach"))
+        );
+
+        VerifyDiscarded(fixture, Times.Once());
+        Assert.Empty(Enqueues(fixture));
+    }
+
+    [Fact]
+    public async Task Next_WhenTheStateCannotBeCapturedBeforeTheEnqueue_DiscardsIt()
+    {
+        var secrets = new Mock<IWorkflowCallbackSecretProvider>(MockBehavior.Strict);
+        secrets.Setup(p => p.GetSigningSecret()).Throws(new InvalidOperationException("No signing code."));
+        await using Fixture fixture = PrepareFixture(
+            [AttachingAction()],
+            services => services.AddSingleton(secrets.Object)
+        );
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             fixture.ProcessEngine.Next(NextRequest(CreateTask1Instance(), "attach"))
         );
 
