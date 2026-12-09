@@ -315,13 +315,13 @@ sealed record CpuQuantity
     public static bool TryParse(string? value, out CpuQuantity? quantity)
     {
         quantity = null;
-        if (string.IsNullOrEmpty(value))
+        if (value is null || value.Length == 0)
         {
             return false;
         }
 
         long millicores;
-        if (value![value.Length - 1] == 'm')
+        if (value[value.Length - 1] == 'm')
         {
             string digits = value.Substring(0, value.Length - 1);
             if (!IsDigits(digits) || digits[0] == '0')
