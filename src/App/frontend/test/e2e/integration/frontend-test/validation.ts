@@ -285,6 +285,33 @@ describe('Validation', () => {
     cy.get(appFrontend.changeOfName.currentName).should('be.visible');
   });
 
+  it('NoIncremental validator runs on submit, not on save', () => {
+    cy.goto('changename');
+    // Add a value for the middle name that a NoIncremental validator rejects (it runs only on submit)
+    cy.get(appFrontend.changeOfName.newMiddleName).type('invalid');
+    cy.fillOut('changename');
+
+    cy.get(appFrontend.sendinButton).click();
+    cy.get(appFrontend.errorReport)
+      .should('contain.text', 'Disse feilene ble funnet da du sendte inn')
+      .and('contain.text', 'invalid er ikke en gyldig verdi (fra NoIncremental-validator)')
+      .and('contain.text', 'Sjekkes på nytt når du sender inn');
+
+    // Correct the value. A save does not run the validator, and the error stays until the next submit
+    cy.get(appFrontend.errorReport).findByText('invalid er ikke en gyldig verdi (fra NoIncremental-validator)').click();
+    cy.intercept('PATCH', '**/data?language=*').as('patchData');
+    cy.get(appFrontend.changeOfName.newMiddleName).type('{selectall}valid');
+    cy.wait('@patchData');
+    cy.get(appFrontend.fieldValidation(appFrontend.changeOfName.newMiddleName)).should(
+      'contain.text',
+      'invalid er ikke en gyldig verdi (fra NoIncremental-validator)',
+    );
+
+    // A new submit runs the validators again, finds no errors and proceeds to the next step
+    cy.gotoNavPage('grid');
+    cy.get(appFrontend.sendinButton).clickAndWaitForProcessNext();
+  });
+
   it('Validations are removed for hidden fields', () => {
     // Init and add data to group
     cy.goto('group');
