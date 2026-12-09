@@ -132,31 +132,57 @@ internal sealed class ProjectChecks
         PackageVersions(_directoryBuildProps, packageId);
 
     /// <summary>
-    /// Whether the project file sets the version of <paramref name="packageId"/> with an <c>Update</c>, which replaces
-    /// the version Directory.Build.props includes it with, since the project's items come after the import.
+    /// Whether the project file sets the version of <paramref name="packageId"/> with an <c>Update</c> that applies in
+    /// every configuration. It replaces the version Directory.Build.props includes the package with, since the
+    /// project's items come after the import.
     /// </summary>
     public bool UpdatesPackageVersion(string packageId) =>
         _doc.Descendants("PackageReference")
             .Any(reference =>
                 string.Equals(reference.Attribute("Update")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
-                && PackageReferenceVersion(reference) is not null
+                && IsUnconditional(reference)
+                && (
+                    reference.Attribute("Version") is not null
+                    || reference.Elements("Version").Any(version => version.Attribute("Condition") is null)
+                )
             );
 
-    /// <summary>The <c>Version</c> of a <c>PackageReference</c>, as an attribute or as a child element.</summary>
-    private static string? PackageReferenceVersion(XElement reference) =>
-        reference.Attribute("Version")?.Value ?? reference.Element("Version")?.Value.Trim();
+    private static bool IsUnconditional(XElement element) =>
+        !element
+            .AncestorsAndSelf()
+            .Any(ancestor =>
+                ancestor.Attribute("Condition") is not null || ancestor.Name.LocalName is "When" or "Otherwise"
+            );
+
+    /// <summary>
+    /// The <c>Version</c> of a <c>PackageReference</c>, as an attribute or as child elements, which can differ by
+    /// condition.
+    /// </summary>
+    private static List<string> DeclaredVersions(XElement reference) =>
+        [
+            .. reference.Attributes("Version").Select(version => version.Value),
+            .. reference.Elements("Version").Select(version => version.Value.Trim()),
+        ];
 
     private static List<string?> PackageVersions(XDocument? document, string packageId) =>
         (document?.Descendants("PackageReference") ?? [])
-            .Where(reference =>
-                string.Equals(reference.Attribute("Include")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
-                || (
-                    string.Equals(reference.Attribute("Update")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
-                    && PackageReferenceVersion(reference) is not null
-                )
-            )
-            .Select(PackageReferenceVersion)
+            .SelectMany(reference => PackageVersions(reference, packageId))
             .ToList();
+
+    private static IEnumerable<string?> PackageVersions(XElement reference, string packageId)
+    {
+        var versions = DeclaredVersions(reference);
+        if (string.Equals(reference.Attribute("Include")?.Value, packageId, StringComparison.OrdinalIgnoreCase))
+        {
+            if (versions.Count == 0)
+                return [null];
+            return versions;
+        }
+
+        return string.Equals(reference.Attribute("Update")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
+            ? versions
+            : [];
+    }
 
     /// <summary>
     /// Checks if the project uses ProjectReference for Altinn.App.Core or Altinn.App.Api

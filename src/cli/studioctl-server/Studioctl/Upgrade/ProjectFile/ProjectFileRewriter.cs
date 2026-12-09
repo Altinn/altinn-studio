@@ -216,7 +216,7 @@ internal sealed class ProjectFileRewriter
 
     /// <summary>
     /// Sets <paramref name="version"/> on each <c>PackageReference</c> that includes or updates
-    /// <paramref name="packageName"/> and whose own <c>Version</c>, an attribute or a child element,
+    /// <paramref name="packageName"/> and whose own <c>Version</c>, an attribute or each conditional child element,
     /// <paramref name="replace"/> selects, also inside a <c>Choose</c>. A reference without a <c>Version</c> of its own,
     /// as under central package management, is kept as it is.
     /// </summary>
@@ -236,17 +236,19 @@ internal sealed class ProjectFileRewriter
             );
         foreach (var reference in references)
         {
-            if (reference.Attribute("Version") is { } attribute)
+            if (reference.Attribute("Version") is { } attribute && replace(attribute.Value))
             {
-                if (!replace(attribute.Value))
-                    continue;
-
                 replaced.Add(attribute.Value);
                 attribute.SetValue(version);
             }
-            else if (reference.Element("Version") is { } element && replace(element.Value.Trim()))
+
+            foreach (var element in reference.Elements("Version"))
             {
-                replaced.Add(element.Value.Trim());
+                var current = element.Value.Trim();
+                if (!replace(current))
+                    continue;
+
+                replaced.Add(current);
                 element.SetValue(version);
             }
         }

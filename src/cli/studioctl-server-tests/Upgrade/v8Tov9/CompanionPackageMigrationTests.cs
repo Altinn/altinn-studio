@@ -400,4 +400,63 @@ public sealed class CompanionPackageMigrationTests : IDisposable
             Assert.Single(result.Todos)
         );
     }
+
+    [Fact]
+    public async Task EachConditionalVersionChildIsReadAndOnlyTheOutdatedOneIsMoved()
+    {
+        var project = WriteProject(
+            """
+            <PackageReference Include="Altinn.Codelists">
+              <Version Condition="'$(Configuration)' == 'Debug'">9.0.0-preview.2</Version>
+              <Version Condition="'$(Configuration)' == 'Release'">8.0.3</Version>
+            </PackageReference>
+            """
+        );
+
+        var result = await Migrate(project);
+
+        Assert.Equal(
+            ["9.0.0-preview.2", LatestCodelists],
+            XDocument
+                .Parse(_app.Read("App.csproj"))
+                .Descendants("PackageReference")
+                .Single(reference => reference.Attribute("Include")?.Value == "Altinn.Codelists")
+                .Elements("Version")
+                .Select(version => version.Value)
+        );
+        Assert.Equal(
+            [
+                new UpgradeMessage($"Altinn.Codelists moved from 8.0.3 to {LatestCodelists}", UpgradeMessageStatus.Ok),
+                new UpgradeMessage("Altinn.Codelists is already on 9.0.0-preview.2", UpgradeMessageStatus.Skip),
+            ],
+            result.Messages
+        );
+    }
+
+    [Fact]
+    public async Task ConditionalUpdateKeepsTheInheritedVersionInView()
+    {
+        _app.Write(
+            "Directory.Build.props",
+            "<Project><ItemGroup><PackageReference Include=\"Altinn.Codelists\" Version=\"8.0.3\" /></ItemGroup></Project>"
+        );
+        var project = _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+                <PackageReference Update="Altinn.Codelists" Version="9.0.0-preview.2" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        var result = await Migrate(project);
+
+        Assert.Contains(
+            $"Set Altinn.Codelists to {LatestCodelists} in Directory.Build.props.",
+            Assert.Single(result.Todos),
+            StringComparison.Ordinal
+        );
+    }
 }
