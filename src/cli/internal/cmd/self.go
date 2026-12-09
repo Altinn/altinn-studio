@@ -152,6 +152,7 @@ func (c *SelfCommand) runInstall(ctx context.Context, args []string) error {
 			"",
 			"Options:",
 			"  --path DIR          Install binary to specific directory (non-interactive)",
+			"  --force             Stop the environment even while others use it",
 			"  -h, --help          Show this help message",
 			"",
 			"If --path is not specified, an interactive picker will prompt you to",
@@ -161,7 +162,9 @@ func (c *SelfCommand) runInstall(ctx context.Context, args []string) error {
 	}
 
 	var targetPath string
+	var force bool
 	fs.StringVar(&targetPath, "path", "", "Install to specific directory")
+	fs.BoolVar(&force, "force", false, "Stop the environment even while others use it")
 	// TODO: Remove --skip-resources after releases that passed it from install scripts are no longer supported.
 	fs.Bool("skip-resources", false, "Deprecated no-op compatibility flag")
 
@@ -189,6 +192,11 @@ func (c *SelfCommand) runInstall(ctx context.Context, args []string) error {
 	// Only studioctl's own locations go on PATH. A directory reused because studioctl is on PATH there may be one an
 	// earlier --path chose.
 	addToPath := !explicitPath && selfcmd.IsCandidateLocation(targetPath, candidates)
+	release, err := c.lockUnlessEnvInUse(ctx, "self install", force)
+	if err != nil {
+		return err
+	}
+	defer release()
 	return c.performInstall(ctx, targetPath, candidates, addToPath)
 }
 
@@ -394,14 +402,17 @@ func (c *SelfCommand) runUpdate(ctx context.Context, name string, args []string)
 			"Options:",
 			"  --version VERSION    Release version (vX.Y.Z or studioctl/vX.Y.Z, default: newest available)",
 			"  --skip-checksum      Skip SHA256 checksum verification",
+			"  --force              Stop the environment even while others use it",
 			"  -h, --help           Show this help message",
 		))
 	}
 
 	var version string
 	var skipChecksum bool
+	var force bool
 	fs.StringVar(&version, "version", "", "Release version")
 	fs.BoolVar(&skipChecksum, "skip-checksum", false, "Skip SHA256 checksum verification")
+	fs.BoolVar(&force, "force", false, "Stop the environment even while others use it")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -430,6 +441,25 @@ func (c *SelfCommand) runUpdate(ctx context.Context, name string, args []string)
 	if err != nil {
 		return fmt.Errorf("resolve update bundle: %w", err)
 	}
+	return c.installUpdate(ctx, resolved, "self "+name, target, force)
+}
+
+// installUpdate installs the resolved update, unless others use the environment that it stops.
+func (c *SelfCommand) installUpdate(
+	ctx context.Context,
+	resolved installpkg.ResolvedBundle,
+	command string,
+	target string,
+	force bool,
+) error {
+	release, err := c.lockUnlessEnvInUse(ctx, command, force)
+	if err != nil {
+		if resolved.Cleanup != nil {
+			err = errors.Join(err, resolved.Cleanup())
+		}
+		return err
+	}
+	defer release()
 	if runtime.GOOS == osutil.OSWindows {
 		if err := c.startWindowsUpdateHelper(ctx, resolved); err != nil {
 			if resolved.Cleanup != nil {
@@ -616,7 +646,8 @@ func (c *SelfCommand) installedSelfCommandArgs(subcmd string) []string {
 }
 
 type selfUninstallFlags struct {
-	yes bool
+	yes   bool
+	force bool
 }
 
 func (c *SelfCommand) runUninstall(ctx context.Context, args []string) error {
@@ -629,6 +660,7 @@ func (c *SelfCommand) runUninstall(ctx context.Context, args []string) error {
 			"",
 			"Options:",
 			"  -y, --yes   Skip confirmation prompt",
+			"  --force     Reset the environment even while others use it",
 			"  -h, --help  Show this help message",
 		))
 	}
@@ -636,6 +668,7 @@ func (c *SelfCommand) runUninstall(ctx context.Context, args []string) error {
 	var flags selfUninstallFlags
 	fs.BoolVar(&flags.yes, "y", false, "Skip confirmation prompt")
 	fs.BoolVar(&flags.yes, "yes", false, "Skip confirmation prompt")
+	fs.BoolVar(&flags.force, "force", false, "Reset the environment even while others use it")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -649,6 +682,11 @@ func (c *SelfCommand) runUninstall(ctx context.Context, args []string) error {
 	} else if !proceed {
 		return nil
 	}
+	release, err := c.lockUnlessEnvInUse(ctx, "self uninstall", flags.force)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	if runtime.GOOS == osutil.OSWindows {
 		if err := c.startWindowsUninstallHelper(ctx); err != nil {
@@ -662,6 +700,16 @@ func (c *SelfCommand) runUninstall(ctx context.Context, args []string) error {
 	}
 
 	return c.runConfirmedUninstall(ctx, c.service.UninstallBinary)
+}
+
+// lockUnlessEnvInUse refuses a self command, which stops the environment, while others use it, unless force is set.
+// The returned func releases the environment lock.
+func (c *SelfCommand) lockUnlessEnvInUse(ctx context.Context, command string, force bool) (func(), error) {
+	lock, err := c.transition.LockUnlessEnvInUse(ctx, command, force)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+	return func() { closeLock(c.out, lock) }, nil
 }
 
 func (c *SelfCommand) runConfirmedUninstall(ctx context.Context, uninstallBinary uninstallBinaryFunc) error {

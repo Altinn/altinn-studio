@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	envregistry "altinn.studio/studioctl/internal/cmd/env/registry"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/envlease"
 	"altinn.studio/studioctl/internal/migrations"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/studioctlserver"
@@ -79,6 +81,34 @@ func NewTransition(cfg *config.Config, out *ui.Output) *Transition {
 		},
 		runMigrations: migrations.Run,
 	}
+}
+
+// LockUnlessEnvInUse takes the environment lock, which the caller holds until the self operation is done, and refuses
+// while other processes use an environment that exists, unless force is set. command is the self command, such as
+// "self update".
+func (t *Transition) LockUnlessEnvInUse(ctx context.Context, command string, force bool) (*osutil.FileLock, error) {
+	store := envlease.NewStore(t.cfg)
+	lock, err := store.Lock(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+	if force {
+		return lock, nil
+	}
+	err = store.Refuse(command, os.Getpid(), os.Getppid())
+	if errors.Is(err, envlease.ErrInUse) {
+		exists, existsErr := t.envExists(ctx)
+		if existsErr == nil && !exists {
+			err = nil
+		}
+	}
+	if err != nil {
+		if closeErr := lock.Close(); closeErr != nil {
+			t.out.Verbosef("failed to release environment lock: %v", closeErr)
+		}
+		return nil, fmt.Errorf("%w", err)
+	}
+	return lock, nil
 }
 
 // Prepare stops running apps, environments, and studioctl-server before a self operation.
@@ -206,6 +236,30 @@ func (t *Transition) stopApps(ctx context.Context) (bool, string, error) {
 	}
 
 	return true, status.StudioctlPath, nil
+}
+
+// envExists reports whether the environment has any container or network. Without a container runtime there is
+// nothing for a self operation to stop.
+func (t *Transition) envExists(ctx context.Context) (bool, error) {
+	containerClient := t.containerClient
+	if containerClient == nil {
+		containerClient = container.Detect
+	}
+	client, err := containerClient(ctx)
+	if err != nil {
+		t.out.Verbosef("no container runtime to check the environment: %v", err)
+		return false, nil
+	}
+	defer func() {
+		if closeErr := client.Close(); closeErr != nil {
+			t.out.Verbosef("failed to close container client: %v", closeErr)
+		}
+	}()
+	exists, err := envlocaltest.NewEnv(t.cfg, t.out, client).HasResources(ctx)
+	if err != nil {
+		return false, fmt.Errorf("check environment: %w", err)
+	}
+	return exists, nil
 }
 
 func (t *Transition) stopEnvs(ctx context.Context) error {

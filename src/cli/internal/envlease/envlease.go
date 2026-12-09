@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"altinn.studio/studioctl/internal/config"
@@ -20,7 +21,12 @@ import (
 
 const leaseFileExt = ".json"
 
-var errNoLease = errors.New("no lease")
+var (
+	// ErrInUse is returned when other processes use the environment.
+	ErrInUse = errors.New("the environment is in use")
+
+	errNoLease = errors.New("no lease")
+)
 
 // Lease is one process using the environment.
 type Lease struct {
@@ -108,10 +114,6 @@ func (s *Store) Active() ([]Lease, error) {
 	return leases, nil
 }
 
-func (s *Store) path(pid int) string {
-	return filepath.Join(s.dir, strconv.Itoa(pid)+leaseFileExt)
-}
-
 // read returns the lease at path, or errNoLease when there is none.
 func read(path string) (Lease, error) {
 	var lease Lease
@@ -145,4 +147,36 @@ func Others(leases []Lease, own ...int) []Lease {
 // Describe returns a line naming what holds lease.
 func Describe(lease Lease) string {
 	return fmt.Sprintf("pid %d in %s for %s", lease.PID, lease.Dir, time.Since(lease.Started).Round(time.Second))
+}
+
+// Refuse returns ErrInUse, naming the processes, when processes other than own use the environment. command is the
+// studioctl command that --force makes go ahead, such as "env down".
+func (s *Store) Refuse(command string, own ...int) error {
+	leases, err := s.Active()
+	if err != nil {
+		return err
+	}
+	others := Others(leases, own...)
+	if len(others) == 0 {
+		return nil
+	}
+	var holders strings.Builder
+	for _, lease := range others {
+		holders.WriteString("\n  " + Describe(lease))
+	}
+	return fmt.Errorf(
+		"%w by %s, so it is left as it is; '%s %s --force' would pull it away from them%s",
+		ErrInUse, processCount(len(others)), osutil.CurrentBin(), command, holders.String(),
+	)
+}
+
+func (s *Store) path(pid int) string {
+	return filepath.Join(s.dir, strconv.Itoa(pid)+leaseFileExt)
+}
+
+func processCount(n int) string {
+	if n == 1 {
+		return "1 other process"
+	}
+	return fmt.Sprintf("%d other processes", n)
 }

@@ -32,11 +32,10 @@ the rule.
 
 There is one environment per machine, so parallel sessions, such as several agents, share it, even when they run
 installations with different `STUDIOCTL_HOME`s. `studioctl env use` marks it as in use until the process that ran it
-exits, as the App backend integration tests do. Meanwhile `env down`, `env reset` and an `env up` that finds the
-environment partly running refuse when other processes run them, and name who uses it. `--force` goes ahead anyway.
-That `env up` includes one that only adds `--monitoring` or restarts a container that stopped, because it can also
-recreate running containers on newer images. `self install`, `self update` and `self uninstall` still stop the
-environment without looking at who uses it.
+exits, as the App backend integration tests do. Meanwhile `env down`, `env reset`, `self install`, `self update`,
+`self uninstall` and an `env up` that finds the environment partly running refuse when other processes run them, and
+name who uses it. `--force` goes ahead anyway. That `env up` includes one that only adds `--monitoring` or restarts a
+container that stopped, because it can also recreate running containers on newer images.
 
 ## Development
 

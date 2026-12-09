@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"altinn.studio/studioctl/internal/envlease"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/ui"
 )
 
-var errEnvironmentInUse = errors.New("the environment is in use")
+var errEnvironmentInUse = envlease.ErrInUse
 
 func (c *EnvCommand) envUseUsage() string {
 	return joinLines(
@@ -57,22 +56,10 @@ func (c *EnvCommand) refuseIfInUse(subcommand string, force bool) error {
 	if force {
 		return nil
 	}
-	leases, err := envlease.NewStore(c.cfg).Active()
-	if err != nil {
+	if err := envlease.NewStore(c.cfg).Refuse("env "+subcommand, os.Getpid(), os.Getppid()); err != nil {
 		return fmt.Errorf("%w", err)
 	}
-	others := envlease.Others(leases, os.Getpid(), os.Getppid())
-	if len(others) == 0 {
-		return nil
-	}
-	var holders strings.Builder
-	for _, lease := range others {
-		holders.WriteString("\n  " + envlease.Describe(lease))
-	}
-	return fmt.Errorf(
-		"%w by %s, so it is left as it is; '%s env %s --force' would pull it away from them%s",
-		errEnvironmentInUse, processCount(len(others)), osutil.CurrentBin(), subcommand, holders.String(),
-	)
+	return nil
 }
 
 // stopUnlessInUse stops a foreground environment that was interrupted, unless other processes use it.
@@ -91,13 +78,6 @@ func (c *EnvCommand) stopUnlessInUse(ctx context.Context, stop func(context.Cont
 		return err
 	}
 	return stop(ctx)
-}
-
-func processCount(n int) string {
-	if n == 1 {
-		return "1 other process"
-	}
-	return fmt.Sprintf("%d other processes", n)
 }
 
 func closeLock(out *ui.Output, lock *osutil.FileLock) {
