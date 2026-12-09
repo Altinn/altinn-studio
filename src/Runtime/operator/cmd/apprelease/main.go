@@ -59,6 +59,7 @@ func render(args []string) error {
 	flags.StringVar(&deployment.StudioEnvironment, "studio-environment", "", "dev, staging or prod")
 	flags.StringVar(&deployment.Image.Repository, "image-repository", "", "the image's repository")
 	flags.StringVar(&deployment.Image.Tag, "image-tag", "", "the release's tag")
+	flags.StringVar(&deployment.Commit, "commit", "", "the app repository's commit the release was built from")
 	flags.StringVar(&deployment.Deploy.DeploymentID, "deployment-id", "", "the deploy's id in Studio")
 	flags.StringVar(&deployment.Deploy.BuildID, "build-id", "", "the deploy pipeline's build id")
 	flags.StringVar(&deployment.Deploy.Traceparent, "traceparent", "", "the deploy's W3C traceparent")

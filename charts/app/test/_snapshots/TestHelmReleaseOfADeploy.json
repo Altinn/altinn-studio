@@ -32,6 +32,13 @@
       }
     },
     "values": {
+      "app": {
+        "commit": "app-commit",
+        "environment": "tt02",
+        "name": "template-app",
+        "org": "ttd",
+        "version": "release-tag"
+      },
       "image": {
         "envFrom": [
           {

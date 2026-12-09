@@ -60,6 +60,7 @@ func deployment(in string) Deployment {
 		Org: serviceowner.MustParse("ttd"), App: app.MustParseName("some-app"), Environment: environment.MustParse(in),
 		StudioEnvironment: "prod",
 		Image:             Image{Repository: "ttdaltinnregistry01.azurecr.io/ttd-some-app", Tag: "v1"},
+		Commit:            "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
 		Deploy: Deploy{
 			DeploymentID: "7", BuildID: "8", Traceparent: "00-10a70559e28baab53a656c63e8527b66-c800de00e6d2fbbd-01",
 		},
@@ -240,6 +241,41 @@ func TestReadAppReleaseDeploymentRefusesAnIncompleteDeployment(t *testing.T) {
 	helmRelease.Annotations[AppReleaseDeploymentAnnotation] = without
 	if _, err := ReadAppReleaseDeployment(helmRelease); err == nil || !strings.Contains(err.Error(), "environment") {
 		t.Errorf("a deployment without its environment is read: %v", err)
+	}
+}
+
+// A deploy names the commit the release was built from, and readers still take an annotation written without it.
+func TestRenderNamesTheCommit(t *testing.T) {
+	without := deployment("tt02")
+	without.Commit = ""
+	if _, err := Render(release(t, emptySpec), without, ""); err == nil || !strings.Contains(err.Error(), "commit") {
+		t.Errorf("a deployment without a commit is rendered: %v", err)
+	}
+	helmRelease, err := Render(release(t, emptySpec), deployment("tt02"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var values struct {
+		App map[string]string `json:"app"`
+	}
+	if err := json.Unmarshal(helmRelease.Spec.Values.Raw, &values); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"org": "ttd", "name": "some-app", "version": "v1", "environment": "tt02",
+		"commit": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+	}
+	if !reflect.DeepEqual(values.App, want) {
+		t.Errorf("the app's values are %v", values.App)
+	}
+	annotation := helmRelease.Annotations[AppReleaseDeploymentAnnotation]
+	old := strings.Replace(annotation, `"commit":"4b825dc642cb6eb9a060e54bf8d69288fbee4904",`, "", 1)
+	if old == annotation {
+		t.Fatalf("the annotation has no commit to remove: %s", annotation)
+	}
+	helmRelease.Annotations[AppReleaseDeploymentAnnotation] = old
+	if _, err := ReadAppReleaseDeployment(helmRelease); err != nil {
+		t.Errorf("an annotation without a commit is not read: %v", err)
 	}
 }
 
