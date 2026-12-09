@@ -24,6 +24,10 @@ type PublishedAppsChartProps = {
   history: PublishedAppsDay[];
 };
 
+// The count picks singular or plural, and the formatted number is what the text shows.
+const tooltipText = (key: string, count: number, t: TFunction): string =>
+  t(key, { count, formatted: formatNumber(count) });
+
 // The values of the chart are only in the tooltip, which a screen reader cannot reach, so the label carries
 // where the line starts and ends.
 const chartLabel = (history: PublishedAppsDay[], t: TFunction): string => {
@@ -51,12 +55,12 @@ export const PublishedAppsChart = ({ history }: PublishedAppsChartProps) => {
       tooltip: {
         callbacks: {
           title: (items) => (items.length ? formatDay(items[0].parsed.x) : ''),
-          label: (item) => t('admin.platform.chart.tooltip_apps', { count: item.parsed.y }),
+          label: (item) => tooltipText('admin.platform.chart.tooltip_apps', item.parsed.y, t),
           afterLabel: (item) => {
             const day = history[item.dataIndex];
             return [
-              t('admin.platform.chart.tooltip_added', { count: day.addedCount }),
-              t('admin.platform.chart.tooltip_removed', { count: day.removedCount }),
+              tooltipText('admin.platform.chart.tooltip_added', day.addedCount, t),
+              tooltipText('admin.platform.chart.tooltip_removed', day.removedCount, t),
             ];
           },
         },
