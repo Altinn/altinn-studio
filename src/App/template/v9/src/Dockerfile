@@ -12,7 +12,9 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine AS final
 EXPOSE 5005
 WORKDIR /App
 COPY --from=build /app_output .
-ENV ASPNETCORE_URLS=
+# The app listens on the port in appsettings.json. The base image sets ASPNETCORE_HTTP_PORTS to 8080, and Kestrel
+# warns at every start that it overrides it, so both variables are cleared.
+ENV ASPNETCORE_URLS= ASPNETCORE_HTTP_PORTS=
 
 # setup the user and group
 # busybox doesn't include longopts, so the options are roughly
