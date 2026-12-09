@@ -94,13 +94,13 @@ const DeployConfirmation = ({
 }: DeployConfirmationProps): ReactElement => {
   const { t } = useTranslation();
   const { org, app } = useStudioEnvironmentParams();
-  const { data: deployWarnings, isFetching: isCheckingVersions } = useDeployWarningsQuery(
-    org,
-    app,
-    envName,
-    selectedImageTag,
-    appDeployedVersion,
-  );
+  const {
+    data: deployWarnings,
+    isPending,
+    isFetching,
+  } = useDeployWarningsQuery(org, app, envName, selectedImageTag, appDeployedVersion);
+  // A check that waits for the browser to come online is pending without fetching.
+  const isCheckingVersions = isPending || isFetching;
 
   return (
     <>

@@ -13,6 +13,7 @@ import { app, org } from '@designer/testing/testids';
 import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
 import { ServerCodes } from 'app-shared/enums/ServerCodes';
 import userEvent from '@testing-library/user-event';
+import { onlineManager } from '@tanstack/react-query';
 
 const created = '01.01.2024 18:53';
 const appReleases: AppRelease[] = [
@@ -371,6 +372,22 @@ describe('DeployPopover', () => {
         await screen.findByText(warningText('rollbackFromV9', '8.7.2', '9.0.0')),
       ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: textMock('general.yes') })).toBeEnabled();
+    });
+
+    it('should wait for the check while the browser is offline', async () => {
+      const user = userEvent.setup();
+      onlineManager.setOnline(false);
+      try {
+        renderDeployPopover();
+
+        await user.click(
+          screen.getByRole('button', { name: textMock('app_deployment.btn_deploy_new_version') }),
+        );
+
+        expect(screen.getByRole('button', { name: textMock('general.yes') })).toBeDisabled();
+      } finally {
+        onlineManager.setOnline(true);
+      }
     });
 
     it('should show the confirmation as before when the check fails', async () => {
