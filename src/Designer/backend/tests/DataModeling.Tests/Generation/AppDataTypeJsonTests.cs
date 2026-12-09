@@ -29,9 +29,20 @@ public class AppDataTypeJsonTests
                 {
                   "id": "model",
                   "allowedContentTypes": ["application/xml"],
-                  "appLogic": { "autoCreate": true, "classRef": "Altinn.App.Models.model.model" },
+                  "appLogic": {
+                    "autoCreate": true,
+                    "classRef": "Altinn.App.Models.model.model",
+                    "allowAnonymousOnStateless": false,
+                    "autoDeleteOnProcessEnd": false,
+                    "disallowUserCreate": false,
+                    "disallowUserDelete": false
+                  },
                   "maxCount": 1,
-                  "minCount": 1
+                  "minCount": 1,
+                  "enableFileScan": false,
+                  "validationErrorOnPendingFileScan": false,
+                  "enabledFileAnalysers": [],
+                  "enabledFileValidators": []
                 }
               ]
             }
@@ -55,10 +66,21 @@ public class AppDataTypeJsonTests
                 {
                   "id": "model",
                   "allowedContentTypes": ["application/xml"],
-                  "appLogic": { "autoCreate": true, "classRef": "Altinn.App.Models.model.model" },
+                  "appLogic": {
+                    "autoCreate": true,
+                    "classRef": "Altinn.App.Models.model.model",
+                    "allowAnonymousOnStateless": false,
+                    "autoDeleteOnProcessEnd": false,
+                    "disallowUserCreate": false,
+                    "disallowUserDelete": false
+                  },
                   "maxCount": 1,
                   "minCount": 1,
-                  "enablePdfCreation": false
+                  "enablePdfCreation": false,
+                  "enableFileScan": false,
+                  "validationErrorOnPendingFileScan": false,
+                  "enabledFileAnalysers": [],
+                  "enabledFileValidators": []
                 }
               ]
             }

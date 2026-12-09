@@ -17,25 +17,12 @@ namespace Designer.Tests.Services;
 
 /// <summary>
 /// Hosts that edit <c>applicationmetadata.json</c> as JSON add the data type of a new data model with
-/// <see cref="AppDataTypeJson.Apply"/>. What it writes must match what Designer writes.
+/// <see cref="AppDataTypeJson.Apply"/>. It must write the properties Designer writes, with the same values and in
+/// the same order.
 /// </summary>
 public class AppDataTypeJsonParityTests
 {
     private const string ModelName = "model";
-
-    // Designer writes its typed model, which also has the properties that are not set. Each must hold the value
-    // an app reads when the property is missing: false, or an empty list.
-    private static readonly string[] s_onlyDesignerWrites =
-    [
-        "allowAnonymousOnStateless",
-        "autoDeleteOnProcessEnd",
-        "disallowUserCreate",
-        "disallowUserDelete",
-        "enableFileScan",
-        "validationErrorOnPendingFileScan",
-        "enabledFileAnalysers",
-        "enabledFileValidators",
-    ];
 
     private const string ModelJsonSchema = """
         {
@@ -73,38 +60,7 @@ public class AppDataTypeJsonParityTests
         JsonObject appliedDataType = applicationMetadata["dataTypes"]![0]!.AsObject();
 
         Assert.Equal(isV9OrNewer, !appliedDataType.ContainsKey("enablePdfCreation"));
-        AssertSameValues(appliedDataType, designerDataType, s_onlyDesignerWrites);
-    }
-
-    private static void AssertSameValues(JsonObject applied, JsonObject designer, string[] onlyDesignerWrites)
-    {
-        Assert.Equal(
-            designer.Select(property => property.Key).Except(onlyDesignerWrites).Order(),
-            applied.Select(property => property.Key).Order()
-        );
-        foreach (string propertyName in onlyDesignerWrites.Where(designer.ContainsKey))
-        {
-            JsonNode? designerValue = designer[propertyName];
-            Assert.True(
-                designerValue is JsonArray { Count: 0 } || JsonNode.DeepEquals(designerValue, JsonValue.Create(false)),
-                $"Designer writes '{propertyName}' as {designerValue?.ToJsonString()}, which is not what a missing property means."
-            );
-        }
-
-        foreach ((string propertyName, JsonNode? appliedValue) in applied)
-        {
-            JsonNode? designerValue = designer[propertyName];
-            if (appliedValue is JsonObject appliedObject)
-            {
-                AssertSameValues(appliedObject, designerValue!.AsObject(), onlyDesignerWrites);
-                continue;
-            }
-
-            Assert.True(
-                JsonNode.DeepEquals(appliedValue, designerValue),
-                $"'{propertyName}' is {appliedValue?.ToJsonString()} but Designer writes {designerValue?.ToJsonString()}."
-            );
-        }
+        Assert.Equal(designerDataType.ToJsonString(), appliedDataType.ToJsonString());
     }
 
     private static SchemaModelService CreateSchemaModelService() =>

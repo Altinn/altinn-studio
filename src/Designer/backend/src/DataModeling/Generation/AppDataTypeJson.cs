@@ -75,6 +75,14 @@ public static class AppDataTypeJson
     private const string MaxCountProperty = "maxCount";
     private const string MinCountProperty = "minCount";
     private const string EnablePdfCreationProperty = "enablePdfCreation";
+    private const string AllowAnonymousOnStatelessProperty = "allowAnonymousOnStateless";
+    private const string AutoDeleteOnProcessEndProperty = "autoDeleteOnProcessEnd";
+    private const string DisallowUserCreateProperty = "disallowUserCreate";
+    private const string DisallowUserDeleteProperty = "disallowUserDelete";
+    private const string EnableFileScanProperty = "enableFileScan";
+    private const string ValidationErrorOnPendingFileScanProperty = "validationErrorOnPendingFileScan";
+    private const string EnabledFileAnalyzersProperty = "enabledFileAnalysers";
+    private const string EnabledFileValidatorsProperty = "enabledFileValidators";
 
     /// <summary>
     /// Reads the data types of the app.
@@ -136,13 +144,21 @@ public static class AppDataTypeJson
         return AppDataTypeChange.Updated;
     }
 
+    // Designer writes its typed model, which also has the properties that nothing sets, at the value an app reads
+    // when they are missing. A new data type gets them here too, in the same order, so that it looks the same
+    // whichever tool added it.
     private static JsonObject NewDataType(string dataTypeId, string classRef, bool isV9OrNewer)
     {
+        JsonObject appLogic = NewAppLogic(classRef);
+        appLogic[AllowAnonymousOnStatelessProperty] = false;
+        appLogic[AutoDeleteOnProcessEndProperty] = false;
+        appLogic[DisallowUserCreateProperty] = false;
+        appLogic[DisallowUserDeleteProperty] = false;
         var dataType = new JsonObject
         {
             [IdProperty] = dataTypeId,
             [AllowedContentTypesProperty] = new JsonArray(AppDataTypeDefaults.ContentType),
-            [AppLogicProperty] = NewAppLogic(classRef),
+            [AppLogicProperty] = appLogic,
             [MaxCountProperty] = AppDataTypeDefaults.MaxCount,
             [MinCountProperty] = AppDataTypeDefaults.MinCount,
         };
@@ -151,6 +167,10 @@ public static class AppDataTypeJson
             dataType[EnablePdfCreationProperty] = AppDataTypeDefaults.EnablePdfCreationBeforeV9;
         }
 
+        dataType[EnableFileScanProperty] = false;
+        dataType[ValidationErrorOnPendingFileScanProperty] = false;
+        dataType[EnabledFileAnalyzersProperty] = new JsonArray();
+        dataType[EnabledFileValidatorsProperty] = new JsonArray();
         return dataType;
     }
 
