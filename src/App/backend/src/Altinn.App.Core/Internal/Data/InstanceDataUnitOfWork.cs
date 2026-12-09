@@ -71,8 +71,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
     // True for the unit of work of a workflow callback. A binary element is then read by the blob version this unit of
     // work lists for it, which Storage serves to the service owner also after it has deleted or replaced the element.
-    // A form read from Storage then keeps its re-serialized bytes as the baseline for change detection, as a form
-    // restored from the callback state does, so a callback that only reads a form does not see it as changed.
+    // A data model read from Storage is then held as the app serializes it; see NormalizeFormDataBytes.
     private readonly bool _readsCapturedBlobVersions;
 
     // Data elements to delete (eg RemoveDataElement(dataElementId)), but not yet deleted from instance or storage
@@ -193,23 +192,11 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 }
                 var binaryData = await GetBinaryData(dataElementIdentifier);
                 var dataElement = GetDataElement(dataElementIdentifier);
-                object model = _modelSerializationService.DeserializeFromStorage(
-                    binaryData.Span,
+                return FormDataWrapperFactory.Create(
+                    _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement),
                     dataType,
                     dataElement
                 );
-
-                if (_readsCapturedBlobVersions && !_changesForBinaryUpdate.ContainsKey(dataElementIdentifier))
-                {
-                    (ReadOnlyMemory<byte> normalized, _) = _modelSerializationService.SerializeToStorage(
-                        model,
-                        dataType,
-                        dataElement
-                    );
-                    _binaryCache.Set(dataElementIdentifier, normalized);
-                }
-
-                return FormDataWrapperFactory.Create(model, dataType, dataElement);
             }
         );
     }
@@ -1611,8 +1598,31 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         return await _binaryCache.GetOrCreate(
             dataElementIdentifier,
-            async () => await GetDataBytes(dataElementIdentifier)
+            async () => NormalizeFormDataBytes(dataElementIdentifier, await GetDataBytes(dataElementIdentifier))
         );
+    }
+
+    /// <summary>
+    /// In a workflow callback, a data model read from Storage is held as the app serializes it, as one restored from
+    /// the callback state is. Reading it then does not count as an edit, and its bytes are the same whether the
+    /// callback reads them before or after the data model.
+    /// </summary>
+    private ReadOnlyMemory<byte> NormalizeFormDataBytes(DataElementIdentifier dataElementIdentifier, byte[] bytes)
+    {
+        DataType dataType = this.GetDataType(dataElementIdentifier);
+        if (!_readsCapturedBlobVersions || dataType.AppLogic?.ClassRef is null)
+        {
+            return bytes;
+        }
+
+        DataElement dataElement = GetDataElement(dataElementIdentifier);
+        object model = _modelSerializationService.DeserializeFromStorage(bytes, dataType, dataElement);
+        (ReadOnlyMemory<byte> normalized, _) = _modelSerializationService.SerializeToStorage(
+            model,
+            dataType,
+            dataElement
+        );
+        return normalized;
     }
 
     internal async Task<ReadOnlyMemory<byte>> GetPreviousBinaryData(DataElementIdentifier dataElementIdentifier)

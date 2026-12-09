@@ -757,6 +757,30 @@ public class WorkflowCallbackStateTests
         Assert.Single(unitOfWork.GetDataElementChanges(false).FormDataChanges);
     }
 
+    [Fact]
+    public async Task RestoreState_WithoutCachedFormData_ADataModelHasTheSameBytesWhicheverIsReadFirst()
+    {
+        byte[] storedBytes = JsonSerializer.SerializeToUtf8Bytes(
+            new CallbackForm { Status = "stored", Amount = 7 },
+            new JsonSerializerOptions { WriteIndented = true }
+        );
+        (InstanceDataUnitOfWork bytesFirst, DataElement bytesFirstElement) = await RestoreStateWithoutCachedFormData(
+            storedBytes
+        );
+        (InstanceDataUnitOfWork modelFirst, DataElement modelFirstElement) = await RestoreStateWithoutCachedFormData(
+            storedBytes
+        );
+
+        byte[] readBeforeTheModel = (await bytesFirst.GetBinaryData(bytesFirstElement)).ToArray();
+        await bytesFirst.GetFormData(bytesFirstElement);
+        await modelFirst.GetFormData(modelFirstElement);
+        byte[] readAfterTheModel = (await modelFirst.GetBinaryData(modelFirstElement)).ToArray();
+
+        Assert.Equal(readAfterTheModel, readBeforeTheModel);
+        Assert.Equal(readBeforeTheModel, (await bytesFirst.GetBinaryData(bytesFirstElement)).ToArray());
+        Assert.Empty(bytesFirst.GetDataElementChanges(false).AllChanges);
+    }
+
     private static async Task<(
         InstanceDataUnitOfWork UnitOfWork,
         DataElement FormDataElement
