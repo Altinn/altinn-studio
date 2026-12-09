@@ -153,17 +153,21 @@ export function renderPaths(sources) {
     addDotnetPaths(project, files, trees);
   }
 
-  const covered = (file) => [...trees].some((tree) => file.startsWith(`${tree}/`));
-  const positives = [
-    ...[...trees].map((tree) => `${tree}/**`),
-    ...[...files].filter((file) => !covered(file)),
-  ];
-  // A path matches when the last pattern that matches it is positive, so the files a build reads that the exclusions
-  // would drop are named again after them.
   const excluded = [
     ...(sources.go ? [GO_EXCLUDED] : []),
     ...(sources.dotnet ? [DOTNET_EXCLUDED] : []),
   ];
+  for (const directory of wholeDirectories(files, trees, excluded)) {
+    trees.add(directory);
+  }
+
+  const covered = (file) => [...trees].some((tree) => file.startsWith(`${tree}/`));
+  const positives = [
+    ...[...trees].filter((tree) => !covered(tree)).map((tree) => `${tree}/**`),
+    ...[...files].filter((file) => !covered(file)),
+  ];
+  // A path matches when the last pattern that matches it is positive, so the files a build reads that the exclusions
+  // would drop are named again after them.
   const reincluded = [...files].filter((file) =>
     excluded.some(({ suffix }) => file.endsWith(suffix)),
   );
@@ -218,6 +222,44 @@ function addGoPaths(module, packages, files) {
   if (fs.existsSync(path.join(REPO_ROOT, module, 'go.sum'))) {
     files.add(`${module}/go.sum`);
   }
+}
+
+/**
+ * Finds the largest directories whose files are all listed, apart from those the exclusions drop. Naming such a
+ * directory as a whole also covers a file that a wildcard adds to it later, before the paths are generated again.
+ */
+function wholeDirectories(files, trees, excluded) {
+  const repositoryFiles = listRepositoryFiles();
+  const listed = (file) =>
+    files.has(file) ||
+    [...trees].some((tree) => file.startsWith(`${tree}/`)) ||
+    excluded.some(({ suffix }) => file.endsWith(suffix));
+  const whole = new Set();
+  for (const file of files) {
+    let largest;
+    for (let dir = path.posix.dirname(file); dir !== '.'; dir = path.posix.dirname(dir)) {
+      if (!repositoryFiles.filter((other) => other.startsWith(`${dir}/`)).every(listed)) {
+        break;
+      }
+      largest = dir;
+    }
+    if (largest) {
+      whole.add(largest);
+    }
+  }
+  return whole;
+}
+
+let repositoryFilesCache;
+
+// The tracked files and the new ones Git does not ignore, which a commit would include.
+function listRepositoryFiles() {
+  repositoryFilesCache ??= run('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
+    cwd: REPO_ROOT,
+  })
+    .split('\n')
+    .filter(Boolean);
+  return repositoryFilesCache;
 }
 
 const ITEM_TYPES = ['ProjectReference', 'Compile', 'EmbeddedResource', 'Content', 'None'];

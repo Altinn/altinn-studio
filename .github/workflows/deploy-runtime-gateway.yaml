@@ -10,8 +10,7 @@ on:
       - src/Runtime/gateway/Directory.Packages.props
       - src/Runtime/gateway/Dockerfile
       - src/Runtime/gateway/Dockerfile.dockerignore
-      - src/Runtime/gateway/src/Altinn.Studio.Gateway.Api/**
-      - src/Runtime/gateway/src/Altinn.Studio.Gateway.Contracts/**
+      - src/Runtime/gateway/src/**
       - src/common/dotnet/Altinn.Studio.Common.Telemetry/**
       - src/common/dotnet/Altinn.Studio.Common/**
       - "!**/*.md"

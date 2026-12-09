@@ -9,7 +9,7 @@ on:
       - src/observability-proxy/Directory.Build.props
       - src/observability-proxy/Directory.Packages.props
       - src/observability-proxy/Dockerfile
-      - src/observability-proxy/src/Altinn.Studio.Observability.Proxy/**
+      - src/observability-proxy/src/**
       - "!**/*.md"
       # End of generated paths.
       - infra/observability/base/**

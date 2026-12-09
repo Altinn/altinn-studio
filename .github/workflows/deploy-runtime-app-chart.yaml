@@ -23,7 +23,7 @@ on:
       - src/common/app-contract/*.go
       - src/common/app-contract/app-contract.json
       - src/common/app-contract/go.mod
-      - src/common/app-contract/runtime-versions/9.json
+      - src/common/app-contract/runtime-versions/**
       - src/common/go/domain/app/*.go
       - src/common/go/domain/environment/*.go
       - src/common/go/domain/serviceowner/*.go
