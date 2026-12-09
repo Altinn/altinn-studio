@@ -27,6 +27,7 @@ COPY src/Designer/frontend/libs/designer-hooks/package.json ./src/Designer/front
 COPY src/Designer/frontend/libs/designer-icons/package.json ./src/Designer/frontend/libs/designer-icons/
 COPY src/Designer/frontend/libs/designer-pure-functions/package.json ./src/Designer/frontend/libs/designer-pure-functions/
 COPY src/Designer/frontend/libs/designer-ui-test/package.json ./src/Designer/frontend/libs/designer-ui-test/
+COPY src/Designer/frontend/packages/app-builder/package.json ./src/Designer/frontend/packages/app-builder/
 COPY src/Designer/frontend/packages/policy-editor/package.json ./src/Designer/frontend/packages/policy-editor/
 COPY src/Designer/frontend/packages/process-editor/package.json ./src/Designer/frontend/packages/process-editor/
 COPY src/Designer/frontend/packages/process-editor-v8/package.json ./src/Designer/frontend/packages/process-editor-v8/
@@ -69,6 +70,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute@sha256:667f3cee6f24afb202d3e32c7
 ARG DESIGNER_VERSION=''
 WORKDIR /build
 COPY src/common/dotnet/Altinn.Studio.Common ./src/common/dotnet/Altinn.Studio.Common
+COPY src/common/app-contract/app-contract.props src/common/app-contract/app-contract.json ./src/common/app-contract/
+COPY src/common/app-contract/runtime-versions ./src/common/app-contract/runtime-versions
 COPY src/common/dotnet/Altinn.Studio.Common.Telemetry ./src/common/dotnet/Altinn.Studio.Common.Telemetry
 COPY src/cli/.editorconfig src/cli/Directory.Build.props src/cli/Directory.Packages.props ./src/cli/
 COPY src/cli/common/dotnet/Directory.Build.props ./src/cli/common/dotnet/
@@ -98,9 +101,33 @@ COPY ./src/App/template/v9/src /app-template-dotnet-src/v9
 WORKDIR /app-template-dotnet-src/v9
 RUN rsync . -rv --exclude-from=.releaseignore --exclude-from=.gitignore /app-template-release/v9/src
 
+# git, which the repository cleanup runs git gc with. The chiseled image has no package manager, so chisel adds git's
+# slice to a copy of its file system, as https://github.com/dotnet/dotnet-docker/blob/main/documentation/ubuntu-chiseled.md
+# says, and only the files that differ from the image go on to the final stage.
+FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute@sha256:667f3cee6f24afb202d3e32c7941e3800bbac57dd70bb68f89e52a6245aff88f AS chiseled-git
+ARG TARGETARCH
+ARG CHISEL_VERSION=v1.5.1
+ARG CHISEL_WRAPPER_VERSION=v1.2.1
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends file rsync \
+  && rm -rf /var/lib/apt/lists/*
+RUN chisel_url=https://github.com/canonical/chisel/releases/download/${CHISEL_VERSION}/chisel_${CHISEL_VERSION}_linux_${TARGETARCH}.tar.gz \
+  && curl -fSLO "${chisel_url}" \
+  && curl -fSL "${chisel_url}.sha384" | sha384sum -c - \
+  && tar -xzf "chisel_${CHISEL_VERSION}_linux_${TARGETARCH}.tar.gz" -C /usr/bin/ chisel \
+  && curl -fSL --output /usr/bin/chisel-wrapper "https://raw.githubusercontent.com/canonical/rocks-toolbox/${CHISEL_WRAPPER_VERSION}/chisel-wrapper" \
+  && chmod 755 /usr/bin/chisel-wrapper
+COPY --from=mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra@sha256:728d90568c65ec25adf8bacd9da65356a7f5bbeb37eaca1193e6ed082900a1bc / /base/
+RUN cp -a /base /rootfs \
+  && chisel-wrapper --generate-dpkg-status /rootfs/var/lib/dpkg/status -- \
+    --release ubuntu-26.04 --root /rootfs/ \
+    git_bins \
+  && rsync -a --checksum --prune-empty-dirs --compare-dest=/base/ /rootfs/ /git/
+
 # Building the final image. The chiseled image has no shell or package manager, so this stage only copies files.
 # Its -extra variant adds ICU and time zones, which Designer needs.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra@sha256:728d90568c65ec25adf8bacd9da65356a7f5bbeb37eaca1193e6ed082900a1bc AS final
+COPY --from=chiseled-git /git /
 WORKDIR /app
 # Designer's database connections never use Kerberos. Without this, Npgsql looks for the Kerberos library, which the
 # image does not have, and the runtime prints an error at startup. A connection string can still set the mode.

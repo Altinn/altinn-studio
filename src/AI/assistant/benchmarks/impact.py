@@ -45,11 +45,6 @@ YARDSTICK: tuple[tuple[str, str, str], ...] = (
         "a file that a spec or end-to-end item sends to the model, or its source",
     ),
     (
-        "benchmarks/gates.py",
-        "evaluators",
-        "how an intake verdict is scored",
-    ),
-    (
         "benchmarks/decisions.py",
         "evaluators",
         "how a request gate verdict is scored",
@@ -70,14 +65,34 @@ YARDSTICK: tuple[tuple[str, str, str], ...] = (
         "the structural rubric a built app is scored against",
     ),
     (
+        "benchmarks/app_checks.py",
+        "evaluators",
+        "the skill scores a built app gets",
+    ),
+    (
+        "benchmarks/app_model.py",
+        "evaluators",
+        "how a built app is read before it is scored",
+    ),
+    (
+        "benchmarks/bench_app.py",
+        "evaluators",
+        "the app an end-to-end item starts from",
+    ),
+    (
+        "benchmarks/app_templates.py",
+        "evaluators",
+        "the app templates the end-to-end evals build on",
+    ),
+    (
         "benchmarks/outputs.py",
         "evaluators",
         "what counts as an output change rather than a rewording",
     ),
     (
-        "benchmarks/preview_check.py",
+        "benchmarks/build_check.py",
         "evaluators",
-        "what counts as a page that rendered",
+        "what counts as an app that builds",
     ),
     (
         "agents/prompts/*.md",
@@ -118,7 +133,7 @@ BEHAVIOR: tuple[tuple[str, str, str], ...] = (
     (
         "agents/workflows/*",
         "code",
-        "the intake or spec pipeline",
+        "the spec extraction pipeline",
     ),
     (
         "agents/altinn/*",

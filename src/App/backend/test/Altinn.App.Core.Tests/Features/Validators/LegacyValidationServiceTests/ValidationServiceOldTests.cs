@@ -83,7 +83,12 @@ public class ValidationServiceOldTests
             EnableFileScan = true,
         };
         _applicationMetadata.DataTypes.Add(dataType);
-        var dataElement = new DataElement() { DataType = "testScan", FileScanResult = FileScanResult.Infected };
+        var dataElement = new DataElement()
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = "testScan",
+            FileScanResult = FileScanResult.Infected,
+        };
         var instance = new Instance() { Data = [dataElement] };
         var dataAccessor = new Mock<IInstanceDataAccessor>(MockBehavior.Strict);
         dataAccessor.SetupGet(da => da.Instance).Returns(instance);
@@ -113,7 +118,12 @@ public class ValidationServiceOldTests
             AppLogic = null,
             EnableFileScan = true,
         };
-        var dataElement = new DataElement() { DataType = "test", FileScanResult = FileScanResult.Pending };
+        var dataElement = new DataElement()
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = "test",
+            FileScanResult = FileScanResult.Pending,
+        };
         var instance = new Instance() { Data = [dataElement] };
 
         var dataAccessorMock = new Mock<IInstanceDataAccessor>(MockBehavior.Strict);
@@ -145,7 +155,12 @@ public class ValidationServiceOldTests
             ValidationErrorOnPendingFileScan = true,
         };
         _applicationMetadata.DataTypes.Add(dataType);
-        var dataElement = new DataElement() { DataType = "testScan", FileScanResult = FileScanResult.Pending };
+        var dataElement = new DataElement()
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = "testScan",
+            FileScanResult = FileScanResult.Pending,
+        };
         var instance = new Instance() { Data = [dataElement] };
         var dataAccessorMock = new Mock<IInstanceDataAccessor>(MockBehavior.Strict);
         dataAccessorMock.SetupGet(da => da.Instance).Returns(instance);
@@ -169,7 +184,12 @@ public class ValidationServiceOldTests
         IValidationService validationService = serviceProvider.GetRequiredService<IValidationService>();
 
         var dataType = new DataType() { EnableFileScan = true, ValidationErrorOnPendingFileScan = true };
-        var dataElement = new DataElement() { DataType = "test", FileScanResult = FileScanResult.Clean };
+        var dataElement = new DataElement()
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = "test",
+            FileScanResult = FileScanResult.Clean,
+        };
         var instance = new Instance()
         {
             AppId = "ttd/test-app",

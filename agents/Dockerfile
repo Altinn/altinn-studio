@@ -5,7 +5,7 @@
 # https://github.com/digdir/digdir-agents/tree/main/images/agentctl-base
 # The tag names the agentctl release the Agents are written for; Renovate moves it to later releases,
 # and with it the harness versions. Bring the manifests along, as the release notes say.
-FROM ghcr.io/digdir/agentctl-base:ubuntu-26.04-v0.1.0-preview.14@sha256:4de3acc36600c2fba8e7e73c0de0ca812cbd32ae2286f1d7750f5394d5e90e72 AS minimal
+FROM ghcr.io/digdir/agentctl-base:ubuntu-26.04-v0.1.0-preview.15@sha256:dd96a8413e1890b58ae4cde092bfc8b97fcb9e221822fdcb8bb3dc26466be949 AS minimal
 
 # The base ends as the unprivileged Agent user; installing packages needs root again.
 USER root
@@ -30,11 +30,12 @@ RUN apt-get update \
 RUN ln -sf /usr/share/zoneinfo/Europe/Oslo /etc/localtime
 
 ARG TARGETARCH
-# One SDK per .NET major the repository's global.json files pin, each at the highest pin of that
-# major: rollForward latestFeature never crosses a major, so an SDK 10 cannot build a project pinned
-# to SDK 8 or 11. App v8 and its template are on 8, Designer and the Runtime services on 10, and App
-# v9 with its libraries and test apps on 11. Move a version together with its global.json pins.
-ARG DOTNET_SDK_VERSIONS="8.0.426 10.0.402 11.0.100"
+# One SDK per .NET major that the repository or the apps the Agent works on pin in global.json, each
+# at the highest pin of that major or later: rollForward latestFeature and latestMinor never cross a
+# major, so an SDK 10 cannot build a project pinned to SDK 8, 9 or 11. Most apps in production target
+# net8.0 and some pin 8.0.427, a few pin 9.0, Designer and the Runtime services are on 10, and App v9
+# with its libraries and test apps on 11. Move a version together with its global.json pins.
+ARG DOTNET_SDK_VERSIONS="8.0.428 9.0.321 10.0.404 11.0.100"
 ARG DOTNET_INSTALL_SCRIPT_COMMIT=6f559c420847ded38591392dafe785ad511f39f5
 ARG DOTNET_INSTALL_SCRIPT_SHA256=082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e
 ARG GO_VERSION=1.27.3
@@ -156,6 +157,28 @@ RUN case "${TARGETARCH}" in \
     && HOME="${scratch}" typst --version | grep -qF "typst ${TYPST_VERSION} " \
     && rm -rf "${scratch}"
 
+# Hugo builds altinn-studio-docs. Its CI pins this version of the extended edition in the
+# hugo-verifications.yml and hugo.yml workflows, so the version moves together with them, and the
+# digests are pinned here per architecture.
+ARG HUGO_VERSION=0.162.0
+
+RUN case "${TARGETARCH}" in \
+        amd64) PORTABLE_ARCH=amd64; \
+            HUGO_SHA256=b118d52077bcb301c8d8031f116c04d9dd848e4a5cab572ca10905ea94791216 ;; \
+        arm64) PORTABLE_ARCH=arm64; \
+            HUGO_SHA256=183462187e0a16928f76831c3c05266e8174cb6ff010612621c199bc59b3a16e ;; \
+        *) echo "unsupported target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL \
+        "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-${PORTABLE_ARCH}.tar.gz" \
+        -o /tmp/hugo.tar.gz \
+    && echo "${HUGO_SHA256}  /tmp/hugo.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/hugo.tar.gz -C /tmp hugo \
+    && install -m 0755 /tmp/hugo /usr/local/bin/hugo \
+    && rm -f /tmp/hugo.tar.gz /tmp/hugo \
+    && hugo version | grep -qF "hugo v${HUGO_VERSION}-" \
+    && hugo version | grep -qF "+extended "
+
 # Installs the .NET tools listed in dotnet-tools.json, kept in the .NET tool manifest format so
 # Renovate updates it, to a shared path because the host resynchronizes the Agent's home directory.
 # .NET 11 keeps its named mutexes in XDG_RUNTIME_DIR and refuses one another user owns, and the base
@@ -176,17 +199,19 @@ RUN set -eu; \
     find /usr/local/share/dotnet-tools/.store -name '*.nupkg' -delete; \
     rm -rf "${scratch}" /tmp/dotnet-tools.json
 
-ARG STUDIOCTL_VERSION=v0.1.0-preview.29
-ARG STUDIOCTL_INSTALL_SCRIPT_SHA256=9a723f023a4e9625c0a5d8be262f54b25c52f563b2e8ca06fe9c5c1e1e575959
+ARG STUDIOCTL_VERSION=v0.1.0-preview.35
+ARG STUDIOCTL_INSTALL_SCRIPT_SHA256=21e60b1e519e89284e6dc2bdb6dea06c4e53305fc0ca551ce0ec6108cef4b159
 
 # The released installer verifies the studioctl binary and its matching resource archive against
 # the release checksum file. Run it as the Agent user so self-updates and runtime state remain
 # writable after the home directory is mounted and synchronized by the Agent platform. Fresh
-# installations baseline legacy migrations without requiring a container runtime in minimal.
+# installations baseline legacy migrations without requiring a container runtime in minimal. The
+# deployed apps' volumes mount below .reference, and the mount would create it as root.
 RUN install -d -m 0755 -o agent -g agent \
         /home/agent/.config \
         /home/agent/.config/altinn-studio \
         /home/agent/.local/bin \
+        /home/agent/code/.reference \
         /home/agent/code/apps
 RUN curl -fsSL \
         "https://github.com/Altinn/altinn-studio/releases/download/studioctl/${STUDIOCTL_VERSION}/install.sh" \
@@ -257,7 +282,7 @@ ENV CHROME_PATH=/usr/local/libexec/agent-browser/chrome
 # The repository's rust-toolchain.toml selects the toolchain inside a checkout, and Renovate moves
 # this ARG together with it. The agent user owns RUSTUP_HOME, so a checkout pinned ahead of this
 # image installs its toolchain on first use instead of failing.
-ARG RUST_VERSION=1.97.1
+ARG RUST_VERSION=1.99.1
 
 # Cargo's home is the agent user's, as in the self-dev example: /usr/local/cargo is root-owned, and
 # ~/.cargo lives in the Agent's home volume, so the registry cache and anything `cargo install`
@@ -274,8 +299,9 @@ RUN agent-feature install containers
 # but its release builds link a libxml2 ABI Ubuntu 26.04 no longer ships, so this is Ubuntu's build.
 # libcap-ng-dev links the Microsandbox runtime, as in the self-dev example. python3-venv and pip let
 # Python projects create their own virtual environments; the system interpreter stays externally
-# managed. postgresql-client inspects the Postgres instances the compose stacks start, and the
-# network tools debug LocalTest, studioctl and container ports.
+# managed, with python3-yaml for altinn-dashboards-grafana's scripts. postgresql-client inspects the
+# Postgres instances the compose stacks start, and the network tools debug LocalTest, studioctl and
+# container ports. poppler-utils reads the text of the PDFs that pdf3 and the apps make.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
         bind9-dnsutils \
@@ -288,9 +314,11 @@ RUN apt-get update \
         linux-perf \
         lsof \
         netcat-openbsd \
+        poppler-utils \
         postgresql-client \
         python3-pip \
         python3-venv \
+        python3-yaml \
         rsync \
         rustup \
         socat \
@@ -368,6 +396,41 @@ RUN case "${TARGETARCH}" in \
     && install -m 0755 /tmp/kubectl /usr/local/bin/kubectl \
     && rm -rf /tmp/flux.tar.gz /tmp/helm.tar.gz /tmp/kind /tmp/kubectl /tmp/linux-*
 
+# altinn-dashboards-grafana's CI builds its kustomizations with kustomize, validates them with
+# kubeconform and lints dashboards with dashboard-linter, at the versions its validate-alerting.yml
+# pins. The app chart's tests run the same kubeconform.
+ARG DASHBOARD_LINTER_VERSION=0.1.1
+ARG KUBECONFORM_VERSION=0.6.7
+ARG KUSTOMIZE_VERSION=5.4.3
+
+RUN case "${TARGETARCH}" in \
+        amd64) PORTABLE_ARCH=amd64 ;; \
+        arm64) PORTABLE_ARCH=arm64 ;; \
+        *) echo "unsupported target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && install_release() { \
+        name="$1"; base_url="$2"; checksums="$3"; archive="$4"; \
+        sha256="$(curl -fsSL "${base_url}/${checksums}" \
+            | awk -v filename="${archive}" '$2 == filename { print $1 }')" \
+        && test -n "${sha256}" \
+        && curl -fsSL "${base_url}/${archive}" -o "/tmp/${name}.tar.gz" \
+        && echo "${sha256}  /tmp/${name}.tar.gz" | sha256sum -c - \
+        && tar -xzf "/tmp/${name}.tar.gz" -C /usr/local/bin "${name}" \
+        && rm -f "/tmp/${name}.tar.gz"; \
+    } \
+    && install_release kustomize \
+        "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}" \
+        checksums.txt "kustomize_v${KUSTOMIZE_VERSION}_linux_${PORTABLE_ARCH}.tar.gz" \
+    && install_release kubeconform \
+        "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}" \
+        CHECKSUMS "kubeconform-linux-${PORTABLE_ARCH}.tar.gz" \
+    && install_release dashboard-linter \
+        "https://github.com/grafana/dashboard-linter/releases/download/v${DASHBOARD_LINTER_VERSION}" \
+        checksums.txt "dashboard-linter_${DASHBOARD_LINTER_VERSION}_linux_${PORTABLE_ARCH}.tar.gz" \
+    && test "$(kustomize version)" = "v${KUSTOMIZE_VERSION}" \
+    && test "$(kubeconform -v)" = "v${KUBECONFORM_VERSION}" \
+    && dashboard-linter --help >/dev/null
+
 # yq edits the manifests the deploy workflows patch, cargo-deny runs the root deny.toml that CI
 # checks with cargo-deny-action, and k6 runs App frontend's `yarn k6:browser:*` scripts at the
 # version of the grafana/k6 image app-frontend-k6-browser.yml runs them with. All are static binaries
@@ -412,7 +475,7 @@ RUN case "${TARGETARCH}" in \
 
 # agentctl and agentd run nested Agents: this image asks for nested Sandboxes and has the Podman the
 # nested-build variants build their images with. Renovate moves it to new agentctl releases.
-COPY --from=ghcr.io/digdir/agentctl:v0.1.0-preview.14@sha256:8f2334590d1363c1ae2041cf1e7983a2c81aa57f0d4956f2a27e97a0a3536a7d \
+COPY --from=ghcr.io/digdir/agentctl:v0.1.0-preview.15@sha256:1bc767955b6740c4b65e402332e8099154a0da8a4a80ae8f778182647dcdf40e \
     /agentctl /agentd /usr/local/bin/
 
 # devenv provisions kind clusters with the CA bundle this variable names: it registers the bundle in

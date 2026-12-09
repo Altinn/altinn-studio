@@ -12,7 +12,7 @@ from typing import Any
 from langfuse import get_client
 
 from benchmarks import manifest, provenance, registry, runstore
-from benchmarks.agent_task import STRUCTURAL_SCORE_NAMES, AgentTask, agent_role_models
+from benchmarks.agent_task import STRUCTURAL_SCORE_NAMES, AgentTask, agent_role_models, new_bench_app
 from benchmarks.experiment import SCORES_KEY, ItemEvaluator, structural_evaluator
 from benchmarks.generation import ITEM_EVALUATORS, GenerationTask
 from benchmarks.generation import SCORE_NAMES as GENERATION_SCORE_NAMES
@@ -83,6 +83,7 @@ def task_for(
             agent_base=agent_base,
             assets_dir=Path(getattr(args, "assets_dir", None) or ASSETS_DIR).expanduser(),
             run_name=run_name,
+            app=new_bench_app(registry.by_name(dataset.name).app_template or ""),
             role_models=role_models,
             description=f"End to end build for {dataset.name}",
         )
@@ -93,13 +94,9 @@ def task_for(
         from .planner import ITEM_EVALUATORS as PLANNER_EVALUATORS
         from .planner import PlannerTask
 
-        model = args.model or role_model("planner")
+        model = role_model("planner")
         entry = registry.by_name(dataset.name)
-        task = PlannerTask(
-            prompt_name=entry.prompt_name,
-            model=model,
-            user_template=entry.user_template,
-        )
+        task = PlannerTask(prompt_name=entry.prompt_name, user_template=entry.user_template)
         return (
             task,
             PLANNER_EVALUATORS,
@@ -109,22 +106,17 @@ def task_for(
 
     if dataset.kind == "decision":
         from .decisions import ITEM_EVALUATORS as DECISION_EVALUATORS
+        from .decisions import SCORE_NAMES as DECISION_SCORE_NAMES
         from .decisions import DecisionTask
 
-        # --model does not apply, see DECISION_MODEL.
         model = role_model("decision")
-        return DecisionTask(model=model), DECISION_EVALUATORS, ["gate_verdict"], model
+        return DecisionTask(model=model), DECISION_EVALUATORS, list(DECISION_SCORE_NAMES), model
 
     if dataset.kind == "prompt":
-        from .gates import ITEM_EVALUATORS as GATE_EVALUATORS
-        from .gates import GateTask
+        raise SystemExit(f"{dataset.name}: nothing runs a prompt eval")
 
-        model = args.model or role_model("default")
-        task = GateTask(prompt_name=dataset.prompt_name, model=model)
-        return task, GATE_EVALUATORS, ["gate_verdict", "gate_required_keys"], model
-
-    task = GenerationTask(role=args.role, max_tokens=args.max_tokens, model=args.model)
-    model = args.model or role_model(args.role)
+    task = GenerationTask(role=args.role, max_tokens=args.max_tokens)
+    model = role_model(args.role)
     return task, ITEM_EVALUATORS, list(GENERATION_SCORE_NAMES), model
 
 
@@ -132,13 +124,7 @@ def role_model(role: str) -> str:
     """The model the role resolves to, so a run is attributable without a stack."""
     from shared.config.base_config import resolved_role_models
 
-    resolved = resolved_role_models()
-    if role in resolved:
-        return resolved[role]
-
-    from agents.core.llm_adapter import build_adapter
-
-    return build_adapter(role).model
+    return resolved_role_models()[role]
 
 
 def _item_id(item: object, index: int) -> str:
