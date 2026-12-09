@@ -67,11 +67,10 @@ func (c *cluster) renderedWithImage(t *testing.T, app deploy.App, ref string) *u
 	return &unstructured.Unstructured{Object: object}
 }
 
-// runtimeVersion9 gives the cluster what version 9's setup reads: the syncroot's ConfigMap of startup values, and the
-// app's secrets and app codes, which the runtime operator writes.
+// runtimeVersion9 gives the release what the runtime operator writes for version 9's setup: the app's secrets and
+// app codes. The cluster has the rest (devenv's IncludeApps).
 func (c *cluster) runtimeVersion9(t *testing.T, release string) {
 	t.Helper()
-	c.apply(t, configMaps, c.syncrootObject(t, "app-runtime-9.yaml", nil))
 	appSecrets := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "v1", "kind": "Secret",
 		"metadata":   map[string]any{"name": release + "-deployment-app-secrets", "namespace": namespace},

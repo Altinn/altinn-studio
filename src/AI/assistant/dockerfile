@@ -19,8 +19,7 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python \
 
 COPY src/AI/assistant/pyproject.toml src/AI/assistant/uv.lock src/AI/assistant/.python-version ./
 
-RUN uv sync --locked --no-dev --no-install-project --extra preview && \
-    playwright install --with-deps chromium
+RUN uv sync --locked --no-dev --no-install-project
 
 COPY src/AI/assistant/agents/ ./agents/
 COPY src/AI/assistant/api/ ./api/

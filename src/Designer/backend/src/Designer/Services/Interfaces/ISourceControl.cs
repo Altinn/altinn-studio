@@ -1,5 +1,6 @@
 #nullable disable
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Models;
 using LibGit2Sharp;
@@ -238,9 +239,13 @@ public interface ISourceControl
     /// as last fetched. The commits that count for a folder are the ones `git log -- &lt;folder&gt;` lists.
     /// </summary>
     /// <param name="editingContext">The altinn repo editing context</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>The history per folder name, or an empty dictionary when there is no valid local clone
     /// or it has no remote default branch.</returns>
-    Dictionary<string, FolderHistory> GetTopLevelFolderHistory(AltinnRepoEditingContext editingContext);
+    Dictionary<string, FolderHistory> GetTopLevelFolderHistory(
+        AltinnRepoEditingContext editingContext,
+        CancellationToken cancellationToken = default
+    );
 
     /// <summary>
     /// Checks out a branch, validating that there are no uncommitted changes first
