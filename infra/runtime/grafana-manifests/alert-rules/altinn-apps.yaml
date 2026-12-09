@@ -271,8 +271,9 @@ spec:
                     let failingForAnHour = callbacks
                         | where not(isFinal)
                         | sort by cloud_RoleName asc, instanceId asc, commandKey asc, timestamp asc
-                        | extend streakStart = row_window_session(timestamp, 1d, 15m,
-                            cloud_RoleName != prev(cloud_RoleName) or instanceId != prev(instanceId) or commandKey != prev(commandKey))
+                        | extend streakStart = row_window_session(timestamp, 1d, 1d,
+                            cloud_RoleName != prev(cloud_RoleName) or instanceId != prev(instanceId) or commandKey != prev(commandKey)
+                            or timestamp - prev(timestamp) > 15m)
                         | summarize lastFailure = max(timestamp) by cloud_RoleName, instanceId, commandKey, streakStart
                         | where lastFailure - streakStart >= 1h and lastFailure > ago(15m)
                         | distinct cloud_RoleName, instanceId;
