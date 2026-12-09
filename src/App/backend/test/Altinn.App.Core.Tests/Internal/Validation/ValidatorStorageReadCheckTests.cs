@@ -12,6 +12,7 @@ using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Moq;
 
 namespace Altinn.App.Core.Tests.Internal.Validation;
 
@@ -127,6 +128,50 @@ public sealed class ValidatorStorageReadCheckTests
         );
 
         Assert.Contains("TheValidator", exception.Message, StringComparison.Ordinal);
+    }
+
+    // ITaskValidator and IDataElementValidator get the instance but no IInstanceDataAccessor, so the content of the
+    // instance's data elements is only in Storage for them. The way out is to implement IValidator instead, as the docs
+    // say, but the message tells them to read through "the IInstanceDataAccessor the validator receives".
+    [Theory]
+    [InlineData(nameof(ITaskValidator))]
+    [InlineData(nameof(IDataElementValidator))]
+    public async Task Development_ValidatorWithoutAnAccessorThatReadsTheInstanceItValidates_IsToldToImplementIValidator(
+        string validatorKind
+    )
+    {
+        var fixture = new Fixture(Environments.Development);
+        fixture
+            .Services.Mock<IDataElementAccessChecker>()
+            .Setup(checker => checker.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>()))
+            .ReturnsAsync(true);
+        if (validatorKind == nameof(ITaskValidator))
+        {
+            fixture.Services.Services.AddSingleton<ITaskValidator>(sp => new ReadingTaskValidator(() =>
+                _reads["GetDataBytes"].Read(sp, fixture.Validated)
+            ));
+        }
+        else
+        {
+            fixture.Services.Services.AddSingleton<IDataElementValidator>(sp => new ReadingDataElementValidator(() =>
+                _reads["GetDataBytes"].Read(sp, fixture.Validated)
+            ));
+        }
+        await using WrappedServiceProvider provider = fixture.Build();
+
+        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await GetValidationService(provider)
+                .ValidateInstanceAtTask(
+                    await fixture.CreateAccessor(provider, fixture.Validated),
+                    TaskId,
+                    null,
+                    null,
+                    null
+                )
+        );
+
+        Assert.Contains("TheReader", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(IValidator), exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -366,6 +411,37 @@ public sealed class ValidatorStorageReadCheckTests
         )
         {
             await validate(dataAccessor);
+            return [];
+        }
+    }
+
+    private sealed class ReadingTaskValidator(Func<Task> read) : ITaskValidator
+    {
+        public string TaskId => "*";
+
+        public string ValidationSource => "TheReader";
+
+        public async Task<List<ValidationIssue>> ValidateTask(Instance instance, string taskId, string? language)
+        {
+            await read();
+            return [];
+        }
+    }
+
+    private sealed class ReadingDataElementValidator(Func<Task> read) : IDataElementValidator
+    {
+        public string DataType => DataTypeId;
+
+        public string ValidationSource => "TheReader";
+
+        public async Task<List<ValidationIssue>> ValidateDataElement(
+            Instance instance,
+            DataElement dataElement,
+            DataType dataType,
+            string? language
+        )
+        {
+            await read();
             return [];
         }
     }
