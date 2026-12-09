@@ -436,12 +436,13 @@ public static class Diagnostics
         );
 
         // A warning, like ALTINNAPP1017, since comparing with a task that was removed is legitimate while it is
-        // cleaned up. '{2}' says why the id is not a task.
+        // cleaned up. '{2}' says why the id is not a task. The message makes no claim about what the comparison returns,
+        // since with != it holds for every task.
         public static readonly DiagnosticDescriptor TaskHookUnknownTask = Create(
             "ALTINNAPP1029",
             "Task hook compares the task id with a task that does not exist",
-            "ShouldRunForTask in '{0}' compares the task id with '{1}', but {2}, so the comparison never matches. "
-                + "Correct the id, or remove the comparison.",
+            "ShouldRunForTask in '{0}' compares the task id with '{1}', but {2}. Correct the id, or remove the "
+                + "comparison.",
             Category.Process,
             DiagnosticSeverity.Warning,
             WellKnownDiagnosticTags.CompilationEnd

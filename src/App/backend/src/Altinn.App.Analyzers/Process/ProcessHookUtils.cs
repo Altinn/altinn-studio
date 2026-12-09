@@ -135,9 +135,11 @@ internal static class ProcessHookUtils
 
     /// <summary>
     /// Groups the registrations that run together, in source order: those in one method, on one service collection.
+    /// One on a collection the analyzer cannot tell is in no group.
     /// </summary>
     private static IEnumerable<List<HookRegistration>> RunningTogether(IEnumerable<HookRegistration> registrations) =>
         registrations
+            .Where(registration => registration.Collection is not null)
             .GroupBy(registration => registration.Method, SymbolEqualityComparer.Default)
             .SelectMany(inMethod => inMethod.GroupBy(registration => registration.Collection, StringComparer.Ordinal))
             .Select(onCollection => onCollection.ToList());

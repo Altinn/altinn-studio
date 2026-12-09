@@ -172,6 +172,7 @@ public class ProcessHookAnalyzerTests
     [InlineData("ServiceCollectionServiceExtensions.AddTransient<IOnTaskStartingHandler, Second>(services);")]
     [InlineData("services.AddTransient<Unrelated>().AddTransient<IOnTaskStartingHandler, Second>();")]
     [InlineData("try { services.AddTransient<IOnTaskStartingHandler, Second>(); } finally { }")]
+    [InlineData("try { services.AddTransient<IOnTaskStartingHandler, Second>(); } catch (Exception) { }")]
     public async Task Reads_Each_Registration_Form(string registration)
     {
         var diagnostics = await Analyze(
@@ -308,20 +309,108 @@ public class ProcessHookAnalyzerTests
         Assert.Empty(diagnostics);
     }
 
-    [Fact]
-    public async Task Registrations_On_Different_Collections_Do_Not_Add_Up()
+    [Theory]
+    [InlineData(
+        "services.AddTransient<IOnTaskStartingHandler, Everywhere>(); var other = new ServiceCollection(); other.AddTransient<IOnTaskStartingHandler, Second>();"
+    )]
+    [InlineData(
+        "services.AddTransient<IOnTaskStartingHandler, Everywhere>(); services = new ServiceCollection(); services.AddTransient<IOnTaskStartingHandler, Second>();"
+    )]
+    [InlineData(
+        "services.AddTransient<IOnTaskStartingHandler, Everywhere>(); Collections.Reset(ref services); services.AddTransient<IOnTaskStartingHandler, Second>();"
+    )]
+    [InlineData(
+        "services.AddTransient<IOnTaskStartingHandler, Everywhere>(); services.Fresh().AddTransient<IOnTaskStartingHandler, Second>();"
+    )]
+    [InlineData(
+        "{ var s = services; s.AddTransient<IOnTaskStartingHandler, Everywhere>(); } { var s = new ServiceCollection(); s.AddTransient<IOnTaskStartingHandler, Second>(); }"
+    )]
+    public async Task Registrations_On_Different_Collections_Do_Not_Add_Up(string registrations)
     {
         var diagnostics = await Analyze(
             TaskHook("Everywhere", "=> true;")
                 + TaskHook("Second", "=> taskId == \"Task_1\";")
+                + """
+                public static class Collections
+                {
+                    public static IServiceCollection Fresh(this IServiceCollection services) => new ServiceCollection();
+
+                    public static void Reset(ref IServiceCollection services) => services = new ServiceCollection();
+                }
+
+                """
+                + Registrations(registrations)
+        );
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Theory]
+    [InlineData(
+        "try { services.AddTransient<IOnTaskStartingHandler, Everywhere>(); return; } catch (Exception) { } services.AddTransient<IOnTaskStartingHandler, Second>();"
+    )]
+    [InlineData(
+        "if (enabled) goto fallback; services.AddTransient<IOnTaskStartingHandler, Everywhere>(); return; fallback: ; services.AddTransient<IOnTaskStartingHandler, Second>();"
+    )]
+    public async Task Registrations_On_Separate_Paths_Do_Not_Add_Up(string registrations)
+    {
+        // Each path registers one hook: the first, or after an exception or the jump, the second.
+        var diagnostics = await Analyze(
+            TaskHook("Everywhere", "=> true;")
+                + TaskHook("Second", "=> taskId == \"Task_1\";")
+                + Registrations(registrations)
+        );
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public async Task A_Factory_Result_Behind_A_User_Defined_Conversion_Is_Not_Read()
+    {
+        // The service provider gets the Inactive the conversion makes, not the Second the factory creates.
+        var diagnostics = await Analyze(
+            TaskHook("Everywhere", "=> true;")
+                + TaskHook("Second", "=> taskId == \"Task_1\";")
+                + """
+                public sealed class Inactive : IOnTaskStartingHandler
+                {
+                    public bool ShouldRunForTask(string taskId) => false;
+
+                    public Task<HandlerResult> Execute(OnTaskStartingContext context) => throw new NotImplementedException();
+
+                    public static implicit operator Inactive(Second second) => new();
+                }
+
+                """
                 + Registrations(
                     "services.AddTransient<IOnTaskStartingHandler, Everywhere>();",
-                    "var other = new ServiceCollection();",
-                    "other.AddTransient<IOnTaskStartingHandler, Second>();"
+                    "services.AddSingleton<IOnTaskStartingHandler, Inactive>(_ => new Second());"
                 )
         );
 
         Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public async Task Registrations_In_A_Constructor_Add_Up()
+    {
+        var diagnostics = await Analyze(
+            TaskHook("Everywhere", "=> true;")
+                + TaskHook("Second", "=> taskId == \"Task_1\";")
+                + """
+                public sealed class Startup
+                {
+                    public Startup(IServiceCollection services)
+                    {
+                        services.AddTransient<IOnTaskStartingHandler, Everywhere>();
+                        services.AddTransient<IOnTaskStartingHandler, Second>();
+                    }
+                }
+
+                """
+        );
+
+        Assert.Equal(["Task_1"], OverlappingTasks(diagnostics));
     }
 
     [Theory]
@@ -341,6 +430,8 @@ public class ProcessHookAnalyzerTests
     [InlineData("Action<ServiceDescriptor> remove = d => services.Remove(d); remove(services[0]);")]
     [InlineData("Helpers.Cleanup(services);")]
     [InlineData("Helpers.RemoveDefaults(services);")]
+    [InlineData("services.RemoveAllKeyed<IOnTaskStartingHandler>(null);")]
+    [InlineData("object key = \"test\"; services.RemoveAllKeyed<IOnTaskStartingHandler>(key);")]
     public async Task A_Hook_The_App_May_Remove_Or_Replace_Does_Not_Add_Up(string removal)
     {
         var diagnostics = await Analyze(
@@ -369,6 +460,9 @@ public class ProcessHookAnalyzerTests
 
     [Theory]
     [InlineData("services.RemoveAll<Unrelated>();")]
+    [InlineData("services.RemoveAllKeyed<IOnTaskStartingHandler>(\"test\");")]
+    [InlineData("services.RemoveAllKeyed(typeof(IOnTaskStartingHandler), \"test\");")]
+    [InlineData("services.Replace(ServiceDescriptor.KeyedTransient<IOnTaskStartingHandler, Second>(\"test\"));")]
     [InlineData("services.RemoveAll<IOnTaskEndingHandler>();")]
     [InlineData("services.RemoveAll(typeof(Unrelated));")]
     [InlineData("services.Replace(ServiceDescriptor.Transient<Unrelated, Unrelated>());")]

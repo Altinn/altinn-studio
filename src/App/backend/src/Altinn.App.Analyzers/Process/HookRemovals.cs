@@ -67,6 +67,7 @@ internal sealed class HookRemovals
         if (
             (!name.Contains("Remove") && !name.Contains("Replace") && !name.Contains("Clear"))
             || !TakesCollection(invocation)
+            || IsKeyed(invocation)
         )
         {
             return;
@@ -97,6 +98,28 @@ internal sealed class HookRemovals
             _removed.Add(null);
         }
     }
+
+    /// <summary>
+    /// Whether a known removal names a service key that is a constant other than null, so it takes out only keyed
+    /// registrations, which the runtime does not ask for.
+    /// </summary>
+    private bool IsKeyed(IInvocationOperation invocation) =>
+        SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, _descriptorExtensions)
+        && (
+            HasServiceKey(invocation.Arguments)
+            || HookRegistration.Argument(invocation.Arguments, 1) switch
+            {
+                IInvocationOperation descriptor => HasServiceKey(descriptor.Arguments),
+                IObjectCreationOperation descriptor => HasServiceKey(descriptor.Arguments),
+                _ => false,
+            }
+        );
+
+    private static bool HasServiceKey(ImmutableArray<IArgumentOperation> arguments) =>
+        arguments.Any(argument =>
+            argument.Parameter?.Name == "serviceKey"
+            && HookRegistration.Unwrap(argument.Value).ConstantValue is { HasValue: true, Value: not null }
+        );
 
     private bool TakesCollection(IInvocationOperation invocation) =>
         (invocation.Instance is { } instance && IsCollection(instance))

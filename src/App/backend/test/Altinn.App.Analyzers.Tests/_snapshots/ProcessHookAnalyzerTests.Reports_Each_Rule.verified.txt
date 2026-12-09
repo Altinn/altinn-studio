@@ -7,8 +7,8 @@
     Location: /repo/App/Hooks.cs(36,62),
     Code: "Task_l",
     HelpLink: https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp1029,
-    MessageFormat: ShouldRunForTask in '{0}' compares the task id with '{1}', but {2}, so the comparison never matches. Correct the id, or remove the comparison.,
-    Message: ShouldRunForTask in 'Misspelled' compares the task id with 'Task_l', but process.bpmn has no task with that id, so the comparison never matches. Correct the id, or remove the comparison.,
+    MessageFormat: ShouldRunForTask in '{0}' compares the task id with '{1}', but {2}. Correct the id, or remove the comparison.,
+    Message: ShouldRunForTask in 'Misspelled' compares the task id with 'Task_l', but process.bpmn has no task with that id. Correct the id, or remove the comparison.,
     Category: Process,
     CustomTags: [
       CompilationEnd

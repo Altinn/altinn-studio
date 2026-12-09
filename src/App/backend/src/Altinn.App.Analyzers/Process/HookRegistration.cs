@@ -17,7 +17,7 @@ internal sealed class HookRegistration
         INamedTypeSymbol? implementation,
         string name,
         ISymbol method,
-        string collection,
+        string? collection,
         Location location
     )
     {
@@ -44,8 +44,11 @@ internal sealed class HookRegistration
     /// <summary>The method or local function that runs the registration every time it runs.</summary>
     internal ISymbol Method { get; }
 
-    /// <summary>The service collection the registration adds to, as the code writes it.</summary>
-    internal string Collection { get; }
+    /// <summary>
+    /// The service collection the registration adds to: a local or parameter, or a property read from one, that the
+    /// method does not assign again. Null when the analyzer cannot tell, so the registration adds up with no other.
+    /// </summary>
+    internal string? Collection { get; }
 
     /// <summary>The registration call, from the method name on.</summary>
     internal Location Location { get; }
@@ -56,7 +59,8 @@ internal sealed class HookRegistration
     /// </summary>
     /// <remarks>
     /// A registration counts only when it runs whenever the method it is in runs: one behind a condition, in a loop or
-    /// in a lambda may not run, or may run instead of another. A registration whose class is a type parameter is in a
+    /// in a lambda may not run, or may run instead of another. So may one in a <c>try</c> that can be left early, or in
+    /// a method with a <c>goto</c>, since a jump can skip it. A registration whose class is a type parameter is in a
     /// generic helper, which may run any number of times. Keyed registrations, which the runtime does not ask for, and
     /// the <c>TryAdd</c> methods, which add nothing when the hook is already registered, are not read. Registrations
     /// that count do not all add up: see <c>ProcessHookAnalyzer</c>.
@@ -104,7 +108,7 @@ internal sealed class HookRegistration
             || !hooks.Contains(hook, SymbolEqualityComparer.Default)
             // The hook interface registered as itself, which the runtime cannot create.
             || (implementationArgument is null && implementationTypeArgument is null)
-            || MethodThatAlwaysRuns(invocation, containingMember) is not { } containingMethod
+            || RunEveryTimeBy(invocation, containingMember) is not var (containingMethod, body)
         )
         {
             return null;
@@ -135,7 +139,7 @@ internal sealed class HookRegistration
             knownImplementation,
             name,
             containingMethod,
-            CollectionOf(invocation),
+            CollectionOf(invocation, body),
             LocationOf(invocation)
         );
     }
@@ -146,16 +150,74 @@ internal sealed class HookRegistration
             ? Unwrap(value)
             : null;
 
-    /// <summary>The collection a registration adds to, past any calls chained in front of it.</summary>
-    private static string CollectionOf(IInvocationOperation invocation)
+    /// <summary>
+    /// The <see cref="Collection"/> a registration in <paramref name="body"/> adds to, past the registrations chained in
+    /// front of it, which return the collection they were given.
+    /// </summary>
+    private static string? CollectionOf(IInvocationOperation invocation, IOperation body)
     {
         var receiver = Argument(invocation.Arguments, 0);
-        while (receiver is IInvocationOperation { TargetMethod.IsExtensionMethod: true } chained)
+        while (
+            receiver is IInvocationOperation chained
+            && SymbolEqualityComparer.Default.Equals(
+                chained.TargetMethod.ContainingType,
+                invocation.TargetMethod.ContainingType
+            )
+        )
         {
             receiver = Argument(chained.Arguments, 0);
         }
-        return receiver?.Syntax.ToString() ?? string.Empty;
+
+        IPropertySymbol? property = null;
+        if (receiver is IPropertyReferenceOperation { Property.IsIndexer: false, Instance: { } instance } read)
+        {
+            property = read.Property;
+            receiver = Unwrap(instance);
+        }
+
+        ISymbol? variable = receiver switch
+        {
+            ILocalReferenceOperation { Local: var local } => local,
+            IParameterReferenceOperation { Parameter: var parameter } => parameter,
+            _ => null,
+        };
+        if (variable is null || IsAssigned(variable, body))
+        {
+            return null;
+        }
+
+        // Where the variable is declared tells it apart from another of the same name in the method.
+        var key = $"{variable.Name}@{variable.Locations.FirstOrDefault()?.SourceSpan.Start}";
+        return property is null ? key : $"{key}.{property.Name}";
     }
+
+    /// <summary>
+    /// Whether <paramref name="body"/> assigns <paramref name="variable"/> after its declaration, or passes it by
+    /// reference, either of which can give it another collection.
+    /// </summary>
+    private static bool IsAssigned(ISymbol variable, IOperation body) =>
+        body.Descendants()
+            .Any(operation =>
+                operation switch
+                {
+                    IAssignmentOperation { Target: var target } => IsVariable(target, variable),
+                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: var value } =>
+                        IsVariable(value, variable),
+                    _ => false,
+                }
+            );
+
+    private static bool IsVariable(IOperation operation, ISymbol variable) =>
+        operation switch
+        {
+            ILocalReferenceOperation { Local: var local } => SymbolEqualityComparer.Default.Equals(local, variable),
+            IParameterReferenceOperation { Parameter: var parameter } => SymbolEqualityComparer.Default.Equals(
+                parameter,
+                variable
+            ),
+            ITupleOperation { Elements: var elements } => elements.Any(element => IsVariable(element, variable)),
+            _ => false,
+        };
 
     /// <summary>
     /// The class a <c>typeof</c>, a <c>new</c> expression or a lambda that returns one names, or null for any other
@@ -175,9 +237,13 @@ internal sealed class HookRegistration
             _ => null,
         };
 
+    /// <summary>
+    /// <paramref name="operation"/> without its built-in conversions. A user-defined conversion stays, since it makes
+    /// another object.
+    /// </summary>
     internal static IOperation Unwrap(IOperation operation)
     {
-        while (operation is IConversionOperation { Operand: var operand })
+        while (operation is IConversionOperation { OperatorMethod: null, Operand: var operand })
         {
             operation = operand;
         }
@@ -185,19 +251,27 @@ internal sealed class HookRegistration
     }
 
     /// <summary>
-    /// The method or local function that runs <paramref name="invocation"/> every time it runs, or null when something
-    /// between them decides whether it runs.
+    /// The method or local function that runs <paramref name="invocation"/> every time it runs, and its body, or null
+    /// when something between them decides whether it runs, or a jump can skip it.
     /// </summary>
-    private static ISymbol? MethodThatAlwaysRuns(IInvocationOperation invocation, ISymbol containingMember)
+    private static (ISymbol Method, IOperation Body)? RunEveryTimeBy(
+        IInvocationOperation invocation,
+        ISymbol containingMember
+    )
     {
-        for (var parent = invocation.Parent; parent is not null; parent = parent.Parent)
+        IOperation current = invocation;
+        while (current.Parent is { } parent)
         {
             switch (parent)
             {
                 case ILocalFunctionOperation localFunction:
-                    return localFunction.Symbol;
-                case IMethodBodyOperation:
-                    return containingMember;
+                    return WithoutGoTo(localFunction.Symbol, localFunction);
+                case IMethodBodyBaseOperation:
+                    return WithoutGoTo(containingMember, parent);
+                // Leaving the try early leaves the code after it to run only after an exception, which may come before
+                // this registration does.
+                case ITryOperation tryOperation when OwnOperations(tryOperation.Body).Any(IsJump):
+                    return null;
                 case IBlockOperation:
                 case IExpressionStatementOperation:
                 case IArgumentOperation:
@@ -212,12 +286,41 @@ internal sealed class HookRegistration
                 case ITryOperation:
                 case IUsingOperation:
                 case ILockOperation:
+                    current = parent;
                     continue;
                 default:
                     return null;
             }
         }
-        return containingMember;
+        return WithoutGoTo(containingMember, current);
+    }
+
+    private static (ISymbol Method, IOperation Body)? WithoutGoTo(ISymbol method, IOperation body) =>
+        OwnOperations(body).Any(operation => operation is IBranchOperation { BranchKind: BranchKind.GoTo })
+            ? null
+            : (method, body);
+
+    private static bool IsJump(IOperation operation) => operation is IReturnOperation or IBranchOperation;
+
+    /// <summary>
+    /// The operations in <paramref name="root"/>, without those in the lambdas and local functions declared there, which
+    /// jump only within themselves.
+    /// </summary>
+    private static IEnumerable<IOperation> OwnOperations(IOperation root)
+    {
+        foreach (var child in root.ChildOperations)
+        {
+            if (child is IAnonymousFunctionOperation or ILocalFunctionOperation)
+            {
+                continue;
+            }
+
+            yield return child;
+            foreach (var descendant in OwnOperations(child))
+            {
+                yield return descendant;
+            }
+        }
     }
 
     private static Location LocationOf(IInvocationOperation invocation) =>
