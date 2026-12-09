@@ -1,4 +1,4 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -6,7 +6,7 @@ import {
   LabeledComponentProps,
   TRBFormComp,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
 
 export interface IDataModelBindingsForPersonLookup {
   ssn: IRawDataModelBinding;
@@ -33,4 +33,4 @@ export type CompPersonLookupSerialized = {
   FormComponentProps &
   LabeledComponentProps;
 
-// Source hash: 84095d5e2dae089b64468f4c457fea4f5f96bb5f01b28e8f7eb26d19309b7b44
+// Source hash: 4c5762c28c26d84d80450b128857c53f398f5116035b82fb712d16a3a3c94020

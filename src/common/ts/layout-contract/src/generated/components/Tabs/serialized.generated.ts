@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, TRBSummarizable } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, TRBSummarizable } from '../../common.generated';
 
 export interface TabConfig {
   id: string;
@@ -19,4 +19,4 @@ export type CompTabsSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 30de3fd701b0e4a509112b204dfac1e2ec83914d1cf2f9414a166137bc8d1fe6
+// Source hash: 8d8a04c00487f381d593d4196ae2e69499cdb5f1e0860e54271e9f87b8625406

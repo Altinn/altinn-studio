@@ -8,13 +8,18 @@ namespace Altinn.App.Api.Tests.Controllers;
 internal static class WorkflowEngineCallbackTokens
 {
     /// <summary>
-    /// The actor the callback tests post, and so the one their tokens bind by default.
+    /// The actor the callback tests' tokens carry by default.
     /// </summary>
-    public static readonly Actor DefaultActor = new() { Language = "nb" };
+    public static readonly Actor DefaultActor = new()
+    {
+        UserId = 1337,
+        AuthenticationLevel = 2,
+        Language = "nb",
+    };
 
     /// <summary>
-    /// Mints a callback token with the app's real generator, bound to <paramref name="instanceGuid"/>, to
-    /// <paramref name="actor"/> (or <see cref="DefaultActor"/>), and to a workflow whose steps call
+    /// Mints a callback token with the app's real generator, bound to <paramref name="instanceGuid"/>, carrying
+    /// <paramref name="actor"/> (or <see cref="DefaultActor"/>), and bound to a workflow whose steps call
     /// <paramref name="commandKeys"/>.
     /// </summary>
     public static string GenerateCallbackToken(

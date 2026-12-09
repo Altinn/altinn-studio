@@ -1,0 +1,5 @@
+# expect: / TooDeep line=5 column=42 maxDepth=32
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling: [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]

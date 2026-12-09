@@ -319,6 +319,110 @@ func TestReconcile_ApiExistsSecretLost(t *testing.T) {
 	g.Expect(err).NotTo(HaveOccurred())
 
 	snapshot.Match(t, toCompactSnapshotJSON(commands), "", "json")
+	// The client's keys are replaced, so apps holding the old key need the nightly rollout.
+	g.Expect(findUpdateSecretContentCommand(commands).RotationFingerprint).NotTo(BeEmpty())
+}
+
+func TestReconcile_ApiExistsSecretLostWithScopeChange(t *testing.T) {
+	g := NewWithT(t)
+	deps := newFixture()
+
+	jwks, err := deps.crypto.CreateJwks(testCertSubj, deps.getNotAfter())
+	g.Expect(err).NotTo(HaveOccurred())
+	publicJwks, err := jwks.ToPublic()
+	g.Expect(err).NotTo(HaveOccurred())
+
+	crd := createCrd(WithFinalizer(), WithScopes([]string{"altinn:test/scope.read", "altinn:test/scope.write"}))
+	state, err := NewClientState(
+		crd,
+		&ClientResponse{ClientId: testClientId, Scopes: testScopes},
+		publicJwks,
+		createSecret("ttd-"+testAppId),
+		nil,
+	)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	// Credentials are restored before the scope update, which the API may reject. The controller
+	// stops at the first failing command, so the order is what keeps the credentials working.
+	g.Expect(commands.Strings()).To(Equal([]string{
+		"UpdateClientInApiCommand", "UpdateSecretContentCommand", "UpdateClientInApiCommand",
+	}))
+	keys, ok := commands[0].Data.(*UpdateClientInApiCommand)
+	g.Expect(ok).To(BeTrue())
+	g.Expect(keys.Api.Jwks).NotTo(BeNil())
+	g.Expect(keys.Api.Req).To(BeNil())
+	scopes, ok := commands[2].Data.(*UpdateClientInApiCommand)
+	g.Expect(ok).To(BeTrue())
+	g.Expect(scopes.Api.Jwks).To(BeNil())
+	g.Expect(scopes.Api.Req.Scopes).To(Equal(crd.Spec.Scopes))
+}
+
+func TestReconcile_NewClientAfterEarlierOne(t *testing.T) {
+	g := NewWithT(t)
+	deps := newFixture()
+
+	// Status names an earlier client, for example one deleted in the self-service portal, whose
+	// settings were removed from the secret as docs/maintenance.md describes.
+	crd := createCrd(WithFinalizer())
+	crd.Status.ClientId = "deleted-client-id"
+	state, err := NewClientState(crd, nil, nil, createSecret("ttd-"+testAppId), nil)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	g.Expect(commands.Strings()).To(Equal([]string{"CreateClientInApiCommand", "UpdateSecretContentCommand"}))
+	g.Expect(findUpdateSecretContentCommand(commands).RotationFingerprint).
+		NotTo(BeEmpty(), "apps that don't reload the secret must get the new client through a rollout")
+}
+
+func TestReconcile_DeletionHeldByAnotherFinalizer(t *testing.T) {
+	g := NewWithT(t)
+	deps := newFixture()
+
+	// Cleanup is done and our finalizer removed, but another finalizer keeps the CRD.
+	crd := createCrd(WithDeletionTimestamp(deps.clock.Now()))
+	crd.Finalizers = []string{"example.com/other"}
+	state, err := NewClientState(crd, nil, nil, nil, nil)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(commands).To(BeEmpty())
+}
+
+func TestFindClientByName(t *testing.T) {
+	name := "altinnstudiooperator-ttd-localtest-app"
+	other := "altinnstudiooperator-ttd-localtest-other"
+	client := func(id string, name *string) ClientResponse { return ClientResponse{ClientId: id, ClientName: name} }
+
+	t.Run("none", func(t *testing.T) {
+		g := NewWithT(t)
+		match, err := FindClientByName([]ClientResponse{client("a", &other), client("b", nil)}, name, "")
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(match).To(BeNil())
+	})
+	t.Run("one", func(t *testing.T) {
+		g := NewWithT(t)
+		match, err := FindClientByName([]ClientResponse{client("a", &other), client("b", &name)}, name, "")
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(match.ClientId).To(Equal("b"))
+	})
+	t.Run("several", func(t *testing.T) {
+		g := NewWithT(t)
+		match, err := FindClientByName([]ClientResponse{client("a", &name), client("b", &name)}, name, "c")
+		g.Expect(err).To(MatchError(ErrDuplicateClientName))
+		g.Expect(match.ClientId).To(Equal("a"), "the first match, for deletion to fall back to")
+	})
+	t.Run("several, one of them known", func(t *testing.T) {
+		g := NewWithT(t)
+		match, err := FindClientByName([]ClientResponse{client("a", &name), client("b", &name)}, name, "b")
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(match.ClientId).To(Equal("b"))
+	})
 }
 
 func TestReconcile_ScopesChanged(t *testing.T) {
@@ -693,6 +797,79 @@ func TestReconcile_ApiJwksMismatchSecret(t *testing.T) {
 	g.Expect(err).NotTo(HaveOccurred())
 
 	snapshot.Match(t, toCompactSnapshotJSON(commands), "", "json")
+}
+
+func TestReconcile_ExpiredPreviousKey(t *testing.T) {
+	newState := func(g *WithT, deps *fixture, apiKeys func(secret *crypto.Jwks) *crypto.Jwks) (*ClientState, *crypto.Jwks) {
+		jwks, err := deps.crypto.CreateJwks(testCertSubj, deps.getNotAfter())
+		g.Expect(err).NotTo(HaveOccurred())
+		deps.clock.Advance(time.Hour * 24 * 25)
+		rotated, err := deps.crypto.RotateJwks(testCertSubj, deps.getNotAfter(), jwks)
+		g.Expect(err).NotTo(HaveOccurred())
+		deps.clock.Advance(time.Hour * 24 * 6) // the previous key has expired; the active one is 6 days old
+		public, err := rotated.ToPublic()
+		g.Expect(err).NotTo(HaveOccurred())
+
+		state, err := NewClientState(
+			createCrd(WithFinalizer()),
+			&ClientResponse{ClientId: testClientId, Scopes: testScopes},
+			apiKeys(public),
+			createSecret("ttd-"+testAppId),
+			&SecretStateContent{
+				ClientId:  testClientId,
+				Authority: testSecretStateContentAuthority,
+				Jwks:      rotated,
+				Jwk:       rotated.Keys[0],
+			},
+		)
+		g.Expect(err).NotTo(HaveOccurred())
+		return state, public
+	}
+
+	t.Run("kept by the API", func(t *testing.T) {
+		g := NewWithT(t)
+		deps := newFixture()
+		state, _ := newState(g, deps, func(secret *crypto.Jwks) *crypto.Jwks {
+			// As HttpApiClient decodes them.
+			data, err := json.Marshal(secret)
+			g.Expect(err).NotTo(HaveOccurred())
+			var decoded crypto.Jwks
+			g.Expect(json.Unmarshal(data, &decoded)).To(Succeed())
+			return &decoded
+		})
+
+		commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(commands.Strings()).To(BeEmpty())
+	})
+
+	t.Run("dropped by the API", func(t *testing.T) {
+		g := NewWithT(t)
+		deps := newFixture()
+		state, _ := newState(g, deps, func(secret *crypto.Jwks) *crypto.Jwks {
+			return crypto.NewJwks(secret.Keys[0])
+		})
+
+		commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(commands.Strings()).To(BeEmpty())
+	})
+
+	t.Run("left out when the keys are uploaded again", func(t *testing.T) {
+		g := NewWithT(t)
+		deps := newFixture()
+		state, public := newState(g, deps, func(*crypto.Jwks) *crypto.Jwks {
+			return crypto.NewJwks() // emptied in the portal
+		})
+
+		commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(commands).To(HaveLen(1))
+		update, ok := commands[0].Data.(*UpdateClientInApiCommand)
+		g.Expect(ok).To(BeTrue())
+		g.Expect(update.Api.Jwks.Keys).To(HaveLen(1))
+		g.Expect(update.Api.Jwks.Keys[0].KeyID()).To(Equal(public.Keys[0].KeyID()))
+	})
 }
 
 func TestReconcile_ApiJwksEmpty(t *testing.T) {
@@ -1077,6 +1254,37 @@ func TestReconcile_NilVsEmptyScopes(t *testing.T) {
 	g.Expect(err).NotTo(HaveOccurred())
 
 	snapshot.Match(t, toCompactSnapshotJSON(commands), "", "json")
+}
+
+func TestReconcile_ScopesInAnotherOrder(t *testing.T) {
+	g := NewWithT(t)
+	deps := newFixture()
+
+	jwks, err := deps.crypto.CreateJwks(testCertSubj, deps.getNotAfter())
+	g.Expect(err).NotTo(HaveOccurred())
+	publicJwks, err := jwks.ToPublic()
+	g.Expect(err).NotTo(HaveOccurred())
+
+	crd := createCrd(WithFinalizer(), WithScopes([]string{"altinn:test/scope.write", "altinn:test/scope.read"}))
+	secretContent := &SecretStateContent{
+		ClientId:  testClientId,
+		Authority: testSecretStateContentAuthority,
+		Jwks:      jwks,
+		Jwk:       jwks.Keys[0],
+	}
+
+	state, err := NewClientState(
+		crd,
+		&ClientResponse{ClientId: testClientId, Scopes: []string{"altinn:test/scope.read", "altinn:test/scope.write"}},
+		publicJwks,
+		createSecret("ttd-"+testAppId),
+		secretContent,
+	)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	commands, err := state.Reconcile(deps.context, deps.config, deps.crypto, deps.clock)
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(commands.Strings()).To(BeEmpty())
 }
 
 func TestNewClientState_NameWithMultipleHyphens(t *testing.T) {

@@ -28,7 +28,6 @@ htmlcov/
 trace-*.json
 
 benchmarks/.env
-benchmarks/.playwright-auth.json
 
 benchmarks/reports/
 

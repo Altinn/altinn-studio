@@ -1,0 +1,219 @@
+name: Runtime - deploy app chart
+
+# Publishes the app chart and tags it with the release rings. Every app's HelmRelease follows its ring's tag through
+# the OCIRepository app-chart (infra/runtime/syncroot/base/app-chart.yaml), so tagging a ring upgrades every app in
+# its clusters.
+#
+# It also publishes the renderer of a release with a runtime version (src/Runtime/operator/cmd/apprelease) at the same
+# commit, and gives it the same ring tags. deploy-app.yaml runs the last ring's renderer. A change to only the renderer
+# or what it embeds publishes only the renderer, so the apps keep their chart.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - charts/app/**
+      - '!charts/app/README.md'
+      - '!charts/app/test/**'
+      - '!charts/app/Makefile'
+      - src/Runtime/operator/cmd/apprelease/**
+      - src/Runtime/operator/internal/apprelease/**
+      - src/Runtime/operator/go.mod
+      - src/Runtime/operator/go.sum
+      - src/Runtime/operator/Dockerfile
+      - src/common/go/domain/**
+      - src/common/go/go.mod
+      - src/common/go/go.sum
+      - src/common/app-contract/**
+      - '!src/common/app-contract/testdata/**'
+      - '!**/*_test.go'
+      - .github/workflows/deploy-runtime-app-chart.yaml
+  workflow_dispatch:
+    inputs:
+      environments:
+        description: "Runtime rings to tag. Comma-separated (e.g. at_ring1,at_ring2)."
+        required: false
+        default: "at_ring1"
+      chart-version:
+        description: "A published version to tag instead of this commit's chart, such as 3.13.0+6cb744006b. Moves rings back."
+        required: false
+        default: ""
+      renderer-only:
+        description: "Publish and tag only this commit's renderer, and leave the rings' chart as it is."
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+  packages: write # Push and tag the renderer on GitHub's registry.
+
+env:
+  CHART_REPOSITORY: altinncr.azurecr.io/studio-apps/app-chart
+  RENDERER_REPOSITORY: ghcr.io/altinn/altinn-studio/runtime-apprelease
+  HELM_VERSION: v3.22.1
+
+jobs:
+  construct-rings-array:
+    uses: ./.github/workflows/template-runtime-construct-environments.yaml
+    with:
+      inputs: ${{ toJSON(github.event.inputs) }}
+
+  push-app-chart:
+    name: Push app chart and renderer
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      REGISTRY_NAME: altinncr
+      CHART_VERSION_INPUT: ${{ github.event.inputs.chart-version }}
+      RENDERER_ONLY: ${{ github.event.inputs.renderer-only == 'true' }}
+      BEFORE: ${{ github.event.before }}
+    outputs:
+      chart-ref: ${{ steps.version.outputs.chart-ref }}
+      renderer-ref: ${{ steps.version.outputs.renderer-ref }}
+    defaults:
+      run:
+        working-directory: charts/app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # Helm stores the + of a version's build metadata as _ in the tag.
+      - name: Set version
+        id: version
+        run: |
+          set -euo pipefail
+          if [ -n "$CHART_VERSION_INPUT" ]; then
+            if [[ ! "$CHART_VERSION_INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{10}$ ]]; then
+              echo "::error::chart-version must look like 3.13.0+6cb744006b"
+              exit 1
+            fi
+            version="$CHART_VERSION_INPUT"
+            # From 3.14.0, each app runs as its own ServiceAccount. An older chart deletes it, while the Deployment
+            # keeps running new pods as it, so they never start. Undo such a change with a new chart instead.
+            if [ "$(printf '%s\n' "3.14.0" "${version%%+*}" | sort -V | head -1)" != "3.14.0" ]; then
+              echo "::error::Rings cannot move back to a chart older than 3.14.0, whose apps would lose their ServiceAccount."
+              exit 1
+            fi
+            # The renderer published with that chart, if there was one.
+            renderer="${RENDERER_REPOSITORY}:${version##*+}"
+            if ! docker buildx imagetools inspect "$renderer" > /dev/null 2>&1; then
+              echo "::warning::No renderer was published with chart ${version}, so the rings keep their renderer."
+              renderer=""
+            fi
+            echo "renderer-ref=${renderer}" >> "$GITHUB_OUTPUT"
+          else
+            version="$(yq '.version' Chart.yaml)+${GITHUB_SHA::10}"
+            echo "renderer-ref=${RENDERER_REPOSITORY}:${GITHUB_SHA::10}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          # A push that leaves the chart as it is, or a run for the renderer only, publishes no chart.
+          chart_changed=true
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            git fetch --quiet --depth=1 origin "$BEFORE"
+            if git diff --quiet "$BEFORE" HEAD -- . ':!README.md' ':!test' ':!Makefile'; then
+              chart_changed=false
+            fi
+          fi
+          if [ "$RENDERER_ONLY" = true ] || [ "$chart_changed" = false ]; then
+            echo "chart-ref=" >> "$GITHUB_OUTPUT"
+          else
+            echo "chart-ref=${CHART_REPOSITORY}/deployment:${version//+/_}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: az login
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID_FC }}
+
+      - name: Install Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Helm registry login
+        run: |
+          az acr login --name "$REGISTRY_NAME" --expose-token --output tsv --query accessToken --only-show-errors |
+            helm registry login "$REGISTRY_NAME.azurecr.io" \
+              --username 00000000-0000-0000-0000-000000000000 \
+              --password-stdin
+
+      - name: Push chart
+        if: ${{ github.event.inputs.chart-version == '' && steps.version.outputs.chart-ref != '' }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          helm package . --version "$VERSION" --destination "$RUNNER_TEMP"
+          helm push "$RUNNER_TEMP/deployment-${VERSION}.tgz" "oci://${CHART_REPOSITORY}"
+
+      - name: Check that the version exists
+        if: ${{ github.event.inputs.chart-version != '' }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: helm show chart "oci://${CHART_REPOSITORY}/deployment" --version "$VERSION"
+
+      - name: Push renderer
+        if: ${{ github.event.inputs.chart-version == '' }}
+        # src/ is the build context, for the shared Go modules the renderer embeds.
+        working-directory: src
+        env:
+          RENDERER_REF: ${{ steps.version.outputs.renderer-ref }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --target apprelease \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -t "$RENDERER_REF" -f Runtime/operator/Dockerfile .
+          docker push "$RENDERER_REF"
+
+  tag-app-chart:
+    name: Tag app chart and renderer
+    needs: [push-app-chart, construct-rings-array]
+    runs-on: ubuntu-latest
+    environment: ${{ matrix.environment }}
+    strategy:
+      matrix:
+        include: ${{ fromJson(needs.construct-rings-array.outputs.result) }}
+    steps:
+      - name: az login
+        if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID_FC }}
+
+      - name: az acr login
+        if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
+        run: az acr login --name altinncr
+
+      - name: flux install
+        if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
+        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
+
+      - name: tag artifact
+        if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
+        env:
+          CHART_REF: ${{ needs.push-app-chart.outputs.chart-ref }}
+          RING: ${{ matrix.ring }}
+        run: flux tag artifact "oci://${CHART_REF}" --tag "$RING"
+
+      - name: tag renderer
+        if: ${{ needs.push-app-chart.outputs.renderer-ref != '' }}
+        env:
+          RENDERER_REF: ${{ needs.push-app-chart.outputs.renderer-ref }}
+          RING: ${{ matrix.ring }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create --tag "${RENDERER_REF%:*}:${RING}" "$RENDERER_REF"

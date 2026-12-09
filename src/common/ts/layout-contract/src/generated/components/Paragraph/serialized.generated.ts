@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export type CompParagraphSerialized = {
   type: 'Paragraph';
@@ -10,4 +10,4 @@ export type CompParagraphSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: e86286b4e3148c3e5bc2e71da0aa3f934a23c852529c693d3ae86f46312f5d4a
+// Source hash: 8a8afeaa8e037b0818415e071a581e883855a41291989910976ebf6e7c24fee0

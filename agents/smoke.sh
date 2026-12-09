@@ -35,6 +35,8 @@ studioctl version
 uv --version
 golangci-lint version
 typst --version
+hugo version
+hugo version | grep -qF +extended || fail "hugo is not the extended edition altinn-studio-docs builds with"
 # Every .NET major a global.json in the repository pins needs its own SDK; latestFeature roll-forward
 # never crosses a major.
 for major in 8 10 11; do
@@ -47,6 +49,8 @@ echo "## app development"
 test -d /home/agent/code/apps || fail "/home/agent/code/apps is missing"
 test "$(stat -c %U:%G /home/agent/code/apps)" = agent:agent \
     || fail "/home/agent/code/apps is not owned by agent"
+test "$(stat -c %U:%G /home/agent/code/.reference)" = agent:agent \
+    || fail "/home/agent/code/.reference is not owned by agent"
 test -x /home/agent/.config/altinn-studio/bin/studioctl-server/studioctl-server \
     || fail "studioctl-server resource is missing"
 test -f /home/agent/.config/altinn-studio/data/infra/otel-collector.yaml \
@@ -54,8 +58,7 @@ test -f /home/agent/.config/altinn-studio/data/infra/otel-collector.yaml \
 doctor="$(studioctl doctor --json)"
 jq -e '.cli.version | startswith("v")' <<<"$doctor" >/dev/null \
     || fail "studioctl doctor did not report a CLI version"
-# studioctl releases up to v0.1.0-preview.29, which STUDIOCTL_VERSION pins, name this check appmgr_binary.
-jq -e '.disk.checks[] | select((.id == "server_binary" or .id == "appmgr_binary") and .level == "ok")' \
+jq -e '.disk.checks[] | select(.id == "server_binary" and .level == "ok")' \
     <<<"$doctor" >/dev/null \
     || fail "studioctl doctor did not find studioctl-server"
 

@@ -26,13 +26,13 @@ func (s *Service) collectPrerequisites(ctx context.Context, app *App) *Prerequis
 		OK:    dotnetErr == nil,
 	}
 
-	containerValue, containerResolved, containerTools, toolchain, containerErr := s.probeContainerRuntime(ctx)
+	containerValue, containerResolved, containerTools, versions, containerErr := s.probeContainerRuntime(ctx)
 	prerequisites.ContainerValue = containerValue
 	prerequisites.ContainerResolved = containerResolved
 	prerequisites.ContainerTools = containerTools
 	prerequisites.ContainerHost = strings.TrimSpace(os.Getenv("DOCKER_HOST"))
-	prerequisites.ContainerClient = toolchain.ClientVersion
-	prerequisites.ContainerServer = toolchain.ServerVersion
+	prerequisites.ContainerClient = versions.client
+	prerequisites.ContainerServer = versions.server
 	prerequisites.Container = Check{
 		Error: errorString(containerErr),
 		OK:    containerErr == nil,
@@ -50,29 +50,25 @@ func (s *Service) collectPrerequisites(ctx context.Context, app *App) *Prerequis
 	return &prerequisites
 }
 
+// runtimeVersions are the container runtime's client and server versions, empty when unknown.
+type runtimeVersions struct {
+	client string
+	server string
+}
+
 func (s *Service) probeContainerRuntime(
 	ctx context.Context,
-) (string, string, []ContainerTool, container.ContainerToolchain, error) {
+) (string, string, []ContainerTool, runtimeVersions, error) {
 	tools := s.collectContainerTools(ctx)
 
-	detect := container.Detect
-	if s != nil && s.containerDetect != nil {
-		detect = s.containerDetect
-	}
-
-	cli, err := detect(ctx)
+	cli, err := s.containerDetect(ctx)
 	if err != nil {
-		return "", "", tools, container.ContainerToolchain{}, fmt.Errorf(
+		return "", "", tools, runtimeVersions{}, fmt.Errorf(
 			"%w: %w",
 			errNoContainerRuntime,
 			err,
 		)
 	}
-	defer func() {
-		if closeErr := cli.Close(); closeErr != nil {
-			s.debugf("container client close failed: %v", closeErr)
-		}
-	}()
 
 	toolchain := cli.Toolchain()
 	platformName := toolchain.Platform.String()
@@ -91,7 +87,8 @@ func (s *Service) probeContainerRuntime(
 		resolved += " (" + toolchain.Source.String() + ")"
 	}
 
-	return platformName + " (" + version + ")", resolved, tools, toolchain, podmanToolchainError(toolchain)
+	versions := runtimeVersions{client: toolchain.ClientVersion, server: cli.Details(ctx).ServerVersion}
+	return platformName + " (" + version + ")", resolved, tools, versions, podmanToolchainError(toolchain, versions)
 }
 
 func (s *Service) probeWindowsVersion(ctx context.Context) (string, error) {
@@ -135,20 +132,20 @@ func extractMajorVersion(version string) int {
 	return major
 }
 
-func podmanToolchainError(toolchain container.ContainerToolchain) error {
+func podmanToolchainError(toolchain container.ContainerToolchain, versions runtimeVersions) error {
 	if toolchain.Platform != container.PlatformPodman ||
 		toolchain.AccessMode != container.AccessPodmanCLI ||
-		toolchain.ClientVersion == "" ||
-		toolchain.ServerVersion == "" ||
-		toolchain.ClientVersion == toolchain.ServerVersion {
+		versions.client == "" ||
+		versions.server == "" ||
+		versions.client == versions.server {
 		return nil
 	}
 
 	return fmt.Errorf(
 		"%w: client %s, server %s",
 		errPodmanVersionDiff,
-		toolchain.ClientVersion,
-		toolchain.ServerVersion,
+		versions.client,
+		versions.server,
 	)
 }
 
