@@ -43,7 +43,8 @@ public sealed class PublishedAppsCountDbModel
     public int RemovedCount { get; set; }
 
     /// <summary>
-    /// The names of the counted apps, which the next count is compared with.
+    /// The names of the counted apps. The next count is compared with them, and they are kept as a record of
+    /// when each app was published.
     /// </summary>
     public required string[] Apps { get; set; }
 }

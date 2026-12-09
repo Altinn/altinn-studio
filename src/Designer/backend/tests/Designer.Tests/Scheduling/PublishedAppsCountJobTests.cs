@@ -162,34 +162,6 @@ public class PublishedAppsCountJobTests
     }
 
     [Fact]
-    public async Task Execute_ShouldRemoveAppNamesOlderThanThirtyDays()
-    {
-        SetupOrgs("skd");
-        SetupEnvironments("skd", "tt02");
-        SetupDeployments("skd", "tt02", "app1");
-
-        await CreateJob().Execute(CreateContext());
-
-        _repository.Verify(r => r.RemoveOldAppNames(new DateOnly(2026, 11, 3), It.IsAny<CancellationToken>()));
-    }
-
-    [Fact]
-    public async Task Execute_WhenOldAppNamesCannotBeRemoved_ShouldNotFailOrRunAgain()
-    {
-        SetupOrgs("skd");
-        SetupEnvironments("skd", "tt02");
-        SetupDeployments("skd", "tt02", "app1");
-        _repository
-            .Setup(r => r.RemoveOldAppNames(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("database busy"));
-
-        await CreateJob().Execute(CreateContext());
-
-        Assert.Single(_snapshots);
-        Assert.Empty(_scheduledTriggers);
-    }
-
-    [Fact]
     public async Task Execute_ShouldLeaveOutTheTestDepartment()
     {
         SetupOrgs("skd", "ttd");

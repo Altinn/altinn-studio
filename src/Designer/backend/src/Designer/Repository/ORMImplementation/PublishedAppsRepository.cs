@@ -71,19 +71,6 @@ public sealed class PublishedAppsRepository : IPublishedAppsRepository
             apps = EXCLUDED.apps
         """;
 
-    private const string RemoveOldAppNamesSql = """
-        UPDATE designer.published_apps_counts AS old
-        SET apps = ARRAY[]::character varying[]
-        WHERE old.counted_on < @app_names_before
-            AND cardinality(old.apps) > 0
-            AND EXISTS (
-                SELECT 1 FROM designer.published_apps_counts AS newer
-                WHERE newer.org = old.org
-                    AND newer.environment = old.environment
-                    AND newer.counted_on > old.counted_on
-            )
-        """;
-
     private readonly DesignerdbContext _dbContext;
 
     /// <summary>
@@ -167,16 +154,6 @@ public sealed class PublishedAppsRepository : IPublishedAppsRepository
             .Select(c => c.Org)
             .OrderBy(org => org)
             .ToListAsync(cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public async Task RemoveOldAppNames(DateOnly appNamesBefore, CancellationToken cancellationToken = default)
-    {
-        await _dbContext.Database.ExecuteSqlRawAsync(
-            RemoveOldAppNamesSql,
-            [new NpgsqlParameter("app_names_before", NpgsqlDbType.Date) { Value = appNamesBefore }],
-            cancellationToken
-        );
     }
 
     /// <inheritdoc />

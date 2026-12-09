@@ -38,12 +38,6 @@ public static class PublishedAppsCountJobConstants
     ];
 
     /// <summary>
-    /// How long the app names of a count are kept. They are only there for the next count to compare with, and
-    /// are most of what the table holds. The counts themselves are kept.
-    /// </summary>
-    public const int AppNamesRetentionDays = 30;
-
-    /// <summary>
     /// Service owners that are left out of the count. The test department's apps are for testing, and would
     /// only be noise among the apps of the real service owners.
     /// </summary>
