@@ -194,14 +194,24 @@ describe('PublishedApps', () => {
     ).toHaveValue('ssb');
   });
 
-  it('offers periods up to the three years the counts are kept', async () => {
+  it('offers periods up to the ten years the counts are kept', async () => {
     mockResponse(publishedApps);
 
     renderPublishedApps();
 
     const select = await screen.findByRole('combobox', { name: textMock('admin.platform.period') });
-    expect(within(select).getAllByRole('option')).toHaveLength(4);
-    expect(within(select).getByRole('option', { name: /36/ })).toBeInTheDocument();
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([
+      textMock('admin.platform.period_months', { count: 6 }),
+      textMock('admin.platform.period_months', { count: 12 }),
+      textMock('admin.platform.period_years', { count: 2 }),
+      textMock('admin.platform.period_years', { count: 3 }),
+      textMock('admin.platform.period_years', { count: 5 }),
+      textMock('admin.platform.period_years', { count: 10 }),
+    ]);
   });
 
   it('fetches the selected period', async () => {

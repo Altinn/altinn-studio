@@ -31,7 +31,8 @@ import classes from './PublishedApps.module.css';
 /** The environments the nightly count covers. The other test environments hold only test apps. */
 const PLATFORM_ENVIRONMENTS = ['production', 'tt02'];
 /** The longest period is as long as the backend keeps the counts. */
-const PERIOD_MONTHS = [6, 12, 24, 36];
+const PERIOD_MONTHS = [6, 12, 24, 36, 60, 120];
+const MONTHS_PER_YEAR = 12;
 
 /**
  * The platform view for the Studio team: how many apps every service owner has published in an
@@ -173,7 +174,9 @@ const PublishedAppsWithData = ({
           >
             {PERIOD_MONTHS.map((option) => (
               <StudioSelect.Option key={option} value={option}>
-                {t('admin.platform.period_months', { count: option })}
+                {option > MONTHS_PER_YEAR
+                  ? t('admin.platform.period_years', { count: option / MONTHS_PER_YEAR })
+                  : t('admin.platform.period_months', { count: option })}
               </StudioSelect.Option>
             ))}
           </StudioSelect>
