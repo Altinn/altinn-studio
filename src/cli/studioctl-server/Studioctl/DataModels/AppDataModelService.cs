@@ -233,6 +233,7 @@ internal sealed class AppDataModelService : IDisposable
             Apply(app, changes);
 
         app.Metadata = metadata;
+        app.ModelsWithClassFile.Add(name);
         return new DataModelResult(
             name,
             files,
@@ -302,7 +303,8 @@ internal sealed class AppDataModelService : IDisposable
     }
 
     private static bool HasClassFile(AppState app, string name) =>
-        IsValidName(name) && File.Exists(app.FullPath($"{ModelsFolder}/{name}.cs"));
+        app.ModelsWithClassFile.Contains(name)
+        || (IsValidName(name) && File.Exists(app.FullPath($"{ModelsFolder}/{name}.cs")));
 
     private static bool HasModelFile(AppState app, string name) =>
         IsValidName(name)
@@ -536,6 +538,12 @@ internal sealed class AppDataModelService : IDisposable
 
         /// <summary>The application metadata with the data types of the models generated so far.</summary>
         public JsonObject Metadata { get; set; } = metadata;
+
+        /// <summary>
+        /// The models generated so far. A dry run does not write their C# files, so the files on disk cannot tell
+        /// that these models have one.
+        /// </summary>
+        public HashSet<string> ModelsWithClassFile { get; } = new(StringComparer.Ordinal);
 
         public JsonFileFormat MetadataFormat { get; } = metadataFormat;
         public bool UseNullableReferenceTypes { get; } = useNullableReferenceTypes;

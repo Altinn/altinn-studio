@@ -585,6 +585,28 @@ public sealed class AppDataModelServiceTests : IDisposable
         );
     }
 
+    [Fact]
+    public async Task DryRun_TwoModelsThatSharedAClass_ReportsWhatARunDoes()
+    {
+        WriteMetadataWithSharedClass();
+        _app.WriteSchema("main", DataModelApp.Schema("First", "name"));
+        _app.WriteSchema("copy", DataModelApp.Schema("Second", "name"));
+
+        var dryRun = Completed(await _app.DryRun("main", "copy")).Models;
+        var run = Completed(await _app.Generate("main", "copy")).Models;
+
+        Assert.Equal(run.Select(Describe), dryRun.Select(Describe));
+        Assert.Empty(run[1].OtherDataTypes);
+        Assert.Equal(
+            "Altinn.App.Models.First.First",
+            (string?)DataType(_app.Metadata(), "main")["appLogic"]?["classRef"]
+        );
+        Assert.Equal(
+            "Altinn.App.Models.Second.Second",
+            (string?)DataType(_app.Metadata(), "copy")["appLogic"]?["classRef"]
+        );
+    }
+
     private void WriteMetadataWithSharedClass() =>
         _app.WriteMetadata(
             """
