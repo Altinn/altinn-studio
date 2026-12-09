@@ -815,10 +815,18 @@ public sealed class AppDataModelServiceTests : IDisposable
                         ],
                         "appLogic": {
                             "autoCreate": true,
-                            "classRef": "Altinn.App.Models.model.model"
+                            "classRef": "Altinn.App.Models.model.model",
+                            "allowAnonymousOnStateless": false,
+                            "autoDeleteOnProcessEnd": false,
+                            "disallowUserCreate": false,
+                            "disallowUserDelete": false
                         },
                         "maxCount": 1,
-                        "minCount": 1
+                        "minCount": 1,
+                        "enableFileScan": false,
+                        "validationErrorOnPendingFileScan": false,
+                        "enabledFileAnalysers": [],
+                        "enabledFileValidators": []
                     }
                 ],
                 "alpha": "æ <ø> & \"å\""
