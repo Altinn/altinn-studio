@@ -3,6 +3,7 @@ using Altinn.Correspondence.Controllers;
 using OrderChannel = Altinn.Notifications.Core.Enums.NotificationChannel;
 using LocalTest.Configuration;
 using LocalTest.Models;
+using LocalTest.Notifications.LocalTestNotifications;
 using LocalTest.Services.Correspondence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -86,18 +87,7 @@ public class MessagesController(LocalCorrespondenceRepository repository, IOptio
     public async Task<IActionResult> Clear()
     {
         await repository.Clear();
-
-        foreach (var folder in new[] { "orders", "shipments", "future-orders" })
-        {
-            var directory = NotificationsDirectory(folder);
-            if (directory.Exists)
-            {
-                foreach (var file in directory.GetFiles("*.json"))
-                {
-                    file.Delete();
-                }
-            }
-        }
+        await LocalFutureOrdersController.ClearOrders(settings.Value);
 
         return RedirectToAction(nameof(Index));
     }
@@ -163,14 +153,12 @@ public class MessagesController(LocalCorrespondenceRepository repository, IOptio
     }
 
     /// <summary>Where the emulated Notifications API stores its orders, one JSON file per order.</summary>
-    private DirectoryInfo NotificationOrdersDirectory() => NotificationsDirectory("orders");
-
-    private DirectoryInfo NotificationsDirectory(string folder) =>
+    private DirectoryInfo NotificationOrdersDirectory() =>
         new(
             Path.Join(
                 settings.Value.LocalTestingStorageBasePath,
                 settings.Value.NotificationsStorageFolder,
-                folder
+                "orders"
             )
         );
 

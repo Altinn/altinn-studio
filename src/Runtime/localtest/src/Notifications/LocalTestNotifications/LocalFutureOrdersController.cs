@@ -33,7 +33,11 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
     internal const string ConditionNotMet = "notMet";
     internal const string ConditionInconclusive = "inconclusive";
 
-    private static readonly SemaphoreSlim _lock = new(1, 1);
+    /// <summary>
+    /// Held while order chains are written, cleared, or given the app's answer, so none of these sees another half
+    /// done.
+    /// </summary>
+    private static readonly SemaphoreSlim _storageLock = new(1, 1);
 
     private static readonly JsonSerializerOptions _serializerOptions = new()
     {
@@ -56,7 +60,7 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
             return BadRequest(refused);
         }
 
-        await _lock.WaitAsync();
+        await _storageLock.WaitAsync();
         try
         {
             FileInfo orderFile = OrderFile(idempotencyId);
@@ -71,6 +75,7 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
                 : text.Contains("localtest:reserved", StringComparison.Ordinal) ? "reserved"
                 : text.Contains("localtest:pending", StringComparison.Ordinal) ? "pending"
                 : "delivered";
+            Guid registration = Guid.NewGuid();
             List<StoredShipment> shipments =
             [
                 .. planned.Select(
@@ -82,6 +87,8 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
                             shipment.SendTime,
                             Channels(shipment.Recipient),
                             outcome,
+                            idempotencyId,
+                            registration,
                             shipment.ConditionEndpoint
                         )
                 ),
@@ -93,19 +100,35 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
                 [.. shipments.Skip(1).Select(s => new ShipmentReference(s.ShipmentId, s.SendersReference))]
             );
 
-            for (int i = 0; i < shipments.Count; i++)
+            List<FileInfo> written = [];
+            try
             {
-                await Write(ShipmentFile(shipments[i].ShipmentId), shipments[i]);
-                await Write(MessagesPageFile(shipments[i].ShipmentId), MessagesPageOrder(shipments[i], planned[i].Recipient, now));
+                for (int i = 0; i < shipments.Count; i++)
+                {
+                    FileInfo shipmentFile = ShipmentFile(shipments[i].ShipmentId);
+                    FileInfo messagesPageFile = MessagesPageFile(shipments[i].ShipmentId);
+                    written.AddRange([shipmentFile, messagesPageFile]);
+                    await Write(shipmentFile, shipments[i]);
+                    await Write(messagesPageFile, MessagesPageOrder(shipments[i], planned[i].Recipient, now));
+                }
+                // Last, since a repeated idempotency id returns this order: it must not name shipments never written.
+                await Write(orderFile, new StoredOrder(response, registration));
             }
-            // Last, since a repeated idempotency id returns this order: it must not name shipments never written.
-            await Write(orderFile, new StoredOrder(response));
+            catch
+            {
+                // Notifications registers nothing when an order fails, and a retry may differ, so nothing is left.
+                foreach (FileInfo file in written)
+                {
+                    DeleteIfPossible(file);
+                }
+                throw;
+            }
 
             return Created($"notifications/api/v1/future/orders/{response.NotificationOrderId}", response);
         }
         finally
         {
-            _lock.Release();
+            _storageLock.Release();
         }
     }
 
@@ -183,9 +206,14 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
             return "requestedSendTime must be a date and time, such as 2026-11-10T12:00:00Z.";
         }
 
-        if (request["recipient"] is not JsonObject recipient || !IsRecipient(recipient))
+        if (request["recipient"] is not JsonObject recipient)
         {
             return $"The {type.ToLowerInvariant()} needs a recipient with exactly one of {string.Join(", ", _recipientKinds)}.";
+        }
+
+        if (RecipientRefusal(recipient) is { } refusedRecipient)
+        {
+            return $"The {type.ToLowerInvariant()}'s recipient: {refusedRecipient}";
         }
 
         if (!TryReadText(request["sendersReference"], out string? sendersReference))
@@ -211,10 +239,73 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
         "recipientExternalIdentity",
     ];
 
-    /// <summary>Notifications takes a recipient that is exactly one of its kinds.</summary>
-    private static bool IsRecipient(JsonObject recipient) =>
-        _recipientKinds.Count(kind => recipient[kind] is not null) == 1
-        && _recipientKinds.Any(kind => recipient[kind] is JsonObject);
+    /// <summary>
+    /// Why Notifications' recipient validators would refuse the recipient, or <c>null</c> when they take it. This
+    /// checks what each kind of recipient needs and the texts its channels need, but not formats such as a national
+    /// identity number's check digits or an email address.
+    /// </summary>
+    private static string? RecipientRefusal(JsonObject recipient)
+    {
+        string[] kinds = [.. _recipientKinds.Where(kind => recipient[kind] is not null)];
+        if (kinds.Length != 1)
+        {
+            return $"it must be exactly one of {string.Join(", ", _recipientKinds)}.";
+        }
+
+        if (recipient[kinds[0]] is not JsonObject details)
+        {
+            return $"{kinds[0]} must be an object.";
+        }
+
+        return kinds[0] switch
+        {
+            "recipientEmail" => RequiredText(details, "emailAddress") ?? EmailSettingsRefusal(details["emailSettings"], true),
+            "recipientSms" => RequiredText(details, "phoneNumber") ?? SmsSettingsRefusal(details["smsSettings"], true),
+            "recipientPerson" => RequiredText(details, "nationalIdentityNumber") ?? OwnerRefusal(details),
+            "recipientOrganization" => OrganizationNumberRefusal(details) ?? OwnerRefusal(details),
+            _ => RequiredText(details, "externalIdentity") ?? OwnerRefusal(details),
+        };
+    }
+
+    /// <summary>
+    /// What a person, organization or external identity needs: a known channel schema, which is email when left out,
+    /// and the texts of each channel it may use.
+    /// </summary>
+    private static string? OwnerRefusal(JsonObject owner)
+    {
+        string? schema = ChannelSchema(owner);
+        if (owner["channelSchema"] is not null && schema is null)
+        {
+            return $"channelSchema must be one of {string.Join(", ", _channelSchemas)}, or its position among them.";
+        }
+
+        return EmailSettingsRefusal(owner["emailSettings"], schema is null or not "Sms")
+            ?? SmsSettingsRefusal(owner["smsSettings"], schema is not (null or "Email"));
+    }
+
+    private static string? EmailSettingsRefusal(JsonNode? settings, bool required) =>
+        settings switch
+        {
+            null => required ? "emailSettings are needed for the channel schema." : null,
+            JsonObject email => RequiredText(email, "subject") ?? RequiredText(email, "body"),
+            _ => "emailSettings must be an object.",
+        };
+
+    private static string? SmsSettingsRefusal(JsonNode? settings, bool required) =>
+        settings switch
+        {
+            null => required ? "smsSettings are needed for the channel schema." : null,
+            JsonObject sms => RequiredText(sms, "body"),
+            _ => "smsSettings must be an object.",
+        };
+
+    private static string? OrganizationNumberRefusal(JsonObject organization) =>
+        TryReadText(organization["orgNumber"], out string? number) && number is { Length: 9 } && number.All(char.IsAsciiDigit)
+            ? null
+            : "orgNumber must be 9 digits.";
+
+    private static string? RequiredText(JsonObject owner, string name) =>
+        TryReadText(owner[name], out string? text) && !string.IsNullOrWhiteSpace(text) ? null : $"{name} must be text, and not empty.";
 
     /// <summary>
     /// An id that follows from the order's idempotency id, so a retry after a failed write writes the same files again
@@ -279,6 +370,81 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
                 recipients,
             }
         );
+    }
+
+    /// <summary>
+    /// Whether the shipment belongs to an order that was stored in full, rather than to a registration that failed
+    /// halfway or was replaced since.
+    /// </summary>
+    internal static async Task<bool> IsRegistered(LocalPlatformSettings settings, StoredShipment shipment)
+    {
+        FileInfo orderFile = OrderFile(settings, shipment.IdempotencyId);
+        return orderFile.Exists && (await Read<StoredOrder>(orderFile)).Registration == shipment.Registration;
+    }
+
+    /// <summary>
+    /// Records the app's answer on the shipment it was asked for. The order may have been cleared from the Messages
+    /// page, and placed again, while the app was asked; the answer is then not for the shipment stored now.
+    /// </summary>
+    internal static async Task RecordSendCondition(FileInfo file, StoredShipment asked, string answer)
+    {
+        await _storageLock.WaitAsync();
+        try
+        {
+            if (!System.IO.File.Exists(file.FullName))
+            {
+                return;
+            }
+
+            StoredShipment current = await Read<StoredShipment>(file);
+            if (current.Registration == asked.Registration && current.SendCondition == asked.SendCondition)
+            {
+                await Write(file, current with { SendCondition = answer });
+            }
+        }
+        finally
+        {
+            _storageLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Deletes the order chains with their shipments, and the Messages page's copy of every notification order, as
+    /// the page's Clear button does.
+    /// </summary>
+    internal static async Task ClearOrders(LocalPlatformSettings settings)
+    {
+        await _storageLock.WaitAsync();
+        try
+        {
+            foreach (string folder in new[] { "orders", "shipments", "future-orders" })
+            {
+                var directory = new DirectoryInfo(Path.Combine(StoragePath(settings), folder));
+                if (directory.Exists)
+                {
+                    foreach (FileInfo file in directory.GetFiles("*.json"))
+                    {
+                        file.Delete();
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _storageLock.Release();
+        }
+    }
+
+    private static void DeleteIfPossible(FileInfo file)
+    {
+        try
+        {
+            file.Delete();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The failure that got here is the one to report.
+        }
     }
 
     /// <summary>
@@ -404,17 +570,26 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
     private static readonly string[] _channelSchemas = ["Email", "Sms", "EmailPreferred", "SmsPreferred", "EmailAndSms"];
 
     /// <summary>
-    /// A recipient's channel schema by name. The app libraries send it as a number, which Notifications reads as the
-    /// position in its <c>NotificationChannelExt</c>, so this does the same.
+    /// A recipient's channel schema by name, or <c>null</c> when it is left out or unknown. Notifications reads its
+    /// <c>NotificationChannelExt</c> from the name in any case, or from the position, which the app libraries send,
+    /// so this does the same.
     /// </summary>
-    private static string? ChannelSchema(JsonNode? owner) =>
-        owner?["channelSchema"] switch
+    private static string? ChannelSchema(JsonNode? owner)
+    {
+        if (owner?["channelSchema"] is not JsonValue value)
         {
-            JsonValue value when value.TryGetValue(out int number) && number >= 0 && number < _channelSchemas.Length =>
-                _channelSchemas[number],
-            JsonNode node => node.ToString(),
-            null => null,
-        };
+            return null;
+        }
+
+        if (value.TryGetValue(out int number))
+        {
+            return number >= 0 && number < _channelSchemas.Length ? _channelSchemas[number] : null;
+        }
+
+        return value.TryGetValue(out string? name)
+            ? _channelSchemas.FirstOrDefault(schema => schema.Equals(name, StringComparison.OrdinalIgnoreCase))
+            : null;
+    }
 
     /// <summary>
     /// When a reminder goes out, as Notifications works it out: <c>delayDays</c> counts from the order's send time,
@@ -465,10 +640,12 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
         }
     }
 
-    private FileInfo OrderFile(string idempotencyId) =>
+    private FileInfo OrderFile(string idempotencyId) => OrderFile(settings.Value, idempotencyId);
+
+    private static FileInfo OrderFile(LocalPlatformSettings settings, string idempotencyId) =>
         new(
             Path.Combine(
-                StoragePath(),
+                StoragePath(settings),
                 "future-orders",
                 Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(idempotencyId))) + ".json"
             )
@@ -500,8 +677,11 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
         string? ConditionEndpoint
     );
 
-    private sealed record StoredOrder(OrderResponse Response);
+    /// <param name="Registration">Which registration of the idempotency id this is, as its shipments name it.</param>
+    private sealed record StoredOrder(OrderResponse Response, Guid Registration);
 
+    /// <param name="IdempotencyId">The order's, which finds the order the shipment belongs to.</param>
+    /// <param name="Registration">The registration of that order the shipment was written by.</param>
     /// <param name="SendCondition">
     /// Whether the app said the shipment should go out, or <c>inconclusive</c> when it gave no answer. <c>null</c>
     /// until the app is asked.
@@ -513,6 +693,8 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
         DateTimeOffset RequestedSendTime,
         string[] Channels,
         string Outcome,
+        string IdempotencyId,
+        Guid Registration,
         string? ConditionEndpoint = null,
         string? SendCondition = null
     );
