@@ -41,8 +41,11 @@ engine the settings it has in Altinn's environments, except two that
 
 Options the app sets on a step still win, such as the 10-minute timeout of a service task. Only failures count
 against the retries, so a step that waits for something, such as an eFormidling delivery, still waits as long as its
-own budget allows. After fixing the app, the developer runs a failed workflow again with Retry in the engine dashboard
-or with the instance's `process/resume` endpoint, and the step gets its retries again.
+own budget allows.
+
+After fixing the app, the developer runs a failed workflow again with Retry in the engine dashboard, and the step gets
+its retries again. The instance's `process/resume` endpoint does the same until the process has ended. It refuses an
+ended process, so a failed `IOnProcessEndedHandler` can only be retried from the dashboard.
 
 `env up --dev-workflow-engine` does not apply these settings, since studioctl does not start the engine on the host.
 Its launch profile keeps the retries and the timeout of Altinn's environments.
