@@ -9,6 +9,7 @@ Each app is a .NET project in its own repository, built on the backend libraries
 - [codelists](codelists/README.md) and [fileanalyzers](fileanalyzers/README.md) are optional packages that an app
   registers for shared code lists and for analysis of uploaded files.
 - [template](template/README.md) holds the templates that Designer creates new apps from.
+- [base-images](base-images/README.md) holds the images that a v9 app's Dockerfile builds on.
 - [azure-pipelines](azure-pipelines) holds the Azure DevOps pipelines that Designer starts to build and
   [deploy](../../docs/infrastructure/environments.md#runtime-clusters) an app.
 
@@ -16,8 +17,7 @@ Each app is a .NET project in its own repository, built on the backend libraries
 
 The backend, frontend and v9 template are for v9 apps. v8 apps use the libraries in
 [app-lib-dotnet](https://github.com/Altinn/app-lib-dotnet) and the frontend in
-[app-frontend-react](https://github.com/Altinn/app-frontend-react). Backend fixes for v8 land in app-lib-dotnet first,
-and we merge them into the backend here as [upstream sync](docs/upstream-sync.md) describes.
+[app-frontend-react](https://github.com/Altinn/app-frontend-react).
 
 - The `Altinn.App.Api` package carries the frontend build, and an app serves it as static files.
 - An app runs process transitions through the [workflow engine](../Runtime/workflow-engine/README.md), which calls

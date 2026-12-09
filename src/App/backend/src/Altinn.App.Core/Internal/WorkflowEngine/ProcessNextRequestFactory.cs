@@ -1,9 +1,12 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
@@ -36,8 +39,8 @@ internal sealed record WorkflowEnqueueEnvelope(
 internal sealed class ProcessNextRequestFactory
 {
     // The Studio admin panel groups an instance's workflows into transitions by the source task, source flow
-    // and target task labels below (src/Designer/frontend/admin/features/apps/utils/workflowTriage.ts), so a
-    // rename here must be made there too.
+    // and target task labels below, and attributes steps by the element label. AdminPanelLabelsTests fails
+    // when one of them is renamed here without the panel's appWorkflowLabels.json.
 
     /// <summary>
     /// Element id of the task the transition left. Absent on initial task start.
@@ -93,18 +96,18 @@ internal sealed class ProcessNextRequestFactory
     internal const string AuxiliaryOperationIdPrefix = "Process next auxiliary:";
 
     /// <summary>
-    /// OperationId prefix for a receive workflow — enqueued by <see cref="MailboxRelay"/>, never by this
-    /// factory; the constant lives here beside its siblings. A naming convention for ops and logs; nothing
-    /// identifies a receiver by it.
+    /// OperationId prefix for a receive workflow — enqueued by <see cref="ServiceTaskRelay"/>, never by this
+    /// factory; the constant lives here beside its siblings. A display name: the waits tell these workflows by
+    /// their steps, not by this string.
     /// </summary>
     internal const string MailboxReceiveOperationIdPrefix = "Mailbox receive:";
 
     /// <summary>
-    /// OperationId prefix for a workflow running a pipeline segment after an exchange concluded — enqueued by
-    /// <see cref="MailboxRelay"/>, never by this factory. A naming convention for ops and logs; nothing
-    /// identifies a continuation by it.
+    /// OperationId prefix for the workflow of a service task's pipeline item after the first, followed by the task and
+    /// the item's index — enqueued by <see cref="ServiceTaskRelay"/>, never by this factory. A display name, like the
+    /// receive prefix above.
     /// </summary>
-    internal const string MailboxContinueOperationIdPrefix = "Mailbox continue:";
+    internal const string ServiceTaskStageOperationIdPrefix = "Service task stage:";
 
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly IAuthenticationContext _authenticationContext;
@@ -112,6 +115,7 @@ internal sealed class ProcessNextRequestFactory
     private readonly AppSettings _appSettings;
     private readonly IWorkflowCallbackTokenGenerator _callbackTokenGenerator;
     private readonly ProcessStepOptionsResolver _stepOptionsResolver;
+    private readonly IAppMetadata _appMetadata;
 
     public ProcessNextRequestFactory(
         AppImplementationFactory appImplementationFactory,
@@ -119,7 +123,8 @@ internal sealed class ProcessNextRequestFactory
         AppIdentifier appIdentifier,
         IOptions<AppSettings> appSettings,
         IWorkflowCallbackTokenGenerator callbackTokenGenerator,
-        ProcessStepOptionsResolver stepOptionsResolver
+        ProcessStepOptionsResolver stepOptionsResolver,
+        IAppMetadata appMetadata
     )
     {
         _appImplementationFactory = appImplementationFactory;
@@ -128,6 +133,7 @@ internal sealed class ProcessNextRequestFactory
         _appSettings = appSettings.Value;
         _callbackTokenGenerator = callbackTokenGenerator;
         _stepOptionsResolver = stepOptionsResolver;
+        _appMetadata = appMetadata;
     }
 
     /// <summary>
@@ -188,7 +194,6 @@ internal sealed class ProcessNextRequestFactory
         ];
         var context = new AppWorkflowContext
         {
-            Actor = actor,
             Org = _appIdentifier.Org,
             App = _appIdentifier.App,
             InstanceOwnerPartyId = instanceId.InstanceOwnerPartyId,
@@ -335,7 +340,6 @@ internal sealed class ProcessNextRequestFactory
         ];
         var context = new AppWorkflowContext
         {
-            Actor = resolvedActor,
             Org = _appIdentifier.Org,
             App = _appIdentifier.App,
             InstanceOwnerPartyId = instanceId.InstanceOwnerPartyId,
@@ -454,7 +458,7 @@ internal sealed class ProcessNextRequestFactory
 
                 // Task-end/abandon steps go in the first group, task-start steps in the second.
                 // CommitProcessState goes between them, so each group runs while Storage holds the task it
-                // belongs to.
+                // belongs to: Storage checks a data type's taskIds against the stored current task.
                 if (instanceEventType is InstanceEventType.process_EndTask or InstanceEventType.process_AbandonTask)
                 {
                     taskEndSteps.AddRange(
@@ -517,7 +521,6 @@ internal sealed class ProcessNextRequestFactory
                 return WorkflowStepSet.GetTaskStartSteps(
                     new TaskStartContext
                     {
-                        TaskId = taskId,
                         StartPipeline = ResolveProcessTaskPipeline(altinnTaskType, LifecyclePhase.Start),
                         ServiceTask = ResolveServiceTask(serviceTaskType),
                         StartingHook = FindTaskHook<IOnTaskStartingHandler>(
@@ -536,7 +539,6 @@ internal sealed class ProcessNextRequestFactory
             {
                 string taskId = GetRequiredEventTaskId(instanceEvent, eventType);
                 return WorkflowStepSet.GetTaskEndSteps(
-                    taskId,
                     ResolveProcessTaskPipeline(altinnTaskType, LifecyclePhase.End),
                     FindTaskHook<IOnTaskEndingHandler>(taskId, (hook, id) => hook.ShouldRunForTask(id))
                 );
@@ -555,12 +557,18 @@ internal sealed class ProcessNextRequestFactory
                     {
                         ProcessEndedHook = _appImplementationFactory.GetAll<IOnProcessEndedHandler>().FirstOrDefault(),
                         RegisterEvents = _appSettings.RegisterEventsWithEventsComponent,
+                        ConfirmComplete = _appMetadata.ApplicationMetadata.OnProcessEnd?.Confirm is true,
                     }
                 );
             default:
                 return null;
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="altinnTaskType"/> names a service task the app registers.
+    /// </summary>
+    internal bool IsServiceTask(string? altinnTaskType) => GetServiceTaskType(altinnTaskType) is not null;
 
     private string? GetServiceTaskType(string? altinnTaskType)
     {
@@ -573,8 +581,7 @@ internal sealed class ProcessNextRequestFactory
     /// <summary>
     /// The service task and its composed pipeline, or null when this is not a service task (or names a
     /// type no implementation is registered for). Read at enqueue time: this is the moment the pipeline's
-    /// shape is fixed for the workflow's lifetime — callback dispatch is by item index, and whether the
-    /// transition ends with a concluding step or with a receive workflow is decided here.
+    /// shape is fixed for the transition's workflow — callback dispatch is by item index.
     /// </summary>
     private ResolvedServiceTask? ResolveServiceTask(string? serviceTaskType) =>
         serviceTaskType is not null
@@ -593,9 +600,9 @@ internal sealed class ProcessNextRequestFactory
             ? task.ResolvePipeline(phase)
             : _unresolvedTaskPipeline;
 
-    private static readonly ProcessTaskPipeline _unresolvedTaskPipeline = new PipelineBuilder()
+    private static readonly ProcessTaskPipeline _unresolvedTaskPipeline = new PipelineBuilder.Lifecycle()
         .Stage(_ => Task.FromResult(StageResult.Completed()))
-        .Build();
+        .ToPipeline();
 
     /// <summary>
     /// The <typeparamref name="THandler"/> that runs for the task, which plans the task's hook step with the
@@ -618,7 +625,7 @@ internal sealed class ProcessNextRequestFactory
     /// The language the caller chose in the app, sent with process/next or instantiation, or null when the request
     /// has none. Every callback of the chain restores its data mutator in the actor's language, so the caller's
     /// profile language (nb for anyone but a user) is only the fallback. Like the rest of the actor it
-    /// rides in the context, outside the engine's idempotency hash and the callback token's actor hash.
+    /// rides in the callback token, in the context that the engine leaves out of its idempotency hash.
     /// </param>
     private async Task<Actor> ExtractActor(string? language)
     {
@@ -638,8 +645,10 @@ internal sealed class ProcessNextRequestFactory
         string resolvedLanguage = await currentAuth.GetLanguage(language);
         return currentAuth switch
         {
-            // Organization authentication currently emits an empty PlatformUser in process events.
-            Authenticated.Org => new Actor { Language = resolvedLanguage },
+            Authenticated.Org => throw new ServiceException(
+                HttpStatusCode.Forbidden,
+                "An organization that is not a service owner cannot create instances or move the process. Use a system user."
+            ),
             Authenticated.ServiceOwner serviceOwner => new Actor
             {
                 OrgId = serviceOwner.Name,

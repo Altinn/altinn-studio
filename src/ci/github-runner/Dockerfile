@@ -1,20 +1,21 @@
-FROM ghcr.io/actions/actions-runner:2.337.0@sha256:e5496277be5d09bc968b3d64911b74e219ac4a3f2edce956a3ecf9271bea1ef4
+FROM ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300
 
 ARG GO_VERSION=1.27.3
-ARG KUBECTL_VERSION=1.35.7
+ARG KUBECTL_VERSION=1.35.9
 ARG NODE_CHANNEL=22
 ARG YARN_CHANNEL=stable
-ARG RUST_VERSION=1.97.1
-ARG RUSTUP_VERSION=1.29.0
+ARG RUST_VERSION=1.99.1
+ARG RUSTUP_VERSION=1.29.3
 ARG DOTNET_CHANNEL=10.0
-ARG DOTNET_11_VERSION=11.0.100-rc.2.26504.105
-# Pin Chrome 157 while evaluating its rendering scheduler correction for Cypress stalls.
-ARG CHROME_FOR_TESTING_VERSION=157.0.8103.6
+ARG DOTNET_11_VERSION=11.0.100
+# Pin an exact Stable build so the browser changes only on purpose. It lacks the fix for the
+# Cypress renderer stalls; see .github/scripts/run-cypress-with-diagnostics.mjs.
+ARG CHROME_FOR_TESTING_VERSION=158.0.8127.107
 ARG DOTNET_INSTALL_SCRIPT_COMMIT=6f559c420847ded38591392dafe785ad511f39f5
 ARG DOTNET_INSTALL_SCRIPT_SHA256=082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e
 # Kept in sync with src/App/frontend/package.json by deploy-github-runners.yaml;
 # jobs fall back to `npx cypress install` when the versions drift.
-ARG CYPRESS_VERSION=15.20.0
+ARG CYPRESS_VERSION=15.20.1
 ARG CARGO_MACHETE_VERSION=0.9.2
 
 USER root

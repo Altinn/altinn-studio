@@ -1,5 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompPrintButtonExternal extends ComponentBase {
   type: 'PrintButton';
@@ -35,4 +36,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 7adfa8215459e7833babee6f6008a15ae0dc165b6ed3939a8b1528b855f52d72
+// Source hash: 62056f956acefb8e2db58082c55324d192ec39d15129dfe90a71c69cea805a27

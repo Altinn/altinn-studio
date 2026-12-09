@@ -14,7 +14,6 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
-	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 	"github.com/go-logr/logr"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -80,16 +79,6 @@ func DefaultMappings(runtime rt.Runtime) []KeyVaultSecretMapping {
 			},
 		},
 		{
-			Name:      "data-plane-azure-monitor-secret",
-			Namespace: "runtime-obs",
-			FileName:  "connection-string",
-			Secrets:   []string{"AzureMonitor--DataPlane--ConnectionString"},
-			Raw:       true,
-			BuildOutput: func(secrets map[string]string) any {
-				return secrets["AzureMonitor--DataPlane--ConnectionString"]
-			},
-		},
-		{
 			Name:      "observability-ingest-token",
 			Namespace: "runtime-obs",
 			FileName:  "token",
@@ -150,7 +139,7 @@ func NewReconciler(
 		return nil, fmt.Errorf("failed to get Azure credentials: %w", err)
 	}
 
-	azClient, err := azsecrets.NewClient(config.KeyVaultURL(environment), cred, nil)
+	azClient, err := config.NewKeyVaultClient(config.KeyVaultURL(environment), cred, nil)
 	if err != nil {
 		commontelemetry.SetError(span, "create_key_vault_client", err)
 		return nil, fmt.Errorf("failed to create Key Vault client: %w", err)
@@ -244,22 +233,28 @@ func (c *AzureKeyVaultReconciler) SyncAll(ctx context.Context) error {
 	)
 	defer span.End()
 
-	var lastErr error
+	var syncErr error
 	for _, mapping := range c.mappings {
 		if err := c.syncMapping(ctx, mapping); err != nil {
-			c.logger.Error(err, "failed to sync mapping",
-				"secretName", mapping.Name,
-				"namespace", mapping.Namespace,
-			)
-			lastErr = err
+			syncErr = errors.Join(syncErr, err)
+			if !errors.Is(err, context.Canceled) {
+				c.logger.Error(err, "failed to sync mapping",
+					"secretName", mapping.Name,
+					"namespace", mapping.Namespace,
+				)
+			}
+			// The run was stopped, so the remaining mappings would fail the same way.
+			if ctx.Err() != nil {
+				break
+			}
 		}
 	}
 
-	if lastErr != nil {
-		commontelemetry.SetError(span, "sync_mappings", lastErr)
+	if syncErr != nil {
+		commontelemetry.SetError(span, "sync_mappings", syncErr)
 	}
 
-	return lastErr
+	return syncErr
 }
 
 func (c *AzureKeyVaultReconciler) syncMapping(ctx context.Context, mapping KeyVaultSecretMapping) error {
@@ -279,7 +274,7 @@ func (c *AzureKeyVaultReconciler) syncMapping(ctx context.Context, mapping KeyVa
 		value, err := c.getSecret(ctx, kvSecretName)
 		if err != nil {
 			commontelemetry.SetError(span, "get_key_vault_secret", err)
-			return fmt.Errorf("failed to get secret %q: %w", kvSecretName, err)
+			return err
 		}
 		secretData[kvSecretName] = value
 	}

@@ -109,8 +109,13 @@ internal static class ProcessFile
     /// Completes a sentence that says a reference names <paramref name="taskId"/>, which is not one of the
     /// <see cref="TaskIds"/>: what the id is instead.
     /// </summary>
-    internal static string WhyNotATask(XElement process, string taskId)
+    internal static string WhyNotATask(XElement process, string? taskId)
     {
+        if (taskId is null)
+        {
+            return "null names no task";
+        }
+
         if (taskId.Length == 0)
         {
             return "no task has an empty id";

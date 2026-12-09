@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type React from 'react';
+import type { RefObject } from 'react';
 
 import {
   cropAreaPlacement,
@@ -7,11 +7,11 @@ import {
   drawCropArea,
   imagePlacement,
   type Position,
-} from '@app/form-component/layout-components/ImageUpload/imageUploadUtils';
+} from '../../imageUploadUtils';
 
 type UseCanvasDrawProps = {
-  canvasRef: React.RefObject<HTMLCanvasElement | null>;
-  imageRef: React.RefObject<HTMLImageElement | null>;
+  canvasRef: RefObject<HTMLCanvasElement | null>;
+  imageRef: RefObject<HTMLImageElement | null>;
   zoom: number;
   position: Position;
   cropArea: CropInternal;

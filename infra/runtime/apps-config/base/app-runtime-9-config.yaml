@@ -1,0 +1,31 @@
+# Runtime version 9's runtime configuration, which the app chart mounts in the runtime directory. A value it shares
+# with apps-runtime-common-config-env or apps-runtime-common-config is the same there, which charts/app/test checks.
+# The platform's APIs go through the platform proxy (src/Runtime/platform-proxy), which adds the app's subscription
+# key and access token, so the app sends neither. An environment's overlay adds 20-environment.json, with the values
+# that runtime-versions/9.json in src/common/app-contract says are the environment's.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-runtime-9-config
+  namespace: default
+data:
+  10-common.json: |-
+    {
+      "PlatformSettings": {
+        "ApiPdf2Endpoint": "http://pdf-generator.pdf.svc.cluster.local/pdf",
+        "ApiWorkflowEngineEndpoint": "http://workflow-engine-app.runtime-workflow-engine-app.svc.cluster.local/api/v1/",
+        "Altinn3LibraryApiEndpoint": "https://studioprodsc.blob.core.windows.net/studioprodsharedcontentcontainer/"
+      },
+      "GeneralSettings": {
+        "ExternalAppBaseUrl": "https://{org}.apps.{hostName}/{org}/{app}/",
+        "AltinnPartyCookieName": "AltinnPartyId"
+      },
+      "PlatformFrontendSettings": {
+        "PostalCodesUrl": "https://altinncdn.no/postcodes/registry.json",
+        "AltinnLogoUrl": "https://altinncdn.no/img/Altinn-logo-blue.svg",
+        "HelpCircleIllustrationUrl": "https://altinncdn.no/img/illustration-help-circle.svg"
+      },
+      "AppSettings": {
+        "RuntimeCookieName": "AltinnStudioRuntime"
+      }
+    }

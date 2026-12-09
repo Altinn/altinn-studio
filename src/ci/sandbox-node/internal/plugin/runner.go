@@ -19,7 +19,7 @@ const (
 	resourceName   = "devices.altinn.studio/kvm"
 	devicePath     = "/dev/kvm"
 	deviceIDPrefix = "kvm"
-	deviceCount    = 8
+	deviceCount    = 32
 	socketName     = "altinn-kvm.sock"
 )
 

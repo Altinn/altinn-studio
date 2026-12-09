@@ -12,7 +12,6 @@ using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.Platform.Storage.Interface.Models;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Xunit.Abstractions;
@@ -23,7 +22,7 @@ namespace Altinn.App.Api.Tests.Controllers;
 /// The controller's half of the state carry: restored from the incoming blob, handed to the command,
 /// written back into the returned blob.
 /// </summary>
-public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase, IClassFixture<WebApplicationFactory<Program>>
+public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
 {
     private const string Org = "tdd";
     private const string App = "contributer-restriction";
@@ -33,14 +32,11 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase, IClassFix
     private static readonly Guid _mintedMailboxId = new("018f4e00-0000-7000-8000-0000000000cc");
     private static readonly DateTimeOffset _deadline = new(2026, 8, 30, 12, 0, 0, TimeSpan.Zero);
 
-    /// <summary>The item index the tests key the carried mailbox on.</summary>
-    private const int OpeningIndex = 0;
+    /// <summary>The external stage's item index the tests key the carried mailbox on.</summary>
+    private const int StageIndex = 0;
 
-    public WorkflowEngineCallbackControllerCarryTests(
-        WebApplicationFactory<Program> factory,
-        ITestOutputHelper outputHelper
-    )
-        : base(factory, outputHelper) { }
+    public WorkflowEngineCallbackControllerCarryTests(ITestOutputHelper outputHelper)
+        : base(outputHelper) { }
 
     /// <summary>
     /// Stands in for whichever command the callback resolves: reports the carry it was handed and, on request,
@@ -58,10 +54,10 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase, IClassFix
 
         public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
         {
-            SeenMailbox = context.StateCarry.FindMailbox(OpeningIndex);
+            SeenMailbox = context.StateCarry.FindMailbox(StageIndex);
             if (Mints)
             {
-                context.StateCarry.RecordMailbox(OpeningIndex, _mintedMailboxId, _deadline);
+                context.StateCarry.RecordMailbox(StageIndex, _mintedMailboxId, _deadline);
             }
 
             return Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
@@ -114,7 +110,6 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase, IClassFix
         var payload = new AppCallbackPayload
         {
             CommandKey = CarryProbeCommand.Key,
-            Actor = new Actor { Language = "nb" },
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
             WorkflowId = Guid.NewGuid(),
             StepId = Guid.NewGuid(),

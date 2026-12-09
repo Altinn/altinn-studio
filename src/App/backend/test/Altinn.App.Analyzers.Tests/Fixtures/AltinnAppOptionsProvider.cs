@@ -5,8 +5,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Altinn.App.Analyzers.Tests.Fixtures;
 
 /// <summary>
-/// Analyzer options for a compilation made in memory, which set <c>IsAltinnApp</c> the way an app's build does, so
-/// the analyzers that only analyze apps run.
+/// Sets the <c>IsAltinnApp</c> build property the way the Altinn.App.Api package does, for analyzers run over an
+/// in-memory compilation rather than an app project.
 /// </summary>
 internal sealed class AltinnAppOptionsProvider(bool isAltinnApp) : AnalyzerConfigOptionsProvider
 {

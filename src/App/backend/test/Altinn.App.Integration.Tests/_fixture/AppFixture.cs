@@ -427,6 +427,9 @@ public sealed partial class AppFixture : IAsyncDisposable
     public Task<string> GetLocaltestLogs(CancellationToken cancellationToken = default) =>
         _studioctlEnvironmentLease.GetLogs(cancellationToken);
 
+    public Task<string> GetLocaltestStorageDirectory(CancellationToken cancellationToken = default) =>
+        _studioctlEnvironmentLease.GetLocaltestStorageDirectory(cancellationToken);
+
     private string ResolveAppEndpoint(string endpoint)
     {
         if (endpoint.StartsWith(OriginalAppPath, StringComparison.Ordinal))
@@ -556,11 +559,15 @@ public sealed partial class AppFixture : IAsyncDisposable
         var scenarioDirectory = GetScenarioDir(name, scenario);
         var appDirectory = Path.Join(generatedDirectory, "App");
 
-        // The app reads its config files once at startup, so the scenario config must be in place before the
+        // The app reads its config and model files once at startup, so the scenario's must be in place before the
         // app process starts. The services are compiled by the app itself when it registers its services.
         var configDirectory = Path.Join(scenarioDirectory, "config");
         if (Directory.Exists(configDirectory))
             CopyDirectory(configDirectory, Path.Join(appDirectory, "config"), static _ => false);
+
+        var modelsDirectory = Path.Join(scenarioDirectory, "models");
+        if (Directory.Exists(modelsDirectory))
+            CopyDirectory(modelsDirectory, Path.Join(appDirectory, "models"), static _ => false);
 
         var servicesDirectory = Path.Join(scenarioDirectory, "services");
         if (Directory.Exists(servicesDirectory))

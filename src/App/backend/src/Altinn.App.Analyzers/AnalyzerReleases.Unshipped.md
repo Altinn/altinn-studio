@@ -9,16 +9,18 @@ ALTINNAPP0001 | General | Warning | Project not found
 ALTINNAPP0002 | Metadata | Warning | Error in applicationmetadata.json
 ALTINNAPP9999 | General | Warning | Unknown error
 ALTINNAPP0500 | CodeSmells | Warning | CodeSmells
+ALTINNAPP0502 | CodeSmells | Error | Async method returns void
 ALTINNAPP0600 | Deprecation | Error | enablePdfCreation is not supported
 ALTINNAPP0601 | Deprecation | Error | Legacy eFormidling config is not supported
 ALTINNAPP0602 | Deprecation | Error | subformComponentId and subformDataTypeId are not supported
+ALTINNAPP0603 | Deprecation | Error | taskId is not supported
+ALTINNAPP0604 | Deprecation | Warning | taskId next to taskIds is ignored
 ALTINNAPP0701 | Contracts | Error | Incomplete registration discarded
-ALTINNAPP0702 | Contracts | Error | Mailbox handle answered twice
-ALTINNAPP0703 | Contracts | Error | Mailbox opened but never answered
+ALTINNAPP0704 | Contracts | Error | Process task method does not implement the member it is named after
 ALTINNAPP0800 | Authorization | Error | Service owner is missing required authorization
 ALTINNAPP0801 | Authorization | Warning | Service owner authorization could not be verified
 ALTINNAPP0900 | Metadata | Error | Duplicate presentationFields/dataFields id
-ALTINNAPP0901 | Metadata | Warning | presentationFields/dataFields entry references an unknown data type
+ALTINNAPP0901 | Metadata | Error | presentationFields/dataFields entry references an unknown data type
 ALTINNAPP0902 | Metadata | Error | autoDeleteOnProcessEnd combined with preventInstanceDeletionForDays
 ALTINNAPP1000 | Process | Error | PDF service task has nothing to render
 ALTINNAPP1002 | Process | Warning | PDF service task lists an entry that adds nothing to its PDF
@@ -48,3 +50,4 @@ ALTINNAPP1026 | Process | Error | PDF service task's pdfLayoutName names a layou
 ALTINNAPP1027 | Process | Error | More than one task hook of a kind runs for a task
 ALTINNAPP1028 | Process | Error | More than one IOnProcessEndedHandler is registered
 ALTINNAPP1029 | Process | Warning | Task hook compares the task id with a task that does not exist
+ALTINNAPP1030 | Process | Error | Exclusive gateway routes on gatewayAction right after a service task that returns no action

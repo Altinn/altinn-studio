@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Models;
@@ -25,7 +26,12 @@ public class GetRepositoryResourceListTests
         : base(factory)
     {
         _sourceControlMock
-            .Setup(sourceControl => sourceControl.GetTopLevelFolderHistory(It.IsAny<AltinnRepoEditingContext>()))
+            .Setup(sourceControl =>
+                sourceControl.GetTopLevelFolderHistory(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
             .Returns([]);
     }
 
@@ -109,7 +115,12 @@ public class GetRepositoryResourceListTests
             ]);
         DateTimeOffset lastCommitTime = new(2026, 1, 1, 12, 0, 0, TimeSpan.FromHours(1));
         _sourceControlMock
-            .Setup(sourceControl => sourceControl.GetTopLevelFolderHistory(It.IsAny<AltinnRepoEditingContext>()))
+            .Setup(sourceControl =>
+                sourceControl.GetTopLevelFolderHistory(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
             .Returns(new Dictionary<string, FolderHistory> { ["shared"] = new("alice", lastCommitTime) });
 
         // Act
@@ -125,6 +136,58 @@ public class GetRepositoryResourceListTests
         Assert.Null(notShared.CreatedBy);
         Assert.Null(notShared.LastChanged);
     }
+
+    [Fact]
+    public async Task GetResourceList_ReturnsStatus_PrefersRepositoryStatusAndFallsBackToEnvironmentStatus()
+    {
+        // Arrange
+        string uri = $"{VersionPrefix}/ttd/resources/resourcelist?includeEnvResources=true";
+        RepositoryMock
+            .Setup(r =>
+                r.GetServiceResources(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<System.Threading.CancellationToken>()
+                )
+            )
+            .ReturnsAsync([
+                new ServiceResource
+                {
+                    Identifier = "repo-with-status",
+                    Title = new Dictionary<string, string>(),
+                    Status = "Completed",
+                },
+                new ServiceResource { Identifier = "repo-without-status", Title = new Dictionary<string, string>() },
+            ]);
+        ResourceRegistryMock
+            .Setup(registry => registry.GetServiceResourceList(It.IsAny<string>(), true, true))
+            .ReturnsAsync([
+                CreateEnvironmentResource("repo-with-status", "Deprecated"),
+                CreateEnvironmentResource("repo-without-status", "Deprecated"),
+                CreateEnvironmentResource("environment-only", "Withdrawn"),
+            ]);
+
+        // Act
+        using HttpResponseMessage res = await HttpClient.GetAsync(uri);
+        List<ListviewServiceResource> resources = await res.Content.ReadFromJsonAsync<List<ListviewServiceResource>>();
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal("Completed", resources.Single(resource => resource.Identifier == "repo-with-status").Status);
+        Assert.Equal("Deprecated", resources.Single(resource => resource.Identifier == "repo-without-status").Status);
+        Assert.Equal("Withdrawn", resources.Single(resource => resource.Identifier == "environment-only").Status);
+    }
+
+    private static ServiceResource CreateEnvironmentResource(string identifier, string status) =>
+        new()
+        {
+            Identifier = identifier,
+            Title = new Dictionary<string, string>(),
+            Status = status,
+            ResourceType = ResourceType.GenericAccessResource,
+            HasCompetentAuthority = new CompetentAuthority { Orgcode = "ttd" },
+        };
 
     [Fact]
     public async Task GetResourceList_NoContent()

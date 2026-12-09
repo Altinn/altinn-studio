@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Events;
 using Altinn.Studio.Designer.Hubs.EntityUpdate;
 using Altinn.Studio.Designer.Infrastructure.Maskinporten;
 using Altinn.Studio.Designer.Models;
@@ -30,18 +31,28 @@ public class DeploymentWebhooksController : ControllerBase
     private readonly IHubContext<EntityUpdatedHub, IEntityUpdateClient> _entityUpdatedHubContext;
     private readonly IDeploymentService _deploymentService;
     private readonly IDeploymentRepository _deploymentRepository;
+    private readonly AppDeployMetrics _metrics;
+
+    /// <summary>
+    /// How long after the pipeline a failed install that Flux will retry doesn't end the deploy, such as while the
+    /// cluster adds a node. It is shorter than the 15 minutes after which Studio takes a deploy with no result from
+    /// Flux for succeeded, so that the next failed attempt ends the deploy before then.
+    /// </summary>
+    private static readonly TimeSpan s_installRetryGracePeriod = TimeSpan.FromMinutes(10);
 
     public DeploymentWebhooksController(
         IDeployEventRepository deployEventRepository,
         IHubContext<EntityUpdatedHub, IEntityUpdateClient> entityUpdatedHubContext,
         IDeploymentService deploymentService,
-        IDeploymentRepository deploymentRepository
+        IDeploymentRepository deploymentRepository,
+        AppDeployMetrics metrics
     )
     {
         _deployEventRepository = deployEventRepository;
         _entityUpdatedHubContext = entityUpdatedHubContext;
         _deploymentService = deploymentService;
         _deploymentRepository = deploymentRepository;
+        _metrics = metrics;
     }
 
     /// <summary>
@@ -74,8 +85,25 @@ public class DeploymentWebhooksController : ControllerBase
 
         var deployment = resolveResult.Deployment!;
         var buildId = resolveResult.BuildId!;
+        RootSpan.Of(HttpContext).SetAppDeployBuild(buildId);
 
-        if (deployment.HasFinalEvent)
+        // Flux keeps trying a failed first install, so an attempt can succeed after an earlier one ended the deploy.
+        // Studio shows the last event, so the success must come after the failure, and not hide a failed pipeline.
+        DeployEvent? installFailed = deployment.Events.FirstOrDefault(e =>
+            e.EventType == DeployEventType.InstallFailed
+        );
+        bool isInstallSucceededAfterFailure =
+            eventType == DeployEventType.InstallSucceeded
+            && request.Timestamp > installFailed?.Timestamp
+            && deployment.Events.All(e =>
+                e.EventType is not (DeployEventType.InstallSucceeded or DeployEventType.PipelineFailed)
+            );
+        if (deployment.HasFinalEvent && !isInstallSucceededAfterFailure)
+        {
+            return Ok();
+        }
+
+        if (eventType == DeployEventType.InstallFailed && request.WillRetry && IsInGracePeriod(deployment, request))
         {
             return Ok();
         }
@@ -83,6 +111,11 @@ public class DeploymentWebhooksController : ControllerBase
         var deployEvent = CreateDeployEvent(eventType, request);
 
         await _deployEventRepository.AddAsync(org, buildId, deployEvent, cancellationToken);
+        // The failure was recorded as the deploy's result, so a later success is not counted again.
+        if (!isInstallSucceededAfterFailure)
+        {
+            RecordFinalEvent(deployment, eventType, request);
+        }
 
         await _deploymentService.SendToSlackAsync(
             org,
@@ -97,6 +130,62 @@ public class DeploymentWebhooksController : ControllerBase
         await PublishEntityUpdatedAsync(deployment);
 
         return Ok();
+    }
+
+    /// <summary>
+    /// Whether a failed install comes so soon after the pipeline that the next attempt may still succeed. Flux can
+    /// report it before Designer has seen the pipeline succeed, which then starts the grace period.
+    /// </summary>
+    private static bool IsInGracePeriod(DeploymentEntity deployment, DeployEventRequest request)
+    {
+        DeployEvent? pipelineSucceeded = deployment.Events.FirstOrDefault(e =>
+            e.EventType == DeployEventType.PipelineSucceeded
+        );
+        return pipelineSucceeded is null || request.Timestamp - pipelineSucceeded.Timestamp < s_installRetryGracePeriod;
+    }
+
+    /// <summary>
+    /// Records how the deploy or undeploy ended, once: later copies of a final event return before this, and a
+    /// pipeline that did not succeed has already ended it.
+    /// </summary>
+    private void RecordFinalEvent(DeploymentEntity deployment, DeployEventType eventType, DeployEventRequest request)
+    {
+        if (!DeploymentEntity.IsFinalEventType(eventType))
+        {
+            return;
+        }
+
+        // The request succeeded even when Flux's result is a failure, so the span keeps its status, as a 4xx would.
+        string result = ServiceTelemetry.EnumValue(eventType);
+        RootSpan.Of(HttpContext)?.SetTag(ServiceTelemetry.Attributes.AppDeploy.Result, result);
+        if (deployment.Events.Any(e => e.EventType == DeployEventType.PipelineFailed))
+        {
+            return;
+        }
+
+        PipelineType type =
+            deployment.DeploymentType == DeploymentType.Decommission ? PipelineType.Undeploy : PipelineType.Deploy;
+        string? errorType = AppDeployMetrics.IsFluxFailure(eventType) ? result : null;
+        _metrics.RecordResult(
+            deployment.Org,
+            type,
+            deployment.EnvName,
+            result,
+            errorType,
+            request.Timestamp.UtcDateTime - deployment.Created
+        );
+
+        // Designer asks the runtime to reconcile as soon as it sees the pipeline succeed, which it records as an event.
+        // Flux also reconciles on its own, and its result can come before Designer saw the pipeline succeed. Then
+        // there is no Flux phase to time.
+        DeployEvent? pipelineSucceeded = deployment.Events.FirstOrDefault(e =>
+            e.EventType == DeployEventType.PipelineSucceeded
+        );
+        TimeSpan? fluxDuration = request.Timestamp - pipelineSucceeded?.Timestamp;
+        if (fluxDuration >= TimeSpan.Zero)
+        {
+            _metrics.RecordFlux(deployment.Org, type, deployment.EnvName, result, errorType, fluxDuration.Value);
+        }
     }
 
     private static bool TryParseEventType(string eventTypeString, out DeployEventType eventType)

@@ -1,25 +1,26 @@
-import { CompExternal } from '@app/layout-contract/generated/components.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { AddressSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Address/config.generated';
-import { CheckboxesSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Checkboxes/config.generated';
-import { DatepickerSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Datepicker/config.generated';
-import { DropdownSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Dropdown/config.generated';
-import { FileUploadSummaryOverridesWithRef } from '@app/layout-contract/generated/components/FileUpload/config.generated';
-import { GridSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Grid/config.generated';
-import { ImageUploadSummaryOverridesWithRef } from '@app/layout-contract/generated/components/ImageUpload/config.generated';
-import { InputSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Input/config.generated';
-import { LikertSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Likert/config.generated';
-import { LikertItemSummaryOverridesWithRef } from '@app/layout-contract/generated/components/LikertItem/config.generated';
-import { ListSummaryOverridesWithRef } from '@app/layout-contract/generated/components/List/config.generated';
-import { MapSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Map/config.generated';
-import { MultipleSelectSummaryOverridesWithRef } from '@app/layout-contract/generated/components/MultipleSelect/config.generated';
-import { OrganizationLookupSummaryOverridesWithRef } from '@app/layout-contract/generated/components/OrganizationLookup/config.generated';
-import { PersonLookupSummaryOverridesWithRef } from '@app/layout-contract/generated/components/PersonLookup/config.generated';
-import { RadioButtonsSummaryOverridesWithRef } from '@app/layout-contract/generated/components/RadioButtons/config.generated';
-import { RepeatingGroupSummaryOverridesWithRef } from '@app/layout-contract/generated/components/RepeatingGroup/config.generated';
-import { SubformSummaryOverridesWithRef } from '@app/layout-contract/generated/components/Subform/config.generated';
-import { TextAreaSummaryOverridesWithRef } from '@app/layout-contract/generated/components/TextArea/config.generated';
-import { TimePickerSummaryOverridesWithRef } from '@app/layout-contract/generated/components/TimePicker/config.generated';
+import { CompExternal } from './components.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../expression-types';
+import { AddressSummaryOverridesWithRef } from './components/Address/config.generated';
+import { BrokerFileTransferSummaryOverridesWithRef } from './components/BrokerFileTransfer/config.generated';
+import { CheckboxesSummaryOverridesWithRef } from './components/Checkboxes/config.generated';
+import { DatepickerSummaryOverridesWithRef } from './components/Datepicker/config.generated';
+import { DropdownSummaryOverridesWithRef } from './components/Dropdown/config.generated';
+import { FileUploadSummaryOverridesWithRef } from './components/FileUpload/config.generated';
+import { GridSummaryOverridesWithRef } from './components/Grid/config.generated';
+import { ImageUploadSummaryOverridesWithRef } from './components/ImageUpload/config.generated';
+import { InputSummaryOverridesWithRef } from './components/Input/config.generated';
+import { LikertSummaryOverridesWithRef } from './components/Likert/config.generated';
+import { LikertItemSummaryOverridesWithRef } from './components/LikertItem/config.generated';
+import { ListSummaryOverridesWithRef } from './components/List/config.generated';
+import { MapSummaryOverridesWithRef } from './components/Map/config.generated';
+import { MultipleSelectSummaryOverridesWithRef } from './components/MultipleSelect/config.generated';
+import { OrganizationLookupSummaryOverridesWithRef } from './components/OrganizationLookup/config.generated';
+import { PersonLookupSummaryOverridesWithRef } from './components/PersonLookup/config.generated';
+import { RadioButtonsSummaryOverridesWithRef } from './components/RadioButtons/config.generated';
+import { RepeatingGroupSummaryOverridesWithRef } from './components/RepeatingGroup/config.generated';
+import { SubformSummaryOverridesWithRef } from './components/Subform/config.generated';
+import { TextAreaSummaryOverridesWithRef } from './components/TextArea/config.generated';
+import { TimePickerSummaryOverridesWithRef } from './components/TimePicker/config.generated';
 
 export type AllowedValidationMasks = (
   | 'Schema'
@@ -40,6 +41,7 @@ export type AnySummaryOverride =
   | ({ componentType: 'AttachmentList' } & ISummaryOverridesCommon)
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Audio' } & ISummaryOverridesCommon)
+  | BrokerFileTransferSummaryOverridesWithRef
   | CheckboxesSummaryOverridesWithRef
   | ({ componentId: string } & ISummaryOverridesCommon)
   | ({ componentType: 'Date' } & ISummaryOverridesCommon)
@@ -115,10 +117,12 @@ export interface GlobalPageSettingsFromSchema {
   showExpandWidthButton?: boolean;
   expandedWidth?: boolean;
   showProgress?: boolean;
+  hideOptionalIndicator?: boolean;
   autoSaveBehavior?: 'onChangeFormData' | 'onChangePage';
   navigationTitle?: ExprValToActualOrExpr<ExprVal.String>;
   taskNavigation?: (NavigationTaskFromSchema | NavigationReceiptFromSchema)[];
   validationOnNavigation?: PageValidation;
+  validateOnBackToSummary?: PageValidation;
   hideAppNameInPdf?: ExprValToActualOrExpr<ExprVal.Boolean>;
 }
 
@@ -475,6 +479,7 @@ export interface ILayoutFile {
     hidden?: ExprValToActualOrExpr<ExprVal.Boolean>;
     expandedWidth?: boolean;
     validationOnNavigation?: PageValidation;
+    validateOnBackToSummary?: PageValidation;
   };
 }
 
@@ -576,6 +581,10 @@ export interface ITableColumnsTextOverflow {
   maxHeight?: number;
 }
 
+export interface ITableColumnWidth {
+  width?: string;
+}
+
 export interface LabeledComponentProps {
   labelSettings?: ILabelSettings;
 }
@@ -658,4 +667,4 @@ export interface TRBSummarizable {
   summaryAccessibleTitle?: ExprValToActualOrExpr<ExprVal.String>;
 }
 
-// Source hash: 3fcf9d1f1d197c4cf40ba79d6397e991b7f1fc4633698be74274324d8cf834d6
+// Source hash: 84104de81ad12b42648c8ba4722608aea1952b103b65ae4c3155e88fcec5971d

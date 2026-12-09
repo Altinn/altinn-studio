@@ -19,6 +19,17 @@ internal static class BuiltInTaskTypes
     );
 
     /// <summary>
+    /// Service task types whose stages only return <c>ServiceTaskResult.Completed()</c>, so the task always ends with
+    /// no action. fiksArkiv is not one: it ends the task with the actions its settings configure.
+    /// </summary>
+    internal static readonly ImmutableHashSet<string> ServiceTasksWithoutAction = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "pdf",
+        "subformPdf",
+        "eFormidling"
+    );
+
+    /// <summary>
     /// Types implemented as an <c>IProcessTask</c> that is not a service task, declared as a <c>bpmn:task</c> element.
     /// </summary>
     internal static readonly ImmutableHashSet<string> ProcessTasks = ImmutableHashSet.Create(
