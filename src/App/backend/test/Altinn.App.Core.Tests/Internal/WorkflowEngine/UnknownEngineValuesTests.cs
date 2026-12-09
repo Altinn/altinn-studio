@@ -45,16 +45,38 @@ public class UnknownEngineValuesTests
     }
 
     [Fact]
-    public void Record_KeepsTheStartOfALongValue()
+    public void Record_ValueThatIsNotAPlainName_IsLoggedWithoutItsText()
     {
         var values = new UnknownEngineValues();
         var logger = new FakeLogger();
 
-        values.Record(nameof(PersistentItemStatus), new string('x', 10_000));
+        values.Record(nameof(PersistentItemStatus), "Forged\nline");
+        values.Record(nameof(PersistentItemStatus), "Completed, Failed");
+        values.Record(nameof(PersistentItemStatus), new string('x', 65));
+        values.Record(nameof(PersistentItemStatus), "");
         values.LogNew(logger);
 
         Assert.Equal(
-            $"PersistentItemStatus.{new string('x', 100)}",
+            "a PersistentItemStatus that is not a plain name",
+            Assert.Single(logger.Collector.GetSnapshot()).StructuredState?[0].Value
+        );
+    }
+
+    [Theory]
+    [InlineData("Suspended")]
+    [InlineData("42")]
+    [InlineData("-1")]
+    [InlineData("1.5")]
+    public void Record_NameOrNumber_IsLoggedAsItCame(string value)
+    {
+        var values = new UnknownEngineValues();
+        var logger = new FakeLogger();
+
+        values.Record(nameof(PersistentItemStatus), value);
+        values.LogNew(logger);
+
+        Assert.Equal(
+            $"PersistentItemStatus.{value}",
             Assert.Single(logger.Collector.GetSnapshot()).StructuredState?[0].Value
         );
     }

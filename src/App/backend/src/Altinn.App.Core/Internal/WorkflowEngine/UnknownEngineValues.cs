@@ -13,9 +13,9 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 /// </remarks>
 internal sealed class UnknownEngineValues
 {
-    // Bound the memory a misbehaving engine could take by sending ever-new or ever-longer values.
+    // Bounds the memory a misbehaving engine could take by sending ever-new values.
     private const int MaxValues = 100;
-    private const int MaxValueLength = 100;
+    private const int MaxNameLength = 64;
 
     private readonly Lock _lock = new();
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
@@ -26,7 +26,9 @@ internal sealed class UnknownEngineValues
 
     internal void Record(string enumName, string value)
     {
-        string qualified = $"{enumName}.{(value.Length > MaxValueLength ? value[..MaxValueLength] : value)}";
+        // Only a value that could be a name or a number is logged as it came. Any other text could hold line breaks
+        // or data that does not belong in the log.
+        string qualified = IsPlainName(value) ? $"{enumName}.{value}" : $"a {enumName} that is not a plain name";
         lock (_lock)
         {
             if (_seen.Count < MaxValues && _seen.Add(qualified))
@@ -60,4 +62,8 @@ internal sealed class UnknownEngineValues
             );
         }
     }
+
+    private static bool IsPlainName(string value) =>
+        value.Length is > 0 and <= MaxNameLength
+        && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
 }

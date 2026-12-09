@@ -643,12 +643,14 @@ public class ExecuteServiceTaskReplyTests
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// The closed signal runs <c>onTimeout</c>, never <c>onReply</c>, and needs no envelope. Both reasons the engine
-    /// gives are handled alike: the reason is not passed to app code. Completing carries on without the replies.
+    /// The closed signal runs <c>onTimeout</c>, never <c>onReply</c>, and needs no envelope. Every reason is handled
+    /// alike, a reason this version does not know included: the reason is not passed to app code. Completing carries
+    /// on without the replies.
     /// </summary>
     [Theory]
     [InlineData(MailboxDisposedReason.Deadline)]
     [InlineData(MailboxDisposedReason.Request)]
+    [InlineData(MailboxDisposedReason.Unknown)]
     public async Task Closed_WithOnTimeout_RunsIt_AndCompletedCarriesOnWithoutTheReplies(MailboxDisposedReason reason)
     {
         var task = new ArchivingTask { OnTimeout = () => Task.FromResult(ServiceTaskResult.Completed()) };
@@ -739,6 +741,7 @@ public class ExecuteServiceTaskReplyTests
     [Theory]
     [InlineData(MailboxDisposedReason.Deadline)]
     [InlineData(MailboxDisposedReason.Request)]
+    [InlineData(MailboxDisposedReason.Unknown)]
     public async Task Closed_WithoutOnTimeout_FailsPermanently_NamingTheStageAndItsTimeout(MailboxDisposedReason reason)
     {
         var task = new ArchivingTask();
