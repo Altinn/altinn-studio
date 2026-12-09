@@ -2080,6 +2080,228 @@ public class DataClientTests
         result.Response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
     }
 
+    [Fact]
+    public async Task PrepareInstanceMutation_PostsTheWritesAtTheVersionsRead_AndReadsThePreparedInstance()
+    {
+        Guid instanceGuid = Guid.Parse("3fbf6371-f8ba-4c09-a292-f732d6bf2346");
+        Guid preparedId = Guid.Parse("6d2b8f0e-7c1a-4b8e-9e1f-2a3b4c5d6e7f");
+        Guid createdId = Guid.Parse("c0ffee00-0000-4000-8000-000000000001");
+        HttpRequestMessage? platformRequest = null;
+        string? requestBody = null;
+        await using var fixture = Fixture.Create(
+            async (request, cancellationToken) =>
+            {
+                platformRequest = request;
+                requestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                return new HttpResponseMessage
+                {
+                    StatusCode = HttpStatusCode.Created,
+                    Content = new StringContent(
+                        $$"""
+                        {
+                          "id": "{{preparedId}}",
+                          "expires": "2026-12-09T12:02:00Z",
+                          "createdDataElementIds": ["{{createdId}}"],
+                          "instance": { "id": "123/{{instanceGuid}}", "data": [{ "id": "{{createdId}}" }] },
+                          "signDocument": null
+                        }
+                        """,
+                        Encoding.UTF8,
+                        "application/json"
+                    ),
+                };
+            }
+        );
+        var prepare = new StorageInstanceMutationPrepareRequest
+        {
+            CreateDataElements = [],
+            UpdateDataElements = [],
+            DeleteDataElements = [],
+            DataValues = new Dictionary<string, string?> { ["status"] = "paid" },
+            PresentationTexts = [],
+        };
+
+        PreparedInstanceMutation prepared = await ((IInstanceMutationClient)fixture.DataClient).PrepareInstanceMutation(
+            123,
+            instanceGuid,
+            prepare,
+            new Dictionary<string, StorageInstanceMutationContent>(),
+            StorageAuthenticationMethod.CurrentUser(),
+            new StorageWritePreconditions(ProcessStateVersion: 2, InstanceVersion: 4),
+            CancellationToken.None
+        );
+
+        AssertHttpRequest(
+            platformRequest,
+            new Uri($"{ApiStorageEndpoint}instances/123/{instanceGuid}/mutations/prepare", UriKind.RelativeOrAbsolute),
+            HttpMethod.Post
+        );
+        Assert.Equal("4", Assert.Single(platformRequest.Headers.GetValues("If-Instance-Version-Match")));
+        Assert.Equal("2", Assert.Single(platformRequest.Headers.GetValues("If-Process-State-Version-Match")));
+        Assert.False(platformRequest.Headers.Contains("Idempotency-Key"));
+        var requestJson = Newtonsoft.Json.Linq.JObject.Parse(requestBody!);
+        Assert.Equal("paid", requestJson["dataValues"]?["status"]?.ToObject<string>());
+        Assert.Equal(preparedId, prepared.Id);
+        Assert.Equal(new DateTimeOffset(2026, 12, 9, 12, 2, 0, TimeSpan.Zero), prepared.Expires);
+        Assert.Equal([createdId], prepared.CreatedDataElementIds);
+        Assert.Equal(createdId.ToString(), Assert.Single(prepared.Instance.Data).Id);
+    }
+
+    [Fact]
+    public async Task CommitPreparedInstanceMutation_SendsNothingButTheCommitAndTheClaim_AsTheServiceOwner()
+    {
+        Guid instanceGuid = Guid.Parse("3fbf6371-f8ba-4c09-a292-f732d6bf2346");
+        Guid preparedId = Guid.Parse("6d2b8f0e-7c1a-4b8e-9e1f-2a3b4c5d6e7f");
+        HttpRequestMessage? platformRequest = null;
+        string? requestBody = null;
+        await using var fixture = Fixture.Create(
+            async (request, cancellationToken) =>
+            {
+                platformRequest = request;
+                requestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                var response = new HttpResponseMessage
+                {
+                    StatusCode = HttpStatusCode.OK,
+                    Content = new StringContent(
+                        $$"""{ "instance": { "id": "123/{{instanceGuid}}", "data": [] }, "replayed": true }""",
+                        Encoding.UTF8,
+                        "application/json"
+                    ),
+                };
+                response.Headers.Add("Instance-Version", "5");
+                response.Headers.Add("Process-State-Version", "3");
+                return response;
+            }
+        );
+
+        InstanceMutationWithStorageMetadata result = await (
+            (IInstanceMutationClient)fixture.DataClient
+        ).CommitPreparedInstanceMutation(
+            123,
+            instanceGuid,
+            new StorageInstanceMutationCommitPreparedRequest
+            {
+                ExpectedProcessStatus = ProcessStatus.Idle,
+                CommitPrepared = new StorageInstanceMutationCommitPrepared
+                {
+                    Id = preparedId,
+                    ProcessStatus = ProcessStatus.Processing,
+                },
+            },
+            new StorageWritePreconditions(ProcessStateVersion: 2, InstanceVersion: 4, IdempotencyKey: "step"),
+            CancellationToken.None
+        );
+
+        AssertHttpRequest(
+            platformRequest,
+            new Uri($"{ApiStorageEndpoint}instances/123/{instanceGuid}/mutations", UriKind.RelativeOrAbsolute),
+            HttpMethod.Post,
+            expectedAuth: _testTokens.ServiceOwnerToken
+        );
+        Assert.Equal("step", Assert.Single(platformRequest.Headers.GetValues("Idempotency-Key")));
+        var requestJson = Newtonsoft.Json.Linq.JObject.Parse(requestBody!);
+        Assert.Equal(["expectedProcessStatus", "commitPrepared"], requestJson.Properties().Select(p => p.Name));
+        Assert.Equal(preparedId, requestJson["commitPrepared"]?["id"]?.ToObject<Guid>());
+        Assert.Equal("processing", requestJson["commitPrepared"]?["processStatus"]?.ToObject<string>());
+        Assert.Equal("idle", requestJson["expectedProcessStatus"]?.ToObject<string>());
+        Assert.Equal(new StorageVersionMetadata(InstanceVersion: 5, ProcessStateVersion: 3), result.Metadata);
+        Assert.True(result.Replayed);
+    }
+
+    /// <summary>
+    /// A Storage without prepared mutations ignores the commit and answers 204 or 400, so only a 200 has committed.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, null, typeof(PlatformHttpException))]
+    [InlineData(HttpStatusCode.BadRequest, "invalid_mutation_request", typeof(PlatformHttpException))]
+    [InlineData(HttpStatusCode.NotFound, "instance_not_found", typeof(PlatformHttpException))]
+    [InlineData(HttpStatusCode.NotFound, "prepared_mutation_not_found", typeof(StoragePreparedMutationGoneException))]
+    [InlineData(HttpStatusCode.Gone, "prepared_mutation_expired", typeof(StoragePreparedMutationGoneException))]
+    [InlineData(HttpStatusCode.Conflict, "process_status_conflict", typeof(StorageProcessStatusConflictException))]
+    public async Task CommitPreparedInstanceMutation_WithAnAnswerOtherThan200_Throws(
+        HttpStatusCode status,
+        string? type,
+        Type expected
+    )
+    {
+        await using var fixture = Fixture.Create(
+            (_, _) =>
+                Task.FromResult(
+                    new HttpResponseMessage
+                    {
+                        StatusCode = status,
+                        Content = type is null
+                            ? null
+                            : new StringContent(
+                                $$"""{ "type": "{{type}}" }""",
+                                Encoding.UTF8,
+                                "application/problem+json"
+                            ),
+                    }
+                )
+        );
+
+        Exception exception = await Assert.ThrowsAnyAsync<Exception>(() =>
+            ((IInstanceMutationClient)fixture.DataClient).CommitPreparedInstanceMutation(
+                123,
+                Guid.NewGuid(),
+                new StorageInstanceMutationCommitPreparedRequest
+                {
+                    ExpectedProcessStatus = ProcessStatus.Idle,
+                    CommitPrepared = new StorageInstanceMutationCommitPrepared { Id = Guid.NewGuid() },
+                },
+                new StorageWritePreconditions(InstanceVersion: 4, IdempotencyKey: "step"),
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal(expected, exception.GetType());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, false)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    public async Task DiscardPreparedInstanceMutation_DeletesIt(HttpStatusCode status, bool throws)
+    {
+        Guid instanceGuid = Guid.Parse("3fbf6371-f8ba-4c09-a292-f732d6bf2346");
+        Guid preparedId = Guid.Parse("6d2b8f0e-7c1a-4b8e-9e1f-2a3b4c5d6e7f");
+        HttpRequestMessage? platformRequest = null;
+        await using var fixture = Fixture.Create(
+            (request, _) =>
+            {
+                platformRequest = request;
+                return Task.FromResult(new HttpResponseMessage { StatusCode = status });
+            }
+        );
+
+        Task discard = ((IInstanceMutationClient)fixture.DataClient).DiscardPreparedInstanceMutation(
+            123,
+            instanceGuid,
+            preparedId,
+            StorageAuthenticationMethod.ServiceOwner(),
+            CancellationToken.None
+        );
+
+        if (throws)
+        {
+            await Assert.ThrowsAsync<PlatformHttpException>(() => discard);
+        }
+        else
+        {
+            await discard;
+        }
+
+        AssertHttpRequest(
+            platformRequest,
+            new Uri(
+                $"{ApiStorageEndpoint}instances/123/{instanceGuid}/mutations/prepared/{preparedId}",
+                UriKind.RelativeOrAbsolute
+            ),
+            HttpMethod.Delete,
+            expectedAuth: _testTokens.ServiceOwnerToken
+        );
+    }
+
     private static void AssertHttpRequest(
         [NotNull] HttpRequestMessage? actual,
         Uri expectedUri,
