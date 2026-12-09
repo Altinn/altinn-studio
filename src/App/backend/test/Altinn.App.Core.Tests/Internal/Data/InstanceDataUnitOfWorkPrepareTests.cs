@@ -254,6 +254,31 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
         Assert.Equal("invalid", Assert.Single(final.Group ?? []).Value);
     }
 
+    /// <summary>
+    /// What the request changed before the cleanup is what the user has, so the view shows it rather than what Storage
+    /// had.
+    /// </summary>
+    [Fact]
+    public async Task UserView_ShowsWhatTheRequestChangedBeforeTheCleanup()
+    {
+        await using Setup setup = await Setup.Create(
+            new GroupModel { Group = [new GroupRow { HideRow = true, Value = "hidden" }] }
+        );
+        InstanceDataUnitOfWork data = setup.Data;
+        IServiceProvider provider = setup.Provider;
+        var model = (GroupModel)await data.GetFormData(data.Instance.Data.Single());
+        model.Group?.Add(new GroupRow { Value = "invalid" });
+
+        Dictionary<Guid, ReadOnlyMemory<byte>> userFormData = data.GetChangedFormData();
+        await provider.GetRequiredService<TaskFormDataFinalizer>().Finalize(data, TaskId);
+        (_, InstanceDataUnitOfWork userView) = await data.Prepare(userFormData, CancellationToken.None);
+        List<ValidationIssueWithSource> issues = await provider
+            .GetRequiredService<IValidationService>()
+            .ValidateInstanceAtTask(userView, TaskId, ignoredValidators: null, onlyIncrementalValidators: null, null);
+
+        Assert.Equal("group[1].value", Assert.Single(issues, issue => issue.Code == "invalid").Field);
+    }
+
     [Fact]
     public async Task Prepare_WithNothingChanged_PreparesNothing()
     {
