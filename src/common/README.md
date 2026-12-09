@@ -24,37 +24,13 @@ paths it knows about.
 Because the App backend compiles the .NET source files directly, they cannot rely on implicit or global usings from
 the project. Build the App backend as well as the project when you change them.
 
-A type compiled that way would become public API of the app library, which apps then depend on. So a type in
-`Altinn.Studio.Common` or `Altinn.Studio.Common.Telemetry` is public only in its own project, and internal in any
-other assembly that compiles its source. Declare a public type this way:
+A type compiled that way would become public API of the app library, which apps then depend on. So a type in the .NET
+projects here is public only in its own project, and internal in any other assembly that compiles its source. Declare
+a new type as the types beside it are declared.
 
-```csharp
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed class AppName
-```
-
-A project that compiles the source imports
-[Altinn.Studio.Common.Sources.props](dotnet/Altinn.Studio.Common.Sources.props) and turns on the parts it needs,
-rather than naming files itself:
-
-```xml
-<PropertyGroup>
-  <AltinnStudioCommonDomain>true</AltinnStudioCommonDomain>
-</PropertyGroup>
-<Import Project="../../../../common/dotnet/Altinn.Studio.Common.Sources.props" />
-```
-
-Two assemblies that see each other's internals, as `Altinn.App.Api` sees those of `Altinn.App.Core`, cannot both
-compile the same part.
-
-The domain model must also compile in the App backend's analyzers, which are `netstandard2.0` with C# 12 and without
-the `!` operator.
-[Altinn.Studio.Common.NetStandard](dotnet/Altinn.Studio.Common.NetStandard/Altinn.Studio.Common.NetStandard.csproj)
-compiles it the same way, so build that project when you change the domain model.
+A project compiles the source through [Altinn.Studio.Common.Sources.props](dotnet/Altinn.Studio.Common.Sources.props)
+rather than naming files itself. Two assemblies that see each other's internals, as `Altinn.App.Api` sees those of
+`Altinn.App.Core`, cannot both compile the same part.
 
 Keep each package focused, with a small public surface and explicit dependencies. Use the project boundaries of each
 stack rather than a general utilities package.
