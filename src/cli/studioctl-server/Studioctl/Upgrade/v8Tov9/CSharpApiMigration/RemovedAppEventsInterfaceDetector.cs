@@ -8,6 +8,11 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// <c>IProcessEnd</c> (see <see cref="RemovedProcessEndInterfaceDetector"/>), so this only reports the usages
 /// a developer must port by hand, including the DI registrations.
 /// </summary>
+/// <remarks>
+/// Unlike <c>IProcessEnd</c>, v8 called <c>OnEndAppEvent</c> before it saved the ended process, so an
+/// exception from it stopped the process from ending. <c>IOnProcessEndedHandler</c> runs after the save and
+/// cannot, which is why the report sends such checks to the handlers of the task that leads to the end event.
+/// </remarks>
 internal sealed class RemovedAppEventsInterfaceDetector
 {
     private static readonly IReadOnlySet<string> _removedTypes = new HashSet<string>(StringComparer.Ordinal)
@@ -19,7 +24,11 @@ internal sealed class RemovedAppEventsInterfaceDetector
     private const string Summary =
         "The removed IAppEvents interface is used by this app and must be ported by hand. Version 9 never calls it. "
         + "Move what OnEndAppEvent does to an IOnProcessEndedHandler in Altinn.App.Core.Features.Process, which runs "
-        + "after the ended process is saved, however the process ended. Put the logic in Execute(context); read and "
+        + "after the ended process is saved, however the process ended. In version 8 an exception from "
+        + "OnEndAppEvent stopped the process from ending. A failing IOnProcessEndedHandler cannot: it leaves the "
+        + "ended instance processing until it is resumed. Move a check that must stop the process from ending to "
+        + "the IOnTaskEndingHandler of the task that leads to the end event, or to that task's "
+        + "IOnTaskAbandoningHandler when a rejection ends the process. Put the logic in Execute(context); read and "
         + "write instance data via context.InstanceDataMutator instead of IDataClient/IInstanceClient (the Instance "
         + "object is no longer passed in, and there is no HttpContext); return a HandlerResult "
         + "(Success/FailedRetryable/FailedPermanent); register only one IOnProcessEndedHandler; "

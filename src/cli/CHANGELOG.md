@@ -11,7 +11,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- `studioctl app upgrade v9` reports each use of `IAppEvents`, which version 9 removes, and says how to move the code to an `IOnProcessEndedHandler`. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
+- `studioctl app upgrade v9` reports each use of `IAppEvents`, which version 9 removes, and says which version 9 handler the code moves to. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
 
 ### Fixed
 

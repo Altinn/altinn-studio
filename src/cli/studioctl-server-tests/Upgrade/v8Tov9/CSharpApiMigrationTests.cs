@@ -180,6 +180,10 @@ public sealed class CSharpApiMigrationTests : IDisposable
 
         Assert.NotEmpty(result.Todos);
         Assert.Contains(Summaries(result), s => s.Contains("IOnProcessEndedHandler"));
+        Assert.Contains(
+            Summaries(result),
+            s => s.Contains("IOnTaskEndingHandler") && s.Contains("IOnTaskAbandoningHandler")
+        );
         Assert.Contains(Locations(result), w => w.Contains("MyAppEvents.cs") && w.Contains("MyAppEvents : IAppEvents"));
         Assert.Contains(Locations(result), w => w.Contains("Program.cs") && w.Contains("IAppEvents"));
     }
