@@ -371,12 +371,14 @@ same check.
 The rest of this section is about a pod that reads the state's contract version. It runs every step, and a command it
 does not have fails permanently.
 
-A step names its pipeline item by position, so reshaping a pipeline in flight is the same problem. For the built-in
-service tasks, raising the contract version keeps older pods off a reshaped pipeline. A newer pod still runs an older
-plan by position, so a version keeps the meaning of every position of a built-in pipeline and adds a stage only after
-the existing ones. `WorkflowContractTests` checks this against the snapshots of earlier versions. For an app's own
-service tasks the [authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app
-developer, and the app does not guard against it. Names would not help either, since a redeploy can change what a stage does.
+A step names its pipeline item by position, so reshaping a pipeline in flight is the same problem. A raised contract
+version would keep older pods off a reshaped pipeline, but not newer ones. A newer pod runs an older plan by position,
+and when it runs a step again after an older pod's response was lost, its pipeline's length decides whether a stage
+or the next process step follows. An appended stage would have both enqueued. A built-in pipeline therefore keeps its
+shape in every version, and `WorkflowContractTests` compares it with the snapshots of earlier versions. For an app's
+own service tasks the [authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the
+app developer, and the app does not guard against it. Names would not help either, since a redeploy can change what a
+stage does.
 
 - A step whose item no longer fits fails permanently with a code that names the index. It never moves to a neighboring
   item, which could read another stage's message.

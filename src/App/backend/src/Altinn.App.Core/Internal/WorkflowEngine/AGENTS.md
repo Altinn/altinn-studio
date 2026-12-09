@@ -4,9 +4,11 @@
   workflow is enqueued with. Workflows already in flight still carry what the previous version wrote, as
   [in-flight workflows](../../../../docs/workflow-engine-integration.md#in-flight-workflows) explains.
 - When such a change is one a pod on the previous version cannot run or would drop, raise `WorkflowContract.Version`
-  in the same change. The same goes for the stages of a built-in service task, but a raised version does not let you
-  move, insert or remove one: a newer pod still runs an older plan by position, so add a stage only after the
-  existing ones.
+  in the same change.
+- Leave the stages of a built-in service task as they are, also with a raised version. A newer pod runs an older plan
+  by position, and when it runs a step again after an older pod's response was lost, its pipeline's length decides
+  whether a stage or the next process step follows. An appended stage would have both enqueued. Changing a built-in
+  pipeline first needs each step to carry the pipeline it was planned with.
 - `WorkflowContractTests` and `FiksArkivServiceTaskTest` fail on a change to the shapes they capture until you decide,
   and `WorkflowContractTests` compares the built-in pipelines with the snapshots of earlier versions. They do not
   capture which steps a transition plans or in what order, nor a change of meaning under the same shape, so decide

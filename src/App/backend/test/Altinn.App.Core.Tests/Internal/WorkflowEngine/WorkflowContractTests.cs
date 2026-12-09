@@ -60,11 +60,13 @@ public class WorkflowContractTests
     }
 
     /// <summary>
-    /// A pod on this version runs the steps an earlier version planned, and finds a built-in service task's stage by
-    /// its position. Every stage of an earlier version therefore keeps its position and what it runs.
+    /// A pod on this version runs the steps an earlier version planned. It finds a built-in service task's stage by
+    /// position, and when it runs a step again after the earlier pod's response was lost, the pipeline's length
+    /// decides whether a stage or the next process step follows. An appended stage would have both enqueued. A
+    /// built-in pipeline therefore keeps its shape in every version.
     /// </summary>
     [Fact]
-    public void BuiltInServiceTaskPipelines_KeepEveryStageOfEarlierVersionsAtItsPosition()
+    public void BuiltInServiceTaskPipelines_MatchEveryEarlierVersion()
     {
         JsonObject current = BuiltInServiceTaskPipelines();
         for (int earlier = 1; earlier < WorkflowContract.Version; earlier++)
@@ -79,15 +81,10 @@ public class WorkflowContractTests
                     current.TryGetPropertyValue(taskType, out JsonNode? currentStages),
                     $"Workflow contract version {earlier} has the built-in service task '{taskType}', and this version does not."
                 );
-                JsonArray before = Assert.IsType<JsonArray>(stages);
-                JsonArray now = Assert.IsType<JsonArray>(currentStages);
-                for (int position = 0; position < before.Count; position++)
-                {
-                    Assert.True(
-                        JsonNode.DeepEquals(before[position], now.ElementAtOrDefault(position)),
-                        $"Item {position} of the '{taskType}' pipeline was {before[position]?.ToJsonString()} in workflow contract version {earlier} and is {now.ElementAtOrDefault(position)?.ToJsonString() ?? "gone"} now. Add a stage only after the existing ones."
-                    );
-                }
+                Assert.True(
+                    JsonNode.DeepEquals(stages, currentStages),
+                    $"The '{taskType}' pipeline was {stages?.ToJsonString()} in workflow contract version {earlier} and is {currentStages?.ToJsonString()} now. A built-in pipeline keeps its shape in every version, since steps from an earlier version still run on this one."
+                );
             }
         }
     }

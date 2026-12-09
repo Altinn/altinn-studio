@@ -31,11 +31,13 @@ public class FiksArkivServiceTaskTest
     private static readonly DateTimeOffset _executionReferenceTime = DateTimeOffset.Parse("2026-05-17T10:15:30+02:00");
 
     /// <summary>
-    /// Part of the workflow contract that <c>WorkflowContractTests</c> in the Core tests keeps a snapshot of. A step
-    /// names its stage by position, so a pod on the previous library version runs the stage it has there.
+    /// Part of the workflow contract that <c>WorkflowContractTests</c> in the Core tests keeps a snapshot of. Like the
+    /// pipelines that test covers, it keeps this shape in every contract version: a step names its stage by position,
+    /// and the pipeline's length decides what follows a step that runs again on another version. Do not change the
+    /// expectation to match a changed pipeline.
     /// </summary>
     [Fact]
-    public void Pipeline_MatchesTheWorkflowContract()
+    public void Pipeline_KeepsItsShapeInEveryWorkflowContractVersion()
     {
         Assert.Equal(
             """

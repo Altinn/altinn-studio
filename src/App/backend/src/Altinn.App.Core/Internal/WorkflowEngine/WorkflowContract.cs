@@ -25,8 +25,9 @@ internal static class WorkflowContract
     /// <summary>
     /// The version this library writes, and the highest it reads. Raise it in the change that makes the library plan or
     /// write something a pod on the previous version cannot run or would drop: a new command, a changed command
-    /// payload, changed callback state, or a reshaped built-in service task. <c>WorkflowContractTests</c> fails when
-    /// their shape changes, and a change of meaning under the same shape needs the same decision without it.
+    /// payload or changed callback state. <c>WorkflowContractTests</c> fails when their shape changes, and a change of
+    /// meaning under the same shape needs the same decision without it. A built-in service task's pipeline keeps its
+    /// shape in every version, so raising the version does not allow changing one.
     /// </summary>
     public const int Version = 1;
 

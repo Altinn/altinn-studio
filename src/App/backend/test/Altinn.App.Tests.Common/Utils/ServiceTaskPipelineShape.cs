@@ -6,8 +6,8 @@ namespace Altinn.App.Tests.Common.Utils;
 
 /// <summary>
 /// The shape of a built-in service task's pipeline, for the snapshots that guard the workflow contract. A step names
-/// its pipeline item by position, so a pod runs whatever its own version has at that position. Inserting, removing
-/// or reordering a stage changes this shape, and an older pod would run the wrong stage.
+/// its pipeline item by position, so a pod runs whatever its own version has at that position, and the pipeline's
+/// length decides what follows the step. Any change of stages changes this shape.
 /// </summary>
 public static class ServiceTaskPipelineShape
 {
