@@ -162,7 +162,7 @@ public class PublishedAppsCountJobTests
     }
 
     [Fact]
-    public async Task Execute_ShouldRemoveCountsOlderThanThreeYearsAndAppNamesOlderThanThirtyDays()
+    public async Task Execute_ShouldRemoveCountsOlderThanTenYearsAndAppNamesOlderThanThirtyDays()
     {
         SetupOrgs("skd");
         SetupEnvironments("skd", "tt02");
@@ -171,7 +171,7 @@ public class PublishedAppsCountJobTests
         await CreateJob().Execute(CreateContext());
 
         _repository.Verify(r =>
-            r.RemoveOldData(new DateOnly(2023, 12, 3), new DateOnly(2026, 11, 3), It.IsAny<CancellationToken>())
+            r.RemoveOldData(new DateOnly(2016, 12, 3), new DateOnly(2026, 11, 3), It.IsAny<CancellationToken>())
         );
     }
 
