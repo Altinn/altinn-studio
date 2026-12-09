@@ -643,29 +643,23 @@ public class ProcessNextRequestFactoryTests
         Assert.DoesNotContain(ProcessingStatusAcquirer.Key, ExtractCommandKeys(dependent));
     }
 
-    /// <summary>
-    /// The request waits for the acquire, so it retries soon, and no longer than Storage keeps a prepared mutation.
-    /// </summary>
     // How long Storage keeps a prepared mutation.
     private static readonly TimeSpan _preparedMutationLifetime = TimeSpan.FromMinutes(2);
 
-    private static readonly TransitionCommit _anyCommit = new(
-        PreparedMutationId: null,
-        RequestFinalizedTask: true,
-        new DateTimeOffset(2026, 12, 9, 12, 0, 25, TimeSpan.Zero)
-    );
+    private static readonly TransitionCommit _anyCommit = new(Prepared: null, RequestFinalizedTask: true);
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CreateAcquire_WithACommit_CarriesItsDeadlineAndRetriesWithinIt(bool prepared)
+    /// <summary>
+    /// The request waits for the acquire of what it prepared, so it retries soon, and no longer than Storage keeps a
+    /// prepared mutation.
+    /// </summary>
+    [Fact]
+    public async Task CreateAcquire_ForAPreparedTransition_CarriesItsDeadlineAndRetriesWithinIt()
     {
         var factory = CreateFactory();
         var transition = CreateTaskToTaskTransition();
         var instance = new Instance { Id = TestInstance.Id, Process = transition.OldProcessState };
-        var commit = new TransitionCommit(
-            prepared ? Guid.Parse("6d2b8f0e-7c1a-4b8e-9e1f-2a3b4c5d6e7f") : null,
-            RequestFinalizedTask: true,
+        var prepared = new PreparedMutationCommit(
+            Guid.Parse("6d2b8f0e-7c1a-4b8e-9e1f-2a3b4c5d6e7f"),
             new DateTimeOffset(2026, 12, 9, 12, 0, 25, TimeSpan.Zero)
         );
 
@@ -675,28 +669,71 @@ public class ProcessNextRequestFactoryTests
             SignedTestState,
             "acquire-key",
             language: null,
-            commit
+            new TransitionCommit(prepared, RequestFinalizedTask: true)
         );
 
         StepRequest step = Assert.Single(Assert.Single(acquire.Request.Workflows).Steps);
-        AppCommandData? command = JsonSerializer.Deserialize<AppCommandData>(
-            step.Command.Data ?? throw new InvalidOperationException("The step has no command data.")
-        );
-        Assert.NotNull(command);
-        Assert.Equal(ProcessingStatusAcquirer.Key, command.CommandKey);
-        var payload = Assert.IsAssignableFrom<AcquireProcessingStatusPayload>(
-            CommandPayloadSerializer.Deserialize<CommandRequestPayload>(command.Payload)
-        );
-        Assert.Equal(commit.Deadline, payload.Deadline);
+        var payload = Assert.IsType<PreparedTransitionAcquirePayload>(AcquirePayload(step));
+        Assert.Equal(prepared.MutationId, payload.PreparedMutationId);
+        Assert.Equal(prepared.Deadline, payload.Deadline);
         Assert.True(payload.RequestFinalizedTask);
-        Assert.Equal(commit.PreparedMutationId, (payload as PreparedTransitionAcquirePayload)?.PreparedMutationId);
-        Assert.Equal(prepared, payload is PreparedTransitionAcquirePayload);
         Assert.Equal(JsonSerializer.Serialize(transition), JsonSerializer.Serialize(payload.ProcessStateChange));
         Assert.NotNull(step.RetryStrategy);
         Assert.Equivalent(ProcessingStatusAcquirer.StepOptions.RetryStrategy?.ToRetryStrategy(), step.RetryStrategy);
         // The acquire retries past the deadline, to discard what the request prepared, but not past Storage's expiry.
         Assert.True(ProcessingStatusAcquirer.CommitWindow < step.RetryStrategy.MaxDuration);
         Assert.True(step.RetryStrategy.MaxDuration <= _preparedMutationLifetime);
+    }
+
+    /// <summary>
+    /// With nothing prepared the acquire has no deadline, and retries as the claim that starts any other chain does.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateAcquire_WithNothingPrepared_ClaimsWithoutADeadline(bool requestFinalizedTask)
+    {
+        var factory = CreateFactory();
+        var transition = CreateTaskToTaskTransition();
+        var instance = new Instance { Id = TestInstance.Id, Process = transition.OldProcessState };
+
+        var acquire = await factory.CreateAcquire(
+            instance,
+            transition,
+            SignedTestState,
+            "acquire-key",
+            language: null,
+            new TransitionCommit(Prepared: null, requestFinalizedTask)
+        );
+        var chain = await factory.CreateChainInitiating(instance, transition, "chain-key", SignedTestState);
+
+        StepRequest step = Assert.Single(Assert.Single(acquire.Request.Workflows).Steps);
+        AcquireProcessingStatusPayload payload = AcquirePayload(step);
+        Assert.IsNotType<PreparedTransitionAcquirePayload>(payload);
+        Assert.Equal(requestFinalizedTask, payload.RequestFinalizedTask);
+        StepRequest chainClaim = chain
+            .Request.Workflows.SelectMany(workflow => workflow.Steps)
+            .First(candidate => CommandKey(candidate) == ProcessingStatusAcquirer.Key);
+        Assert.Equivalent(chainClaim.RetryStrategy, step.RetryStrategy);
+    }
+
+    private static string? CommandKey(StepRequest step) =>
+        JsonSerializer
+            .Deserialize<AppCommandData>(
+                step.Command.Data ?? throw new InvalidOperationException("The step has no command data.")
+            )
+            ?.CommandKey;
+
+    private static AcquireProcessingStatusPayload AcquirePayload(StepRequest step)
+    {
+        AppCommandData command =
+            JsonSerializer.Deserialize<AppCommandData>(
+                step.Command.Data ?? throw new InvalidOperationException("The step has no command data.")
+            ) ?? throw new InvalidOperationException("The step has no command.");
+        Assert.Equal(ProcessingStatusAcquirer.Key, command.CommandKey);
+        return Assert.IsAssignableFrom<AcquireProcessingStatusPayload>(
+            CommandPayloadSerializer.Deserialize<CommandRequestPayload>(command.Payload)
+        );
     }
 
     /// <summary>

@@ -769,15 +769,7 @@ internal class ProcessEngine : IProcessEngine
             };
         }
 
-        var prepared = new PreparedTransition(
-            userView,
-            data,
-            new TransitionCommit(
-                preparedMutation?.Id,
-                RequestFinalizedTask: endsTask,
-                _timeProvider.GetUtcNow() + ProcessingStatusAcquirer.CommitWindow
-            )
-        );
+        var prepared = new PreparedTransition(userView, data, preparedMutation?.Id, RequestFinalizedTask: endsTask);
         if (validate && await GetValidationError(prepared.UserView, currentTaskId, language) is { } validationError)
         {
             await DiscardPrepared(prepared);
@@ -793,7 +785,7 @@ internal class ProcessEngine : IProcessEngine
     /// </summary>
     private async Task DiscardPrepared(PreparedTransition prepared)
     {
-        if (prepared.Commit.PreparedMutationId is not { } preparedMutationId)
+        if (prepared.PreparedMutationId is not { } preparedMutationId)
         {
             return;
         }
@@ -817,11 +809,13 @@ internal class ProcessEngine : IProcessEngine
     /// </summary>
     /// <param name="UserView">The instance with the form data as the user has it, and what the prepare adds.</param>
     /// <param name="Committed">The instance and its data as the acquire commits them.</param>
-    /// <param name="Commit">What the acquire commits, and until when.</param>
+    /// <param name="PreparedMutationId">The mutation the request prepared in Storage, or null when it had no changes.</param>
+    /// <param name="RequestFinalizedTask">Whether the request made the ending task's form data final.</param>
     private sealed record PreparedTransition(
         InstanceDataUnitOfWork UserView,
         InstanceDataUnitOfWork Committed,
-        TransitionCommit Commit
+        Guid? PreparedMutationId,
+        bool RequestFinalizedTask
     );
 
     private async Task<ProcessChangeResult?> GetValidationError(
@@ -1215,12 +1209,22 @@ internal class ProcessEngine : IProcessEngine
         // The workflow goes on from the data as the acquire commits it, at the versions the acquire expects.
         string state = await _workflowCallbackStateService.CaptureState(committed);
 
+        // The deadline starts as the acquire is enqueued, so slow validation does not use it up.
+        var commit = new TransitionCommit(
+            prepared.PreparedMutationId is { } preparedMutationId
+                ? new PreparedMutationCommit(
+                    preparedMutationId,
+                    _timeProvider.GetUtcNow() + ProcessingStatusAcquirer.CommitWindow
+                )
+                : null,
+            prepared.RequestFinalizedTask
+        );
         return await _workflowEngineService.EnqueueAndWaitForProcessNext(
             committed.Instance,
             committed.StorageVersions,
             state,
             processStateChange,
-            prepared.Commit,
+            commit,
             language,
             cancellationToken
         );

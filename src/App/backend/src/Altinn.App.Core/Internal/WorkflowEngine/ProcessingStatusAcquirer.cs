@@ -17,12 +17,18 @@ using Altinn.Platform.Storage.Interface.Models;
 namespace Altinn.App.Core.Internal.WorkflowEngine;
 
 /// <summary>
-/// What the acquire of a transition the request prepared commits with its claim, and until when.
+/// What the acquire of process/next's transition commits with its claim.
 /// </summary>
-/// <param name="PreparedMutationId">The mutation the request prepared in Storage, or null when it had no changes.</param>
+/// <param name="Prepared">The mutation the request prepared in Storage, or null when it had no changes.</param>
 /// <param name="RequestFinalizedTask">Whether the request made the ending task's form data final.</param>
+internal sealed record TransitionCommit(PreparedMutationCommit? Prepared, bool RequestFinalizedTask);
+
+/// <summary>
+/// A mutation the request prepared in Storage, which the acquire commits with its claim until the deadline.
+/// </summary>
+/// <param name="MutationId">The prepared mutation's id.</param>
 /// <param name="Deadline">When the acquire gives up, so the request can still answer that nothing changed.</param>
-internal sealed record TransitionCommit(Guid? PreparedMutationId, bool RequestFinalizedTask, DateTimeOffset Deadline);
+internal sealed record PreparedMutationCommit(Guid MutationId, DateTimeOffset Deadline);
 
 /// <summary>
 /// Claims processing ownership and enqueues the transition from the workflow's signed snapshot.
@@ -32,14 +38,14 @@ internal sealed class ProcessingStatusAcquirer
     internal const string Key = "AcquireProcessingStatus";
 
     /// <summary>
-    /// How long after the prepare the acquire commits. The request waits for it, and Storage keeps a prepared mutation
-    /// for two minutes.
+    /// How long after it is enqueued the acquire of a prepared transition commits. The request waits for it, and Storage
+    /// keeps a prepared mutation for two minutes after the prepare.
     /// </summary>
     internal static readonly TimeSpan CommitWindow = TimeSpan.FromSeconds(25);
 
     /// <summary>
-    /// The retries of an acquire with a deadline: soon, since the request waits, and no longer than Storage keeps a
-    /// prepared mutation.
+    /// The retries of the acquire of a prepared transition: soon, since the request waits, and no longer than Storage
+    /// keeps a prepared mutation.
     /// </summary>
     internal static readonly ProcessStepOptions StepOptions = new()
     {
@@ -119,21 +125,12 @@ internal sealed class ProcessingStatusAcquirer
             InstanceVersion: callbackState.InstanceVersion,
             IdempotencyKey: payload.StepId.ToString()
         );
-        // Past the deadline the request no longer waits for the acquire, so it only takes on what an earlier attempt
-        // of this step committed, whose answer was lost, and otherwise completes without a transition.
-        bool pastDeadline = acquirePayload?.Deadline is { } deadline && _timeProvider.GetUtcNow() > deadline;
         ServiceResult<InstanceMutationWithStorageMetadata, ProcessingStatusAcquisition.Abandoned> committed;
         try
         {
             committed = acquirePayload is PreparedTransitionAcquirePayload prepared
-                ? await CommitPrepared(
-                    instanceId,
-                    prepared.PreparedMutationId,
-                    pastDeadline,
-                    preconditions,
-                    cancellationToken
-                )
-                : await Claim(instanceId, process, pastDeadline, preconditions, cancellationToken);
+                ? await CommitPrepared(instanceId, prepared, preconditions, cancellationToken)
+                : await Claim(instanceId, process, preconditions, cancellationToken);
         }
         catch (PlatformHttpException exception) when (StorageInstanceMoved.Is(exception))
         {
@@ -208,14 +205,11 @@ internal sealed class ProcessingStatusAcquirer
     }
 
     /// <summary>
-    /// Claims the instance. Past the deadline the claim expects the instance to be processing already, so Storage only
-    /// replays an earlier attempt's claim, and otherwise refuses it with a process status conflict: it checks the
-    /// idempotency key before the process status.
+    /// Claims the instance, which Storage replays for a retry of the step.
     /// </summary>
-    private async Task<ServiceResult<InstanceMutationWithStorageMetadata, ProcessingStatusAcquisition.Abandoned>> Claim(
+    private Task<InstanceMutationWithStorageMetadata> Claim(
         InstanceIdentifier instanceId,
         ProcessState process,
-        bool pastDeadline,
         StorageWritePreconditions preconditions,
         CancellationToken cancellationToken
     )
@@ -223,46 +217,37 @@ internal sealed class ProcessingStatusAcquirer
         // Storage replaces the whole process; version fences protect this snapshot copy.
         ProcessState processingState = process.Copy();
         processingState.Status = ProcessStatus.Processing;
-        try
-        {
-            return await _mutationClient.CommitInstanceMutationWithStorageMetadata(
-                instanceId.InstanceOwnerPartyId,
-                instanceId.InstanceGuid,
-                new StorageInstanceMutationRequest
-                {
-                    ExpectedProcessStatus = pastDeadline ? ProcessStatus.Processing : ProcessStatus.Idle,
-                    ProcessState = new StorageInstanceMutationProcessStateUpdate
-                    {
-                        State = processingState,
-                        Events = [],
-                    },
-                },
-                StorageInstanceMutationContent.None,
-                StorageAuthenticationMethod.ServiceOwner(),
-                preconditions,
-                cancellationToken
-            );
-        }
-        catch (StorageProcessStatusConflictException) when (pastDeadline)
-        {
-            return _deadlinePassed;
-        }
+        return _mutationClient.CommitInstanceMutationWithStorageMetadata(
+            instanceId.InstanceOwnerPartyId,
+            instanceId.InstanceGuid,
+            new StorageInstanceMutationRequest
+            {
+                ExpectedProcessStatus = ProcessStatus.Idle,
+                ProcessState = new StorageInstanceMutationProcessStateUpdate { State = processingState, Events = [] },
+            },
+            StorageInstanceMutationContent.None,
+            StorageAuthenticationMethod.ServiceOwner(),
+            preconditions,
+            cancellationToken
+        );
     }
 
     /// <summary>
-    /// Commits the mutation the request prepared together with the claim. Past the deadline the prepared mutation is
-    /// discarded first, so the commit only replays an earlier attempt's commit, and otherwise finds it gone.
+    /// Commits the mutation the request prepared together with the claim. Past the deadline the request no longer
+    /// waits, so the prepared mutation is discarded first: the commit only replays an earlier attempt's commit, whose
+    /// answer was lost, and otherwise finds it gone.
     /// </summary>
     private async Task<
         ServiceResult<InstanceMutationWithStorageMetadata, ProcessingStatusAcquisition.Abandoned>
     > CommitPrepared(
         InstanceIdentifier instanceId,
-        Guid preparedMutationId,
-        bool pastDeadline,
+        PreparedTransitionAcquirePayload prepared,
         StorageWritePreconditions preconditions,
         CancellationToken cancellationToken
     )
     {
+        Guid preparedMutationId = prepared.PreparedMutationId;
+        bool pastDeadline = _timeProvider.GetUtcNow() > prepared.Deadline;
         if (pastDeadline)
         {
             await _mutationClient.DiscardPreparedInstanceMutation(
@@ -317,7 +302,10 @@ internal sealed class ProcessingStatusAcquirer
             return false;
         }
 
-        if (acquirePayload is PreparedTransitionAcquirePayload prepared && prepared.PreparedMutationId == Guid.Empty)
+        if (
+            acquirePayload is PreparedTransitionAcquirePayload prepared
+            && (prepared.PreparedMutationId == Guid.Empty || prepared.Deadline == default)
+        )
         {
             return false;
         }

@@ -169,7 +169,7 @@ internal sealed class ProcessNextRequestFactory
 
     /// <summary>
     /// Creates the acquire-only workflow for process/next. The acquire commits what <paramref name="commit"/> names
-    /// with its claim, and gives up at its deadline.
+    /// with its claim, and gives up on a prepared mutation at its deadline.
     /// </summary>
     public async Task<WorkflowEnqueueEnvelope> CreateAcquire(
         Instance instance,
@@ -190,21 +190,26 @@ internal sealed class ProcessNextRequestFactory
                 OperationId = $"{PrimaryOperationIdPrefix} Mark instance as processing",
                 Steps =
                 [
-                    CreateStep(
-                        ProcessingStatusAcquirer.Key,
-                        commit.PreparedMutationId is { } preparedMutationId
-                            ? new PreparedTransitionAcquirePayload(processStateChange, preparedMutationId)
+                    commit.Prepared is { } prepared
+                        ? CreateStep(
+                            ProcessingStatusAcquirer.Key,
+                            new PreparedTransitionAcquirePayload(
+                                processStateChange,
+                                prepared.MutationId,
+                                prepared.Deadline
+                            )
                             {
-                                Deadline = commit.Deadline,
-                                RequestFinalizedTask = commit.RequestFinalizedTask,
-                            }
-                            : new AcquireProcessingStatusPayload(processStateChange)
-                            {
-                                Deadline = commit.Deadline,
                                 RequestFinalizedTask = commit.RequestFinalizedTask,
                             },
-                        ProcessingStatusAcquirer.StepOptions
-                    ),
+                            ProcessingStatusAcquirer.StepOptions
+                        )
+                        : CreateStep(
+                            ProcessingStatusAcquirer.Key,
+                            new AcquireProcessingStatusPayload(processStateChange)
+                            {
+                                RequestFinalizedTask = commit.RequestFinalizedTask,
+                            }
+                        ),
                 ],
                 State = state,
             },

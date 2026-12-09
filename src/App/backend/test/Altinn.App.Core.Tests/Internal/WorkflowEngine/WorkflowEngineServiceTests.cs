@@ -135,7 +135,7 @@ public partial class WorkflowEngineServiceTests
                     versions,
                     "state",
                     CreateProcessStateChange(instance),
-                    new TransitionCommit(null, RequestFinalizedTask: true, DateTimeOffset.UtcNow.AddSeconds(25)),
+                    new TransitionCommit(Prepared: null, RequestFinalizedTask: true),
                     language: null
                 )
         );
@@ -408,7 +408,8 @@ public partial class WorkflowEngineServiceTests
 
         string key = WorkflowEngineService.CreateProcessNextIdempotencyKey(
             instance,
-            new StorageVersionMetadata(InstanceVersion: 42, ProcessStateVersion: 7)
+            new StorageVersionMetadata(InstanceVersion: 42, ProcessStateVersion: 7),
+            preparedMutationId: null
         );
 
         Assert.Equal($"process-next-operation-{instanceGuid:N}-42", key);
@@ -430,13 +431,36 @@ public partial class WorkflowEngineServiceTests
         };
         var versions = new StorageVersionMetadata(InstanceVersion: 11, ProcessStateVersion: 3);
 
-        string originalKey = WorkflowEngineService.CreateProcessNextIdempotencyKey(original, versions);
+        string originalKey = WorkflowEngineService.CreateProcessNextIdempotencyKey(
+            original,
+            versions,
+            preparedMutationId: null
+        );
         string changedContentKey = WorkflowEngineService.CreateProcessNextIdempotencyKey(
             sameSnapshotDifferentTransitionContent,
-            versions
+            versions,
+            preparedMutationId: null
         );
 
         Assert.Equal(originalKey, changedContentKey);
+    }
+
+    /// <summary>
+    /// Each press that prepares has an acquire of its own, so a press after an abandoned acquire is not answered with it.
+    /// </summary>
+    [Fact]
+    public void CreateProcessNextIdempotencyKey_ForAPreparedTransition_IsThePressesOwn()
+    {
+        Guid instanceGuid = Guid.Parse("173a5bda-f76c-454c-840f-dea11a0c98b9");
+        Guid preparedMutationId = Guid.Parse("6d2b8f0e-7c1a-4b8e-9e1f-2a3b4c5d6e7f");
+        var instance = CreateInstance(instanceGuid);
+        var versions = new StorageVersionMetadata(InstanceVersion: 42, ProcessStateVersion: 7);
+
+        string key = WorkflowEngineService.CreateProcessNextIdempotencyKey(instance, versions, preparedMutationId);
+        string another = WorkflowEngineService.CreateProcessNextIdempotencyKey(instance, versions, Guid.NewGuid());
+
+        Assert.Equal($"process-next-operation-{instanceGuid:N}-42-{preparedMutationId:N}", key);
+        Assert.NotEqual(key, another);
     }
 
     [Fact]
@@ -447,15 +471,18 @@ public partial class WorkflowEngineServiceTests
 
         string firstVersion = WorkflowEngineService.CreateProcessNextIdempotencyKey(
             first,
-            new StorageVersionMetadata(InstanceVersion: 5)
+            new StorageVersionMetadata(InstanceVersion: 5),
+            preparedMutationId: null
         );
         string nextVersion = WorkflowEngineService.CreateProcessNextIdempotencyKey(
             first,
-            new StorageVersionMetadata(InstanceVersion: 6)
+            new StorageVersionMetadata(InstanceVersion: 6),
+            preparedMutationId: null
         );
         string otherInstance = WorkflowEngineService.CreateProcessNextIdempotencyKey(
             second,
-            new StorageVersionMetadata(InstanceVersion: 5)
+            new StorageVersionMetadata(InstanceVersion: 5),
+            preparedMutationId: null
         );
 
         Assert.NotEqual(firstVersion, nextVersion);
@@ -503,7 +530,7 @@ public partial class WorkflowEngineServiceTests
                     versions,
                     "state",
                     CreateProcessStateChange(instance),
-                    new TransitionCommit(null, RequestFinalizedTask: true, DateTimeOffset.UtcNow.AddSeconds(25)),
+                    new TransitionCommit(Prepared: null, RequestFinalizedTask: true),
                     language: null
                 )
                 : service.EnqueueAndWaitForInitialProcessState(instance, versions, CreateProcessStateChange(instance))
@@ -511,6 +538,66 @@ public partial class WorkflowEngineServiceTests
 
         Assert.Equal(WorkflowSubmissionFailureKind.NotAccepted, exception.Kind);
         Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+    }
+
+    /// <summary>
+    /// A press with nothing prepared is keyed on the instance version, so a repeat from the same version joins the
+    /// first, while each press that prepares has an acquire of its own.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueAndWaitForProcessNext_KeysOnTheVersion_AndOnThePreparedMutationWhenThereIsOne()
+    {
+        var instance = CreateInstance(Guid.NewGuid());
+        var versions = new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4);
+        Guid preparedMutationId = Guid.NewGuid();
+        var keys = new List<string>();
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c =>
+                c.EnqueueWorkflows(
+                    Namespace,
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<WorkflowEnqueueRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<string, string, string?, WorkflowEnqueueRequest, CancellationToken>(
+                (_, key, _, _, _) => keys.Add(key)
+            )
+            .ThrowsAsync(new HttpRequestException("refused", null, HttpStatusCode.BadRequest));
+        var service = CreateService(client, Mock.Of<IInstanceClientWithStorageMetadata>());
+
+        foreach (
+            TransitionCommit commit in new[]
+            {
+                new TransitionCommit(Prepared: null, RequestFinalizedTask: true),
+                new TransitionCommit(Prepared: null, RequestFinalizedTask: true),
+                new TransitionCommit(
+                    new PreparedMutationCommit(preparedMutationId, DateTimeOffset.UtcNow.AddSeconds(25)),
+                    RequestFinalizedTask: true
+                ),
+            }
+        )
+        {
+            await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
+                service.EnqueueAndWaitForProcessNext(
+                    instance,
+                    versions,
+                    "state",
+                    CreateProcessStateChange(instance),
+                    commit,
+                    language: null
+                )
+            );
+        }
+
+        string versionKey = WorkflowEngineService.CreateProcessNextIdempotencyKey(
+            instance,
+            versions,
+            preparedMutationId: null
+        );
+        Assert.Equal([versionKey, versionKey, $"{versionKey}-{preparedMutationId:N}"], keys);
     }
 
     [Fact]

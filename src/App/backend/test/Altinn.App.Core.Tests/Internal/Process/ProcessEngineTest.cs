@@ -483,7 +483,7 @@ public sealed partial class ProcessEngineTest
         Assert.IsType<AuthenticationMethod.UserToken>(sentAuthentication?.Request);
         Assert.Equal(new StorageWritePreconditions(ProcessStateVersion: 1, InstanceVersion: 5), sentPreconditions);
         Assert.Equal(updatedBytes, validatedBytes?.ToArray());
-        Assert.Equal(preparedMutationId, capturedCommit?.PreparedMutationId);
+        Assert.Equal(preparedMutationId, capturedCommit?.Prepared?.MutationId);
         // The acquire commits at the versions the request prepared at.
         Assert.Equal(versions, capturedVersions);
         string state = Assert.IsType<string>(capturedState);

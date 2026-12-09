@@ -79,7 +79,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                 CreateWorkflowEnqueueEnvelope(
                     instance,
                     processStateChange,
-                    CreateProcessNextIdempotencyKey(instance, instanceVersions),
+                    CreateProcessNextIdempotencyKey(instance, instanceVersions, preparedMutationId: null),
                     state,
                     isInstantiation,
                     prefill,
@@ -105,7 +105,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                     instance,
                     processStateChange,
                     state,
-                    CreateProcessNextIdempotencyKey(instance, instanceVersions),
+                    CreateProcessNextIdempotencyKey(instance, instanceVersions, commit.Prepared?.MutationId),
                     language,
                     commit
                 ),
@@ -920,7 +920,15 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         return message;
     }
 
-    internal static string CreateProcessNextIdempotencyKey(Instance instance, StorageVersionMetadata instanceVersions)
+    /// <summary>
+    /// The key of the workflow that starts a transition from the instance at <paramref name="instanceVersions"/>. A
+    /// transition the request prepared has a key of its own, so a press after an abandoned acquire starts a new one.
+    /// </summary>
+    internal static string CreateProcessNextIdempotencyKey(
+        Instance instance,
+        StorageVersionMetadata instanceVersions,
+        Guid? preparedMutationId
+    )
     {
         int instanceVersion =
             instanceVersions.InstanceVersion
@@ -928,7 +936,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                 "Process-next workflow enqueue requires the authoritative instance version captured in callback state."
             );
         InstanceIdentifier instanceIdentifier = new(instance);
-        return $"process-next-operation-{instanceIdentifier.InstanceGuid:N}-{instanceVersion}";
+        string key = $"process-next-operation-{instanceIdentifier.InstanceGuid:N}-{instanceVersion}";
+        return preparedMutationId is { } id ? $"{key}-{id:N}" : key;
     }
 
     internal static string CreateDependentWorkflowIdempotencyKey(Guid dependsOnWorkflowId) =>

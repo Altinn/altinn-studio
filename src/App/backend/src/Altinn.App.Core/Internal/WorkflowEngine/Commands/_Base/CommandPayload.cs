@@ -37,11 +37,6 @@ internal sealed record ProcessTaskStagePayload(int? StageIndex) : CommandRequest
 internal record AcquireProcessingStatusPayload(ProcessStateChange ProcessStateChange) : CommandRequestPayload
 {
     /// <summary>
-    /// When the acquire gives up, while the request still waits for it. Null from an earlier version.
-    /// </summary>
-    public DateTimeOffset? Deadline { get; init; }
-
-    /// <summary>
     /// Whether the request made the ending task's form data final, so the transition's task end leaves it alone. False
     /// from an earlier version, whose task end makes it final.
     /// </summary>
@@ -53,8 +48,14 @@ internal record AcquireProcessingStatusPayload(ProcessStateChange ProcessStateCh
 /// its claim. A type of its own, so a version that does not commit prepared changes refuses it before it claims the
 /// instance, rather than move on without them.
 /// </summary>
-internal sealed record PreparedTransitionAcquirePayload(ProcessStateChange ProcessStateChange, Guid PreparedMutationId)
-    : AcquireProcessingStatusPayload(ProcessStateChange);
+/// <param name="ProcessStateChange">The transition.</param>
+/// <param name="PreparedMutationId">The mutation the request prepared.</param>
+/// <param name="Deadline">When the acquire gives up, while the request still waits for it.</param>
+internal sealed record PreparedTransitionAcquirePayload(
+    ProcessStateChange ProcessStateChange,
+    Guid PreparedMutationId,
+    DateTimeOffset Deadline
+) : AcquireProcessingStatusPayload(ProcessStateChange);
 
 /// <summary>
 /// Source-generated JSON serialization context for command payloads.

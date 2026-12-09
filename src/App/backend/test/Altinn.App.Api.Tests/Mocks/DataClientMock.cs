@@ -706,6 +706,20 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
         List<Guid> CreatedDataElementIds
     );
 
+    /// <summary>
+    /// Removes the mutations prepared for the instance, as Storage does once they expire.
+    /// </summary>
+    internal static void ExpirePreparedMutations(Guid instanceGuid)
+    {
+        foreach ((Guid id, PreparedMutation prepared) in _prepared)
+        {
+            if (prepared.Instance.InstanceGuid == instanceGuid)
+            {
+                _prepared.TryRemove(id, out _);
+            }
+        }
+    }
+
     async Task<PreparedInstanceMutation> IInstanceMutationClient.PrepareInstanceMutation(
         int instanceOwnerPartyId,
         Guid instanceGuid,

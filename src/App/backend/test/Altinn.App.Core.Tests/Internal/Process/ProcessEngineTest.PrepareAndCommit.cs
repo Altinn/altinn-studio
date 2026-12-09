@@ -283,9 +283,8 @@ public sealed partial class ProcessEngineTest
         IInvocation enqueue = Assert.Single(Enqueues(fixture));
         Assert.Equal(
             new TransitionCommit(
-                _preparedMutationId,
-                RequestFinalizedTask: true,
-                _preparedAt + ProcessingStatusAcquirer.CommitWindow
+                new PreparedMutationCommit(_preparedMutationId, _preparedAt + ProcessingStatusAcquirer.CommitWindow),
+                RequestFinalizedTask: true
             ),
             enqueue.Arguments[4]
         );
@@ -336,20 +335,16 @@ public sealed partial class ProcessEngineTest
                 Times.Never()
             );
         Assert.Equal(
-            new TransitionCommit(
-                null,
-                RequestFinalizedTask: false,
-                _preparedAt + ProcessingStatusAcquirer.CommitWindow
-            ),
+            new TransitionCommit(Prepared: null, RequestFinalizedTask: false),
             Assert.Single(Enqueues(fixture)).Arguments[4]
         );
     }
 
     /// <summary>
-    /// With nothing to prepare, the acquire claims alone, until the same deadline.
+    /// With nothing to prepare, the acquire claims alone, without a deadline.
     /// </summary>
     [Fact]
-    public async Task Next_WithNothingToPrepare_HasTheAcquireClaimAloneUntilTheDeadline()
+    public async Task Next_WithNothingToPrepare_HasTheAcquireClaimAloneWithoutADeadline()
     {
         await using Fixture fixture = PrepareFixture();
 
@@ -361,8 +356,36 @@ public sealed partial class ProcessEngineTest
             invocation => invocation.Method.Name == nameof(IInstanceMutationClient.PrepareInstanceMutation)
         );
         Assert.Equal(
-            new TransitionCommit(null, RequestFinalizedTask: true, _preparedAt + ProcessingStatusAcquirer.CommitWindow),
+            new TransitionCommit(Prepared: null, RequestFinalizedTask: true),
             Assert.Single(Enqueues(fixture)).Arguments[4]
+        );
+    }
+
+    /// <summary>
+    /// The acquire's deadline starts as it is enqueued, so validation that takes longer than the commit window does not
+    /// leave the acquire past its deadline before it starts.
+    /// </summary>
+    [Fact]
+    public async Task Next_AfterSlowValidation_StartsTheAcquiresDeadlineAtTheEnqueue()
+    {
+        await using Fixture fixture = PrepareFixture();
+        var clock = (FakeTimeProvider)fixture.ServiceProvider.GetRequiredService<TimeProvider>();
+        fixture
+            .Mock<IValidationService>()
+            .Setup(v => v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "Task_1", null, null, null))
+            .ReturnsAsync(() =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(30));
+                return [];
+            });
+
+        ProcessChangeResult result = await fixture.ProcessEngine.Next(NextRequest(FormInstance()));
+
+        Assert.True(result.Success);
+        var commit = Assert.IsType<TransitionCommit>(Assert.Single(Enqueues(fixture)).Arguments[4]);
+        Assert.Equal(
+            _preparedAt + TimeSpan.FromSeconds(30) + ProcessingStatusAcquirer.CommitWindow,
+            commit.Prepared?.Deadline
         );
     }
 
