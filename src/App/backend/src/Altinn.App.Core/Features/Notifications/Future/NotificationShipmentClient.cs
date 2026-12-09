@@ -94,7 +94,7 @@ internal sealed record NotificationShipmentStatus
     public required string Status { get; init; }
 
     [JsonPropertyName("recipients")]
-    public IReadOnlyList<NotificationShipmentRecipient> Recipients { get; init; } = [];
+    public required IReadOnlyList<NotificationShipmentRecipient> Recipients { get; init; }
 }
 
 /// <summary>

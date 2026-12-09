@@ -43,7 +43,8 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
     internal static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// The time kept back before the engine's deadline for this attempt to answer the callback after a read gives up.
+    /// The most time kept back before the engine's deadline for this attempt, to answer the callback after a read gives
+    /// up. Never more than a quarter of the time left, so a short deadline still leaves most of it for the read.
     /// </summary>
     internal static readonly TimeSpan AnswerMargin = TimeSpan.FromSeconds(5);
 
@@ -265,8 +266,15 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
             return ReadTimeout;
         }
 
-        TimeSpan untilDeadline = deadline - _timeProvider.GetUtcNow() - AnswerMargin;
-        return untilDeadline < ReadTimeout ? TimeSpan.FromTicks(Math.Max(untilDeadline.Ticks, 0)) : ReadTimeout;
+        TimeSpan untilDeadline = deadline - _timeProvider.GetUtcNow();
+        if (untilDeadline <= TimeSpan.Zero)
+        {
+            return TimeSpan.Zero;
+        }
+
+        TimeSpan margin = TimeSpan.FromTicks(Math.Min(AnswerMargin.Ticks, untilDeadline.Ticks / 4));
+        TimeSpan readWindow = untilDeadline - margin;
+        return readWindow < ReadTimeout ? readWindow : ReadTimeout;
     }
 
     /// <summary>

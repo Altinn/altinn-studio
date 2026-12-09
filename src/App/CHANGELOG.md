@@ -10,6 +10,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- The notification sent to the instance owner on instantiation is now followed up until Altinn Notifications reports it delivered. One that bounces or is never delivered fails its workflow in Studio's admin panel, unless the process ended before every channel was tried. One scheduled more than a day ahead is not followed up. ([#21262](https://github.com/Altinn/altinn-studio/issues/21262))
+
 ### Changed
 
 - Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
@@ -197,7 +201,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- The notification sent to the instance owner on instantiation is now followed up until Altinn Notifications reports it delivered. One that bounces or is never delivered fails its workflow in Studio's admin panel, unless the process ended before every channel was tried. One scheduled more than a day ahead is not followed up. ([#21262](https://github.com/Altinn/altinn-studio/issues/21262))
 - Process hooks get `StepId` and `WorkflowId` in their context, like service task stages. `StepId` stays the same when the hook is retried, so a hook can use it as an idempotency key for calls to other systems. ([#21715](https://github.com/Altinn/altinn-studio/pull/21715))
 
 ### Changed

@@ -84,6 +84,7 @@ public class NotificationShipmentClientTests
 
     [Theory]
     [InlineData("""{ "status": null, "recipients": [] }""")]
+    [InlineData("""{ "status": "Order_Completed" }""")]
     [InlineData("""{ "status": "Order_Completed", "recipients": null }""")]
     [InlineData("""{ "status": "Order_Completed", "recipients": [null] }""")]
     [InlineData("""{ "status": "Order_Completed", "recipients": [{ "type": "Email", "status": null }] }""")]
