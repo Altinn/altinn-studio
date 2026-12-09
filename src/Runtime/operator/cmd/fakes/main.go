@@ -129,10 +129,13 @@ func main() {
 	state := fakes.NewState(monitor.Get())
 	ctx = context.WithValue(ctx, StateKey, state)
 
-	wg.Add(3)
+	vault := fakes.NewFakeKeyVaultClient()
+
+	wg.Add(4)
 	go runMaskinportenApi(ctx, &wg)
-	go runSelfServiceApi(ctx, &wg)
+	go runSelfServiceApi(ctx, &wg, vault)
 	go runOrgRegistryApi(ctx, &wg)
+	go runKeyVault(ctx, &wg, vault)
 
 	log.Println("Started server threads")
 	wg.Wait()
@@ -650,7 +653,7 @@ func handleClientJwks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func runSelfServiceApi(ctx context.Context, wg *sync.WaitGroup) {
+func runSelfServiceApi(ctx context.Context, wg *sync.WaitGroup, vault *fakes.FakeKeyVaultClient) {
 	defer wg.Done()
 	name := "Self Service API"
 	addr := ":8051"
@@ -658,6 +661,7 @@ func runSelfServiceApi(ctx context.Context, wg *sync.WaitGroup) {
 	serve(ctx, name, addr, func(mux *http.ServeMux) {
 		mux.HandleFunc("/test/dump", handleTestDump)
 		mux.HandleFunc("/test/reset", handleTestReset)
+		registerKeyVaultTestHandlers(mux, vault)
 		mux.HandleFunc("/api/v1/altinn/admin/clients", handleClients)
 		mux.HandleFunc("/api/v1/altinn/admin/clients/{clientId}", handleClientByID)
 		mux.HandleFunc("/api/v1/altinn/admin/clients/{clientId}/jwks", handleClientJwks)

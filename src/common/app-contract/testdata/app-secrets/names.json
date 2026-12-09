@@ -1,0 +1,36 @@
+{
+  "app": "myapp",
+  "secrets": {
+    "names": ["Shared-ApiKey", "Maskinporten--ClientId"]
+  },
+  "vault": [
+    {
+      "name": "Shared-ApiKey",
+      "value": "shared-key"
+    },
+    {
+      "name": "Maskinporten--ClientId",
+      "value": "shared-client"
+    },
+    {
+      "name": "Unlisted",
+      "value": "unlisted"
+    },
+    {
+      "name": "myapp--ApiKey",
+      "value": "own-key"
+    }
+  ],
+  "file": {
+    "ApiKey": "own-key",
+    "Shared-ApiKey": "shared-key",
+    "Maskinporten": {
+      "ClientId": "shared-client"
+    }
+  },
+  "configuration": {
+    "ApiKey": "own-key",
+    "Maskinporten:ClientId": "shared-client",
+    "Shared-ApiKey": "shared-key"
+  }
+}

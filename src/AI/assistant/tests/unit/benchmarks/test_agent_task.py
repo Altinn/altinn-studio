@@ -38,7 +38,9 @@ def task(monkeypatch, tmp_path):
     monkeypatch.setattr(
         agent_task.app_checks, "evaluate", lambda app, rubric: [Score("bench_pages", 1.0, "BOOLEAN", "2/2")]
     )
-    monkeypatch.setattr(agent_task.preview_check, "is_enabled", lambda: False)
+    monkeypatch.setattr(
+        agent_task.build_check, "run", lambda app_dir: [Score("bench_app_builds", 1.0, "BOOLEAN", "built")]
+    )
     return AgentTask(
         agent_base="http://agent",
         assets_dir=tmp_path,
@@ -54,6 +56,7 @@ class TestTheOutputCarriesTheScores:
         names = [score.name for score in output[SCORES_KEY]]
         assert "bench_completed" in names
         assert "bench_pages" in names
+        assert "bench_app_builds" in names
 
     def test_the_session_is_reported_so_a_run_can_be_traced_back(self, task):
         output = task(item=_item())

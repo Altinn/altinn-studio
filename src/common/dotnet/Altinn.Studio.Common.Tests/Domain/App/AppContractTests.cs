@@ -240,6 +240,41 @@ public sealed class AppContractTests
         Assert.Contains(error, exception.Message, System.StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("\"appSpec\": \"c\"", "\"appSpec\": \"c\", \"appSpec\": \"d\"", "Duplicate key 'appSpec' (line 2, ")]
+    [InlineData("\"appSpec\": \"c\"", "\"appSpec\": \"c\",", "Trailing comma is not allowed (line 2, ")]
+    [InlineData("\"runtimeVersion\": 9", "\"runtimeVersion\": 09", "Invalid number (line 3, ")]
+    [InlineData("\"from\": \"9.0.0-0\"", "\"from\": \"9.0.0-0\" // first", "Expected comma or end of object (line 3, ")]
+    public void Parse_RefusesAContractThatIsNotJson(string from, string to, string error)
+    {
+        string contract = Contract.Replace(from, to, System.StringComparison.Ordinal);
+        Assert.NotEqual(Contract, contract);
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
+            Parse(contract, StartupValues("""{ "name": "A", "deployed": { "value": "x" } }"""))
+        );
+
+        Assert.StartsWith(
+            "app-contract.json is not JSON: " + error,
+            exception.Message,
+            System.StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void Parse_RefusesARuntimeVersionFileThatIsNotJson()
+    {
+        string setup = StartupValues("""{ "name": "A", "name": "B", "deployed": { "value": "x" } }""");
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+
+        Assert.StartsWith(
+            "runtime-versions/9.json is not JSON: Duplicate key 'name'",
+            exception.Message,
+            System.StringComparison.Ordinal
+        );
+    }
+
     [Fact]
     public void Parse_RefusesTwoImageLabelsWithTheSameName()
     {
