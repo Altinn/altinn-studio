@@ -8,7 +8,10 @@ on:
       - src/Runtime/kubernetes-wrapper/Directory.Build.props
       - src/Runtime/kubernetes-wrapper/Directory.Packages.props
       - src/Runtime/kubernetes-wrapper/src/**
-      - src/common/dotnet/Altinn.Studio.Common/**
+      - src/common/dotnet/Altinn.Studio.Common.Sources.props
+      - src/common/dotnet/Altinn.Studio.Common/src/Hosting/GracefulShutdown.cs
+      - src/common/dotnet/Altinn.Studio.Common/src/Hosting/Hosting.cs
+      - src/common/dotnet/Altinn.Studio.Common/src/Hosting/Ports.cs
       - "!**/*.md"
       # End of generated paths.
       - src/Runtime/kubernetes-wrapper/infra/**

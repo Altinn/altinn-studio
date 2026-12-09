@@ -44,6 +44,10 @@
     />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(AltinnStudioCommonAssert)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Assert.cs" LinkBase="AltinnStudioCommon" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(AltinnStudioCommonTelemetry)' == 'true'">
     <Compile
       Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common.Telemetry/src/**/*.cs"

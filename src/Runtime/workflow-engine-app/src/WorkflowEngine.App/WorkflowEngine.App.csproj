@@ -19,6 +19,12 @@
     <ProjectReference Include="../../../workflow-engine/src/WorkflowEngine.Core/WorkflowEngine.Core.csproj" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <AltinnStudioCommonHosting>true</AltinnStudioCommonHosting>
+  </PropertyGroup>
+
+  <Import Project="../../../../common/dotnet/Altinn.Studio.Common.Sources.props" />
+
   <ItemGroup>
     <InternalsVisibleTo Include="WorkflowEngine.App.Tests" />
   </ItemGroup>

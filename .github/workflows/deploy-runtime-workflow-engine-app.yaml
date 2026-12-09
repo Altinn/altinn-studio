@@ -21,8 +21,12 @@ on:
       - src/Runtime/workflow-engine/src/WorkflowEngine.Models/**
       - src/Runtime/workflow-engine/src/WorkflowEngine.Resilience/**
       - src/Runtime/workflow-engine/src/WorkflowEngine.Telemetry/**
+      - src/common/dotnet/Altinn.Studio.Common.Sources.props
       - src/common/dotnet/Altinn.Studio.Common.Telemetry/**
-      - src/common/dotnet/Altinn.Studio.Common/**
+      - src/common/dotnet/Altinn.Studio.Common/src/Assert.cs
+      - src/common/dotnet/Altinn.Studio.Common/src/Hosting/GracefulShutdown.cs
+      - src/common/dotnet/Altinn.Studio.Common/src/Hosting/Hosting.cs
+      - src/common/dotnet/Altinn.Studio.Common/src/Hosting/Ports.cs
       - "!**/*.md"
       # End of generated paths.
       - src/Runtime/workflow-engine-app/infra/**

@@ -6,9 +6,11 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <ItemGroup>
-    <ProjectReference Include="../../../common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
-  </ItemGroup>
+  <PropertyGroup>
+    <AltinnStudioCommonHosting>true</AltinnStudioCommonHosting>
+  </PropertyGroup>
+
+  <Import Project="../../../common/dotnet/Altinn.Studio.Common.Sources.props" />
 
   <ItemGroup>
     <PackageReference Include="KubernetesClient" />
@@ -22,7 +24,9 @@
 
   <PropertyGroup>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);1591</NoWarn>
+    <!-- CA1515 also reports the extension blocks of the shared hosting sources, without a location, which
+         .editorconfig cannot configure. -->
+    <NoWarn>$(NoWarn);1591;CA1515</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
