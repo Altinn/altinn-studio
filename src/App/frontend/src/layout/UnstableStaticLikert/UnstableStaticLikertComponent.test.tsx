@@ -3,13 +3,13 @@ import { userEvent } from '@testing-library/user-event';
 
 import { getFormBootstrapMock } from 'src/__mocks__/getFormBootstrapMock';
 import { defaultDataTypeMock } from 'src/__mocks__/getUiConfigMock';
-import { UnstableLikertComponent } from 'src/layout/UnstableLikert/UnstableLikertComponent';
+import { UnstableStaticLikertComponent } from 'src/layout/UnstableStaticLikert/UnstableStaticLikertComponent';
 import { renderGenericComponentTest } from 'src/test/renderWithProviders';
 import type { CompExternal } from 'src/layout/layout';
 
 const likert = {
   id: 'my-test-component-id',
-  type: 'UnstableLikert',
+  type: 'UnstableStaticLikert',
   category: 'tilfredshet',
   dataModelBindings: { group: { field: 'likert', dataType: defaultDataTypeMock } },
   options: [
@@ -20,12 +20,12 @@ const likert = {
     { key: 'lett', title: 'Lett å forstå' },
     { key: 'svar', title: 'Fikk svar' },
   ],
-} as CompExternal<'UnstableLikert'>;
+} as CompExternal<'UnstableStaticLikert'>;
 
 async function render() {
   return renderGenericComponentTest({
-    type: 'UnstableLikert',
-    renderer: (props) => <UnstableLikertComponent {...props} />,
+    type: 'UnstableStaticLikert',
+    renderer: (props) => <UnstableStaticLikertComponent {...props} />,
     component: likert,
     queries: {
       fetchFormBootstrapForInstance: async () =>
@@ -36,7 +36,7 @@ async function render() {
   });
 }
 
-describe('UnstableLikertComponent', () => {
+describe('UnstableStaticLikertComponent', () => {
   it('saves the answer under the table category, with the question key and the texts the user saw', async () => {
     const { formDataMethods } = await render();
     await userEvent.click(screen.getAllByRole('radio')[0]);

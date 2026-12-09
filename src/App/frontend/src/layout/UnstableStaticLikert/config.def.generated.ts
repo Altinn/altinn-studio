@@ -6,8 +6,8 @@ import type { IDataModelBindings } from 'src/layout/layout';
 import type { SummaryRendererProps } from 'src/layout/LayoutComponent';
 import type { Summary2Props } from 'src/layout/Summary2/SummaryComponent2/types';
 
-export abstract class UnstableLikertDef extends FormComponent<'UnstableLikert'> {
-  protected readonly type = 'UnstableLikert';
+export abstract class UnstableStaticLikertDef extends FormComponent<'UnstableStaticLikert'> {
+  protected readonly type = 'UnstableStaticLikert';
 
   abstract renderSummary(props: SummaryRendererProps): JSX.Element | null;
 
@@ -16,9 +16,9 @@ export abstract class UnstableLikertDef extends FormComponent<'UnstableLikert'> 
   // You must implement this because the component has data model bindings defined
   abstract validateDataModelBindings(
     baseComponentId: string,
-    bindings: IDataModelBindings<'UnstableLikert'>,
+    bindings: IDataModelBindings<'UnstableStaticLikert'>,
     context: DataModelBindingValidationContext,
   ): string[];
 }
 
-// Source hash: dbc7014c5106a3399ce59096ca1a37504d3cee84b87dc17436ac43b3689a3cec
+// Source hash: 5116a090608bfc76a8fe889d6eac78701c98e58f0f4378c9d0adf756b8681c4f

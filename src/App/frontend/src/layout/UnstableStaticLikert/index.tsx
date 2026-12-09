@@ -5,10 +5,10 @@ import { evalExpr } from 'src/features/expressions';
 import { ExprVal } from 'src/features/expressions/types';
 import { FrontendValidationSource, ValidationMask } from 'src/features/validation';
 import { readDataFromState } from 'src/features/validation/nodeValidation/readDataFromState';
-import { UnstableLikertDef } from 'src/layout/UnstableLikert/config.def.generated';
-import { UnstableLikertComponent } from 'src/layout/UnstableLikert/UnstableLikertComponent';
-import { UnstableLikertSummary } from 'src/layout/UnstableLikert/UnstableLikertSummary';
-import { isEveryQuestionAnswered } from 'src/layout/UnstableLikert/unstableLikertUtils';
+import { UnstableStaticLikertDef } from 'src/layout/UnstableStaticLikert/config.def.generated';
+import { UnstableStaticLikertComponent } from 'src/layout/UnstableStaticLikert/UnstableStaticLikertComponent';
+import { UnstableStaticLikertSummary } from 'src/layout/UnstableStaticLikert/UnstableStaticLikertSummary';
+import { isEveryQuestionAnswered } from 'src/layout/UnstableStaticLikert/unstableStaticLikertUtils';
 import { validateDataModelBindingsAny } from 'src/utils/layout/validation/utils';
 import type { ComponentValidation } from 'src/features/validation';
 import type {
@@ -19,16 +19,16 @@ import type {
 import type { IDataModelBindings } from 'src/layout/layout';
 import type { Summary2Props } from 'src/layout/Summary2/SummaryComponent2/types';
 
-export class UnstableLikert extends UnstableLikertDef {
-  render = forwardRef<HTMLElement, PropsFromGenericComponent<'UnstableLikert'>>(
-    function LayoutComponentUnstableLikertRender(props, _): JSX.Element | null {
-      return <UnstableLikertComponent {...props} />;
+export class UnstableStaticLikert extends UnstableStaticLikertDef {
+  render = forwardRef<HTMLElement, PropsFromGenericComponent<'UnstableStaticLikert'>>(
+    function LayoutComponentUnstableStaticLikertRender(props, _): JSX.Element | null {
+      return <UnstableStaticLikertComponent {...props} />;
     },
   );
 
   validateDataModelBindings(
     baseComponentId: string,
-    bindings: IDataModelBindings<'UnstableLikert'>,
+    bindings: IDataModelBindings<'UnstableStaticLikert'>,
     { lookupBinding, layoutLookups }: DataModelBindingValidationContext,
   ): string[] {
     const [errors] = validateDataModelBindingsAny(baseComponentId, bindings, lookupBinding, layoutLookups, 'group', [
@@ -43,7 +43,7 @@ export class UnstableLikert extends UnstableLikertDef {
   }
 
   renderSummary2(props: Summary2Props): JSX.Element | null {
-    return <UnstableLikertSummary {...props} />;
+    return <UnstableStaticLikertSummary {...props} />;
   }
 
   // Required applies to the whole table: every question must be answered.
@@ -51,7 +51,7 @@ export class UnstableLikert extends UnstableLikertDef {
     component,
     formState,
     expressionDataSources,
-  }: ComponentValidationContext<'UnstableLikert'>): ComponentValidation[] {
+  }: ComponentValidationContext<'UnstableStaticLikert'>): ComponentValidation[] {
     const required = evalExpr(component.required, expressionDataSources, {
       returnType: ExprVal.Boolean,
       defaultValue: false,

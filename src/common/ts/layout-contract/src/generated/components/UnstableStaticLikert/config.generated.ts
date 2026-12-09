@@ -8,8 +8,8 @@ import {
 } from '../../common.generated';
 import { CompCategory } from '../../../types';
 
-export interface CompUnstableLikertExternal extends ComponentBase, FormComponentProps {
-  type: 'UnstableLikert';
+export interface CompUnstableStaticLikertExternal extends ComponentBase, FormComponentProps {
+  type: 'UnstableStaticLikert';
   textResourceBindings?: {
     title?: ExprValToActualOrExpr<ExprVal.String>;
     description?: ExprValToActualOrExpr<ExprVal.String>;
@@ -18,18 +18,18 @@ export interface CompUnstableLikertExternal extends ComponentBase, FormComponent
   required?: ExprValToActualOrExpr<ExprVal.Boolean>;
   readOnly?: ExprValToActualOrExpr<ExprVal.Boolean>;
   removeWhenHidden?: ExprValToActualOrExpr<ExprVal.Boolean>;
-  dataModelBindings: IDataModelBindingsUnstableLikert;
+  dataModelBindings: IDataModelBindingsUnstableStaticLikert;
   category: string;
   options: IRawOption[];
   columns?: { value: string; divider: 'before' | 'after' | 'both' }[];
-  questions: IUnstableLikertQuestion[];
+  questions: IUnstableStaticLikertQuestion[];
 }
 
-export interface IDataModelBindingsUnstableLikert {
+export interface IDataModelBindingsUnstableStaticLikert {
   group: IDataModelReference;
 }
 
-export interface IUnstableLikertQuestion {
+export interface IUnstableStaticLikertQuestion {
   key: string;
   title: string;
 }
@@ -57,9 +57,9 @@ export const componentConfig = {
 export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
-  layout: CompUnstableLikertExternal;
+  layout: CompUnstableStaticLikertExternal;
   summaryOverrides: undefined;
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: ec67dc4119b7db632d238291ce8da44b16300e53632cee4e181ebefdadb9e965
+// Source hash: b105aaef17958bdb47e9c99dfa79a2f59ac0438edc429b073cfdc0ff28d1fb32

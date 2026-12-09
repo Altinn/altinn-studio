@@ -5261,7 +5261,7 @@ const HTMLAutoCompleteValues = {
   },
 } as const;
 
-const IDataModelBindingsUnstableLikert = {
+const IDataModelBindingsUnstableStaticLikert = {
   type: 'object',
   properties: {
     group: {
@@ -5285,7 +5285,7 @@ const IDataModelBindingsUnstableLikert = {
   },
 } as const;
 
-const IUnstableLikertQuestion = {
+const IUnstableStaticLikertQuestion = {
   type: 'object',
   properties: {
     key: {
@@ -12661,7 +12661,7 @@ const generatedContract = {
         },
       },
     },
-    UnstableLikert: {
+    UnstableStaticLikert: {
       kind: 'component',
       category: 'Form',
       capabilities: {
@@ -12691,7 +12691,7 @@ const generatedContract = {
         showValidations: FormComponentProps['properties']['showValidations'],
         type: {
           type: 'constant',
-          value: 'UnstableLikert',
+          value: 'UnstableStaticLikert',
           title: { en: 'Component type', nb: 'Komponenttype' },
           description: {
             en: 'Identifies which component type this configuration represents.',
@@ -12776,10 +12776,10 @@ const generatedContract = {
         },
         dataModelBindings: {
           type: 'object',
-          properties: IDataModelBindingsUnstableLikert['properties'],
+          properties: IDataModelBindingsUnstableStaticLikert['properties'],
           additionalProperties: false,
-          title: IDataModelBindingsUnstableLikert['title'],
-          description: IDataModelBindingsUnstableLikert['description'],
+          title: IDataModelBindingsUnstableStaticLikert['title'],
+          description: IDataModelBindingsUnstableStaticLikert['description'],
           required: true,
         },
         category: {
@@ -12845,7 +12845,7 @@ const generatedContract = {
         },
         questions: {
           type: 'array',
-          items: IUnstableLikertQuestion,
+          items: IUnstableStaticLikertQuestion,
           minItems: undefined,
           maxItems: undefined,
           title: { en: 'Questions', nb: 'Spørsmål' },

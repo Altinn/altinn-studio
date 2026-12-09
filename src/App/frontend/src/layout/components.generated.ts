@@ -62,7 +62,7 @@ import { getConfig as getTabsConfig } from 'src/layout/Tabs/config.runtime.gener
 import { getConfig as getTextConfig } from 'src/layout/Text/config.runtime.generated';
 import { getConfig as getTextAreaConfig } from 'src/layout/TextArea/config.runtime.generated';
 import { getConfig as getTimePickerConfig } from 'src/layout/TimePicker/config.runtime.generated';
-import { getConfig as getUnstableLikertConfig } from 'src/layout/UnstableLikert/config.runtime.generated';
+import { getConfig as getUnstableStaticLikertConfig } from 'src/layout/UnstableStaticLikert/config.runtime.generated';
 import { getConfig as getVideoConfig } from 'src/layout/Video/config.runtime.generated';
 
 function createComponentConfigs() {
@@ -127,7 +127,7 @@ function createComponentConfigs() {
     Text: getTextConfig(),
     TextArea: getTextAreaConfig(),
     TimePicker: getTimePickerConfig(),
-    UnstableLikert: getUnstableLikertConfig(),
+    UnstableStaticLikert: getUnstableStaticLikertConfig(),
     Video: getVideoConfig(),
   };
 }
@@ -139,4 +139,4 @@ export function getComponentConfigs() {
 
 export type ComponentTypeConfigs = GeneratedComponentTypeConfigs;
 
-// Source hash: ca7c0b26c4aae17a5fa5858c831a882f7bdfb570377156cb65f9db70000d5091
+// Source hash: df6b97e94641cd67e0685d241d083e34f554270ae098ea92f87ed46fca826806

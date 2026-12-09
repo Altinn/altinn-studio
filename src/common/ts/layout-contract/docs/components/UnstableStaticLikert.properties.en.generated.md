@@ -6,7 +6,7 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-name" title="type">type</span>
     <span class="component-property-summary-meta">
       <span class="component-property-required is-required">Required</span>
-      <span class="component-property-type" title="&quot;UnstableLikert&quot;">Type: <span class="component-property-value">&quot;UnstableLikert&quot;</span></span>
+      <span class="component-property-type" title="&quot;UnstableStaticLikert&quot;">Type: <span class="component-property-value">&quot;UnstableStaticLikert&quot;</span></span>
     </span>
   </summary>
   <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Identifies which component type this configuration represents.</div></div>

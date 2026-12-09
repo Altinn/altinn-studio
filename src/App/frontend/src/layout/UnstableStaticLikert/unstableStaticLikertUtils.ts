@@ -1,4 +1,4 @@
-/** A table in the list every UnstableLikert saves to. The table is found by its category. */
+/** A table in the list every UnstableStaticLikert saves to. The table is found by its category. */
 export type SavedTable = {
   category?: string;
   language?: string;

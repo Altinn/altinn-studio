@@ -63,7 +63,7 @@ export const Config = new CG.component({
             'Lista alle Likert-tabeller lagrer i: [{ category, language, questions: [{ id, text, answer, answerText }] }]',
           ),
       ),
-    ).exportAs('IDataModelBindingsUnstableLikert'),
+    ).exportAs('IDataModelBindingsUnstableStaticLikert'),
   )
   .addProperty(
     new CG.prop(
@@ -126,7 +126,7 @@ export const Config = new CG.component({
               .setTitle('Question', 'Spørsmål')
               .setDescription('The text resource of the question', 'Tekstressursen med spørsmålet.'),
           ),
-        ).exportAs('IUnstableLikertQuestion'),
+        ).exportAs('IUnstableStaticLikertQuestion'),
       )
         .setTitle('Questions', 'Spørsmål')
         .setDescription('The questions of the table, in order', 'Spørsmålene i tabellen, i rekkefølge.'),

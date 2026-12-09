@@ -21,7 +21,7 @@ const layoutsWith = (categories: string[]): PageLayouts =>
       data: {
         layout: categories.map((category, i) => ({
           id: `t${i}`,
-          type: 'UnstableLikert',
+          type: 'UnstableStaticLikert',
           category,
         })),
       },

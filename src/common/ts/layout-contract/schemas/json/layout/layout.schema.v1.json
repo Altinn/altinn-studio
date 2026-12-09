@@ -69,7 +69,7 @@
             "Text",
             "TextArea",
             "TimePicker",
-            "UnstableLikert",
+            "UnstableStaticLikert",
             "Video"
           ]
         }
@@ -787,12 +787,12 @@
           "if": {
             "properties": {
               "type": {
-                "const": "UnstableLikert"
+                "const": "UnstableStaticLikert"
               }
             }
           },
           "then": {
-            "$ref": "#/definitions/CompUnstableLikert"
+            "$ref": "#/definitions/CompUnstableStaticLikert"
           }
         },
         {
@@ -986,8 +986,8 @@
     "CompTimePicker": {
       "$ref": "#/definitions/CompTimePickerExternal"
     },
-    "CompUnstableLikert": {
-      "$ref": "#/definitions/CompUnstableLikertExternal"
+    "CompUnstableStaticLikert": {
+      "$ref": "#/definitions/CompUnstableStaticLikertExternal"
     },
     "CompVideo": {
       "$ref": "#/definitions/CompVideoExternal"
@@ -8241,7 +8241,7 @@
         }
       ]
     },
-    "CompUnstableLikertExternal": {
+    "CompUnstableStaticLikertExternal": {
       "allOf": [
         {
           "$ref": "#/definitions/ComponentBase"
@@ -8250,13 +8250,13 @@
           "$ref": "#/definitions/FormComponentProps"
         },
         {
-          "title": "CompUnstableLikertExternal",
+          "title": "CompUnstableStaticLikertExternal",
           "type": "object",
           "properties": {
             "type": {
               "title": "Component type",
               "description": "Identifies which component type this configuration represents.",
-              "const": "UnstableLikert"
+              "const": "UnstableStaticLikert"
             },
             "textResourceBindings": {
               "allOf": [
@@ -8318,7 +8318,7 @@
               "$ref": "expression.schema.v1.json#/definitions/boolean"
             },
             "dataModelBindings": {
-              "$ref": "#/definitions/IDataModelBindingsUnstableLikert"
+              "$ref": "#/definitions/IDataModelBindingsUnstableStaticLikert"
             },
             "category": {
               "title": "Category",
@@ -8367,7 +8367,7 @@
               "description": "The questions of the table, in order",
               "type": "array",
               "items": {
-                "$ref": "#/definitions/IUnstableLikertQuestion"
+                "$ref": "#/definitions/IUnstableStaticLikertQuestion"
               }
             }
           },
@@ -9791,7 +9791,7 @@
       ],
       "additionalProperties": false
     },
-    "IDataModelBindingsUnstableLikert": {
+    "IDataModelBindingsUnstableStaticLikert": {
       "title": "Data model bindings",
       "description": "Connects component values to fields in the data model.",
       "type": "object",
@@ -11297,8 +11297,8 @@
       },
       "additionalProperties": false
     },
-    "IUnstableLikertQuestion": {
-      "title": "IUnstableLikertQuestion",
+    "IUnstableStaticLikertQuestion": {
+      "title": "IUnstableStaticLikertQuestion",
       "type": "object",
       "properties": {
         "key": {

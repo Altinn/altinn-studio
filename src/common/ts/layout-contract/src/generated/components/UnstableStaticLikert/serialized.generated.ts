@@ -7,17 +7,17 @@ import {
   TRBFormComp,
 } from '../../common.generated';
 
-export interface IDataModelBindingsUnstableLikert {
+export interface IDataModelBindingsUnstableStaticLikert {
   group: IRawDataModelBinding;
 }
 
-export interface IUnstableLikertQuestion {
+export interface IUnstableStaticLikertQuestion {
   key: string;
   title: string;
 }
 
-export type CompUnstableLikertSerialized = {
-  type: 'UnstableLikert';
+export type CompUnstableStaticLikertSerialized = {
+  type: 'UnstableStaticLikert';
   textResourceBindings?: {
     title?: ExprValToActualOrExpr<ExprVal.String>;
     description?: ExprValToActualOrExpr<ExprVal.String>;
@@ -26,12 +26,12 @@ export type CompUnstableLikertSerialized = {
   required?: ExprValToActualOrExpr<ExprVal.Boolean>;
   readOnly?: ExprValToActualOrExpr<ExprVal.Boolean>;
   removeWhenHidden?: ExprValToActualOrExpr<ExprVal.Boolean>;
-  dataModelBindings: IDataModelBindingsUnstableLikert;
+  dataModelBindings: IDataModelBindingsUnstableStaticLikert;
   category: string;
   options: IRawOption[];
   columns?: { value: string; divider: 'before' | 'after' | 'both' }[];
-  questions: IUnstableLikertQuestion[];
+  questions: IUnstableStaticLikertQuestion[];
 } & ComponentBase &
   FormComponentProps;
 
-// Source hash: 1f184b5e9a0700d9f02f9d0aaf1e3d9a6839d540106358b000793540d0a0dea9
+// Source hash: 51ec27a8b5bc4823d4fc90e39636ee2dd3f9a9fc84097c590a9450b434887457

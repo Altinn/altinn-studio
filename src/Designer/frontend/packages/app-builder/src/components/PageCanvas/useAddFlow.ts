@@ -20,7 +20,7 @@ import { hasCodeList, YES_NO_CODE_LIST_ID, yesNoOptions } from '../../utils/opti
 import {
   createLikert,
   hasLikertModel,
-  isUnstableLikert,
+  isUnstableStaticLikert,
   withLikertModel,
 } from '../../utils/likertUtils';
 import type { NewLikertValues } from '../../utils/likertUtils';
@@ -70,7 +70,7 @@ export const useAddFlow = (): AddFlow => {
   };
 
   const chooseType = (type: AddableComponentType, placement: Placement): void => {
-    if (isQuestionType(type) || isUnstableLikert({ type })) {
+    if (isQuestionType(type) || isUnstableStaticLikert({ type })) {
       startNewQuestion({ type, placement });
       return;
     }

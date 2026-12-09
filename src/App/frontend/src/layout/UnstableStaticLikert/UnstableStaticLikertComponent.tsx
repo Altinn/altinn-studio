@@ -14,12 +14,12 @@ import { ComponentStructureWrapper } from 'src/layout/ComponentStructureWrapper'
 import { LikertTitle } from 'src/layout/Likert/LikertComponent';
 import classes from 'src/layout/Likert/LikertComponent.module.css';
 import itemClasses from 'src/layout/LikertItem/LikertItemComponent.module.css';
-import { findAnswer, getAnswers } from 'src/layout/UnstableLikert/unstableLikertUtils';
+import { findAnswer, getAnswers } from 'src/layout/UnstableStaticLikert/unstableStaticLikertUtils';
 import { useIndexedId } from 'src/utils/layout/DataModelLocation';
 import { useComponentConfig, useDataModelBindingsFor } from 'src/utils/layout/hooks';
 import { useEvalExpression, useEvalOptionalText } from 'src/utils/layout/useEvalExpression';
 import type { CompExternal } from 'src/layout/layout';
-import type { SavedQuestion } from 'src/layout/UnstableLikert/unstableLikertUtils';
+import type { SavedQuestion } from 'src/layout/UnstableStaticLikert/unstableStaticLikertUtils';
 
 /** New rows get their row id here, as other lists in the form do, so the form can match them to the saved data. */
 const withRowId = <T extends object>(row: T) => ({ [ALTINN_ROW_ID]: uuidv4(), ...row });
@@ -30,28 +30,28 @@ const dividerClasses = {
   both: classes.likertCellDividerBoth,
 };
 
-export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericComponent<'UnstableLikert'>) {
-  const config = useComponentConfig(baseComponentId, 'UnstableLikert');
-  const group = useDataModelBindingsFor(baseComponentId, 'UnstableLikert')?.group;
+export function UnstableStaticLikertComponent({ baseComponentId }: PropsFromGenericComponent<'UnstableStaticLikert'>) {
+  const config = useComponentConfig(baseComponentId, 'UnstableStaticLikert');
+  const group = useDataModelBindingsFor(baseComponentId, 'UnstableStaticLikert')?.group;
   const indexedId = useIndexedId(baseComponentId);
   const list = FormStore.data.useCurrentPick(group);
   const appendToList = FormStore.data.useAppendToList();
   const setMultiLeafValues = FormStore.data.useSetMultiLeafValues();
   const { langAsString } = useLanguage();
   const language = useCurrentLanguage();
-  const required = useEvalExpression(config.required, Expressions.UnstableLikert.required);
-  const readOnly = useEvalExpression(config.readOnly, Expressions.UnstableLikert.readOnly);
+  const required = useEvalExpression(config.required, Expressions.UnstableStaticLikert.required);
+  const readOnly = useEvalExpression(config.readOnly, Expressions.UnstableStaticLikert.readOnly);
   const title = useEvalOptionalText(
     config.textResourceBindings?.title,
-    Expressions.UnstableLikert.textResourceBindings.title,
+    Expressions.UnstableStaticLikert.textResourceBindings.title,
   );
   const description = useEvalOptionalText(
     config.textResourceBindings?.description,
-    Expressions.UnstableLikert.textResourceBindings.description,
+    Expressions.UnstableStaticLikert.textResourceBindings.description,
   );
   const help = useEvalOptionalText(
     config.textResourceBindings?.help,
-    Expressions.UnstableLikert.textResourceBindings.help,
+    Expressions.UnstableStaticLikert.textResourceBindings.help,
   );
   const labelId = getLabelId(indexedId);
   const answers = getAnswers(list, config.category);
@@ -184,7 +184,7 @@ export function UnstableLikertComponent({ baseComponentId }: PropsFromGenericCom
   );
 }
 
-function getDividerClass(columns: CompExternal<'UnstableLikert'>['columns'], value: unknown): string | undefined {
+function getDividerClass(columns: CompExternal<'UnstableStaticLikert'>['columns'], value: unknown): string | undefined {
   const divider = columns?.find((column) => column.value === String(value))?.divider;
   return divider && dividerClasses[divider];
 }
