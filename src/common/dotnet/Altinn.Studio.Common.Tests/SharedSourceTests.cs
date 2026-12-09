@@ -10,10 +10,11 @@ using Assert = Xunit.Assert;
 
 public sealed class SharedSourceTests
 {
+    private const string PublicSymbol = "#if ALTINN_STUDIO_COMMON_PUBLIC";
+
     /// <summary>
-    /// Another assembly may compile these files into itself, where a plain <c>public</c> type would become part of
-    /// its public API. A type is public through <c>#if ALTINN_STUDIO_COMMON_PUBLIC</c>, which leaves the keyword alone
-    /// on its line.
+    /// Another assembly may compile these files into itself, where a public type would become part of its public
+    /// API. This reads each file as such an assembly compiles it, without <c>ALTINN_STUDIO_COMMON_PUBLIC</c>.
     /// </summary>
     [Fact]
     public void NoTopLevelType_IsPublicInAnotherAssembly()
@@ -22,20 +23,30 @@ public sealed class SharedSourceTests
         string[] files = Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories);
         Assert.NotEmpty(files);
 
-        var plainPublic = new List<string>();
+        var publicTypes = new List<string>();
         foreach (string file in files)
         {
             string[] lines = File.ReadAllLines(file);
+            bool onlyInCommon = false;
             for (int i = 0; i < lines.Length; i++)
             {
-                // The namespaces are file-scoped, so only a top-level declaration starts in the first column.
-                if (lines[i].StartsWith("public ", StringComparison.Ordinal))
+                string line = lines[i];
+                if (line == PublicSymbol)
                 {
-                    plainPublic.Add($"{Path.GetRelativePath(root, file)}:{i + 1}: {lines[i]}");
+                    onlyInCommon = true;
+                }
+                else if (onlyInCommon)
+                {
+                    onlyInCommon = line is not ("#else" or "#endif");
+                }
+                // The namespaces are file-scoped, so only a top-level declaration starts in the first column.
+                else if (line == "public" || line.StartsWith("public ", StringComparison.Ordinal))
+                {
+                    publicTypes.Add($"{Path.GetRelativePath(root, file)}:{i + 1}: {line}");
                 }
             }
         }
 
-        Assert.Empty(plainPublic);
+        Assert.Empty(publicTypes);
     }
 }
