@@ -630,7 +630,7 @@ internal class ProcessEngine : IProcessEngine
             // The process has moved on with the sign, so a failure here is logged, not answered.
             try
             {
-                await afterSubmit(prepared.Committed, cancellationToken);
+                await afterSubmit(prepared.UserView.CommittedBinaryData, cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

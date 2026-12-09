@@ -89,8 +89,8 @@ replaces. `SignatureHashValidator` reads the signed form data as the transition 
 read it as the user has it.
 
 - `/actions` refuses such a sign with a 409, since nothing there would make the data final first.
-- The signing receipt is sent once the process has moved on, with the signed data from the request's memory, so data
-  deleted at process end cannot break it.
+- The signing receipt is sent once the process has moved on. It attaches the signed data the transition wrote as it was
+  committed, from the request's memory, and streams the other signed data from Storage, as a signing task does.
 
 ## Callbacks
 

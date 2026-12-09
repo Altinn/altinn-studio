@@ -42,7 +42,7 @@ public sealed partial class ProcessEngineTest
         );
 
     private static IUserAction DeferringSignAction(
-        Func<IInstanceDataAccessor, CancellationToken, Task>? afterSubmit = null
+        Func<IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>>, CancellationToken, Task>? afterSubmit = null
     )
     {
         var userActionMock = new Mock<IUserAction>(MockBehavior.Strict);
@@ -74,12 +74,10 @@ public sealed partial class ProcessEngineTest
     /// </summary>
     private static Fixture SignAndSubmitFixture(
         Func<Instance, StorageVersionMetadata, ProcessNextWorkflowResult> result,
-        Func<IInstanceDataAccessor, CancellationToken, Task>? afterSubmit = null
+        Func<IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>>, CancellationToken, Task>? afterSubmit = null
     )
     {
-        var services = new ServiceCollection();
-        services.AddSingleton<TimeProvider>(new FakeTimeProvider(_preparedAt));
-        Fixture fixture = Fixture.Create(services, userActions: [DeferringSignAction(afterSubmit)]);
+        Fixture fixture = PrepareFixture([DeferringSignAction(afterSubmit)]);
         fixture
             .Mock<IInstanceMutationClient>()
             .Setup(client =>
@@ -104,17 +102,6 @@ public sealed partial class ProcessEngineTest
                     new SignDocument { Id = SignDocumentId, InstanceGuid = _instanceGuid.ToString() }
                 );
             });
-        fixture
-            .Mock<IInstanceMutationClient>()
-            .Setup(client =>
-                client.DiscardPreparedInstanceMutation(
-                    _instanceOwnerPartyId,
-                    _instanceGuid,
-                    _preparedMutationId,
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .Returns(Task.CompletedTask);
         fixture
             .Mock<IWorkflowEngineService>()
             .Setup(service =>
@@ -345,32 +332,6 @@ public sealed partial class ProcessEngineTest
     }
 
     /// <summary>
-    /// The receipt attaches the signed data as the sign left it, which Storage need no longer have once the process
-    /// has ended.
-    /// </summary>
-    [Fact]
-    public async Task Next_SignAndSubmit_SendsTheReceiptFromTheSignedDataInMemory()
-    {
-        ReadOnlyMemory<byte>? signDocumentInReceipt = null;
-        await using Fixture fixture = SignAndSubmitFixture(
-            Ended,
-            afterSubmit: async (signedData, _) =>
-                signDocumentInReceipt = await signedData.GetBinaryData(new DataElementIdentifier(SignDocumentId))
-        );
-
-        ProcessChangeResult result = await fixture.ProcessEngine.Next(SignRequest(), CancellationToken.None);
-
-        Assert.True(result.Success);
-        Assert.NotNull(signDocumentInReceipt);
-        Assert.Equal(
-            SignDocumentId,
-            JsonSerializer
-                .Deserialize<SignDocument>(signDocumentInReceipt.GetValueOrDefault().Span, JsonSerializerOptions.Web)
-                ?.Id
-        );
-    }
-
-    /// <summary>
     /// The receipt attaches the form data as it was signed, after the cleanup, not as the user had it.
     /// </summary>
     [Fact]
@@ -379,10 +340,11 @@ public sealed partial class ProcessEngineTest
         RowsModel? inReceipt = null;
         await using Fixture fixture = PrepareFixture([
             DeferringSignAction(
-                async (signedData, _) =>
-                    inReceipt = JsonSerializer.Deserialize<RowsModel>(
-                        (await signedData.GetBinaryData(new DataElementIdentifier(_formDataGuid))).Span
-                    )
+                (committedContent, _) =>
+                {
+                    inReceipt = JsonSerializer.Deserialize<RowsModel>(committedContent[_formDataGuid].Span);
+                    return Task.CompletedTask;
+                }
             ),
         ]);
 

@@ -15,15 +15,22 @@ internal sealed class SignAndSubmitDeferral
     public SignatureContext? Signature { get; private set; }
 
     /// <summary>
-    /// What the action does once the process has moved on with the sign, such as sending the signing receipt. It
-    /// reads the signed data from the accessor it is given, as the sign left it.
+    /// What the action does once the process has moved on with the sign, such as sending the signing receipt. It gets
+    /// the content the transition committed, by data element, for the elements it wrote.
     /// </summary>
-    public Func<IInstanceDataAccessor, CancellationToken, Task>? AfterSubmit { get; private set; }
+    public Func<IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>>, CancellationToken, Task>? AfterSubmit
+    {
+        get;
+        private set;
+    }
 
     /// <summary>
     /// Defers the sign to the request.
     /// </summary>
-    public void Defer(SignatureContext signature, Func<IInstanceDataAccessor, CancellationToken, Task>? afterSubmit)
+    public void Defer(
+        SignatureContext signature,
+        Func<IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>>, CancellationToken, Task>? afterSubmit
+    )
     {
         Signature = signature;
         AfterSubmit = afterSubmit;

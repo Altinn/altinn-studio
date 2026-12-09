@@ -25,9 +25,13 @@ namespace Altinn.App.Core.Tests.Features.Signing;
 
 public class SigningReceiptServiceTests(ITestOutputHelper output)
 {
+    private static readonly IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> _noCommittedContent =
+        new Dictionary<Guid, ReadOnlyMemory<byte>>();
+
     SigningReceiptService SetupService(
         Mock<ICorrespondenceClient>? correspondenceClientMockOverride = null,
         Mock<IHostEnvironment>? hostEnvironmentMockOverride = null,
+        Mock<IDataClient>? dataClientMockOverride = null,
         Mock<IAltinnCdnClient>? altinnCdnClientMockOverride = null,
         Mock<IAppMetadata>? appMetadataMockOverride = null,
         ITranslationService? translationServiceOverride = null
@@ -35,11 +39,13 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
     {
         Mock<ICorrespondenceClient> correspondenceClientMock = correspondenceClientMockOverride ?? new();
         Mock<IHostEnvironment> hostEnvironmentMock = hostEnvironmentMockOverride ?? new();
+        Mock<IDataClient>? dataClientMock = dataClientMockOverride ?? new();
         Mock<IAppMetadata> appMetadataMock = appMetadataMockOverride ?? new();
         Mock<IAltinnCdnClient> altinnCdnClientMock = altinnCdnClientMockOverride ?? new();
         Mock<ITranslationService> translationServiceMock = new();
         return new SigningReceiptService(
             correspondenceClientMock.Object,
+            dataClientMock.Object,
             hostEnvironmentMock.Object,
             altinnCdnClientMock.Object,
             appMetadataMock.Object,
@@ -121,13 +127,28 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         Mock<IInstanceDataMutator> instanceDataMutatorMock = new();
         instanceDataMutatorMock.Setup(x => x.Instance).Returns(instance);
         UserActionContext context = new(instanceDataMutatorMock.Object, 123456);
-        IInstanceDataAccessor signedData = SignedData(instance, (signedElement.Id, [1, 2, 3]));
+
+        using var dataStream = new MemoryStream([1, 2, 3]);
+        var dataClientMock = new Mock<IDataClient>();
+        dataClientMock
+            .Setup(x =>
+                x.GetBinaryDataStream(
+                    It.Is<int>(party => party == instanceIdentifier.InstanceOwnerPartyId),
+                    It.Is<Guid>(guid => guid == instanceIdentifier.InstanceGuid),
+                    It.Is<Guid>(id => id == Guid.Parse(signedElement.Id)),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(dataStream);
 
         SigningReceiptService service = SetupService(
             correspondenceClientMockOverride: correspondenceClientMock,
             altinnCdnClientMockOverride: altinnCdnClientMock,
             appMetadataMockOverride: appMetadataMock,
-            hostEnvironmentMockOverride: hostEnvironmentMock
+            hostEnvironmentMockOverride: hostEnvironmentMock,
+            dataClientMockOverride: dataClientMock
         );
 
         Core.Internal.Sign.Signee signee = new()
@@ -154,7 +175,7 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
             signee,
             dataElementSignatures,
             context,
-            signedData,
+            _noCommittedContent,
             correspondenceResources,
             CancellationToken.None
         );
@@ -359,13 +380,76 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The attachments are the signed data as the sign's unit of work holds it, which Storage need no longer have
-    /// once the process has ended.
+    /// A sign and submit attaches the signed data its transition wrote as it was committed, and streams the rest from
+    /// Storage.
     /// </summary>
     [Fact]
-    public async Task GetCorrespondenceAttachments_AttachesTheSignedDataAsTheAccessorHoldsIt()
+    public async Task GetCorrespondenceAttachments_WithCommittedContent_AttachesItAndStreamsTheRest()
+    {
+        InstanceIdentifier instanceIdentifier = new(123456, Guid.NewGuid());
+        DataElement committedElement = new()
+        {
+            Id = "11111111-1111-1111-1111-111111111111",
+            Filename = "form.xml",
+            ContentType = "application/xml",
+            DataType = "someType",
+        };
+        DataElement storedElement = new()
+        {
+            Id = "22222222-2222-2222-2222-222222222222",
+            Filename = "attachment.pdf",
+            ContentType = "application/pdf",
+            DataType = "someType",
+        };
+        Instance instance = new() { Data = [committedElement, storedElement] };
+        Mock<IInstanceDataMutator> instanceDataMutatorMock = new();
+        instanceDataMutatorMock.Setup(x => x.Instance).Returns(instance);
+        UserActionContext context = new(instanceDataMutatorMock.Object, 123456);
+        using var storedStream = new MemoryStream([4, 5, 6]);
+        var dataClientMock = new Mock<IDataClient>(MockBehavior.Strict);
+        dataClientMock
+            .Setup(x =>
+                x.GetBinaryDataStream(
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid,
+                    Guid.Parse(storedElement.Id),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    TimeSpan.FromHours(1),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(storedStream);
+
+        List<CorrespondenceAttachment> attachments =
+        [
+            .. await SigningReceiptService.GetCorrespondenceAttachments(
+                instanceIdentifier,
+                [new DataElementSignature(committedElement.Id), new DataElementSignature(storedElement.Id)],
+                new ApplicationMetadata("org/app"),
+                context,
+                dataClientMock.Object,
+                new Dictionary<Guid, ReadOnlyMemory<byte>>
+                {
+                    [Guid.Parse(committedElement.Id)] = new byte[] { 1, 2, 3 },
+                },
+                CancellationToken.None
+            ),
+        ];
+
+        Assert.Equal([committedElement.Id, storedElement.Id], attachments.Select(a => a.SendersReference));
+        using var committed = new MemoryStream();
+        await attachments[0].Data.CopyToAsync(committed);
+        Assert.Equal(new byte[] { 1, 2, 3 }, committed.ToArray());
+        Assert.Same(storedStream, attachments[1].Data);
+    }
+
+    [Fact]
+    public async Task GetCorrespondenceAttachments_ReturnsCorrectAttachments()
     {
         // Arrange
+        InstanceIdentifier instanceIdentifier = new(123456, Guid.NewGuid());
+
+        // Create two data elements; only one will have a corresponding signature.
         DataElement signedElement = new()
         {
             Id = "11111111-1111-1111-1111-111111111111",
@@ -383,17 +467,43 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         };
 
         Instance instance = new() { Data = [signedElement, unsignedElement] };
+
+        Mock<IInstanceDataMutator> instanceDataMutatorMock = new();
+        instanceDataMutatorMock.Setup(x => x.Instance).Returns(instance);
+        UserActionContext context = new(instanceDataMutatorMock.Object, 123456);
         IEnumerable<DataElementSignature> dataElementSignatures = [new DataElementSignature(signedElement.Id)];
+
+        ApplicationMetadata appMetadata = new("org/app");
+
+        using var dataStream = new MemoryStream([1, 2, 3]);
+        var dataClientMock = new Mock<IDataClient>();
+        dataClientMock
+            .Setup(x =>
+                x.GetBinaryDataStream(
+                    It.Is<int>(party => party == instanceIdentifier.InstanceOwnerPartyId),
+                    It.Is<Guid>(guid => guid == instanceIdentifier.InstanceGuid),
+                    It.Is<Guid>(id => id == Guid.Parse(signedElement.Id)),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(dataStream);
 
         // Act
         IEnumerable<CorrespondenceAttachment> attachments = await SigningReceiptService.GetCorrespondenceAttachments(
+            instanceIdentifier,
             dataElementSignatures,
-            new ApplicationMetadata("org/app"),
-            SignedData(instance, (signedElement.Id, [1, 2, 3]))
+            appMetadata,
+            context,
+            dataClientMock.Object,
+            _noCommittedContent,
+            CancellationToken.None
         );
 
         // Assert
-        CorrespondenceAttachment attachment = Assert.Single(attachments);
+        Assert.Single(attachments);
+        CorrespondenceAttachment attachment = attachments.First();
         Assert.Equal("signed.pdf", attachment.Filename);
         Assert.Equal(signedElement.Id, attachment.SendersReference);
         using var ms = new MemoryStream();
@@ -401,18 +511,168 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         Assert.Equal(new byte[] { 1, 2, 3 }, ms.ToArray());
     }
 
-    private static IInstanceDataAccessor SignedData(Instance instance, params (string Id, byte[] Data)[] contents)
+    [Fact]
+    public async Task GetCorrespondenceAttachments_DisposesAcquiredStreams_WhenALaterDownloadFails()
     {
-        Mock<IInstanceDataAccessor> signedData = new(MockBehavior.Strict);
-        signedData.Setup(x => x.Instance).Returns(instance);
-        foreach ((string id, byte[] data) in contents)
-        {
-            signedData
-                .Setup(x => x.GetBinaryData(It.Is<DataElementIdentifier>(identifier => identifier.Id == id)))
-                .ReturnsAsync(data);
-        }
+        // Arrange
+        InstanceIdentifier instanceIdentifier = new(123456, Guid.NewGuid());
 
-        return signedData.Object;
+        DataElement firstElement = new()
+        {
+            Id = "11111111-1111-1111-1111-111111111111",
+            Filename = "first.pdf",
+            ContentType = "application/pdf",
+            DataType = "someType",
+        };
+
+        DataElement secondElement = new()
+        {
+            Id = "22222222-2222-2222-2222-222222222222",
+            Filename = "second.pdf",
+            ContentType = "application/pdf",
+            DataType = "someType",
+        };
+
+        Instance instance = new() { Data = [firstElement, secondElement] };
+
+        Mock<IInstanceDataMutator> instanceDataMutatorMock = new();
+        instanceDataMutatorMock.Setup(x => x.Instance).Returns(instance);
+        UserActionContext context = new(instanceDataMutatorMock.Object, 123456);
+        IEnumerable<DataElementSignature> dataElementSignatures =
+        [
+            new DataElementSignature(firstElement.Id),
+            new DataElementSignature(secondElement.Id),
+        ];
+
+        ApplicationMetadata appMetadata = new("org/app");
+
+        // The first element's stream downloads fine; the second download fails. The stream already
+        // acquired holds an open HTTP response, so the failure path must dispose it.
+        var firstStream = new MemoryStream([1, 2, 3]);
+        var dataClientMock = new Mock<IDataClient>();
+        dataClientMock
+            .Setup(x =>
+                x.GetBinaryDataStream(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.Is<Guid>(id => id == Guid.Parse(firstElement.Id)),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(firstStream);
+        dataClientMock
+            .Setup(x =>
+                x.GetBinaryDataStream(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.Is<Guid>(id => id == Guid.Parse(secondElement.Id)),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(new PlatformHttpException(HttpStatusCode.InternalServerError, "storage exploded"));
+
+        // Act
+        await Assert.ThrowsAsync<PlatformHttpException>(async () =>
+            await SigningReceiptService.GetCorrespondenceAttachments(
+                instanceIdentifier,
+                dataElementSignatures,
+                appMetadata,
+                context,
+                dataClientMock.Object,
+                _noCommittedContent,
+                CancellationToken.None
+            )
+        );
+
+        // Assert — a disposed MemoryStream reports CanRead false.
+        Assert.False(firstStream.CanRead, "the stream acquired before the failure was not disposed");
+    }
+
+    [Fact]
+    public async Task GetCorrespondenceAttachments_DisposesAllStreams_WhenAttachmentConstructionFails()
+    {
+        // Arrange
+        InstanceIdentifier instanceIdentifier = new(123456, Guid.NewGuid());
+
+        DataElement firstElement = new()
+        {
+            Id = "11111111-1111-1111-1111-111111111111",
+            Filename = "first.pdf",
+            ContentType = "application/pdf",
+            DataType = "someType",
+        };
+
+        // No filename and an empty data type produce an empty attachment filename, which the
+        // builder rejects in Build() — after this element's stream has already been acquired.
+        DataElement elementWithoutFilename = new()
+        {
+            Id = "22222222-2222-2222-2222-222222222222",
+            Filename = null,
+            ContentType = null,
+            DataType = "",
+        };
+
+        Instance instance = new() { Data = [firstElement, elementWithoutFilename] };
+
+        Mock<IInstanceDataMutator> instanceDataMutatorMock = new();
+        instanceDataMutatorMock.Setup(x => x.Instance).Returns(instance);
+        UserActionContext context = new(instanceDataMutatorMock.Object, 123456);
+        IEnumerable<DataElementSignature> dataElementSignatures =
+        [
+            new DataElementSignature(firstElement.Id),
+            new DataElementSignature(elementWithoutFilename.Id),
+        ];
+
+        ApplicationMetadata appMetadata = new("org/app") { DataTypes = [] };
+
+        var firstStream = new MemoryStream([1, 2, 3]);
+        var secondStream = new MemoryStream([4, 5, 6]);
+        var dataClientMock = new Mock<IDataClient>();
+        dataClientMock
+            .Setup(x =>
+                x.GetBinaryDataStream(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.Is<Guid>(id => id == Guid.Parse(firstElement.Id)),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(firstStream);
+        dataClientMock
+            .Setup(x =>
+                x.GetBinaryDataStream(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.Is<Guid>(id => id == Guid.Parse(elementWithoutFilename.Id)),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(secondStream);
+
+        // Act
+        await Assert.ThrowsAsync<CorrespondenceArgumentException>(async () =>
+            await SigningReceiptService.GetCorrespondenceAttachments(
+                instanceIdentifier,
+                dataElementSignatures,
+                appMetadata,
+                context,
+                dataClientMock.Object,
+                _noCommittedContent,
+                CancellationToken.None
+            )
+        );
+
+        // Assert — both the attachment already built and the stream whose attachment failed to build.
+        Assert.False(firstStream.CanRead, "the first stream (already wrapped in an attachment) was not disposed");
+        Assert.False(secondStream.CanRead, "the stream acquired for the failing attachment was not disposed");
     }
 
     [Fact]

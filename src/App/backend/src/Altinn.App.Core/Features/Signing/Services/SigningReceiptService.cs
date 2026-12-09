@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Exceptions;
 using Altinn.App.Core.Features.Correspondence;
@@ -7,6 +8,7 @@ using Altinn.App.Core.Features.Correspondence.Models;
 using Altinn.App.Core.Features.Signing.Models;
 using Altinn.App.Core.Internal.AltinnCdn;
 using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Sign;
@@ -21,6 +23,7 @@ namespace Altinn.App.Core.Features.Signing.Services;
 
 internal sealed class SigningReceiptService(
     ICorrespondenceClient correspondenceClient,
+    IDataClient dataClient,
     IHostEnvironment hostEnvironment,
     IAltinnCdnClient altinnCdnClient,
     IAppMetadata appMetadata,
@@ -30,6 +33,7 @@ internal sealed class SigningReceiptService(
 ) : ISigningReceiptService
 {
     private readonly ICorrespondenceClient _correspondenceClient = correspondenceClient;
+    private readonly IDataClient _dataClient = dataClient;
     private readonly IHostEnvironment _hostEnvironment = hostEnvironment;
     private readonly IAltinnCdnClient _altinnCdnClient = altinnCdnClient;
     private readonly IAppMetadata _appMetadata = appMetadata;
@@ -41,7 +45,7 @@ internal sealed class SigningReceiptService(
         Internal.Sign.Signee signee,
         IEnumerable<DataElementSignature> dataElementSignatures,
         UserActionContext context,
-        IInstanceDataAccessor signedData,
+        IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> committedContent,
         List<AltinnEnvironmentConfig>? correspondenceResources,
         CancellationToken cancellationToken
     )
@@ -58,9 +62,13 @@ internal sealed class SigningReceiptService(
 
         CorrespondenceContent content = await GetContent(context, applicationMetadata, senderDetails);
         IEnumerable<CorrespondenceAttachment> attachments = await GetCorrespondenceAttachments(
+            instanceIdentifier,
             dataElementSignatures,
             applicationMetadata,
-            signedData
+            context,
+            _dataClient,
+            committedContent,
+            cancellationToken
         );
 
         return await _correspondenceClient.Send(
@@ -179,33 +187,80 @@ internal sealed class SigningReceiptService(
     }
 
     /// <summary>
-    /// The signed data elements as attachments, read from <paramref name="signedData"/>. The unit of work of a sign
-    /// holds them as they were signed, so data deleted at process end cannot break the receipt.
+    /// The signed data elements as attachments: as <paramref name="committedContent"/> holds one, as a sign and submit's
+    /// transition committed it, and otherwise streamed from Storage.
     /// </summary>
     internal static async Task<IEnumerable<CorrespondenceAttachment>> GetCorrespondenceAttachments(
+        InstanceIdentifier instanceIdentifier,
         IEnumerable<DataElementSignature> dataElementSignatures,
         ApplicationMetadata appMetadata,
-        IInstanceDataAccessor signedData
+        UserActionContext context,
+        IDataClient dataClient,
+        IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> committedContent,
+        CancellationToken cancellationToken
     )
     {
         List<CorrespondenceAttachment> attachments = [];
-        foreach (DataElement element in signedData.Instance.Data.Where(IsSignedDataElement))
+        IEnumerable<DataElement> signedElements = context.Instance.Data.Where(IsSignedDataElement);
+
+        // Acquired but not yet owned by an attachment in the list; the catch below is responsible for it.
+        Stream? currentStream = null;
+        try
         {
-            ReadOnlyMemory<byte> data = await signedData.GetBinaryData(element);
-            attachments.Add(
-                CorrespondenceAttachmentBuilder
-                    .Create()
-                    .WithFilename(GetDataElementFilename(element, appMetadata))
-                    .WithSendersReference(element.Id)
-                    .WithData(new MemoryStream(data.ToArray(), writable: false))
-                    .Build()
-            );
+            foreach (DataElement element in signedElements)
+            {
+                string filename = GetDataElementFilename(element, appMetadata);
+
+                currentStream = committedContent.TryGetValue(Guid.Parse(element.Id), out ReadOnlyMemory<byte> committed)
+                    ? ReadOnly(committed)
+                    : await dataClient.GetBinaryDataStream(
+                        instanceIdentifier.InstanceOwnerPartyId,
+                        instanceIdentifier.InstanceGuid,
+                        Guid.Parse(element.Id),
+                        authenticationMethod: null,
+                        timeout: TimeSpan.FromHours(1),
+                        cancellationToken
+                    );
+
+                attachments.Add(
+                    CorrespondenceAttachmentBuilder
+                        .Create()
+                        .WithFilename(filename)
+                        .WithSendersReference(element.Id)
+                        .WithData(currentStream)
+                        .Build()
+                );
+
+                currentStream = null;
+            }
+        }
+        catch
+        {
+            // Each stream acquired so far holds an open, unbuffered HTTP response. Nothing downstream
+            // will receive them now, so this scope must release them before propagating: the one still
+            // in flight (acquired, but attachment construction failed) plus every attachment already built.
+            if (currentStream is not null)
+            {
+                await currentStream.DisposeAsync();
+            }
+
+            foreach (CorrespondenceAttachment attachment in attachments)
+            {
+                await attachment.Data.DisposeAsync();
+            }
+
+            throw;
         }
 
         return attachments;
 
         bool IsSignedDataElement(DataElement dataElement) =>
             dataElementSignatures.Any(x => x.DataElementId == dataElement.Id);
+
+        static MemoryStream ReadOnly(ReadOnlyMemory<byte> content) =>
+            MemoryMarshal.TryGetArray(content, out ArraySegment<byte> segment) && segment.Array is { } array
+                ? new MemoryStream(array, segment.Offset, segment.Count, writable: false)
+                : new MemoryStream(content.ToArray(), writable: false);
     }
 
     /// <summary>

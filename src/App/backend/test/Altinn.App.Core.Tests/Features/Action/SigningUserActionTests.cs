@@ -79,7 +79,7 @@ public class SigningUserActionTests
                         It.IsAny<Signee>(),
                         It.IsAny<IEnumerable<DataElementSignature>>(),
                         It.IsAny<UserActionContext>(),
-                        It.IsAny<IInstanceDataAccessor>(),
+                        It.IsAny<IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>>>(),
                         It.IsAny<List<AltinnEnvironmentConfig>>(),
                         CancellationToken.None
                     )

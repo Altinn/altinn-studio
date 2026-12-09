@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Altinn.App.Core.Exceptions;
 using Altinn.App.Core.Extensions;
@@ -159,13 +160,13 @@ internal class SigningUserAction : IUserAction
         {
             signAndSubmit.Defer(
                 signatureContext,
-                (signedData, afterSubmitCancellationToken) =>
+                (committedContent, afterSubmitCancellationToken) =>
                     SendSignatureReceipt(
                         context,
                         signatureContext.Signee,
                         dataElementSignatures,
                         signatureConfiguration,
-                        signedData,
+                        committedContent,
                         afterSubmitCancellationToken
                     )
             );
@@ -198,7 +199,7 @@ internal class SigningUserAction : IUserAction
             signatureContext.Signee,
             dataElementSignatures,
             signatureConfiguration,
-            context.DataMutator,
+            ImmutableDictionary<Guid, ReadOnlyMemory<byte>>.Empty,
             cancellationToken
         );
         return UserActionResult.SuccessResult();
@@ -206,14 +207,15 @@ internal class SigningUserAction : IUserAction
 
     /// <summary>
     /// Sends the signer a receipt when the task configures correspondence resources, with the signed data as
-    /// <paramref name="signedData"/> holds it. A failure is logged, not thrown, since the sign stands.
+    /// <paramref name="committedContent"/> holds it, and otherwise from Storage. A failure is logged, not thrown, since
+    /// the sign stands.
     /// </summary>
     private async Task SendSignatureReceipt(
         UserActionContext context,
         Signee signee,
         List<DataElementSignature> dataElementSignatures,
         AltinnSignatureConfiguration signatureConfiguration,
-        IInstanceDataAccessor signedData,
+        IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> committedContent,
         CancellationToken cancellationToken
     )
     {
@@ -231,7 +233,7 @@ internal class SigningUserAction : IUserAction
                 signee,
                 dataElementSignatures,
                 context,
-                signedData,
+                committedContent,
                 signatureConfiguration.CorrespondenceResources,
                 cancellationToken
             )

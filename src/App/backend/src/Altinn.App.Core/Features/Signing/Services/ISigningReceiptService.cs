@@ -12,15 +12,15 @@ namespace Altinn.App.Core.Features.Signing.Services;
 internal interface ISigningReceiptService
 {
     /// <summary>
-    /// Sends correspondence to a signee after signing action has been completed, with the signed data elements as
-    /// attachments as <paramref name="signedData"/> holds them.
+    /// Sends correspondence to a signee after signing action has been completed. An attachment is the content of
+    /// <paramref name="committedContent"/> for an element it holds, and otherwise streamed from Storage.
     /// </summary>
     Task<SendCorrespondenceResponse?> SendSignatureReceipt(
         InstanceIdentifier instanceIdentifier,
         Signee signee,
         IEnumerable<DataElementSignature> dataElementSignatures,
         UserActionContext context,
-        IInstanceDataAccessor signedData,
+        IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> committedContent,
         List<AltinnEnvironmentConfig>? correspondenceResources,
         CancellationToken cancellationToken
     );
