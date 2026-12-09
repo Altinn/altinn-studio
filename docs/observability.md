@@ -87,9 +87,6 @@ seconds. The process reports it at every collection, even when idle. Together wi
 `service.version`, the gauge gives dashboards the number of running processes, a mark for each restart or scale-up, and
 a mark for each deploy, without lookups in Kubernetes or the deploy pipeline.
 
-The Collectors report it too, although they are the upstream OpenTelemetry Collector and don't use our telemetry
-setup: the gateway makes it from each Collector's own uptime metric.
-
 ### Probes
 
 Health and readiness probes are not traffic. Services leave them out of traces and out of the request metrics, so
