@@ -98,6 +98,17 @@ const DOTNET_EXCLUDED = { pattern: '**/*.md', suffix: '.md' };
  * @returns {string[]} the workflows that are, or with check were, out of date
  */
 export function generateDeployPaths(options = {}) {
+  // A workflow copied from another keeps its generated paths, which would otherwise never be checked again.
+  const workflowsDir = path.join(REPO_ROOT, '.github/workflows');
+  for (const workflow of fs.readdirSync(workflowsDir)) {
+    const content = fs.readFileSync(path.join(workflowsDir, workflow), 'utf8');
+    if (
+      !(workflow in WORKFLOWS) &&
+      content.split('\n').some((line) => line.trim() === START_MARKER)
+    ) {
+      throw new Error(`${workflow} has generated paths, but no entry in ${GENERATED_BY}.`);
+    }
+  }
   const outdated = [];
   for (const [workflow, sources] of Object.entries(WORKFLOWS)) {
     const file = path.join(REPO_ROOT, '.github/workflows', workflow);

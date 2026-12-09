@@ -4,13 +4,17 @@ on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
     # Besides imports and project files, a new file can change the paths, when a build includes files by a wildcard.
-    paths:
+    paths: &paths
       - "src/**"
       # Such as a Directory.Build.props or go.work, which builds below would pick up.
       - "*"
       - ".github/workflows/deploy-*.yaml"
       - ".github/scripts/deploy-paths-generate.mjs"
       - ".github/workflows/deploy-paths-validate.yaml"
+  # Two pull requests can each pass and still leave stale paths once both are merged. This points at the merge.
+  push:
+    branches: [main]
+    paths: *paths
   workflow_dispatch:
 
 concurrency:
@@ -33,6 +37,14 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      # The script lists packages without downloading modules, so it needs the Go that go.mod names, which can be
+      # newer than the runner's.
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: src/common/go/go.mod
+          cache: false
 
       - name: Validate deploy paths
         run: node .github/scripts/deploy-paths-generate.mjs --check
