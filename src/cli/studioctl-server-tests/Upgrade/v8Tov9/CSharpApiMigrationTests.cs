@@ -185,7 +185,8 @@ public sealed class CSharpApiMigrationTests : IDisposable
             s =>
                 s.Contains("IOnTaskEndingHandler")
                 && s.Contains("IOnTaskAbandoningHandler")
-                && s.Contains("repeat the gateway's condition")
+                && s.Contains("repeat the gateway's condition only if")
+                && s.Contains("only the branch to the end event")
         );
         Assert.Contains(Locations(result), w => w.Contains("MyAppEvents.cs") && w.Contains("MyAppEvents : IAppEvents"));
         Assert.Contains(Locations(result), w => w.Contains("Program.cs") && w.Contains("IAppEvents"));
