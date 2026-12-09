@@ -139,7 +139,7 @@ func NewReconciler(
 		return nil, fmt.Errorf("failed to get Azure credentials: %w", err)
 	}
 
-	azClient, err := config.NewKeyVaultClient(config.KeyVaultURL(environment), cred)
+	azClient, err := config.NewKeyVaultClient(config.KeyVaultURL(environment), cred, nil)
 	if err != nil {
 		commontelemetry.SetError(span, "create_key_vault_client", err)
 		return nil, fmt.Errorf("failed to create Key Vault client: %w", err)

@@ -112,17 +112,18 @@ internal sealed class RepositoryCleanupCandidateProcessor
         }
 
         if (
-            !_timestampScanner.TryGetLatestModification(
+            !_timestampScanner.TryFindModificationSince(
                 candidate.RepositoryPath,
+                cutoff,
                 cancellationToken,
-                out DateTimeOffset latestModification
+                out bool modified
             )
         )
         {
             return RepositoryCleanupCandidateOutcome.Failed;
         }
 
-        if (latestModification >= cutoff)
+        if (modified)
         {
             return RepositoryCleanupCandidateOutcome.Skipped;
         }

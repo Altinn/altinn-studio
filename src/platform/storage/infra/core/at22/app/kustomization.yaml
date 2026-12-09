@@ -33,3 +33,9 @@ patches:
                     value: at22.altinn.cloud
                   - name: GeneralSettings__OpenIdWellKnownEndpoint
                     value: https://platform.at22.altinn.cloud/authentication/api/v1/openid/
+                  - name: PostgreSqlSettings__ConnectionString
+                    value: Host=at22-storage-postgres.altinn.cloud;Port=5432;Username=platform_storage;Password={0};Database=storagedb;SslMode=Require;Trust Server Certificate=true;Include Error Detail=True;Maximum Pool Size=9;
+                  - name: AzureStorageConfiguration__OrgStorageAccount
+                    value: "{0}altinnat22strg01"
+                  - name: AzureStorageConfiguration__OrgStorageContainer
+                    value: "{0}-at22-appsdata-blob-db"
