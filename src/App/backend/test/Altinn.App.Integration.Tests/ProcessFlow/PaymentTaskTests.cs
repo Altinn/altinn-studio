@@ -55,13 +55,13 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         Assert.Empty((await GetProvider(fixture)).Started);
 
         UserActionResponse paid = (await session.PostAction<UserActionResponse>("pay")).Ok();
-        Assert.Equal(new Uri("https://payments.example.test/integration-payment-1"), paid.RedirectUrl);
         StartedPayment started = Assert.Single((await GetProvider(fixture)).Started);
+        Assert.Equal(new Uri($"https://payments.example.test/{started.PaymentId}"), paid.RedirectUrl);
         Assert.Equal(750m, started.TotalPriceIncVat);
         Assert.Equal(3, started.Quantity);
         Assert.Equal(PaymentStatus.Created, (await session.Get<PaymentInformation>("payment")).Ok().Status);
 
-        await CompleteAtProvider(fixture, "integration-payment-1");
+        await CompleteAtProvider(fixture, started.PaymentId);
         PaymentInformation completed = (await session.Get<PaymentInformation>("payment")).Ok();
         Assert.Equal(PaymentStatus.Paid, completed.Status);
         // The app asks the provider for the status against the total it stored when the payment started.
@@ -89,7 +89,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         );
         PaymentInformation stored = await ReadStoredPayment(session);
         Assert.Equal(PaymentStatus.Paid, stored.Status);
-        Assert.Equal("integration-payment-1", stored.PaymentDetails?.PaymentId);
+        Assert.Equal(started.PaymentId, stored.PaymentDetails?.PaymentId);
         Assert.Empty((await GetProvider(fixture)).Terminated);
     }
 
@@ -104,21 +104,23 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         (await session.PostAction<UserActionResponse>("pay")).Ok();
         UserActionResponse second = (await session.PostAction<UserActionResponse>("pay")).Ok();
 
-        Assert.Equal(new Uri("https://payments.example.test/integration-payment-2"), second.RedirectUrl);
         PaymentProviderState provider = await GetProvider(fixture);
-        Assert.Equal(["integration-payment-1", "integration-payment-2"], provider.Started.Select(p => p.PaymentId));
-        Assert.Equal(["integration-payment-1"], provider.Terminated);
-        Assert.Equal(PaymentStatus.Cancelled, provider.Statuses["integration-payment-1"]);
+        Assert.Equal(2, provider.Started.Length);
+        string firstId = provider.Started[0].PaymentId;
+        string secondId = provider.Started[1].PaymentId;
+        Assert.Equal(new Uri($"https://payments.example.test/{secondId}"), second.RedirectUrl);
+        Assert.Equal([$"start:{firstId}", $"terminate:{firstId}", $"start:{secondId}"], provider.Calls);
+        Assert.Equal(PaymentStatus.Cancelled, provider.Statuses[firstId]);
         Assert.Single((await session.Reload()).Data, d => d.DataType == PaymentDataType);
-        Assert.Equal("integration-payment-2", (await ReadStoredPayment(session)).PaymentDetails?.PaymentId);
+        Assert.Equal(secondId, (await ReadStoredPayment(session)).PaymentDetails?.PaymentId);
 
         // The first checkout can no longer take the payer's money.
         using var staleCheckout = await fixture
             .GetDirectAppClient()
-            .PostAsync("/test/payment/complete/integration-payment-1", content: null);
+            .PostAsync($"/test/payment/complete/{firstId}", content: null);
         Assert.Equal(HttpStatusCode.Conflict, staleCheckout.StatusCode);
 
-        await CompleteAtProvider(fixture, "integration-payment-2");
+        await CompleteAtProvider(fixture, secondId);
         Assert.Equal(PaymentStatus.Paid, (await session.Get<PaymentInformation>("payment")).Ok().Status);
         Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
     }
@@ -131,11 +133,12 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         await ResetProvider(fixture);
         using var session = await EnterPayment(fixture, quantity: 2);
         (await session.PostAction<UserActionResponse>("pay")).Ok();
+        string firstId = Assert.Single((await GetProvider(fixture)).Started).PaymentId;
 
         AppProcessState rejected = (await session.Next("reject")).Ok();
 
         Assert.Equal("Task_1", rejected.CurrentTask?.ElementId);
-        Assert.Equal(["integration-payment-1"], (await GetProvider(fixture)).Terminated);
+        Assert.Equal([firstId], (await GetProvider(fixture)).Terminated);
         Assert.DoesNotContain((await session.Reload()).Data, d => d.DataType == PaymentDataType);
 
         (await session.Patch(("quantity", 4))).Ok();
@@ -145,11 +148,12 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         Assert.Equal(1000m, preview.OrderDetails.TotalPriceIncVat);
 
         (await session.PostAction<UserActionResponse>("pay")).Ok();
-        StartedPayment second = (await GetProvider(fixture)).Started.Last();
-        Assert.Equal("integration-payment-2", second.PaymentId);
+        StartedPayment[] started = (await GetProvider(fixture)).Started;
+        Assert.Equal(2, started.Length);
+        StartedPayment second = started[1];
         Assert.Equal(1000m, second.TotalPriceIncVat);
 
-        await CompleteAtProvider(fixture, "integration-payment-2");
+        await CompleteAtProvider(fixture, second.PaymentId);
         Assert.Equal(PaymentStatus.Paid, (await session.Get<PaymentInformation>("payment")).Ok().Status);
         Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
         Assert.Single((await session.Reload()).Data, d => d.DataType == ReceiptDataType);
@@ -165,13 +169,14 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         (await session.Patch(("quantity", 1), ("property1", "reject-not-listed"))).Ok();
         Assert.Equal("Task_PaymentWithoutReject", (await session.Next()).Ok().CurrentTask?.ElementId);
         (await session.PostAction<UserActionResponse>("pay")).Ok();
+        string paymentId = Assert.Single((await GetProvider(fixture)).Started).PaymentId;
         AssertRefusedAsUnpaid(await session.Next("confirm"), "Created");
 
         // The app frontend offers Back while the payment is open, whether or not the task lists reject.
         AppProcessState rejected = (await session.Next("reject")).Ok();
 
         Assert.Equal("Task_1", rejected.CurrentTask?.ElementId);
-        Assert.Equal(["integration-payment-1"], (await GetProvider(fixture)).Terminated);
+        Assert.Equal([paymentId], (await GetProvider(fixture)).Terminated);
         Assert.DoesNotContain((await session.Reload()).Data, d => d.DataType == PaymentDataType);
     }
 
@@ -207,6 +212,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         // Before the user has started a payment...
         AssertRefusedAsUnpaid(await session.Next("confirm"), "Uninitialized");
         (await session.PostAction<UserActionResponse>("pay")).Ok();
+        string paymentId = Assert.Single((await GetProvider(fixture)).Started).PaymentId;
 
         // ...and while it waits at the provider, confirm is refused in the request, so nothing holds the instance.
         AssertRefusedAsUnpaid(await session.Next("confirm"), "Created");
@@ -215,7 +221,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         Assert.Equal(ProcessStatus.Idle, stillPaying.Process.Status);
         Assert.DoesNotContain(stillPaying.Data, d => d.DataType == ReceiptDataType);
 
-        await CompleteAtProvider(fixture, "integration-payment-1");
+        await CompleteAtProvider(fixture, paymentId);
         Assert.Equal(PaymentStatus.Paid, (await session.Get<PaymentInformation>("payment")).Ok().Status);
         Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
     }
@@ -228,14 +234,15 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         await ResetProvider(fixture);
         using var session = await EnterPayment(fixture, quantity: 2);
         (await session.PostAction<UserActionResponse>("pay")).Ok();
+        string paymentId = Assert.Single((await GetProvider(fixture)).Started).PaymentId;
 
-        using (var forged = await PostNetsWebhook(fixture, session, "integration-payment-1", "not-the-secret"))
+        using (var forged = await PostNetsWebhook(fixture, session, paymentId, "not-the-secret"))
         {
             Assert.Equal(HttpStatusCode.Unauthorized, forged.StatusCode);
         }
 
         // A webhook for a payment still open at the provider records its status and leaves the task open.
-        using (var early = await PostNetsWebhook(fixture, session, "integration-payment-1"))
+        using (var early = await PostNetsWebhook(fixture, session, paymentId))
         {
             Assert.Equal(HttpStatusCode.OK, early.StatusCode);
         }
@@ -245,8 +252,8 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         Assert.Equal(PaymentStatus.Created, (await ReadStoredPayment(session)).Status);
 
         // The payer completes at the provider and closes the window, so only the webhook tells the app.
-        await CompleteAtProvider(fixture, "integration-payment-1");
-        using (var completed = await PostNetsWebhook(fixture, session, "integration-payment-1"))
+        await CompleteAtProvider(fixture, paymentId);
+        using (var completed = await PostNetsWebhook(fixture, session, paymentId))
         {
             Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
         }
@@ -305,10 +312,18 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
     private static async Task<InstanceSession> EnterPayment(AppFixture fixture, int quantity)
     {
         var session = await InstanceSession.Start(fixture);
-        (await session.Patch(("quantity", quantity))).Ok();
-        AppProcessState payment = (await session.Next()).Ok();
-        Assert.Equal("Task_Payment", payment.CurrentTask?.ElementId);
-        return session;
+        try
+        {
+            (await session.Patch(("quantity", quantity))).Ok();
+            AppProcessState payment = (await session.Next()).Ok();
+            Assert.Equal("Task_Payment", payment.CurrentTask?.ElementId);
+            return session;
+        }
+        catch
+        {
+            session.Dispose();
+            throw;
+        }
     }
 
     private static async Task<PaymentInformation> ReadStoredPayment(InstanceSession session)
@@ -342,6 +357,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
     private sealed record PaymentProviderState(
         StartedPayment[] Started,
         string[] Terminated,
+        string[] Calls,
         StatusCheck[] StatusChecks,
         Dictionary<string, PaymentStatus> Statuses
     );

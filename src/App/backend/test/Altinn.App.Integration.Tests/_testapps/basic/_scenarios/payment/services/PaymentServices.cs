@@ -23,6 +23,7 @@ public sealed record StatusCheck(string PaymentId, decimal ExpectedTotalIncVat);
 public sealed record PaymentProviderState(
     StartedPayment[] Started,
     string[] Terminated,
+    string[] Calls,
     StatusCheck[] StatusChecks,
     Dictionary<string, PaymentStatus> Statuses
 );
@@ -36,8 +37,12 @@ internal sealed class FakePaymentProvider : IEndpointConfigurator
     private readonly object _gate = new();
     private readonly List<StartedPayment> _started = [];
     private readonly List<string> _terminated = [];
+    private readonly List<string> _calls = [];
     private readonly List<StatusCheck> _statusChecks = [];
     private readonly Dictionary<string, PaymentStatus> _statuses = [];
+
+    // Not reset between tests: a transition a previous test left queued must not reach a payment started later.
+    private int _lastPaymentNumber;
 
     public void ConfigureEndpoints(WebApplication app)
     {
@@ -49,6 +54,7 @@ internal sealed class FakePaymentProvider : IEndpointConfigurator
                 {
                     _started.Clear();
                     _terminated.Clear();
+                    _calls.Clear();
                     _statusChecks.Clear();
                     _statuses.Clear();
                 }
@@ -65,6 +71,7 @@ internal sealed class FakePaymentProvider : IEndpointConfigurator
                         new PaymentProviderState(
                             _started.ToArray(),
                             _terminated.ToArray(),
+                            _calls.ToArray(),
                             _statusChecks.ToArray(),
                             new Dictionary<string, PaymentStatus>(_statuses)
                         )
@@ -93,8 +100,9 @@ internal sealed class FakePaymentProvider : IEndpointConfigurator
     {
         lock (_gate)
         {
-            string paymentId = $"integration-payment-{_started.Count + 1}";
+            string paymentId = $"integration-payment-{++_lastPaymentNumber}";
             _started.Add(new StartedPayment(paymentId, instance.Id, total, quantity));
+            _calls.Add($"start:{paymentId}");
             _statuses[paymentId] = PaymentStatus.Created;
             return paymentId;
         }
@@ -105,6 +113,7 @@ internal sealed class FakePaymentProvider : IEndpointConfigurator
         lock (_gate)
         {
             _terminated.Add(paymentId);
+            _calls.Add($"terminate:{paymentId}");
             if (!_statuses.TryGetValue(paymentId, out PaymentStatus status) || status == PaymentStatus.Paid)
                 return false;
             _statuses[paymentId] = PaymentStatus.Cancelled;
@@ -181,6 +190,8 @@ internal sealed class QuantityOrderCalculator(IDataClient dataClient) : IOrderDe
         DataElement modelElement = instance.Data.Single(dataElement => dataElement.DataType == "model");
         object model = await dataClient.GetFormData(instance, modelElement, cancellationToken: cancellationToken);
         decimal quantity = (decimal)model.GetType().GetProperty("quantity")!.GetValue(model)!;
+        if (quantity is < 0 or > 1000 || quantity != decimal.Truncate(quantity))
+            throw new InvalidOperationException($"The quantity must be a whole number from 0 to 1000, not {quantity}.");
 
         return new OrderDetails
         {
