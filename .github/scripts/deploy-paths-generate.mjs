@@ -26,6 +26,13 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 // The images each workflow deploys, and what they compile: Go packages by module, as `go build` names them in the
 // Dockerfile, and the .NET projects that `dotnet publish` builds.
 const WORKFLOWS = {
+  'deploy-dis-core-storage.yaml': {
+    dockerfiles: ['src/platform/storage/Dockerfile'],
+    dotnet: [
+      'src/platform/storage/src/Storage/Altinn.Platform.Storage.csproj',
+      'src/platform/storage/src/DbTools/DbTools.csproj',
+    ],
+  },
   'deploy-designer.yaml': {
     dockerfiles: ['src/Designer/Dockerfile', 'src/Designer/backend/Migrations.Dockerfile'],
     dotnet: ['src/Designer/backend/src/Designer/Designer.csproj'],
@@ -61,6 +68,20 @@ const WORKFLOWS = {
   'deploy-runtime-workflow-engine-app.yaml': {
     dockerfiles: ['src/Runtime/workflow-engine-app/Dockerfile'],
     dotnet: ['src/Runtime/workflow-engine-app/src/WorkflowEngine.App/WorkflowEngine.App.csproj'],
+  },
+  'deploy-runner-org-sync.yaml': {
+    dockerfiles: ['src/ci/runner-org-sync/Dockerfile'],
+    go: { 'src/ci/runner-org-sync': ['./cmd/runner-org-sync'] },
+  },
+  'deploy-sandbox-node.yaml': {
+    dockerfiles: ['src/ci/sandbox-node/Dockerfile', 'src/ci/sandbox-node/Dockerfile.init'],
+    go: { 'src/ci/sandbox-node': ['./cmd/sandbox-node'] },
+  },
+  'deploy-studio-observability.yaml': {
+    dockerfiles: ['src/observability-proxy/Dockerfile'],
+    dotnet: [
+      'src/observability-proxy/src/Altinn.Studio.Observability.Proxy/Altinn.Studio.Observability.Proxy.csproj',
+    ],
   },
   'deploy-studio-preview.yaml': {
     dockerfiles: ['src/core/preview/Dockerfile'],
@@ -103,8 +124,15 @@ export function renderPaths(sources) {
   for (const dockerfile of sources.dockerfiles) {
     requireFile(dockerfile);
     files.add(dockerfile);
-    if (fs.existsSync(path.join(REPO_ROOT, `${dockerfile}.dockerignore`))) {
-      files.add(`${dockerfile}.dockerignore`);
+    // Docker reads the context's .dockerignore when the Dockerfile has none of its own. Each image here builds from
+    // the Dockerfile's directory or has its own.
+    const ignoreFiles = [
+      `${dockerfile}.dockerignore`,
+      `${path.posix.dirname(dockerfile)}/.dockerignore`,
+    ];
+    const ignoreFile = ignoreFiles.find((file) => fs.existsSync(path.join(REPO_ROOT, file)));
+    if (ignoreFile) {
+      files.add(ignoreFile);
     }
   }
   for (const [module, packages] of Object.entries(sources.go ?? {})) {
@@ -145,18 +173,24 @@ function addGoPaths(module, packages, files) {
   }
   const format =
     '{{if not .Standard}}{{.Dir}}\t{{with .Module}}{{.GoMod}}{{end}}\t{{join .EmbedFiles "\t"}}{{end}}';
-  const output = run('go', ['list', '-e', '-deps', '-f', format, ...packages], {
-    cwd: path.join(REPO_ROOT, module),
-    // The images build with cgo off for Linux. The in-repository packages are all local, and a package outside the
-    // repository never imports one, so listing needs no downloads.
-    env: {
-      ...process.env,
-      CGO_ENABLED: '0',
-      GOOS: 'linux',
-      GOPROXY: 'off',
-      GOFLAGS: '-mod=readonly',
-    },
-  });
+  // The images build with cgo off for Linux, on amd64 and arm64, whose files can import different packages. The
+  // in-repository packages are all local, and a package outside the repository never imports one, so listing needs
+  // no downloads.
+  const output = ['amd64', 'arm64']
+    .map((arch) =>
+      run('go', ['list', '-e', '-deps', '-f', format, ...packages], {
+        cwd: path.join(REPO_ROOT, module),
+        env: {
+          ...process.env,
+          CGO_ENABLED: '0',
+          GOOS: 'linux',
+          GOARCH: arch,
+          GOPROXY: 'off',
+          GOFLAGS: '-mod=readonly',
+        },
+      }),
+    )
+    .join('\n');
   for (const line of output.split('\n')) {
     const [dir, goMod, ...embeds] = line.split('\t');
     if (!dir || !isInRepo(dir)) {
@@ -280,6 +314,8 @@ function run(command, args, options) {
       ...options,
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
+      // Kept for the error, rather than printed, since go list reports the lookups it skips.
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch (error) {
     throw new Error(
