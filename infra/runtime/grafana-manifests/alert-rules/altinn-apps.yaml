@@ -225,12 +225,13 @@ spec:
     # The engine's AppCommand ends a step at once on any 4xx except 408, 418 and 429, so one such answer fires. It
     # retries a 5xx, 408, 418 and 429, and a 499 is an attempt it abandoned at its timeout and retries too.
     #
-    # Times are when a request ended, since Application Insights stamps a request when it starts and a callback can run
-    # for minutes. A final failure fires for 15 minutes after it ends, so a request that reaches Application Insights
-    # late still fires.
+    # Times are when a request ended, since Application Insights stamps a request when it starts and the engine lets a
+    # callback run for up to two hours. The query reads four hours back, so it still finds such a callback. A final
+    # failure fires for 15 minutes after it ends, so a request that reaches Application Insights late still fires.
     #
-    # A retried failure fires once the same command in the same instance has kept failing for an hour, with no more than
-    # 15 minutes from the end of one failure to the start of the next. The engine's default strategy waits from 1 s,
+    # A retried failure fires once the same command in the same instance has kept failing for an hour, from the end of
+    # its first failure to the end of its last, with no more than 15 minutes from the end of one failure to the start of
+    # the next. The engine's default strategy waits from 1 s,
     # doubling to 5 min, for a day. Its first ten attempts take 8.5 minutes, which is enough for a restart, a deploy or
     # a short outage of a platform service to heal. A step that still fails after an hour, about twenty attempts, needs
     # someone to fix it, and the engine keeps retrying it for most of a day. Fifteen minutes is three of the default
@@ -252,7 +253,7 @@ spec:
         - refId: A
           queryType: Azure Log Analytics
           relativeTimeRange:
-            from: 7200
+            from: 14400
             to: 0
           datasourceUid: azure-monitor-oob
           model:
@@ -280,8 +281,9 @@ spec:
                         | extend streakStart = row_window_session(timestamp, 1d, 1d,
                             cloud_RoleName != prev(cloud_RoleName) or instanceId != prev(instanceId) or commandKey != prev(commandKey)
                             or timestamp - prev(failedAt) > 15m)
-                        | summarize lastFailure = max(failedAt) by cloud_RoleName, instanceId, commandKey, streakStart
-                        | where lastFailure - streakStart >= 1h and lastFailure > ago(20m)
+                        | summarize firstFailure = min(failedAt), lastFailure = max(failedAt)
+                            by cloud_RoleName, instanceId, commandKey, streakStart
+                        | where lastFailure - firstFailure >= 1h and lastFailure > ago(20m)
                         | distinct cloud_RoleName, instanceId;
                     union failedForGood, failingForAnHour
                     | summarize count() by cloud_RoleName, instanceId
@@ -354,7 +356,7 @@ spec:
       annotations:
         ruleId: failed_workflow_callback_requests
         # The gateway's logs link covers this many minutes before the alert fired, the whole window the query reads.
-        intervalInMinutes: "120"
+        intervalInMinutes: "240"
       labels:
         Type: Altinn
         # Org and Env are included to ensure each deployment generates a unique fingerprint,
