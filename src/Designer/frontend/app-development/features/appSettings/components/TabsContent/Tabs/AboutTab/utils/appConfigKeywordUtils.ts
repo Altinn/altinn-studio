@@ -13,7 +13,7 @@ export function mapStringToKeywords(keywordsString: string): Keyword[] {
 }
 
 function splitCommaSeparatedString(commaSeparatedString: string): string[] {
-  return commaSeparatedString.split(',');
+  return commaSeparatedString.split(',').map((word: string) => word.trim());
 }
 
 function removeFalsyKeywords(keywordStrings: string[]): string[] {
@@ -21,5 +21,5 @@ function removeFalsyKeywords(keywordStrings: string[]): string[] {
 }
 
 function mapStringListToKeywords(keywordString: string[]): Keyword[] {
-  return keywordString.map((word: string) => ({ language: 'nb', word: word.trim() }));
+  return keywordString.map((word: string) => ({ language: 'nb', word }));
 }

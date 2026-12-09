@@ -1,0 +1,11 @@
+apiVersion: vault.dis.altinn.cloud/v1alpha1
+kind: Vault
+metadata:
+  name: storage
+  annotations:
+    # Deleting it deletes the Key Vault and its secrets.
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  identityRef:
+    name: storage
+  externalSecrets: true

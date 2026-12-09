@@ -34,10 +34,10 @@ public class CommonTaskFinalizationTests
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = mutatorMock.Object,
             CancellationToken = CancellationToken.None,
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = CommonTaskFinalization.Key,
-                Actor = new Actor { UserId = 1337 },
                 State = "{}",
                 WorkflowId = Guid.Empty,
                 StepId = Guid.NewGuid(),

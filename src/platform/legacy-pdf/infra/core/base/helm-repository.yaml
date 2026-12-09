@@ -1,0 +1,7 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: altinn-charts
+spec:
+  interval: 10m0s
+  url: https://charts.altinn.studio

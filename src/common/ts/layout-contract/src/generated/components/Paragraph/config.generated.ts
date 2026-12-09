@@ -1,8 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  ISummaryOverridesCommon,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, ISummaryOverridesCommon } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompParagraphExternal extends ComponentBase {
   type: 'Paragraph';
@@ -45,4 +43,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: ParagraphSummaryOverridesWithRef;
 };
 
-// Source hash: df38786240bc8e084d06df4f692b8a49fe56cc8466454261bdf50e282ae522a9
+// Source hash: 746705bb56100adcb04a53541b42b2dfae074242c1ff351c54cc307e097a35a4

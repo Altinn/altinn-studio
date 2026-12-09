@@ -1,0 +1,5 @@
+# expect: /metadata UnknownField name=metadata known=apiVersion,kind,spec
+apiVersion: altinn.studio/v1
+kind: App
+metadata:
+  name: other-app

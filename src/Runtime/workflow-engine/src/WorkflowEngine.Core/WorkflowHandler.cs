@@ -120,7 +120,8 @@ internal sealed class WorkflowHandler(
             Metrics.WorkflowsFailed.Add(
                 1,
                 (TelemetryAttributes.Reason, "dependency_failed"),
-                (TelemetryAttributes.WorkflowIsHead, workflow.IsHeadTagValue())
+                (TelemetryAttributes.WorkflowIsHead, workflow.IsHeadTagValue()),
+                (TelemetryAttributes.Namespace, workflow.Namespace)
             );
 
             await statusWriteBuffer.Submit(workflow, CancellationToken.None);
@@ -184,7 +185,8 @@ internal sealed class WorkflowHandler(
             Metrics.WorkflowsFailed.Add(
                 1,
                 (TelemetryAttributes.Reason, FailureReason(workflow)),
-                (TelemetryAttributes.WorkflowIsHead, workflow.IsHeadTagValue())
+                (TelemetryAttributes.WorkflowIsHead, workflow.IsHeadTagValue()),
+                (TelemetryAttributes.Namespace, workflow.Namespace)
             );
         }
         else if (workflow.Status == PersistentItemStatus.Requeued)
@@ -371,7 +373,7 @@ internal sealed class WorkflowHandler(
             );
             workflow.BackoffUntil = null;
 
-            Metrics.StepsFailed.Add(1);
+            Metrics.StepsFailed.Add(1, (TelemetryAttributes.Namespace, workflow.Namespace));
             logger.FailingStepCritical(currentStep, currentStep.RequeueCount);
 
             return;
@@ -384,7 +386,7 @@ internal sealed class WorkflowHandler(
         // retry allowance. Must be LastDeferredAt, not UpdatedAt: UpdatedAt advances on every
         // write-back, sliding the deadline forward per attempt until MaxDuration stops binding.
         // The rule is shared with the throttle sweep's deadline clamp via ResolveRetryAnchor.
-        var initialStartTime = currentStep.ResolveRetryAnchor(previousStep);
+        var initialStartTime = currentStep.ResolveRetryAnchor(previousStep, workflow.ResumedAt);
 
         if (retryStrategy.CanRetry(currentStep.RequeueCount + 1, initialStartTime, timeProvider))
         {
@@ -421,7 +423,7 @@ internal sealed class WorkflowHandler(
         );
         workflow.BackoffUntil = null;
 
-        Metrics.StepsFailed.Add(1);
+        Metrics.StepsFailed.Add(1, (TelemetryAttributes.Namespace, workflow.Namespace));
         logger.FailingStepRetries(currentStep, currentStep.RequeueCount);
     }
 
@@ -448,7 +450,7 @@ internal sealed class WorkflowHandler(
             );
             workflow.BackoffUntil = null;
 
-            Metrics.StepsFailed.Add(1);
+            Metrics.StepsFailed.Add(1, (TelemetryAttributes.Namespace, workflow.Namespace));
             logger.FailingStepInvalidDefer(currentStep, delay);
 
             return;
@@ -477,7 +479,11 @@ internal sealed class WorkflowHandler(
             workflow.BackoffUntil = null;
             workflow.FailureReason = "wait_expired";
 
-            Metrics.StepsFailed.Add(1, (TelemetryAttributes.Reason, "wait_expired"));
+            Metrics.StepsFailed.Add(
+                1,
+                (TelemetryAttributes.Reason, "wait_expired"),
+                (TelemetryAttributes.Namespace, workflow.Namespace)
+            );
             logger.FailingStepWaitExpired(currentStep, currentStep.DeferCount, waitBudget);
 
             return;
