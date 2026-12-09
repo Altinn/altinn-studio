@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"altinn.studio/devenv/pkg/cabundle"
+	"altinn.studio/devenv/pkg/cabundle/kubeartifact"
 	"altinn.studio/devenv/pkg/kubernetes"
 	"altinn.studio/devenv/pkg/projectroot"
 	"altinn.studio/devenv/pkg/resource"
@@ -219,14 +220,16 @@ func runUnitTest() int {
 	testCmd := exec.CommandContext(ctx, "go", args...)
 	testCmd.Dir = projectRoot
 	testCmd.Env = append(os.Environ(), "KUBEBUILDER_ASSETS="+kubebuilderAssets)
-	if os.Getenv("CI") == "" && os.Getenv("UPDATE_SNAPS") == "" {
-		testCmd.Env = append(testCmd.Env, "UPDATE_SNAPS=true")
-	}
 	testCmd.Stdout = os.Stdout
 	testCmd.Stderr = os.Stderr
 
 	if err := testCmd.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "\n=== Unit Tests FAILED ===")
+		return 1
+	}
+
+	if moduleErr := runTestModuleTests(ctx, projectRoot); moduleErr != nil {
+		fmt.Fprintf(os.Stderr, "%v\n\n=== Unit Tests FAILED ===\n", moduleErr)
 		return 1
 	}
 
@@ -245,6 +248,8 @@ func setupRuntime(
 
 	options := kind.DefaultOptions()
 	options.IncludeMonitoring = includeMonitoring
+	// localtestapp runs on this checkout's app chart, with what a runtime cluster gives apps.
+	options.IncludeApps = true
 	runtime, err := kind.New(variant, filepath.Join(projectRoot, ".cache"), options)
 	if err != nil {
 		return nil, fmt.Errorf("create kind runtime: %w", err)
@@ -271,9 +276,20 @@ func operatorGraph(projectRoot string, runtime *kind.KindContainerRuntime) (*res
 		return nil, nil, fmt.Errorf("build kind runtime graph: %w", err)
 	}
 
-	bundle, _, err := cabundle.FromEnv()
+	envBundle, _, err := cabundle.FromEnv()
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve CA bundle: %w", err)
+	}
+	// After what devenv gives apps, whose vault credential has no service principal.
+	bundle, keyVaultTLS, err := keyVaultFake(
+		filepath.Join(projectRoot, ".cache"),
+		envBundle, runtime.ClusterRef(), []resource.ResourceRef{runtime.BaseInfrastructureRef(), runtime.AppsRef()},
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	if addErr := graph.AddAll(keyVaultTLS); addErr != nil {
+		return nil, nil, fmt.Errorf("add the fake Key Vault's certificate: %w", addErr)
 	}
 	workloads := operatorCABundleWorkloads()
 
@@ -281,7 +297,9 @@ func operatorGraph(projectRoot string, runtime *kind.KindContainerRuntime) (*res
 	if err != nil {
 		return nil, nil, err
 	}
-	publishedDeps := append([]resource.ResourceRef{runtime.BaseInfrastructureRef()}, publishedRefs...)
+	publishedDeps := append(
+		[]resource.ResourceRef{runtime.BaseInfrastructureRef(), resource.Ref(keyVaultTLS)}, publishedRefs...,
+	)
 	if err := addOperatorDeploymentResources(
 		graph,
 		runtime,
@@ -297,8 +315,8 @@ func operatorGraph(projectRoot string, runtime *kind.KindContainerRuntime) (*res
 	return graph, cleanup, nil
 }
 
-func operatorCABundleWorkloads() []cabundle.KubernetesWorkload {
-	return []cabundle.KubernetesWorkload{{
+func operatorCABundleWorkloads() []kubeartifact.KubernetesWorkload {
+	return []kubeartifact.KubernetesWorkload{{
 		Deployment: "controller-manager",
 		Namespace:  "runtime-operator",
 		Container:  "manager",
@@ -310,7 +328,7 @@ func addOperatorPublishResources(
 	runtime *kind.KindContainerRuntime,
 	projectRoot string,
 	bundle *cabundle.Bundle,
-	workloads []cabundle.KubernetesWorkload,
+	workloads []kubeartifact.KubernetesWorkload,
 ) ([]resource.ResourceRef, func() error, error) {
 	imageResources, imageRefs := operatorImageResources(projectRoot, runtime)
 	artifactResources, artifactRefs, cleanup, err := operatorArtifactResources(
@@ -385,9 +403,9 @@ func operatorArtifactResources(
 	projectRoot string,
 	runtime *kind.KindContainerRuntime,
 	bundle *cabundle.Bundle,
-	workloads []cabundle.KubernetesWorkload,
+	workloads []kubeartifact.KubernetesWorkload,
 ) ([]resource.Resource, []resource.ResourceRef, func() error, error) {
-	preparedArtifact, err := cabundle.PrepareKubernetesArtifact(
+	preparedArtifact, err := kubeartifact.PrepareKubernetesArtifact(
 		filepath.Join(projectRoot, "config"),
 		bundle,
 		workloads,
@@ -405,30 +423,10 @@ func operatorArtifactResources(
 		Revision:  "local",
 		DependsOn: []resource.ResourceRef{runtime.RegistryRef()},
 	}
-	chartCheckout := &resource.GitCheckout{
-		Name:    "helm-chart-deployment",
-		RepoURL: "https://github.com/Altinn/altinn-studio-charts.git",
-		Ref:     "main",
-		Path:    filepath.Join(projectRoot, ".cache", "helm-charts", "deployment"),
-	}
-	chartArtifact := &resource.OCIArtifact{
-		Format: resource.OCIArtifactFormatHelmChart,
-		Name:   "helm-chart-deployment",
-		URL:    "oci://localhost:5001",
-		Path:   filepath.Join(chartCheckout.Path, "charts/deployment"),
-		DependsOn: []resource.ResourceRef{
-			resource.Ref(chartCheckout),
-			runtime.RegistryRef(),
-		},
-	}
-
 	return []resource.Resource{
 		operatorArtifact,
-		chartCheckout,
-		chartArtifact,
 	}, []resource.ResourceRef{
 		resource.Ref(operatorArtifact),
-		resource.Ref(chartArtifact),
 	}, preparedArtifact.Cleanup, nil
 }
 
@@ -437,11 +435,11 @@ func addOperatorDeploymentResources(
 	runtime *kind.KindContainerRuntime,
 	projectRoot string,
 	bundle *cabundle.Bundle,
-	workloads []cabundle.KubernetesWorkload,
+	workloads []kubeartifact.KubernetesWorkload,
 	publishedDeps []resource.ResourceRef,
 ) error {
 	operatorDeps := append([]resource.ResourceRef{}, publishedDeps...)
-	configMapSet, hasConfigMapSet, err := cabundle.KubernetesConfigMapObjectSet(
+	configMapSet, hasConfigMapSet, err := kubeartifact.KubernetesConfigMapObjectSet(
 		bundle,
 		runtime.ClusterRef(),
 		"deployment-operator-ca-bundle",
@@ -480,7 +478,7 @@ func addOperatorDeploymentResources(
 		Name:      "deployment-localtestapp",
 		Cluster:   runtime.ClusterRef(),
 		Path:      filepath.Join(projectRoot, "config/local-minimal/localtestapp.yaml"),
-		DependsOn: publishedDeps,
+		DependsOn: append([]resource.ResourceRef{runtime.AppsRef()}, publishedDeps...),
 		Readiness: []resource.KubernetesReadinessCheck{
 			{
 				Kind:      resource.KubernetesReadinessFluxHelmRelease,
@@ -621,6 +619,24 @@ func runStop() int {
 	return 0
 }
 
+// runTestModuleTests runs the test module's own packages, such as the tester's, besides the e2e tests.
+func runTestModuleTests(ctx context.Context, projectRoot string) error {
+	testModule := filepath.Join(projectRoot, "test")
+	packages, err := listNonE2EPackages(ctx, testModule)
+	if err != nil {
+		return fmt.Errorf("list the test module's packages: %w", err)
+	}
+	//nolint:gosec // The go test arguments are built from a trusted package list under the current repo.
+	cmd := exec.CommandContext(ctx, "go", append([]string{"test", "-count=1"}, packages...)...)
+	cmd.Dir = testModule
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("test the test module: %w", err)
+	}
+	return nil
+}
+
 func runE2ETest() int {
 	ctx := context.Background()
 	testFlags := flag.NewFlagSet("test", flag.ExitOnError)
@@ -708,10 +724,6 @@ func runTests(ctx context.Context, projectRoot, packagePath string) error {
 	//nolint:gosec // This helper only runs `go test` on internal package paths chosen by the caller.
 	cmd := exec.CommandContext(ctx, "go", "test", "-tags=e2e", packagePath, "-v", "-ginkgo.v")
 	cmd.Dir = filepath.Join(projectRoot, "test")
-	cmd.Env = os.Environ()
-	if os.Getenv("CI") == "" && os.Getenv("UPDATE_SNAPS") == "" {
-		cmd.Env = append(cmd.Env, "UPDATE_SNAPS=true")
-	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 

@@ -340,7 +340,7 @@ public class ValidationServiceTests : IAsyncLifetime
             .Returns("FormDataValidatorNoAppLogic")
             .Verifiable(Times.AtLeastOnce);
         _services.AddSingleton(formDataValidatorNoAppLogicMock.Object);
-        _appMetadata.DataTypes.Add(new DataType { Id = "dataTypeNoAppLogic", TaskId = TaskId });
+        _appMetadata.DataTypes.Add(new DataType { Id = "dataTypeNoAppLogic", TaskIds = [TaskId] });
 
         var formDataValidatorWrongTaskMock = new Mock<IFormDataValidator>(MockBehavior.Strict)
         {
@@ -361,7 +361,7 @@ public class ValidationServiceTests : IAsyncLifetime
             new DataType
             {
                 Id = "dataTypeWrongTask",
-                TaskId = "wrongTask",
+                TaskIds = ["wrongTask"],
                 AppLogic = new() { ClassRef = "System.String" },
             }
         );
@@ -393,7 +393,7 @@ public class ValidationServiceTests : IAsyncLifetime
             {
                 Id = "dataType",
                 AppLogic = new() { ClassRef = "System.String" },
-                TaskId = TaskId,
+                TaskIds = [TaskId],
             }
         );
 
@@ -427,7 +427,7 @@ public class ValidationServiceTests : IAsyncLifetime
             new DataType
             {
                 Id = dataTypeName,
-                TaskId = taskId,
+                TaskIds = [taskId],
                 AppLogic = new() { ClassRef = valueToValidate.GetType().FullName },
             }
         );
@@ -501,6 +501,81 @@ public class ValidationServiceTests : IAsyncLifetime
 
         var verifySettings = GetVerifySettings();
         await Verify(new { telemetry = telemetry.GetSnapshot(), issues = issues }, verifySettings);
+    }
+
+    private const string ExistingDataElementId = "a7d2e8f0-3c1b-4e5a-9f6d-2b8c4e1a7d30";
+
+    private ValidationIssue CreateIssue(string? field, string? dataElementId)
+    {
+        _instance.Data.Add(new DataElement { Id = ExistingDataElementId, DataType = "model" });
+        return new ValidationIssue
+        {
+            Severity = ValidationIssueSeverity.Error,
+            Code = "TestCode",
+            Field = field,
+            DataElementId = dataElementId,
+        };
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(null, ExistingDataElementId)]
+    [InlineData("some.field", ExistingDataElementId)]
+    public async Task ValidateInstanceAtTask_IssueWithKnownOrNoDataElement_IsReturned(
+        string? field,
+        string? dataElementId
+    )
+    {
+        RegisterValidatorMock("Validator", issues: [CreateIssue(field, dataElementId)]);
+
+        var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
+        var result = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null, null);
+
+        result.Should().ContainSingle().Which.DataElementId.Should().Be(dataElementId);
+    }
+
+    [Theory]
+    [InlineData("some.field", null, "no DataElementId")]
+    [InlineData(null, "0d5c2a4e-7b9f-4a31-8e62-c3f1d9b07a54", "does not have")]
+    [InlineData("some.field", "0d5c2a4e-7b9f-4a31-8e62-c3f1d9b07a54", "does not have")]
+    public async Task ValidateInstanceAtTask_IssueWithFieldButNoOrUnknownDataElement_Throws(
+        string? field,
+        string? dataElementId,
+        string expectedMessage
+    )
+    {
+        RegisterValidatorMock("Validator", issues: [CreateIssue(field, dataElementId)]);
+
+        var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
+        var act = () => validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null, null);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should()
+            .Contain("Validator Validator")
+            .And.Contain(expectedMessage);
+    }
+
+    [Theory]
+    [InlineData("some.field", null)]
+    [InlineData(null, "0d5c2a4e-7b9f-4a31-8e62-c3f1d9b07a54")]
+    public async Task ValidateIncrementalFormData_IssueWithFieldButNoOrUnknownDataElement_Throws(
+        string? field,
+        string? dataElementId
+    )
+    {
+        var changes = new DataElementChanges([]);
+        RegisterValidatorMock(
+            "Validator",
+            hasRelevantChanges: true,
+            expectedChanges: changes,
+            issues: [CreateIssue(field, dataElementId)]
+        );
+
+        var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
+        var act = () =>
+            validationService.ValidateIncrementalFormData(_instanceDataAccessor, TaskId, changes, null, null);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
     private VerifySettings GetVerifySettings()

@@ -332,7 +332,6 @@ func TestBuild_ColimaRequiresDockerCLIAtCallSite(t *testing.T) {
 			AccessMode: types.AccessUnknown,
 			Source:     types.SourceUnknown,
 			SocketPath: "",
-			SELinux:    false,
 		},
 	}
 

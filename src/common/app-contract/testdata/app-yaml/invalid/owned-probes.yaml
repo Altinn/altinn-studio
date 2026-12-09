@@ -1,0 +1,6 @@
+# expect: /spec/readiness UnknownField name=readiness known=runtimeVersion,scaling,secrets,environments
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  readiness:
+    enabled: true

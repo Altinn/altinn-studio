@@ -15,6 +15,22 @@ internal static partial class ServiceTelemetry
         public const string EndUserId = "enduser.id";
         public const string ErrorType = "error.type";
 
+        /// <summary>
+        /// A finished Azure DevOps run's result: success, failure, cancellation or error.
+        /// </summary>
+        public const string CicdPipelineResult = "cicd.pipeline.result";
+
+        /// <summary>
+        /// The Azure DevOps pipeline's name, such as the one that deploys apps.
+        /// </summary>
+        public const string CicdPipelineName = "cicd.pipeline.name";
+
+        /// <summary>
+        /// The state of an Azure DevOps run that a duration covers: pending while it waits in the queue, and executing
+        /// while it runs.
+        /// </summary>
+        public const string CicdPipelineRunState = "cicd.pipeline.run.state";
+
         public const string ServiceOwner = AltinnAttributes.ServiceOwner;
         public const string App = AltinnAttributes.App;
         public const string RepoType = AltinnAttributes.RepoType;
@@ -29,6 +45,11 @@ internal static partial class ServiceTelemetry
         /// Marks a span whose trace the collectors' tail sampling always keeps.
         /// </summary>
         public const string Sampling = AltinnAttributes.Sampling;
+
+        /// <summary>
+        /// The Azure DevOps run that deploys or undeploys an app, on every part of the deploy.
+        /// </summary>
+        public const string AppDeployBuildId = AltinnAttributes.AppDeployBuildId;
 
         public static class AppActivity
         {
@@ -50,10 +71,46 @@ internal static partial class ServiceTelemetry
             public const string WindowDays = Prefix + "window_days";
         }
 
+        public static class AppDeploy
+        {
+            private const string Prefix = "altinn.designer.app_deploy.";
+
+            /// <summary>
+            /// Whether the pipeline deploys or undeploys the app: deploy or undeploy.
+            /// </summary>
+            public const string PipelineType = Prefix + "pipeline.type";
+
+            /// <summary>
+            /// The Azure DevOps run's status when Designer polled it, such as in_progress or completed. It is not the
+            /// semantic conventions' cicd.pipeline.run.state, which has no state for a run that has finished.
+            /// </summary>
+            public const string PipelineStatus = Prefix + "pipeline.status";
+
+            /// <summary>
+            /// How the deploy or undeploy ended: Flux's result, such as install_succeeded or upgrade_failed, or
+            /// pipeline_failed or pipeline_canceled when the pipeline did not succeed.
+            /// </summary>
+            public const string Result = Prefix + "result";
+
+            /// <summary>
+            /// What made Designer queue the pipeline: manual, for a deploy or undeploy someone asked for, or
+            /// inactivity, for the nightly undeploy of an inactive app.
+            /// </summary>
+            public const string Trigger = Prefix + "trigger";
+        }
+
         public static class ChatCleanup
         {
             private const string Prefix = "altinn.designer.chat_cleanup.";
 
+            public const string RepackFailed = Prefix + "repack_failed";
+            public const string RepackLooseObjects = Prefix + "repack_loose_objects";
+            public const string RepackPacks = Prefix + "repack_packs";
+            public const string RepackRemaining = Prefix + "repack_remaining";
+            public const string RepackRepositories = Prefix + "repack_repositories";
+            public const string RepackSkipped = Prefix + "repack_skipped";
+            public const string RepackTemporaryFilesDeleted = Prefix + "repack_temporary_files_deleted";
+            public const string Repacked = Prefix + "repacked";
             public const string RetentionDays = Prefix + "retention_days";
             public const string ThreadsDeleted = Prefix + "threads_deleted";
         }
@@ -189,8 +246,6 @@ internal static partial class ServiceTelemetry
         {
             private const string Prefix = "altinn.designer.release.";
 
-            public const string MaskinportenAppCsprojDecodeFailed = Prefix + "maskinporten.app_csproj_decode_failed";
-            public const string MaskinportenAppCsprojFetchFailed = Prefix + "maskinporten.app_csproj_fetch_failed";
             public const string MaskinportenDefaultScopesAdded = Prefix + "maskinporten.default_scopes_added";
             public const string MaskinportenDefaultScopesPresent = Prefix + "maskinporten.default_scopes_present";
             public const string TargetCommitish = Prefix + "target_commitish";
@@ -204,6 +259,17 @@ internal static partial class ServiceTelemetry
             public const string Candidates = Prefix + "candidates";
             public const string Deleted = Prefix + "deleted";
             public const string Failed = Prefix + "failed";
+            public const string LeftoversDeleted = Prefix + "leftovers_deleted";
+            public const string LeftoversFailed = Prefix + "leftovers_failed";
+            public const string LeftoversRemaining = Prefix + "leftovers_remaining";
+            public const string RepackFailed = Prefix + "repack_failed";
+            public const string RepackLooseObjects = Prefix + "repack_loose_objects";
+            public const string RepackPacks = Prefix + "repack_packs";
+            public const string RepackRemaining = Prefix + "repack_remaining";
+            public const string RepackRepositories = Prefix + "repack_repositories";
+            public const string RepackSkipped = Prefix + "repack_skipped";
+            public const string RepackTemporaryFilesDeleted = Prefix + "repack_temporary_files_deleted";
+            public const string Repacked = Prefix + "repacked";
             public const string RetentionDays = Prefix + "retention_days";
             public const string Skipped = Prefix + "skipped";
             public const string TimeoutMinutes = Prefix + "timeout_minutes";

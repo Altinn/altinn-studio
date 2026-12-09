@@ -39,7 +39,7 @@ public class ValidationServiceOldTests
             new DataType()
             {
                 Id = "test",
-                TaskId = "Task_1",
+                TaskIds = ["Task_1"],
                 EnableFileScan = false,
                 ValidationErrorOnPendingFileScan = false,
             },
@@ -79,11 +79,16 @@ public class ValidationServiceOldTests
         var dataType = new DataType()
         {
             Id = "testScan",
-            TaskId = "Task_1",
+            TaskIds = ["Task_1"],
             EnableFileScan = true,
         };
         _applicationMetadata.DataTypes.Add(dataType);
-        var dataElement = new DataElement() { DataType = "testScan", FileScanResult = FileScanResult.Infected };
+        var dataElement = new DataElement()
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = "testScan",
+            FileScanResult = FileScanResult.Infected,
+        };
         var instance = new Instance() { Data = [dataElement] };
         var dataAccessor = new Mock<IInstanceDataAccessor>(MockBehavior.Strict);
         dataAccessor.SetupGet(da => da.Instance).Returns(instance);
@@ -109,11 +114,16 @@ public class ValidationServiceOldTests
         var dataType = new DataType()
         {
             Id = "test",
-            TaskId = "Task_1",
+            TaskIds = ["Task_1"],
             AppLogic = null,
             EnableFileScan = true,
         };
-        var dataElement = new DataElement() { DataType = "test", FileScanResult = FileScanResult.Pending };
+        var dataElement = new DataElement()
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = "test",
+            FileScanResult = FileScanResult.Pending,
+        };
         var instance = new Instance() { Data = [dataElement] };
 
         var dataAccessorMock = new Mock<IInstanceDataAccessor>(MockBehavior.Strict);
@@ -140,12 +150,17 @@ public class ValidationServiceOldTests
         var dataType = new DataType()
         {
             Id = "testScan",
-            TaskId = "Task_1",
+            TaskIds = ["Task_1"],
             EnableFileScan = true,
             ValidationErrorOnPendingFileScan = true,
         };
         _applicationMetadata.DataTypes.Add(dataType);
-        var dataElement = new DataElement() { DataType = "testScan", FileScanResult = FileScanResult.Pending };
+        var dataElement = new DataElement()
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = "testScan",
+            FileScanResult = FileScanResult.Pending,
+        };
         var instance = new Instance() { Data = [dataElement] };
         var dataAccessorMock = new Mock<IInstanceDataAccessor>(MockBehavior.Strict);
         dataAccessorMock.SetupGet(da => da.Instance).Returns(instance);
@@ -169,7 +184,12 @@ public class ValidationServiceOldTests
         IValidationService validationService = serviceProvider.GetRequiredService<IValidationService>();
 
         var dataType = new DataType() { EnableFileScan = true, ValidationErrorOnPendingFileScan = true };
-        var dataElement = new DataElement() { DataType = "test", FileScanResult = FileScanResult.Clean };
+        var dataElement = new DataElement()
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = "test",
+            FileScanResult = FileScanResult.Clean,
+        };
         var instance = new Instance()
         {
             AppId = "ttd/test-app",
@@ -213,7 +233,7 @@ public class ValidationServiceOldTests
         var dataType = new DataType
         {
             Id = "data",
-            TaskId = taskId,
+            TaskIds = [taskId],
             MaxCount = 0,
         };
         var appMetadata = new ApplicationMetadata("ttd/test-app") { DataTypes = [dataType] };
@@ -251,7 +271,7 @@ public class ValidationServiceOldTests
         var dataType = new DataType
         {
             Id = "data",
-            TaskId = taskId,
+            TaskIds = [taskId],
             MaxCount = 1,
         };
         var appMetadata = new ApplicationMetadata("ttd/test-app") { DataTypes = [dataType] };

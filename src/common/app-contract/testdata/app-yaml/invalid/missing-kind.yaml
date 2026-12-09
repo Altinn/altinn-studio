@@ -1,0 +1,2 @@
+# expect: /kind MissingConstant name=kind value=App
+apiVersion: altinn.studio/v1

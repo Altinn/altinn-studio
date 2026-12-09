@@ -1,10 +1,7 @@
 using System.Net;
-using System.Text.Json.Nodes;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.Platform.Storage.Interface.Models;
-using Json.Patch;
-using Json.Pointer;
 using Xunit.Abstractions;
 
 namespace Altinn.App.Integration.Tests.WorkflowEngine;
@@ -59,9 +56,13 @@ public class WorkflowEnginePipelineTests(ITestOutputHelper output, AppFixtureCla
                 [
                     new(
                         dataElementId,
-                        new JsonPatch(
-                            PatchOperation.Replace(JsonPointer.Create("property1"), JsonNode.Parse("\"2\"")),
-                            PatchOperation.Replace(JsonPointer.Create("property2"), JsonNode.Parse("\"2\""))
+                        JsonPatchOperation.ParseList(
+                            """
+                            [
+                                { "op": "replace", "path": "/property1", "value": "2" },
+                                { "op": "replace", "path": "/property2", "value": "2" }
+                            ]
+                            """
                         )
                     ),
                 ],
@@ -116,7 +117,7 @@ public class WorkflowEnginePipelineTests(ITestOutputHelper output, AppFixtureCla
         string logs = await fixture.GetSnapshotAppLogs();
 
         // The exact journey: part 1 completes once; part 2 fails, defers, then completes — the
-        // engine re-enters at part 2 both times; part 3 concludes once.
+        // engine re-enters at part 2 both times; part 3 runs once.
         AssertInOrder(
             logs,
             "Pipeline.ReserveResources.Run1.Completed",
@@ -126,7 +127,7 @@ public class WorkflowEnginePipelineTests(ITestOutputHelper output, AppFixtureCla
             "Pipeline.ConfirmOrder.Run1.Success"
         );
 
-        // The core claim: neither the completed stage nor the conclusion ever ran again, and the
+        // The core claim: neither the completed stage nor the last stage ever ran again, and the
         // misbehaving stage ran exactly three times.
         Assert.DoesNotContain("Pipeline.ReserveResources.Run2", logs);
         Assert.DoesNotContain("Pipeline.DispatchOrder.Run4", logs);

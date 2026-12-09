@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:de0ee358cdd672f7017a003bed21e9ac9ed48a27c922a59b18175b6e82fa7fee AS base
+FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:8f53668f73aeeaa7a97b2306c11c982889bbb9e2f30f2054e791ebc42658aa1c AS base
 USER $APP_UID
 WORKDIR /app
 ENV ASPNETCORE_HTTP_PORTS=9090
@@ -18,7 +18,7 @@ RUN find common Runtime -type d \( -name 'bin*' -o -name 'obj*' \) -prune -exec 
 WORKDIR /build/Runtime/workflow-engine/tests/WorkflowEngine.TestApp
 # Warnings fail builds and tests, not image builds. Publish raises warnings of its own, which must not block an image.
 RUN dotnet restore "WorkflowEngine.TestApp.csproj" /p:TreatWarningsAsErrors=false
-RUN dotnet publish "WorkflowEngine.TestApp.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false /p:CSharpier_Bypass=true /p:TreatWarningsAsErrors=false
+RUN dotnet publish "WorkflowEngine.TestApp.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false /p:CSharpier_Bypass=true /p:RunAnalyzers=false /p:TreatWarningsAsErrors=false
 
 FROM base AS final
 WORKDIR /app

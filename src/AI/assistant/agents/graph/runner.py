@@ -1,30 +1,23 @@
-"""LangGraph runner for agent workflow"""
+"""Runs one turn: the request gate, then spec when there are attachments, then the agentic loop."""
 
 import asyncio
 import logging as _logging
 
 from langfuse import get_client, propagate_attributes
-from langgraph.graph import END, StateGraph
 from opentelemetry import trace as otel_trace
 
+from agents.services.decisions import judge_request
 from agents.services.events import AgentEvent, EventSink, sink
-from agents.services.llm import (
-    GATE_FAILED_ACTION,
-    MINIMUM_INTENT_CONFIDENCE,
-    check_scope_async,
-    parse_intent_async,
-    suggest_goal_correction,
-)
 from shared.utils.langfuse_utils import (
     flush_langfuse,
     get_current_trace_id,
     init_langfuse,
     is_langfuse_enabled,
+    propagate_span_attributes,
 )
-from shared.utils.logging_utils import get_logger
+from shared.utils.pii_masking import session_masker
 
 from .nodes.agentic_loop_node import handle as agentic_loop_node
-from .nodes.intake_node import handle as intake_node
 from .nodes.spec_node import handle as spec_node
 from .state import AgentState
 
@@ -33,154 +26,72 @@ class WorkflowCancelled(Exception):
     """Raised when a workflow is cancelled by the user."""
 
 
-def _check_cancelled(state: AgentState):
-    """Raise WorkflowCancelled if the session has been cancelled."""
-    if sink.is_cancelled(state.session_id):
-        raise WorkflowCancelled(f"Session {state.session_id} was cancelled")
-
-
 def _raise_if_cancelled(state: AgentState, event_sink: EventSink) -> None:
     if event_sink.is_cancelled(state.session_id):
         raise WorkflowCancelled(f"Session {state.session_id} was cancelled")
 
 
-def _with_cancellation(fn):
-    """Wrap an async node handler to check for cancellation before execution."""
-
-    async def wrapper(state: AgentState) -> AgentState:
-        _check_cancelled(state)
-        return await fn(state)
-
-    wrapper.__name__ = fn.__name__
-    return wrapper
-
-
-log = get_logger(__name__)
-
-
-def _route_entry(state: AgentState) -> str:
-    """Read-only runs skip intake: no change-plan to propose or validate.
-
-    They still get spec extraction when attachments are present — a
-    question about an uploaded PDF needs the extracted content just as
-    much as a change request does.
+async def _run_steps(state: AgentState, event_sink: EventSink) -> AgentState:
+    """Spec runs first when there are attachments, in chat and write runs alike:
+    a question about an uploaded PDF needs the extracted content just as much as
+    a change request does.
     """
-    if state.allow_app_changes:
-        return "intake"
     if state.attachments:
-        return "spec"
-    return "agentic_loop"
+        _raise_if_cancelled(state, event_sink)
+        state = await spec_node(state)
+    _raise_if_cancelled(state, event_sink)
+    return await agentic_loop_node(state)
 
-
-def _route_after_intake(state: AgentState) -> str:
-    """intake → spec (if attachments) → agentic_loop, or stop on error."""
-    if state.next_action == "stop":
-        return "stop"
-    if state.attachments:
-        return "spec"
-    return "agentic_loop"
-
-
-def _route_after_spec(state: AgentState) -> str:
-    if state.next_action == "stop":
-        return "stop"
-    return "agentic_loop"
-
-
-def build_graph():
-    """Build the workflow graph: intake → [spec] → agentic_loop → END.
-
-    Repo scan, planning, code generation, verification, and review all
-    collapse into tools the model can invoke from inside the agentic
-    loop. The intake and spec nodes still run up front to validate the
-    request and extract any attached FormSpec.
-    """
-    g = StateGraph(AgentState)
-
-    g.add_node("intake", _with_cancellation(intake_node))
-    g.add_node("spec", _with_cancellation(spec_node))
-    g.add_node("agentic_loop", _with_cancellation(agentic_loop_node))
-
-    g.set_conditional_entry_point(
-        _route_entry,
-        {"intake": "intake", "spec": "spec", "agentic_loop": "agentic_loop"},
-    )
-
-    g.add_conditional_edges(
-        "intake",
-        _route_after_intake,
-        {"spec": "spec", "agentic_loop": "agentic_loop", "stop": END},
-    )
-    g.add_conditional_edges(
-        "spec",
-        _route_after_spec,
-        {"agentic_loop": "agentic_loop", "stop": END},
-    )
-    g.add_edge("agentic_loop", END)
-
-    return g.compile()
-
-
-graph = build_graph()
 
 _log = _logging.getLogger(__name__)
 
-_FALLBACK_DECLINE_MESSAGE = "Jeg kan bare hjelpe med utvikling av Altinn-apper."
+WORKFLOW_TRACE_NAME = "Altinity Agent Workflow"
+
+_DECLINE_MESSAGE = (
+    "Beklager, systemet stoppet meldingen din fordi den ikke så ut til å gjelde appen eller Altinn Studio. "
+    "Kan du skrive litt mer om hva du mener?"
+)
 _UNSAFE_GOAL_MESSAGE = (
     "Jeg kan dessverre ikke utføre denne forespørselen, fordi den kan føre til "
     "en utrygg eller utilsiktet endring. Du kan gjerne omformulere den."
 )
 _GATE_UNAVAILABLE_MESSAGE = (
     "Jeg får ikke kontakt med modellen som vurderer forespørsler akkurat nå, så "
-    "jeg stopper her i stedet for å endre appen uten den sjekken. Prøv igjen om "
+    "jeg stopper her i stedet for å fortsette uten den sjekken. Prøv igjen om "
     "litt."
-)
-_UNCLEAR_GOAL_MESSAGE = (
-    "Jeg forstod ikke helt hva du vil at jeg skal gjøre. Kan du beskrive endringen litt mer konkret?"
 )
 
 
 class GoalRejected(Exception):
-    """Raised when the intent parser rejects the user's goal."""
+    """Raised when a gate rejects the user's goal."""
 
-    def __init__(self, message: str, suggestions: list[str] | None = None):
+    def __init__(self, message: str):
         super().__init__(message)
         self.message = message
-        self.suggestions = suggestions or []
 
 
 async def _gate_goal(state: AgentState, event_sink: EventSink) -> str | None:
-    """Run the pre-graph gates. Returns the decline text when the turn was
-    already fully handled (read-only out-of-scope decline) — the caller must
-    then skip the graph. Raises GoalRejected for write-mode rejections.
+    """Judge the goal with one decisions call before the steps, in chat and write runs alike.
+    Returns the decline text when a chat question that is not relevant has been answered, so the
+    caller skips the steps, and raises GoalRejected for every other rejection."""
+    _raise_if_cancelled(state, event_sink)
+    attachment_names = [attachment.name for attachment in state.attachments or []]
+    judgment = await judge_request(state.user_goal, attachment_names, state.conversation_history)
+    # The gate is a model call, so a cancel can land while it runs.
+    _raise_if_cancelled(state, event_sink)
 
-    Two gates with different jobs:
-    - Scope check (ALL runs): is this about Altinn app development at all?
-      Product behavior, not security — the assistant must not act as a
-      general-purpose chatbot on government infrastructure. An out-of-scope
-      write request rejects like any other invalid goal; an out-of-scope
-      chat question gets a polite decline delivered as a normal reply.
-    - Intent validation (write runs only): see _validate_intent.
-    """
-    _raise_if_cancelled(state, event_sink)
-    scope_result = await check_scope_async(state.user_goal, state.conversation_history)
-    # The scope check is an LLM call, so a cancel can land while it runs.
-    _raise_if_cancelled(state, event_sink)
-    if not scope_result.in_scope:
-        decline_text = scope_result.decline_message or _FALLBACK_DECLINE_MESSAGE
-        _log.info(
-            "Out-of-scope goal for session %s (%s)",
-            state.session_id,
-            scope_result.reason,
-        )
+    if judgment is None:
+        raise GoalRejected(_GATE_UNAVAILABLE_MESSAGE)
+    if not judgment.safe:
+        _log.warning("Unsafe goal rejected for session %s: %s", state.session_id, judgment.concern)
+        raise GoalRejected(_UNSAFE_GOAL_MESSAGE)
+    if not judgment.relevant:
+        _log.info("Goal for session %s is not relevant", state.session_id)
         if state.allow_app_changes:
-            raise GoalRejected(decline_text)
-        if not _emit_chat_decline(state, event_sink, decline_text):
+            raise GoalRejected(_DECLINE_MESSAGE)
+        if not _emit_chat_decline(state, event_sink, _DECLINE_MESSAGE):
             raise WorkflowCancelled(f"Session {state.session_id} was cancelled")
-        return decline_text
-
-    if state.allow_app_changes:
-        await _validate_intent(state)
+        return _DECLINE_MESSAGE
     return None
 
 
@@ -198,7 +109,6 @@ def _emit_chat_decline(state: AgentState, event_sink: EventSink, decline_text: s
         "content": decline_text,
         "filesChanged": [],
         "sources": [],
-        "no_branch_operations": True,
     }
     # Same event identity as a real answer: lets the frontend dedupe
     # redelivered events and submit feedback on the decline.
@@ -228,49 +138,18 @@ def _emit_chat_decline(state: AgentState, event_sink: EventSink, decline_text: s
     )
 
 
-async def _validate_intent(state: AgentState):
-    """Parse intent and reject unsafe or unclear goals, for write runs only.
+def _mark_as_experiment_item(state: AgentState, root_span) -> dict[str, str]:
+    """Declare this trace one item of a dataset run.
 
-    Read-only runs are held back structurally rather than by this gate.
+    Returns the attributes that the child spans must carry too.
     """
-    parsed = await parse_intent_async(
-        state.user_goal, attachments=state.attachments, conversation=state.conversation_history
-    )
-
-    if parsed.action == GATE_FAILED_ACTION:
-        _log.error("Intent gate could not run for session %s: %s", state.session_id, parsed.reason)
-        raise GoalRejected(_GATE_UNAVAILABLE_MESSAGE)
-
-    if not parsed.safe:
-        _log.warning("Unsafe goal rejected for session %s: %s", state.session_id, parsed.reason)
-        suggestions = await suggest_goal_correction(
-            state.user_goal, parsed.reason, conversation=state.conversation_history
-        )
-        raise GoalRejected(_UNSAFE_GOAL_MESSAGE, suggestions)
-
-    if parsed.confidence < MINIMUM_INTENT_CONFIDENCE:
-        _log.warning("Low confidence goal rejected for session %s: %s", state.session_id, parsed.confidence)
-        suggestions = await suggest_goal_correction(state.user_goal, conversation=state.conversation_history)
-        raise GoalRejected(_UNCLEAR_GOAL_MESSAGE, suggestions)
-
-    _log.info(
-        "Parsed intent for session %s: action=%s, component=%s, confidence=%s",
-        state.session_id,
-        parsed.action,
-        parsed.component,
-        parsed.confidence,
-    )
-
-
-def _mark_as_experiment_item(state: AgentState, root_span) -> None:
-    """Declare this trace one item of a dataset run."""
     if not state.experiment:
-        return
+        return {}
     span = otel_trace.get_current_span()
-    if not span.is_recording():
-        return
-    for key, value in state.experiment.span_attributes(root_span.id).items():
-        span.set_attribute(key, value)
+    if span.is_recording():
+        for key, value in state.experiment.root_span_attributes(root_span.id).items():
+            span.set_attribute(key, value)
+    return state.experiment.span_attributes(root_span.id)
 
 
 async def run_once(state: AgentState, event_sink: EventSink | None = None):
@@ -288,7 +167,7 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
         history_for_trace = [{"role": m.role, "content": m.content[:300]} for m in state.conversation_history]
         with langfuse.start_as_current_observation(
             as_type="span",
-            name="Altinity Agent Workflow",
+            name=WORKFLOW_TRACE_NAME,
             input={
                 "user_goal": str(state.user_goal)[:500],
                 "repo_path": str(state.repo_path),
@@ -305,8 +184,15 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
             },
         ) as root_span:
             state.trace_id = get_current_trace_id()
-            _mark_as_experiment_item(state, root_span)
-            with propagate_attributes(user_id=state.cost_org):
+            experiment_attributes = _mark_as_experiment_item(state, root_span)
+            with (
+                propagate_span_attributes(experiment_attributes),
+                propagate_attributes(
+                    user_id=state.cost_org,
+                    session_id=str(state.session_id),
+                    trace_name=WORKFLOW_TRACE_NAME,
+                ),
+            ):
                 try:
                     decline_text = await _gate_goal(state, event_sink)
                     if decline_text is not None:
@@ -326,7 +212,7 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
                         )
                         return None
 
-                    final_state = await graph.ainvoke(state)
+                    final_state = await _run_steps(state, event_sink)
 
                     # The trace output is what LLM-as-a-judge evaluators (and
                     # dataset-run experiments) see as {{output}} — carry the
@@ -336,18 +222,18 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
                     # this observation — nothing is scored from code.  The
                     # `sources` list gives the no_hallucination evaluator
                     # ground truth for what the agent actually consulted.
-                    assistant_response = final_state.get("assistant_response") or {}
+                    assistant_response = final_state.assistant_response or {}
                     root_span.update(
                         output={
-                            "success": bool(final_state.get("tests_passed", False)),
-                            "changed_files": sorted(final_state.get("changed_files") or []),
-                            "verify_notes": (final_state.get("verify_notes") or [])[:30],
+                            "success": bool(final_state.tests_passed),
+                            "changed_files": sorted(final_state.changed_files),
+                            "verify_notes": final_state.verify_notes[:30],
                             "summary": str(assistant_response.get("text") or assistant_response.get("response") or "")[
                                 :4000
                             ],
                             "sources": assistant_response.get("sources") or [],
                             "commit": assistant_response.get("commit"),
-                            "next_action": str(final_state.get("next_action", "")),
+                            "next_action": final_state.next_action,
                         }
                     )
 
@@ -358,17 +244,13 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
         decline_text = await _gate_goal(state, event_sink)
         if decline_text is not None:
             return None
-        final_state = await graph.ainvoke(state)
+        final_state = await _run_steps(state, event_sink)
 
-    # Check if cancelled during execution
-    if event_sink.is_cancelled(state.session_id):
-        raise WorkflowCancelled(f"Session {state.session_id} was cancelled")
+    _raise_if_cancelled(state, event_sink)
 
     # Send completion event
-    success = final_state.get("tests_passed", False)
-    notes = final_state.get("verify_notes") or []
-    if not isinstance(notes, list):
-        notes = [str(notes)]
+    success = bool(final_state.tests_passed)
+    notes = final_state.verify_notes
     if success:
         message = "Task completed successfully"
     else:
@@ -376,7 +258,7 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
     event_sink.send(
         AgentEvent(
             type="status",
-            session_id=final_state.get("session_id", state.session_id),
+            session_id=final_state.session_id,
             data={"done": True, "success": success, "status": "completed" if success else "failed", "message": message},
         )
     )
@@ -395,7 +277,8 @@ def run_in_background(state: AgentState, event_sink: EventSink | None = None):
 
     async def _run():
         try:
-            await run_once(state, event_sink)
+            with session_masker(state.session_id):
+                await run_once(state, event_sink)
         except WorkflowCancelled:
             log.info(f"🛑 Workflow cancelled for session {state.session_id}")
         except GoalRejected as e:
@@ -408,7 +291,6 @@ def run_in_background(state: AgentState, event_sink: EventSink | None = None):
                         "success": False,
                         "status": "rejected",
                         "message": e.message,
-                        "suggestions": e.suggestions,
                     },
                 )
             )

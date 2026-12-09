@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"go.opentelemetry.io/contrib/bridges/otelzap"
+	"go.opentelemetry.io/otel"
 	otellog "go.opentelemetry.io/otel/log"
-	"go.opentelemetry.io/otel/log/global"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -16,16 +16,19 @@ import (
 // A record carries the trace context of a context.Context value logged with it, so it links to
 // its trace. core never writes such a value.
 //
+// The error controller-runtime's manager logs on every stop goes to core only; see
+// withoutManagerStopError.
+//
 //nolint:ireturn // zap.WrapCore takes a function returning the interface.
 func WithOTelLogs(core zapcore.Core) zapcore.Core {
-	return withOTelLogs(core, global.GetLoggerProvider())
+	return withOTelLogs(core, otel.GetLoggerProvider())
 }
 
 //nolint:ireturn // See WithOTelLogs.
 func withOTelLogs(core zapcore.Core, provider otellog.LoggerProvider) zapcore.Core {
 	return zapcore.NewTee(
 		withoutContextFields{Core: core},
-		otelzap.NewCore(scopeName, otelzap.WithLoggerProvider(provider)),
+		withoutManagerStopError{Core: otelzap.NewCore(scopeName, otelzap.WithLoggerProvider(provider))},
 	)
 }
 

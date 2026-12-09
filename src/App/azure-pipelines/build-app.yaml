@@ -6,6 +6,9 @@
   # APP_AUTH_HEADER_NAME: '' # Optional header name for token auth (e.g. "X-Api-Key"). When set, uses header instead of URL-embedded token.
   # APP_ENVIRONMENT: ''
   # APP_MASKINPORTEN_SCOPES: ''
+  # APP_RUNTIME_VERSION: '' # Empty for a release without a runtime version
+  # APP_FORMS_APP_LIBRARY_VERSION: ''
+  # APP_SPEC: '' # The app spec as JSON, with a runtime version
   # APP_OWNER: ''
   # APP_REPO: ''
   # GITEA_ENVIRONMENT: ''
@@ -76,15 +79,42 @@ jobs:
         fi
 
         SCOPES="${APP_MASKINPORTEN_SCOPES}"
+        LABELS=(--label "studio.altinn.maskinporten.scopes=${SCOPES}")
 
-        docker build \
-          --label "studio.altinn.maskinporten.scopes=${SCOPES}" \
-          -t "$(APP_OWNER)altinnregistry01.azurecr.io/$(APP_OWNER)-$(APP_REPO):$(TAGNAME)" .
+        # The labels Studio gives the release, each from its variable when it has a value. The names are in
+        # src/common/app-contract.
+        STUDIO_LABELS=(
+          "studio.altinn.app-runtime.version APP_RUNTIME_VERSION"
+          "studio.altinn.forms-app.library.version APP_FORMS_APP_LIBRARY_VERSION"
+          "studio.altinn.app.spec APP_SPEC"
+        )
+        for LABEL in "${STUDIO_LABELS[@]}"; do
+          read -r NAME VARIABLE <<< "$LABEL"
+          if [ -n "${!VARIABLE:-}" ]; then
+            LABELS+=(--label "$NAME=${!VARIABLE}")
+          fi
+        done
+
+        IMAGE="$(APP_OWNER)altinnregistry01.azurecr.io/$(APP_OWNER)-$(APP_REPO):$(TAGNAME)"
+        docker build "${LABELS[@]}" -t "$IMAGE" .
 
         if [ $? -ne 0 ]; then
           echo "Build failed."
           exit 1
         fi
+
+        # --label replaces a LABEL from the Dockerfile or the base image only when Studio gives a value, so the image
+        # must have exactly the labels Studio gave.
+        IMAGE_LABELS="$(docker image inspect --format '{{json .Config.Labels}}' "$IMAGE")" || exit 1
+        for LABEL in "${STUDIO_LABELS[@]}"; do
+          read -r NAME VARIABLE <<< "$LABEL"
+          if ! jq -e --arg name "$NAME" --arg value "${!VARIABLE:-}" \
+            '(. // {}) as $labels | if $value == "" then ($labels | has($name) | not) else $labels[$name] == $value end' \
+            <<< "$IMAGE_LABELS" > /dev/null; then
+            echo "##[error]The image's label $NAME is not the one Studio gave. It comes from the Dockerfile or the base image. Remove it there."
+            exit 1
+          fi
+        done
 
         echo "Build succeeded."
 

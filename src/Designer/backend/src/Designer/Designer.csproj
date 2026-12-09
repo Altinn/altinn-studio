@@ -173,15 +173,8 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
-    <Content Update="Views\Home\AppToken.cshtml">
-      <Pack>$(IncludeRazorContentInPack)</Pack>
-    </Content>
   </ItemGroup>
 
-
-  <ItemGroup>
-    <EmbeddedResource Include="Services\Implementation\ProcessModeling\Templates\**\*.*" />
-  </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Migrations/SqlScripts/**/*.sql" />
@@ -208,4 +201,5 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
   </PropertyGroup>
+  <Import Project="../../../../common/app-contract/app-contract.props" />
 </Project>
