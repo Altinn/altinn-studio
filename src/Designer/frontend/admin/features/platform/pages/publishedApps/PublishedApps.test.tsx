@@ -194,7 +194,7 @@ describe('PublishedApps', () => {
     ).toHaveValue('ssb');
   });
 
-  it('offers periods up to the ten years the counts are kept', async () => {
+  it('offers periods up to the ten years the endpoint returns', async () => {
     mockResponse(publishedApps);
 
     renderPublishedApps();
