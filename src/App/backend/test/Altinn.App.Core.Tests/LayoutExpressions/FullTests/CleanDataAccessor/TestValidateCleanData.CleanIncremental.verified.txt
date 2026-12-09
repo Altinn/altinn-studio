@@ -29,6 +29,11 @@
     ReturnValue: true
   },
   {
+    Method: IValidator.get_ValidationSource(),
+    Arguments: {},
+    ReturnValue: mockValidator
+  },
+  {
     Method: IValidator.get_ShouldRunAfterRemovingHiddenData(),
     Arguments: {},
     ReturnValue: true
