@@ -517,6 +517,71 @@ public sealed partial class ProcessEngineTest
         Assert.Empty(Enqueues(fixture));
     }
 
+    [Fact]
+    public async Task Next_WhenAValidatorThrowsAfterThePrepare_DiscardsIt()
+    {
+        await using Fixture fixture = PrepareFixture([AttachingAction()]);
+        fixture
+            .Mock<IValidationService>()
+            .Setup(v => v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "Task_1", null, null, null))
+            .ThrowsAsync(new InvalidOperationException("A validator failed."));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            fixture.ProcessEngine.Next(NextRequest(CreateTask1Instance(), "attach"))
+        );
+
+        VerifyDiscarded(fixture, Times.Once());
+        Assert.Empty(Enqueues(fixture));
+    }
+
+    [Fact]
+    public async Task Next_WhenTheRequestIsCancelledWhileTheTransitionIsComputed_DiscardsIt()
+    {
+        await using Fixture fixture = PrepareFixture([AttachingAction()]);
+        fixture
+            .Mock<IProcessNavigator>()
+            .Setup(n => n.GetNextTask(It.IsAny<IInstanceDataAccessor>(), "Task_1", "attach"))
+            .ThrowsAsync(new OperationCanceledException());
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            fixture.ProcessEngine.Next(NextRequest(CreateTask1Instance(), "attach"))
+        );
+
+        VerifyDiscarded(fixture, Times.Once());
+        Assert.Empty(Enqueues(fixture));
+    }
+
+    /// <summary>
+    /// An enqueue that fails may still have created the acquire, which commits the prepared mutation or discards it
+    /// past its deadline, so the request leaves it alone.
+    /// </summary>
+    [Fact]
+    public async Task Next_WhenTheEnqueueThrows_LeavesThePreparedMutationToTheAcquire()
+    {
+        await using Fixture fixture = PrepareFixture([AttachingAction()]);
+        fixture
+            .Mock<IWorkflowEngineService>()
+            .Setup(service =>
+                service.EnqueueAndWaitForProcessNext(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageVersionMetadata>(),
+                    It.IsAny<string>(),
+                    It.IsAny<ProcessStateChange>(),
+                    It.IsAny<TransitionCommit>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(new HttpRequestException("The engine did not answer."));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            fixture.ProcessEngine.Next(NextRequest(CreateTask1Instance(), "attach"))
+        );
+
+        VerifyDiscarded(fixture, Times.Never());
+        Assert.Single(Enqueues(fixture));
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.PreconditionFailed, "instance_version_mismatch", true)]
     [InlineData(HttpStatusCode.Conflict, StorageProcessStatusConflictException.ErrorCode, true)]
