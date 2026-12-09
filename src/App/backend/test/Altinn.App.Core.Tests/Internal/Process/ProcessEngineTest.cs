@@ -1207,7 +1207,6 @@ public sealed partial class ProcessEngineTest
                     true,
                     null,
                     null,
-                    null,
                     It.IsAny<CancellationToken>()
                 )
             )

@@ -14,6 +14,7 @@ using Altinn.App.Core.Internal.Process.Elements.Base;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine;
+using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
@@ -178,7 +179,10 @@ internal class ProcessEngine : IProcessEngine
                 language: null,
                 StorageAuthenticationMethod.ServiceOwner()
             );
-            state = await _workflowCallbackStateService.CaptureState(unitOfWork);
+            state = await _workflowCallbackStateService.CaptureState(
+                unitOfWork,
+                new WorkflowCallbackStateCarry(prefill)
+            );
         }
         catch (DataElementContentConflictException)
         {
@@ -198,7 +202,6 @@ internal class ProcessEngine : IProcessEngine
             processStateChange,
             state,
             isInstantiation,
-            prefill: prefill,
             notification: notification,
             language: language,
             cancellationToken: cancellationToken

@@ -21,12 +21,20 @@ internal sealed class WorkflowCallbackStateCarry
     /// <summary>The shape of every workflow that has opened no mailbox.</summary>
     public WorkflowCallbackStateCarry() { }
 
+    /// <summary>The carry of the workflow that starts the process of a new instance, created with this prefill.</summary>
+    public WorkflowCallbackStateCarry(IReadOnlyDictionary<string, string>? prefill)
+    {
+        Prefill = prefill is { Count: > 0 } ? prefill : null;
+    }
+
     /// <summary>
     /// Restores the carry from an incoming blob. The key must be the canonical rendering of an item index, and the
     /// blob may carry one mailbox at most, as this app-lib writes them.
     /// </summary>
     public WorkflowCallbackStateCarry(WorkflowCallbackState state)
     {
+        Prefill = state.Prefill;
+
         if (state.Mailboxes is not { } carried || carried.Count == 0)
         {
             return;
@@ -106,4 +114,16 @@ internal sealed class WorkflowCallbackStateCarry
     /// external stage, or the next transition's, can open its own.
     /// </summary>
     public void RecordMailboxClosed() => _mailbox = null;
+
+    /// <summary>
+    /// The prefill from the request that created the instance, or <c>null</c> once a task that is not a service task
+    /// has used it.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Prefill { get; private set; }
+
+    /// <summary>
+    /// Records that a task the user works on has started with the prefill, dropping it from the blob this callback
+    /// publishes, so no later task applies it again.
+    /// </summary>
+    public void RecordPrefillUsed() => Prefill = null;
 }

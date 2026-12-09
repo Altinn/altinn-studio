@@ -1753,41 +1753,6 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
-    public async Task Create_PrefillPassedCorrectly_InInitialTaskStart()
-    {
-        // Arrange
-        var factory = CreateFactory();
-        var stateChange = CreateInitialTaskStart();
-        var prefill = new Dictionary<string, string> { ["key1"] = "value1" };
-
-        // Act
-        var bundle = await factory.CreateChainInitiating(
-            TestInstance,
-            stateChange,
-            "test-process-next-idempotency-key",
-            SignedTestState,
-            prefill: prefill
-        );
-
-        // Assert
-        var steps = bundle.Request.Workflows[0].Steps.ToList();
-        var commonInitStep = steps
-            .Where(s => s.Command.Type == "app" && s.Command.Data is not null)
-            .Select(s =>
-            {
-                var appData = JsonSerializer.Deserialize<AppCommandData>(s.Command.Data!.Value);
-                return appData;
-            })
-            .First(c => c?.CommandKey == CommonTaskInitialization.Key);
-
-        Assert.NotNull(commonInitStep?.Payload);
-        var payload = CommandPayloadSerializer.Deserialize<CommonTaskInitializationPayload>(commonInitStep.Payload);
-        Assert.NotNull(payload);
-        Assert.NotNull(payload.Prefill);
-        Assert.Equal("value1", payload.Prefill["key1"]);
-    }
-
-    [Fact]
     public async Task Create_SetsOperationIdIdempotencyKeyAndType()
     {
         // Arrange
