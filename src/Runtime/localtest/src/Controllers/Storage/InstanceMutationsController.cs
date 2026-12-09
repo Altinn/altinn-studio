@@ -479,7 +479,7 @@ public class InstanceMutationsController(
             );
         }
 
-        // Nobody signs on anyone's behalf. The organisation the signee signs for is authorized as the
+        // Nobody signs on anyone's behalf. The organization the signee signs for is authorized as the
         // sign endpoint does it, through sign on the instance.
         if (prepareRequest.Sign is not null && !User.IsSignee(prepareRequest.Sign.Signee))
         {
