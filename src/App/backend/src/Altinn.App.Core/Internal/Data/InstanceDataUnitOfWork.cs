@@ -818,7 +818,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 _instanceGuid,
                 StorageInstanceMutationPrepareRequest.From(mutationPlan.Request),
                 mutationPlan.ContentParts,
-                ResolveAggregateAuthenticationMethod(mutationPlan.AuthenticationMethods, _defaultAuthenticationMethod),
+                ResolvePrepareAuthenticationMethod(mutationPlan.AuthenticationMethods),
                 new StorageWritePreconditions(
                     ProcessStateVersion: _storageVersions.ProcessStateVersion,
                     InstanceVersion: instanceVersion
@@ -1722,6 +1722,23 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     /// </summary>
     private static void RemoveDeletedDataElements(Instance instance) =>
         instance.Data?.RemoveAll(dataElement => dataElement.DeleteStatus?.IsHardDeleted is true);
+
+    /// <summary>
+    /// The token a prepare goes with: the service owner's when any change needs it, which writes the others too, as the
+    /// workflow wrote the task's cleanup before process/next did, and otherwise the one a save would use.
+    /// </summary>
+    private static StorageAuthenticationMethod ResolvePrepareAuthenticationMethod(
+        IReadOnlyCollection<StorageAuthenticationMethod> methods
+    )
+    {
+        bool anyServiceOwner = methods.Any(method => method.Request is AuthenticationMethod.AltinnToken);
+        return ResolveAggregateAuthenticationMethod(
+            anyServiceOwner
+                ? [.. methods.Where(method => method.Request is not AuthenticationMethod.UserToken)]
+                : methods,
+            _defaultAuthenticationMethod
+        );
+    }
 
     private static StorageAuthenticationMethod ResolveAggregateAuthenticationMethod(
         IReadOnlyCollection<StorageAuthenticationMethod> methods,

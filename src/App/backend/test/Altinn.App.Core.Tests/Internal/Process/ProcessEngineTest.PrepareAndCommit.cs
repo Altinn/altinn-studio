@@ -427,6 +427,48 @@ public sealed partial class ProcessEngineTest
     }
 
     /// <summary>
+    /// An action that writes as the service owner, in a task whose cleanup changes the form, moves on: the prepare goes
+    /// as the service owner, which writes the cleanup's change too.
+    /// </summary>
+    [Fact]
+    public async Task Next_WhenTheActionWritesAsTheServiceOwnerAndTheCleanupChangesTheForm_MovesOn()
+    {
+        var action = new Mock<IUserAction>(MockBehavior.Strict);
+        action.Setup(a => a.Id).Returns("attach");
+        action
+            .Setup(a => a.HandleAction(It.IsAny<UserActionContext>()))
+            .ReturnsAsync(
+                (UserActionContext context) =>
+                {
+                    context.DataMutator.OverrideAuthenticationMethod(
+                        _attachmentDataType,
+                        StorageAuthenticationMethod.ServiceOwner()
+                    );
+                    context.DataMutator.AddBinaryDataElement(
+                        "attachment",
+                        "application/pdf",
+                        "a.pdf",
+                        "%PDF"u8.ToArray()
+                    );
+                    return UserActionResult.SuccessResult();
+                }
+            );
+        await using Fixture fixture = PrepareFixture([action.Object]);
+
+        ProcessChangeResult result = await fixture.ProcessEngine.Next(NextRequest(FormInstance(), "attach"));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        IInvocation prepare = Assert.Single(
+            fixture.Mock<IInstanceMutationClient>().Invocations,
+            invocation => invocation.Method.Name == nameof(IInstanceMutationClient.PrepareInstanceMutation)
+        );
+        var prepareRequest = (StorageInstanceMutationPrepareRequest)prepare.Arguments[2];
+        Assert.Single(prepareRequest.CreateDataElements);
+        Assert.Equal(_formDataGuid, Assert.Single(prepareRequest.UpdateDataElements).DataElementId);
+        Assert.Equal(StorageAuthenticationMethod.ServiceOwner(), prepare.Arguments[4]);
+    }
+
+    /// <summary>
     /// The action's write is prepared, not saved, so a failed validation leaves nothing behind.
     /// </summary>
     [Fact]
