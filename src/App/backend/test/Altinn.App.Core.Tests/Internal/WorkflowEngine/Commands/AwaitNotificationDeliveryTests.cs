@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Notifications;
@@ -65,7 +66,8 @@ public class AwaitNotificationDeliveryTests
     private static WorkflowEngineCommandContext CreateContext(
         DateTimeOffset? requestedSendTime,
         int deferCount = 0,
-        bool isFinalWaitCheck = false
+        bool isFinalWaitCheck = false,
+        CancellationToken cancellationToken = default
     )
     {
         var mutator = new Mock<IInstanceDataMutator>();
@@ -83,7 +85,7 @@ public class AwaitNotificationDeliveryTests
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = mutator.Object,
-            CancellationToken = CancellationToken.None,
+            CancellationToken = cancellationToken,
             Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
@@ -219,6 +221,7 @@ public class AwaitNotificationDeliveryTests
             new HttpRequestException("Server error", null, HttpStatusCode.ServiceUnavailable),
             new HttpRequestException("Too many requests", null, HttpStatusCode.TooManyRequests),
             new TaskCanceledException("The HTTP client timed out"),
+            new JsonException("An answer that is not a shipment"),
         };
 
     [Theory]
@@ -247,14 +250,71 @@ public class AwaitNotificationDeliveryTests
     }
 
     [Fact]
-    public async Task Execute_ReadingTheShipmentIsRefused_IsRetryable()
+    public async Task Execute_ReadingTheShipmentIsRefusedOnTheFinalCheck_FailsPermanentlyAsUnknown()
+    {
+        ReadingTheShipmentThrows(new HttpRequestException("Not found", null, HttpStatusCode.NotFound));
+
+        var result = await CreateCommand()
+            .Execute(CreateContext(_now.AddDays(-3), deferCount: 30, isFinalWaitCheck: true));
+
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
+        Assert.True(failed.NonRetryable);
+        Assert.Contains("could not be read", failed.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Execute_ReadingTheShipmentIsRefused_FailsPermanentlyAtOnce()
     {
         ReadingTheShipmentThrows(new HttpRequestException("Not found", null, HttpStatusCode.NotFound));
 
         var result = await CreateCommand().Execute(CreateContext(_now.AddMinutes(-5)));
 
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.False(failed.NonRetryable);
+        Assert.True(failed.NonRetryable);
+        Assert.Contains("404", failed.ErrorMessage);
+        Assert.Contains(_shipmentId.ToString(), failed.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Execute_ReadThatHangs_GivesUpInTimeToDefer()
+    {
+        _shipmentClient
+            .Setup(x => x.GetShipment(_shipmentId, It.IsAny<CancellationToken>()))
+            .Returns<Guid, CancellationToken>(
+                async (_, cancellationToken) =>
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                    throw new InvalidOperationException("Unreachable");
+                }
+            );
+
+        Task<WorkflowEngineCommandResult> execution = CreateCommand().Execute(CreateContext(_now.AddMinutes(-5)));
+        _time.Advance(ReadTimeout);
+
+        Assert.IsType<DeferredWorkflowEngineCommandResult>(await execution);
+    }
+
+    [Fact]
+    public async Task Execute_CallbackCancelledWhileReading_LetsTheCancellationThrough()
+    {
+        using var callback = new CancellationTokenSource();
+        callback.Cancel();
+        ReadingTheShipmentThrows(new TaskCanceledException("The callback was cancelled"));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CreateCommand().Execute(CreateContext(_now.AddMinutes(-5), cancellationToken: callback.Token))
+        );
+    }
+
+    [Fact]
+    public async Task Execute_DroppedAfterTheOtherChannelBounced_SucceedsWithAWarning()
+    {
+        ShipmentIs("Order_Completed", ("Email", "Email_Failed_Bounced"), ("SMS", "SMS_SendConditionNotMet"));
+
+        var result = await CreateCommand().Execute(CreateContext(_now.AddMinutes(-5)));
+
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        VerifyLogged(LogLevel.Warning, Times.Once());
     }
 
     [Theory]
@@ -269,7 +329,8 @@ public class AwaitNotificationDeliveryTests
     [InlineData("Order_Completed", "Email_Failed_Quarantined", nameof(DeliveryOutcome.Failed))]
     [InlineData("Order_Completed", "Email_SendConditionNotMet", nameof(DeliveryOutcome.NotSent))]
     [InlineData("Order_Completed", "SMS_SendConditionNotMet", nameof(DeliveryOutcome.NotSent))]
-    [InlineData("Order_Processing", "Email_Failed_TransientError", nameof(DeliveryOutcome.Pending))]
+    [InlineData("Order_Completed", "Email_Failed_TransientError", nameof(DeliveryOutcome.Failed))]
+    [InlineData("Order_Processing", "Email_New", nameof(DeliveryOutcome.Pending))]
     public void Assess_OneRecipient(string orderStatus, string? recipientStatus, string expected)
     {
         var status = recipientStatus is null

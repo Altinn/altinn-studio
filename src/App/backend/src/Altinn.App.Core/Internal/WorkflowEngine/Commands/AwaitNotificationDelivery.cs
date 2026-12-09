@@ -2,6 +2,7 @@ using System.Net;
 using Altinn.App.Core.Features.Notifications;
 using Altinn.App.Core.Features.Notifications.Future;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
@@ -33,6 +34,13 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
     /// <see cref="MaxWaitForSendTime"/> ahead of it, running out of this budget means Notifications never finished.
     /// </summary>
     internal static readonly TimeSpan WaitBudget = TimeSpan.FromDays(4);
+
+    /// <summary>
+    /// How long one read of the shipment may take. Well inside the engine's step timeout (100 seconds by default), so
+    /// a hung read is answered with a deferral under <see cref="WaitBudget"/> instead of timing the step out, which
+    /// the engine would retry under its own policy.
+    /// </summary>
+    internal static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(30);
 
     private readonly INotificationShipmentClient _shipmentClient;
     private readonly INotificationService _notificationService;
@@ -99,35 +107,16 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
         NotificationShipmentStatus status;
         try
         {
-            status = await _shipmentClient.GetShipment(shipment.ShipmentId, context.CancellationToken);
-        }
-        catch (Exception ex) when (IsTransient(ex, context.CancellationToken))
-        {
-            // Waited out under the same budget as a pending status: an outage early on must not end the check before
-            // Notifications had its time, nor one at the end extend it.
-            if (context.Payload.IsFinalWaitCheck)
-            {
-                string message =
-                    $"Notification delivery unknown: its status could not be read when the check gave up. Shipment: {shipment.ShipmentId}.";
-                _logger.LogError(ex, "{Message} Instance: {InstanceId}.", message, instanceId);
-                return FailedWorkflowEngineCommandResult.Permanent(message);
-            }
-
-            _logger.LogWarning(
-                ex,
-                "Could not read the status of notification shipment {ShipmentId} for instance {InstanceId}. Trying again later.",
-                shipment.ShipmentId,
-                instanceId
+            using var readTimeout = new CancellationTokenSource(ReadTimeout, _timeProvider);
+            using var read = CancellationTokenSource.CreateLinkedTokenSource(
+                context.CancellationToken,
+                readTimeout.Token
             );
-            return new DeferredWorkflowEngineCommandResult
-            {
-                Delay = NextPollDelay(context.Payload.DeferCount),
-                Reason = "Waiting for Altinn Notifications to answer",
-            };
+            status = await _shipmentClient.GetShipment(shipment.ShipmentId, read.Token);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!context.CancellationToken.IsCancellationRequested)
         {
-            return FailedWorkflowEngineCommandResult.Retryable(ex);
+            return ReadFailed(ex, shipment.ShipmentId, instanceId, context.Payload);
         }
 
         string statuses = DescribeStatuses(status);
@@ -143,13 +132,21 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
                 return new SuccessfulWorkflowEngineCommandResult();
 
             case DeliveryOutcome.NotSent:
-                _logger.LogInformation(
+            {
+                // A channel that failed before the other was dropped still says something about the recipient's
+                // address, even though the notification was no longer needed.
+                LogLevel level = status.Recipients.Any(r => AssessRecipient(r.Status) is DeliveryOutcome.Failed)
+                    ? LogLevel.Warning
+                    : LogLevel.Information;
+                _logger.Log(
+                    level,
                     "Notification for instance {InstanceId} was not sent. {Statuses}. Shipment: {ShipmentId}.",
                     instanceId,
                     statuses,
                     shipment.ShipmentId
                 );
                 return new SuccessfulWorkflowEngineCommandResult();
+            }
 
             case DeliveryOutcome.RecipientUnreachable:
                 _logger.LogWarning(
@@ -229,8 +226,9 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
     }
 
     /// <summary>
-    /// What one recipient's status says. Only the statuses Notifications treats as final count as an outcome; any
-    /// other, including one it adds later, is still pending.
+    /// What one recipient's status says. The final ones are those the shipment API itself treats as final: delivered,
+    /// failed and dropped for the send condition. Any other, including one Notifications adds later, is still pending.
+    /// A send that Notifications will try again is stored as new, not failed.
     /// </summary>
     private static DeliveryOutcome AssessRecipient(string status)
     {
@@ -242,12 +240,6 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
         if (status.EndsWith("_SendConditionNotMet", StringComparison.Ordinal))
         {
             return DeliveryOutcome.NotSent;
-        }
-
-        // Notifications sends the email again itself.
-        if (status == "Email_Failed_TransientError")
-        {
-            return DeliveryOutcome.Pending;
         }
 
         if (
@@ -262,19 +254,52 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
     }
 
     /// <summary>
-    /// A read that may well succeed later: no answer, a server error, a timeout or a request to slow down. Any other
-    /// answer means the request itself is wrong, which waiting does not fix.
+    /// What to do when the shipment could not be read. Every outcome stays inside <see cref="WaitBudget"/>: a read
+    /// that may succeed later is waited out like a pending status, one that waiting does not fix fails at once, and
+    /// the final check ends the wait either way.
     /// </summary>
-    private static bool IsTransient(Exception ex, CancellationToken cancellationToken) =>
-        ex switch
+    private WorkflowEngineCommandResult ReadFailed(
+        Exception ex,
+        Guid shipmentId,
+        string instanceId,
+        AppCallbackPayload payload
+    )
+    {
+        if (payload.IsFinalWaitCheck)
         {
-            HttpRequestException { StatusCode: null } => true,
-            HttpRequestException { StatusCode: { } code } => (int)code >= 500
-                || code is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests,
-            // The HTTP client's own timeout, not this callback being cancelled.
-            OperationCanceledException => !cancellationToken.IsCancellationRequested,
-            _ => false,
+            string message =
+                $"Notification delivery unknown: its status could not be read when the check gave up. Shipment: {shipmentId}.";
+            _logger.LogError(ex, "{Message} Instance: {InstanceId}.", message, instanceId);
+            return FailedWorkflowEngineCommandResult.Permanent(message);
+        }
+
+        if (ex is HttpRequestException { StatusCode: { } refused } && !IsTransient(refused))
+        {
+            string message =
+                $"Altinn Notifications refused to read the notification's status ({(int)refused}). Shipment: {shipmentId}.";
+            _logger.LogError(ex, "{Message} Instance: {InstanceId}.", message, instanceId);
+            return FailedWorkflowEngineCommandResult.Permanent(message);
+        }
+
+        _logger.LogWarning(
+            ex,
+            "Could not read the status of notification shipment {ShipmentId} for instance {InstanceId}. Trying again later.",
+            shipmentId,
+            instanceId
+        );
+        return new DeferredWorkflowEngineCommandResult
+        {
+            Delay = NextPollDelay(payload.DeferCount),
+            Reason = "Waiting for Altinn Notifications to answer",
         };
+    }
+
+    /// <summary>
+    /// An answer that may change: a server error, a timeout or a request to slow down. Any other means the request
+    /// itself is wrong, which waiting does not fix.
+    /// </summary>
+    private static bool IsTransient(HttpStatusCode code) =>
+        (int)code >= 500 || code is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests;
 
     /// <summary>
     /// Each channel's status for the operator, without the address or number it went to.
