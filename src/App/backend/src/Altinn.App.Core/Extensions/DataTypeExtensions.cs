@@ -11,6 +11,12 @@ internal static class DataTypeExtensions
         taskId is not null && dataType.TaskIds?.Contains(taskId) is true;
 
     /// <summary>
+    /// Whether the data type is form data, with a model class, of the task.
+    /// </summary>
+    public static bool IsFormDataOfTask(this DataType dataType, string? taskId) =>
+        dataType.AppLogic?.ClassRef is not null && dataType.IsBoundToTask(taskId);
+
+    /// <summary>
     /// Whether the data type lists the tasks its data can change in. Storage ignores the lock on such data.
     /// </summary>
     public static bool IsTaskBound(this DataType dataType) => dataType.TaskIds is { Count: > 0 };

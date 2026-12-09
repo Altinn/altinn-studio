@@ -45,9 +45,7 @@ internal sealed class XsdValidator : IValidator
     /// Only run for tasks that has data elements with ClassRef and is likely to have an XSD schema to validate against.
     /// </summary>
     public bool ShouldRunForTask(string taskId) =>
-        _appMetadata.ApplicationMetadata.DataTypes.Exists(dt =>
-            dt.IsBoundToTask(taskId) && dt.AppLogic?.ClassRef is not null
-        );
+        _appMetadata.ApplicationMetadata.DataTypes.Exists(dt => dt.IsFormDataOfTask(taskId));
 
     /// <inheritdoc />
     public string ValidationSource => "Xsd";

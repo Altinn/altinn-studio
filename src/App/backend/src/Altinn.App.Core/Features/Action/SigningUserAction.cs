@@ -114,9 +114,7 @@ internal class SigningUserAction : IUserAction
         // A task that signs its own form data has one signer, who signs by submitting: process/next signs the data
         // as the task hands it on, so no signature sits on data that can still change. Only process/next hands the
         // action a SignAndSubmitDeferral.
-        bool signsOwnFormData = dataTypesToSign.Exists(dataType =>
-            dataType.AppLogic?.ClassRef is not null && dataType.IsBoundToTask(currentTask.Id)
-        );
+        bool signsOwnFormData = dataTypesToSign.Exists(dataType => dataType.IsFormDataOfTask(currentTask.Id));
         if (signsOwnFormData && context.SignAndSubmit is null)
         {
             return UserActionResult.FailureResult(

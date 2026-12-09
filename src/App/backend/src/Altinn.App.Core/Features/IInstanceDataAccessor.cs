@@ -371,7 +371,7 @@ public static class IInstanceDataAccessorExtensions
         foreach (var dataElement in accessor.Instance.Data)
         {
             var dataType = accessor.GetDataType(dataElement.DataType);
-            if (dataType?.AppLogic?.ClassRef is not null && dataType.IsBoundToTask(taskId))
+            if (dataType?.IsFormDataOfTask(taskId) is true)
             {
                 yield return (dataType, dataElement);
             }

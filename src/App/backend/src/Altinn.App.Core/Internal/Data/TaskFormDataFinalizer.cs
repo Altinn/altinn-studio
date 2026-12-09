@@ -55,11 +55,7 @@ internal sealed class TaskFormDataFinalizer
         List<DataElement> dataElements = [.. instance.Data, .. dataMutator.GetDataElementsStagedForCreation()];
 
         List<Task> tasks = [];
-        foreach (
-            var dataType in applicationMetadata.DataTypes.Where(dt =>
-                dt.IsBoundToTask(taskId) && dt.AppLogic?.ClassRef is not null
-            )
-        )
+        foreach (var dataType in applicationMetadata.DataTypes.Where(dt => dt.IsFormDataOfTask(taskId)))
         {
             if (await _dataElementAccessChecker.CanRead(instance, dataType) is false)
             {
