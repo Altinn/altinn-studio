@@ -64,9 +64,6 @@ image:
   tag: latest
   pullPolicy: Always
   pullSecrets: []
-  # The renderer sets defaultPackaging when Studio built the image with its default Dockerfile, with the base image it
-  # was built on: base.reference, base.line and base.revision, which sorts within a line. The chart does not read it.
-  # Only a release on a runtime version gets it from Studio, since an app without one sets its own values.
   envFrom: []
   # Additional environment variable sources.
   # Example:
