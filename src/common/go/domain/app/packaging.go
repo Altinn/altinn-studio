@@ -9,10 +9,11 @@ import (
 var (
 	errInvalidPackaging = errors.New("not the packaging of an image Studio built")
 
-	// The forms of the base image's labels, as src/App/base-images writes them.
-	baseImageLineFormat     = regexp.MustCompile(`^[1-9][0-9]*-[0-9]+\.[0-9]+$`)
+	// The forms of the base image's labels, as src/App/base-images writes them: the line is a folder there, and the
+	// revision the UTC commit time. The reference is for people, so it only has to be one word.
+	baseImageLineFormat     = regexp.MustCompile(`^[0-9]+-[0-9]+\.[0-9]+$`)
 	baseImageRevisionFormat = regexp.MustCompile(`^[0-9]{14}$`)
-	baseImageFormat         = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:-]*:[A-Za-z0-9_][A-Za-z0-9._-]*$`)
+	baseImageFormat         = regexp.MustCompile(`^\S+$`)
 )
 
 // defaultPackaging is the value of the packaging label on an image built with Studio's default Dockerfile. A later
@@ -29,7 +30,7 @@ type DefaultPackaging struct {
 
 // BaseImage is a forms app base image, as its labels record it.
 type BaseImage struct {
-	// Reference is the image's immutable reference.
+	// Reference is the image's immutable reference, for people.
 	Reference string `json:"reference"`
 	// Line is the tag apps name, such as 9-11.0.
 	Line string `json:"line"`

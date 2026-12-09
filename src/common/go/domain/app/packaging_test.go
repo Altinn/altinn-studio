@@ -60,7 +60,7 @@ func TestReadDefaultPackagingRefusesWhatTheBuildNeverWrites(t *testing.T) {
 	cases := map[string]struct{ label, value string }{
 		"a packaging this build does not know": {"d", "custom"},
 		"an empty packaging":                   {"d", ""},
-		"a base image without a tag":           {"e", "ghcr.io/altinn/altinn-studio/forms-app-dotnet"},
+		"an empty base image":                  {"e", ""},
 		"a base image with a space":            {"e", "ghcr.io/altinn/altinn-studio/forms-app-dotnet:9 x"},
 		"a line without the .NET version":      {"f", "9"},
 		"a line of the .NET version only":      {"f", "11.0"},
