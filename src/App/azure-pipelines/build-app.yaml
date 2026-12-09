@@ -76,6 +76,7 @@ jobs:
       targetType: inline
       script: |
         DOCKERFILE=()
+        PACKAGING=""
         if [ -f "$(APP_COMMIT_ID)/Dockerfile" ]; then
           echo "Found Dockerfile on root. Navigating to: $(APP_COMMIT_ID)"
           cd "$(APP_COMMIT_ID)"
@@ -94,6 +95,9 @@ jobs:
           fi
           echo "The app has no Dockerfile. Building it with Studio's default for $LINE."
           DOCKERFILE=(--file "$DEFAULT")
+          # The app's files are in /App on the base image, started as the default starts them. No Dockerfile of an
+          # app's own can say so, since the check below refuses the label then.
+          PACKAGING=default
         else
           echo "##[error]The app has no Dockerfile."
           exit 1
@@ -108,6 +112,7 @@ jobs:
           "studio.altinn.app-runtime.version APP_RUNTIME_VERSION"
           "studio.altinn.forms-app.library.version APP_FORMS_APP_LIBRARY_VERSION"
           "studio.altinn.app.spec APP_SPEC"
+          "studio.altinn.forms-app.packaging PACKAGING"
         )
         for LABEL in "${STUDIO_LABELS[@]}"; do
           read -r NAME VARIABLE <<< "$LABEL"

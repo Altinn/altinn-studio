@@ -5,7 +5,8 @@ publish its deployment artifacts. Building an app image requires Docker. Deployi
 
 An app on a runtime version may leave out its Dockerfile. The build then uses the
 [default one](../base-images/README.md) for the app libraries' major and the app's .NET version, from the pipeline's
-own commit.
+own commit, and labels the image as having the default packaging. An image built with the app's own Dockerfile can't
+have that label, so the runtime can rely on it.
 
 ## Deploy agent
 

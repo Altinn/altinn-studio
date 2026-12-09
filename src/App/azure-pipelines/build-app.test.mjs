@@ -28,6 +28,7 @@ const baseImages = fileURLToPath(new URL('../base-images', import.meta.url));
 const runtimeVersionLabel = contract.imageLabels.runtimeVersion;
 const libraryVersionLabel = contract.imageLabels.formsAppLibraryVersion;
 const appSpecLabel = contract.imageLabels.appSpec;
+const packagingLabel = contract.imageLabels.formsAppPackaging;
 const spec =
   '{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":2}}}}}';
 
@@ -202,6 +203,19 @@ test('an app on a runtime version without a Dockerfile builds with the default f
   const file = result.args[result.args.indexOf('--file') + 1];
   assert.ok(file.endsWith(join('base-images', '9-11.0', 'app.Dockerfile')), file);
   assert.ok(readFileSync(file, 'utf8').includes('forms-app-dotnet:9-11.0'));
+  assert.equal(result.labels[packagingLabel], 'default');
+});
+
+test("an app's own Dockerfile cannot say that the image has the default packaging", (t) => {
+  for (const dockerfile of ['Dockerfile', join('App', 'Dockerfile')]) {
+    const result = run(t, version9, { dockerfile, baseLabels: { [packagingLabel]: 'default' } });
+
+    assert.equal(result.status, 1, dockerfile);
+    assert.match(
+      result.output,
+      new RegExp(`label ${packagingLabel.replaceAll('.', '\\.')} .*Dockerfile or the base image`),
+    );
+  }
 });
 
 test('an app without a Dockerfile stops the build when Studio has no default for its line', (t) => {
