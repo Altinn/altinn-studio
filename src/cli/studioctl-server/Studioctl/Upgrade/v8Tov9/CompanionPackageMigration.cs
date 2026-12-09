@@ -58,7 +58,20 @@ internal sealed class CompanionPackageMigration
             var outdatedInherited = inherited.Any(version => Classify(version, minimum) == State.Outdated);
             if (outdated.Count > 0 || outdatedInherited)
             {
-                var latest = await _resolveLatestVersion(id, minimum, cancellationToken);
+                string? latest;
+                var notFound = "The app's NuGet sources have no such release.";
+                try
+                {
+                    latest = await _resolveLatestVersion(id, minimum, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // The other package may already be moved, so its report must survive this one's failure.
+                    latest = null;
+                    notFound =
+                        $"The upgrade could not search the app's NuGet sources: {ex.Message.Trim().TrimEnd('.')}.";
+                }
+
                 var target = latest ?? $"{minimum} or later";
                 if (outdated.Count > 0 && latest is not null)
                 {
@@ -76,7 +89,7 @@ internal sealed class CompanionPackageMigration
                 {
                     messages.Todo(
                         $"Move {id} from {string.Join(", ", outdated.Distinct(StringComparer.Ordinal))} to {target}. "
-                            + $"The app's NuGet sources have no such release. {reason}"
+                            + $"{notFound} {reason}"
                     );
                 }
 

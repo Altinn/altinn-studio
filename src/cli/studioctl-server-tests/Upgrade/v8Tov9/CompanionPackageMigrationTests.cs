@@ -291,4 +291,37 @@ public sealed class CompanionPackageMigrationTests : IDisposable
             result.Messages
         );
     }
+
+    [Fact]
+    public async Task FailedLookupBecomesATodoAndKeepsTheReportOfTheOtherPackage()
+    {
+        var project = WriteProject(
+            """
+            <PackageReference Include="Altinn.Codelists" Version="8.0.3" />
+            <PackageReference Include="Altinn.FileAnalyzers" Version="8.0.0" />
+            """
+        );
+
+        var result = await new CompanionPackageMigration(
+            project,
+            targetMajorVersion: 9,
+            (packageId, _, _) =>
+                packageId == "Altinn.Codelists"
+                    ? Task.FromResult<string?>(LatestCodelists)
+                    : throw new InvalidOperationException("dotnet package search failed for Altinn.FileAnalyzers.")
+        ).Migrate(TestContext.Current.CancellationToken);
+
+        Assert.Equal(LatestCodelists, VersionOf("Altinn.Codelists"));
+        Assert.Equal("8.0.0", VersionOf("Altinn.FileAnalyzers"));
+        Assert.Contains(
+            new UpgradeMessage($"Altinn.Codelists moved from 8.0.3 to {LatestCodelists}", UpgradeMessageStatus.Ok),
+            result.Messages
+        );
+        Assert.StartsWith(
+            "Move Altinn.FileAnalyzers from 8.0.0 to 9.0.0-preview.1 or later. The upgrade could not search the app's "
+                + "NuGet sources: dotnet package search failed for Altinn.FileAnalyzers.",
+            Assert.Single(result.Todos),
+            StringComparison.Ordinal
+        );
+    }
 }
