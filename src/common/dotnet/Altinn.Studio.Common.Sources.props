@@ -1,7 +1,7 @@
 <Project>
   <!--
-    Compiles selected source files from Altinn.Studio.Common directly into the importing project.
-    Types guarded by ALTINN_STUDIO_COMMON_PUBLIC remain internal outside Altinn.Studio.Common.
+    Compiles selected source files from Altinn.Studio.Common and Altinn.Studio.Common.Telemetry directly into the
+    importing project. Types guarded by ALTINN_STUDIO_COMMON_PUBLIC remain internal outside those two projects.
   -->
   <PropertyGroup Condition="'$(AltinnStudioCommonDomain)' == 'true'">
     <!-- The domain model reads its files with both readers. -->
@@ -41,6 +41,13 @@
     <Compile
       Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/GracefulShutdown.cs"
       LinkBase="AltinnStudioCommon"
+    />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(AltinnStudioCommonTelemetry)' == 'true'">
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common.Telemetry/src/**/*.cs"
+      LinkBase="AltinnStudioCommon/Telemetry"
     />
   </ItemGroup>
 </Project>

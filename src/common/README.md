@@ -25,8 +25,8 @@ Because the App backend compiles the .NET source files directly, they cannot rel
 the project. Build the App backend as well as the project when you change them.
 
 A type compiled that way would become public API of the app library, which apps then depend on. So a type in
-`Altinn.Studio.Common` is public only in the project itself, and internal in any other assembly that compiles its
-source. Declare a public type this way:
+`Altinn.Studio.Common` or `Altinn.Studio.Common.Telemetry` is public only in its own project, and internal in any
+other assembly that compiles its source. Declare a public type this way:
 
 ```csharp
 #if ALTINN_STUDIO_COMMON_PUBLIC
