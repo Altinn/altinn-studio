@@ -11,6 +11,8 @@ import { DeleteBranchDialog } from './DeleteBranchDialog';
 import classes from './BranchDropdown.module.css';
 import { useBranchData } from '../../hooks/useBranchData';
 import { useBranchOperations } from '../../hooks/useBranchOperations';
+import { orderBranchNames } from './BranchDropdownUtil';
+
 
 export const BranchDropdown = () => {
   const { t } = useTranslation();
@@ -35,9 +37,7 @@ export const BranchDropdown = () => {
   const isLoading = isLoadingData || isLoadingOperations;
   const canDeleteCurrentBranch = currentBranch !== DEFAULT_APP_BRANCH;
   const branchNames = branchList?.map((branch) => branch.name) ?? [];
-  const orderedBranchNames = branchNames.includes(DEFAULT_APP_BRANCH)
-    ? [DEFAULT_APP_BRANCH, ...branchNames.filter((name) => name !== DEFAULT_APP_BRANCH)]
-    : branchNames;
+  const orderedBranchNames = orderBranchNames(branchNames);
   const shouldDisplayBranchList = branchNames.length > 1;
 
   if (isLoading) {
