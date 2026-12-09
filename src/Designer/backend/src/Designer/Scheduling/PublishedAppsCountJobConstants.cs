@@ -19,10 +19,29 @@ public static class PublishedAppsCountJobConstants
     /// <summary>Every night at 04:00, in the server's time zone.</summary>
     public const string CronScheduleNightly = "0 0 4 * * ?";
 
+    /// <summary>The name of the trigger that runs the job again after a failure.</summary>
+    public const string RetryTriggerName = $"{JobName}RetryTrigger";
+
+    /// <summary>The job data key of the number of retries that have run before this one.</summary>
+    public const string JobDataAttemptKey = "attempt";
+
     /// <summary>
-    /// The nights in a row a service owner must have no apps listed before the empty list is stored.
+    /// How long to wait before each new attempt when a run fails or some service owners could not be counted.
+    /// The waits grow, so a problem that takes hours to fix still gets counted the same day.
     /// </summary>
-    public const int EmptyListConfirmNights = 3;
+    public static readonly IReadOnlyList<TimeSpan> RetryDelays =
+    [
+        TimeSpan.FromMinutes(5),
+        TimeSpan.FromMinutes(30),
+        TimeSpan.FromMinutes(60),
+        TimeSpan.FromMinutes(180),
+    ];
+
+    /// <summary>
+    /// Service owners that are left out of the count. The test department's apps are for testing, and would
+    /// only be noise among the apps of the real service owners.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ExcludedServiceOwners = ["ttd"];
 
     /// <summary>The key the job is registered with.</summary>
     public static readonly JobKey JobKey = new(JobName);

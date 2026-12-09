@@ -129,26 +129,17 @@ public sealed class PublishedAppsRepository : IPublishedAppsRepository
     }
 
     /// <inheritdoc />
-    public async Task<PublishedAppsDailyCount?> GetLatestCount(
-        string org,
+    public async Task<IReadOnlyList<string>> GetCountedServiceOwners(
         string environment,
+        DateOnly countedOn,
         CancellationToken cancellationToken = default
     )
     {
         return await _dbContext
             .PublishedAppsCounts.AsNoTracking()
-            .Where(c => c.Org == org && c.Environment == environment)
-            .OrderByDescending(c => c.CountedOn)
-            .Select(c => new PublishedAppsDailyCount
-            {
-                Org = c.Org,
-                CountedOn = c.CountedOn,
-                CountedAt = c.CountedAt,
-                AppCount = c.AppCount,
-                AddedCount = c.AddedCount,
-                RemovedCount = c.RemovedCount,
-            })
-            .FirstOrDefaultAsync(cancellationToken);
+            .Where(c => c.Environment == environment && c.CountedOn == countedOn)
+            .Select(c => c.Org)
+            .ToListAsync(cancellationToken);
     }
 
     /// <inheritdoc />

@@ -157,20 +157,14 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     [Fact]
-    public async Task GetLatestCount_ShouldReturnTheLatestCountOfTheOrgInTheEnvironmentOrNull()
+    public async Task GetCountedServiceOwners_ShouldReturnTheOrgsCountedInTheEnvironmentOnTheDay()
     {
         var repository = CreateRepository();
-        Assert.Null(await repository.GetLatestCount(_org, _environment));
-
         await Upsert(s_firstDay, "app1");
-        await Upsert(s_firstDay.AddDays(1), "app1", "app2");
-        await repository.Upsert(Snapshot($"{_org}-other", _environment, s_firstDay.AddDays(2), "x1", "x2", "x3"));
-        await repository.Upsert(Snapshot(_org, $"{_environment}-other", s_firstDay.AddDays(2), "y1"));
+        await repository.Upsert(Snapshot($"{_org}-earlier", _environment, s_firstDay.AddDays(-1), "app1"));
+        await repository.Upsert(Snapshot($"{_org}-elsewhere", $"{_environment}-other", s_firstDay, "app1"));
 
-        var latest = await repository.GetLatestCount(_org, _environment);
-        Assert.NotNull(latest);
-        Assert.Equal(s_firstDay.AddDays(1), latest.CountedOn);
-        Assert.Equal(2, latest.AppCount);
+        Assert.Equal([_org], await repository.GetCountedServiceOwners(_environment, s_firstDay));
     }
 
     [Fact]

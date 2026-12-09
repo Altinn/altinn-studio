@@ -29,11 +29,11 @@ public interface IPublishedAppsRepository
     );
 
     /// <summary>
-    /// Gets the most recent stored count of a service owner in an environment, or null when none is stored.
+    /// Gets the service owners that have a count in an environment on a day.
     /// </summary>
-    Task<PublishedAppsDailyCount?> GetLatestCount(
-        string org,
+    Task<IReadOnlyList<string>> GetCountedServiceOwners(
         string environment,
+        DateOnly countedOn,
         CancellationToken cancellationToken = default
     );
 

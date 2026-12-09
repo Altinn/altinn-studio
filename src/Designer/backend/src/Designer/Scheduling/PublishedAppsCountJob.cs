@@ -32,7 +32,6 @@ public sealed class PublishedAppsCountJob : IJob
     private readonly ILogger<PublishedAppsCountJob> _logger;
 
     private const string SpanCountEnvironment = "published_apps.count_environment";
-    private const string SkipReasonNoDeploymentsListed = "no_deployments_listed";
     private const string SkipReasonCountFailed = "count_failed";
     private const string ErrorTypeTimedOut = "timed_out";
 
@@ -70,14 +69,23 @@ public sealed class PublishedAppsCountJob : IJob
         timeoutCancellationTokenSource.CancelAfter(timeout);
         var cancellationToken = timeoutCancellationTokenSource.Token;
 
+        var attempt = context.MergedJobDataMap.ContainsKey(PublishedAppsCountJobConstants.JobDataAttemptKey)
+            ? context.MergedJobDataMap.GetInt(PublishedAppsCountJobConstants.JobDataAttemptKey)
+            : 0;
+        activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.Attempt, attempt);
+
         var outcomes = new List<CountOutcome>();
         var listed = new HashSet<(string Org, string Environment)>();
         var failedServiceOwners = new HashSet<string>(StringComparer.Ordinal);
+        var runFailed = true;
         try
         {
             var orgs = (await _orgService.GetOrgList(cancellationToken))
-                .Orgs.Keys.Order(StringComparer.Ordinal)
+                .Orgs.Keys.Except(PublishedAppsCountJobConstants.ExcludedServiceOwners, StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
                 .ToList();
+            // A new attempt counts only what the earlier attempts of the day could not.
+            var alreadyCounted = attempt > 0 ? await GetCountedToday(cancellationToken) : [];
             activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.ServiceOwnerCount, orgs.Count);
 
             foreach (var org in orgs)
@@ -101,11 +109,16 @@ public sealed class PublishedAppsCountJob : IJob
                 foreach (var environment in environments)
                 {
                     listed.Add((org, environment));
-                    outcomes.Add(await CountEnvironment(org, environment, cancellationToken));
+                    outcomes.Add(
+                        alreadyCounted.Contains((org, environment))
+                            ? CountOutcome.Skipped
+                            : await CountEnvironment(org, environment, cancellationToken)
+                    );
                 }
             }
 
             outcomes.AddRange(await StoreServiceOwnersThatLeft(listed, failedServiceOwners, cancellationToken));
+            runFailed = false;
         }
         catch (OperationCanceledException ex)
             when (timeoutCancellationTokenSource.IsCancellationRequested
@@ -128,6 +141,13 @@ public sealed class PublishedAppsCountJob : IJob
         finally
         {
             SetOutcomeTags(activity, outcomes, failedServiceOwners.Count);
+            var somethingIsNotCounted =
+                runFailed || failedServiceOwners.Count > 0 || outcomes.Contains(CountOutcome.Failed);
+            if (somethingIsNotCounted && !context.CancellationToken.IsCancellationRequested)
+            {
+                var retryScheduled = await ScheduleRetry(context, attempt);
+                activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.RetryScheduled, retryScheduled);
+            }
         }
     }
 
@@ -155,34 +175,12 @@ public sealed class PublishedAppsCountJob : IJob
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
 
-            var countedOn = DateOnly.FromDateTime(countedAt.UtcDateTime);
-
-            // An empty list right after apps were counted may be a cluster that is being rebuilt, and storing it
-            // would count every app as removed and then as published again. The list has to stay empty for some
-            // nights before the service owner is stored as having no apps.
-            if (apps.Count == 0)
-            {
-                var latest = await _publishedAppsRepository.GetLatestCount(org, environmentName, cancellationToken);
-                if (
-                    latest is { AppCount: > 0 }
-                    && countedOn.DayNumber - latest.CountedOn.DayNumber
-                        < PublishedAppsCountJobConstants.EmptyListConfirmNights
-                )
-                {
-                    activity?.SetTag(
-                        ServiceTelemetry.Attributes.PublishedApps.CountSkipReason,
-                        SkipReasonNoDeploymentsListed
-                    );
-                    return CountOutcome.Skipped;
-                }
-            }
-
             await _publishedAppsRepository.Upsert(
                 new PublishedAppsSnapshot
                 {
                     Org = org,
                     Environment = environmentName,
-                    CountedOn = countedOn,
+                    CountedOn = DateOnly.FromDateTime(countedAt.UtcDateTime),
                     CountedAt = countedAt,
                     Apps = apps,
                 },
@@ -198,6 +196,57 @@ public sealed class PublishedAppsCountJob : IJob
             activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.CountSkipReason, SkipReasonCountFailed);
             _logger.LogError(ex, "Could not count the published apps of {Org} in {Environment}.", org, environmentName);
             return CountOutcome.Failed;
+        }
+    }
+
+    private async Task<HashSet<(string Org, string Environment)>> GetCountedToday(CancellationToken cancellationToken)
+    {
+        var today = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+        var counted = new HashSet<(string Org, string Environment)>();
+        foreach (var environment in PublishedAppsCountJobConstants.Environments)
+        {
+            var orgs = await _publishedAppsRepository.GetCountedServiceOwners(environment, today, cancellationToken);
+            counted.UnionWith(orgs.Select(org => (org, environment)));
+        }
+
+        return counted;
+    }
+
+    /// <summary>
+    /// Schedules a new attempt, unless the attempts of the night are used up. The next night counts everything
+    /// again either way.
+    /// </summary>
+    private async Task<bool> ScheduleRetry(IJobExecutionContext context, int attempt)
+    {
+        if (attempt >= PublishedAppsCountJobConstants.RetryDelays.Count)
+        {
+            _logger.LogError("Some published apps are still not counted after {Attempts} new attempts.", attempt);
+            return false;
+        }
+
+        var delay = PublishedAppsCountJobConstants.RetryDelays[attempt];
+        var trigger = TriggerBuilder
+            .Create()
+            .WithIdentity($"{PublishedAppsCountJobConstants.RetryTriggerName}-{attempt + 1}")
+            .ForJob(PublishedAppsCountJobConstants.JobKey)
+            .StartAt(_timeProvider.GetUtcNow().Add(delay))
+            .UsingJobData(PublishedAppsCountJobConstants.JobDataAttemptKey, attempt + 1)
+            .Build();
+        try
+        {
+            // The host may be stopping, and the retry should be stored anyway.
+            await context.Scheduler.ScheduleJob(trigger, CancellationToken.None);
+            _logger.LogWarning("Some published apps are not counted. A new attempt runs in {Delay}.", delay);
+            return true;
+        }
+        catch (ObjectAlreadyExistsException)
+        {
+            return false;
+        }
+        catch (SchedulerException ex)
+        {
+            _logger.LogError(ex, "Could not schedule a new attempt at counting published apps.");
+            return false;
         }
     }
 
