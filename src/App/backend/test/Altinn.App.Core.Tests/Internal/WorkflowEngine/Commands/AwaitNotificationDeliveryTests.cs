@@ -1,11 +1,21 @@
+using System.Net;
+using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Notifications;
 using Altinn.App.Core.Features.Notifications.Future;
+using Altinn.App.Core.Features.Notifications.SecretProvider;
+using Altinn.App.Core.Internal.AltinnCdn;
+using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Profile;
+using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using static Altinn.App.Core.Internal.WorkflowEngine.Commands.AwaitNotificationDelivery;
@@ -18,10 +28,39 @@ public class AwaitNotificationDeliveryTests
     private static readonly Guid _shipmentId = Guid.Parse("0f7a2d4e-3b1c-4c8e-9a5d-6e2f1b3c4d5e");
 
     private readonly Mock<INotificationShipmentClient> _shipmentClient = new();
+    private readonly Mock<ILogger<AwaitNotificationDelivery>> _logger = new();
     private readonly FakeTimeProvider _time = new(_now);
 
-    private AwaitNotificationDelivery CreateCommand() =>
-        new(_shipmentClient.Object, NullLogger<AwaitNotificationDelivery>.Instance, _time);
+    private AwaitNotificationDelivery CreateCommand(INotificationService? notificationService = null) =>
+        new(_shipmentClient.Object, notificationService ?? BuiltInNotificationService(), _logger.Object, _time);
+
+    private static NotificationService BuiltInNotificationService() =>
+        new(
+            Mock.Of<INotificationOrderClient>(),
+            Mock.Of<INotificationConditionTokenGenerator>(),
+            Mock.Of<IProfileClient>(),
+            Mock.Of<IAltinnCdnClient>(),
+            Mock.Of<IAppMetadata>(),
+            Mock.Of<IAltinnPartyClient>(),
+            Options.Create(new GeneralSettings()),
+            NullLogger<NotificationService>.Instance
+        );
+
+    private void VerifyLogged(LogLevel level, Times times) =>
+        _logger.Verify(
+            x =>
+                x.Log(
+                    level,
+                    It.IsAny<EventId>(),
+                    It.IsAny<It.IsAnyType>(),
+                    It.IsAny<Exception?>(),
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()
+                ),
+            times
+        );
+
+    private void ReadingTheShipmentThrows(Exception exception) =>
+        _shipmentClient.Setup(x => x.GetShipment(_shipmentId, It.IsAny<CancellationToken>())).ThrowsAsync(exception);
 
     private static WorkflowEngineCommandContext CreateContext(
         DateTimeOffset? requestedSendTime,
@@ -83,13 +122,24 @@ public class AwaitNotificationDeliveryTests
         };
 
     [Fact]
-    public async Task Execute_WithoutRecordedShipment_SucceedsWithoutReadingAnything()
+    public async Task Execute_WithoutRecordedShipmentFromAReplacedService_SucceedsQuietly()
     {
-        // An app that replaced the notification service placed no order of ours.
+        var result = await CreateCommand(Mock.Of<INotificationService>())
+            .Execute(CreateContext(requestedSendTime: null));
+
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        _shipmentClient.VerifyNoOtherCalls();
+        VerifyLogged(LogLevel.Warning, Times.Never());
+    }
+
+    [Fact]
+    public async Task Execute_WithoutRecordedShipmentFromTheBuiltInService_SucceedsWithAWarning()
+    {
         var result = await CreateCommand().Execute(CreateContext(requestedSendTime: null));
 
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         _shipmentClient.VerifyNoOtherCalls();
+        VerifyLogged(LogLevel.Warning, Times.Once());
     }
 
     [Fact]
@@ -162,12 +212,44 @@ public class AwaitNotificationDeliveryTests
         Assert.DoesNotContain("@", failed.ErrorMessage);
     }
 
-    [Fact]
-    public async Task Execute_ReadingTheShipmentFails_IsRetryable()
+    public static TheoryData<Exception> TransientReadFailures =>
+        new()
+        {
+            new HttpRequestException("No connection"),
+            new HttpRequestException("Server error", null, HttpStatusCode.ServiceUnavailable),
+            new HttpRequestException("Too many requests", null, HttpStatusCode.TooManyRequests),
+            new TaskCanceledException("The HTTP client timed out"),
+        };
+
+    [Theory]
+    [MemberData(nameof(TransientReadFailures))]
+    public async Task Execute_ReadingTheShipmentFailsForNow_DefersWithinTheWaitBudget(Exception exception)
     {
-        _shipmentClient
-            .Setup(x => x.GetShipment(_shipmentId, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("Notifications is down"));
+        ReadingTheShipmentThrows(exception);
+
+        var result = await CreateCommand().Execute(CreateContext(_now.AddMinutes(-5)));
+
+        Assert.IsType<DeferredWorkflowEngineCommandResult>(result);
+    }
+
+    [Fact]
+    public async Task Execute_ReadingTheShipmentFailsOnTheFinalCheck_FailsPermanentlyAsUnknown()
+    {
+        ReadingTheShipmentThrows(new HttpRequestException("Server error", null, HttpStatusCode.BadGateway));
+
+        var result = await CreateCommand()
+            .Execute(CreateContext(_now.AddDays(-3), deferCount: 30, isFinalWaitCheck: true));
+
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
+        Assert.True(failed.NonRetryable);
+        Assert.Contains("could not be read", failed.ErrorMessage);
+        Assert.Contains(_shipmentId.ToString(), failed.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Execute_ReadingTheShipmentIsRefused_IsRetryable()
+    {
+        ReadingTheShipmentThrows(new HttpRequestException("Not found", null, HttpStatusCode.NotFound));
 
         var result = await CreateCommand().Execute(CreateContext(_now.AddMinutes(-5)));
 
@@ -185,6 +267,9 @@ public class AwaitNotificationDeliveryTests
     [InlineData("Order_Completed", "Email_Failed_RecipientReserved", nameof(DeliveryOutcome.RecipientUnreachable))]
     [InlineData("Order_Completed", "SMS_Failed_RecipientNotIdentified", nameof(DeliveryOutcome.RecipientUnreachable))]
     [InlineData("Order_Completed", "Email_Failed_Quarantined", nameof(DeliveryOutcome.Failed))]
+    [InlineData("Order_Completed", "Email_SendConditionNotMet", nameof(DeliveryOutcome.NotSent))]
+    [InlineData("Order_Completed", "SMS_SendConditionNotMet", nameof(DeliveryOutcome.NotSent))]
+    [InlineData("Order_Processing", "Email_Failed_TransientError", nameof(DeliveryOutcome.Pending))]
     public void Assess_OneRecipient(string orderStatus, string? recipientStatus, string expected)
     {
         var status = recipientStatus is null
@@ -200,6 +285,14 @@ public class AwaitNotificationDeliveryTests
         var status = Shipment("Order_Completed", ("Email", "Email_Failed_Bounced"), ("SMS", "SMS_Delivered"));
 
         Assert.Equal(DeliveryOutcome.Delivered, Assess(status));
+    }
+
+    [Fact]
+    public void Assess_OneChannelDroppedForItsSendCondition_IsNotSentEvenWhenTheOtherFailed()
+    {
+        var status = Shipment("Order_Completed", ("Email", "Email_Failed_Bounced"), ("SMS", "SMS_SendConditionNotMet"));
+
+        Assert.Equal(DeliveryOutcome.NotSent, Assess(status));
     }
 
     [Fact]

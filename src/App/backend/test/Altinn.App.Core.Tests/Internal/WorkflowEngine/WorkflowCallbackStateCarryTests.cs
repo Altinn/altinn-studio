@@ -30,6 +30,8 @@ public class WorkflowCallbackStateCarryTests
     private static readonly Guid _mailboxId = new("018f4e00-0000-7000-8000-0000000000aa");
     private static readonly DateTimeOffset _deadline = new(2026, 8, 30, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid _secondMailboxId = new("018f4e00-0000-7000-8000-0000000000ab");
+    private static readonly Guid _shipmentId = new("0f7a2d4e-3b1c-4c8e-9a5d-6e2f1b3c4d5e");
+    private static readonly DateTimeOffset _sendTime = new(2026, 12, 9, 12, 5, 0, TimeSpan.Zero);
 
     private static readonly StorageVersionMetadata _versions = new(InstanceVersion: 9, ProcessStateVersion: 4);
 
@@ -139,6 +141,44 @@ public class WorkflowCallbackStateCarryTests
         string payload = signer.Verify(captured, SigningDomain.CallbackState);
         Assert.Contains(
             $$""" "mailboxes":{"{{OpeningIndex}}":{"id":"{{_mailboxId}}","deadline": """.Trim(),
+            payload,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task Capture_ThenRestore_CarriesTheNotificationShipmentToTheDeliveryCheck()
+    {
+        WorkflowCallbackStateService service = CreateService();
+        var sending = new WorkflowCallbackStateCarry();
+        sending.RecordNotificationShipment(_shipmentId, _sendTime);
+        string afterSend = await service.CaptureState(await CreateUnitOfWork(), sending);
+
+        (_, WorkflowCallbackStateCarry atTheCheck) = await service.RestoreState(_instanceId, afterSend, "nb");
+
+        CarriedNotificationShipment? shipment = atTheCheck.NotificationShipment;
+        Assert.NotNull(shipment);
+        Assert.Equal(_shipmentId, shipment.ShipmentId);
+        Assert.Equal(_sendTime, shipment.RequestedSendTime);
+    }
+
+    /// <summary>
+    /// Pins the shipment's literal shape on the wire, for the same reason as the mailbox's above: a delivery check
+    /// enqueued by one version reads a blob another version wrote.
+    /// </summary>
+    [Fact]
+    public async Task Capture_NamesTheNotificationShipmentAndItsFieldsOnTheWire()
+    {
+        WorkflowStateSigner signer = CreateSigner();
+        WorkflowCallbackStateService service = CreateService(signer);
+        var sending = new WorkflowCallbackStateCarry();
+        sending.RecordNotificationShipment(_shipmentId, _sendTime);
+
+        string captured = await service.CaptureState(await CreateUnitOfWork(), sending);
+
+        string payload = signer.Verify(captured, SigningDomain.CallbackState);
+        Assert.Contains(
+            $$""" "notificationShipment":{"shipmentId":"{{_shipmentId}}","requestedSendTime": """.Trim(),
             payload,
             StringComparison.Ordinal
         );

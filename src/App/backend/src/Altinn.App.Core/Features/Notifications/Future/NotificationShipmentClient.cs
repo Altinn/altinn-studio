@@ -53,16 +53,18 @@ internal sealed class NotificationShipmentClient : INotificationShipmentClient
         );
 
         using var httpResponseMessage = await _httpClient.SendAsync(httpRequestMessage, cancellationToken);
-        string content = await httpResponseMessage.Content.ReadAsStringAsync(cancellationToken);
         if (!httpResponseMessage.IsSuccessStatusCode)
         {
+            // The body is left out: the message reaches logs and the workflow's error history, and a shipment's
+            // details include recipients' email addresses and phone numbers.
             throw new HttpRequestException(
-                $"Got error status code {(int)httpResponseMessage.StatusCode} reading notification shipment {shipmentId}: {content}",
+                $"Got error status code {(int)httpResponseMessage.StatusCode} reading notification shipment {shipmentId}.",
                 inner: null,
                 httpResponseMessage.StatusCode
             );
         }
 
+        string content = await httpResponseMessage.Content.ReadAsStringAsync(cancellationToken);
         return JsonSerializer.Deserialize<NotificationShipmentStatus>(content)
             ?? throw new JsonException($"Couldn't deserialize notification shipment {shipmentId}.");
     }

@@ -1,3 +1,5 @@
+using System.Net;
+using Altinn.App.Core.Features.Notifications;
 using Altinn.App.Core.Features.Notifications.Future;
 using Altinn.App.Core.Features.Process;
 using Microsoft.Extensions.Logging;
@@ -33,16 +35,19 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
     internal static readonly TimeSpan WaitBudget = TimeSpan.FromDays(4);
 
     private readonly INotificationShipmentClient _shipmentClient;
+    private readonly INotificationService _notificationService;
     private readonly ILogger<AwaitNotificationDelivery> _logger;
     private readonly TimeProvider _timeProvider;
 
     public AwaitNotificationDelivery(
         INotificationShipmentClient shipmentClient,
+        INotificationService notificationService,
         ILogger<AwaitNotificationDelivery> logger,
         TimeProvider? timeProvider = null
     )
     {
         _shipmentClient = shipmentClient;
+        _notificationService = notificationService;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -56,7 +61,16 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
         string instanceId = context.InstanceDataMutator.Instance.Id;
         if (context.StateCarry.NotificationShipment is not { } shipment)
         {
-            // No order of ours was placed, for instance because the app replaced the notification service.
+            // An app that replaced the notification service sends its own way and leaves nothing to check. The built-in
+            // service always records its order, so without one the step before ran on an earlier version of the app.
+            if (_notificationService is NotificationService)
+            {
+                _logger.LogWarning(
+                    "No notification order was recorded for instance {InstanceId}, so its delivery is not checked. The step that sent it ran on a version of the app that does not record its order.",
+                    instanceId
+                );
+            }
+
             return new SuccessfulWorkflowEngineCommandResult();
         }
 
@@ -87,6 +101,30 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
         {
             status = await _shipmentClient.GetShipment(shipment.ShipmentId, context.CancellationToken);
         }
+        catch (Exception ex) when (IsTransient(ex, context.CancellationToken))
+        {
+            // Waited out under the same budget as a pending status: an outage early on must not end the check before
+            // Notifications had its time, nor one at the end extend it.
+            if (context.Payload.IsFinalWaitCheck)
+            {
+                string message =
+                    $"Notification delivery unknown: its status could not be read when the check gave up. Shipment: {shipment.ShipmentId}.";
+                _logger.LogError(ex, "{Message} Instance: {InstanceId}.", message, instanceId);
+                return FailedWorkflowEngineCommandResult.Permanent(message);
+            }
+
+            _logger.LogWarning(
+                ex,
+                "Could not read the status of notification shipment {ShipmentId} for instance {InstanceId}. Trying again later.",
+                shipment.ShipmentId,
+                instanceId
+            );
+            return new DeferredWorkflowEngineCommandResult
+            {
+                Delay = NextPollDelay(context.Payload.DeferCount),
+                Reason = "Waiting for Altinn Notifications to answer",
+            };
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return FailedWorkflowEngineCommandResult.Retryable(ex);
@@ -106,9 +144,9 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
 
             case DeliveryOutcome.NotSent:
                 _logger.LogInformation(
-                    "Notification for instance {InstanceId} was not sent: {Status}. Shipment: {ShipmentId}.",
+                    "Notification for instance {InstanceId} was not sent. {Statuses}. Shipment: {ShipmentId}.",
                     instanceId,
-                    status.Status,
+                    statuses,
                     shipment.ShipmentId
                 );
                 return new SuccessfulWorkflowEngineCommandResult();
@@ -167,26 +205,76 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
             return DeliveryOutcome.NotSent;
         }
 
-        if (status.Recipients.Any(r => r.Status.EndsWith("_Delivered", StringComparison.Ordinal)))
+        List<DeliveryOutcome> recipients = [.. status.Recipients.Select(r => AssessRecipient(r.Status))];
+        if (recipients.Contains(DeliveryOutcome.Delivered))
         {
             return DeliveryOutcome.Delivered;
         }
 
-        if (status.Recipients.Count > 0 && status.Recipients.All(r => IsFailed(r.Status)))
+        if (recipients.Count == 0 || recipients.Contains(DeliveryOutcome.Pending))
         {
-            return status.Recipients.All(r => IsRecipientUnreachable(r.Status))
-                ? DeliveryOutcome.RecipientUnreachable
-                : DeliveryOutcome.Failed;
+            return status.Status == "Order_Failed" ? DeliveryOutcome.Failed : DeliveryOutcome.Pending;
         }
 
-        return status.Status == "Order_Failed" ? DeliveryOutcome.Failed : DeliveryOutcome.Pending;
+        // Every recipient is final and none got it. Notifications checks the send condition again before each email
+        // and SMS, so a channel it dropped means the notification was no longer needed, whatever became of the other.
+        if (recipients.Contains(DeliveryOutcome.NotSent))
+        {
+            return DeliveryOutcome.NotSent;
+        }
+
+        return recipients.All(r => r == DeliveryOutcome.RecipientUnreachable)
+            ? DeliveryOutcome.RecipientUnreachable
+            : DeliveryOutcome.Failed;
     }
 
-    private static bool IsFailed(string status) => status.Contains("_Failed", StringComparison.Ordinal);
+    /// <summary>
+    /// What one recipient's status says. Only the statuses Notifications treats as final count as an outcome; any
+    /// other, including one it adds later, is still pending.
+    /// </summary>
+    private static DeliveryOutcome AssessRecipient(string status)
+    {
+        if (status.EndsWith("_Delivered", StringComparison.Ordinal))
+        {
+            return DeliveryOutcome.Delivered;
+        }
 
-    private static bool IsRecipientUnreachable(string status) =>
-        status.EndsWith("_Failed_RecipientReserved", StringComparison.Ordinal)
-        || status.EndsWith("_Failed_RecipientNotIdentified", StringComparison.Ordinal);
+        if (status.EndsWith("_SendConditionNotMet", StringComparison.Ordinal))
+        {
+            return DeliveryOutcome.NotSent;
+        }
+
+        // Notifications sends the email again itself.
+        if (status == "Email_Failed_TransientError")
+        {
+            return DeliveryOutcome.Pending;
+        }
+
+        if (
+            status.EndsWith("_Failed_RecipientReserved", StringComparison.Ordinal)
+            || status.EndsWith("_Failed_RecipientNotIdentified", StringComparison.Ordinal)
+        )
+        {
+            return DeliveryOutcome.RecipientUnreachable;
+        }
+
+        return status.Contains("_Failed", StringComparison.Ordinal) ? DeliveryOutcome.Failed : DeliveryOutcome.Pending;
+    }
+
+    /// <summary>
+    /// A read that may well succeed later: no answer, a server error, a timeout or a request to slow down. Any other
+    /// answer means the request itself is wrong, which waiting does not fix.
+    /// </summary>
+    private static bool IsTransient(Exception ex, CancellationToken cancellationToken) =>
+        ex switch
+        {
+            HttpRequestException { StatusCode: null } => true,
+            HttpRequestException { StatusCode: { } code } => (int)code >= 500
+                || code is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests,
+            // The HTTP client's own timeout, not this callback being cancelled.
+            OperationCanceledException => !cancellationToken.IsCancellationRequested,
+            _ => false,
+        };
 
     /// <summary>
     /// Each channel's status for the operator, without the address or number it went to.
