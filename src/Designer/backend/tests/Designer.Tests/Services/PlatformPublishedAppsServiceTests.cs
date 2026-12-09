@@ -125,6 +125,26 @@ public class PlatformPublishedAppsServiceTests
         Assert.Null(Assert.Single(result.ServiceOwners, owner => owner.Org == "new").AppCountAtPeriodStart);
     }
 
+    [Fact]
+    public async Task GetPublishedApps_WhenAServiceOwnerWithoutAppsWasNotCountedAtTheLatestCount_ShouldLeaveItOut()
+    {
+        SetupCounts(
+            Count("left", s_latest.AddDays(-2), 3),
+            Count("skd", s_latest.AddDays(-2), 4),
+            Count("empty", s_latest.AddDays(-1), 0),
+            Count("left", s_latest.AddDays(-1), 0, removed: 3),
+            Count("skd", s_latest.AddDays(-1), 4),
+            Count("empty", s_latest, 0),
+            Count("skd", s_latest, 4)
+        );
+
+        var result = await CreateService().GetPublishedApps(Environment, 6);
+
+        Assert.Equal(["empty", "skd"], result.ServiceOwners.Select(owner => owner.Org));
+        Assert.Equal([7, 4, 4], result.History.Select(day => day.AppCount));
+        Assert.Equal(3, result.History[1].RemovedCount);
+    }
+
     private void SetupCounts(params PublishedAppsDailyCount[] counts)
     {
         _repository

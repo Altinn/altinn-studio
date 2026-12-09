@@ -101,7 +101,9 @@ public sealed class PlatformPublishedAppsService : IPlatformPublishedAppsService
                 {
                     atPeriodStart[org] = current;
                 }
-                if (day == latest.Value)
+                // A count without apps that is not from the latest night is a service owner that has left the
+                // environment, or one with nothing to show that did not answer. Neither belongs in the list.
+                if (day == latest.Value && (current.AppCount > 0 || current.CountedOn == latest.Value))
                 {
                     atLatest[org] = current;
                 }
