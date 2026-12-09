@@ -26,18 +26,33 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
 
     private readonly string _storagePath = Path.Join(Path.GetTempPath(), $"localtest-future-orders-{Guid.NewGuid():N}");
     private readonly AppStub _app = new();
+    private readonly Clock _clock = new();
     private readonly LocalFutureOrdersController _controller;
+    private readonly LocalShipmentProcessor _processor;
 
     public LocalFutureOrdersControllerTests()
     {
         _controller = Controller(_storagePath + Path.DirectorySeparatorChar);
+        _processor = new LocalShipmentProcessor(
+            Settings(_storagePath + Path.DirectorySeparatorChar),
+            new LocalSendConditionClient(_app, Topology("ttd/app"), NullLogger<LocalSendConditionClient>.Instance),
+            _clock,
+            NullLogger<LocalShipmentProcessor>.Instance
+        );
     }
 
-    private LocalFutureOrdersController Controller(string storageBasePath) =>
-        new(
-            Options.Create(new LocalPlatformSettings { LocalTestingStorageBasePath = storageBasePath }),
-            new LocalSendConditionClient(_app, Topology("ttd/app"), NullLogger<LocalSendConditionClient>.Instance)
-        );
+    private LocalFutureOrdersController Controller(string storageBasePath) => new(Settings(storageBasePath), _clock);
+
+    private static IOptions<LocalPlatformSettings> Settings(string storageBasePath) =>
+        Options.Create(new LocalPlatformSettings { LocalTestingStorageBasePath = storageBasePath });
+
+    /// <summary>The time Localtest sees. It stands still unless a test moves it.</summary>
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
 
     /// <summary>Localtest's routes with the given apps running, as studioctl registers them.</summary>
     private static BoundTopologyIndexAccessor Topology(params string[] appIds)
@@ -269,6 +284,8 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
             await _controller.Post(Order(Guid.NewGuid().ToString(), DateTimeOffset.UtcNow.AddMinutes(-1), channel, subject))
         );
 
+        await _processor.ProcessDueShipments();
+
         var shipment = await Shipment(ShipmentId(order));
 
         Assert.Equal(expectedStatus, shipment.GetProperty("status").GetString());
@@ -315,6 +332,8 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         request["reminders"] = new JsonArray(Reminder(SevenDaysLater));
         var order = Body(await _controller.Post(request));
 
+        await _processor.ProcessDueShipments();
+
         var notification = await Shipment(ShipmentId(order));
         var reminder = await Shipment(ReminderShipmentId(order));
 
@@ -336,6 +355,8 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         var request = Order("order-5", DateTimeOffset.UtcNow.AddDays(orderSendTimeInDays), "4");
         request["reminders"] = new JsonArray(Reminder(SevenDaysLater));
         var order = Body(await _controller.Post(request));
+
+        await _processor.ProcessDueShipments();
 
         var reminder = await Shipment(ReminderShipmentId(order));
 
@@ -371,6 +392,8 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         request["reminders"] = new JsonArray(Reminder($"\"requestedSendTime\": \"{reminderSendTime:O}\","));
 
         var order = Body(await _controller.Post(request));
+
+        await _processor.ProcessDueShipments();
 
         var shipment = await Shipment(ReminderShipmentId(order));
         Assert.Equal(expectedStatus, shipment.GetProperty("status").GetString());
@@ -440,6 +463,8 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
             await _controller.Post(ExternalIdentityOrder(DateTimeOffset.UtcNow.AddMinutes(-1), channelSchema))
         );
 
+        await _processor.ProcessDueShipments();
+
         var shipment = await Shipment(ShipmentId(order));
 
         Assert.Equal(
@@ -484,15 +509,61 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task GetShipment_AfterTheSendTime_AsksTheAppOnceAtTheUrlItGave()
+    public async Task ProcessDueShipments_AsksTheAppOnceAtTheUrlItGave()
     {
         var order = Body(await _controller.Post(Order("order-12", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
 
-        await Shipment(ShipmentId(order));
+        await _processor.ProcessDueShipments();
+        await _processor.ProcessDueShipments();
         var shipment = await Shipment(ShipmentId(order));
 
         Assert.Equal("Order_Completed", shipment.GetProperty("status").GetString());
         Assert.Equal([new Uri(ConditionEndpoint)], _app.Asked);
+    }
+
+    [Fact]
+    public async Task GetShipment_DueButNotYetProcessed_IsRegisteredAndAsksNothing()
+    {
+        var order = Body(await _controller.Post(Order("order-23", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
+
+        var shipment = await Shipment(ShipmentId(order));
+
+        Assert.Equal("Order_Registered", shipment.GetProperty("status").GetString());
+        Assert.Equal(0, shipment.GetProperty("recipients").GetArrayLength());
+        Assert.Empty(_app.Asked);
+    }
+
+    [Fact]
+    public async Task ProcessDueShipments_BeforeTheSendTime_AsksNothing()
+    {
+        var order = Body(await _controller.Post(Order("order-24", DateTimeOffset.UtcNow.AddMinutes(1), "4")));
+
+        await _processor.ProcessDueShipments();
+
+        Assert.Equal("Order_Registered", (await Shipment(ShipmentId(order))).GetProperty("status").GetString());
+        Assert.Empty(_app.Asked);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AsksTheAppWithoutAnyoneReadingTheShipment()
+    {
+        var order = Body(await _controller.Post(Order("order-25", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
+
+        await _processor.StartAsync(CancellationToken.None);
+        try
+        {
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            while (_app.Asked.Count == 0 && waited.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                await Task.Delay(50);
+            }
+        }
+        finally
+        {
+            await _processor.StopAsync(CancellationToken.None);
+        }
+
+        Assert.Equal("Order_Completed", (await Shipment(ShipmentId(order))).GetProperty("status").GetString());
     }
 
     [Fact]
@@ -501,7 +572,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         _app.Answers.Enqueue(() => SendNotification(false));
         var order = Body(await _controller.Post(Order("order-13", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
 
-        await Shipment(ShipmentId(order));
+        await _processor.ProcessDueShipments();
         var shipment = await Shipment(ShipmentId(order));
 
         Assert.Equal("Order_SendConditionNotMet", shipment.GetProperty("status").GetString());
@@ -518,6 +589,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
             )
         );
 
+        await _processor.ProcessDueShipments();
         var shipment = await Shipment(ShipmentId(order));
 
         Assert.Equal("Order_Completed", shipment.GetProperty("status").GetString());
@@ -525,15 +597,18 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task GetShipment_ReminderAfterTheInstanceNoLongerNeedsIt_IsNotSent()
+    public async Task ProcessDueShipments_ReminderAfterTheInstanceNoLongerNeedsIt_IsNotSent()
     {
         // The app is asked at each shipment's send time, so its answer can change in between.
         _app.Answers.Enqueue(() => SendNotification(true));
         _app.Answers.Enqueue(() => SendNotification(false));
-        var request = Order("order-15", DateTimeOffset.UtcNow.AddDays(-8), "4");
+        var request = Order("order-15", _clock.Now.AddMinutes(-1), "4");
         request["reminders"] = new JsonArray(Reminder(SevenDaysLater));
         var order = Body(await _controller.Post(request));
 
+        await _processor.ProcessDueShipments();
+        _clock.Now = _clock.Now.AddDays(7);
+        await _processor.ProcessDueShipments();
         var notification = await Shipment(ShipmentId(order));
         var reminder = await Shipment(ReminderShipmentId(order));
 
@@ -558,15 +633,17 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     [InlineData("no flag")]
     [InlineData("not JSON")]
     [InlineData("flag not a boolean")]
-    public async Task GetShipment_SendConditionUnanswered_IsRetriedThenSentRegardless(string unanswered)
+    public async Task ProcessDueShipments_SendConditionUnanswered_IsRetriedThenSentRegardless(string unanswered)
     {
         _app.Answers.Enqueue(UnansweredBy(unanswered));
         _app.Answers.Enqueue(UnansweredBy(unanswered));
         var order = Body(await _controller.Post(Order("order-16", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
 
+        await _processor.ProcessDueShipments();
         var first = await Shipment(ShipmentId(order));
+        await _processor.ProcessDueShipments();
         var second = await Shipment(ShipmentId(order));
-        await Shipment(ShipmentId(order));
+        await _processor.ProcessDueShipments();
 
         Assert.Equal("Order_Retrying", first.GetProperty("status").GetString());
         Assert.Equal(0, first.GetProperty("recipients").GetArrayLength());
@@ -576,13 +653,14 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task GetShipment_SendConditionAnsweredOnRetry_KeepsThatAnswer()
+    public async Task ProcessDueShipments_SendConditionAnsweredOnRetry_KeepsThatAnswer()
     {
         _app.Answers.Enqueue(UnansweredBy("unreachable"));
         _app.Answers.Enqueue(() => SendNotification(false));
         var order = Body(await _controller.Post(Order("order-17", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
 
-        await Shipment(ShipmentId(order));
+        await _processor.ProcessDueShipments();
+        await _processor.ProcessDueShipments();
         var shipment = await Shipment(ShipmentId(order));
 
         Assert.Equal("Order_SendConditionNotMet", shipment.GetProperty("status").GetString());
@@ -612,7 +690,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     // Whoever places an order picks the URL, so Localtest calls only an app it routes to.
     [InlineData("http://example.com/condition")]
     [InlineData("http://local.altinn.cloud:8000/ttd/other-app/api/v1/notification-webhook-listener/1337/abc?code=token")]
-    public async Task GetShipment_SendConditionNotAtARunningApp_IsNotAskedAndSentRegardless(string conditionEndpoint)
+    public async Task ProcessDueShipments_SendConditionNotAtARunningApp_IsNotAskedAndSentRegardless(string conditionEndpoint)
     {
         var order = Body(
             await _controller.Post(
@@ -620,7 +698,9 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
             )
         );
 
+        await _processor.ProcessDueShipments();
         var first = await Shipment(ShipmentId(order));
+        await _processor.ProcessDueShipments();
         var second = await Shipment(ShipmentId(order));
 
         Assert.Equal("Order_Retrying", first.GetProperty("status").GetString());
@@ -635,15 +715,15 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         request["reminders"] = new JsonArray(Reminder(SevenDaysLater));
         var order = Body(await _controller.Post(request));
 
-        var settings = Options.Create(
-            new LocalPlatformSettings { LocalTestingStorageBasePath = _storagePath + Path.DirectorySeparatorChar }
-        );
+        var settings = Settings(_storagePath + Path.DirectorySeparatorChar);
         using (var repository = new LocalCorrespondenceRepository(settings, NullLogger<LocalCorrespondenceRepository>.Instance))
         {
             await new MessagesController(repository, settings).Clear();
         }
 
         Assert.IsType<NotFoundResult>(await _controller.GetShipment(ShipmentId(order)));
+        await _processor.ProcessDueShipments();
+        Assert.Empty(_app.Asked);
         var again = Order("order-20", DateTimeOffset.UtcNow.AddMinutes(-1), "4");
         again["reminders"] = new JsonArray(Reminder(SevenDaysLater));
         Assert.IsType<CreatedResult>(await _controller.Post(again));

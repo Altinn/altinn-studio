@@ -16,10 +16,10 @@ namespace LocalTest.Notifications.LocalTestNotifications;
 /// sends nothing, and only reports a status, so that an app can place an order and follow it up.
 /// </summary>
 /// <remarks>
-/// A shipment has no status before its requested send time. Once that has passed, a shipment with a send condition
-/// asks the app whether it should still go out, as Notifications does, and goes no further when the app says no. A
-/// shipment that goes out is delivered on every channel the order asked for, unless the order's text contains one of
-/// these markers, which pick another outcome:
+/// A shipment is registered until its requested send time has passed and, if it has a send condition,
+/// <see cref="LocalShipmentProcessor"/> has asked the app whether it should still go out, as Notifications does. It
+/// goes no further when the app says no. A shipment that goes out is delivered on every channel the order asked for,
+/// unless the order's text contains one of these markers, which pick another outcome:
 /// <list type="bullet">
 /// <item><c>localtest:failed</c>: the email bounces and the SMS goes to an invalid number.</item>
 /// <item><c>localtest:reserved</c>: the recipient has reserved themselves against notifications.</item>
@@ -27,14 +27,11 @@ namespace LocalTest.Notifications.LocalTestNotifications;
 /// </list>
 /// </remarks>
 [ApiController]
-public class LocalFutureOrdersController(
-    IOptions<LocalPlatformSettings> settings,
-    LocalSendConditionClient sendCondition
-) : ControllerBase
+public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> settings, TimeProvider time) : ControllerBase
 {
-    private const string ConditionMet = "met";
-    private const string ConditionNotMet = "notMet";
-    private const string ConditionInconclusive = "inconclusive";
+    internal const string ConditionMet = "met";
+    internal const string ConditionNotMet = "notMet";
+    internal const string ConditionInconclusive = "inconclusive";
 
     private static readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -53,7 +50,8 @@ public class LocalFutureOrdersController(
     [Produces("application/json")]
     public async Task<IActionResult> Post([FromBody] JsonObject request)
     {
-        if (ReadOrder(request, out string idempotencyId, out List<PlannedShipment> planned) is { } refused)
+        DateTimeOffset now = time.GetUtcNow();
+        if (ReadOrder(request, now, out string idempotencyId, out List<PlannedShipment> planned) is { } refused)
         {
             return BadRequest(refused);
         }
@@ -95,11 +93,10 @@ public class LocalFutureOrdersController(
                 [.. shipments.Skip(1).Select(s => new ShipmentReference(s.ShipmentId, s.SendersReference))]
             );
 
-            DateTimeOffset created = DateTimeOffset.UtcNow;
             for (int i = 0; i < shipments.Count; i++)
             {
                 await Write(ShipmentFile(shipments[i].ShipmentId), shipments[i]);
-                await Write(MessagesPageFile(shipments[i].ShipmentId), MessagesPageOrder(shipments[i], planned[i].Recipient, created));
+                await Write(MessagesPageFile(shipments[i].ShipmentId), MessagesPageOrder(shipments[i], planned[i].Recipient, now));
             }
             // Last, since a repeated idempotency id returns this order: it must not name shipments never written.
             await Write(orderFile, new StoredOrder(response));
@@ -116,7 +113,12 @@ public class LocalFutureOrdersController(
     /// Reads an order chain into its shipments, the notification first. Returns why Notifications would refuse the
     /// order, or <c>null</c> when it takes it.
     /// </summary>
-    private static string? ReadOrder(JsonObject request, out string idempotencyId, out List<PlannedShipment> shipments)
+    private static string? ReadOrder(
+        JsonObject request,
+        DateTimeOffset now,
+        out string idempotencyId,
+        out List<PlannedShipment> shipments
+    )
     {
         idempotencyId = string.Empty;
         shipments = [];
@@ -126,7 +128,7 @@ public class LocalFutureOrdersController(
         }
         idempotencyId = id;
 
-        if (ReadShipment(request, "Notification", DateTimeOffset.UtcNow, out PlannedShipment? notification) is { } refused)
+        if (ReadShipment(request, "Notification", now, out PlannedShipment? notification) is { } refused)
         {
             return refused;
         }
@@ -222,7 +224,8 @@ public class LocalFutureOrdersController(
         new(SHA256.HashData(Encoding.UTF8.GetBytes($"{idempotencyId}\n{part}")).AsSpan(0, 16));
 
     /// <summary>
-    /// The shipment's status, and each channel's once its requested send time has passed and it goes out.
+    /// The shipment's status, and each channel's once it goes out. Reading it asks the app nothing: the status follows
+    /// the send time and what <see cref="LocalShipmentProcessor"/> recorded.
     /// </summary>
     [HttpGet("notifications/api/v1/future/shipment/{id:guid}")]
     [Produces("application/json")]
@@ -235,15 +238,10 @@ public class LocalFutureOrdersController(
         }
 
         var shipment = await Read<StoredShipment>(file);
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        if (now >= shipment.RequestedSendTime)
-        {
-            shipment = await CheckSendCondition(file, shipment);
-        }
-
+        DateTimeOffset now = time.GetUtcNow();
         string status;
         object[] recipients = [];
-        if (now < shipment.RequestedSendTime)
+        if (now < shipment.RequestedSendTime || shipment is { ConditionEndpoint: not null, SendCondition: null })
         {
             status = "Order_Registered";
         }
@@ -281,46 +279,6 @@ public class LocalFutureOrdersController(
                 recipients,
             }
         );
-    }
-
-    /// <summary>
-    /// Asks the app whether the shipment should still go out, as Notifications does once the send time has passed.
-    /// The first answer is kept, so the app is asked once. When the app cannot be asked, the shipment is retried:
-    /// the next status read asks again, and if that fails too it goes out regardless, as in Notifications.
-    /// </summary>
-    private async Task<StoredShipment> CheckSendCondition(FileInfo file, StoredShipment shipment)
-    {
-        if (shipment.ConditionEndpoint is null || shipment.SendCondition is ConditionMet or ConditionNotMet)
-        {
-            return shipment;
-        }
-
-        string result = await sendCondition.ShouldSend(new Uri(shipment.ConditionEndpoint)) switch
-        {
-            true => ConditionMet,
-            false => ConditionNotMet,
-            null when shipment.SendCondition is ConditionInconclusive => ConditionMet,
-            null => ConditionInconclusive,
-        };
-
-        await _lock.WaitAsync();
-        try
-        {
-            // Another status read may have asked meanwhile; its answer stands.
-            StoredShipment current = await Read<StoredShipment>(file);
-            if (current.SendCondition != shipment.SendCondition)
-            {
-                return current;
-            }
-
-            current = current with { SendCondition = result };
-            await Write(file, current);
-            return current;
-        }
-        finally
-        {
-            _lock.Release();
-        }
     }
 
     /// <summary>
@@ -489,10 +447,10 @@ public class LocalFutureOrdersController(
     /// Writes the whole file under a temporary name first. A write cut short then cannot leave a truncated order that
     /// fails every retry, and the Messages page never reads a partly written one.
     /// </summary>
-    private static async Task<T> Read<T>(FileInfo file) =>
+    internal static async Task<T> Read<T>(FileInfo file) =>
         JsonSerializer.Deserialize<T>(await System.IO.File.ReadAllTextAsync(file.FullName), _serializerOptions)!;
 
-    private static async Task Write<T>(FileInfo file, T value)
+    internal static async Task Write<T>(FileInfo file, T value)
     {
         file.Directory?.Create();
         string temporaryFile = $"{file.FullName}.{Guid.NewGuid():N}.tmp";
@@ -521,13 +479,18 @@ public class LocalFutureOrdersController(
         new(Path.Combine(StoragePath(), "orders", shipmentId + ".json"));
 
     private FileInfo ShipmentFile(Guid shipmentId) =>
-        new(Path.Combine(StoragePath(), "shipments", shipmentId + ".json"));
+        new(Path.Combine(ShipmentsFolder(settings.Value).FullName, shipmentId + ".json"));
+
+    internal static DirectoryInfo ShipmentsFolder(LocalPlatformSettings settings) =>
+        new(Path.Combine(StoragePath(settings), "shipments"));
+
+    private string StoragePath() => StoragePath(settings.Value);
 
     /// <summary>
     /// Joined as <see cref="LocalTest.Controllers.MessagesController"/> does, so the page reads where orders are written.
     /// </summary>
-    private string StoragePath() =>
-        Path.Join(settings.Value.LocalTestingStorageBasePath, settings.Value.NotificationsStorageFolder);
+    private static string StoragePath(LocalPlatformSettings settings) =>
+        Path.Join(settings.LocalTestingStorageBasePath, settings.NotificationsStorageFolder);
 
     private sealed record PlannedShipment(
         string Type,
@@ -543,7 +506,7 @@ public class LocalFutureOrdersController(
     /// Whether the app said the shipment should go out, or <c>inconclusive</c> when it gave no answer. <c>null</c>
     /// until the app is asked.
     /// </param>
-    private sealed record StoredShipment(
+    internal sealed record StoredShipment(
         Guid ShipmentId,
         string Type,
         string? SendersReference,
