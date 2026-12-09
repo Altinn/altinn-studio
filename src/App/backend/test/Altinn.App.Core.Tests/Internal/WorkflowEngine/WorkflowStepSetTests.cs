@@ -95,10 +95,11 @@ public class WorkflowStepSetTests
     }
 
     /// <summary>
-    /// A transition whose request did not make the task's data final, as one a service task starts, makes it final.
+    /// A transition whose request did not make the task's data final, as one a service task starts, makes it final
+    /// before the end stages, so they see it final.
     /// </summary>
     [Fact]
-    public void GetTaskEndSteps_WhereTheRequestDidNotFinalizeTheTask_MakesItsDataFinal()
+    public void GetTaskEndSteps_WhereTheRequestDidNotFinalizeTheTask_MakesItsDataFinalFirst()
     {
         var stepSet = WorkflowStepSet.GetTaskEndSteps(
             SingleStagePipeline(),
@@ -106,7 +107,7 @@ public class WorkflowStepSetTests
             requestFinalizedTask: false
         );
 
-        Assert.Equal([EndTask.Key, CommonTaskFinalization.Key, OnTaskEndingHook.Key], Keys(stepSet.LifecycleSteps));
+        Assert.Equal([CommonTaskFinalization.Key, EndTask.Key, OnTaskEndingHook.Key], Keys(stepSet.LifecycleSteps));
         Assert.Empty(stepSet.PrimaryPostCommitSteps);
         Assert.Empty(stepSet.AuxiliarySteps);
     }
@@ -153,7 +154,7 @@ public class WorkflowStepSetTests
         );
 
         Assert.Equal(
-            [EndTask.Key, CommonTaskFinalization.Key],
+            [CommonTaskFinalization.Key, EndTask.Key],
             Keys(
                 WorkflowStepSet
                     .GetTaskEndSteps(SingleStagePipeline(), endingHook: null, requestFinalizedTask: false)
@@ -235,7 +236,7 @@ public class WorkflowStepSetTests
     public void GetTaskEndAndAbandonSteps_MultiStagePipeline_PlanStagesBeforeTheHooks()
     {
         Assert.Equal(
-            [EndTask.Key, EndTask.Key, EndTask.Key, CommonTaskFinalization.Key, OnTaskEndingHook.Key],
+            [CommonTaskFinalization.Key, EndTask.Key, EndTask.Key, EndTask.Key, OnTaskEndingHook.Key],
             Keys(
                 WorkflowStepSet
                     .GetTaskEndSteps(ThreeStagePipeline(), Mock.Of<IOnTaskEndingHandler>(), requestFinalizedTask: false)

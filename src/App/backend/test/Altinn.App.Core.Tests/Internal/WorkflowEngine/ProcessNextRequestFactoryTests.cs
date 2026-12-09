@@ -911,9 +911,9 @@ public class ProcessNextRequestFactoryTests
         var keys = ExtractCommandKeys(bundle);
         var expected = new List<string>
         {
-            // Task end commands
-            EndTask.Key,
+            // Task end commands, the cleanup first, as no request made the task's data final
             CommonTaskFinalization.Key,
+            EndTask.Key,
             OnTaskEndingHook.Key,
             // CommitProcessState (commit boundary, between end and start)
             CommitProcessState.Key,
@@ -956,8 +956,8 @@ public class ProcessNextRequestFactoryTests
         List<(string CommandKey, string? Element)> expected =
         [
             // Task end commands run for the task being left.
-            (EndTask.Key, "Task_1"),
             (CommonTaskFinalization.Key, "Task_1"),
+            (EndTask.Key, "Task_1"),
             (OnTaskEndingHook.Key, "Task_1"),
             // The transition's own steps belong to neither element.
             (CommitProcessState.Key, null),
@@ -999,8 +999,8 @@ public class ProcessNextRequestFactoryTests
         // Assert
         List<(string CommandKey, string? Element)> expected =
         [
-            (EndTask.Key, "Task_1"),
             (CommonTaskFinalization.Key, "Task_1"),
+            (EndTask.Key, "Task_1"),
             (OnTaskEndingHook.Key, "Task_1"),
             // A process end has no current task, so the end event is the element these steps run for.
             (CommitProcessState.Key, null),
@@ -1136,9 +1136,9 @@ public class ProcessNextRequestFactoryTests
         var keys = ExtractCommandKeys(bundle);
         var expected = new List<string>
         {
-            // Task end commands
-            EndTask.Key,
+            // Task end commands, the cleanup first, as no request made the task's data final
             CommonTaskFinalization.Key,
+            EndTask.Key,
             OnTaskEndingHook.Key,
             // CommitProcessState saves the ended state and keeps processing
             CommitProcessState.Key,
@@ -2243,7 +2243,7 @@ public class ProcessNextRequestFactoryTests
 
         var keys = ExtractCommandKeys(bundle);
         Assert.DoesNotContain(ProcessingStatusAcquirer.Key, keys);
-        Assert.Equal(EndTask.Key, keys[0]);
+        Assert.Equal(CommonTaskFinalization.Key, keys[0]);
         Assert.Equal("dependent-idempotency-key", bundle.IdempotencyKey);
         Assert.Equal("signed-state", bundle.Request.Workflows.Single().State);
         Assert.Equal(dependency, Assert.Single(bundle.Request.Workflows.Single().DependsOn!));

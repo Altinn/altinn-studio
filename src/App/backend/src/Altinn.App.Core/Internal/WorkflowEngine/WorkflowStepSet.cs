@@ -93,7 +93,7 @@ internal sealed class WorkflowStepSet
 
     /// <summary>
     /// The steps for a task end event. Unless <paramref name="requestFinalizedTask"/>, as for a transition a service
-    /// task starts when it ends, a step makes the task's form data final.
+    /// task starts when it ends, a step first makes the task's form data final, so the end stages see it final.
     /// </summary>
     public static WorkflowStepSet GetTaskEndSteps(
         ProcessTaskPipeline endPipeline,
@@ -101,13 +101,13 @@ internal sealed class WorkflowStepSet
         bool requestFinalizedTask
     )
     {
-        WorkflowStepSet steps = new WorkflowStepSet().AddProcessTaskStages(EndTask.Key, endPipeline);
+        var steps = new WorkflowStepSet();
         if (!requestFinalizedTask)
         {
             steps.AddStep(CommonTaskFinalization.Key);
         }
 
-        return steps.AddHookStep(OnTaskEndingHook.Key, endingHook);
+        return steps.AddProcessTaskStages(EndTask.Key, endPipeline).AddHookStep(OnTaskEndingHook.Key, endingHook);
     }
 
     /// <summary>
