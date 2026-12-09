@@ -30,12 +30,5 @@ The settings are on the container, not the pod, since the pod's would also reach
 
 ## The stand-in app
 
-[test/dotnet-app](test/dotnet-app) stands in for an app on runtime version 9 in the e2e tests. Its page at
-`/{org}/{app}/` shows what the runtime gave it: startup values, the runtime directory, the names of its secrets,
-calls to the platform through the platform proxy and directly, and the user and permissions it runs with. The e2e
-tests read the page as JSON.
-
-The same stand-in runs in tt02 as `ttd/kjor-test`, released and deployed through Studio, so that a change to the
-deploy, the chart, the runtime operator or the platform proxy can be checked there by opening the app.
-`make sync-test-app APP=<checkout of ttd/kjor-test>` copies the stand-in into a checkout of that repository, which
-keeps its own `deployment/app.yaml` and `App/config`.
+[test/dotnet-app](test/dotnet-app) stands in for a v9 app in the e2e tests, and in tt02 as `ttd/kjor-test`. Its page
+at `/{org}/{app}/` shows what the runtime gave it. `make sync-test-app APP=<checkout>` copies it to kjor-test.
