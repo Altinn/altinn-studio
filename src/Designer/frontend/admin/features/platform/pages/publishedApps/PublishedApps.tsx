@@ -30,8 +30,9 @@ import classes from './PublishedApps.module.css';
 
 /** The environments the nightly count covers. The other test environments hold only test apps. */
 const PLATFORM_ENVIRONMENTS = ['production', 'tt02'];
-/** The longest period is the longest the endpoint returns. */
-const PERIOD_MONTHS = [6, 12, 24, 36, 60, 120];
+/** The endpoint returns up to ten years, so longer periods can be added here when there is that much to show. */
+const PERIOD_MONTHS = [1, 3, 6, 12, 24, 36];
+const DEFAULT_PERIOD_MONTHS = 6;
 const MONTHS_PER_YEAR = 12;
 
 /**
@@ -44,11 +45,11 @@ export const PublishedApps = () => {
     'environment',
     PLATFORM_ENVIRONMENTS[0],
   );
-  const [monthsParam, setMonths] = useQueryParamState<number>('months', PERIOD_MONTHS[0]);
+  const [monthsParam, setMonths] = useQueryParamState<number>('months', DEFAULT_PERIOD_MONTHS);
   const environment = PLATFORM_ENVIRONMENTS.includes(environmentParam)
     ? environmentParam
     : PLATFORM_ENVIRONMENTS[0];
-  const months = PERIOD_MONTHS.includes(monthsParam) ? monthsParam : PERIOD_MONTHS[0];
+  const months = PERIOD_MONTHS.includes(monthsParam) ? monthsParam : DEFAULT_PERIOD_MONTHS;
   const query = usePlatformPublishedAppsQuery(environment, months);
 
   return (

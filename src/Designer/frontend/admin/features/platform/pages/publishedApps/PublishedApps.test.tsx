@@ -194,7 +194,7 @@ describe('PublishedApps', () => {
     ).toHaveValue('ssb');
   });
 
-  it('offers periods up to the ten years the endpoint returns', async () => {
+  it('offers periods from one month to three years', async () => {
     mockResponse(publishedApps);
 
     renderPublishedApps();
@@ -205,12 +205,12 @@ describe('PublishedApps', () => {
         .getAllByRole('option')
         .map((option) => option.textContent),
     ).toEqual([
+      textMock('admin.platform.period_months', { count: 1 }),
+      textMock('admin.platform.period_months', { count: 3 }),
       textMock('admin.platform.period_months', { count: 6 }),
       textMock('admin.platform.period_months', { count: 12 }),
       textMock('admin.platform.period_years', { count: 2 }),
       textMock('admin.platform.period_years', { count: 3 }),
-      textMock('admin.platform.period_years', { count: 5 }),
-      textMock('admin.platform.period_years', { count: 10 }),
     ]);
   });
 
@@ -235,7 +235,7 @@ describe('PublishedApps', () => {
   it('falls back to production and six months when the query string holds other values', async () => {
     mockResponse(publishedApps);
 
-    renderPublishedApps('/?environment=%22at22%22&months=3');
+    renderPublishedApps('/?environment=%22at22%22&months=4');
 
     await screen.findByText('ssb');
     expect(get).toHaveBeenCalledWith(platformPublishedAppsPath('production', 6), expect.anything());
