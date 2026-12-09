@@ -86,6 +86,12 @@ internal sealed class AppDataModelService : IDisposable
     {
         try
         {
+            string[] readFirst = [ApplicationMetadataFile, SettingsFile];
+            if (readFirst.Select(path => LinkOnPath(projectFolder, path)).OfType<string>().FirstOrDefault() is { } link)
+                return AppDataModelGenerateResult.Invalid(
+                    $"{link} is a link, and studioctl does not read through links"
+                );
+
             var metadata = ReadJsonObject(projectFolder, ApplicationMetadataFile);
             if (metadata is not { Json: { } metadataJson, Format: { } metadataFormat })
                 return AppDataModelGenerateResult.Invalid(metadata.Problem);
@@ -147,6 +153,13 @@ internal sealed class AppDataModelService : IDisposable
     private DataModelResult GenerateModel(AppState app, string name)
     {
         var schemaPath = $"{ModelsFolder}/{name}{SchemaSuffix}";
+        var classPath = $"{ModelsFolder}/{name}.cs";
+        var xsdPath = $"{ModelsFolder}/{name}.xsd";
+        var modelMetadataPath = $"{ModelsFolder}/{name}.metadata.json";
+        string[] paths = [schemaPath, classPath, xsdPath, modelMetadataPath, ApplicationMetadataFile];
+        if (paths.Select(path => LinkOnPath(app.ProjectFolder, path)).OfType<string>().FirstOrDefault() is { } link)
+            return DataModelResult.Failed(name, new DataModelingError(FileAccessFailedCode, LinkProblem(link), null));
+
         AppDataModel dataModel;
         JsonObject metadata;
         AppDataTypeChange dataTypeChange;
@@ -190,11 +203,10 @@ internal sealed class AppDataModelService : IDisposable
         var files = new List<DataModelFile>
         {
             PlanGenerated(app, schemaPath, dataModel.JsonSchema, changes),
-            PlanGenerated(app, $"{ModelsFolder}/{name}.cs", dataModel.CsharpClasses, changes),
-            PlanGenerated(app, $"{ModelsFolder}/{name}.xsd", dataModel.Xsd, changes),
+            PlanGenerated(app, classPath, dataModel.CsharpClasses, changes),
+            PlanGenerated(app, xsdPath, dataModel.Xsd, changes),
         };
 
-        var modelMetadataPath = $"{ModelsFolder}/{name}.metadata.json";
         if (ReadIfExists(app.FullPath(modelMetadataPath)) is { } modelMetadata)
         {
             changes.Add(new FileChange(modelMetadataPath, modelMetadata, null));
@@ -217,17 +229,6 @@ internal sealed class AppDataModelService : IDisposable
             files.Add(new DataModelFile(ApplicationMetadataFile, DataModelFileStatus.Updated));
         }
 
-        var link = changes.Select(change => LinkOnPath(app, change.RelativePath)).OfType<string>().FirstOrDefault();
-        if (link is not null)
-            return DataModelResult.Failed(
-                name,
-                new DataModelingError(
-                    FileAccessFailedCode,
-                    $"{link} is a link, and studioctl does not write through links",
-                    null
-                )
-            );
-
         if (!app.DryRun)
             Apply(app, changes);
 
@@ -243,8 +244,8 @@ internal sealed class AppDataModelService : IDisposable
 
     /// <summary>
     /// Gives the new class reference of a model whose class was renamed to the other data types that had its old
-    /// class reference, so that they do not name a class that no longer exists. A data type with model files of its
-    /// own declares the class itself and is left as it is.
+    /// class reference, so that they do not name a class that no longer exists. A data type with a C# file of its
+    /// own is left as it is, since that file can declare the class. A schema alone declares nothing.
     /// </summary>
     private static List<DataModelDataType> ApplyToDataTypesSharingClass(
         AppState app,
@@ -262,7 +263,7 @@ internal sealed class AppDataModelService : IDisposable
             .Where(dataType =>
                 dataType.Id != name
                 && string.Equals(dataType.ClassRef, oldClassRef, StringComparison.Ordinal)
-                && !HasModelFile(app, dataType.Id)
+                && !HasClassFile(app, dataType.Id)
             )
             .Select(dataType => dataType.Id)
             .Distinct(StringComparer.Ordinal)
@@ -300,6 +301,9 @@ internal sealed class AppDataModelService : IDisposable
             throw new ModelWithTheSameBaseTypeAlreadyExists();
     }
 
+    private static bool HasClassFile(AppState app, string name) =>
+        IsValidName(name) && File.Exists(app.FullPath($"{ModelsFolder}/{name}.cs"));
+
     private static bool HasModelFile(AppState app, string name) =>
         IsValidName(name)
         && (
@@ -327,16 +331,17 @@ internal sealed class AppDataModelService : IDisposable
 
     /// <summary>
     /// Returns the first part of the path, below the project folder, that is a symbolic link or another reparse
-    /// point, or null if there is none. A write through a link could change a file outside the app. The project
-    /// folder itself and its parents may be links.
+    /// point, or null if there is none. A write through a link could change a file outside the app, and a read
+    /// through one could wait forever, so links are refused before a file is opened. The project folder itself and
+    /// its parents may be links.
     /// </summary>
-    private static string? LinkOnPath(AppState app, string relativePath)
+    private static string? LinkOnPath(string projectFolder, string relativePath)
     {
         var parts = relativePath.Split('/');
         for (var count = 1; count <= parts.Length; count++)
         {
             var partPath = string.Join('/', parts.Take(count));
-            var info = new FileInfo(app.FullPath(partPath));
+            var info = new FileInfo(Path.Combine(projectFolder, partPath));
             if (
                 info.LinkTarget is not null
                 || (
@@ -349,6 +354,8 @@ internal sealed class AppDataModelService : IDisposable
 
         return null;
     }
+
+    private static string LinkProblem(string link) => $"{link} is a link, and studioctl does not write through links";
 
     /// <summary>
     /// Makes the changes of one model. If one fails, the files changed so far get their original bytes back, as far
@@ -457,7 +464,12 @@ internal sealed class AppDataModelService : IDisposable
     private static bool ReadIsV9OrNewer(string projectFolder)
     {
         var appFolder = Path.Combine(projectFolder, AppFolder);
-        return Directory.Exists(appFolder) && Directory.EnumerateFiles(appFolder, "*.csproj").Any(IsV9OrNewerProject);
+        return LinkOnPath(projectFolder, AppFolder) is null
+            && Directory.Exists(appFolder)
+            && Directory
+                .EnumerateFiles(appFolder, "*.csproj")
+                .Where(projectFile => new FileInfo(projectFile).LinkTarget is null)
+                .Any(IsV9OrNewerProject);
     }
 
     private static bool IsV9OrNewerProject(string projectFile)
@@ -580,7 +592,7 @@ internal sealed record DataModelFile(string Path, DataModelFileStatus Status);
 internal sealed record DataModelDataType(string Id, string ClassRef, AppDataTypeChange Status);
 
 /// <summary>The outcome for one model. A model with an error has no data type and no files, and nothing was written for it.</summary>
-/// <param name="OtherDataTypes">The data types without model files of their own that had the model's old class
+/// <param name="OtherDataTypes">The data types without a C# file of their own that had the model's old class
 /// reference and got its new one.</param>
 internal sealed record DataModelResult(
     string Name,

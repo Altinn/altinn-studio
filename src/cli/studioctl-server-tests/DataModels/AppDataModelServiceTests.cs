@@ -303,6 +303,55 @@ public sealed class AppDataModelServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Generate_SchemaThatIsALink_IsRefusedWithoutReadingIt()
+    {
+        using var outside = new DataModelApp(appLibVersion: null);
+        outside.WriteText("target.schema.json", "not a schema");
+        Directory.CreateDirectory(_app.FullPath("App/models"));
+        if (
+            !TryCreateLink(() =>
+                File.CreateSymbolicLink(
+                    _app.FullPath("App/models/model.schema.json"),
+                    outside.FullPath("target.schema.json")
+                )
+            )
+        )
+            return;
+
+        var model = Assert.Single(Completed(await _app.Generate("model")).Models);
+
+        Assert.Equal(AppDataModelService.FileAccessFailedCode, model.Error?.Code);
+        Assert.Equal(
+            "App/models/model.schema.json is a link, and studioctl does not write through links",
+            model.Error?.Message
+        );
+        Assert.Equal("not a schema", outside.ReadText("target.schema.json"));
+        Assert.False(_app.Exists("App/models/model.cs"));
+    }
+
+    [Theory]
+    [InlineData(AppDataModelService.ApplicationMetadataFile)]
+    [InlineData(AppDataModelService.SettingsFile)]
+    public async Task Run_FileReadFirstThatIsALink_IsRefused(string file)
+    {
+        using var outside = new DataModelApp(appLibVersion: null);
+        outside.WriteText("target.json", "{}");
+        _app.WriteSchema("model", DataModelApp.Schema("model", "name"));
+        if (File.Exists(_app.FullPath(file)))
+            File.Delete(_app.FullPath(file));
+        if (Path.GetDirectoryName(_app.FullPath(file)) is { } folder)
+            Directory.CreateDirectory(folder);
+        if (!TryCreateLink(() => File.CreateSymbolicLink(_app.FullPath(file), outside.FullPath("target.json"))))
+            return;
+
+        var result = await _app.Generate("model");
+
+        Assert.Equal(AppDataModelGenerateResultKind.Invalid, result.Kind);
+        Assert.Equal($"{file} is a link, and studioctl does not read through links", result.Message);
+        Assert.False(_app.Exists("App/models/model.cs"));
+    }
+
+    [Fact]
     public async Task Generate_ModelsFolderThatIsALink_IsRefused()
     {
         using var outside = new DataModelApp(appLibVersion: null);
@@ -476,7 +525,7 @@ public sealed class AppDataModelServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Generate_RenamedClass_LeavesADataTypeWithItsOwnModelFiles()
+    public async Task Generate_RenamedClass_LeavesADataTypeWithItsOwnClassFile()
     {
         WriteMetadataWithSharedClass();
         _app.WriteText("App/models/copy.cs", "namespace Altinn.App.Models.Old;\n");
@@ -487,6 +536,23 @@ public sealed class AppDataModelServiceTests : IDisposable
         Assert.Null(model.Error);
         Assert.Empty(model.OtherDataTypes);
         Assert.Equal("Altinn.App.Models.Old.Old", (string?)DataType(_app.Metadata(), "copy")["appLogic"]?["classRef"]);
+    }
+
+    [Fact]
+    public async Task Generate_RenamedClass_GivesADataTypeWithOnlyASchemaTheNewClassRef()
+    {
+        WriteMetadataWithSharedClass();
+        _app.WriteSchema("copy", DataModelApp.Schema("Old", "name"));
+        _app.WriteSchema("main", DataModelApp.Schema("New", "name"));
+
+        var model = Assert.Single(Completed(await _app.Generate("main")).Models);
+
+        Assert.Null(model.Error);
+        Assert.Equal(
+            [new DataModelDataType("copy", "Altinn.App.Models.New.New", AppDataTypeChange.Updated)],
+            model.OtherDataTypes
+        );
+        Assert.Equal("Altinn.App.Models.New.New", (string?)DataType(_app.Metadata(), "copy")["appLogic"]?["classRef"]);
     }
 
     [Fact]
