@@ -660,8 +660,150 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         throw await PlatformHttpException.Create(response, cts.Token);
     }
 
+    async Task<PreparedInstanceMutation> IInstanceMutationClient.PrepareInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageInstanceMutationPrepareRequest prepare,
+        IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
+        StorageAuthenticationMethod authenticationMethod,
+        StorageWritePreconditions preconditions,
+        CancellationToken cancellationToken
+    )
+    {
+        using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
+        JwtToken token = await _authenticationTokenResolver.GetAccessToken(
+            authenticationMethod,
+            cancellationToken: cts.Token
+        );
+
+        using HttpContent content = CreateInstanceMutationContent(prepare, contentParts);
+        using HttpResponseMessage response = await SendStorageRequest(
+            HttpMethod.Post,
+            token,
+            $"{GetInstanceMutationsUrl(instanceOwnerPartyId, instanceGuid)}/prepare",
+            content,
+            preconditions,
+            cts.Token
+        );
+
+        if (response.IsSuccessStatusCode)
+        {
+            StorageInstanceMutationPrepareResponse? prepared =
+                JsonConvert.DeserializeObject<StorageInstanceMutationPrepareResponse>(
+                    await response.Content.ReadAsStringAsync(cts.Token)
+                );
+            if (prepared is not { Id: { } id, Expires: { } expires, Instance: { } instance })
+            {
+                throw new JsonException("Could not deserialize the prepared instance mutation from Storage");
+            }
+
+            return new PreparedInstanceMutation(id, expires, instance, prepared.CreatedDataElementIds ?? []);
+        }
+
+        if (await StorageProcessStatusConflictException.TryCreate(response, cts.Token) is { } processStatusConflict)
+        {
+            throw processStatusConflict;
+        }
+
+        throw await PlatformHttpException.Create(response, cts.Token);
+    }
+
+    async Task IInstanceMutationClient.DiscardPreparedInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        Guid preparedMutationId,
+        StorageAuthenticationMethod authenticationMethod,
+        CancellationToken cancellationToken
+    )
+    {
+        using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
+        JwtToken token = await _authenticationTokenResolver.GetAccessToken(
+            authenticationMethod,
+            cancellationToken: cts.Token
+        );
+
+        using HttpResponseMessage response = await SendStorageRequest(
+            HttpMethod.Delete,
+            token,
+            $"{GetInstanceMutationsUrl(instanceOwnerPartyId, instanceGuid)}/prepared/{preparedMutationId}",
+            content: null,
+            preconditions: null,
+            cts.Token
+        );
+
+        // Storage answers 204 also for a prepared mutation that is already gone.
+        if (!response.IsSuccessStatusCode)
+        {
+            throw await PlatformHttpException.Create(response, cts.Token);
+        }
+    }
+
+    async Task<InstanceMutationWithStorageMetadata> IInstanceMutationClient.CommitPreparedInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageInstanceMutationCommitPreparedRequest commit,
+        StorageWritePreconditions preconditions,
+        CancellationToken cancellationToken
+    )
+    {
+        using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
+        JwtToken token = await _authenticationTokenResolver.GetAccessToken(
+            StorageAuthenticationMethod.ServiceOwner(),
+            cancellationToken: cts.Token
+        );
+
+        using HttpContent content = CreateInstanceMutationContent(
+            commit,
+            new Dictionary<string, StorageInstanceMutationContent>()
+        );
+        using HttpResponseMessage response = await SendStorageRequest(
+            HttpMethod.Post,
+            token,
+            GetInstanceMutationsUrl(instanceOwnerPartyId, instanceGuid),
+            content,
+            preconditions,
+            cts.Token
+        );
+
+        // A Storage without prepared mutations ignores commitPrepared and commits nothing, answering 204 or 400, so
+        // only a 200 has committed.
+        if (response.StatusCode == HttpStatusCode.OK)
+        {
+            StorageInstanceMutationResponse? mutationResponse =
+                JsonConvert.DeserializeObject<StorageInstanceMutationResponse>(
+                    await response.Content.ReadAsStringAsync(cts.Token)
+                );
+            if (mutationResponse?.Instance is not { } instance)
+            {
+                throw new JsonException("Could not deserialize instance mutation response from Storage");
+            }
+
+            return new InstanceMutationWithStorageMetadata(
+                instance,
+                StorageResponseMetadata.ReadVersionMetadata(response),
+                mutationResponse.CreatedDataElementIds,
+                mutationResponse.Replayed
+            );
+        }
+
+        if (await StorageProcessStatusConflictException.TryCreate(response, cts.Token) is { } processStatusConflict)
+        {
+            throw processStatusConflict;
+        }
+
+        if (await StoragePreparedMutationGoneException.TryCreate(response, cts.Token) is { } gone)
+        {
+            throw gone;
+        }
+
+        throw await PlatformHttpException.Create(response, cts.Token);
+    }
+
+    private string GetInstanceMutationsUrl(int instanceOwnerPartyId, Guid instanceGuid) =>
+        $"{_platformSettings.ApiStorageEndpoint}instances/{instanceOwnerPartyId}/{instanceGuid}/mutations";
+
     private static HttpContent CreateInstanceMutationContent(
-        StorageInstanceMutationRequest mutation,
+        object mutation,
         IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts
     )
     {

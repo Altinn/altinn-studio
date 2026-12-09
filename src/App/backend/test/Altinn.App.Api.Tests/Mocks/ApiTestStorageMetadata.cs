@@ -130,6 +130,18 @@ internal sealed class ApiTestStorageMetadata
         }
     }
 
+    /// <summary>
+    /// The blob version id the next aggregate mutation that writes the element gives it.
+    /// </summary>
+    public string? GetNextDataElementBlobVersionId(InstanceIdentifier instanceIdentifier, Guid dataGuid)
+    {
+        InstanceState state = GetState(instanceIdentifier.GetInstanceId());
+        lock (state)
+        {
+            return CreateDataElementBlobVersionId((state.GetDataElementVersion(dataGuid) ?? 0) + 1);
+        }
+    }
+
     public string? GetDataElementBlobVersionIdForContentRead(InstanceIdentifier instanceIdentifier, Guid dataGuid)
     {
         InstanceState state = GetState(instanceIdentifier.GetInstanceId());

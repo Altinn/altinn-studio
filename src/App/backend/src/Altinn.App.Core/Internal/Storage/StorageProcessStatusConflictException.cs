@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using Altinn.App.Core.Helpers;
 
 namespace Altinn.App.Core.Internal.Storage;
@@ -19,33 +18,13 @@ internal sealed class StorageProcessStatusConflictException : PlatformHttpExcept
         CancellationToken cancellationToken
     )
     {
-        if (
-            response.StatusCode != HttpStatusCode.Conflict
-            || !string.Equals(
-                response.Content.Headers.ContentType?.MediaType,
-                "application/problem+json",
-                StringComparison.OrdinalIgnoreCase
-            )
-        )
+        if (response.StatusCode != HttpStatusCode.Conflict)
         {
             return null;
         }
 
-        string content = await response.Content.ReadAsStringAsync(cancellationToken);
-        try
-        {
-            using JsonDocument document = JsonDocument.Parse(content);
-            if (
-                document.RootElement.ValueKind != JsonValueKind.Object
-                || !document.RootElement.TryGetProperty("type", out JsonElement type)
-                || type.ValueKind != JsonValueKind.String
-                || !string.Equals(type.GetString(), ErrorCode, StringComparison.Ordinal)
-            )
-            {
-                return null;
-            }
-        }
-        catch (JsonException)
+        (string? type, string content) = await StorageProblemType.Read(response, cancellationToken);
+        if (!string.Equals(type, ErrorCode, StringComparison.Ordinal))
         {
             return null;
         }

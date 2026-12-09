@@ -24,6 +24,7 @@ using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine;
@@ -110,6 +111,294 @@ public class ProcessingStatusAcquirerTests
         {
             setup.WorkflowEngineService.VerifyNoOtherCalls();
         }
+    }
+
+    private static readonly Guid _preparedMutationId = Guid.Parse("6d2b8f0e-7c1a-4b8e-9e1f-2a3b4c5d6e7f");
+
+    private static async Task<StoragePreparedMutationGoneException> PreparedMutationGone(
+        HttpStatusCode status,
+        string type
+    )
+    {
+        using var response = new HttpResponseMessage(status)
+        {
+            Content = new StringContent($$"""{"type":"{{type}}"}""", Encoding.UTF8, "application/problem+json"),
+        };
+        return await StoragePreparedMutationGoneException.TryCreate(response, CancellationToken.None)
+            ?? throw new InvalidOperationException("The response is not a prepared mutation that is gone.");
+    }
+
+    [Fact]
+    public async Task Acquire_ForAPreparedTransition_CommitsThePreparedMutationWithTheClaim()
+    {
+        var setup = new Setup();
+        StorageInstanceMutationCommitPreparedRequest? sentCommit = null;
+        StorageWritePreconditions? sentPreconditions = null;
+        setup.SetupCommitPrepared(
+            (commit, preconditions) =>
+            {
+                sentCommit = commit;
+                sentPreconditions = preconditions;
+                return Task.FromResult(
+                    new InstanceMutationWithStorageMetadata(
+                        setup.CreateInstance(ProcessStatus.Processing),
+                        new StorageVersionMetadata(InstanceVersion: 13, ProcessStateVersion: 9)
+                    )
+                );
+            }
+        );
+        Guid stepId = Guid.NewGuid();
+
+        ProcessingStatusAcquisition result = await setup.Acquire(
+            setup.CreatePayload(
+                commit: new TransitionCommit(_preparedMutationId, setup.Time.GetUtcNow().AddSeconds(25))
+            ),
+            stepId
+        );
+
+        var acquired = Assert.IsType<ProcessingStatusAcquisition.Acquired>(result);
+        Assert.Equal(ProcessStatus.Idle, sentCommit?.ExpectedProcessStatus);
+        Assert.Equal(_preparedMutationId, sentCommit?.CommitPrepared.Id);
+        Assert.Equal(ProcessStatus.Processing, sentCommit?.CommitPrepared.ProcessStatus);
+        Assert.Equal(
+            new StorageWritePreconditions(
+                ProcessStateVersion: 8,
+                InstanceVersion: 12,
+                IdempotencyKey: stepId.ToString()
+            ),
+            sentPreconditions
+        );
+        Assert.Equal(["commit"], setup.StorageCalls);
+        Assert.Single(setup.EnqueuedTransitions);
+        Assert.Equal(acquired.State, setup.EnqueuedState);
+        // The request made the task's data final, so the transition's task end leaves it alone.
+        Assert.True(setup.EnqueuedRequestFinalizedTask);
+    }
+
+    /// <summary>
+    /// The request waits for the commit only until the deadline, so the acquire discards the prepared mutation after it.
+    /// </summary>
+    [Fact]
+    public async Task Acquire_ForAPreparedTransitionPastItsDeadline_DiscardsThePreparedMutationAndAbandonsIt()
+    {
+        var setup = new Setup();
+        setup.SetupDiscard(_preparedMutationId);
+        StoragePreparedMutationGoneException gone = await PreparedMutationGone(
+            HttpStatusCode.NotFound,
+            StoragePreparedMutationGoneException.NotFoundErrorCode
+        );
+        setup.SetupCommitPrepared((_, _) => throw gone);
+
+        ProcessingStatusAcquisition result = await setup.Acquire(
+            setup.CreatePayload(
+                commit: new TransitionCommit(_preparedMutationId, setup.Time.GetUtcNow().AddSeconds(-1))
+            ),
+            Guid.NewGuid()
+        );
+
+        Assert.IsType<ProcessingStatusAcquisition.Abandoned>(result);
+        // The commit after the discard can only replay one that an earlier attempt made.
+        Assert.Equal(["discard", "commit"], setup.StorageCalls);
+        Assert.Empty(setup.EnqueuedTransitions);
+    }
+
+    /// <summary>
+    /// An earlier attempt of the step committed, but its answer was lost. The commit after the deadline replays it.
+    /// </summary>
+    [Fact]
+    public async Task Acquire_ForAPreparedTransitionPastItsDeadline_ContinuesFromTheCommitOfAnEarlierAttempt()
+    {
+        var setup = new Setup();
+        setup.SetupDiscard(_preparedMutationId);
+        setup.SetupCommitPrepared(
+            (_, _) =>
+                Task.FromResult(
+                    new InstanceMutationWithStorageMetadata(
+                        setup.CreateInstance(ProcessStatus.Processing),
+                        new StorageVersionMetadata(InstanceVersion: 13, ProcessStateVersion: 9),
+                        replayed: true
+                    )
+                )
+        );
+
+        ProcessingStatusAcquisition result = await setup.Acquire(
+            setup.CreatePayload(
+                commit: new TransitionCommit(_preparedMutationId, setup.Time.GetUtcNow().AddSeconds(-1))
+            ),
+            Guid.NewGuid()
+        );
+
+        Assert.IsType<ProcessingStatusAcquisition.Acquired>(result);
+        Assert.Equal(["discard", "commit"], setup.StorageCalls);
+        Assert.Single(setup.EnqueuedTransitions);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, StoragePreparedMutationGoneException.NotFoundErrorCode)]
+    [InlineData(HttpStatusCode.Gone, StoragePreparedMutationGoneException.ExpiredErrorCode)]
+    public async Task Acquire_ForAPreparedTransitionWhosePreparedMutationIsGone_AbandonsIt(
+        HttpStatusCode status,
+        string type
+    )
+    {
+        var setup = new Setup();
+        StoragePreparedMutationGoneException gone = await PreparedMutationGone(status, type);
+        setup.SetupCommitPrepared((_, _) => throw gone);
+
+        ProcessingStatusAcquisition result = await setup.Acquire(
+            setup.CreatePayload(
+                commit: new TransitionCommit(_preparedMutationId, setup.Time.GetUtcNow().AddSeconds(25))
+            ),
+            Guid.NewGuid()
+        );
+
+        Assert.IsType<ProcessingStatusAcquisition.Abandoned>(result);
+        Assert.Equal(["commit"], setup.StorageCalls);
+        Assert.Empty(setup.EnqueuedTransitions);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.PreconditionFailed)]
+    [InlineData(HttpStatusCode.Conflict)]
+    public async Task Acquire_ForAPreparedTransitionThatLosesTheRace_IsSuperseded(HttpStatusCode refusal)
+    {
+        var setup = new Setup();
+        PlatformHttpException exception =
+            refusal == HttpStatusCode.Conflict
+                ? await CreateProcessStatusConflict()
+                : await PlatformHttpException.Create(new HttpResponseMessage(refusal));
+        setup.SetupCommitPrepared((_, _) => Task.FromException<InstanceMutationWithStorageMetadata>(exception));
+
+        ProcessingStatusAcquisition result = await setup.Acquire(
+            setup.CreatePayload(
+                commit: new TransitionCommit(_preparedMutationId, setup.Time.GetUtcNow().AddSeconds(25))
+            ),
+            Guid.NewGuid()
+        );
+
+        Assert.Same(exception, Assert.IsType<ProcessingStatusAcquisition.Superseded>(result).Exception);
+        Assert.Empty(setup.EnqueuedTransitions);
+    }
+
+    [Fact]
+    public async Task Acquire_ForAPreparedTransitionWithoutAPreparedMutation_RejectsWithoutCallingStorage()
+    {
+        var setup = new Setup();
+
+        ProcessingStatusAcquisition result = await setup.Acquire(
+            setup.CreatePayload(commit: new TransitionCommit(Guid.Empty, setup.Time.GetUtcNow().AddSeconds(25))),
+            Guid.NewGuid()
+        );
+
+        Assert.IsType<ProcessingStatusAcquisition.Rejected>(result);
+        setup.MutationClient.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// A request with nothing to prepare still gives the acquire a deadline, and the acquire claims alone until then.
+    /// </summary>
+    [Fact]
+    public async Task Acquire_WithADeadlineAndNothingPrepared_ClaimsAlone()
+    {
+        var setup = new Setup();
+        StorageInstanceMutationRequest? sentMutation = null;
+        setup.SetupCommit(
+            (mutation, _, _) =>
+            {
+                sentMutation = mutation;
+                return Task.FromResult(
+                    new InstanceMutationWithStorageMetadata(
+                        setup.CreateInstance(ProcessStatus.Processing),
+                        new StorageVersionMetadata(InstanceVersion: 13, ProcessStateVersion: 9)
+                    )
+                );
+            }
+        );
+
+        ProcessingStatusAcquisition result = await setup.Acquire(
+            setup.CreatePayload(commit: new TransitionCommit(null, setup.Time.GetUtcNow().AddSeconds(25))),
+            Guid.NewGuid()
+        );
+
+        Assert.IsType<ProcessingStatusAcquisition.Acquired>(result);
+        Assert.Equal(ProcessStatus.Idle, sentMutation?.ExpectedProcessStatus);
+        Assert.Equal(ProcessStatus.Processing, sentMutation?.ProcessState?.State?.Status);
+        Assert.Single(setup.EnqueuedTransitions);
+        Assert.True(setup.EnqueuedRequestFinalizedTask);
+    }
+
+    /// <summary>
+    /// Past the deadline the claim expects the instance to be processing already, so Storage only replays the claim an
+    /// earlier attempt of the step made, and refuses a new one.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Acquire_WithNothingPreparedPastItsDeadline_OnlyTakesOnTheClaimOfAnEarlierAttempt(
+        bool earlierAttemptClaimed
+    )
+    {
+        var setup = new Setup();
+        PlatformHttpException conflict = await CreateProcessStatusConflict();
+        StorageInstanceMutationRequest? sentMutation = null;
+        setup.SetupCommit(
+            (mutation, _, _) =>
+            {
+                sentMutation = mutation;
+                return earlierAttemptClaimed
+                    ? Task.FromResult(
+                        new InstanceMutationWithStorageMetadata(
+                            setup.CreateInstance(ProcessStatus.Processing),
+                            new StorageVersionMetadata(InstanceVersion: 13, ProcessStateVersion: 9),
+                            replayed: true
+                        )
+                    )
+                    : Task.FromException<InstanceMutationWithStorageMetadata>(conflict);
+            }
+        );
+
+        ProcessingStatusAcquisition result = await setup.Acquire(
+            setup.CreatePayload(commit: new TransitionCommit(null, setup.Time.GetUtcNow().AddSeconds(-1))),
+            Guid.NewGuid()
+        );
+
+        Assert.Equal(ProcessStatus.Processing, sentMutation?.ExpectedProcessStatus);
+        if (earlierAttemptClaimed)
+        {
+            Assert.IsType<ProcessingStatusAcquisition.Acquired>(result);
+            Assert.Single(setup.EnqueuedTransitions);
+        }
+        else
+        {
+            Assert.IsType<ProcessingStatusAcquisition.Abandoned>(result);
+            Assert.Empty(setup.EnqueuedTransitions);
+        }
+    }
+
+    /// <summary>
+    /// An acquire an earlier version enqueued has no deadline, and its request left the task's data to task end.
+    /// </summary>
+    [Fact]
+    public async Task Acquire_WithoutADeadline_LeavesTheTasksDataToTaskEnd()
+    {
+        var setup = new Setup();
+        setup.SetupCommit(
+            (_, _, _) =>
+                Task.FromResult(
+                    new InstanceMutationWithStorageMetadata(
+                        setup.CreateInstance(ProcessStatus.Processing),
+                        new StorageVersionMetadata(InstanceVersion: 13, ProcessStateVersion: 9)
+                    )
+                )
+        );
+        // Far past any deadline: without one, the acquire claims as it always did.
+        setup.Time.Advance(TimeSpan.FromDays(1));
+
+        ProcessingStatusAcquisition result = await setup.Acquire(setup.CreatePayload(), Guid.NewGuid());
+
+        Assert.IsType<ProcessingStatusAcquisition.Acquired>(result);
+        Assert.Single(setup.EnqueuedTransitions);
+        Assert.False(setup.EnqueuedRequestFinalizedTask);
     }
 
     [Theory]
@@ -291,6 +580,8 @@ public class ProcessingStatusAcquirerTests
     [InlineData("""{"$type":"acquireProcessingStatus"}""")]
     [InlineData("""{"$type":"acquireProcessingStatus","processStateChange":null}""")]
     [InlineData("""{"$type":"acquireProcessingStatus","processStateChange":{}}""")]
+    // An acquire of a kind this version does not know, as an earlier version sees a prepared transition's.
+    [InlineData("""{"$type":"acquireForSomethingNewer","processStateChange":{}}""")]
     public async Task Acquire_WithAnInvalidPayload_RejectsWithoutCallingStorage(string payload)
     {
         var setup = new Setup();
@@ -414,12 +705,24 @@ public class ProcessingStatusAcquirerTests
                         It.IsAny<string>(),
                         It.IsAny<Actor>(),
                         null,
+                        It.IsAny<bool>(),
                         It.IsAny<CancellationToken>()
                     )
                 )
-                .Callback<Instance, ProcessStateChange, Guid, string, string, Actor, string?, CancellationToken>(
-                    (instance, transition, dependency, collectionKey, state, actor, _, cancellationToken) =>
+                .Callback<Instance, ProcessStateChange, Guid, string, string, Actor, string?, bool, CancellationToken>(
+                    (
+                        instance,
+                        transition,
+                        dependency,
+                        collectionKey,
+                        state,
+                        actor,
+                        _,
+                        requestFinalizedTask,
+                        cancellationToken
+                    ) =>
                     {
+                        EnqueuedRequestFinalizedTask = requestFinalizedTask;
                         Assert.Equal(ProcessStatus.Processing, instance.Process?.Status);
                         Assert.Equal(WorkflowId, dependency);
                         Assert.Equal("process-chain", collectionKey);
@@ -430,8 +733,20 @@ public class ProcessingStatusAcquirerTests
                     }
                 )
                 .ReturnsAsync(Guid.NewGuid());
-            _acquirer = new ProcessingStatusAcquirer(stateService, MutationClient.Object, WorkflowEngineService.Object);
+            _acquirer = new ProcessingStatusAcquirer(
+                stateService,
+                MutationClient.Object,
+                WorkflowEngineService.Object,
+                Time
+            );
         }
+
+        public FakeTimeProvider Time { get; } = new(_executionReferenceTime);
+
+        /// <summary>
+        /// The calls to Storage, in order.
+        /// </summary>
+        public List<string> StorageCalls { get; } = [];
 
         public static readonly List<FormDataEntry> SnapshotFormData =
         [
@@ -452,6 +767,8 @@ public class ProcessingStatusAcquirerTests
         public List<ProcessStateChange> EnqueuedTransitions { get; } = [];
 
         public string? EnqueuedState { get; private set; }
+
+        public bool? EnqueuedRequestFinalizedTask { get; private set; }
 
         public string InstanceId => $"{PartyId}/{InstanceGuid}";
 
@@ -486,7 +803,8 @@ public class ProcessingStatusAcquirerTests
         public string CreatePayload(
             string? action = null,
             string target = "Task_2",
-            bool historicalTimesAreNull = false
+            bool historicalTimesAreNull = false,
+            TransitionCommit? commit = null
         )
         {
             var source = new ProcessState
@@ -541,9 +859,66 @@ public class ProcessingStatusAcquirerTests
                 NewProcessState = destination,
                 Events = events,
             };
-            return CommandPayloadSerializer.Serialize(new AcquireProcessingStatusPayload(transition))
+            AcquireProcessingStatusPayload payload = commit switch
+            {
+                null => new AcquireProcessingStatusPayload(transition),
+                { PreparedMutationId: { } preparedMutationId } => new PreparedTransitionAcquirePayload(
+                    transition,
+                    preparedMutationId
+                )
+                {
+                    Deadline = commit.Deadline,
+                },
+                _ => new AcquireProcessingStatusPayload(transition) { Deadline = commit.Deadline },
+            };
+            return CommandPayloadSerializer.Serialize(payload)
                 ?? throw new InvalidOperationException("Prepared payload was not serialized.");
         }
+
+        public void SetupDiscard(Guid preparedMutationId) =>
+            MutationClient
+                .Setup(c =>
+                    c.DiscardPreparedInstanceMutation(
+                        PartyId,
+                        InstanceGuid,
+                        preparedMutationId,
+                        StorageAuthenticationMethod.ServiceOwner(),
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Callback(() => StorageCalls.Add("discard"))
+                .Returns(Task.CompletedTask);
+
+        public void SetupCommitPrepared(
+            Func<
+                StorageInstanceMutationCommitPreparedRequest,
+                StorageWritePreconditions,
+                Task<InstanceMutationWithStorageMetadata>
+            > respond
+        ) =>
+            MutationClient
+                .Setup(c =>
+                    c.CommitPreparedInstanceMutation(
+                        PartyId,
+                        InstanceGuid,
+                        It.IsAny<StorageInstanceMutationCommitPreparedRequest>(),
+                        It.IsAny<StorageWritePreconditions>(),
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns(
+                    (
+                        int _,
+                        Guid _,
+                        StorageInstanceMutationCommitPreparedRequest commit,
+                        StorageWritePreconditions preconditions,
+                        CancellationToken _
+                    ) =>
+                    {
+                        StorageCalls.Add("commit");
+                        return respond(commit, preconditions);
+                    }
+                );
 
         public void SetupCommit(
             Func<

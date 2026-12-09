@@ -275,8 +275,8 @@ public class ProcessControllerTests : ApiTestBase
     }
 
     /// <summary>
-    /// Marks the start of the acquire callback at its compare-and-set, the only mutation that expects an idle
-    /// status, and switches the request principal to the callback's from there on.
+    /// Marks the start of the acquire callback at its compare-and-set, the only commit that expects an idle status,
+    /// and switches the request principal to the callback's from there on.
     /// </summary>
     private sealed class CallbackPrincipalAcquireMutationClient(IInstanceMutationClient inner, Action enterCallback)
         : IInstanceMutationClient
@@ -302,6 +302,62 @@ public class ProcessControllerTests : ApiTestBase
                 mutation,
                 contentParts,
                 authenticationMethod,
+                preconditions,
+                cancellationToken
+            );
+        }
+
+        public Task<PreparedInstanceMutation> PrepareInstanceMutation(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            StorageInstanceMutationPrepareRequest prepare,
+            IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
+            StorageAuthenticationMethod authenticationMethod,
+            StorageWritePreconditions preconditions,
+            CancellationToken cancellationToken
+        ) =>
+            inner.PrepareInstanceMutation(
+                instanceOwnerPartyId,
+                instanceGuid,
+                prepare,
+                contentParts,
+                authenticationMethod,
+                preconditions,
+                cancellationToken
+            );
+
+        public Task DiscardPreparedInstanceMutation(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            Guid preparedMutationId,
+            StorageAuthenticationMethod authenticationMethod,
+            CancellationToken cancellationToken
+        ) =>
+            inner.DiscardPreparedInstanceMutation(
+                instanceOwnerPartyId,
+                instanceGuid,
+                preparedMutationId,
+                authenticationMethod,
+                cancellationToken
+            );
+
+        public Task<InstanceMutationWithStorageMetadata> CommitPreparedInstanceMutation(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            StorageInstanceMutationCommitPreparedRequest commit,
+            StorageWritePreconditions preconditions,
+            CancellationToken cancellationToken
+        )
+        {
+            if (commit.ExpectedProcessStatus == ProcessStatus.Idle)
+            {
+                enterCallback();
+            }
+
+            return inner.CommitPreparedInstanceMutation(
+                instanceOwnerPartyId,
+                instanceGuid,
+                commit,
                 preconditions,
                 cancellationToken
             );
@@ -1204,6 +1260,7 @@ public class ProcessControllerTests : ApiTestBase
                     It.IsAny<StorageVersionMetadata>(),
                     It.IsAny<string>(),
                     It.IsAny<ProcessStateChange>(),
+                    It.IsAny<TransitionCommit>(),
                     It.IsAny<string?>(),
                     It.IsAny<CancellationToken>()
                 )
@@ -1214,6 +1271,7 @@ public class ProcessControllerTests : ApiTestBase
                     StorageVersionMetadata versions,
                     string _,
                     ProcessStateChange _,
+                    TransitionCommit _,
                     string? _,
                     CancellationToken _
                 ) =>
@@ -1254,7 +1312,7 @@ public class ProcessControllerTests : ApiTestBase
     public async Task Next_WhenTheProcessDidNotMoveOn_ReturnsInstanceChangedConflict()
     {
         // The acquire lost to a newer change, so its workflow settled without a transition and the instance is still
-        // on the task this request acted on.
+        // on the task this request acted on, at newer versions.
         var workflowEngineService = new Mock<IWorkflowEngineService>(MockBehavior.Strict);
         workflowEngineService
             .Setup(service =>
@@ -1263,6 +1321,7 @@ public class ProcessControllerTests : ApiTestBase
                     It.IsAny<StorageVersionMetadata>(),
                     It.IsAny<string>(),
                     It.IsAny<ProcessStateChange>(),
+                    It.IsAny<TransitionCommit>(),
                     It.IsAny<string?>(),
                     It.IsAny<CancellationToken>()
                 )
@@ -1273,9 +1332,18 @@ public class ProcessControllerTests : ApiTestBase
                     StorageVersionMetadata versions,
                     string _,
                     ProcessStateChange _,
+                    TransitionCommit _,
                     string? _,
                     CancellationToken _
-                ) => new ProcessNextWorkflowResult(instance, versions, Failure: null)
+                ) =>
+                    new ProcessNextWorkflowResult(
+                        instance,
+                        versions with
+                        {
+                            InstanceVersion = versions.InstanceVersion + 1,
+                        },
+                        Failure: null
+                    )
             );
         OverrideServicesForThisTest = services =>
         {
@@ -1292,6 +1360,54 @@ public class ProcessControllerTests : ApiTestBase
         response.Should().HaveStatusCode(HttpStatusCode.Conflict);
         using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         document.RootElement.GetProperty("processNextState").GetString().Should().Be("instanceChanged");
+        document.RootElement.TryGetProperty("workflowFailure", out _).Should().BeFalse();
+        workflowEngineService.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Next_WhenTheAcquireGaveUp_ReturnsServiceUnavailable()
+    {
+        // The acquire passed its deadline, or found its prepared mutation gone, and completed without committing
+        // anything: the instance is still at the versions this request read.
+        var workflowEngineService = new Mock<IWorkflowEngineService>(MockBehavior.Strict);
+        workflowEngineService
+            .Setup(service =>
+                service.EnqueueAndWaitForProcessNext(
+                    It.Is<Instance>(instance => instance.Id == _instanceId),
+                    It.IsAny<StorageVersionMetadata>(),
+                    It.IsAny<string>(),
+                    It.IsAny<ProcessStateChange>(),
+                    It.IsAny<TransitionCommit>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                (
+                    Instance instance,
+                    StorageVersionMetadata versions,
+                    string _,
+                    ProcessStateChange _,
+                    TransitionCommit _,
+                    string? _,
+                    CancellationToken _
+                ) => new ProcessNextWorkflowResult(instance, versions, Failure: null)
+            );
+        OverrideServicesForThisTest = services =>
+        {
+            services.RemoveAll<IWorkflowEngineService>();
+            services.AddSingleton(workflowEngineService.Object);
+        };
+        using HttpClient client = GetRootedUserClient(Org, App, 1337, InstanceOwnerPartyId);
+
+        using HttpResponseMessage response = await client.PutAsync(
+            $"{Org}/{App}/instances/{_instanceId}/process/next",
+            null
+        );
+
+        response.Should().HaveStatusCode(HttpStatusCode.ServiceUnavailable);
+        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        document.RootElement.GetProperty("processNextState").GetString().Should().Be("abandoned");
         document.RootElement.TryGetProperty("workflowFailure", out _).Should().BeFalse();
         workflowEngineService.VerifyAll();
     }

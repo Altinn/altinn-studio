@@ -633,6 +633,74 @@ public class ProcessNextRequestFactoryTests
         Assert.DoesNotContain(ProcessingStatusAcquirer.Key, ExtractCommandKeys(dependent));
     }
 
+    /// <summary>
+    /// The request waits for the acquire, so it retries soon, and no longer than Storage keeps a prepared mutation.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateAcquire_WithACommit_CarriesItsDeadlineAndRetriesWithinIt(bool prepared)
+    {
+        var factory = CreateFactory();
+        var transition = CreateTaskToTaskTransition();
+        var instance = new Instance { Id = TestInstance.Id, Process = transition.OldProcessState };
+        var commit = new TransitionCommit(
+            prepared ? Guid.Parse("6d2b8f0e-7c1a-4b8e-9e1f-2a3b4c5d6e7f") : null,
+            new DateTimeOffset(2026, 12, 9, 12, 0, 25, TimeSpan.Zero)
+        );
+
+        var acquire = await factory.CreateAcquire(
+            instance,
+            transition,
+            SignedTestState,
+            "acquire-key",
+            language: null,
+            commit
+        );
+
+        StepRequest step = Assert.Single(Assert.Single(acquire.Request.Workflows).Steps);
+        AppCommandData? command = JsonSerializer.Deserialize<AppCommandData>(
+            step.Command.Data ?? throw new InvalidOperationException("The step has no command data.")
+        );
+        Assert.NotNull(command);
+        Assert.Equal(ProcessingStatusAcquirer.Key, command.CommandKey);
+        var payload = Assert.IsAssignableFrom<AcquireProcessingStatusPayload>(
+            CommandPayloadSerializer.Deserialize<CommandRequestPayload>(command.Payload)
+        );
+        Assert.Equal(commit.Deadline, payload.Deadline);
+        Assert.Equal(commit.PreparedMutationId, (payload as PreparedTransitionAcquirePayload)?.PreparedMutationId);
+        Assert.Equal(prepared, payload is PreparedTransitionAcquirePayload);
+        Assert.Equal(JsonSerializer.Serialize(transition), JsonSerializer.Serialize(payload.ProcessStateChange));
+        Assert.NotNull(step.RetryStrategy);
+        Assert.Equal(BackoffType.Exponential, step.RetryStrategy.BackoffType);
+        Assert.Equal(TimeSpan.FromMilliseconds(500), step.RetryStrategy.BaseInterval);
+        Assert.Equal(TimeSpan.FromSeconds(5), step.RetryStrategy.MaxDelay);
+        Assert.Equal(TimeSpan.FromMinutes(2), step.RetryStrategy.MaxDuration);
+    }
+
+    /// <summary>
+    /// The request made the task's form data final, so its task end leaves the data alone.
+    /// </summary>
+    [Fact]
+    public async Task CreateDependent_AfterARequestThatMadeTheTasksDataFinal_PlansNoCleanup()
+    {
+        var factory = CreateFactory();
+
+        var bundle = await factory.CreateDependent(
+            TestInstance,
+            CreateTaskToTaskTransition(),
+            SignedTestState,
+            new Actor { UserId = 42 },
+            [WorkflowRef.FromDatabaseId(Guid.NewGuid())],
+            "test-process-next-idempotency-key",
+            requestFinalizedTask: true
+        );
+
+        List<string> keys = ExtractCommandKeys(bundle);
+        Assert.DoesNotContain(CommonTaskFinalization.Key, keys);
+        Assert.Equal([EndTask.Key, CommitProcessState.Key], keys.Take(2));
+    }
+
     [Theory]
     [InlineData("en", "en")]
     [InlineData(null, "nn")]

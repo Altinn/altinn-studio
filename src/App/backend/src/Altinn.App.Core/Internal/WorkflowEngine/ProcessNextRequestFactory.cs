@@ -167,14 +167,16 @@ internal sealed class ProcessNextRequestFactory
         );
 
     /// <summary>
-    /// Creates the acquire-only workflow for process/next.
+    /// Creates the acquire-only workflow for process/next. With <paramref name="commit"/>, from a request that prepared
+    /// the transition, the acquire commits what the request prepared with its claim, and gives up at the deadline.
     /// </summary>
     public async Task<WorkflowEnqueueEnvelope> CreateAcquire(
         Instance instance,
         ProcessStateChange processStateChange,
         string state,
         string idempotencyKey,
-        string? language
+        string? language,
+        TransitionCommit? commit = null
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
@@ -187,7 +189,21 @@ internal sealed class ProcessNextRequestFactory
                 OperationId = $"{PrimaryOperationIdPrefix} Mark instance as processing",
                 Steps =
                 [
-                    CreateStep(ProcessingStatusAcquirer.Key, new AcquireProcessingStatusPayload(processStateChange)),
+                    commit is null
+                        ? CreateStep(
+                            ProcessingStatusAcquirer.Key,
+                            new AcquireProcessingStatusPayload(processStateChange)
+                        )
+                        : CreateStep(
+                            ProcessingStatusAcquirer.Key,
+                            commit.PreparedMutationId is { } preparedMutationId
+                                ? new PreparedTransitionAcquirePayload(processStateChange, preparedMutationId)
+                                {
+                                    Deadline = commit.Deadline,
+                                }
+                                : new AcquireProcessingStatusPayload(processStateChange) { Deadline = commit.Deadline },
+                            ProcessingStatusAcquirer.StepOptions
+                        ),
                 ],
                 State = state,
             },
@@ -219,7 +235,9 @@ internal sealed class ProcessNextRequestFactory
     }
 
     /// <summary>
-    /// Creates an engine-owned continuation that remains inside an already acquired transition chain.
+    /// Creates an engine-owned continuation that remains inside an already acquired transition chain. With
+    /// <paramref name="requestFinalizedTask"/>, the request made the ending task's data final, and its task end leaves
+    /// it alone.
     /// </summary>
     public Task<WorkflowEnqueueEnvelope> CreateDependent(
         Instance instance,
@@ -227,7 +245,8 @@ internal sealed class ProcessNextRequestFactory
         string state,
         Actor actor,
         IEnumerable<WorkflowRef> dependsOn,
-        string idempotencyKey
+        string idempotencyKey,
+        bool requestFinalizedTask = false
     ) =>
         Create(
             instance,
@@ -240,7 +259,8 @@ internal sealed class ProcessNextRequestFactory
             dependsOn,
             prefill: null,
             notification: null,
-            idempotencyKey
+            idempotencyKey,
+            requestFinalizedTask
         );
 
     private async Task<WorkflowEnqueueEnvelope> Create(
@@ -254,7 +274,8 @@ internal sealed class ProcessNextRequestFactory
         IEnumerable<WorkflowRef>? dependsOn,
         Dictionary<string, string>? prefill,
         InstantiationNotification? notification,
-        string idempotencyKey
+        string idempotencyKey,
+        bool requestFinalizedTask = false
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
@@ -264,7 +285,8 @@ internal sealed class ProcessNextRequestFactory
             acquireProcessingStatus,
             isInstantiation,
             prefill,
-            notification
+            notification,
+            requestFinalizedTask
         );
         string fromTaskId =
             processStateChange.OldProcessState?.CurrentTask?.ElementId
@@ -408,7 +430,8 @@ internal sealed class ProcessNextRequestFactory
         bool acquireProcessingStatus,
         bool isInstantiation,
         Dictionary<string, string>? prefill = null,
-        InstantiationNotification? notification = null
+        InstantiationNotification? notification = null,
+        bool requestFinalizedTask = false
     )
     {
         var taskEndSteps = new List<StepRequest>();
@@ -441,7 +464,8 @@ internal sealed class ProcessNextRequestFactory
                 isInitialTaskStart,
                 isInstantiation,
                 prefill,
-                notification
+                notification,
+                requestFinalizedTask
             );
             if (eventSteps != null)
             {
@@ -508,7 +532,8 @@ internal sealed class ProcessNextRequestFactory
         bool isInitialTaskStart,
         bool isInstantiation,
         Dictionary<string, string>? prefill,
-        InstantiationNotification? notification
+        InstantiationNotification? notification,
+        bool requestFinalizedTask
     )
     {
         switch (eventType)
@@ -540,7 +565,8 @@ internal sealed class ProcessNextRequestFactory
                 string taskId = GetRequiredEventTaskId(instanceEvent, eventType);
                 return WorkflowStepSet.GetTaskEndSteps(
                     ResolveProcessTaskPipeline(altinnTaskType, LifecyclePhase.End),
-                    FindTaskHook<IOnTaskEndingHandler>(taskId, (hook, id) => hook.ShouldRunForTask(id))
+                    FindTaskHook<IOnTaskEndingHandler>(taskId, (hook, id) => hook.ShouldRunForTask(id)),
+                    finalizeTaskData: !requestFinalizedTask
                 );
             }
             case InstanceEventType.process_AbandonTask:
@@ -674,14 +700,19 @@ internal sealed class ProcessNextRequestFactory
         CreateStep(EnqueueAuxiliaryWorkflows.Key, new EnqueueAuxiliaryWorkflowsPayload(auxiliaryEnqueueRequest));
 
     /// <summary>
-    /// A step of the transition's own, which runs for no task and declares no options, so it gets the command's
-    /// default options and otherwise the engine's.
+    /// A step of the transition's own, which runs for no task. Without <paramref name="declaredOptions"/> it gets the
+    /// command's default options and otherwise the engine's.
     /// </summary>
-    private StepRequest CreateStep(string commandKey, CommandRequestPayload? payload = null) =>
+    private StepRequest CreateStep(
+        string commandKey,
+        CommandRequestPayload? payload = null,
+        ProcessStepOptions? declaredOptions = null
+    ) =>
         new PlannedStep
         {
             CommandKey = commandKey,
             OperationId = commandKey,
             Payload = payload,
+            DeclaredOptions = declaredOptions,
         }.ToStepRequest(_stepOptionsResolver);
 }

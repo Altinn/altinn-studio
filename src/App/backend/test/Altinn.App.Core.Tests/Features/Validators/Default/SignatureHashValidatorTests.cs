@@ -6,7 +6,6 @@ using Altinn.App.Core.Features.Signing.Models;
 using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Features.Validation.Default;
 using Altinn.App.Core.Internal.App;
-using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
@@ -25,7 +24,6 @@ public class SignatureHashValidatorTests
 {
     private readonly Mock<IProcessReader> _processReaderMock = new();
     private readonly Mock<ISigningService> _signingServiceMock = new();
-    private readonly Mock<IDataClient> _dataClientMock = new();
     private readonly Mock<IAppMetadata> _appMetadataMock = new();
     private readonly Mock<IInstanceDataAccessor> _dataAccessorMock = new();
     private readonly SignatureHashValidator _validator;
@@ -35,13 +33,15 @@ public class SignatureHashValidatorTests
         _validator = new SignatureHashValidator(
             _signingServiceMock.Object,
             _processReaderMock.Object,
-            _dataClientMock.Object,
             _appMetadataMock.Object,
             new Mock<IHttpContextAccessor>().Object,
             new Mock<ILogger<SignatureHashValidator>>().Object
         );
 
         _dataAccessorMock.Setup(x => x.Instance).Returns(CreateTestInstance());
+        _dataAccessorMock
+            .Setup(x => x.AuthenticationMethodOverrides)
+            .Returns(new Dictionary<DataType, StorageAuthenticationMethod>());
     }
 
     [Fact]
@@ -117,6 +117,43 @@ public class SignatureHashValidatorTests
         Assert.Equal("Signing configuration not found in AltinnTaskExtension", exception.Message);
     }
 
+    /// <summary>
+    /// The data accessor serves what process/next holds in memory, such as the changes it prepared, which Storage
+    /// shows nobody yet.
+    /// </summary>
+    [Fact]
+    public async Task Validate_ReadsTheSignedDataThroughTheDataAccessor()
+    {
+        const string expectedHash = "916f0027a575074ce72a331777c3478d6513f786a591bd892da1a577bf2335f9";
+        AltinnSignatureConfiguration signingConfiguration = new() { SignatureDataType = "signature" };
+        ApplicationMetadata applicationMetadata = new("testorg/testapp")
+        {
+            DataTypes = [new DataType { Id = "form", ActionRequiredToRead = null }],
+        };
+
+        SetupMocks(
+            signingConfiguration,
+            applicationMetadata,
+            [CreateSigneeContextWithValidHash(expectedHash)],
+            "test data"
+        );
+
+        List<ValidationIssue> result = await _validator.Validate(
+            _dataAccessorMock.Object,
+            "signing-task",
+            LanguageConst.Nb
+        );
+
+        Assert.Empty(result);
+        _dataAccessorMock.Verify(
+            x =>
+                x.GetBinaryData(
+                    It.Is<DataElementIdentifier>(identifier => identifier.Id == "550e8400-e29b-41d4-a716-446655440001")
+                ),
+            Times.Once
+        );
+    }
+
     [Fact]
     public async Task Validate_WithRestrictedReadDataType_UsesServiceOwnerAuth()
     {
@@ -133,15 +170,11 @@ public class SignatureHashValidatorTests
 
         await _validator.Validate(_dataAccessorMock.Object, "signing-task", LanguageConst.Nb);
 
-        _dataClientMock.Verify(
+        _dataAccessorMock.Verify(
             x =>
-                x.GetBinaryDataStream(
-                    12345,
-                    It.IsAny<Guid>(),
-                    It.IsAny<Guid>(),
-                    It.Is<StorageAuthenticationMethod?>(auth => auth == StorageAuthenticationMethod.ServiceOwner()),
-                    null,
-                    It.IsAny<CancellationToken>()
+                x.OverrideAuthenticationMethod(
+                    It.Is<DataType>(dataType => dataType.Id == "form"),
+                    StorageAuthenticationMethod.ServiceOwner()
                 ),
             Times.Once
         );
@@ -163,17 +196,9 @@ public class SignatureHashValidatorTests
 
         await _validator.Validate(_dataAccessorMock.Object, "signing-task", LanguageConst.Nb);
 
-        _dataClientMock.Verify(
-            x =>
-                x.GetBinaryDataStream(
-                    12345,
-                    It.IsAny<Guid>(),
-                    It.IsAny<Guid>(),
-                    null,
-                    null,
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Once
+        _dataAccessorMock.Verify(
+            x => x.OverrideAuthenticationMethod(It.IsAny<DataType>(), It.IsAny<StorageAuthenticationMethod>()),
+            Times.Never
         );
     }
 
@@ -223,18 +248,7 @@ public class SignatureHashValidatorTests
         );
 
         Assert.Empty(result);
-        _dataClientMock.Verify(
-            x =>
-                x.GetBinaryDataStream(
-                    It.IsAny<int>(),
-                    It.IsAny<Guid>(),
-                    It.IsAny<Guid>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    null,
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Exactly(2)
-        );
+        _dataAccessorMock.Verify(x => x.GetBinaryData(It.IsAny<DataElementIdentifier>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -267,18 +281,7 @@ public class SignatureHashValidatorTests
         );
 
         Assert.Empty(result);
-        _dataClientMock.Verify(
-            x =>
-                x.GetBinaryDataStream(
-                    It.IsAny<int>(),
-                    It.IsAny<Guid>(),
-                    It.IsAny<Guid>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    null,
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Never
-        );
+        _dataAccessorMock.Verify(x => x.GetBinaryData(It.IsAny<DataElementIdentifier>()), Times.Never);
     }
 
     [Fact]
@@ -412,17 +415,8 @@ public class SignatureHashValidatorTests
             )
             .ReturnsAsync(signeeContexts);
 
-        _dataClientMock
-            .Setup(x =>
-                x.GetBinaryDataStream(
-                    It.IsAny<int>(),
-                    It.IsAny<Guid>(),
-                    It.IsAny<Guid>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    null,
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(() => new MemoryStream(Encoding.UTF8.GetBytes(dataElementStringContent)));
+        _dataAccessorMock
+            .Setup(x => x.GetBinaryData(It.IsAny<DataElementIdentifier>()))
+            .ReturnsAsync(() => Encoding.UTF8.GetBytes(dataElementStringContent));
     }
 }

@@ -12,6 +12,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// </summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
 [JsonDerivedType(typeof(AcquireProcessingStatusPayload), typeDiscriminator: "acquireProcessingStatus")]
+[JsonDerivedType(typeof(PreparedTransitionAcquirePayload), typeDiscriminator: "preparedTransitionAcquire")]
 [JsonDerivedType(typeof(ExecuteServiceTaskPayload), typeDiscriminator: "executeServiceTask")]
 [JsonDerivedType(typeof(ProcessStateChangePayload), typeDiscriminator: "processStateChange")]
 [JsonDerivedType(typeof(CommonTaskInitializationPayload), typeDiscriminator: "commonTaskInitialization")]
@@ -33,7 +34,23 @@ internal sealed record ProcessTaskStagePayload(int? StageIndex) : CommandRequest
 /// <summary>
 /// Process/next's prepared transition; instantiation carries no payload.
 /// </summary>
-internal sealed record AcquireProcessingStatusPayload(ProcessStateChange ProcessStateChange) : CommandRequestPayload;
+internal record AcquireProcessingStatusPayload(ProcessStateChange ProcessStateChange) : CommandRequestPayload
+{
+    /// <summary>
+    /// When the acquire gives up, while the request still waits for it. Set by a version that makes the task's data
+    /// final in the request, so the transition's task end leaves it alone. Null from an earlier version, whose task end
+    /// makes it final.
+    /// </summary>
+    public DateTimeOffset? Deadline { get; init; }
+}
+
+/// <summary>
+/// Process/next's prepared transition, when the request prepared changes in Storage, which the acquire commits with
+/// its claim. A type of its own, so a version that does not commit prepared changes refuses it before it claims the
+/// instance, rather than move on without them.
+/// </summary>
+internal sealed record PreparedTransitionAcquirePayload(ProcessStateChange ProcessStateChange, Guid PreparedMutationId)
+    : AcquireProcessingStatusPayload(ProcessStateChange);
 
 /// <summary>
 /// Source-generated JSON serialization context for command payloads.
@@ -42,6 +59,7 @@ internal sealed record AcquireProcessingStatusPayload(ProcessStateChange Process
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(CommandRequestPayload))]
 [JsonSerializable(typeof(AcquireProcessingStatusPayload))]
+[JsonSerializable(typeof(PreparedTransitionAcquirePayload))]
 [JsonSerializable(typeof(ExecuteServiceTaskPayload))]
 [JsonSerializable(typeof(ProcessStateChangePayload))]
 [JsonSerializable(typeof(CommonTaskInitializationPayload))]

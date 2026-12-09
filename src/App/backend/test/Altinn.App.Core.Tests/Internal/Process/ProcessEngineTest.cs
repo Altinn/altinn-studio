@@ -11,6 +11,7 @@ using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -277,8 +278,12 @@ public sealed partial class ProcessEngineTest
         result.ErrorType.Should().Be(null);
     }
 
+    /// <summary>
+    /// The action's writes are not saved before validation: the request prepares them with the user's token, the
+    /// validators see the instance as the prepare leaves it, and the acquire commits them.
+    /// </summary>
     [Fact]
-    public async Task Next_WithUserActionDataWrite_CapturesPostActionStorageVersionsInWorkflowState()
+    public async Task Next_WithUserActionDataWrite_PreparesTheWriteAndHasTheAcquireCommitIt()
     {
         Guid dataElementGuid = Guid.NewGuid();
         DataElement dataElement = new()
@@ -288,6 +293,7 @@ public sealed partial class ProcessEngineTest
             DataType = "payment",
             ContentType = "application/json",
             Filename = "payment.json",
+            BlobVersionId = "read",
         };
         byte[] initialBytes = System.Text.Encoding.UTF8.GetBytes("""{"status":"created"}""");
         byte[] updatedBytes = System.Text.Encoding.UTF8.GetBytes("""{"status":"paid"}""");
@@ -304,6 +310,7 @@ public sealed partial class ProcessEngineTest
                 }
             );
 
+        // Strict: nothing saves the write before validation.
         Mock<IDataClient> dataClientMock = new(MockBehavior.Strict);
         Mock<IDataClientWithStorageMetadata> dataClientWithStorageMetadataMock =
             dataClientMock.As<IDataClientWithStorageMetadata>();
@@ -320,34 +327,62 @@ public sealed partial class ProcessEngineTest
                 )
             )
             .ReturnsAsync(initialBytes);
-        dataClientWithStorageMetadataMock
+
+        Guid preparedMutationId = Guid.NewGuid();
+        Instance preparedInstance = CreateTask2Instance();
+        preparedInstance.Data =
+        [
+            new DataElement
+            {
+                Id = dataElement.Id,
+                DataType = "payment",
+                BlobVersionId = "staged",
+            },
+        ];
+        preparedInstance.DataValues = new Dictionary<string, string> { ["snapshot"] = "prepared" };
+        StorageInstanceMutationPrepareRequest? sentPrepare = null;
+        StorageAuthenticationMethod? sentAuthentication = null;
+        StorageWritePreconditions? sentPreconditions = null;
+        mutationClientMock
             .Setup(c =>
-                c.UpdateBinaryDataWithStorageMetadata(
-                    It.Is<InstanceIdentifier>(id =>
-                        id.InstanceOwnerPartyId == _instanceOwnerPartyId && id.InstanceGuid == _instanceGuid
-                    ),
-                    dataElement.ContentType,
-                    dataElement.Filename,
-                    dataElementGuid,
-                    It.IsAny<Stream>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.Is<StorageWritePreconditions?>(preconditions =>
-                        preconditions != null
-                        && preconditions.ProcessStateVersion == 1
-                        && preconditions.InstanceVersion == null
-                    ),
+                c.PrepareInstanceMutation(
+                    _instanceOwnerPartyId,
+                    _instanceGuid,
+                    It.IsAny<StorageInstanceMutationPrepareRequest>(),
+                    It.IsAny<IReadOnlyDictionary<string, StorageInstanceMutationContent>>(),
+                    It.IsAny<StorageAuthenticationMethod>(),
+                    It.IsAny<StorageWritePreconditions>(),
                     It.IsAny<CancellationToken>()
                 )
             )
+            .Callback<
+                int,
+                Guid,
+                StorageInstanceMutationPrepareRequest,
+                IReadOnlyDictionary<string, StorageInstanceMutationContent>,
+                StorageAuthenticationMethod,
+                StorageWritePreconditions,
+                CancellationToken
+            >(
+                (_, _, prepare, _, authentication, preconditions, _) =>
+                {
+                    sentPrepare = prepare;
+                    sentAuthentication = authentication;
+                    sentPreconditions = preconditions;
+                }
+            )
             .ReturnsAsync(
-                new DataElementWithStorageMetadata(
-                    dataElement,
-                    new StorageVersionMetadata(InstanceVersion: 6, ProcessStateVersion: 1)
+                new PreparedInstanceMutation(
+                    preparedMutationId,
+                    DateTimeOffset.UtcNow.AddMinutes(2),
+                    preparedInstance,
+                    []
                 )
             );
 
         string? capturedState = null;
         StorageVersionMetadata? capturedVersions = null;
+        TransitionCommit? capturedCommit = null;
         var workflowService = new Mock<IWorkflowEngineService>(MockBehavior.Strict);
         workflowService
             .Setup(service =>
@@ -356,24 +391,31 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<StorageVersionMetadata>(),
                     It.IsAny<string>(),
                     It.IsAny<ProcessStateChange>(),
+                    It.IsAny<TransitionCommit>(),
                     It.IsAny<string?>(),
                     It.IsAny<CancellationToken>()
                 )
             )
-            .Callback<Instance, StorageVersionMetadata, string, ProcessStateChange, string?, CancellationToken>(
-                (_, versions, state, _, _, _) =>
+            .Callback<
+                Instance,
+                StorageVersionMetadata,
+                string,
+                ProcessStateChange,
+                TransitionCommit,
+                string?,
+                CancellationToken
+            >(
+                (_, versions, state, _, commit, _, _) =>
                 {
                     capturedVersions = versions;
                     capturedState = state;
+                    capturedCommit = commit;
                 }
             )
             .ReturnsAsync(new ProcessNextWorkflowResult(CreateEndedInstance(), _storageVersions, null));
 
         Instance instance = CreateTask2Instance();
         instance.Data = [dataElement];
-        Instance postActionInstance = CreateTask2Instance();
-        postActionInstance.Data = [dataElement];
-        postActionInstance.DataValues = new Dictionary<string, string> { ["snapshot"] = "post-action-authoritative" };
         var versions = new StorageVersionMetadata(InstanceVersion: 5, ProcessStateVersion: 1);
         var instanceClientMock = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
         instanceClientMock
@@ -384,12 +426,7 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(
-                new InstanceWithStorageMetadata(
-                    postActionInstance,
-                    new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 2)
-                )
-            );
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, versions));
         var services = new ServiceCollection();
         services.AddSingleton<IDataClient>(dataClientMock.Object);
         services.AddSingleton<IDataClientWithStorageMetadata>(dataClientWithStorageMetadataMock.Object);
@@ -415,6 +452,7 @@ public sealed partial class ProcessEngineTest
                     ],
                 }
             );
+        ReadOnlyMemory<byte>? validatedBytes = null;
         fixture
             .Mock<IValidationService>()
             .Setup(v =>
@@ -426,33 +464,15 @@ public sealed partial class ProcessEngineTest
                     null
                 )
             )
-            .Callback<IInstanceDataAccessor, string, List<string>?, bool?, string?>(
-                (dataAccessor, _, _, _, _) => dataAccessor.Instance.Should().BeSameAs(postActionInstance)
-            )
-            .ReturnsAsync([]);
-        LegacyProcessEngine processEngine = fixture.ProcessEngine;
-        mutationClientMock
-            .Setup(c =>
-                c.CommitInstanceMutationWithStorageMetadata(
-                    _instanceOwnerPartyId,
-                    _instanceGuid,
-                    It.IsAny<StorageInstanceMutationRequest>(),
-                    It.IsAny<IReadOnlyDictionary<string, StorageInstanceMutationContent>>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.Is<StorageWritePreconditions?>(preconditions =>
-                        preconditions != null
-                        && preconditions.ProcessStateVersion == 1
-                        && preconditions.InstanceVersion == null
-                    ),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(
-                new InstanceMutationWithStorageMetadata(
-                    instance,
-                    new StorageVersionMetadata(InstanceVersion: 6, ProcessStateVersion: 1)
-                )
+            .Returns(
+                async (IInstanceDataAccessor dataAccessor, string _, List<string>? _, bool? _, string? _) =>
+                {
+                    dataAccessor.Instance.DataValues["snapshot"].Should().Be("prepared");
+                    validatedBytes = await dataAccessor.GetBinaryData(new DataElementIdentifier(dataElementGuid));
+                    return [];
+                }
             );
+        LegacyProcessEngine processEngine = fixture.ProcessEngine;
         ProcessChangeResult result = await processEngine.Next(
             new ProcessNextRequest
             {
@@ -466,17 +486,22 @@ public sealed partial class ProcessEngineTest
         );
 
         result.Success.Should().BeTrue();
-        Assert.Equal(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 2), capturedVersions);
+        Assert.Equal(dataElementGuid, Assert.Single(sentPrepare?.UpdateDataElements ?? []).DataElementId);
+        Assert.IsType<AuthenticationMethod.UserToken>(sentAuthentication?.Request);
+        Assert.Equal(new StorageWritePreconditions(ProcessStateVersion: 1, InstanceVersion: 5), sentPreconditions);
+        Assert.Equal(updatedBytes, validatedBytes?.ToArray());
+        Assert.Equal(preparedMutationId, capturedCommit?.PreparedMutationId);
+        // The acquire commits at the versions the request prepared at.
+        Assert.Equal(versions, capturedVersions);
         string state = Assert.IsType<string>(capturedState);
-        using System.Text.Json.JsonDocument envelope = System.Text.Json.JsonDocument.Parse(state);
-        string payload = envelope.RootElement.GetProperty("payload").GetString()!;
-        using System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(payload);
-        document.RootElement.GetProperty("instanceVersion").GetInt32().Should().Be(7);
-        document.RootElement.GetProperty("processStateVersion").GetInt32().Should().Be(2);
         WorkflowCallbackState callbackState =
-            System.Text.Json.JsonSerializer.Deserialize<WorkflowCallbackState>(payload)
-            ?? throw new InvalidOperationException("Failed to deserialize captured workflow state.");
-        callbackState.Instance.DataValues["snapshot"].Should().Be("post-action-authoritative");
+            System.Text.Json.JsonSerializer.Deserialize<WorkflowCallbackState>(
+                fixture
+                    .ServiceProvider.GetRequiredService<WorkflowStateSigner>()
+                    .Verify(state, SigningDomain.CallbackState)
+            ) ?? throw new InvalidOperationException("Failed to deserialize captured workflow state.");
+        callbackState.InstanceVersion.Should().Be(5);
+        callbackState.Instance.DataValues["snapshot"].Should().Be("prepared");
     }
 
     [Fact]
@@ -519,12 +544,21 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<StorageVersionMetadata>(),
                     It.IsAny<string>(),
                     It.IsAny<ProcessStateChange>(),
+                    It.IsAny<TransitionCommit>(),
                     It.IsAny<string?>(),
                     It.IsAny<CancellationToken>()
                 )
             )
-            .Callback<Instance, StorageVersionMetadata, string, ProcessStateChange, string?, CancellationToken>(
-                (instance, versions, state, _, _, _) =>
+            .Callback<
+                Instance,
+                StorageVersionMetadata,
+                string,
+                ProcessStateChange,
+                TransitionCommit,
+                string?,
+                CancellationToken
+            >(
+                (instance, versions, state, _, _, _, _) =>
                 {
                     enqueuedInstance = instance;
                     enqueuedVersions = versions;
@@ -558,7 +592,8 @@ public sealed partial class ProcessEngineTest
                 (dataAccessor, _, _, _, _) =>
                 {
                     handlerRan.Should().BeTrue();
-                    dataAccessor.Instance.Should().BeSameAs(authoritativePostSignInstance);
+                    // The request's unit of work takes on Storage's instance in place.
+                    dataAccessor.Instance.Should().BeEquivalentTo(authoritativePostSignInstance);
                     dataAccessor
                         .Should()
                         .BeOfType<InstanceDataUnitOfWork>()
@@ -581,7 +616,7 @@ public sealed partial class ProcessEngineTest
         );
 
         result.Success.Should().BeTrue();
-        enqueuedInstance.Should().BeSameAs(authoritativePostSignInstance);
+        enqueuedInstance.Should().BeEquivalentTo(authoritativePostSignInstance);
         enqueuedVersions.Should().Be(authoritativeVersions);
         enqueuedState.Should().NotBeNull();
         string payload = fixture
@@ -793,6 +828,7 @@ public sealed partial class ProcessEngineTest
                         It.IsAny<StorageVersionMetadata>(),
                         It.IsAny<string>(),
                         It.IsAny<ProcessStateChange>(),
+                        It.IsAny<TransitionCommit>(),
                         It.IsAny<string?>(),
                         It.IsAny<CancellationToken>()
                     ),
@@ -842,13 +878,20 @@ public sealed partial class ProcessEngineTest
                     _storageVersions,
                     It.IsAny<string>(),
                     It.IsAny<ProcessStateChange>(),
+                    It.IsAny<TransitionCommit>(),
                     null,
                     It.IsAny<CancellationToken>()
                 )
             )
-            .Callback<Instance, StorageVersionMetadata, string, ProcessStateChange, string?, CancellationToken>(
-                (_, _, state, _, _, _) => capturedState = state
-            )
+            .Callback<
+                Instance,
+                StorageVersionMetadata,
+                string,
+                ProcessStateChange,
+                TransitionCommit,
+                string?,
+                CancellationToken
+            >((_, _, state, _, _, _, _) => capturedState = state)
             .ReturnsAsync(new ProcessNextWorkflowResult(CreateTask2Instance(), _storageVersions, null));
 
         ProcessChangeResult result = await fixture.ProcessEngine.Next(
@@ -1136,6 +1179,7 @@ public sealed partial class ProcessEngineTest
                         It.IsAny<StorageVersionMetadata>(),
                         It.IsAny<string>(),
                         It.IsAny<ProcessStateChange>(),
+                        It.IsAny<TransitionCommit>(),
                         It.IsAny<string?>(),
                         It.IsAny<CancellationToken>()
                     ),
@@ -1297,8 +1341,16 @@ public sealed partial class ProcessEngineTest
     public async Task Next_WhenTheProcessDidNotMoveOn_ReportsThatTheInstanceChanged()
     {
         // The acquire lost to a change made after this request read the instance, so its workflow completed without
-        // a transition and the refetched instance is still on the task the request acted on.
+        // a transition and the refetched instance is still on the task the request acted on, at newer versions.
         await using var fixture = Fixture.Create();
+        SetupWorkflowResult(
+            fixture,
+            CreateTask1Instance(),
+            versions: _storageVersions with
+            {
+                InstanceVersion = _storageVersions.InstanceVersion + 1,
+            }
+        );
 
         ProcessChangeResult result = await fixture.ProcessEngine.Next(
             new ProcessNextRequest
@@ -1325,11 +1377,36 @@ public sealed partial class ProcessEngineTest
                         It.IsAny<StorageVersionMetadata>(),
                         It.IsAny<string>(),
                         It.IsAny<ProcessStateChange>(),
+                        It.IsAny<TransitionCommit>(),
                         It.IsAny<string?>(),
                         It.IsAny<CancellationToken>()
                     ),
                 Times.Once
             );
+    }
+
+    [Fact]
+    public async Task Next_WhenTheAcquireGaveUp_ReportsThatItWasAbandoned()
+    {
+        // The acquire passed its deadline, or found its prepared mutation gone, and completed without committing
+        // anything: the instance is still at the versions the request read.
+        await using var fixture = Fixture.Create();
+        SetupWorkflowResult(fixture, CreateTask1Instance(), versions: _storageVersions);
+
+        ProcessChangeResult result = await fixture.ProcessEngine.Next(
+            new ProcessNextRequest
+            {
+                Instance = CreateTask1Instance(),
+                InstanceVersions = _storageVersions,
+                User = CreateUserClaimsPrincipal(),
+                Action = null,
+                Language = null,
+            }
+        );
+
+        Assert.False(result.Success);
+        Assert.Equal(ProcessNextState.Abandoned, result.ProcessNextState);
+        Assert.Equal("Task_1", result.MutatedInstance?.Process?.CurrentTask?.ElementId);
     }
 
     [Theory]
@@ -1425,7 +1502,7 @@ public sealed partial class ProcessEngineTest
             fixture.Mock<IWorkflowEngineService>().Invocations,
             invocation => invocation.Method.Name == nameof(IWorkflowEngineService.EnqueueAndWaitForProcessNext)
         );
-        Assert.Equal(language, enqueue.Arguments[4]);
+        Assert.Equal(language, enqueue.Arguments[5]);
         IInvocation navigation = Assert.Single(
             fixture.Mock<IProcessNavigator>().Invocations,
             invocation => invocation.Method.Name == nameof(IProcessNavigator.GetNextTask)
@@ -1484,6 +1561,7 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<StorageVersionMetadata>(),
                     It.IsAny<string>(),
                     It.IsAny<ProcessStateChange>(),
+                    It.IsAny<TransitionCommit>(),
                     It.IsAny<string?>(),
                     It.IsAny<CancellationToken>()
                 )
@@ -1511,12 +1589,21 @@ public sealed partial class ProcessEngineTest
                     _storageVersions,
                     It.IsAny<string>(),
                     It.IsAny<ProcessStateChange>(),
+                    It.IsAny<TransitionCommit>(),
                     It.IsAny<string?>(),
                     It.IsAny<CancellationToken>()
                 )
             )
-            .Callback<Instance, StorageVersionMetadata, string, ProcessStateChange, string?, CancellationToken>(
-                (_, _, _, transition, _, _) =>
+            .Callback<
+                Instance,
+                StorageVersionMetadata,
+                string,
+                ProcessStateChange,
+                TransitionCommit,
+                string?,
+                CancellationToken
+            >(
+                (_, _, _, transition, _, _, _) =>
                 {
                     Assert.Same(process, instance.Process);
                     Assert.Equal("Task_1", instance.Process!.CurrentTask.ElementId);
@@ -1598,6 +1685,7 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<StorageVersionMetadata>(),
                     It.IsAny<string>(),
                     It.IsAny<ProcessStateChange>(),
+                    It.IsAny<TransitionCommit>(),
                     It.IsAny<string?>(),
                     It.IsAny<CancellationToken>()
                 )
@@ -1882,6 +1970,13 @@ public sealed partial class ProcessEngineTest
             services.TryAddTransient<ITranslationService>(_ => translationServiceMock.Object);
             services.TryAddTransient<InstanceDataUnitOfWorkInitializer>();
             services.TryAddTransient<IValidationService>(_ => validationServiceMock.Object);
+            var accessCheckerMock = new Mock<IDataElementAccessChecker>(MockBehavior.Strict);
+            accessCheckerMock
+                .Setup(checker => checker.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>()))
+                .ReturnsAsync(true);
+            services.TryAddTransient<IDataElementAccessChecker>(_ => accessCheckerMock.Object);
+            services.TryAddTransient<ILayoutEvaluatorStateInitializer, LayoutEvaluatorStateInitializer>();
+            services.TryAddTransient<TaskFormDataFinalizer>();
             var workflowServiceMock = new Mock<IWorkflowEngineService>(MockBehavior.Strict);
             workflowServiceMock
                 .Setup(service =>
@@ -1890,6 +1985,7 @@ public sealed partial class ProcessEngineTest
                         It.IsAny<StorageVersionMetadata>(),
                         It.IsAny<string>(),
                         It.IsAny<ProcessStateChange>(),
+                        It.IsAny<TransitionCommit>(),
                         It.IsAny<string?>(),
                         It.IsAny<CancellationToken>()
                     )
@@ -1900,6 +1996,7 @@ public sealed partial class ProcessEngineTest
                         StorageVersionMetadata versions,
                         string _,
                         ProcessStateChange _,
+                        TransitionCommit _,
                         string? _,
                         CancellationToken _
                     ) => new ProcessNextWorkflowResult(instance, versions, null)

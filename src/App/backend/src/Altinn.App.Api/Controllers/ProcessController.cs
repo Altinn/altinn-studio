@@ -412,6 +412,19 @@ public class ProcessController : ControllerBase
             return StatusCode(statusCode, problemDetails);
         }
 
+        // A transition that was not committed in time changed nothing, and a new attempt can succeed.
+        if (result.ProcessNextState is ProcessNextState.Abandoned)
+        {
+            var abandoned = new ProblemDetails
+            {
+                Detail = result.ErrorMessage,
+                Status = StatusCodes.Status503ServiceUnavailable,
+                Title = result.ErrorTitle,
+            };
+            abandoned.Extensions["processNextState"] = ToProcessNextStateValue(ProcessNextState.Abandoned);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, abandoned);
+        }
+
         switch (result.ErrorType)
         {
             case ProcessErrorType.Conflict:
@@ -553,6 +566,7 @@ public class ProcessController : ControllerBase
             ProcessNextState.ResumeRequired => "resumeRequired",
             ProcessNextState.InstanceChanged => "instanceChanged",
             ProcessNextState.ConcurrentTransition => "concurrentTransition",
+            ProcessNextState.Abandoned => "abandoned",
             _ => throw new ArgumentOutOfRangeException(nameof(processNextState), processNextState, null),
         };
 

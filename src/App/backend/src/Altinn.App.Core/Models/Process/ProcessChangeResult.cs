@@ -147,6 +147,12 @@ internal enum ProcessNextState
     /// nothing. Refresh the instance and try again.
     /// </summary>
     ConcurrentTransition,
+
+    /// <summary>
+    /// The transition was not committed in time, so this call changed nothing and the process did not move on. Try
+    /// again.
+    /// </summary>
+    Abandoned,
 }
 
 /// <summary>

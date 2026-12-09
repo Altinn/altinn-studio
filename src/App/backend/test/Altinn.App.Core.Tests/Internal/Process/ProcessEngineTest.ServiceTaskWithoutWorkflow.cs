@@ -94,7 +94,15 @@ public sealed partial class ProcessEngineTest
         await using var fixture = CreateServiceTaskFixture();
         Mock<IWorkflowEngineService> workflowService = fixture.Mock<IWorkflowEngineService>();
         SetupServiceTaskWithoutWorkflow(workflowService);
-        CaptureEnqueuedTransitions(workflowService, CreateServiceTaskInstance(), false);
+        CaptureEnqueuedTransitions(
+            workflowService,
+            CreateServiceTaskInstance(),
+            false,
+            _storageVersions with
+            {
+                InstanceVersion = _storageVersions.InstanceVersion + 1,
+            }
+        );
 
         ProcessChangeResult result = await fixture.ProcessEngine.Next(
             new ProcessNextRequest
@@ -288,7 +296,8 @@ public sealed partial class ProcessEngineTest
     private static List<ProcessStateChange> CaptureEnqueuedTransitions(
         Mock<IWorkflowEngineService> workflowService,
         Instance afterTransition,
-        bool parked
+        bool parked,
+        StorageVersionMetadata? versionsAfter = null
     )
     {
         List<ProcessStateChange> captured = [];
@@ -299,14 +308,23 @@ public sealed partial class ProcessEngineTest
                     _storageVersions,
                     It.IsAny<string>(),
                     It.IsAny<ProcessStateChange>(),
+                    It.IsAny<TransitionCommit>(),
                     It.IsAny<string?>(),
                     It.IsAny<CancellationToken>()
                 )
             )
-            .Callback<Instance, StorageVersionMetadata, string, ProcessStateChange, string?, CancellationToken>(
-                (_, _, _, transition, _, _) => captured.Add(transition)
-            )
-            .ReturnsAsync(new ProcessNextWorkflowResult(afterTransition, _storageVersions, Failure: null, parked));
+            .Callback<
+                Instance,
+                StorageVersionMetadata,
+                string,
+                ProcessStateChange,
+                TransitionCommit,
+                string?,
+                CancellationToken
+            >((_, _, _, transition, _, _, _) => captured.Add(transition))
+            .ReturnsAsync(
+                new ProcessNextWorkflowResult(afterTransition, versionsAfter ?? _storageVersions, Failure: null, parked)
+            );
         return captured;
     }
 

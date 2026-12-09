@@ -25,7 +25,8 @@ internal interface IWorkflowEngineService
     );
 
     /// <summary>
-    /// Enqueues the acquire workflow and waits for its dependent transition to settle.
+    /// Enqueues the acquire workflow and waits for its dependent transition to settle. The acquire commits what
+    /// <paramref name="commit"/> names with its claim, and gives up at its deadline.
     /// Callbacks inherit <paramref name="language"/>; null uses the caller's profile language.
     /// </summary>
     Task<ProcessNextWorkflowResult> EnqueueAndWaitForProcessNext(
@@ -33,6 +34,7 @@ internal interface IWorkflowEngineService
         StorageVersionMetadata instanceVersions,
         string state,
         ProcessStateChange processStateChange,
+        TransitionCommit commit,
         string? language,
         CancellationToken cancellationToken = default
     );
@@ -53,7 +55,9 @@ internal interface IWorkflowEngineService
 
     /// <summary>
     /// Enqueues a dependent transition, keyed by its parent workflow unless <paramref name="idempotencyKey"/>
-    /// is supplied. Mailbox continuations use the key of the step that ends the task.
+    /// is supplied. Mailbox continuations use the key of the step that ends the task. With
+    /// <paramref name="requestFinalizedTask"/>, the request made the ending task's data final, and task end leaves it
+    /// alone.
     /// </summary>
     Task<Guid> EnqueueDependentProcessNext(
         Instance instance,
@@ -63,6 +67,7 @@ internal interface IWorkflowEngineService
         string state,
         Actor actor,
         string? idempotencyKey = null,
+        bool requestFinalizedTask = false,
         CancellationToken cancellationToken = default
     );
 }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
@@ -15,9 +16,9 @@ using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
-using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.App.Core.Models.Process;
+using Altinn.App.Core.Models.Result;
 using Altinn.App.Core.Models.UserAction;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Enums;
@@ -46,6 +47,8 @@ internal class ProcessEngine : IProcessEngine
     private readonly WorkflowCallbackStateService _workflowCallbackStateService;
     private readonly IWorkflowEngineService _workflowEngineService;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
+    private readonly TaskFormDataFinalizer _taskFormDataFinalizer;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProcessEngine"/> class.
@@ -76,6 +79,8 @@ internal class ProcessEngine : IProcessEngine
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _instanceClient = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
+        _taskFormDataFinalizer = serviceProvider.GetRequiredService<TaskFormDataFinalizer>();
+        _timeProvider = serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
     }
 
     /// <inheritdoc/>
@@ -441,12 +446,20 @@ internal class ProcessEngine : IProcessEngine
             return refused;
         }
 
+        // The request's unit of work, as the user: the action stages its writes in it, the task's form data is made
+        // final in it, and the transition prepares what it then holds in Storage. Nothing anyone sees changes until
+        // the acquire commits it.
+        InstanceDataUnitOfWork data = await _instanceDataUnitOfWorkInitializer.Init(
+            instance,
+            versions,
+            currentTaskId,
+            request.Language
+        );
         if (request.Action is not "reject" && !restartServiceTask)
         {
             if (request.Action is not null)
             {
-                (UserActionResult userActionResult, InstanceWithStorageMetadata? refreshedInstance) =
-                    await HandleUserAction(instance, request, versions, cancellationToken);
+                UserActionResult userActionResult = await HandleUserAction(data, request, cancellationToken);
 
                 if (userActionResult.ResultType is ResultType.Failure)
                 {
@@ -460,10 +473,10 @@ internal class ProcessEngine : IProcessEngine
                     return result;
                 }
 
-                if (refreshedInstance is not null)
+                if (data.StorageVersions != versions)
                 {
-                    instance = refreshedInstance.Instance;
-                    versions = refreshedInstance.Metadata;
+                    instance = data.Instance;
+                    versions = data.StorageVersions;
                     if (
                         !TryGetCurrentTaskIdAndAltinnTaskType(
                             instance,
@@ -482,32 +495,42 @@ internal class ProcessEngine : IProcessEngine
             }
         }
 
+        bool validate = true;
         if (rejectAllowedForTask)
         {
+            validate = false;
             _logger.LogInformation(
                 "Skipping validation during process next because the action is 'reject' and the task is being abandoned."
             );
         }
         else if (isServiceTask)
         {
+            validate = false;
             _logger.LogInformation("Skipping validation during process next because the task is a service task.");
         }
-        else
+
+        // A transition that ends the task makes its form data final here, as the user, and not in the workflow.
+        bool endsTask = !restartServiceTask && processNextAction is not "reject";
+        ServiceResult<PreparedTransition, ProcessChangeResult> preparation = await PrepareTransition(
+            data,
+            currentTaskId,
+            request.Language,
+            endsTask,
+            validate,
+            cancellationToken
+        );
+        if (!preparation.Success)
         {
-            if (await GetValidationError(instance, versions, currentTaskId, request.Language) is { } validationError)
-            {
-                activity?.SetProcessChangeResult(validationError);
-                return validationError;
-            }
+            activity?.SetProcessChangeResult(preparation.Error);
+            return preparation.Error;
         }
 
-        // The authorized action is complete; gateways now read data as ServiceOwner.
-        InstanceDataUnitOfWork transitionData = await _instanceDataUnitOfWorkInitializer.Init(
-            instance,
-            versions,
-            currentTaskId,
-            await _authenticationContext.Current.GetLanguage(request.Language),
-            StorageAuthenticationMethod.ServiceOwner()
+        PreparedTransition prepared = preparation.Ok;
+
+        // The authorized action is complete; gateways now read data as ServiceOwner, as the user has it.
+        InstanceDataUnitOfWork transitionData = prepared.UserView.CopyWith(
+            StorageAuthenticationMethod.ServiceOwner(),
+            await _authenticationContext.Current.GetLanguage(request.Language)
         );
         ProcessStateChange processStateChange;
         try
@@ -524,6 +547,7 @@ internal class ProcessEngine : IProcessEngine
                 LogSanitizer.Sanitize(currentTaskId),
                 LogSanitizer.Sanitize(processNextAction ?? "none")
             );
+            await DiscardPrepared(prepared);
             var transitionFailedResult = new ProcessChangeResult
             {
                 Success = false,
@@ -536,7 +560,7 @@ internal class ProcessEngine : IProcessEngine
         }
 
         ProcessNextWorkflowResult workflowResult = await HandleMoveToNext(
-            transitionData,
+            prepared,
             processNextAction,
             processStateChange,
             request.Language,
@@ -567,6 +591,22 @@ internal class ProcessEngine : IProcessEngine
 
         // A superseded acquire succeeds without moving the process; check task identity as well.
         ProcessState? newProcessState = workflowResult.Instance.Process;
+        // An abandoned acquire commits nothing, so the instance is still at the versions the request read.
+        if (!HasAdvanced(instance.Process, newProcessState) && workflowResult.InstanceVersions == versions)
+        {
+            var abandonedResult = new ProcessChangeResult(workflowResult.Instance, workflowResult.InstanceVersions)
+            {
+                Success = false,
+                ErrorType = ProcessErrorType.Conflict,
+                ErrorTitle = "The process did not move on in time.",
+                ErrorMessage =
+                    "The transition was not committed in time, so nothing changed and the process did not move on. Try again.",
+                ProcessNextState = ProcessNextState.Abandoned,
+            };
+            activity?.SetProcessChangeResult(abandonedResult);
+            return abandonedResult;
+        }
+
         if (!HasAdvanced(instance.Process, newProcessState))
         {
             var instanceChangedResult = new ProcessChangeResult(
@@ -699,19 +739,117 @@ internal class ProcessEngine : IProcessEngine
         return oldTask?.ElementId != newTask?.ElementId || (oldTask?.Flow ?? 0) != (newTask?.Flow ?? 0);
     }
 
+    /// <summary>
+    /// Makes the ending task's form data final in <paramref name="data"/>, as task end did in the workflow, and
+    /// prepares what it then holds in Storage. Validators see the form data as the user has it, with what the prepare
+    /// adds to the instance: the cleanup deletes hidden repeating-group rows, so an issue path into the final data
+    /// would point at another row in the user's copy. A failed validation discards the prepared mutation.
+    /// </summary>
+    private async Task<ServiceResult<PreparedTransition, ProcessChangeResult>> PrepareTransition(
+        InstanceDataUnitOfWork data,
+        string currentTaskId,
+        string? language,
+        bool endsTask,
+        bool validate,
+        CancellationToken cancellationToken
+    )
+    {
+        Dictionary<Guid, ReadOnlyMemory<byte>> changedFormData = data.GetChangedFormData();
+        if (endsTask)
+        {
+            await _taskFormDataFinalizer.Finalize(data, currentTaskId);
+        }
+
+        PreparedInstanceMutation? preparedMutation;
+        try
+        {
+            preparedMutation = await data.Prepare(cancellationToken);
+        }
+        catch (PlatformHttpException exception)
+            when (exception is StorageProcessStatusConflictException
+                || exception.StatusCode == HttpStatusCode.PreconditionFailed
+            )
+        {
+            return new ProcessChangeResult
+            {
+                Success = false,
+                ErrorType = ProcessErrorType.Conflict,
+                ErrorTitle = "The instance changed before the transition started.",
+                ErrorMessage =
+                    "The instance changed after this request read it, so the process did not move on. Refresh the instance and try again.",
+                ProcessNextState = ProcessNextState.InstanceChanged,
+            };
+        }
+        catch (PlatformHttpException exception) when (exception.StatusCode == HttpStatusCode.Forbidden)
+        {
+            return new ProcessChangeResult
+            {
+                Success = false,
+                ErrorType = ProcessErrorType.Unauthorized,
+                ErrorMessage = "Storage refused the changes of the transition for this user.",
+            };
+        }
+
+        var prepared = new PreparedTransition(
+            preparedMutation is null ? data : data.CreateUserView(changedFormData),
+            data,
+            new TransitionCommit(
+                preparedMutation?.Id,
+                _timeProvider.GetUtcNow() + ProcessingStatusAcquirer.CommitWindow
+            )
+        );
+        if (validate && await GetValidationError(prepared.UserView, currentTaskId, language) is { } validationError)
+        {
+            await DiscardPrepared(prepared);
+            return validationError;
+        }
+
+        return prepared;
+    }
+
+    /// <summary>
+    /// Discards what the request prepared but will not submit. Storage expires it anyway, so a failure is logged, not
+    /// answered.
+    /// </summary>
+    private async Task DiscardPrepared(PreparedTransition prepared)
+    {
+        if (prepared.Commit.PreparedMutationId is not { } preparedMutationId)
+        {
+            return;
+        }
+
+        try
+        {
+            await prepared.Committed.DiscardPrepared(preparedMutationId, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "Could not discard the prepared mutation {PreparedMutationId}. Storage expires it.",
+                preparedMutationId
+            );
+        }
+    }
+
+    /// <summary>
+    /// A transition the request prepared.
+    /// </summary>
+    /// <param name="UserView">The instance with the form data as the user has it, and what the prepare adds.</param>
+    /// <param name="Committed">The instance and its data as the acquire commits them.</param>
+    /// <param name="Commit">What the acquire commits, and until when.</param>
+    private sealed record PreparedTransition(
+        InstanceDataUnitOfWork UserView,
+        InstanceDataUnitOfWork Committed,
+        TransitionCommit Commit
+    );
+
     private async Task<ProcessChangeResult?> GetValidationError(
-        Instance instance,
-        StorageVersionMetadata versions,
+        InstanceDataUnitOfWork dataAccessor,
         string currentTaskId,
         string? language
     )
     {
-        InstanceDataUnitOfWork dataAccessor = await _instanceDataUnitOfWorkInitializer.Init(
-            instance,
-            versions,
-            currentTaskId,
-            language
-        );
         List<ValidationIssueWithSource> validationIssues = await _validationService.ValidateInstanceAtTask(
             dataAccessor,
             currentTaskId,
@@ -736,27 +874,25 @@ internal class ProcessEngine : IProcessEngine
         };
     }
 
-    private async Task<(UserActionResult Result, InstanceWithStorageMetadata? RefreshedInstance)> HandleUserAction(
-        Instance instance,
+    /// <summary>
+    /// Runs the action on <paramref name="cachedDataMutator"/>, which keeps its writes for the transition to prepare.
+    /// </summary>
+    private async Task<UserActionResult> HandleUserAction(
+        InstanceDataUnitOfWork cachedDataMutator,
         ProcessNextRequest request,
-        StorageVersionMetadata versions,
         CancellationToken cancellationToken
     )
     {
-        using var activity = _telemetry?.StartProcessHandleUserActionActivity(instance, request.Action);
+        using var activity = _telemetry?.StartProcessHandleUserActionActivity(
+            cachedDataMutator.Instance,
+            request.Action
+        );
 
         Authenticated currentAuth = _authenticationContext.Current;
         IUserAction? actionHandler = _userActionService.GetActionHandler(request.Action);
 
         if (actionHandler is null)
-            return (UserActionResult.SuccessResult(), null);
-
-        InstanceDataUnitOfWork cachedDataMutator = await _instanceDataUnitOfWorkInitializer.Init(
-            instance,
-            versions,
-            taskId: null,
-            request.Language
-        );
+            return UserActionResult.SuccessResult();
 
         int? userId = currentAuth switch
         {
@@ -777,7 +913,7 @@ internal class ProcessEngine : IProcessEngine
 
         if (actionResult.ResultType == ResultType.Failure)
         {
-            return (actionResult, null);
+            return actionResult;
         }
 
         if (cachedDataMutator.HasAbandonIssues)
@@ -787,15 +923,19 @@ internal class ProcessEngine : IProcessEngine
             );
         }
 
-        DataElementChanges changes = cachedDataMutator.GetDataElementChanges(initializeAltinnRowId: false);
-        await cachedDataMutator.SaveChanges(changes);
-        InstanceWithStorageMetadata refreshedInstance = await _instanceClient.GetInstanceWithStorageMetadata(
+        // An action can also write to Storage through the clients, as the sign and payment actions do. The transition
+        // is prepared at the versions Storage has after it.
+        InstanceWithStorageMetadata current = await _instanceClient.GetInstanceWithStorageMetadata(
             cachedDataMutator.Instance,
             authenticationMethod: null,
             cancellationToken
         );
+        if (current.Metadata != cachedDataMutator.StorageVersions)
+        {
+            cachedDataMutator.AdoptStorageState(current);
+        }
 
-        return (actionResult, refreshedInstance);
+        return actionResult;
     }
 
     /// <summary>
@@ -1057,25 +1197,27 @@ internal class ProcessEngine : IProcessEngine
     }
 
     private async Task<ProcessNextWorkflowResult> HandleMoveToNext(
-        InstanceDataUnitOfWork transitionData,
+        PreparedTransition prepared,
         string? action,
         ProcessStateChange processStateChange,
         string? language,
         CancellationToken cancellationToken = default
     )
     {
-        using var activity = _telemetry?.StartProcessMoveToNextActivity(transitionData.Instance, action);
+        InstanceDataUnitOfWork committed = prepared.Committed;
+        using var activity = _telemetry?.StartProcessMoveToNextActivity(committed.Instance, action);
 
-        // Capture the same snapshot and form data used by the gateways for the acquire fence.
-        string state = await _workflowCallbackStateService.CaptureState(transitionData);
+        // The workflow goes on from the data as the acquire commits it, at the versions the acquire expects.
+        string state = await _workflowCallbackStateService.CaptureState(committed);
 
         return await _workflowEngineService.EnqueueAndWaitForProcessNext(
-            transitionData.Instance,
-            transitionData.StorageVersions,
+            committed.Instance,
+            committed.StorageVersions,
             state,
             processStateChange,
+            prepared.Commit,
             language,
-            cancellationToken: cancellationToken
+            cancellationToken
         );
     }
 

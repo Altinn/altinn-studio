@@ -80,11 +80,12 @@ public class WorkflowEngineCallbackControllerTests
                     It.IsAny<string>(),
                     It.IsAny<Actor>(),
                     null,
+                    false,
                     It.IsAny<CancellationToken>()
                 )
             )
-            .Callback<Instance, ProcessStateChange, Guid, string, string, Actor, string?, CancellationToken>(
-                (instance, transition, dependency, _, state, actor, _, _) =>
+            .Callback<Instance, ProcessStateChange, Guid, string, string, Actor, string?, bool, CancellationToken>(
+                (instance, transition, dependency, _, state, actor, _, _, _) =>
                 {
                     Assert.Equal(setup!.WorkflowId, dependency);
                     Assert.Equal(42, actor.UserId);

@@ -88,12 +88,14 @@ public class CommonTaskFinalizationTests
         }
 
         return new CommonTaskFinalization(
-            appMetadataMock.Object,
-            appModelMock.Object,
-            appResources,
-            layoutEvaluatorStateInitializer,
-            appSettingsOptions,
-            accessCheckerMock.Object
+            new TaskFormDataFinalizer(
+                appMetadataMock.Object,
+                appModelMock.Object,
+                appResources,
+                layoutEvaluatorStateInitializer,
+                appSettingsOptions,
+                accessCheckerMock.Object
+            )
         );
     }
 

@@ -498,6 +498,15 @@ public class WorkflowEngineCallbackController : ControllerBase
                 activity?.SetStatus(ActivityStatusCode.Ok);
                 return Ok(new AppCallbackResponse { State = state });
 
+            case ProcessingStatusAcquisition.Abandoned abandoned:
+                _logger.LogInformation(
+                    "Process/next acquire gave up and completes without a transition. Instance: {InstanceId}, Reason: {Reason}",
+                    instanceId,
+                    abandoned.Reason
+                );
+                activity?.SetStatus(ActivityStatusCode.Ok);
+                return Ok(new AppCallbackResponse { State = state });
+
             case ProcessingStatusAcquisition.Rejected rejected:
                 _logger.LogError(
                     "Callback handler failed. CommandKey: {CommandKey}, Instance: {InstanceId}, Error: {ErrorMessage}, ExceptionType: {ExceptionType}",

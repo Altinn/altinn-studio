@@ -14,4 +14,41 @@ internal interface IInstanceMutationClient
         StorageWritePreconditions? preconditions = null,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Prepares data writes under the token of <paramref name="authenticationMethod"/>. Storage keeps the
+    /// prepared mutation for a short while, and nobody sees it until the app commits it.
+    /// </summary>
+    Task<PreparedInstanceMutation> PrepareInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageInstanceMutationPrepareRequest prepare,
+        IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
+        StorageAuthenticationMethod authenticationMethod,
+        StorageWritePreconditions preconditions,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Discards a prepared mutation. Discarding one that is gone, as after a commit or its expiry, succeeds.
+    /// </summary>
+    Task DiscardPreparedInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        Guid preparedMutationId,
+        StorageAuthenticationMethod authenticationMethod,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Commits a prepared mutation as the app that owns the instance. Only a 200 has committed it: any other answer
+    /// throws, and a missing or expired prepared mutation throws <see cref="StoragePreparedMutationGoneException"/>.
+    /// </summary>
+    Task<InstanceMutationWithStorageMetadata> CommitPreparedInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageInstanceMutationCommitPreparedRequest commit,
+        StorageWritePreconditions preconditions,
+        CancellationToken cancellationToken = default
+    );
 }

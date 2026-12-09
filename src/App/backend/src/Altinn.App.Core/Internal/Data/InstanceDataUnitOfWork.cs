@@ -91,6 +91,11 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private bool _stagedCompleteConfirmation;
     private readonly Dictionary<string, string?> _stagedInstanceDataValues = new(StringComparer.Ordinal);
 
+    // The content a prepared mutation writes to each element whose content it changes, and the content the element had
+    // before.
+    private readonly Dictionary<Guid, (ReadOnlyMemory<byte>? Before, ReadOnlyMemory<byte> Written)> _preparedWrites =
+    [];
+
     // The instance as Storage last returned it. A save sends the data values and presentation texts the app has
     // changed on Instance since then.
     private byte[] _instanceSnapshot;
@@ -776,6 +781,259 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             expectedProcessStatus: null,
             CancellationToken.None
         );
+    }
+
+    /// <summary>
+    /// The content of the form data elements this unit of work changed, as it is now, by data element.
+    /// </summary>
+    internal Dictionary<Guid, ReadOnlyMemory<byte>> GetChangedFormData() =>
+        GetDataElementChanges(initializeAltinnRowId: false)
+            .FormDataChanges.Where(change => change is { Type: ChangeType.Updated, CurrentBinaryData: not null })
+            .ToDictionary(
+                change => change.DataElementIdentifier.Guid,
+                change => change.CurrentBinaryData.GetValueOrDefault()
+            );
+
+    /// <summary>
+    /// Prepares this unit of work's changes in Storage at the versions it read, with the token
+    /// <see cref="SaveChanges"/> would save them with, or does nothing and returns null when there are none. The unit
+    /// of work then holds the instance as the commit will leave it, with the written content in memory, since Storage
+    /// shows the prepared mutation to nobody until the app commits it. Its versions stay those the mutation was
+    /// prepared at, which the commit expects.
+    /// </summary>
+    internal async Task<PreparedInstanceMutation?> Prepare(CancellationToken cancellationToken)
+    {
+        ValidateCanSaveChangesOrThrow(workflowOwned: false);
+        DataElementChanges changes = GetDataElementChanges(initializeAltinnRowId: false);
+        AggregateMutationPlan mutationPlan = BuildAggregateMutationPlan(changes);
+        ApplyInstanceFieldChanges(mutationPlan.Request);
+        if (!mutationPlan.HasMutations)
+        {
+            return null;
+        }
+
+        if (_storageVersions.InstanceVersion is not { } instanceVersion)
+        {
+            throw new InvalidOperationException("A prepare requires the instance version the data was read at.");
+        }
+
+        StorageAuthenticationMethod authenticationMethod = ResolveAggregateAuthenticationMethod(
+            mutationPlan.AuthenticationMethods,
+            _defaultAuthenticationMethod
+        );
+
+        StorageInstanceMutationRequest request = mutationPlan.Request;
+        PreparedInstanceMutation prepared = await _mutationClient.PrepareInstanceMutation(
+            _instanceOwnerPartyId,
+            _instanceGuid,
+            new StorageInstanceMutationPrepareRequest
+            {
+                CreateDataElements = request.CreateDataElements,
+                UpdateDataElements = request.UpdateDataElements,
+                DeleteDataElements = request.DeleteDataElements,
+                DataValues = request.DataValues,
+                PresentationTexts = request.PresentationTexts,
+            },
+            mutationPlan.ContentParts,
+            authenticationMethod,
+            new StorageWritePreconditions(
+                ProcessStateVersion: _storageVersions.ProcessStateVersion,
+                InstanceVersion: instanceVersion
+            ),
+            cancellationToken
+        );
+
+        ApplyAggregateMutationResult(
+            changes,
+            mutationPlan,
+            new InstanceMutationWithStorageMetadata(prepared.Instance, _storageVersions, prepared.CreatedDataElementIds)
+        );
+
+        // Storage serves none of the content the prepared writes leave until the commit.
+        foreach (DataElementChange change in changes.AllChanges.Where(change => change.Type == ChangeType.Updated))
+        {
+            (ReadOnlyMemory<byte>? before, ReadOnlyMemory<byte> written) = change switch
+            {
+                BinaryDataChange binaryDataChange => (
+                    binaryDataChange.PreviousBinaryData,
+                    binaryDataChange.CurrentBinaryData
+                ),
+                FormDataChange { CurrentBinaryData: { } currentBinaryData } formDataChange => (
+                    formDataChange.PreviousBinaryData,
+                    currentBinaryData
+                ),
+                _ => throw new UnreachableException("An updated change must be a form or binary data change"),
+            };
+            _binaryCache.Set(change.DataElementIdentifier, written);
+            _preparedWrites[change.DataElementIdentifier.Guid] = (before, written);
+        }
+
+        ClearTrackedChanges();
+        return prepared;
+    }
+
+    /// <summary>
+    /// Discards a mutation this unit of work prepared, as the app that owns the instance, whoever prepared it.
+    /// </summary>
+    internal Task DiscardPrepared(Guid preparedMutationId, CancellationToken cancellationToken) =>
+        _mutationClient.DiscardPreparedInstanceMutation(
+            _instanceOwnerPartyId,
+            _instanceGuid,
+            preparedMutationId,
+            StorageAuthenticationMethod.ServiceOwner(),
+            cancellationToken
+        );
+
+    /// <summary>
+    /// A unit of work over the instance as this one's prepared mutation leaves it, but with the form data as the user
+    /// has it: as <paramref name="changedFormData"/> holds it, by data element, for the elements the request changed
+    /// before a cleanup did, and as Storage has it for the others. Validators read it, so that their issues point into
+    /// the user's copy of the data.
+    /// </summary>
+    internal InstanceDataUnitOfWork CreateUserView(IReadOnlyDictionary<Guid, ReadOnlyMemory<byte>> changedFormData)
+    {
+        InstanceDataUnitOfWork view = CopyWith(authenticationMethod: null, _language);
+        foreach ((Guid dataElementId, (ReadOnlyMemory<byte>? before, ReadOnlyMemory<byte> written)) in _preparedWrites)
+        {
+            var identifier = new DataElementIdentifier(dataElementId);
+            if (this.GetDataType(identifier).AppLogic?.ClassRef is null)
+            {
+                continue;
+            }
+
+            ReadOnlyMemory<byte> shown = changedFormData.TryGetValue(dataElementId, out ReadOnlyMemory<byte> changed)
+                ? changed
+                : before ?? written;
+            if (shown.Span.SequenceEqual(written.Span))
+            {
+                continue;
+            }
+
+            view._formDataCache.Remove(identifier);
+            view._binaryCache.Set(identifier, shown);
+        }
+
+        return view;
+    }
+
+    /// <summary>
+    /// A unit of work over the data this one holds, which reads as <paramref name="authenticationMethod"/>, or as this
+    /// one does when null, and evaluates in <paramref name="language"/>. It starts from what this one holds in memory,
+    /// such as a prepared mutation that Storage shows nobody yet.
+    /// </summary>
+    internal InstanceDataUnitOfWork CopyWith(StorageAuthenticationMethod? authenticationMethod, string? language)
+    {
+        if (
+            !_changesForCreation.IsEmpty
+            || !_changesForDeletion.IsEmpty
+            || !_changesForBinaryUpdate.IsEmpty
+            || _stagedProcessStateChange is not null
+            || _stagedProcessingRelease
+            || _stagedInstanceDeletion
+            || _stagedCompleteConfirmation
+            || _stagedInstanceDataValues.Count > 0
+        )
+        {
+            throw new InvalidOperationException("A unit of work with unsaved changes cannot be copied.");
+        }
+
+        var copy = new InstanceDataUnitOfWork(
+            JsonSerializer.Deserialize<Instance>(JsonSerializer.SerializeToUtf8Bytes(_instance))
+                ?? throw new InvalidOperationException("The instance could not be copied."),
+            _storageVersions,
+            _dataClient,
+            _mutationClient,
+            _instanceClient,
+            _appMetadata,
+            _translationService,
+            _modelSerializationService,
+            _appResources,
+            _frontEndSettings,
+            _taskId,
+            language,
+            _telemetry,
+            _readsCapturedBlobVersions
+        );
+        if (authenticationMethod is null)
+        {
+            foreach ((DataType dataType, StorageAuthenticationMethod method) in _authenticationMethodOverrides)
+            {
+                copy.OverrideAuthenticationMethod(dataType, method);
+            }
+        }
+        else
+        {
+            copy.UseAuthenticationForAllDataTypes(authenticationMethod);
+        }
+
+        _formDataCache.CopyTo(copy._formDataCache);
+        _binaryCache.CopyTo(copy._binaryCache);
+        return copy;
+    }
+
+    /// <summary>
+    /// Takes on the instance and versions Storage has now, after something other than this unit of work wrote to it,
+    /// as an action can through the Storage clients. The changes the unit of work holds stay, and it reads again what
+    /// changed in Storage since it read it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">when the unit of work changed an element that also changed in
+    /// Storage</exception>
+    internal void AdoptStorageState(InstanceWithStorageMetadata current)
+    {
+        HashSet<Guid> changed = GetDataElementChanges(initializeAltinnRowId: false)
+            .AllChanges.Select(change => change.DataElementIdentifier.Guid)
+            .ToHashSet();
+        (Dictionary<string, string?> dataValues, Dictionary<string, string?> presentationTexts) =
+            GetInstanceFieldChanges();
+        Dictionary<string, string?> readBlobVersionIds = Instance.Data.ToDictionary<DataElement, string, string?>(
+            dataElement => dataElement.Id,
+            dataElement => dataElement.BlobVersionId
+        );
+
+        ApplyInstanceSnapshot(current.Instance);
+        _storageVersions = current.Metadata;
+        foreach ((string dataElementId, string? blobVersionId) in readBlobVersionIds)
+        {
+            DataElement? now = Instance.Data.Find(dataElement => dataElement.Id == dataElementId);
+            if (now is not null && StringComparer.Ordinal.Equals(now.BlobVersionId, blobVersionId))
+            {
+                continue;
+            }
+
+            var identifier = new DataElementIdentifier(dataElementId);
+            if (changed.Contains(identifier.Guid))
+            {
+                throw new InvalidOperationException(
+                    $"Data element {dataElementId} was changed both through the data mutator and in Storage directly."
+                );
+            }
+
+            _formDataCache.Remove(identifier);
+            _binaryCache.Remove(identifier);
+        }
+
+        // The instance's data values and presentation texts are changed on the instance itself.
+        foreach ((string key, string? value) in dataValues)
+        {
+            SetOrRemove(_instance.DataValues ??= [], key, value);
+        }
+
+        foreach ((string key, string? value) in presentationTexts)
+        {
+            SetOrRemove(_instance.PresentationTexts ??= [], key, value);
+        }
+
+        static void SetOrRemove(Dictionary<string, string> values, string key, string? value)
+        {
+            if (value is null)
+            {
+                values.Remove(key);
+            }
+            else
+            {
+                values[key] = value;
+            }
+        }
     }
 
     internal async Task<WorkflowAggregateSaveOutcome> SaveWorkflowOwnedAggregate(

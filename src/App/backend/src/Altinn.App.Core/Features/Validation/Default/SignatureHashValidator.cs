@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using Altinn.App.Core.Features.Signing.Models;
 using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Internal.App;
-using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
@@ -15,12 +14,12 @@ using Microsoft.Extensions.Logging;
 namespace Altinn.App.Core.Features.Validation.Default;
 
 /// <summary>
-/// Validates that signature hashes are still valid.
+/// Validates that signature hashes are still valid. It reads the data through the data accessor, which in
+/// <c>process/next</c> holds what Storage does not show yet.
 /// </summary>
 internal sealed class SignatureHashValidator(
     ISigningService signingService,
     IProcessReader processReader,
-    IDataClient dataClient,
     IAppMetadata appMetadata,
     IHttpContextAccessor httpContextAccessor,
     ILogger<SignatureHashValidator> logger
@@ -83,9 +82,8 @@ internal sealed class SignatureHashValidator(
             {
                 ValidationIssue? validationIssue = await ValidateDataElementSignature(
                     dataElementSignature,
-                    instance,
-                    applicationMetadata,
-                    cancellationToken
+                    dataAccessor,
+                    applicationMetadata
                 );
 
                 if (validationIssue != null)
@@ -102,24 +100,26 @@ internal sealed class SignatureHashValidator(
 
     private async Task<ValidationIssue?> ValidateDataElementSignature(
         SignDocument.DataElementSignature dataElementSignature,
-        Instance instance,
-        ApplicationMetadata applicationMetadata,
-        CancellationToken cancellationToken
+        IInstanceDataAccessor dataAccessor,
+        ApplicationMetadata applicationMetadata
     )
     {
-        var instanceIdentifier = new InstanceIdentifier(instance);
+        Instance instance = dataAccessor.Instance;
+        DataType dataType = GetDataType(applicationMetadata, instance, dataElementSignature.DataElementId);
+        // The user may not be allowed to read a data type with a read action of its own, so it is read as the service
+        // owner, as it always was here.
+        if (
+            !string.IsNullOrEmpty(dataType.ActionRequiredToRead)
+            && !dataAccessor.AuthenticationMethodOverrides.ContainsKey(dataType)
+        )
+        {
+            dataAccessor.OverrideAuthenticationMethod(dataType, StorageAuthenticationMethod.ServiceOwner());
+        }
 
-        await using Stream dataStream = await dataClient.GetBinaryDataStream(
-            instanceIdentifier.InstanceOwnerPartyId,
-            instanceIdentifier.InstanceGuid,
-            Guid.Parse(dataElementSignature.DataElementId),
-            HasRestrictedRead(applicationMetadata, instance, dataElementSignature.DataElementId)
-                ? StorageAuthenticationMethod.ServiceOwner()
-                : null,
-            cancellationToken: cancellationToken
+        ReadOnlyMemory<byte> data = await dataAccessor.GetBinaryData(
+            new DataElementIdentifier(dataElementSignature.DataElementId)
         );
-
-        string sha256Hash = await GenerateSha256Hash(dataStream);
+        string sha256Hash = FormatShaDigest(SHA256.HashData(data.Span));
 
         if (sha256Hash != dataElementSignature.Sha256Hash)
         {
@@ -142,7 +142,7 @@ internal sealed class SignatureHashValidator(
         return null;
     }
 
-    private static bool HasRestrictedRead(
+    private static DataType GetDataType(
         ApplicationMetadata applicationMetadata,
         Instance instance,
         string dataElementId
@@ -150,23 +150,10 @@ internal sealed class SignatureHashValidator(
     {
         DataElement? dataElement = instance.Data.FirstOrDefault(de => de.Id == dataElementId);
         string? dataTypeId = dataElement?.DataType;
-        DataType? dataType = applicationMetadata.DataTypes.FirstOrDefault(dt => dt.Id == dataTypeId);
-
-        if (dataType == null)
-        {
-            throw new ApplicationConfigException(
+        return applicationMetadata.DataTypes.FirstOrDefault(dt => dt.Id == dataTypeId)
+            ?? throw new ApplicationConfigException(
                 $"Unable to find data type {dataTypeId} for data element {dataElementId} in applicationmetadata.json."
             );
-        }
-
-        return !string.IsNullOrEmpty(dataType.ActionRequiredToRead);
-    }
-
-    private static async Task<string> GenerateSha256Hash(Stream stream)
-    {
-        using var sha256 = SHA256.Create();
-        byte[] digest = await sha256.ComputeHashAsync(stream);
-        return FormatShaDigest(digest);
     }
 
     /// <summary>

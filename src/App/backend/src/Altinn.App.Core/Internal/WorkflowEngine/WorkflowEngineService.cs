@@ -94,6 +94,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         StorageVersionMetadata instanceVersions,
         string state,
         ProcessStateChange processStateChange,
+        TransitionCommit commit,
         string? language,
         CancellationToken cancellationToken = default
     ) =>
@@ -105,7 +106,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                     processStateChange,
                     state,
                     CreateProcessNextIdempotencyKey(instance, instanceVersions),
-                    language
+                    language,
+                    commit
                 ),
             cancellationToken
         );
@@ -185,6 +187,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         string state,
         Actor actor,
         string? idempotencyKey = null,
+        bool requestFinalizedTask = false,
         CancellationToken cancellationToken = default
     ) =>
         EnqueueDependentWorkflow(
@@ -195,6 +198,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             state,
             actor,
             idempotencyKey,
+            requestFinalizedTask,
             cancellationToken
         );
 
@@ -338,6 +342,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         string state,
         Actor actor,
         string? idempotencyKey,
+        bool requestFinalizedTask,
         CancellationToken cancellationToken
     )
     {
@@ -347,7 +352,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             state,
             actor,
             [WorkflowRef.FromDatabaseId(dependsOnWorkflowId)],
-            idempotencyKey ?? CreateDependentWorkflowIdempotencyKey(dependsOnWorkflowId)
+            idempotencyKey ?? CreateDependentWorkflowIdempotencyKey(dependsOnWorkflowId),
+            requestFinalizedTask
         );
         try
         {

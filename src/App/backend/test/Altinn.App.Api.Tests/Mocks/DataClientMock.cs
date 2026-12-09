@@ -676,13 +676,202 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
         return element;
     }
 
-    async Task<InstanceMutationWithStorageMetadata> IInstanceMutationClient.CommitInstanceMutationWithStorageMetadata(
+    Task<InstanceMutationWithStorageMetadata> IInstanceMutationClient.CommitInstanceMutationWithStorageMetadata(
         int instanceOwnerPartyId,
         Guid instanceGuid,
         StorageInstanceMutationRequest mutation,
         IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
         StorageAuthenticationMethod? authenticationMethod,
         StorageWritePreconditions? preconditions,
+        CancellationToken cancellationToken
+    ) =>
+        ApplyMutation(
+            instanceOwnerPartyId,
+            instanceGuid,
+            mutation,
+            contentParts,
+            preconditions,
+            createdDataElementIds: null,
+            cancellationToken
+        );
+
+    // The mutations prepared in this fake Storage, until a commit applies them. Static, since the fake is transient.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, PreparedMutation> _prepared =
+        new();
+
+    private sealed record PreparedMutation(
+        InstanceIdentifier Instance,
+        StorageInstanceMutationRequest Mutation,
+        Dictionary<string, StorageInstanceMutationContent> ContentParts,
+        List<Guid> CreatedDataElementIds
+    );
+
+    async Task<PreparedInstanceMutation> IInstanceMutationClient.PrepareInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageInstanceMutationPrepareRequest prepare,
+        IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
+        StorageAuthenticationMethod authenticationMethod,
+        StorageWritePreconditions preconditions,
+        CancellationToken cancellationToken
+    )
+    {
+        var instanceIdentifier = new InstanceIdentifier(instanceOwnerPartyId, instanceGuid);
+        var mutation = new StorageInstanceMutationRequest();
+        mutation.CreateDataElements.AddRange(prepare.CreateDataElements);
+        mutation.UpdateDataElements.AddRange(prepare.UpdateDataElements);
+        mutation.DeleteDataElements.AddRange(prepare.DeleteDataElements);
+        foreach ((string key, string? value) in prepare.DataValues)
+        {
+            mutation.DataValues[key] = value;
+        }
+
+        foreach ((string key, string? value) in prepare.PresentationTexts)
+        {
+            mutation.PresentationTexts[key] = value;
+        }
+
+        _storageMetadata.ValidateAggregatePreconditions(instanceIdentifier, mutation, preconditions);
+
+        // The instance as the commit will leave it; nothing is written until then.
+        (string org, string app) = GetInstanceOrgApp(instanceIdentifier);
+        Instance instance = await InstanceClientMockSi.ReadJsonFile<Instance>(
+            TestData.GetInstancePath(org, app, instanceOwnerPartyId, instanceGuid),
+            cancellationToken
+        );
+        instance.Data =
+        [
+            .. (await GetDataElements(org, app, instanceOwnerPartyId, instanceGuid, cancellationToken)).DistinctBy(
+                dataElement => dataElement.Id
+            ),
+        ];
+        List<Guid> createdDataElementIds = [];
+        foreach (StorageInstanceMutationCreateDataElement create in mutation.CreateDataElements)
+        {
+            Guid dataGuid = Guid.NewGuid();
+            createdDataElementIds.Add(dataGuid);
+            StorageInstanceMutationContent content = contentParts[create.ContentPartName];
+            instance.Data.Add(
+                new DataElement
+                {
+                    Id = dataGuid.ToString(),
+                    InstanceGuid = instanceGuid.ToString(),
+                    DataType = create.DataType,
+                    ContentType = create.ContentType ?? content.ContentType,
+                    Filename = create.Filename ?? content.Filename,
+                    Size = content.Bytes.Length,
+                }
+            );
+        }
+
+        foreach (StorageInstanceMutationUpdateDataElement update in mutation.UpdateDataElements)
+        {
+            if (instance.Data.Find(element => element.Id == update.DataElementId.ToString()) is { } dataElement)
+            {
+                dataElement.Size = contentParts[update.ContentPartName].Bytes.Length;
+            }
+        }
+
+        instance.Data.RemoveAll(element =>
+            mutation.DeleteDataElements.Exists(delete => delete.DataElementId.ToString() == element.Id)
+        );
+        // The blob versions the commit gives the elements, as Storage stages a prepare's blobs.
+        foreach (DataElement dataElement in instance.Data)
+        {
+            Guid dataGuid = Guid.Parse(dataElement.Id);
+            dataElement.BlobVersionId =
+                createdDataElementIds.Contains(dataGuid)
+                || mutation.UpdateDataElements.Exists(update => update.DataElementId == dataGuid)
+                    ? _storageMetadata.GetNextDataElementBlobVersionId(instanceIdentifier, dataGuid)
+                    : _storageMetadata.GetDataElementBlobVersionId(instanceIdentifier, dataGuid);
+        }
+        ApplyStringDictionaryUpdates(instance.DataValues, mutation.DataValues, values => instance.DataValues = values);
+        ApplyStringDictionaryUpdates(
+            instance.PresentationTexts,
+            mutation.PresentationTexts,
+            values => instance.PresentationTexts = values
+        );
+
+        Guid id = Guid.NewGuid();
+        _prepared[id] = new PreparedMutation(
+            instanceIdentifier,
+            mutation,
+            new Dictionary<string, StorageInstanceMutationContent>(contentParts, StringComparer.Ordinal),
+            createdDataElementIds
+        );
+        return new PreparedInstanceMutation(id, DateTimeOffset.UtcNow.AddMinutes(2), instance, createdDataElementIds);
+    }
+
+    Task IInstanceMutationClient.DiscardPreparedInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        Guid preparedMutationId,
+        StorageAuthenticationMethod authenticationMethod,
+        CancellationToken cancellationToken
+    )
+    {
+        _prepared.TryRemove(preparedMutationId, out _);
+        return Task.CompletedTask;
+    }
+
+    async Task<InstanceMutationWithStorageMetadata> IInstanceMutationClient.CommitPreparedInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageInstanceMutationCommitPreparedRequest commit,
+        StorageWritePreconditions preconditions,
+        CancellationToken cancellationToken
+    )
+    {
+        var instanceIdentifier = new InstanceIdentifier(instanceOwnerPartyId, instanceGuid);
+        if (
+            !_prepared.TryRemove(commit.CommitPrepared.Id, out PreparedMutation? prepared)
+            || prepared.Instance.GetInstanceId() != instanceIdentifier.GetInstanceId()
+        )
+        {
+            using var response = new HttpResponseMessage(HttpStatusCode.NotFound)
+            {
+                Content = new StringContent(
+                    """{"type":"prepared_mutation_not_found"}""",
+                    System.Text.Encoding.UTF8,
+                    "application/problem+json"
+                ),
+            };
+            throw await StoragePreparedMutationGoneException.TryCreate(response, cancellationToken)
+                ?? throw new UnreachableException("The response names a prepared mutation that is gone.");
+        }
+
+        StorageInstanceMutationRequest mutation = prepared.Mutation;
+        mutation.ExpectedProcessStatus = commit.ExpectedProcessStatus;
+        if (commit.CommitPrepared.ProcessStatus is { } processStatus)
+        {
+            (string org, string app) = GetInstanceOrgApp(instanceIdentifier);
+            Instance current = await InstanceClientMockSi.ReadJsonFile<Instance>(
+                TestData.GetInstancePath(org, app, instanceOwnerPartyId, instanceGuid),
+                cancellationToken
+            );
+            ProcessState claimed = current.Process.Copy();
+            claimed.Status = processStatus;
+            mutation.ProcessState = new StorageInstanceMutationProcessStateUpdate { State = claimed, Events = [] };
+        }
+
+        return await ApplyMutation(
+            instanceOwnerPartyId,
+            instanceGuid,
+            mutation,
+            prepared.ContentParts,
+            preconditions,
+            prepared.CreatedDataElementIds,
+            cancellationToken
+        );
+    }
+
+    private async Task<InstanceMutationWithStorageMetadata> ApplyMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageInstanceMutationRequest mutation,
+        IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
+        StorageWritePreconditions? preconditions,
+        IReadOnlyList<Guid>? createdDataElementIds,
         CancellationToken cancellationToken
     )
     {
@@ -702,12 +891,12 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
 
         HashSet<Guid> changedDataElementIds = [];
         HashSet<Guid> deletedDataElementIds = [];
-        List<Guid> createdDataElementIds = [];
+        List<Guid> createdIds = [];
 
         foreach (StorageInstanceMutationCreateDataElement create in mutation.CreateDataElements)
         {
-            Guid dataGuid = Guid.NewGuid();
-            createdDataElementIds.Add(dataGuid);
+            Guid dataGuid = createdDataElementIds?[createdIds.Count] ?? Guid.NewGuid();
+            createdIds.Add(dataGuid);
             StorageInstanceMutationContent content = contentParts[create.ContentPartName];
             await WriteDataBlob(
                 org,
@@ -842,7 +1031,7 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
             );
         }
 
-        return new InstanceMutationWithStorageMetadata(instance, versions, createdDataElementIds);
+        return new InstanceMutationWithStorageMetadata(instance, versions, createdIds);
     }
 
     private static async Task WriteDataBlob(

@@ -53,7 +53,8 @@ public sealed partial class ProcessEngineTest
 
         ProcessStateChange change = await PrepareProcessNext(fixture, instance, action);
 
-        Assert.Same(sourceTask, change.OldProcessState?.CurrentTask);
+        // The gateways read a copy of the instance, so the transition holds a copy of the source task.
+        Assert.Equivalent(sourceTask, change.OldProcessState?.CurrentTask, strict: true);
         ProcessState target = Assert.IsType<ProcessState>(change.NewProcessState);
         Assert.Equal(source.Started, target.Started);
         Assert.Equal(source.StartEvent, target.StartEvent);
@@ -74,7 +75,7 @@ public sealed partial class ProcessEngineTest
             new[] { leaveEvent.ToString(), nameof(InstanceEventType.process_StartTask) },
             events.Select(e => e.EventType)
         );
-        Assert.Same(sourceTask, events[0].ProcessInfo.CurrentTask);
+        Assert.Same(change.OldProcessState?.CurrentTask, events[0].ProcessInfo.CurrentTask);
         Assert.Same(target, events[1].ProcessInfo);
         Assert.All(
             change.Events,
@@ -235,6 +236,7 @@ public sealed partial class ProcessEngineTest
                     "state",
                     actor,
                     "continuation-key",
+                    false,
                     It.IsAny<CancellationToken>()
                 )
             )

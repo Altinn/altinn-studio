@@ -61,6 +61,23 @@ internal sealed class DataElementCache<T>
         return false;
     }
 
+    /// <summary>
+    /// Sets every value this cache holds in <paramref name="target"/>, leaving out those still being read.
+    /// </summary>
+    public void CopyTo(DataElementCache<T> target)
+    {
+        lock (_cache)
+        {
+            foreach (DataElementIdentifier key in _keys)
+            {
+                if (_cache[key.Guid] is { IsCompletedSuccessfully: true } value)
+                {
+                    target.Set(key, value.Result);
+                }
+            }
+        }
+    }
+
     public void Clear()
     {
         lock (_cache)

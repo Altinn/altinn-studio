@@ -34,6 +34,82 @@ internal sealed class StorageInstanceMutationRequest
     public StorageInstanceMutationProcessStateUpdate? ProcessState { get; set; }
 }
 
+/// <summary>
+/// The body of a prepare: an aggregate mutation's data writes. Storage stages them under the caller's token, and
+/// commits nothing until the app commits them.
+/// </summary>
+internal sealed class StorageInstanceMutationPrepareRequest
+{
+    [JsonProperty(PropertyName = "createDataElements")]
+    public required List<StorageInstanceMutationCreateDataElement> CreateDataElements { get; init; }
+
+    [JsonProperty(PropertyName = "updateDataElements")]
+    public required List<StorageInstanceMutationUpdateDataElement> UpdateDataElements { get; init; }
+
+    [JsonProperty(PropertyName = "deleteDataElements")]
+    public required List<StorageInstanceMutationDeleteDataElement> DeleteDataElements { get; init; }
+
+    [JsonProperty(PropertyName = "dataValues")]
+    public required Dictionary<string, string?> DataValues { get; init; }
+
+    [JsonProperty(PropertyName = "presentationTexts")]
+    public required Dictionary<string, string?> PresentationTexts { get; init; }
+}
+
+internal sealed class StorageInstanceMutationPrepareResponse
+{
+    [JsonProperty(PropertyName = "id")]
+    public Guid? Id { get; init; }
+
+    [JsonProperty(PropertyName = "expires")]
+    public DateTimeOffset? Expires { get; init; }
+
+    [JsonProperty(PropertyName = "createdDataElementIds")]
+    public List<Guid>? CreatedDataElementIds { get; init; }
+
+    [JsonProperty(PropertyName = "instance")]
+    public Instance? Instance { get; init; }
+}
+
+/// <summary>
+/// The body of the commit of a prepared mutation. It carries nothing else, so a Storage without prepared mutations
+/// sees a request without operations and commits nothing.
+/// </summary>
+internal sealed class StorageInstanceMutationCommitPreparedRequest
+{
+    [JsonProperty(PropertyName = "expectedProcessStatus")]
+    public required ProcessStatus ExpectedProcessStatus { get; init; }
+
+    [JsonProperty(PropertyName = "commitPrepared")]
+    public required StorageInstanceMutationCommitPrepared CommitPrepared { get; init; }
+}
+
+internal sealed class StorageInstanceMutationCommitPrepared
+{
+    [JsonProperty(PropertyName = "id")]
+    public required Guid Id { get; init; }
+
+    /// <summary>
+    /// The processing claim: Storage writes the instance's current process with this status, and nothing else.
+    /// </summary>
+    [JsonProperty(PropertyName = "processStatus", NullValueHandling = NullValueHandling.Ignore)]
+    public ProcessStatus? ProcessStatus { get; init; }
+}
+
+/// <summary>
+/// A mutation Storage has prepared and keeps until <see cref="Expires"/>, which nobody sees until it is committed.
+/// </summary>
+/// <param name="Id">The prepared mutation's id, which the commit and the discard name.</param>
+/// <param name="Expires">When Storage removes the prepared mutation.</param>
+/// <param name="Instance">The instance as the commit will leave it, apart from the claim's process status.</param>
+/// <param name="CreatedDataElementIds">The ids of the prepared creates, in their order.</param>
+internal sealed record PreparedInstanceMutation(
+    Guid Id,
+    DateTimeOffset Expires,
+    Instance Instance,
+    IReadOnlyList<Guid> CreatedDataElementIds
+);
+
 internal sealed class StorageInstanceMutationCreateDataElement
 {
     [JsonProperty(PropertyName = "dataType")]
