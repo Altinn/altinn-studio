@@ -66,8 +66,8 @@ commits it with its claim.
    instance unread.
 4. The validators see the form data as the user has it, with the instance as the prepare leaves it. The cleanup deletes
    hidden repeating-group rows, so an issue path into the final data would point at another row in the user's copy.
-   The gateways read the same view, as the service owner. When validation fails, or the transition cannot be computed,
-   the request discards the prepared mutation, so nothing anyone sees has changed.
+   The gateways read the same view, as the service owner. When validation fails, or anything else stops the request
+   before it enqueues the acquire, the request discards the prepared mutation, so nothing anyone sees has changed.
 5. The acquire commits the prepared mutation together with its claim, or claims alone when nothing was prepared. The
    workflow goes on from the data as the commit leaves it.
 
