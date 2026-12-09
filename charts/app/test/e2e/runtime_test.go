@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -351,13 +352,18 @@ func TestZeroReplicas(t *testing.T) {
 
 // Both kinds of image an app on runtime version 9 has start on version 9's setup, as a non-root user with a read-only
 // root file system and no capabilities: Microsoft's Alpine image with the user dotnet, which the v9 previews have, and
-// Microsoft's Chiseled image. Each stand-in is ready only once it has written a temporary file and a key.
+// Microsoft's Chiseled image. Each stand-in is ready only once it has written a temporary file and a key. The app spec
+// gives limits, which the kernel enforces on the container.
 func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
 	for _, kind := range []string{"alpine", "chiseled"} {
 		t.Run(kind, func(t *testing.T) {
 			c, chart := alongside(t, kind)
 			release := c.release("runtime-version-9")
-			helmRelease := c.renderedWithImage(t, c.fixtures["runtime-version-9"].In("at22"), c.dotnetImages[kind])
+			app := c.fixtures["runtime-version-9"].In("at22")
+			app.ImageLabels = maps.Clone(app.ImageLabels)
+			app.ImageLabels["studio.altinn.app.spec"] = `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":` +
+				`{"vertical":{"fixed":{"requests":{"cpu":"100m"},"limits":{"cpu":"500m","memory":"512Mi"}}}}}}`
+			helmRelease := c.renderedWithImage(t, app, c.dotnetImages[kind])
 			c.apply(t, helmReleases, helmRelease)
 			t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
 			c.runtimeVersion9(t, release)
@@ -391,6 +397,11 @@ type standInReport struct {
 			Writable bool   `json:"writable"`
 		} `json:"writes"`
 	} `json:"identity"`
+	Resources struct {
+		CPUMax         string `json:"cpuMax"`
+		MemoryMax      string `json:"memoryMax"`
+		ProcessorCount int    `json:"processorCount"`
+	} `json:"resources"`
 }
 
 // reportsWhatItGot fails the test unless the stand-in's report shows what version 9's setup gives it, as it shows it
@@ -459,5 +470,12 @@ func (c *cluster) reportsWhatItGot(t *testing.T, release string) {
 		if write.Writable != write.Expected {
 			t.Errorf("%s is writable: %t", write.What, write.Writable)
 		}
+	}
+
+	// Half a CPU in each 100 ms period, and 512 MiB. .NET rounds the half up to one processor.
+	resources := report.Resources
+	if resources.CPUMax != "50000 100000" || resources.MemoryMax != "536870912" || resources.ProcessorCount != 1 {
+		t.Errorf("the app has cpu.max %q, memory.max %q and %d processors, not the limits of half a CPU and 512Mi",
+			resources.CPUMax, resources.MemoryMax, resources.ProcessorCount)
 	}
 }

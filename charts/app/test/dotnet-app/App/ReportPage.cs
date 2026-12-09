@@ -102,6 +102,25 @@ public static class ReportPage
             )
         );
 
+        Resources resources = report.Resources;
+        Section(
+            html,
+            "Resources",
+            ["", "Value", "Read as"],
+            [
+                ["cpu.max, from the CPU limit", E(resources.CpuMax), E(Cpus(resources.CpuMax))],
+                ["cpu.weight, from the CPU request", E(resources.CpuWeight), ""],
+                ["memory.max, from the memory limit", E(resources.MemoryMax), E(Mebibytes(resources.MemoryMax))],
+                ["memory.current", E(resources.MemoryCurrent), E(Mebibytes(resources.MemoryCurrent))],
+                ["Processors .NET sees", resources.ProcessorCount.ToString(), ""],
+                [
+                    "Memory the garbage collector may use",
+                    resources.GcMemoryLimit.ToString(),
+                    E(Mebibytes(resources.GcMemoryLimit.ToString())),
+                ],
+            ]
+        );
+
         Section(
             html,
             "Calls to the platform",
@@ -152,6 +171,24 @@ public static class ReportPage
 
         html.Append("</tbody></table></div>");
     }
+
+    // cpu.max is the time the container may run in each period, or max, both in microseconds.
+    private static string Cpus(string? max) =>
+        max?.Split(' ') switch
+        {
+            ["max", _] => "no limit",
+            [var quota, var period] when long.TryParse(quota, out long q) && long.TryParse(period, out long p) =>
+                $"{(double)q / p:0.###} CPU",
+            _ => "",
+        };
+
+    private static string Mebibytes(string? bytes) =>
+        bytes switch
+        {
+            "max" => "no limit",
+            _ when long.TryParse(bytes, out long b) => $"{b / 1048576.0:0.#} MiB",
+            _ => "",
+        };
 
     private static string E(string? text) => WebUtility.HtmlEncode(text ?? "");
 

@@ -16,6 +16,7 @@ public sealed record Report(
     IReadOnlyList<string> OtherEnvironmentVariables,
     RuntimeDirectory RuntimeDirectory,
     Identity Identity,
+    Resources Resources,
     IReadOnlyList<PlatformCall> PlatformCalls
 )
 {
@@ -61,6 +62,7 @@ public sealed record Report(
             [.. environment.Keys.Except(StartupValueNames).Order(StringComparer.Ordinal)],
             directory,
             Identity.Read(keys),
+            Resources.Read(),
             await CallPlatform(org, app, directory.RuntimeConfiguration, client, cancellationToken)
         );
     }
@@ -361,6 +363,37 @@ public sealed record WriteCheck(string What, string Directory, bool Expected, bo
         {
             return new WriteCheck(what, directory, writable, false, e.Message);
         }
+    }
+}
+
+/// <summary>
+/// The container's CPU and memory, as the kernel enforces them on its cgroup and as .NET sizes itself to them. The
+/// kubelet sets cpu.max and memory.max from the limits, and cpu.weight from the CPU request. The memory request sets
+/// nothing in the cgroup. A value is null where the file is missing, as outside cgroup v2.
+/// </summary>
+public sealed record Resources(
+    string? CpuMax,
+    string? CpuWeight,
+    string? MemoryMax,
+    string? MemoryCurrent,
+    int ProcessorCount,
+    long GcMemoryLimit
+)
+{
+    public static Resources Read() =>
+        new(
+            Cgroup("cpu.max"),
+            Cgroup("cpu.weight"),
+            Cgroup("memory.max"),
+            Cgroup("memory.current"),
+            Environment.ProcessorCount,
+            GC.GetGCMemoryInfo().TotalAvailableMemoryBytes
+        );
+
+    private static string? Cgroup(string file)
+    {
+        string path = Path.Combine("/sys/fs/cgroup", file);
+        return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
     }
 }
 
