@@ -10,7 +10,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </summary>
 internal sealed class CompanionPackageMigration
 {
-    /// <summary>Each package, and its first release that works with the Altinn.App version the upgrade sets.</summary>
+    /// <summary>
+    /// Each package, and its first release that works with the Altinn.App version the upgrade sets. Altinn.App.Api.targets
+    /// fails the build of an app on an earlier release, so a raised minimum belongs there too.
+    /// </summary>
     internal static readonly IReadOnlyList<(string Id, NuGetVersion Minimum)> Packages =
     [
         // 9.0.0-preview.1 implements IAppOptionsProvider as it was before Altinn.App.Core 9.0.0-preview.8.

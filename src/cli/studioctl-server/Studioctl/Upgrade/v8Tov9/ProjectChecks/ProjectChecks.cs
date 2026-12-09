@@ -120,8 +120,9 @@ internal sealed class ProjectChecks
     }
 
     /// <summary>
-    /// The <c>Version</c> of each <c>PackageReference</c> to <paramref name="packageId"/> in the project file, also inside
-    /// a <c>Choose</c>, or null for a reference without one, as under central package management.
+    /// The <c>Version</c> of each <c>PackageReference</c> that includes <paramref name="packageId"/>, or updates its
+    /// version, in the project file, also inside a <c>Choose</c>. It is null for an <c>Include</c> without one, as under
+    /// central package management. An <c>Update</c> without a <c>Version</c> changes other metadata and is left out.
     /// </summary>
     public IReadOnlyList<string?> PackageReferenceVersions(string packageId) => PackageVersions(_doc, packageId);
 
@@ -133,6 +134,10 @@ internal sealed class ProjectChecks
         (document?.Descendants("PackageReference") ?? [])
             .Where(reference =>
                 string.Equals(reference.Attribute("Include")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
+                || (
+                    string.Equals(reference.Attribute("Update")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
+                    && reference.Attribute("Version") is not null
+                )
             )
             .Select(reference => reference.Attribute("Version")?.Value)
             .ToList();

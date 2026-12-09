@@ -246,4 +246,49 @@ public sealed class CompanionPackageMigrationTests : IDisposable
             StringComparison.Ordinal
         );
     }
+
+    [Fact]
+    public async Task UpdateInTheProjectThatOverridesTheInheritedVersionIsMoved()
+    {
+        _app.Write(
+            "Directory.Build.props",
+            "<Project><ItemGroup><PackageReference Include=\"Altinn.Codelists\" Version=\"9.0.0-preview.2\" /></ItemGroup></Project>"
+        );
+        var project = WriteProject("<PackageReference Update=\"Altinn.Codelists\" Version=\"8.0.3\" />");
+
+        var result = await Migrate(project);
+
+        Assert.Equal(
+            LatestCodelists,
+            XDocument
+                .Parse(_app.Read("App.csproj"))
+                .Descendants("PackageReference")
+                .Single(reference => reference.Attribute("Update")?.Value == "Altinn.Codelists")
+                .Attribute("Version")
+                ?.Value
+        );
+        Assert.Contains(
+            new UpgradeMessage($"Altinn.Codelists moved from 8.0.3 to {LatestCodelists}", UpgradeMessageStatus.Ok),
+            result.Messages
+        );
+        Assert.False(result.RequiresManualFollowUp);
+    }
+
+    [Fact]
+    public async Task UpdateWithoutAVersionIsNotAVersion()
+    {
+        _app.Write(
+            "Directory.Build.props",
+            "<Project><ItemGroup><PackageReference Include=\"Altinn.Codelists\" Version=\"9.0.0-preview.2\" /></ItemGroup></Project>"
+        );
+        var project = WriteProject("<PackageReference Update=\"Altinn.Codelists\" PrivateAssets=\"all\" />");
+
+        var result = await Migrate(project);
+
+        Assert.Empty(_lookups);
+        Assert.Equal(
+            [new UpgradeMessage("Altinn.Codelists is already on 9.0.0-preview.2", UpgradeMessageStatus.Skip)],
+            result.Messages
+        );
+    }
 }
