@@ -32,7 +32,8 @@ public interface IReleaseRepository
         string app,
         string tagName,
         List<string> buildStatus,
-        List<string> buildResult
+        List<string> buildResult,
+        CancellationToken cancellationToken = default
     );
 
     /// <summary>

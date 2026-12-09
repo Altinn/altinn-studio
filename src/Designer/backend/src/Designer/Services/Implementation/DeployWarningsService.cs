@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
@@ -34,9 +35,9 @@ public sealed class DeployWarningsService(
     private const string ProductionEnvironmentType = "production";
     private const string AppProjectPath = "App/App.csproj";
 
-    // The deploy confirmation waits for the warnings. An app that is down would otherwise hold it for the whole
-    // timeout of the HTTP client.
-    private static readonly TimeSpan s_environmentVersionTimeout = TimeSpan.FromSeconds(5);
+    // The deploy confirmation waits for the warnings, so the reads from other services share one deadline. An app that
+    // is down would otherwise hold it for the whole timeout of the HTTP client.
+    private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(5);
 
     /// <inheritdoc />
     public async Task<DeployWarnings?> Get(
@@ -47,19 +48,40 @@ public sealed class DeployWarningsService(
         CancellationToken cancellationToken
     )
     {
+        using var timeout = new CancellationTokenSource(s_timeout, timeProvider);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         ReleaseEntity? release = (
-            await releaseRepository.Get(org, app, tagName, null, [BuildResult.Succeeded.ToEnumMemberAttributeValue()])
+            await releaseRepository.Get(
+                org,
+                app,
+                tagName,
+                null,
+                [BuildResult.Succeeded.ToEnumMemberAttributeValue()],
+                cancellationToken
+            )
         ).FirstOrDefault();
-        EnvironmentModel? environment = (await environmentsService.GetEnvironments()).FirstOrDefault(item =>
-            item.Name == envName
+        EnvironmentModel? environment = (await GetEnvironments(deadline.Token, cancellationToken)).FirstOrDefault(
+            item => item.Name == envName
         );
         if (release is null || environment is null)
         {
             return null;
         }
 
-        Task<SemanticVersion?> releaseVersion = GetReleaseAppLibVersion(org, app, release, cancellationToken);
-        Task<SemanticVersion?> environmentVersion = GetEnvironmentAppLibVersion(org, app, envName, cancellationToken);
+        Task<SemanticVersion?> releaseVersion = GetReleaseAppLibVersion(
+            org,
+            app,
+            release,
+            deadline.Token,
+            cancellationToken
+        );
+        Task<SemanticVersion?> environmentVersion = GetEnvironmentAppLibVersion(
+            org,
+            app,
+            envName,
+            deadline.Token,
+            cancellationToken
+        );
         await Task.WhenAll(releaseVersion, environmentVersion);
 
         bool toProduction = string.Equals(
@@ -70,6 +92,22 @@ public sealed class DeployWarningsService(
         return DeployWarnings.For(await releaseVersion, await environmentVersion, toProduction);
     }
 
+    // Without the environments there is nothing to compare with, so not reading them in time fails the check.
+    private async Task<List<EnvironmentModel>> GetEnvironments(
+        CancellationToken deadline,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            return await environmentsService.GetEnvironments(deadline);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The environments were not read within {s_timeout}.", ex);
+        }
+    }
+
     // Designer records the version of the app libraries when it accepts a release. A release from before that has no
     // record, so its version is read as accepting would read it from App/App.csproj alone, at the commit the release
     // names. A version that a condition, another file or a central package version decides is then unknown (issue
@@ -78,6 +116,7 @@ public sealed class DeployWarningsService(
         string org,
         string app,
         ReleaseEntity release,
+        CancellationToken deadline,
         CancellationToken cancellationToken
     )
     {
@@ -98,7 +137,7 @@ public sealed class DeployWarningsService(
         FileSystemObject? appProject;
         try
         {
-            appProject = await giteaClient.GetFileAsync(org, app, AppProjectPath, commit.Value, cancellationToken);
+            appProject = await giteaClient.GetFileAsync(org, app, AppProjectPath, commit.Value, deadline);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -144,14 +183,13 @@ public sealed class DeployWarningsService(
         string org,
         string app,
         string envName,
+        CancellationToken deadline,
         CancellationToken cancellationToken
     )
     {
-        using var timeout = new CancellationTokenSource(s_environmentVersionTimeout, timeProvider);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
-            var applicationMetadata = await appResourcesService.GetApplicationMetadata(org, envName, app, linked.Token);
+            var applicationMetadata = await appResourcesService.GetApplicationMetadata(org, envName, app, deadline);
             return NuGetVersion.TryParse(applicationMetadata?.AltinnNugetVersion, out NuGetVersion? version)
                 ? version
                 : null;

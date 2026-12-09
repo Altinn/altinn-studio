@@ -43,11 +43,18 @@ public class DeployWarningsServiceTests
     {
         _releaseRepository
             .Setup(repository =>
-                repository.Get(Org, App, TagName, null, It.Is<List<string>>(results => results.Contains("succeeded")))
+                repository.Get(
+                    Org,
+                    App,
+                    TagName,
+                    null,
+                    It.Is<List<string>>(results => results.Contains("succeeded")),
+                    It.IsAny<CancellationToken>()
+                )
             )
             .ReturnsAsync(() => [_release]);
         _environmentsService
-            .Setup(service => service.GetEnvironments())
+            .Setup(service => service.GetEnvironments(It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 new EnvironmentModel { Name = Production, Type = "production" },
                 new EnvironmentModel { Name = TestEnvironment, Type = "test" },
@@ -307,6 +314,55 @@ public class DeployWarningsServiceTests
         await cancellation.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+    }
+
+    [Fact]
+    public async Task Get_EnvironmentsNotReadInTime_Fails()
+    {
+        _environmentsService
+            .Setup(service => service.GetEnvironments(It.IsAny<CancellationToken>()))
+            .Returns(
+                async (CancellationToken cancellationToken) =>
+                {
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                    return [];
+                }
+            );
+
+        Task<DeployWarnings?> pending = CreateService().Get(Org, App, TagName, Production, CancellationToken.None);
+        Assert.False(pending.IsCompleted);
+        _timeProvider.Advance(TimeSpan.FromSeconds(5));
+
+        await Assert.ThrowsAsync<TimeoutException>(() => pending);
+    }
+
+    [Fact]
+    public async Task Get_CallerCancelsWhileTheReleaseIsLookedUp_IsCancelled()
+    {
+        _releaseRepository
+            .Setup(repository =>
+                repository.Get(Org, App, TagName, null, It.IsAny<List<string>>(), It.IsAny<CancellationToken>())
+            )
+            .Returns(
+                async (
+                    string _,
+                    string _,
+                    string _,
+                    List<string> _,
+                    List<string> _,
+                    CancellationToken cancellationToken
+                ) =>
+                {
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                    return [];
+                }
+            );
+        using var cancellation = new CancellationTokenSource();
+
+        Task<DeployWarnings?> pending = CreateService().Get(Org, App, TagName, Production, cancellation.Token);
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
     [Fact]
