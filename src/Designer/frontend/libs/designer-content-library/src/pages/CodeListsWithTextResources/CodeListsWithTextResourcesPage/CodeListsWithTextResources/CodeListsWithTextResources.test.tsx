@@ -161,6 +161,21 @@ describe('CodeListsWithTextResources', () => {
     expect(deleteCodeListButton.title).toBe(usagesUnknownMessage);
   });
 
+  it('locks deleting and renaming the code list while its usages are looked up again', () => {
+    renderCodeLists({ codeListsUsages: [], codeListsUsagesLoading: true });
+    const deleteCodeListButton = getButton(
+      textMock('app_content_library.code_lists_with_text_resources.code_list_delete'),
+    );
+    const editCodeListIdButton = screen.queryByTitle(
+      textMock('app_content_library.code_lists_with_text_resources.code_list_view_id_title', {
+        codeListName,
+      }),
+    );
+    expect(deleteCodeListButton).toBeDisabled();
+    expect(deleteCodeListButton.title).toBe(textMock('general.loading'));
+    expect(editCodeListIdButton).not.toBeInTheDocument();
+  });
+
   it('renders the code list editor', () => {
     renderCodeLists();
     const codeListEditor = screen.getByText(textMock('code_list_editor.legend'));

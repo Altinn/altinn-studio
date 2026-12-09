@@ -20,6 +20,7 @@ export type CodeListsWithTextResourcesProps = {
   codeListNames: string[];
   codeListsUsages?: CodeListReference[];
   codeListsUsagesUnknown?: boolean;
+  codeListsUsagesLoading?: boolean;
   textResources?: TextResource[];
 };
 

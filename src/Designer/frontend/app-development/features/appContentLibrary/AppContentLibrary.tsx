@@ -45,10 +45,11 @@ export default function AppContentLibrary(): React.ReactElement {
     org,
     app,
   );
-  const { data: optionListUsages, status: optionListUsagesStatus } = useOptionListsReferencesQuery(
-    org,
-    app,
-  );
+  const {
+    data: optionListUsages,
+    status: optionListUsagesStatus,
+    isFetching: optionListUsagesFetching,
+  } = useOptionListsReferencesQuery(org, app);
   const { data: textResources, status: textResourcesStatus } = useTextResourcesQuery(org, app);
   const { data: availableOrgResources, status: availableOrgResourcesStatus } =
     useGetAvailableOrgResourcesQuery(org);
@@ -73,6 +74,7 @@ export default function AppContentLibrary(): React.ReactElement {
         <AppContentLibraryWithData
           optionListDataList={optionListDataList}
           codeListsUsages={codeListsUsages}
+          codeListsUsagesLoading={optionListUsagesFetching}
           textResources={textResources}
           availableOrgResources={availableOrgResources}
         />
@@ -83,6 +85,8 @@ export default function AppContentLibrary(): React.ReactElement {
 type AppContentLibraryWithDataProps = {
   optionListDataList: OptionListData[];
   codeListsUsages: CodeListReference[] | undefined;
+  /** A lookup that runs again keeps its earlier answer until it is done, and that answer may miss a use added since. */
+  codeListsUsagesLoading: boolean;
   textResources: ITextResources;
   availableOrgResources?: ExternalResource[];
 };
@@ -90,6 +94,7 @@ type AppContentLibraryWithDataProps = {
 function AppContentLibraryWithData({
   optionListDataList,
   codeListsUsages,
+  codeListsUsagesLoading,
   textResources,
   availableOrgResources = [],
 }: AppContentLibraryWithDataProps): ReactElement {
@@ -149,6 +154,7 @@ function AppContentLibraryWithData({
             onUploadCodeList: handleUpload,
             codeListsUsages,
             codeListsUsagesUnknown: !codeListsUsages,
+            codeListsUsagesLoading,
             textResources,
             externalResources: availableOrgResources,
             onImportCodeListFromOrg: handleImportCodeListFromOrg,

@@ -311,6 +311,12 @@ describe('CodeListsWithTextResourcesPage', () => {
     const message = screen.queryByText(usagesUnknownMessage);
     expect(message).not.toBeInTheDocument();
   });
+
+  it('does not render the message about unknown usages while the usages are looked up again', () => {
+    renderCodeListsWithTextResourcesPage({ codeListsUsagesLoading: true });
+    const message = screen.queryByText(usagesUnknownMessage);
+    expect(message).not.toBeInTheDocument();
+  });
 });
 
 const usagesUnknownMessage = textMock(

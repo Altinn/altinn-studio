@@ -95,11 +95,29 @@ describe('AppContentLibrary', () => {
     queryClient.setQueryData([QueryKey.OptionListsUsage, org, app], optionListUsages);
     renderAppContentLibrary({ queryClient });
 
-    const { codeListsUsages, codeListsUsagesUnknown } =
+    const { codeListsUsages, codeListsUsagesUnknown, codeListsUsagesLoading } =
       retrievePagesConfig().codeListsWithTextResources;
     expect(codeListsUsages).toEqual([
       { codeListId: optionList1Data.title, codeListIdSources: [codeListUsageSource] },
     ]);
+    expect(codeListsUsagesUnknown).toBe(false);
+    expect(codeListsUsagesLoading).toBe(false);
+  });
+
+  it('Tells the library that the code list usages are loading while the usage lookup runs again', async () => {
+    const getOptionListsReferences = () => new Promise<OptionListReferences>(() => {});
+    const queryClient = createQueryClientWithData();
+    await queryClient.invalidateQueries({ queryKey: [QueryKey.OptionListsUsage, org, app] });
+    renderAppContentLibrary({ queries: { getOptionListsReferences }, queryClient });
+
+    await waitFor(() =>
+      expect(retrieveLatestPagesConfig().codeListsWithTextResources.codeListsUsagesLoading).toBe(
+        true,
+      ),
+    );
+    const { codeListsUsages, codeListsUsagesUnknown } =
+      retrieveLatestPagesConfig().codeListsWithTextResources;
+    expect(codeListsUsages).toEqual([]);
     expect(codeListsUsagesUnknown).toBe(false);
   });
 
@@ -305,4 +323,8 @@ function retrievePagesConfig(): PagesConfig {
 
 function retrieveConfig(): ContentLibraryConfig {
   return MockContentLibrary.mock.calls[0][0];
+}
+
+function retrieveLatestPagesConfig(): PagesConfig {
+  return MockContentLibrary.mock.lastCall[0].pages;
 }

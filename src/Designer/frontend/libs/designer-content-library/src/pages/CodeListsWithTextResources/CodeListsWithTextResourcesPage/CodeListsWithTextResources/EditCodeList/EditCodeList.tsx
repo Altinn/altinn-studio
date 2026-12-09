@@ -31,6 +31,7 @@ export type EditCodeListProps = {
   codeListNames: string[];
   codeListSources: CodeListIdSource[];
   codeListsUsagesUnknown?: boolean;
+  codeListsUsagesLoading?: boolean;
   textResources?: TextResource[];
 };
 
@@ -45,6 +46,7 @@ export function EditCodeList({
   codeListNames,
   codeListSources,
   codeListsUsagesUnknown = false,
+  codeListsUsagesLoading = false,
   textResources = [],
 }: EditCodeListProps): React.ReactElement {
   const editorTexts: CodeListEditorTexts = useCodeListEditorTexts();
@@ -63,6 +65,7 @@ export function EditCodeList({
   // Components refer to the code list by its id, so it is neither deleted nor renamed while a component might use it.
   const lockReason: LockReason | undefined = getLockReason(
     codeListsUsagesUnknown,
+    codeListsUsagesLoading,
     codeListHasUsages,
   );
 
@@ -93,16 +96,22 @@ export function EditCodeList({
   );
 }
 
-type LockReason = 'usagesUnknown' | 'inUse';
+type LockReason = 'usagesUnknown' | 'usagesLoading' | 'inUse';
 
-function getLockReason(usagesUnknown: boolean, hasUsages: boolean): LockReason | undefined {
+function getLockReason(
+  usagesUnknown: boolean,
+  usagesLoading: boolean,
+  hasUsages: boolean,
+): LockReason | undefined {
   if (usagesUnknown) return 'usagesUnknown';
+  if (usagesLoading) return 'usagesLoading';
   if (hasUsages) return 'inUse';
   return undefined;
 }
 
 const usagesUnknownTextKey =
   'app_content_library.code_lists_with_text_resources.code_list_usages_unknown';
+const usagesLoadingTextKey = 'general.loading';
 
 export const updateCodeListWithMetadata = (
   currentCodeListWithMetadata: CodeListWithMetadata,
@@ -137,10 +146,7 @@ function EditCodeListTitle({
     return getInvalidInputFileNameErrorMessage(fileNameError);
   };
 
-  const disabledTitleKey =
-    lockReason === 'usagesUnknown'
-      ? usagesUnknownTextKey
-      : 'app_content_library.code_lists_with_text_resources.code_list_edit_id_disabled_title';
+  const disabledTitleKey = getEditIdDisabledTitleKey(lockReason);
 
   return !lockReason ? (
     <StudioToggleableTextfield
@@ -201,10 +207,23 @@ function CodeListButtons({
   );
 }
 
+function getEditIdDisabledTitleKey(lockReason: LockReason | undefined): string {
+  switch (lockReason) {
+    case 'usagesUnknown':
+      return usagesUnknownTextKey;
+    case 'usagesLoading':
+      return usagesLoadingTextKey;
+    default:
+      return 'app_content_library.code_lists_with_text_resources.code_list_edit_id_disabled_title';
+  }
+}
+
 function getDeleteButtonTitleKey(lockReason: LockReason | undefined): string {
   switch (lockReason) {
     case 'usagesUnknown':
       return usagesUnknownTextKey;
+    case 'usagesLoading':
+      return usagesLoadingTextKey;
     case 'inUse':
       return 'app_content_library.code_lists_with_text_resources.code_list_delete_disabled_title';
     default:

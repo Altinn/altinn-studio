@@ -33,6 +33,8 @@ export type CodeListsWithTextResourcesPageProps = {
   codeListsUsages?: CodeListReference[];
   /** Whether it is unknown which code lists the components use. Deleting and renaming code lists is then locked. */
   codeListsUsagesUnknown?: boolean;
+  /** Whether the uses of the code lists are being looked up again. Deleting and renaming code lists is then locked. */
+  codeListsUsagesLoading?: boolean;
   textResources?: TextResources;
   externalResources?: ExternalResource[];
   onImportCodeListFromOrg?: (codeListId: string) => void;
@@ -49,6 +51,7 @@ export function CodeListsWithTextResourcesPage({
   onUploadCodeList,
   codeListsUsages,
   codeListsUsagesUnknown,
+  codeListsUsagesLoading,
   textResources,
   externalResources,
   onImportCodeListFromOrg,
@@ -133,6 +136,7 @@ export function CodeListsWithTextResourcesPage({
         codeListNames={codeListTitles}
         codeListsUsages={codeListsUsages}
         codeListsUsagesUnknown={codeListsUsagesUnknown}
+        codeListsUsagesLoading={codeListsUsagesLoading}
         textResources={textResourcesForLanguage}
       />
       {codeListIsEmpty && <InfoBox pageName={PageName.CodeListsWithTextResources} />}
