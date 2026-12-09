@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -32,7 +33,6 @@ public sealed class PublishedAppsCountJob : IJob
     private readonly ILogger<PublishedAppsCountJob> _logger;
 
     private const string SpanCountEnvironment = "published_apps.count_environment";
-    private const string SkipReasonCountFailed = "count_failed";
     private const string ErrorTypeTimedOut = "timed_out";
 
     /// <summary>
@@ -69,9 +69,12 @@ public sealed class PublishedAppsCountJob : IJob
         timeoutCancellationTokenSource.CancelAfter(timeout);
         var cancellationToken = timeoutCancellationTokenSource.Token;
 
-        var attempt = context.MergedJobDataMap.ContainsKey(PublishedAppsCountJobConstants.JobDataAttemptKey)
-            ? context.MergedJobDataMap.GetInt(PublishedAppsCountJobConstants.JobDataAttemptKey)
-            : 0;
+        // The attempt is stored as text, like the other job data here, so it reads back the same from the job store.
+        var attempt =
+            context.MergedJobDataMap.TryGetString(PublishedAppsCountJobConstants.JobDataAttemptKey, out var text)
+            && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var storedAttempt)
+                ? storedAttempt
+                : 0;
         activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.Attempt, attempt);
 
         var outcomes = new List<CountOutcome>();
@@ -194,7 +197,6 @@ public sealed class PublishedAppsCountJob : IJob
         {
             activity?.SetStatus(ActivityStatusCode.Error, "Could not count the published apps.");
             activity?.SetTag(ServiceTelemetry.Attributes.ErrorType, ex.GetType().FullName);
-            activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.CountSkipReason, SkipReasonCountFailed);
             _logger.LogError(ex, "Could not count the published apps of {Org} in {Environment}.", org, environmentName);
             return CountOutcome.Failed;
         }
@@ -249,7 +251,10 @@ public sealed class PublishedAppsCountJob : IJob
             .WithIdentity($"{PublishedAppsCountJobConstants.RetryTriggerName}-{attempt + 1}")
             .ForJob(PublishedAppsCountJobConstants.JobKey)
             .StartAt(_timeProvider.GetUtcNow().Add(delay))
-            .UsingJobData(PublishedAppsCountJobConstants.JobDataAttemptKey, attempt + 1)
+            .UsingJobData(
+                PublishedAppsCountJobConstants.JobDataAttemptKey,
+                (attempt + 1).ToString(CultureInfo.InvariantCulture)
+            )
             .Build();
         try
         {

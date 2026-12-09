@@ -234,7 +234,10 @@ public class PublishedAppsCountJobTests
         var trigger = Assert.Single(_scheduledTriggers);
         Assert.Equal(PublishedAppsCountJobConstants.JobKey, trigger.JobKey);
         Assert.Equal(s_now.AddMinutes(expectedMinutes), trigger.StartTimeUtc);
-        Assert.Equal(attempt + 1, trigger.JobDataMap.GetInt(PublishedAppsCountJobConstants.JobDataAttemptKey));
+        Assert.Equal(
+            (attempt + 1).ToString(),
+            trigger.JobDataMap.GetString(PublishedAppsCountJobConstants.JobDataAttemptKey)
+        );
     }
 
     [Fact]
@@ -374,7 +377,7 @@ public class PublishedAppsCountJobTests
         var jobData = new JobDataMap();
         if (attempt > 0)
         {
-            jobData[PublishedAppsCountJobConstants.JobDataAttemptKey] = attempt;
+            jobData[PublishedAppsCountJobConstants.JobDataAttemptKey] = attempt.ToString();
         }
 
         var context = new Mock<IJobExecutionContext>();
