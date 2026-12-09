@@ -7,6 +7,7 @@ import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
 import { QueryKey } from 'app-shared/types/QueryKey';
 import { queriesMock } from 'app-shared/mocks/queriesMock';
 import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
+import { onlineManager } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type {
   CodeListDataWithTextResources,
@@ -119,6 +120,26 @@ describe('AppContentLibrary', () => {
       retrieveLatestPagesConfig().codeListsWithTextResources;
     expect(codeListsUsages).toEqual([]);
     expect(codeListsUsagesUnknown).toBe(false);
+  });
+
+  it('Tells the library that the code list usages are loading while the usage lookup waits to go online', async () => {
+    onlineManager.setOnline(false);
+    try {
+      const queryClient = createQueryClientWithData();
+      await queryClient.invalidateQueries({ queryKey: [QueryKey.OptionListsUsage, org, app] });
+      renderAppContentLibrary({ queryClient });
+
+      await waitFor(() =>
+        expect(queryClient.getQueryState([QueryKey.OptionListsUsage, org, app])?.fetchStatus).toBe(
+          'paused',
+        ),
+      );
+      expect(retrieveLatestPagesConfig().codeListsWithTextResources.codeListsUsagesLoading).toBe(
+        true,
+      );
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('Renders the library with unknown code list usages when the usage lookup fails', async () => {

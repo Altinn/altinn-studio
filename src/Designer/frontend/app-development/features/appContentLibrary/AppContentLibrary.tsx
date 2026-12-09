@@ -48,7 +48,7 @@ export default function AppContentLibrary(): React.ReactElement {
   const {
     data: optionListUsages,
     status: optionListUsagesStatus,
-    isFetching: optionListUsagesFetching,
+    fetchStatus: optionListUsagesFetchStatus,
   } = useOptionListsReferencesQuery(org, app);
   const { data: textResources, status: textResourcesStatus } = useTextResourcesQuery(org, app);
   const { data: availableOrgResources, status: availableOrgResourcesStatus } =
@@ -74,7 +74,7 @@ export default function AppContentLibrary(): React.ReactElement {
         <AppContentLibraryWithData
           optionListDataList={optionListDataList}
           codeListsUsages={codeListsUsages}
-          codeListsUsagesLoading={optionListUsagesFetching}
+          codeListsUsagesLoading={optionListUsagesFetchStatus !== 'idle'}
           textResources={textResources}
           availableOrgResources={availableOrgResources}
         />
@@ -85,7 +85,10 @@ export default function AppContentLibrary(): React.ReactElement {
 type AppContentLibraryWithDataProps = {
   optionListDataList: OptionListData[];
   codeListsUsages: CodeListReference[] | undefined;
-  /** A lookup that runs again keeps its earlier answer until it is done, and that answer may miss a use added since. */
+  /**
+   * A lookup that runs again, or waits to run while offline, keeps its earlier answer until it is done, and that
+   * answer may miss a use added since.
+   */
   codeListsUsagesLoading: boolean;
   textResources: ITextResources;
   availableOrgResources?: ExternalResource[];
