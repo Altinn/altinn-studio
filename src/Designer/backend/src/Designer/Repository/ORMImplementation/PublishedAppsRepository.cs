@@ -170,16 +170,8 @@ public sealed class PublishedAppsRepository : IPublishedAppsRepository
     }
 
     /// <inheritdoc />
-    public async Task RemoveOldData(
-        DateOnly countsBefore,
-        DateOnly appNamesBefore,
-        CancellationToken cancellationToken = default
-    )
+    public async Task RemoveOldAppNames(DateOnly appNamesBefore, CancellationToken cancellationToken = default)
     {
-        await _dbContext
-            .PublishedAppsCounts.Where(c => c.CountedOn < countsBefore)
-            .ExecuteDeleteAsync(cancellationToken);
-
         await _dbContext.Database.ExecuteSqlRawAsync(
             RemoveOldAppNamesSql,
             [new NpgsqlParameter("app_names_before", NpgsqlDbType.Date) { Value = appNamesBefore }],

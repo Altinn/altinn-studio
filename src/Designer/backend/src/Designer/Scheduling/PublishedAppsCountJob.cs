@@ -119,7 +119,7 @@ public sealed class PublishedAppsCountJob : IJob
 
             outcomes.AddRange(await StoreServiceOwnersThatLeft(listed, failedServiceOwners, cancellationToken));
             runFailed = false;
-            await RemoveOldData(cancellationToken);
+            await RemoveOldAppNames(cancellationToken);
         }
         catch (OperationCanceledException ex)
             when (timeoutCancellationTokenSource.IsCancellationRequested
@@ -202,20 +202,19 @@ public sealed class PublishedAppsCountJob : IJob
 
     // The counts of the night are stored by now, so a failure here costs nothing but a table that is tidied the
     // next night instead.
-    private async Task RemoveOldData(CancellationToken cancellationToken)
+    private async Task RemoveOldAppNames(CancellationToken cancellationToken)
     {
         var today = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
         try
         {
-            await _publishedAppsRepository.RemoveOldData(
-                countsBefore: today.AddMonths(-PublishedAppsCountJobConstants.CountRetentionMonths),
-                appNamesBefore: today.AddDays(-PublishedAppsCountJobConstants.AppNamesRetentionDays),
+            await _publishedAppsRepository.RemoveOldAppNames(
+                today.AddDays(-PublishedAppsCountJobConstants.AppNamesRetentionDays),
                 cancellationToken
             );
         }
         catch (Exception ex) when (IsIsolatedFailure(ex, cancellationToken))
         {
-            _logger.LogError(ex, "Could not remove old counts of published apps.");
+            _logger.LogError(ex, "Could not remove old app names from the counts of published apps.");
         }
     }
 

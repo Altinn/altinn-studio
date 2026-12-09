@@ -162,7 +162,7 @@ public class PublishedAppsCountJobTests
     }
 
     [Fact]
-    public async Task Execute_ShouldRemoveCountsOlderThanTenYearsAndAppNamesOlderThanThirtyDays()
+    public async Task Execute_ShouldRemoveAppNamesOlderThanThirtyDays()
     {
         SetupOrgs("skd");
         SetupEnvironments("skd", "tt02");
@@ -170,19 +170,17 @@ public class PublishedAppsCountJobTests
 
         await CreateJob().Execute(CreateContext());
 
-        _repository.Verify(r =>
-            r.RemoveOldData(new DateOnly(2016, 12, 3), new DateOnly(2026, 11, 3), It.IsAny<CancellationToken>())
-        );
+        _repository.Verify(r => r.RemoveOldAppNames(new DateOnly(2026, 11, 3), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
-    public async Task Execute_WhenOldCountsCannotBeRemoved_ShouldNotFailOrRunAgain()
+    public async Task Execute_WhenOldAppNamesCannotBeRemoved_ShouldNotFailOrRunAgain()
     {
         SetupOrgs("skd");
         SetupEnvironments("skd", "tt02");
         SetupDeployments("skd", "tt02", "app1");
         _repository
-            .Setup(r => r.RemoveOldData(It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.RemoveOldAppNames(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database busy"));
 
         await CreateJob().Execute(CreateContext());

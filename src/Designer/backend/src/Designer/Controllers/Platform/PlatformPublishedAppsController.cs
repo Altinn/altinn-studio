@@ -20,8 +20,7 @@ public sealed class PlatformPublishedAppsController(IPlatformPublishedAppsServic
 {
     private const int DefaultPeriodMonths = 6;
 
-    // The counts are kept this long, see PublishedAppsCountJobConstants.CountRetentionMonths.
-    private const int MaxPeriodMonths = PublishedAppsCountJobConstants.CountRetentionMonths;
+    private const int MaxPeriodMonths = 120;
 
     /// <summary>
     /// Gets the number of published apps per service owner in an environment, and the daily totals of the last

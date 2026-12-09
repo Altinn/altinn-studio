@@ -38,13 +38,8 @@ public static class PublishedAppsCountJobConstants
     ];
 
     /// <summary>
-    /// How long the counts are kept, which is also the longest period the platform view can show.
-    /// </summary>
-    public const int CountRetentionMonths = 120;
-
-    /// <summary>
     /// How long the app names of a count are kept. They are only there for the next count to compare with, and
-    /// are most of what the table holds.
+    /// are most of what the table holds. The counts themselves are kept.
     /// </summary>
     public const int AppNamesRetentionDays = 30;
 
