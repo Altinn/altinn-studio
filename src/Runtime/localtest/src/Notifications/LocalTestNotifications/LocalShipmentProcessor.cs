@@ -87,6 +87,11 @@ public sealed class LocalShipmentProcessor(
     /// </summary>
     private async Task<StoredShipment?> IsDue(FileInfo file)
     {
+        if (!File.Exists(file.FullName))
+        {
+            return null;
+        }
+
         var shipment = await Read<StoredShipment>(file);
         return
             shipment.ConditionEndpoint is not null
@@ -104,6 +109,16 @@ public sealed class LocalShipmentProcessor(
             await _concurrentChecks.WaitAsync(cancellationToken);
             try
             {
+                // The order may have been cleared, or placed again, while this check waited for its turn.
+                if (
+                    await IsDue(file) is not { } current
+                    || current.Registration != shipment.Registration
+                    || current.SendCondition != shipment.SendCondition
+                )
+                {
+                    return;
+                }
+
                 string answer = await sendCondition.ShouldSend(new Uri(shipment.ConditionEndpoint!), cancellationToken) switch
                 {
                     true => ConditionMet,

@@ -106,8 +106,10 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
 
         public ConcurrentQueue<(Uri Address, string? Host)> Asked { get; } = [];
 
-        /// <summary>When set, the first request waits for it before it is answered.</summary>
-        public TaskCompletionSource? HoldFirst { get; set; }
+        /// <summary>When set, the first <see cref="Held"/> requests wait for it before they are answered.</summary>
+        public TaskCompletionSource? Hold { get; set; }
+
+        public int Held { get; set; } = 1;
 
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
 
@@ -116,13 +118,13 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
             CancellationToken cancellationToken
         )
         {
-            bool first;
+            bool held;
             lock (Asked)
             {
-                first = Asked.IsEmpty;
+                held = Asked.Count < Held;
                 Asked.Enqueue((request.RequestUri!, request.Headers.Host));
             }
-            if (first && HoldFirst is { } hold)
+            if (held && Hold is { } hold)
             {
                 await hold.Task.WaitAsync(cancellationToken);
             }
@@ -596,9 +598,9 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task ProcessDueShipments_OrderNotStoredInFull_AsksNothing()
+    public async Task OrderNotStoredInFull_IsNeitherShownNorAskedAbout()
     {
-        await _controller.Post(Order("order-28", DateTimeOffset.UtcNow.AddMinutes(-1), "4"));
+        var order = Body(await _controller.Post(Order("order-28", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
         // As if Localtest stopped before it stored the order itself, after its shipments.
         foreach (string orderFile in Directory.GetFiles(Path.Join(_storagePath, "notifications", "future-orders")))
         {
@@ -608,12 +610,41 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         await _processor.ProcessDueShipments();
 
         Assert.Empty(_app.Asked);
+        Assert.IsType<NotFoundResult>(await _controller.GetShipment(ShipmentId(order)));
+        Assert.Empty(await MessagesPageOrdersBySendTime());
+    }
+
+    [Fact]
+    public async Task ProcessDueShipments_OrderClearedWhileWaitingForItsTurn_IsNotAskedAbout()
+    {
+        _app.Hold = new TaskCompletionSource();
+        _app.Held = 8;
+        for (int i = 0; i < 9; i++)
+        {
+            await _controller.Post(Order($"order-33-{i}", DateTimeOffset.UtcNow.AddMinutes(-1), "4"));
+        }
+
+        Task processing = _processor.ProcessDueShipments();
+        try
+        {
+            await Until(() => Task.FromResult(_app.Asked.Count == 8));
+            // The ninth check waits for one of the eight to finish.
+            await Task.Delay(250);
+            await ClearMessagesPage();
+        }
+        finally
+        {
+            _app.Hold.SetResult();
+            await processing;
+        }
+
+        Assert.Equal(8, _app.Asked.Count);
     }
 
     [Fact]
     public async Task ProcessDueShipments_OrderClearedAndPlacedAgainWhileTheAppIsAsked_KeepsTheNewOrder()
     {
-        _app.HoldFirst = new TaskCompletionSource();
+        _app.Hold = new TaskCompletionSource();
         _app.Answers.Enqueue(() => SendNotification(false));
         await _controller.Post(Order("order-29", DateTimeOffset.UtcNow.AddMinutes(-1), "4"));
         Task processing = _processor.ProcessDueShipments();
@@ -623,7 +654,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         var again = Order("order-29", DateTimeOffset.UtcNow.AddMinutes(-1), "4");
         again["sendersReference"] = "placed again";
         var order = Body(await _controller.Post(again));
-        _app.HoldFirst.SetResult();
+        _app.Hold.SetResult();
         await processing;
 
         var shipment = await Shipment(ShipmentId(order));
@@ -634,7 +665,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     [Fact]
     public async Task ExecuteAsync_AppSlowToAnswer_HoldsUpOnlyItsOwnShipment()
     {
-        _app.HoldFirst = new TaskCompletionSource();
+        _app.Hold = new TaskCompletionSource();
         Guid[] shipments =
         [
             ShipmentId(Body(await _controller.Post(Order("order-30", DateTimeOffset.UtcNow.AddMinutes(-1), "4")))),
@@ -652,7 +683,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         }
         finally
         {
-            _app.HoldFirst.SetResult();
+            _app.Hold.SetResult();
             await _processor.StopAsync(CancellationToken.None);
         }
 
@@ -858,6 +889,8 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         again["reminders"] = new JsonArray(Reminder(SevenDaysLater));
         Assert.IsType<CreatedResult>(await _controller.Post(again));
         Assert.Equal(2, (await MessagesPageOrdersBySendTime()).Count);
+        // Whoever still follows the cleared order does not get the new one's status.
+        Assert.IsType<NotFoundResult>(await _controller.GetShipment(ShipmentId(order)));
     }
 
     [Fact]

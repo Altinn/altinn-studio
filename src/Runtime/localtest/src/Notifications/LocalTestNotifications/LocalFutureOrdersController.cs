@@ -81,7 +81,7 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
                 .. planned.Select(
                     (shipment, i) =>
                         new StoredShipment(
-                            DerivedId(idempotencyId, $"shipment {i}"),
+                            Guid.NewGuid(),
                             shipment.Type,
                             shipment.SendersReference,
                             shipment.SendTime,
@@ -95,7 +95,7 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
             ];
 
             var response = new OrderResponse(
-                DerivedId(idempotencyId, "order"),
+                Guid.NewGuid(),
                 new ShipmentReference(shipments[0].ShipmentId, shipments[0].SendersReference),
                 [.. shipments.Skip(1).Select(s => new ShipmentReference(s.ShipmentId, s.SendersReference))]
             );
@@ -308,13 +308,6 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
         TryReadText(owner[name], out string? text) && !string.IsNullOrWhiteSpace(text) ? null : $"{name} must be text, and not empty.";
 
     /// <summary>
-    /// An id that follows from the order's idempotency id, so a retry after a failed write writes the same files again
-    /// rather than a second copy of the order.
-    /// </summary>
-    private static Guid DerivedId(string idempotencyId, string part) =>
-        new(SHA256.HashData(Encoding.UTF8.GetBytes($"{idempotencyId}\n{part}")).AsSpan(0, 16));
-
-    /// <summary>
     /// The shipment's status, and each channel's once it goes out. Reading it asks the app nothing: the status follows
     /// the send time and what <see cref="LocalShipmentProcessor"/> recorded.
     /// </summary>
@@ -329,6 +322,11 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
         }
 
         var shipment = await Read<StoredShipment>(file);
+        if (!await IsRegistered(settings.Value, shipment))
+        {
+            return NotFound();
+        }
+
         DateTimeOffset now = time.GetUtcNow();
         string status;
         object[] recipients = [];
@@ -380,6 +378,16 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
     {
         FileInfo orderFile = OrderFile(settings, shipment.IdempotencyId);
         return orderFile.Exists && (await Read<StoredOrder>(orderFile)).Registration == shipment.Registration;
+    }
+
+    /// <summary>
+    /// Whether the Messages page lists the order in this file: always for an order of the older API, and for a
+    /// shipment of an order chain once that order is stored in full.
+    /// </summary>
+    internal static async Task<bool> IsListed(LocalPlatformSettings settings, FileInfo messagesPageFile)
+    {
+        var shipmentFile = new FileInfo(Path.Combine(ShipmentsFolder(settings).FullName, messagesPageFile.Name));
+        return !shipmentFile.Exists || await IsRegistered(settings, await Read<StoredShipment>(shipmentFile));
     }
 
     /// <summary>

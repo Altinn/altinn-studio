@@ -133,6 +133,11 @@ public class MessagesController(LocalCorrespondenceRepository repository, IOptio
         {
             try
             {
+                if (!await LocalFutureOrdersController.IsListed(settings.Value, file))
+                {
+                    continue;
+                }
+
                 using var document = JsonDocument.Parse(await System.IO.File.ReadAllTextAsync(file.FullName));
                 if (document.RootElement.ValueKind == JsonValueKind.Object)
                 {
