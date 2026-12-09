@@ -21,10 +21,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Moving the process to the next task, instantiating and resuming a failed task respond as soon as the work behind them has finished, also when that work takes more than a few seconds.
 - Breaking: In `process/next`, the changes an action makes through `DataMutator` are saved together with the move to the next task, and are discarded when validation fails. They used to be saved before validation.
 - Breaking: `process/next` removes hidden data, row IDs and shadow fields from the task's form data before the task ends, so the stages of an `IProcessTask`'s `DefineEnd` see the cleaned data. The cleaned form data is then last changed by the user or service owner who moved the process on, not the app, unless an action in the request wrote data as the service owner, and a user's own submit no longer marks the instance as unread in the inbox.
+- Breaking: A task that signs its own form data, such as sign and submit, is signed by submitting it, and refuses a sign through the signing panel or a custom button. To have several signers, sign in a separate signing task. ([#22095](https://github.com/Altinn/altinn-studio/issues/22095))
 - Build check `ALTINNAPP0002` reports invalid JSON anywhere in `config/applicationmetadata.json`, such as the number `01` or text after the last `}`, which the app cannot start with. ([#22392](https://github.com/Altinn/altinn-studio/pull/22392))
 
 ### Fixed
 
+- Form data signed in the task it belongs to, such as with sign and submit, matches its signature. A sign and submit that fails validation signs nothing. ([#22095](https://github.com/Altinn/altinn-studio/issues/22095))
 - Build checks accept comments in `config/applicationmetadata.json` and in a UI folder's `Settings.json`, as the app does. A comment gave the warning `ALTINNAPP0002` and stopped the other checks of the file. ([#22392](https://github.com/Altinn/altinn-studio/pull/22392))
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 

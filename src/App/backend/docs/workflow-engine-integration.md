@@ -79,6 +79,19 @@ completes without a transition. The request then answers 503 with `processNextSt
 changed. With nothing prepared there is no deadline: the acquire claims the idle instance with the step's own retries,
 and a resume finishes it when it fails.
 
+## Sign and submit
+
+A task that signs its own form data, as in sign and submit, is signed by `process/next` with the `sign` action. The
+action checks the signer and defers the sign to the request, which adds it to the prepare. Storage hashes each signed
+element as the prepared writes leave it, after the cleanup, and builds the sign document with the user's token at the
+press. The validators see the new sign document, served from memory, and not the signer's earlier ones, which the sign
+replaces. `SignatureHashValidator` reads the signed form data as the transition commits it, while the other validators
+read it as the user has it.
+
+- `/actions` refuses such a sign with a 409, since nothing there would make the data final first.
+- The signing receipt is sent once the process has moved on, with the signed data from the request's memory, so data
+  deleted at process end cannot break it.
+
 ## Callbacks
 
 A callback checks the callback token, restores the callback state, runs the command, saves what it staged in one save,
@@ -390,6 +403,8 @@ app does not guard against it. Names would not help either, since a redeploy can
 
 ## Known gaps
 
+- A sign and submit sends its signing receipt only from the request, after the process moved on. A chain that fails
+  after the commit, or one a resume finishes, sends none.
 - With the deprecated `RemoveHiddenData` setting, the request removes hidden data only from form data the instance had
   when it read it, not from form data the action creates.
 - A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on
