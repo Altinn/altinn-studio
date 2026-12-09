@@ -4,10 +4,13 @@
   workflow is enqueued with. Workflows already in flight still carry what the previous version wrote, as
   [in-flight workflows](../../../../docs/workflow-engine-integration.md#in-flight-workflows) explains.
 - When such a change is one a pod on the previous version cannot run or would drop, raise `WorkflowContract.Version`
-  in the same change. The same goes for the stages of a built-in service task. `WorkflowContractTests` and
-  `FiksArkivServiceTaskTest` fail on a change to the shapes they capture until you decide. They do not capture which
-  steps a transition plans or in what order, nor a change of meaning under the same shape, so decide those without
-  them.
+  in the same change. The same goes for the stages of a built-in service task, but a raised version does not let you
+  move, insert or remove one: a newer pod still runs an older plan by position, so add a stage only after the
+  existing ones.
+- `WorkflowContractTests` and `FiksArkivServiceTaskTest` fail on a change to the shapes they capture until you decide,
+  and `WorkflowContractTests` compares the built-in pipelines with the snapshots of earlier versions. They do not
+  capture which steps a transition plans or in what order, nor a change of meaning under the same shape, so decide
+  those without them.
 - Some types here and in `Features/Process` look redundant and are deliberate, such as the enums that come in pairs.
   Do not merge them in passing.
 - Keep each step of a service task's pipeline the last step of its own workflow, with nothing before it but an

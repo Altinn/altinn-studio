@@ -19,6 +19,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
+- During a rolling deploy or after a rollback, a process transition no longer fails for good when one of its steps reaches a pod on an older library version that cannot run it. The step waits until a pod that can run it answers, for up to two days by default. ([#21866](https://github.com/Altinn/altinn-studio/issues/21866))
 
 ### Removed
 
@@ -106,7 +107,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - A process transition no longer fails when a workflow engine callback reaches a pod still on v8 during a rolling deploy: the engine retries until a v9 pod answers. After a rollback to v8, redeploying v9 within a day lets those transitions continue. ([#21866](https://github.com/Altinn/altinn-studio/issues/21866))
 - Data elements that Storage has marked as deleted but not yet removed are no longer included in eFormidling shipments or other processing in the app. ([#22060](https://github.com/Altinn/altinn-studio/pull/22060))
 - A workflow step that is retried after the workflow engine accepted its enqueue no longer gets a conflict when the retry signs the state differently, such as after an app code rotation or a deploy of a newer app library. The retry joins the workflow its first attempt enqueued. ([#21609](https://github.com/Altinn/altinn-studio/pull/21609))
-- During a rolling deploy or after a rollback, a process transition no longer fails for good when one of its steps reaches a pod on an older library version that cannot run it. The step waits until a pod that can run it answers, for up to a day by default. ([#21866](https://github.com/Altinn/altinn-studio/issues/21866))
 
 ### Removed
 

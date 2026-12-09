@@ -59,6 +59,39 @@ public class WorkflowContractTests
         );
     }
 
+    /// <summary>
+    /// A pod on this version runs the steps an earlier version planned, and finds a built-in service task's stage by
+    /// its position. Every stage of an earlier version therefore keeps its position and what it runs.
+    /// </summary>
+    [Fact]
+    public void BuiltInServiceTaskPipelines_KeepEveryStageOfEarlierVersionsAtItsPosition()
+    {
+        JsonObject current = BuiltInServiceTaskPipelines();
+        for (int earlier = 1; earlier < WorkflowContract.Version; earlier++)
+        {
+            string path = SnapshotPath(earlier);
+            Assert.True(File.Exists(path), $"Keep the snapshot of workflow contract version {earlier} at '{path}'.");
+            JsonObject snapshot = Assert.IsType<JsonObject>(JsonNode.Parse(File.ReadAllText(path)));
+            JsonObject pipelines = Assert.IsType<JsonObject>(snapshot["builtInServiceTaskPipelines"]);
+            foreach ((string taskType, JsonNode? stages) in pipelines)
+            {
+                Assert.True(
+                    current.TryGetPropertyValue(taskType, out JsonNode? currentStages),
+                    $"Workflow contract version {earlier} has the built-in service task '{taskType}', and this version does not."
+                );
+                JsonArray before = Assert.IsType<JsonArray>(stages);
+                JsonArray now = Assert.IsType<JsonArray>(currentStages);
+                for (int position = 0; position < before.Count; position++)
+                {
+                    Assert.True(
+                        JsonNode.DeepEquals(before[position], now.ElementAtOrDefault(position)),
+                        $"Item {position} of the '{taskType}' pipeline was {before[position]?.ToJsonString()} in workflow contract version {earlier} and is {now.ElementAtOrDefault(position)?.ToJsonString() ?? "gone"} now. Add a stage only after the existing ones."
+                    );
+                }
+            }
+        }
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

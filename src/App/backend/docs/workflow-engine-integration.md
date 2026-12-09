@@ -339,9 +339,12 @@ same check.
 - The step waits on its wait budget, which starts at the first refusal and is a day by default. Its retry strategy
   would not do: it may allow few retries or none, and a receive step that a reply releases after a long wait counts
   its retries from its creation. The delay doubles from 5 seconds with each deferral of the step, up to 5 minutes.
+- The wait for a newer pod and the step's own waiting share that budget. A step that waited for something else
+  before it reached an older pod has less of it left, and one that waited for a newer pod has less left for its own
+  waiting, such as eFormidling's delivery check.
 - On the step's final wait check a deferral would fail it, so the pod answers 503 without the `nonRetryable` marker
-  instead. The step then retries under its retry strategy, counted from its last deferral. A step that already waited
-  for something else before it reached an older pod has less of its wait budget left.
+  instead. The step then retries under its retry strategy, counted from its last deferral. With the defaults a step
+  can therefore wait for a day and then retry for another day.
 - Raise `WorkflowContract.Version` in the change that makes the library plan or write something a pod on the previous
   version cannot run or would drop. A release that changes none of them keeps the version, so a rollback across it
   continues every workflow.
@@ -355,8 +358,8 @@ same check.
   returns to a pod older than one that has planned or run a part of it.
 - A rolling deploy heals by itself, since a later attempt reaches a pod on the new version.
 - After a rollback across a version that raised the contract version, the steps written under it wait until the app
-  is rolled forward or their wait budget runs out. A workflow that ran out can be resumed once the newer version runs
-  again.
+  is rolled forward, for up to two days by default. A workflow that ran out can be resumed once the newer version
+  runs again.
 - An envelope without a version, from before versions existed, runs on any pod. A version that is not a whole number
   counts as newer, since this library always writes one. A pod on a library version from before the check, a v9
   preview, ignores the version and runs the step.
@@ -369,9 +372,11 @@ The rest of this section is about a pod that reads the state's contract version.
 does not have fails permanently.
 
 A step names its pipeline item by position, so reshaping a pipeline in flight is the same problem. For the built-in
-service tasks it is part of the contract above. For an app's own service tasks the
-[authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app developer, and the
-app does not guard against it. Names would not help either, since a redeploy can change what a stage does.
+service tasks, raising the contract version keeps older pods off a reshaped pipeline. A newer pod still runs an older
+plan by position, so a version keeps the meaning of every position of a built-in pipeline and adds a stage only after
+the existing ones. `WorkflowContractTests` checks this against the snapshots of earlier versions. For an app's own
+service tasks the [authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app
+developer, and the app does not guard against it. Names would not help either, since a redeploy can change what a stage does.
 
 - A step whose item no longer fits fails permanently with a code that names the index. It never moves to a neighboring
   item, which could read another stage's message.
