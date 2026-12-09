@@ -60,8 +60,8 @@ import type { TypeConfig as TabsTypeConfig } from './components/Tabs/config.gene
 import type { TypeConfig as TextTypeConfig } from './components/Text/config.generated';
 import type { TypeConfig as TextAreaTypeConfig } from './components/TextArea/config.generated';
 import type { TypeConfig as TimePickerTypeConfig } from './components/TimePicker/config.generated';
-import type { TypeConfig as UnstableLikertTypeConfig } from './components/UnstableLikert/config.generated';
-import type { TypeConfig as UnstableLikertItemTypeConfig } from './components/UnstableLikertItem/config.generated';
+import type { TypeConfig as UnstableStaticLikertTypeConfig } from './components/UnstableStaticLikert/config.generated';
+import type { TypeConfig as UnstableStaticLikertItemTypeConfig } from './components/UnstableStaticLikertItem/config.generated';
 import type { TypeConfig as VideoTypeConfig } from './components/Video/config.generated';
 
 export type ComponentTypeConfigs = {
@@ -125,8 +125,8 @@ export type ComponentTypeConfigs = {
   Text: TextTypeConfig;
   TextArea: TextAreaTypeConfig;
   TimePicker: TimePickerTypeConfig;
-  UnstableLikert: UnstableLikertTypeConfig;
-  UnstableLikertItem: UnstableLikertItemTypeConfig;
+  UnstableStaticLikert: UnstableStaticLikertTypeConfig;
+  UnstableStaticLikertItem: UnstableStaticLikertItemTypeConfig;
   Video: VideoTypeConfig;
 };
 
@@ -190,9 +190,9 @@ export type ConfigurableComponent =
   | TextTypeConfig['layout']
   | TextAreaTypeConfig['layout']
   | TimePickerTypeConfig['layout']
-  | UnstableLikertTypeConfig['layout']
-  | UnstableLikertItemTypeConfig['layout']
+  | UnstableStaticLikertTypeConfig['layout']
+  | UnstableStaticLikertItemTypeConfig['layout']
   | VideoTypeConfig['layout'];
 export type CompExternal = ComponentTypeConfigs[keyof ComponentTypeConfigs]['layout'];
 
-// Source hash: ef62052585da1e06e02d01d27ef07755502bb63dcb596612d98cf9998bc9c639
+// Source hash: b9a57ea426e0ced1acb17d7b0077ce51265113333eac65edd7bd019979541d10

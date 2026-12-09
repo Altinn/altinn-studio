@@ -5261,7 +5261,7 @@ const HTMLAutoCompleteValues = {
   },
 } as const;
 
-const IDataModelBindingsUnstableLikert = {
+const IDataModelBindingsUnstableStaticLikert = {
   type: 'object',
   properties: {
     group: {
@@ -12636,7 +12636,7 @@ const generatedContract = {
         },
       },
     },
-    UnstableLikert: {
+    UnstableStaticLikert: {
       kind: 'container',
       category: 'Container',
       capabilities: {
@@ -12665,7 +12665,7 @@ const generatedContract = {
         pageBreak: ComponentBase['properties']['pageBreak'],
         type: {
           type: 'constant',
-          value: 'UnstableLikert',
+          value: 'UnstableStaticLikert',
           title: { en: 'Component type', nb: 'Komponenttype' },
           description: {
             en: 'Identifies which component type this configuration represents.',
@@ -12747,10 +12747,10 @@ const generatedContract = {
         },
         dataModelBindings: {
           type: 'object',
-          properties: IDataModelBindingsUnstableLikert['properties'],
+          properties: IDataModelBindingsUnstableStaticLikert['properties'],
           additionalProperties: false,
-          title: IDataModelBindingsUnstableLikert['title'],
-          description: IDataModelBindingsUnstableLikert['description'],
+          title: IDataModelBindingsUnstableStaticLikert['title'],
+          description: IDataModelBindingsUnstableStaticLikert['description'],
           required: true,
         },
         category: {
@@ -12821,14 +12821,14 @@ const generatedContract = {
           maxItems: undefined,
           title: { en: 'Questions', nb: 'Spørsmål' },
           description: {
-            en: 'The ids of the UnstableLikertItem questions',
-            nb: 'ID-ene til UnstableLikertItem-spørsmålene.',
+            en: 'The ids of the UnstableStaticLikertItem questions',
+            nb: 'ID-ene til UnstableStaticLikertItem-spørsmålene.',
           },
           required: true,
         },
       },
     },
-    UnstableLikertItem: {
+    UnstableStaticLikertItem: {
       kind: 'component',
       category: 'Presentation',
       capabilities: {
@@ -12857,7 +12857,7 @@ const generatedContract = {
         pageBreak: ComponentBase['properties']['pageBreak'],
         type: {
           type: 'constant',
-          value: 'UnstableLikertItem',
+          value: 'UnstableStaticLikertItem',
           title: { en: 'Component type', nb: 'Komponenttype' },
           description: {
             en: 'Identifies which component type this configuration represents.',

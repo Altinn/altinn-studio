@@ -3,7 +3,7 @@ import { CompCategory } from '@app/layout-contract';
 import { CG } from 'src/codegen/CG';
 
 /**
- * An early Likert table whose questions are written in the layout, as UnstableLikertItem children. Every
+ * An early Likert table whose questions are written in the layout, as UnstableStaticLikertItem children. Every
  * table saves to the same list in the data model, and is found in it by its category.
  */
 export const Config = new CG.component({
@@ -61,7 +61,7 @@ export const Config = new CG.component({
             'Lista alle Likert-tabeller lagrer i: [{ category, language, questions: [{ id, text, answer, answerText }] }]',
           ),
       ),
-    ).exportAs('IDataModelBindingsUnstableLikert'),
+    ).exportAs('IDataModelBindingsUnstableStaticLikert'),
   )
   .addProperty(
     new CG.prop(
@@ -109,6 +109,9 @@ export const Config = new CG.component({
       'children',
       new CG.arr(new CG.str())
         .setTitle('Questions', 'Spørsmål')
-        .setDescription('The ids of the UnstableLikertItem questions', 'ID-ene til UnstableLikertItem-spørsmålene.'),
+        .setDescription(
+          'The ids of the UnstableStaticLikertItem questions',
+          'ID-ene til UnstableStaticLikertItem-spørsmålene.',
+        ),
     ),
   );

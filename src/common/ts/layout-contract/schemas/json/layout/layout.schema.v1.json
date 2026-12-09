@@ -69,8 +69,8 @@
             "Text",
             "TextArea",
             "TimePicker",
-            "UnstableLikert",
-            "UnstableLikertItem",
+            "UnstableStaticLikert",
+            "UnstableStaticLikertItem",
             "Video"
           ]
         }
@@ -788,24 +788,24 @@
           "if": {
             "properties": {
               "type": {
-                "const": "UnstableLikert"
+                "const": "UnstableStaticLikert"
               }
             }
           },
           "then": {
-            "$ref": "#/definitions/CompUnstableLikert"
+            "$ref": "#/definitions/CompUnstableStaticLikert"
           }
         },
         {
           "if": {
             "properties": {
               "type": {
-                "const": "UnstableLikertItem"
+                "const": "UnstableStaticLikertItem"
               }
             }
           },
           "then": {
-            "$ref": "#/definitions/CompUnstableLikertItem"
+            "$ref": "#/definitions/CompUnstableStaticLikertItem"
           }
         },
         {
@@ -999,11 +999,11 @@
     "CompTimePicker": {
       "$ref": "#/definitions/CompTimePickerExternal"
     },
-    "CompUnstableLikert": {
-      "$ref": "#/definitions/CompUnstableLikertExternal"
+    "CompUnstableStaticLikert": {
+      "$ref": "#/definitions/CompUnstableStaticLikertExternal"
     },
-    "CompUnstableLikertItem": {
-      "$ref": "#/definitions/CompUnstableLikertItemExternal"
+    "CompUnstableStaticLikertItem": {
+      "$ref": "#/definitions/CompUnstableStaticLikertItemExternal"
     },
     "CompVideo": {
       "$ref": "#/definitions/CompVideoExternal"
@@ -8257,19 +8257,19 @@
         }
       ]
     },
-    "CompUnstableLikertExternal": {
+    "CompUnstableStaticLikertExternal": {
       "allOf": [
         {
           "$ref": "#/definitions/ComponentBase"
         },
         {
-          "title": "CompUnstableLikertExternal",
+          "title": "CompUnstableStaticLikertExternal",
           "type": "object",
           "properties": {
             "type": {
               "title": "Component type",
               "description": "Identifies which component type this configuration represents.",
-              "const": "UnstableLikert"
+              "const": "UnstableStaticLikert"
             },
             "required": {
               "title": "Required?",
@@ -8313,7 +8313,7 @@
               "$ref": "expression.schema.v1.json#/definitions/boolean"
             },
             "dataModelBindings": {
-              "$ref": "#/definitions/IDataModelBindingsUnstableLikert"
+              "$ref": "#/definitions/IDataModelBindingsUnstableStaticLikert"
             },
             "category": {
               "title": "Category",
@@ -8359,7 +8359,7 @@
             },
             "children": {
               "title": "Questions",
-              "description": "The ids of the UnstableLikertItem questions",
+              "description": "The ids of the UnstableStaticLikertItem questions",
               "type": "array",
               "items": {
                 "type": "string"
@@ -8404,19 +8404,19 @@
         }
       ]
     },
-    "CompUnstableLikertItemExternal": {
+    "CompUnstableStaticLikertItemExternal": {
       "allOf": [
         {
           "$ref": "#/definitions/ComponentBase"
         },
         {
-          "title": "CompUnstableLikertItemExternal",
+          "title": "CompUnstableStaticLikertItemExternal",
           "type": "object",
           "properties": {
             "type": {
               "title": "Component type",
               "description": "Identifies which component type this configuration represents.",
-              "const": "UnstableLikertItem"
+              "const": "UnstableStaticLikertItem"
             },
             "textResourceBindings": {
               "title": "Text resources",
@@ -9843,7 +9843,7 @@
       ],
       "additionalProperties": false
     },
-    "IDataModelBindingsUnstableLikert": {
+    "IDataModelBindingsUnstableStaticLikert": {
       "title": "Data model bindings",
       "description": "Connects component values to fields in the data model.",
       "type": "object",

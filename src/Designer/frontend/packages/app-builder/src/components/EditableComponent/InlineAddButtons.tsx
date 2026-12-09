@@ -11,7 +11,7 @@ import { hasOptions, isQuestionType } from '../../utils/newComponentUtils';
 import { getInlineOptions, getNextOptionValue, getOptionSource } from '../../utils/optionUtils';
 import { usePageEditing } from '../PageEditing/PageEditingContext';
 import { useCanvasState } from '../CanvasState/CanvasStateContext';
-import { isUnstableLikert } from '../../utils/likertUtils';
+import { isUnstableStaticLikert } from '../../utils/likertUtils';
 import classes from './EditableComponent.module.css';
 
 export type InlineAddButtonsProps = {
@@ -38,7 +38,7 @@ export function InlineAddButtons({ component }: InlineAddButtonsProps): ReactEle
     getOptionSource(component) === 'inline';
 
   // A Likert table adds its questions in the settings, where they are listed.
-  if (isUnstableLikert(component)) {
+  if (isUnstableStaticLikert(component)) {
     return (
       <div className={classes.inlineAddButtons} data-size='sm'>
         <StudioButton

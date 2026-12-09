@@ -1,15 +1,15 @@
-The component also supports the [common component properties](../common-properties/).
+Komponenten støtter også de [felles komponentegenskapene](../common-properties/).
 
 <details class="card adocs-expand adocs-expand-small component-property" id="type">
   <summary class="component-property-summary">
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="type">type</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required is-required">Required</span>
-      <span class="component-property-type" title="&quot;UnstableLikert&quot;">Type: <span class="component-property-value">&quot;UnstableLikert&quot;</span></span>
+      <span class="component-property-required is-required">Påkrevd</span>
+      <span class="component-property-type" title="&quot;UnstableStaticLikert&quot;">Type: <span class="component-property-value">&quot;UnstableStaticLikert&quot;</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Identifies which component type this configuration represents.</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Angir hvilken komponenttype konfigurasjonen gjelder.</div></div>
 </details>
 
 <details class="card adocs-expand adocs-expand-small component-property" id="readonly">
@@ -17,12 +17,12 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="readOnly">readOnly</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required">Optional</span>
-      <span class="component-property-default">Default: <span class="component-property-value">false</span></span>
+      <span class="component-property-required">Valgfri</span>
+      <span class="component-property-default">Standardverdi: <span class="component-property-value">false</span></span>
       <span class="component-property-type" title="boolean | expression&lt;boolean&gt;">Type: <span class="component-property-value">boolean | expression&lt;boolean&gt;</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Boolean value or expression indicating if the component should be read only/disabled. Defaults to false. <br /> <i>Please note that even with read-only fields in components, it may currently be possible to update the field by modifying the request sent to the API or through a direct API call.<i/></div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Boolsk verdi eller uttrykk som angir om komponenten skal være skrivebeskyttet eller deaktivert. Selv skrivebeskyttede felt kan foreløpig endres ved å manipulere API-kallet.</div></div>
 </details>
 
 <details class="card adocs-expand adocs-expand-small component-property" id="required">
@@ -30,12 +30,12 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="required">required</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required">Optional</span>
-      <span class="component-property-default">Default: <span class="component-property-value">false</span></span>
+      <span class="component-property-required">Valgfri</span>
+      <span class="component-property-default">Standardverdi: <span class="component-property-value">false</span></span>
       <span class="component-property-type" title="boolean | expression&lt;boolean&gt;">Type: <span class="component-property-value">boolean | expression&lt;boolean&gt;</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Boolean value or expression indicating if the component should be required. Defaults to false.</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Boolsk verdi eller uttrykk som angir om komponenten skal være påkrevd.</div></div>
 </details>
 
 <details class="component-property-group" id="textresourcebindings">
@@ -43,23 +43,23 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="textResourceBindings">textResourceBindings</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required">Optional</span>
+      <span class="component-property-required">Valgfri</span>
       <span class="component-property-type" title="object">Type: <span class="component-property-value">object</span></span>
     </span>
   </summary>
   <div class="component-property-group-content">
-    <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Connects component texts to text resources or expressions.</div></div>
+    <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Kobler tekstene i komponenten til tekstressurser eller uttrykk.</div></div>
     <div class="component-property-list">
       <details class="card adocs-expand adocs-expand-small component-property" id="textresourcebindings.title">
         <summary class="component-property-summary">
           <span class="component-property-chevron" aria-hidden="true"></span>
           <span class="component-property-name" title="textResourceBindings.title">textResourceBindings.title</span>
           <span class="component-property-summary-meta">
-            <span class="component-property-required">Optional</span>
+            <span class="component-property-required">Valgfri</span>
             <span class="component-property-type" title="string | expression&lt;string&gt;">Type: <span class="component-property-value">string | expression&lt;string&gt;</span></span>
           </span>
         </summary>
-        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">The title of the table</div></div>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Ledeteksten til tabellen.</div></div>
       </details>
 
       <details class="card adocs-expand adocs-expand-small component-property" id="textresourcebindings.description">
@@ -67,11 +67,11 @@ The component also supports the [common component properties](../common-properti
           <span class="component-property-chevron" aria-hidden="true"></span>
           <span class="component-property-name" title="textResourceBindings.description">textResourceBindings.description</span>
           <span class="component-property-summary-meta">
-            <span class="component-property-required">Optional</span>
+            <span class="component-property-required">Valgfri</span>
             <span class="component-property-type" title="string | expression&lt;string&gt;">Type: <span class="component-property-value">string | expression&lt;string&gt;</span></span>
           </span>
         </summary>
-        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">The description of the table</div></div>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Beskrivelsen av tabellen.</div></div>
       </details>
 
       <details class="card adocs-expand adocs-expand-small component-property" id="textresourcebindings.help">
@@ -79,11 +79,11 @@ The component also supports the [common component properties](../common-properti
           <span class="component-property-chevron" aria-hidden="true"></span>
           <span class="component-property-name" title="textResourceBindings.help">textResourceBindings.help</span>
           <span class="component-property-summary-meta">
-            <span class="component-property-required">Optional</span>
+            <span class="component-property-required">Valgfri</span>
             <span class="component-property-type" title="string | expression&lt;string&gt;">Type: <span class="component-property-value">string | expression&lt;string&gt;</span></span>
           </span>
         </summary>
-        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Help text shown in a tooltip when clicking the help button</div></div>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Hjelpetekst som vises når brukeren klikker på hjelpeknappen.</div></div>
       </details>
     </div>
 
@@ -95,12 +95,12 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="removeWhenHidden">removeWhenHidden</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required">Optional</span>
-      <span class="component-property-default">Default: <span class="component-property-value">true</span></span>
+      <span class="component-property-required">Valgfri</span>
+      <span class="component-property-default">Standardverdi: <span class="component-property-value">true</span></span>
       <span class="component-property-type" title="boolean | expression&lt;boolean&gt;">Type: <span class="component-property-value">boolean | expression&lt;boolean&gt;</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Override the logic cleaning data for hidden components at task end, if you want to keep data referenced in hidden components. Currently only has effect if AppSettings.RemoveHiddenData is enabled.</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Overstyrer oppryddingen av data for skjulte komponenter ved slutten av oppgaven.</div></div>
 </details>
 
 <details class="component-property-group" id="datamodelbindings">
@@ -108,23 +108,23 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="dataModelBindings">dataModelBindings</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required is-required">Required</span>
+      <span class="component-property-required is-required">Påkrevd</span>
       <span class="component-property-type" title="object">Type: <span class="component-property-value">object</span></span>
     </span>
   </summary>
   <div class="component-property-group-content">
-    <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Connects component values to fields in the data model.</div></div>
+    <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Kobler verdiene i komponenten til felter i datamodellen.</div></div>
     <div class="component-property-list">
       <details class="card adocs-expand adocs-expand-small component-property" id="datamodelbindings.group">
         <summary class="component-property-summary">
           <span class="component-property-chevron" aria-hidden="true"></span>
           <span class="component-property-name" title="dataModelBindings.group">dataModelBindings.group</span>
           <span class="component-property-summary-meta">
-            <span class="component-property-required is-required">Required</span>
-            <span class="component-property-type" title="data model binding">Type: <span class="component-property-value"><a href="/en/altinn-studio/v9/develop-a-service/reference/data/data-model-bindings/">data model binding</a></span></span>
+            <span class="component-property-required is-required">Påkrevd</span>
+            <span class="component-property-type" title="datamodellbinding">Type: <span class="component-property-value"><a href="/nb/altinn-studio/v9/develop-a-service/reference/data/data-model-bindings/">datamodellbinding</a></span></span>
           </span>
         </summary>
-        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">The list every Likert table saves to: [{ category, language, questions: [{ id, text, answer, answerText }] }] <a href="/en/altinn-studio/v9/develop-a-service/reference/data/data-model-bindings/">How to use data model bindings.</a></div></div>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Lista alle Likert-tabeller lagrer i: [{ category, language, questions: [{ id, text, answer, answerText }] }] <a href="/nb/altinn-studio/v9/develop-a-service/reference/data/data-model-bindings/">Slik bruker du datamodellbindinger.</a></div></div>
       </details>
     </div>
   </div>
@@ -135,11 +135,11 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="category">category</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required is-required">Required</span>
+      <span class="component-property-required is-required">Påkrevd</span>
       <span class="component-property-type" title="string">Type: <span class="component-property-value">string</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Tells this table apart from the others in the list</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Skiller denne tabellen fra de andre i lista.</div></div>
 </details>
 
 <details class="component-property-group" id="options">
@@ -147,23 +147,23 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="options">options</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required is-required">Required</span>
+      <span class="component-property-required is-required">Påkrevd</span>
       <span class="component-property-type" title="object[]">Type: <span class="component-property-value">object[]</span></span>
     </span>
   </summary>
   <div class="component-property-group-content">
-    <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">The answers every question has</div></div>
+    <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Svarene alle spørsmålene har.</div></div>
     <div class="component-property-list">
       <details class="card adocs-expand adocs-expand-small component-property" id="options[].label">
         <summary class="component-property-summary">
           <span class="component-property-chevron" aria-hidden="true"></span>
           <span class="component-property-name" title="options[].label">options[].label</span>
           <span class="component-property-summary-meta">
-            <span class="component-property-required is-required">Required</span>
+            <span class="component-property-required is-required">Påkrevd</span>
             <span class="component-property-type" title="string">Type: <span class="component-property-value">string</span></span>
           </span>
         </summary>
-        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">The text displayed for the option.</div></div>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Teksten som vises for alternativet.</div></div>
       </details>
 
       <details class="card adocs-expand adocs-expand-small component-property" id="options[].value">
@@ -171,11 +171,11 @@ The component also supports the [common component properties](../common-properti
           <span class="component-property-chevron" aria-hidden="true"></span>
           <span class="component-property-name" title="options[].value">options[].value</span>
           <span class="component-property-summary-meta">
-            <span class="component-property-required is-required">Required</span>
+            <span class="component-property-required is-required">Påkrevd</span>
             <span class="component-property-type" title="string | number | boolean | null">Type: <span class="component-property-value">string | number | boolean | null</span></span>
           </span>
         </summary>
-        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">The value stored when the option is selected.</div></div>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Verdien som lagres når alternativet velges.</div></div>
       </details>
 
       <details class="card adocs-expand adocs-expand-small component-property" id="options[].description">
@@ -183,11 +183,11 @@ The component also supports the [common component properties](../common-properti
           <span class="component-property-chevron" aria-hidden="true"></span>
           <span class="component-property-name" title="options[].description">options[].description</span>
           <span class="component-property-summary-meta">
-            <span class="component-property-required">Optional</span>
+            <span class="component-property-required">Valgfri</span>
             <span class="component-property-type" title="string">Type: <span class="component-property-value">string</span></span>
           </span>
         </summary>
-        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Additional text displayed with the option.</div></div>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Utfyllende tekst som vises med alternativet.</div></div>
       </details>
 
       <details class="card adocs-expand adocs-expand-small component-property" id="options[].helptext">
@@ -195,11 +195,11 @@ The component also supports the [common component properties](../common-properti
           <span class="component-property-chevron" aria-hidden="true"></span>
           <span class="component-property-name" title="options[].helpText">options[].helpText</span>
           <span class="component-property-summary-meta">
-            <span class="component-property-required">Optional</span>
+            <span class="component-property-required">Valgfri</span>
             <span class="component-property-type" title="string">Type: <span class="component-property-value">string</span></span>
           </span>
         </summary>
-        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Help text for the option.</div></div>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Hjelpetekst for alternativet.</div></div>
       </details>
     </div>
 
@@ -211,11 +211,11 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="columns">columns</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required">Optional</span>
+      <span class="component-property-required">Valgfri</span>
       <span class="component-property-type" title="object[]">Type: <span class="component-property-value">object[]</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Dividers between the option columns</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Skillelinjer mellom svarkolonnene.</div></div>
 </details>
 
 <details class="card adocs-expand adocs-expand-small component-property" id="columns[].value">
@@ -223,11 +223,11 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="columns[].value">columns[].value</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required is-required">Required</span>
+      <span class="component-property-required is-required">Påkrevd</span>
       <span class="component-property-type" title="string">Type: <span class="component-property-value">string</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">An option value</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">En svarverdi.</div></div>
 </details>
 
 <details class="card adocs-expand adocs-expand-small component-property" id="columns[].divider">
@@ -235,11 +235,11 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="columns[].divider">columns[].divider</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required is-required">Required</span>
+      <span class="component-property-required is-required">Påkrevd</span>
       <span class="component-property-type" title="&quot;before&quot; | &quot;after&quot; | &quot;both&quot;">Type: <span class="component-property-value">&quot;before&quot; | &quot;after&quot; | &quot;both&quot;</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Where the column has a divider Allowed values: "before", "after", "both".</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Hvor kolonnen har en skillelinje. Tillatte verdier: "before", "after", "both".</div></div>
 </details>
 
 <details class="card adocs-expand adocs-expand-small component-property" id="children">
@@ -247,9 +247,9 @@ The component also supports the [common component properties](../common-properti
     <span class="component-property-chevron" aria-hidden="true"></span>
     <span class="component-property-name" title="children">children</span>
     <span class="component-property-summary-meta">
-      <span class="component-property-required is-required">Required</span>
+      <span class="component-property-required is-required">Påkrevd</span>
       <span class="component-property-type" title="string[]">Type: <span class="component-property-value">string[]</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">The ids of the UnstableLikertItem questions</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">ID-ene til UnstableStaticLikertItem-spørsmålene.</div></div>
 </details>

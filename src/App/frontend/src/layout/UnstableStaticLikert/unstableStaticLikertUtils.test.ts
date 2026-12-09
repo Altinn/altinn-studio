@@ -1,4 +1,4 @@
-import { findAnswer, isEveryQuestionAnswered } from 'src/layout/UnstableLikert/unstableLikertUtils';
+import { findAnswer, isEveryQuestionAnswered } from 'src/layout/UnstableStaticLikert/unstableStaticLikertUtils';
 
 const list = [
   { category: 'annen', questions: [{ id: 'lett', answer: '5' }] },

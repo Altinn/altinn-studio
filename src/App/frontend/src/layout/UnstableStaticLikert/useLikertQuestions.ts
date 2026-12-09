@@ -13,8 +13,8 @@ export type LikertQuestion = {
 /** The table's questions, in order. */
 export function useLikertQuestions(baseComponentId: string): LikertQuestion[] {
   const layoutLookups = FormStore.bootstrap.useLayoutLookups();
-  return useComponentConfig(baseComponentId, 'UnstableLikert').children.map((id) => {
-    const question = layoutLookups.getComponent(id, 'UnstableLikertItem');
+  return useComponentConfig(baseComponentId, 'UnstableStaticLikert').children.map((id) => {
+    const question = layoutLookups.getComponent(id, 'UnstableStaticLikertItem');
     const title = question.textResourceBindings?.title;
     return { id, key: question.key, title: typeof title === 'string' ? title : '' };
   });

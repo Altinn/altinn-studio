@@ -1,7 +1,7 @@
 import { ComponentType } from 'app-shared/types/ComponentType';
 import type { LayoutComponent, TextsById } from '../types';
 import { isQuestionType } from './newComponentUtils';
-import { isUnstableLikert } from './likertUtils';
+import { isUnstableStaticLikert } from './likertUtils';
 import { readHiddenProperty, readRequiredProperty, readRuleExpression } from './ruleUtils';
 import type { RuleProperty } from './ruleUtils';
 import { setProperty } from './layoutUtils';
@@ -36,7 +36,7 @@ export function getComponentText(component: LayoutComponent, texts: TextsById): 
 
 /** Whether the user can choose if the component must be filled in. */
 export function canBeRequired(component: LayoutComponent): boolean {
-  return isQuestionType(component.type) || isUnstableLikert(component);
+  return isQuestionType(component.type) || isUnstableStaticLikert(component);
 }
 
 /** Whether the component saves an answer the user can see in a summary or use in a rule. */

@@ -1,17 +1,21 @@
 import type { JsonSchema } from 'app-shared/types/JsonSchema';
-import { EDITOR_LANGUAGE, UNSTABLE_LIKERT_ITEM_TYPE, UNSTABLE_LIKERT_TYPE } from '../constants';
+import {
+  EDITOR_LANGUAGE,
+  UNSTABLE_STATIC_LIKERT_ITEM_TYPE,
+  UNSTABLE_STATIC_LIKERT_TYPE,
+} from '../constants';
 import type { LayoutComponent, PageLayout, PageLayouts, TextsById } from '../types';
 import { findComponent, getChildComponents, insertComponent, withComponents } from './layoutUtils';
 import type { Placement } from './layoutUtils';
 import { generateComponentId } from './newComponentUtils';
 
 /**
- * A Likert table whose questions are written in the layout, as UnstableLikertItem children. Required
+ * A Likert table whose questions are written in the layout, as UnstableStaticLikertItem children. Required
  * is set on the table and applies to every question. The answers are saved in one list that every
  * table shares; see LIKERT_MODEL_FIELD.
  */
-export function isUnstableLikert(component: Pick<LayoutComponent, 'type'>): boolean {
-  return component.type === UNSTABLE_LIKERT_TYPE;
+export function isUnstableStaticLikert(component: Pick<LayoutComponent, 'type'>): boolean {
+  return component.type === UNSTABLE_STATIC_LIKERT_TYPE;
 }
 
 type Language = 'nb' | 'nn' | 'en';
@@ -208,7 +212,7 @@ export function getQuestionKey(question: LayoutComponent): string {
 export function getLikertCategories(layouts: PageLayouts): string[] {
   return Object.values(layouts)
     .flatMap((layout) => layout?.data?.layout ?? [])
-    .filter(isUnstableLikert)
+    .filter(isUnstableStaticLikert)
     .map(getCategory)
     .filter(Boolean);
 }
@@ -267,14 +271,19 @@ export function createQuestions({
   const questionTexts: TextsById = {};
   const questions = texts.map((text): LayoutComponent => {
     let id: string;
-    do id = generateComponentId(UNSTABLE_LIKERT_ITEM_TYPE, layouts);
+    do id = generateComponentId(UNSTABLE_STATIC_LIKERT_ITEM_TYPE, layouts);
     while (ids.has(id));
     ids.add(id);
     const key = toSlug(text, keys, 'sporsmal');
     keys.push(key);
     const titleKey = textKeyFor(pageName, id, 'title');
     questionTexts[titleKey] = text;
-    return { id, type: UNSTABLE_LIKERT_ITEM_TYPE, key, textResourceBindings: { title: titleKey } };
+    return {
+      id,
+      type: UNSTABLE_STATIC_LIKERT_ITEM_TYPE,
+      key,
+      textResourceBindings: { title: titleKey },
+    };
   });
   return { questions, texts: questionTexts };
 }
@@ -306,7 +315,7 @@ export type CreateLikertArgs = {
 
 /** Creates the table, a question row per question and their texts. The data model is not touched. */
 export function createLikert({ values, pageName, layouts, dataType }: CreateLikertArgs): NewLikert {
-  const id = generateComponentId(UNSTABLE_LIKERT_TYPE, layouts);
+  const id = generateComponentId(UNSTABLE_STATIC_LIKERT_TYPE, layouts);
   const titleKey = textKeyFor(pageName, id, 'title');
   const scale = buildScale(
     values.scaleChoice,
@@ -322,7 +331,7 @@ export function createLikert({ values, pageName, layouts, dataType }: CreateLike
   });
   const likert: LayoutComponent = {
     id,
-    type: UNSTABLE_LIKERT_TYPE,
+    type: UNSTABLE_STATIC_LIKERT_TYPE,
     category: suggestCategory(values.title, getLikertCategories(layouts)),
     required: true,
     textResourceBindings: { title: titleKey },

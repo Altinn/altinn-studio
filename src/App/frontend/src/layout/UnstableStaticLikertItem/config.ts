@@ -2,7 +2,7 @@ import { CompCategory } from '@app/layout-contract';
 
 import { CG } from 'src/codegen/CG';
 
-/** A question in an UnstableLikert table: its text and its key. The table draws the row and saves the answer. */
+/** A question in an UnstableStaticLikert table: its text and its key. The table draws the row and saves the answer. */
 export const Config = new CG.component({
   category: CompCategory.Presentation,
   availability: 'configurable',

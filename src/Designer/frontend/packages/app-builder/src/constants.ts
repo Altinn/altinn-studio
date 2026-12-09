@@ -13,5 +13,5 @@ export const INDICATOR_ATTRIBUTE = 'data-indicator';
  * A Likert table whose questions are written in the layout. The types are not in Studio's component
  * list, since only the app builder offers them.
  */
-export const UNSTABLE_LIKERT_TYPE = 'UnstableLikert' as ComponentType;
-export const UNSTABLE_LIKERT_ITEM_TYPE = 'UnstableLikertItem' as ComponentType;
+export const UNSTABLE_STATIC_LIKERT_TYPE = 'UnstableStaticLikert' as ComponentType;
+export const UNSTABLE_STATIC_LIKERT_ITEM_TYPE = 'UnstableStaticLikertItem' as ComponentType;

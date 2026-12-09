@@ -53,7 +53,7 @@ const previews: Partial<Record<string, ComponentType<PreviewProps>>> = {
   Heading: HeadingPreview,
   // Input is not extracted to the shared library yet, so it is put together from shared parts.
   Input: InputPreview,
-  UnstableLikert: LikertPreview,
+  UnstableStaticLikert: LikertPreview,
   Paragraph: ParagraphPreview,
   RadioButtons: RadioButtonsPreview,
   TextArea: TextAreaPreview,

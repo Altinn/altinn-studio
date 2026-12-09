@@ -2,8 +2,8 @@ import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import { ComponentBase, IDataModelReference, IRawOption } from '../../common.generated';
 import { CompCategory } from '../../../types';
 
-export interface CompUnstableLikertExternal extends ComponentBase {
-  type: 'UnstableLikert';
+export interface CompUnstableStaticLikertExternal extends ComponentBase {
+  type: 'UnstableStaticLikert';
   required?: ExprValToActualOrExpr<ExprVal.Boolean>;
   readOnly?: ExprValToActualOrExpr<ExprVal.Boolean>;
   textResourceBindings?: {
@@ -12,14 +12,14 @@ export interface CompUnstableLikertExternal extends ComponentBase {
     help?: ExprValToActualOrExpr<ExprVal.String>;
   };
   removeWhenHidden?: ExprValToActualOrExpr<ExprVal.Boolean>;
-  dataModelBindings: IDataModelBindingsUnstableLikert;
+  dataModelBindings: IDataModelBindingsUnstableStaticLikert;
   category: string;
   options: IRawOption[];
   columns?: { value: string; divider: 'before' | 'after' | 'both' }[];
   children: string[];
 }
 
-export interface IDataModelBindingsUnstableLikert {
+export interface IDataModelBindingsUnstableStaticLikert {
   group: IDataModelReference;
 }
 
@@ -46,9 +46,9 @@ export const componentConfig = {
 export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
-  layout: CompUnstableLikertExternal;
+  layout: CompUnstableStaticLikertExternal;
   summaryOverrides: undefined;
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 2f3c019f279078ec4eb08a76166e032db04636ae1d26261e5ac03aaf5fa80dcd
+// Source hash: f9c49e43ebc369b65dcfa0e19327edc476364f3cdff8bf1b80cca92ae1343d91

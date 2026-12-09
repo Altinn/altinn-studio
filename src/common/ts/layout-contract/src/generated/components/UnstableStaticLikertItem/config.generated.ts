@@ -2,8 +2,8 @@ import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import { ComponentBase } from '../../common.generated';
 import { CompCategory } from '../../../types';
 
-export interface CompUnstableLikertItemExternal extends ComponentBase {
-  type: 'UnstableLikertItem';
+export interface CompUnstableStaticLikertItemExternal extends ComponentBase {
+  type: 'UnstableStaticLikertItem';
   textResourceBindings?: { title?: ExprValToActualOrExpr<ExprVal.String> };
   key: string;
   dataModelBindings?: undefined;
@@ -32,9 +32,9 @@ export const componentConfig = {
 export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
-  layout: CompUnstableLikertItemExternal;
+  layout: CompUnstableStaticLikertItemExternal;
   summaryOverrides: undefined;
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: ef0f51745e8a9a1389a781689d40729f39bd72fd2df787eb696ba7500bab8f1e
+// Source hash: ba4404fc664ff17c63b66dc2b9d8b7810a46245812380668ba9131b0e42409bf

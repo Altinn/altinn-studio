@@ -22,7 +22,7 @@ const layoutsWith = (categories: string[]): PageLayouts =>
       data: {
         layout: categories.map((category, i) => ({
           id: `t${i}`,
-          type: 'UnstableLikert',
+          type: 'UnstableStaticLikert',
           category,
         })),
       },
@@ -154,14 +154,14 @@ describe('addQuestionsToLikert', () => {
     const layout = {
       data: {
         layout: [
-          { id: 'likert', type: 'UnstableLikert', children: ['q1'] },
-          { id: 'q1', type: 'UnstableLikertItem' },
+          { id: 'likert', type: 'UnstableStaticLikert', children: ['q1'] },
+          { id: 'q1', type: 'UnstableStaticLikertItem' },
           { id: 'after', type: 'Paragraph' },
         ],
       },
     } as unknown as PageLayout;
     const result = addQuestionsToLikert(layout, 'likert', [
-      { id: 'q2', type: 'UnstableLikertItem' } as unknown as LayoutComponent,
+      { id: 'q2', type: 'UnstableStaticLikertItem' } as unknown as LayoutComponent,
     ]);
     expect(result.data.layout.map(({ id }) => id)).toEqual(['likert', 'q1', 'q2', 'after']);
     expect(result.data.layout[0].children).toEqual(['q1', 'q2']);

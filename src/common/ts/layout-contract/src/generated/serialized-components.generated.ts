@@ -59,8 +59,8 @@ import type { CompTabsSerialized } from './components/Tabs/serialized.generated'
 import type { CompTextSerialized } from './components/Text/serialized.generated';
 import type { CompTextAreaSerialized } from './components/TextArea/serialized.generated';
 import type { CompTimePickerSerialized } from './components/TimePicker/serialized.generated';
-import type { CompUnstableLikertSerialized } from './components/UnstableLikert/serialized.generated';
-import type { CompUnstableLikertItemSerialized } from './components/UnstableLikertItem/serialized.generated';
+import type { CompUnstableStaticLikertSerialized } from './components/UnstableStaticLikert/serialized.generated';
+import type { CompUnstableStaticLikertItemSerialized } from './components/UnstableStaticLikertItem/serialized.generated';
 import type { CompVideoSerialized } from './components/Video/serialized.generated';
 
 export enum ComponentType {
@@ -123,8 +123,8 @@ export enum ComponentType {
   Text = 'Text',
   TextArea = 'TextArea',
   TimePicker = 'TimePicker',
-  UnstableLikert = 'UnstableLikert',
-  UnstableLikertItem = 'UnstableLikertItem',
+  UnstableStaticLikert = 'UnstableStaticLikert',
+  UnstableStaticLikertItem = 'UnstableStaticLikertItem',
   Video = 'Video',
 }
 
@@ -188,8 +188,8 @@ export type SerializedComponent =
   | CompTextSerialized
   | CompTextAreaSerialized
   | CompTimePickerSerialized
-  | CompUnstableLikertSerialized
-  | CompUnstableLikertItemSerialized
+  | CompUnstableStaticLikertSerialized
+  | CompUnstableStaticLikertItemSerialized
   | CompVideoSerialized;
 
-// Source hash: 7cec7ecf768e2d6e8d87b2c7cb929aac97312443fed0708035e90f691b2c158b
+// Source hash: 4fa45f7065069dd7337decf0597253c26621d3fe737482aa1580697afcac2216
