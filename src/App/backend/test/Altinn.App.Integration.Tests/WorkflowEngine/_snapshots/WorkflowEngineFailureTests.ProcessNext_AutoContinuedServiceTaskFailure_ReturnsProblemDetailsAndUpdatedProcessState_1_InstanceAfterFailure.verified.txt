@@ -100,11 +100,11 @@
         Size: 364,
         BlobVersionId: <blobVersionId[0]>,
         Locked: false,
-        IsRead: false,
+        IsRead: true,
         Created: DateTime_4,
         CreatedBy: 991825827,
         LastChanged: DateTime_5,
-        LastChangedBy: 991825827
+        LastChangedBy: 1337
       }
     ],
     Created: DateTime_1,
