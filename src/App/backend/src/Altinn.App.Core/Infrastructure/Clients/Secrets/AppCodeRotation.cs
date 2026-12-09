@@ -29,10 +29,13 @@ internal static class AppCodeRotation
 
     /// <summary>
     /// <para>The code to sign with at <paramref name="now"/>: the newest unexpired code issued at least
-    /// <see cref="SigningGracePeriod"/> ago. When no unexpired code is that old, as for an app's first codes, it is
-    /// the newest unexpired code. Every running pod has read an app's first codes: the operator writes the first
-    /// code of every type at once, and a pod does not start without a <c>WorkflowEngineCallback</c> code. Null
-    /// when every code has expired.</para>
+    /// <see cref="SigningGracePeriod"/> ago. The rule ignores how long that code has left, because the operator
+    /// replaces a code while it still has weeks left.</para>
+    /// <para>When no unexpired code is that old, it is the newest unexpired code. That happens for an app's first
+    /// codes, which every running pod has read: the operator writes the first code of every type at once, and a pod
+    /// does not start without a <c>WorkflowEngineCallback</c> code. It also happens when the operator rotates only
+    /// after the older codes expired. The operator drops them in the same write, so there is no other code to sign
+    /// with. Null when every code has expired.</para>
     /// <para>Newest means the latest <see cref="AppCode.IssuedAt"/>, not the first in the list, and the first in
     /// the list wins a tie. A code without <see cref="AppCode.IssuedAt"/> counts as issued long ago, so it signs as
     /// soon as it is read, as every code did before the grace period. The operator and studioctl both write

@@ -100,6 +100,19 @@ public class AppCodeRotationTests
     }
 
     [Fact]
+    public void SelectSigningCode_PreviousCodeExpiringInsideTheGracePeriod_SignsUntilItExpires()
+    {
+        AppCode[] codes =
+        [
+            Code("new", _now.AddMinutes(-5)),
+            Code("previous", _now.AddDays(-62), expiresAt: _now.AddMinutes(10)),
+        ];
+
+        Assert.Equal("previous", AppCodeRotation.SelectSigningCode(codes, _now)?.Id);
+        Assert.Equal("new", AppCodeRotation.SelectSigningCode(codes, _now.AddMinutes(10))?.Id);
+    }
+
+    [Fact]
     public void SelectSigningCode_OnlyExpiredCodesPastTheGracePeriod_FallsBackToTheNewestUnexpired()
     {
         AppCode[] codes =
