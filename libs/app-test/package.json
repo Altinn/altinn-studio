@@ -1,0 +1,44 @@
+{
+  "name": "@altinn-studio/app-test",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "yarn@4.18.0",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": "./src/cli/app-test.ts",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "format": "prettier --write \"{src,e2e}/**/*.ts\" eslint.config.mjs vitest.config.ts package.json tsconfig.json",
+    "format:check": "prettier --check \"{src,e2e}/**/*.ts\" eslint.config.mjs vitest.config.ts package.json tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "decimal.js": "10.6.0",
+    "jmespath": "0.16.0"
+  },
+  "peerDependencies": {
+    "@playwright/test": "^1.65.1"
+  },
+  "devDependencies": {
+    "@app/language": "workspace:*",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "24.13.6",
+    "@typescript-eslint/eslint-plugin": "8.66.0",
+    "@typescript-eslint/parser": "8.66.0",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "eslint": "10.15.0",
+    "eslint-plugin-import": "2.32.0",
+    "prettier": "3.9.8",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vite": "8.2.4",
+    "vitest": "5.0.5"
+  }
+}

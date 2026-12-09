@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+
+import { buildAppMap } from '../app-map/app-map.ts';
+import type { Facts } from '../expressions/facts.ts';
+import { planSmoke } from '../smoke-plan.ts';
+import { explain } from './explain.ts';
+import { visibilityOf } from './visibility.ts';
+
+const notMarried = ['notEquals', ['dataModel', 'Person.Status'], 'gift'];
+
+const map = buildAppMap({
+  metadata: { id: 'ttd/app' },
+  layoutSets: [
+    {
+      id: 'form',
+      dataType: 'model',
+      tasks: ['Task_1'],
+      settings: { pages: { order: ['person'] } },
+      layouts: {
+        person: {
+          data: {
+            layout: [
+              {
+                id: 'status',
+                type: 'RadioButtons',
+                dataModelBindings: { simpleBinding: 'Person.Status' },
+              },
+              { id: 'spouse', type: 'Group', hidden: notMarried, children: ['spouseName'] },
+              {
+                id: 'spouseName',
+                type: 'Input',
+                dataModelBindings: { simpleBinding: 'Spouse.Name' },
+              },
+              {
+                id: 'children',
+                type: 'RepeatingGroup',
+                dataModelBindings: { group: 'Children' },
+                children: ['childAge'],
+              },
+              {
+                id: 'childAge',
+                type: 'Input',
+                dataModelBindings: { simpleBinding: 'Children.Age' },
+                hidden: ['lessThan', ['dataModel', 'Children.Age'], 18],
+              },
+              { id: 'income', type: 'Input', hidden: ['externalApi', 'tax', 'income'] },
+              { id: 'legacy', type: 'Input' },
+            ],
+          },
+        },
+      },
+      legacyRules: {
+        configuration: {
+          data: {
+            conditionalRendering: {
+              rule: {
+                selectedFunction: 'isMarried',
+                inputParams: { status: 'Person.Status' },
+                selectedAction: 'Show',
+                selectedFields: { a: 'legacy' },
+              },
+            },
+          },
+        },
+        handlerSource: '',
+      },
+    },
+  ],
+  textResources: {},
+  codeLists: {},
+});
+const [set] = map.layoutSets;
+const factsWith = (data: object): Facts => ({
+  data: { defaultDataType: 'model', models: { model: data } },
+  layout: set.layout,
+});
+const isMarried = (_: string, input: Record<string, string | undefined>) => input.status === 'gift';
+
+describe('the oracle', () => {
+  it('hides a component when its parent is hidden, and explains why with the values it read', () => {
+    const oracle = { set, facts: factsWith({ Person: { Status: 'ugift' } }) };
+    expect(visibilityOf(oracle, 'spouseName').visible).toBe(false);
+    expect(explain(oracle, 'Spouse.Name')).toContain(
+      'spouse: hidden = Person.Status ≠ "gift" (Person.Status is "ugift"), which hides it.',
+    );
+  });
+
+  it('evaluates a hidden rule in each repeating row by itself', () => {
+    const facts = factsWith({ Children: [{ Age: 4 }, { Age: 30 }] });
+    const inRow = (row: number) => ({
+      set,
+      facts: { ...facts, location: { dataType: 'model', field: `Children[${row}]` } },
+    });
+    expect(visibilityOf(inRow(0), 'childAge').visible).toBe(false);
+    expect(visibilityOf(inRow(1), 'childAge').visible).toBe(true);
+  });
+
+  it('plans to check the children of a group, but not the rows of a repeating group, which only render when edited', () => {
+    const plan = planSmoke(
+      set,
+      factsWith({ Person: { Status: 'gift' }, Children: [{ Age: 30 }] }),
+      isMarried,
+    );
+    const visible = Object.fromEntries(
+      plan[0].components.map((check) => [check.renderedId, check.visible]),
+    );
+    expect(visible).toEqual({
+      status: true,
+      spouse: true,
+      spouseName: true,
+      children: true,
+      income: 'unknown',
+      legacy: true,
+    });
+  });
+
+  it('says it cannot decide instead of guessing', () => {
+    const oracle = { set, facts: factsWith({}) };
+    expect(visibilityOf(oracle, 'income').visible).toBe('unknown');
+    expect(visibilityOf(oracle, 'legacy').visible).toBe('unknown');
+    expect(visibilityOf({ ...oracle, runLegacyRule: isMarried }, 'legacy').visible).toBe(false);
+  });
+});

@@ -63,7 +63,8 @@
     "src/Designer/frontend/packages/policy-editor",
     "src/Designer/frontend/libs/**",
     "src/common/ts",
-    "src/common/ts/**"
+    "src/common/ts/**",
+    "libs/*"
   ],
   "resolutions": {
     "dom-accessibility-api@npm:^0.5.9": "patch:dom-accessibility-api@npm%3A0.5.16#~/.yarn/patches/dom-accessibility-api-npm-0.5.16-d3e2310666.patch",

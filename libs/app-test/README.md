@@ -1,0 +1,99 @@
+# @altinn-studio/app-test
+
+End-to-end tests for Altinn apps, written against the data model rather than the DOM. A test names the fields it
+fills and checks. The library finds the components bound to them, drives the app in a browser as a user does, and
+waits on the app's own signals instead of sleeping. It is built for agents as much as for people: `app-test map`
+describes an app in Markdown, and `app.explain` says in plain words why a field is shown or hidden.
+
+The library has an oracle: an evaluator of the app's expressions and legacy rules that says what the app should show.
+The smoke test opens every page and checks the app against it. The oracle answers Unknown where the data it has is not
+enough to decide, and never guesses.
+
+It runs against apps on [localtest](../../src/Runtime/localtest), started with `studioctl env up` and
+`studioctl run -p <appDir> --detach`. It supports v8 apps, which run app-frontend v4, and v9 apps.
+
+## Install
+
+In this repository, add `"@altinn-studio/app-test": "workspace:*"` and `@playwright/test` to the dev dependencies.
+The package runs as TypeScript source, so Node.js 24 or later can run its CLI directly.
+
+## Writing tests
+
+```ts
+import { test, expect } from '@altinn-studio/app-test';
+
+test.use({ appDir: '../my-app' });
+
+test('ektefelle vises bare for gifte', async ({ app }) => {
+  await app.start({ party: 'person', data: { Person: { Navn: 'Ola' } }, page: 'sivilstand' });
+  await app.fill('Person.Sivilstand', 'gift');
+  await expect(app.field('Ektefelle.Navn')).toBeVisible();
+  await app.goToPage('oppsummering');
+  await app.next();
+  await app.submit();
+  expect(await app.savedData()).toMatchObject({ Person: { Sivilstand: 'gift' } });
+  console.log(await app.explain('Ektefelle.Navn'));
+});
+```
+
+- `appDir` is the app's repository folder, the one that holds `App/`. It defaults to `APP_TEST_APP_DIR`, then the
+  working directory. `localtestUrl` defaults to `APP_TEST_LOCALTEST_URL`, then `http://local.altinn.cloud:8000`.
+- `start` logs in through localtest and opens the app, which creates an instance. When the app asks the user to pick
+  an instance or a party first, `start` creates the instance through the app's API. Without `party`, it picks a test
+  user and party that the app's allowed party types and `policy.xml` accept, from localtest's test users. `party` is
+  `person`, `org` or a party id. `data` is merged into the form data, which `start` saves through the app's API
+  before the first page shows.
+- `fill` finds the component bound to the field, on the current page first, and uses it the way a user does. It
+  supports Input, TextArea, RadioButtons, Checkboxes, Dropdown and Datepicker. Give a Datepicker an ISO date and
+  Checkboxes a list. It returns when the app has saved the value.
+- `field` is a Playwright locator for the components bound to a field.
+- `next` clicks Next and fails with the app's validation messages when they stop it. `submit` clicks the submit
+  button and waits until the process moves on.
+- `savedData` is the form data the app has saved for the current task, or the last one when the process has ended.
+- `explain` lists every rule that can hide the components bound to a field, what it evaluates to and the values it
+  read.
+
+[e2e](e2e) has tests against a v8 and a v9 app that show the API in use.
+
+## CLI
+
+- `app-test map <appDir> [--json]` prints the pages in their order, the components with their data bindings, the
+  rules that hide them or make them required, and defects found in the app's configuration, such as a summary of a
+  page that does not exist.
+- `app-test smoke <appDir...> [--parallel <n>] [--json <file>]` starts each app in its own browser context, all in
+  one browser, and checks that the app creates an instance and that each page the oracle says is shown renders
+  without console errors or 5xx responses. On each page it checks that every component, and the children of groups
+  and grids, is shown or hidden as the oracle says. It exits with 1 when an app fails. A mismatch that an app defect
+  explains is reported with the defect, not as a failure of the app.
+
+## What the oracle knows
+
+The oracle evaluates expressions the way app-frontend does, including how it casts values and the errors it fails
+with. It passes the expression tests that app-frontend and the backend share, in
+[src/common/expression-tests](../../src/common/expression-tests), except:
+
+- the tests that suite disables for app-frontend, since the oracle follows app-frontend
+- `displayValue` of components whose display value depends on more than the data and static options, such as
+  Datepicker, Address or the lookups and uploads. The oracle answers Unknown for them, and the tests check that it
+  does.
+
+What it reads from a running app: the form data of the current task, the instance, the permissions in the current
+task, the frontend settings, the text resources and the language. The layouts, page order and static code lists come
+from the app's files. `dataModel` and `component` read relative to the row they are evaluated in, as in repeating
+groups.
+
+It answers Unknown, and says why, for:
+
+- `externalApi`, and options that come from the app's code rather than from `App/options`
+- app-frontend's built-in texts, such as the default button texts, which `text` and the `a` date token read
+- legacy rules in repeating groups, and any legacy rule when RuleHandler.js cannot run. RuleHandler.js runs in a
+  separate Node.js context with a time limit.
+- a component whose visibility depends on any of the above
+
+The smoke test does not check the children of repeating groups, tabs and accordions, since the app renders them only
+for the row being edited or the panel that is open.
+
+## Checks
+
+`yarn typecheck`, `yarn lint`, `yarn format:check` and `yarn test` need no running apps. `yarn test` includes the
+shared expression tests. `npx playwright test -c e2e` needs the apps in [e2e](e2e) running on localtest.

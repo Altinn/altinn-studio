@@ -108,6 +108,12 @@ organisation
 @paths src/core/preview/src/Altinn.Studio.Preview/AppApi/Instance.cs src/core/preview/src/Altinn.Studio.Preview/AppApi/InstanceResponse.cs
 Organisation
 
+# app-test reads the application metadata's partyTypesAllowed.organisation key and
+# Storage's InstanceOwner.organisationNumber wire property
+@identifiers organisation organisationNumber
+@paths libs/app-test/src/**
+organisation
+
 # MaskinportenSettings member name apps configure by key
 @identifiers ExhangeToAltinnToken
 Exhange
