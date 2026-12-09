@@ -532,14 +532,16 @@ test('renderer validation errors fail the deployment', (t) => {
   assert.equal(result.status, 7);
 });
 
-test('a corrupt registry client download fails before adding it to PATH', (t) => {
-  const fixture = registryFixture(t);
-  fixture.writeTool('curl', '#!/bin/sh\nfor last; do :; done\nprintf corrupt > "$last"\n');
-  const installer = pipeline.steps.find((step) => step.displayName === 'Install registry client');
-  const result = fixture.run(installer.inputs.script);
-  assert.notEqual(result.status, 0);
-  assert.doesNotMatch(result.stdout, /task.prependpath/);
-});
+for (const name of ['Install registry client', 'Install Flux CLI']) {
+  test(`${name} rejects a corrupt download before adding it to PATH`, (t) => {
+    const fixture = registryFixture(t);
+    fixture.writeTool('curl', '#!/bin/sh\nfor last; do :; done\nprintf corrupt > "$last"\n');
+    const installer = pipeline.steps.find((step) => step.displayName === name);
+    const result = fixture.run(installer.inputs.script);
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.stdout, /task.prependpath/);
+  });
+}
 
 test('deploy steps do not invoke Docker or daemon-based ACR login', () => {
   for (const step of pipeline.steps) {

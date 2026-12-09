@@ -7,6 +7,8 @@ on:
     paths:
       - src/Runtime/operator/**
       - src/common/go/**
+      - src/common/app-contract/**
+      - '!src/common/app-contract/testdata/**'
       - .github/workflows/deploy-runtime-operator.yaml
   workflow_dispatch:
     inputs:

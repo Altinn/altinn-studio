@@ -225,6 +225,24 @@ func TestReadAppReleaseDeploymentRejectsUnknownVersions(t *testing.T) {
 	}
 }
 
+// A reader gets the deployment Render checked: without its environment, the app would get the default settings of its
+// app spec, not those of the environment it runs in.
+func TestReadAppReleaseDeploymentRefusesAnIncompleteDeployment(t *testing.T) {
+	helmRelease, err := Render(release(t, emptySpec), deployment("tt02"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	annotation := helmRelease.Annotations[AppReleaseDeploymentAnnotation]
+	without := strings.Replace(annotation, `"environment":"tt02",`, "", 1)
+	if without == annotation {
+		t.Fatalf("the annotation has no environment to remove: %s", annotation)
+	}
+	helmRelease.Annotations[AppReleaseDeploymentAnnotation] = without
+	if _, err := ReadAppReleaseDeployment(helmRelease); err == nil || !strings.Contains(err.Error(), "environment") {
+		t.Errorf("a deployment without its environment is read: %v", err)
+	}
+}
+
 // The app's names are the model's, in a deploy and in the annotation: a name the model refuses is refused.
 func TestRenderRefusesANameTheModelRefuses(t *testing.T) {
 	without := deployment("tt02")

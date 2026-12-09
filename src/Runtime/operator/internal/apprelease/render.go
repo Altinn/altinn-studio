@@ -365,6 +365,10 @@ func ReadAppReleaseDeployment(helmRelease *helmv2.HelmRelease) (AppReleaseDeploy
 			errInvalidReleaseDeployment, helmRelease.Name, document.APIVersion, document.Kind,
 		)
 	}
+	// Readers take the deployment as Render checked it, such as the environment that chooses the app's settings.
+	if err := document.Spec.validate(); err != nil {
+		return AppReleaseDeploymentSpec{}, fmt.Errorf("%s: %w", helmRelease.Name, err)
+	}
 	return document.Spec, nil
 }
 

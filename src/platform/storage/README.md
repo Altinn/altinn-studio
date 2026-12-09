@@ -3,8 +3,9 @@
 Storage stores the instances of apps, with their data elements and instance events, and each app's metadata and texts.
 Apps and other Altinn services read and write them through its API.
 
-Storage runs in the [platform cluster](../../../docs/infrastructure/environments.md#platform-cluster).
-[altinn-storage](../../../docs/repositories.md#platform) still builds and deploys it.
+Storage runs in the [platform cluster](../../../docs/infrastructure/environments.md#platform-cluster) and is moving to
+DIS Core. [altinn-storage](../../../docs/repositories.md#platform) still deploys Storage to the platform cluster, and
+[deploy-dis-core-storage.yaml](../../../.github/workflows/deploy-dis-core-storage.yaml) deploys this copy to DIS Core.
 
 ## Getting Started
 
