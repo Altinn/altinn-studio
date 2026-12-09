@@ -56,7 +56,7 @@ readonly record struct AppName
             }
         }
 
-        if (value.Contains("--", StringComparison.Ordinal))
+        if (value.AsSpan().Contains("--".AsSpan(), StringComparison.Ordinal))
         {
             return false;
         }
