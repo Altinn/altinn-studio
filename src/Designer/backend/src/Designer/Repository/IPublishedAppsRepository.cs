@@ -46,6 +46,13 @@ public interface IPublishedAppsRepository
     );
 
     /// <summary>
+    /// Deletes the counts from before a day, and empties the app names of the counts from before another day.
+    /// The latest count of a service owner in an environment keeps its names, since the next count is compared
+    /// with them.
+    /// </summary>
+    Task RemoveOldData(DateOnly countsBefore, DateOnly appNamesBefore, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gets the latest day any service owner was counted in an environment, or null when none is stored.
     /// </summary>
     Task<DateOnly?> GetLatestCountedOn(string environment, CancellationToken cancellationToken = default);

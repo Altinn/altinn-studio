@@ -113,7 +113,7 @@ public class PlatformPublishedAppsControllerTests
     [InlineData("?environment=")]
     [InlineData("?environment=at22")]
     [InlineData("?environment=tt02&months=0")]
-    [InlineData("?environment=tt02&months=25")]
+    [InlineData("?environment=tt02&months=37")]
     public async Task GetPublishedApps_WithInvalidQuery_ReturnsBadRequest(string query)
     {
         using var response = await HttpClient.GetAsync($"{Url}{query}");

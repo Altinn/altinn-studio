@@ -157,6 +157,35 @@ public class PublishedAppsRepositoryIntegrationTests : DbIntegrationTestsBase
     }
 
     [Fact]
+    public async Task RemoveOldData_ShouldDeleteOldCountsAndEmptyOldAppNamesButKeepTheLatestNames()
+    {
+        var repository = CreateRepository();
+        var quiet = $"{_org}-quiet";
+        await Upsert(s_firstDay, "app1");
+        await Upsert(s_firstDay.AddDays(1), "app1", "app2");
+        await Upsert(s_firstDay.AddDays(2), "app1", "app2");
+        await repository.Upsert(Snapshot(quiet, _environment, s_firstDay.AddDays(1), "app1"));
+
+        await repository.RemoveOldData(countsBefore: s_firstDay.AddDays(1), appNamesBefore: s_firstDay.AddDays(2));
+
+        var rows = await DbFixture
+            .DbContext.PublishedAppsCounts.AsNoTracking()
+            .Where(c => c.Environment == _environment)
+            .OrderBy(c => c.Org)
+            .ThenBy(c => c.CountedOn)
+            .ToListAsync();
+        Assert.Equal(
+            [(_org, s_firstDay.AddDays(1)), (_org, s_firstDay.AddDays(2)), (quiet, s_firstDay.AddDays(1))],
+            rows.Select(row => (row.Org, row.CountedOn))
+        );
+        Assert.Empty(rows[0].Apps);
+        Assert.Equal(2, rows[0].AppCount);
+        Assert.Equal(["app1", "app2"], rows[1].Apps);
+        // The only count of a service owner keeps its names, whatever its age.
+        Assert.Equal(["app1"], rows[2].Apps);
+    }
+
+    [Fact]
     public async Task GetCountedServiceOwners_ShouldReturnTheOrgsCountedInTheEnvironmentOnTheDay()
     {
         var repository = CreateRepository();

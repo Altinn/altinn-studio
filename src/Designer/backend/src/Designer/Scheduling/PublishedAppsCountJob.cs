@@ -119,6 +119,7 @@ public sealed class PublishedAppsCountJob : IJob
 
             outcomes.AddRange(await StoreServiceOwnersThatLeft(listed, failedServiceOwners, cancellationToken));
             runFailed = false;
+            await RemoveOldData(cancellationToken);
         }
         catch (OperationCanceledException ex)
             when (timeoutCancellationTokenSource.IsCancellationRequested
@@ -196,6 +197,25 @@ public sealed class PublishedAppsCountJob : IJob
             activity?.SetTag(ServiceTelemetry.Attributes.PublishedApps.CountSkipReason, SkipReasonCountFailed);
             _logger.LogError(ex, "Could not count the published apps of {Org} in {Environment}.", org, environmentName);
             return CountOutcome.Failed;
+        }
+    }
+
+    // The counts of the night are stored by now, so a failure here costs nothing but a table that is tidied the
+    // next night instead.
+    private async Task RemoveOldData(CancellationToken cancellationToken)
+    {
+        var today = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+        try
+        {
+            await _publishedAppsRepository.RemoveOldData(
+                countsBefore: today.AddMonths(-PublishedAppsCountJobConstants.CountRetentionMonths),
+                appNamesBefore: today.AddDays(-PublishedAppsCountJobConstants.AppNamesRetentionDays),
+                cancellationToken
+            );
+        }
+        catch (Exception ex) when (IsIsolatedFailure(ex, cancellationToken))
+        {
+            _logger.LogError(ex, "Could not remove old counts of published apps.");
         }
     }
 
