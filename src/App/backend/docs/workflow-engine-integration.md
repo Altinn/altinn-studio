@@ -12,10 +12,11 @@ The app enqueues workflows in its own engine namespace, `{org}/{app}`, with one 
 runs the engine's `app` command, which calls the app's callback endpoint once for the step. The callback runs the app
 command that the step's command key names, such as `StartTask`.
 
-A `process/next` request authorizes the action, runs its handler, validates the task, runs the gateways and prepares
-the transition. It then enqueues an acquire workflow with a single `AcquireProcessingStatus` step. That step claims the
-instance, and its callback enqueues the transition's primary workflow before it returns, so the collection cannot
-settle between the two. Instantiation runs as one workflow that starts with the acquire step.
+A `process/next` request authorizes the action, prepares the transition as the user (see
+[preparing a transition](#preparing-a-transition)), runs the gateways and computes the transition. It then enqueues an
+acquire workflow with a single `AcquireProcessingStatus` step. That step claims the instance, committing what the
+request prepared, and its callback enqueues the transition's primary workflow before it returns, so the collection
+cannot settle between the two. Instantiation runs as one workflow that starts with the acquire step.
 
 [`WorkflowStepSet`](../src/Altinn.App.Core/Internal/WorkflowEngine/WorkflowStepSet.cs) decides the steps, on
 these rules:
@@ -29,6 +30,9 @@ these rules:
   `ConfirmCompleteOnProcessEnd` confirms the instance, which writes no data.
 - `CleanupGeneratedFromTask` runs before the task-start hooks, so they never see data that an earlier visit to the
   task generated.
+- `CommonTaskFinalization` makes the ending task's form data final only where the request did not: in the transition
+  that a service task starts when it ends, and in one an earlier app version enqueued, whose acquire carries no
+  deadline.
 - A process hook gets a step only when one of the app's handlers runs for the task, or for the process end, so a
   transition carries no steps that have nothing to run. When more than one runs for it, the step fails permanently.
   Startup validation catches that first for every handler it can create, and a planner that refused the transition
@@ -44,6 +48,31 @@ these rules:
   settles, so the collection has an active head until the task ends. Any step can end the task, and the last item's
   completion does. The step that ends the task enqueues the next transition as a dependent workflow, which does not
   acquire the instance again.
+
+## Preparing a transition
+
+The request does everything that can still fail for the user before anything changes in Storage, and the acquire
+commits it with its claim.
+
+1. The action's handler stages its writes on the request's unit of work, which reads as the user. A write it makes
+   through the Storage clients, as the sign and payment actions do, is in Storage already, so the unit of work takes on
+   the instance and versions Storage has after the handler.
+2. A transition that ends the task makes its form data final in the unit of work, as task end did in the workflow:
+   row IDs, hidden data and shadow fields. A reject abandons the task and leaves it alone.
+3. When the unit of work has changes, the request prepares them in Storage at the versions it read, with the token a
+   save would use, normally the user's. Storage stages them and shows them to nobody.
+4. The validators see the form data as the user has it, with the instance as the prepare leaves it. The cleanup deletes
+   hidden repeating-group rows, so an issue path into the final data would point at another row in the user's copy.
+   The gateways read the same view, as the service owner. When validation fails, or the transition cannot be computed,
+   the request discards the prepared mutation, so nothing anyone sees has changed.
+5. The acquire commits the prepared mutation together with its claim, or claims alone when nothing was prepared. The
+   workflow goes on from the data as the commit leaves it.
+
+The acquire has a deadline 25 seconds after the prepare, and retries from half a second, at most five seconds apart,
+for at most two minutes, since Storage keeps a prepared mutation for two minutes. Past the deadline it discards the
+prepared mutation and commits again, which only replays a commit an earlier attempt made, and otherwise completes
+without a transition. With nothing prepared it claims with the instance expected to be processing already, with the
+same effect. The request then answers 503 with `processNextState` `abandoned`, and nothing has changed.
 
 ## Callbacks
 
@@ -78,13 +107,16 @@ and returns the re-signed state.
 A transition holds the instance in `processing` from its first save to its last.
 
 `AcquireProcessingStatus` moves the instance from `idle` to `processing` with a compare-and-set in Storage, against the
-versions the request read. The claim therefore covers exactly the data the gateways read. It runs in its own workflow
-so that a request that crashes cannot leave the instance in `processing`. It stamps the transition's event times with
-the step's execution reference time, which stays the same across retries.
+versions the request read, together with what the request prepared. The claim therefore covers exactly the data the
+request validated and prepared. It runs in its own workflow so that a request that crashes cannot leave the instance in
+`processing`. It stamps the transition's event times with the step's execution reference time, which stays the same
+across retries.
 
 - Acquired: the callback enqueues the primary workflow.
 - Superseded: the instance changed, or another transition holds it. The step succeeds and enqueues nothing, because a
   failed acquire workflow would condemn the workflows queued behind it.
+- Abandoned: the deadline passed, or the prepared mutation is gone. The step succeeds, commits nothing and enqueues
+  nothing.
 - Rejected: an invalid payload, or a lost claim during instantiation, fails permanently.
 
 Every later save expects `processing`. `ReleaseProcessingStatus` moves the instance back to `idle` in the last save,
@@ -168,7 +200,10 @@ and the enqueue. Its own workflow's outcome answers it. Each answer below is a 4
   cascade revives it, and its compare-and-set decides whether it moves the process.
 - With a superseded acquire, the request answers `instanceChanged` when the task and its flow number are unchanged.
   The flow number rises on every task entry, so a gateway back to the same task counts as moving on. If a later request
-  moved the process meanwhile, the caller sees that move as its result.
+  moved the process meanwhile, the caller sees that move as its result. A prepare that Storage refuses because the
+  instance changed answers `instanceChanged` too.
+- With an abandoned acquire, the instance is still at the versions the request read, and the request answers 503 with
+  `abandoned`.
 
 An enqueue that gets no answer from the engine fails without knowing whether the workflow exists. A retry from the
 same version reuses the key and joins the workflow if it exists.
@@ -332,6 +367,9 @@ app does not guard against it. Names would not help either, since a redeploy can
   runs under the step's id and each later stage under an id derived from it and the stage's position, the same on
   every attempt, so calls keyed on the step id stay apart. Only the first stage can defer, since the step cannot save
   between stages; a later stage that defers fails the step permanently with `ProcessTaskStageDeferredAfterOthers`.
+- An acquire that commits a prepared mutation has a payload type of its own, so an earlier version refuses it before it
+  claims the instance, rather than move on without the prepared changes. An acquire from an earlier version has no
+  deadline, and its transition's task end makes the form data final.
 - A hook step runs the handler that matches when it runs, and does nothing if a redeploy removed it. A handler that a
   redeploy adds runs only where the transition already has a step for its hook. A workflow from a version that
   planned every hook step has one, but a transition planned without a handler does not.
@@ -342,6 +380,8 @@ app does not guard against it. Names would not help either, since a redeploy can
 
 ## Known gaps
 
+- The request makes final only the form data elements the instance had when it was read. A form data element of the
+  ending task that the action creates is committed as the action wrote it.
 - A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on
   Storage still having the version the state lists. See [saving to Storage](#saving-to-storage). Once Storage has
   cleaned the version up, the read fails: a 409 for replaced content, and a 500 that the engine retries for a deleted
