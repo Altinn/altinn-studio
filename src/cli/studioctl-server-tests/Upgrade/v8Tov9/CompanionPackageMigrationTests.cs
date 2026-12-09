@@ -94,7 +94,8 @@ public sealed class CompanionPackageMigrationTests : IDisposable
     [InlineData("8.*")]
     [InlineData("[8.0,)")]
     [InlineData("*")]
-    public async Task RaisesVersionsThatCanResolveToAReleaseThatDoesNotWorkWithV9(string version)
+    [InlineData("10.0.0")]
+    public async Task MovesVersionsThatCanResolveToAReleaseThatDoesNotWorkWithV9(string version)
     {
         var project = WriteProject($"<PackageReference Include=\"Altinn.Codelists\" Version=\"{version}\" />");
 
@@ -108,7 +109,6 @@ public sealed class CompanionPackageMigrationTests : IDisposable
     [InlineData("9.0.0-preview.2")]
     [InlineData("[9.0.0-preview.2]")]
     [InlineData("9.*")]
-    [InlineData("10.0.0")]
     public async Task KeepsVersionsThatWorkWithV9(string version)
     {
         var project = WriteProject($"<PackageReference Include=\"Altinn.Codelists\" Version=\"{version}\" />");

@@ -113,13 +113,16 @@ internal sealed class CompanionPackageMigration
 
     /// <summary>
     /// A version range resolves to its lower bound, or to the latest release for a floating version. Either way, a
-    /// lower bound at <paramref name="minimum"/> or later never resolves to a release that does not work.
+    /// lower bound at <paramref name="minimum"/> or later never resolves to a release that does not work, as long as
+    /// it has the same major version. A later major version is built against a later Altinn.App.Core.
     /// </summary>
     private static State Classify(string? version, NuGetVersion minimum)
     {
         if (version is null || !VersionRange.TryParse(version, out var range))
             return State.Unreadable;
 
-        return range.MinVersion is { } lowerBound && lowerBound >= minimum ? State.Current : State.Outdated;
+        return range.MinVersion is { } lowerBound && lowerBound >= minimum && lowerBound.Major == minimum.Major
+            ? State.Current
+            : State.Outdated;
     }
 }
