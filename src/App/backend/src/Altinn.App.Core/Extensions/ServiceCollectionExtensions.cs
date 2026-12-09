@@ -240,6 +240,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddTransient<IValidatorFactory, ValidatorFactory>();
         services.AddTransient<IValidationService, ValidationService>();
+        services.AddSingleton<ValidatorStorageReadCheck>();
         services.AddTransient<IFormDataValidator, DataAnnotationValidator>();
         services.AddTransient<IDataElementValidator, DefaultDataElementValidator>();
         services.AddTransient<ITaskValidator, DefaultTaskValidator>();

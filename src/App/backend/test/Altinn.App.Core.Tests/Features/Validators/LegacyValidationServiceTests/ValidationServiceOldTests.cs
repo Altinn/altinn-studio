@@ -57,6 +57,8 @@ public class ValidationServiceOldTests
         _serviceCollection.AddSingleton(_loggerMock.Object);
         _serviceCollection.AddSingleton(_dataClientMock.Object);
         _serviceCollection.AddSingleton<IValidationService, ValidationService>();
+        _serviceCollection.AddSingleton<ValidatorStorageReadCheck>();
+        _serviceCollection.AddLogging();
         _serviceCollection.AddSingleton(_appModelMock.Object);
         _serviceCollection.AddSingleton(_appMetadataMock.Object);
         _serviceCollection.AddSingleton(_translationServiceMock.Object);

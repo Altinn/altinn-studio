@@ -21,6 +21,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using DataType = Altinn.Platform.Storage.Interface.Models.DataType;
 
@@ -150,6 +151,7 @@ public sealed class PatchServiceTests : IDisposable
         var validationService = new ValidationService(
             validatorFactory,
             _translationServiceMock.Object,
+            new ValidatorStorageReadCheck(_hostEnvironment.Object, NullLogger<ValidatorStorageReadCheck>.Instance),
             _vLoggerMock.Object
         );
 

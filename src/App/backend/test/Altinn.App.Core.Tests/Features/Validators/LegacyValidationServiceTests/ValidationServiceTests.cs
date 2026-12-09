@@ -165,6 +165,8 @@ public sealed class ValidationServiceTests : IDisposable
         _serviceCollection.AddSingleton(_loggerMock.Object);
         _serviceCollection.AddSingleton<IDataClient>(_dataClientMock.Object);
         _serviceCollection.AddSingleton<IValidationService, ValidationService>();
+        _serviceCollection.AddSingleton<ValidatorStorageReadCheck>();
+        _serviceCollection.AddLogging();
         _serviceCollection.AddSingleton(_appModelMock.Object);
         _appModelMock.Setup(a => a.GetModelType(typeof(MyModel).FullName!)).Returns(typeof(MyModel));
         _serviceCollection.AddSingleton(_appMetadataMock.Object);

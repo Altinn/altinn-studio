@@ -345,6 +345,7 @@ public sealed class SubFormTests : IClassFixture<DataAnnotationsTestFixture>, ID
         _services.AddSingleton(_generalSettings);
         _services.AddSingleton(Options.Create(new AppSettings { RemoveHiddenData = false }));
         _services.AddTransient<IValidationService, ValidationService>();
+        _services.AddSingleton<ValidatorStorageReadCheck>();
         _services.AddTransient<IValidatorFactory, ValidatorFactory>();
         _services.AddTransient<ILayoutEvaluatorStateInitializer, LayoutEvaluatorStateInitializer>();
 

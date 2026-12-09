@@ -87,6 +87,7 @@ public sealed class MockedServiceCollection
 
         // Adding Validation infrastructure
         Services.TryAddSingleton<IValidationService, ValidationService>();
+        Services.TryAddSingleton<ValidatorStorageReadCheck>();
         Services.TryAddSingleton<IValidatorFactory, ValidatorFactory>();
 
         // Adding Translation infrastructure

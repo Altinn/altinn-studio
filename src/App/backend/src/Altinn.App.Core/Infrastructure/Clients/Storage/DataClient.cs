@@ -13,6 +13,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Storage;
+using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -220,6 +221,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         CancellationToken cancellationToken = default
     )
     {
+        ValidatorStorageReadCheck.NoticeRead(instanceGuid, $"{nameof(IDataClient)}.{nameof(GetBinaryData)}");
         using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
         using var activity = _telemetry?.StartGetBinaryDataActivity(instanceGuid, dataId);
         string instanceIdentifier = $"{instanceOwnerPartyId}/{instanceGuid}";
@@ -256,6 +258,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         CancellationToken cancellationToken = default
     )
     {
+        ValidatorStorageReadCheck.NoticeRead(instanceGuid, $"{nameof(IDataClient)}.{nameof(GetBinaryDataStream)}");
         using var cts = cancellationToken.WithTimeout(timeout ?? _httpOperationTimeout);
         using Activity? activity = _telemetry?.StartGetBinaryDataActivity(instanceGuid, dataId);
         var instanceIdentifier = $"{instanceOwnerPartyId}/{instanceGuid}";
@@ -295,6 +298,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         CancellationToken cancellationToken = default
     )
     {
+        ValidatorStorageReadCheck.NoticeRead(instanceGuid, $"{nameof(IDataClient)}.{nameof(GetFormData)}");
         using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
         using var activity = _telemetry?.StartGetFormDataActivity(instanceGuid, instanceOwnerPartyId);
         string instanceIdentifier = $"{instanceOwnerPartyId}/{instanceGuid}";
@@ -353,11 +357,16 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             );
 
         InstanceIdentifier instanceIdentifier = new(instance);
-        var data = await GetDataBytes(
+        ValidatorStorageReadCheck.NoticeRead(
+            instanceIdentifier.InstanceGuid,
+            $"{nameof(IDataClient)}.{nameof(GetFormData)}"
+        );
+        var data = await ((IDataClientWithStorageMetadata)this).GetDataBytesWithExpectedBlobVersionId(
             instanceIdentifier.InstanceOwnerPartyId,
             instanceIdentifier.InstanceGuid,
             Guid.Parse(dataElement.Id),
             authenticationMethod,
+            expectedBlobVersionId: null,
             cancellationToken
         );
 
@@ -371,17 +380,18 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         Guid dataId,
         StorageAuthenticationMethod? authenticationMethod = null,
         CancellationToken cancellationToken = default
-    ) =>
-        (
-            await ((IDataClientWithStorageMetadata)this).GetDataBytesWithExpectedBlobVersionId(
-                instanceOwnerPartyId,
-                instanceGuid,
-                dataId,
-                authenticationMethod,
-                expectedBlobVersionId: null,
-                cancellationToken
-            )
+    )
+    {
+        ValidatorStorageReadCheck.NoticeRead(instanceGuid, $"{nameof(IDataClient)}.{nameof(GetDataBytes)}");
+        return await ((IDataClientWithStorageMetadata)this).GetDataBytesWithExpectedBlobVersionId(
+            instanceOwnerPartyId,
+            instanceGuid,
+            dataId,
+            authenticationMethod,
+            expectedBlobVersionId: null,
+            cancellationToken
         );
+    }
 
     /// <inheritdoc />
     async Task<byte[]> IDataClientWithStorageMetadata.GetDataBytesWithExpectedBlobVersionId(
@@ -478,6 +488,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         CancellationToken cancellationToken = default
     )
     {
+        ValidatorStorageReadCheck.NoticeRead(instanceGuid, $"{nameof(IDataClient)}.{nameof(GetBinaryDataList)}");
         using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
         using var activity = _telemetry?.StartGetBinaryDataListActivity(instanceGuid, instanceOwnerPartyId);
         string instanceIdentifier = $"{instanceOwnerPartyId}/{instanceGuid}";

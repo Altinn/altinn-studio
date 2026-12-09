@@ -14,6 +14,7 @@ internal sealed class ValidationService : IValidationService
 {
     private readonly IValidatorFactory _validatorFactory;
     private readonly ITranslationService _translationService;
+    private readonly ValidatorStorageReadCheck _storageReadCheck;
     private readonly ILogger<ValidationService> _logger;
     private readonly Telemetry? _telemetry;
 
@@ -23,12 +24,14 @@ internal sealed class ValidationService : IValidationService
     public ValidationService(
         IValidatorFactory validatorFactory,
         ITranslationService translationService,
+        ValidatorStorageReadCheck storageReadCheck,
         ILogger<ValidationService> logger,
         Telemetry? telemetry = null
     )
     {
         _validatorFactory = validatorFactory;
         _translationService = translationService;
+        _storageReadCheck = storageReadCheck;
         _logger = logger;
         _telemetry = telemetry;
     }
@@ -77,6 +80,7 @@ internal sealed class ValidationService : IValidationService
         // Start the validation tasks (but don't await yet, so that they can run in parallel)
         var validationTasks = validators.Select(async v =>
         {
+            using var storageReads = _storageReadCheck.Enter(dataAccessor.Instance, v);
             using var validatorActivity = _telemetry?.StartRunValidatorActivity(v);
             try
             {
@@ -152,6 +156,7 @@ internal sealed class ValidationService : IValidationService
         // Start the validation tasks (but don't await yet, so that they can run in parallel)
         var validationTasks = validators.Select(async validator =>
         {
+            using var storageReads = _storageReadCheck.Enter(dataAccessor.Instance, validator);
             using var validatorActivity = _telemetry?.StartRunValidatorActivity(validator);
             try
             {

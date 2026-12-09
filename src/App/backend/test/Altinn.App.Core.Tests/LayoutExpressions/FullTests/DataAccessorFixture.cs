@@ -80,6 +80,7 @@ public sealed class DataAccessorFixture
         ServiceCollection.AddTransient<IValidator, RequiredLayoutValidator>();
         ServiceCollection.AddTransient<IValidatorFactory, ValidatorFactory>();
         ServiceCollection.AddTransient<IValidationService, ValidationService>();
+        ServiceCollection.AddSingleton<ValidatorStorageReadCheck>();
         ServiceCollection.AddTransient<ILayoutEvaluatorStateInitializer, LayoutEvaluatorStateInitializer>();
         ServiceCollection.AddTransient<AppImplementationFactory>();
         ServiceCollection.AddSingleton(new AppIdentifier(Org, App));

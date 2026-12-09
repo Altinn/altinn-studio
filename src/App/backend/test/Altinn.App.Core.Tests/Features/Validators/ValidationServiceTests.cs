@@ -58,6 +58,7 @@ public class ValidationServiceTests : IAsyncLifetime
             TaskId
         );
         _services.AddTransient<IValidationService, ValidationService>();
+        _services.AddSingleton<ValidatorStorageReadCheck>();
         _services.AddSingleton(_hostEnvironmentMock.Object);
         _services.AddTelemetrySink();
         _services.AddFakeLoggingWithXunit(output);

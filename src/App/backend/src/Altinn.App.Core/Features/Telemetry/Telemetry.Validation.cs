@@ -6,10 +6,12 @@ namespace Altinn.App.Core.Features;
 
 partial class Telemetry
 {
-    private static void InitValidation(InitContext context)
+    private void InitValidation(InitContext context)
     {
-        // Currently no initialization is needed
+        InitMetricCounter(context, MetricNameValidatorStorageReads, static m => m.Add(0));
     }
+
+    internal void ValidatorReadStorageDirectly() => _counters[MetricNameValidatorStorageReads].Add(1);
 
     internal Activity? StartValidateInstanceAtTaskActivity(string taskId)
     {
@@ -53,5 +55,8 @@ partial class Telemetry
     internal static class Validation
     {
         internal const string Prefix = "Validation";
+        internal static readonly string MetricNameValidatorStorageReads = Metrics.CreateLibName(
+            "validation_direct_storage_reads"
+        );
     }
 }

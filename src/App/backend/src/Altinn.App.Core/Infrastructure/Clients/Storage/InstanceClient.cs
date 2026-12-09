@@ -10,6 +10,7 @@ using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Storage;
+using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.WebUtilities;
@@ -65,8 +66,10 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         Guid instanceId,
         StorageAuthenticationMethod? authenticationMethod = null,
         CancellationToken cancellationToken = default
-    ) =>
-        (
+    )
+    {
+        ValidatorStorageReadCheck.NoticeRead(instanceId, $"{nameof(IInstanceClient)}.{nameof(GetInstance)}");
+        return (
             await GetInstanceWithStorageMetadata(
                 app,
                 org,
@@ -76,6 +79,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
                 cancellationToken
             )
         ).Instance;
+    }
 
     /// <inheritdoc />
     public async Task<InstanceWithStorageMetadata> GetInstanceWithStorageMetadata(
@@ -121,7 +125,14 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         Instance instance,
         StorageAuthenticationMethod? authenticationMethod = null,
         CancellationToken cancellationToken = default
-    ) => (await GetInstanceWithStorageMetadata(instance, authenticationMethod, cancellationToken)).Instance;
+    )
+    {
+        ValidatorStorageReadCheck.NoticeRead(
+            Guid.Parse(instance.Id.Split("/")[1]),
+            $"{nameof(IInstanceClient)}.{nameof(GetInstance)}"
+        );
+        return (await GetInstanceWithStorageMetadata(instance, authenticationMethod, cancellationToken)).Instance;
+    }
 
     /// <inheritdoc />
     public async Task<InstanceWithStorageMetadata> GetInstanceWithStorageMetadata(
