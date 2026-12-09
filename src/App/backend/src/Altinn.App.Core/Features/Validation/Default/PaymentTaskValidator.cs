@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Altinn.App.Core.Constants;
+using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Process;
@@ -73,11 +74,21 @@ internal sealed class PaymentTaskValidator : IValidator
                 "PaymentConfig is missing in the payment process task configuration."
             );
         string paymentDataType = paymentConfiguration.Validate().PaymentDataType;
+        DataType dataType = dataAccessor.GetDataType(paymentDataType);
 
-        DataElement? paymentDataElement = dataAccessor.GetDataElementsForType(paymentDataType).SingleOrDefault();
-        PaymentStatus status = paymentDataElement is null
-            ? PaymentStatus.Uninitialized
-            : (await PaymentProcessTask.ReadPaymentInformation(dataAccessor, paymentDataElement)).Status;
+        List<DataElement> paymentDataElements = dataAccessor.GetDataElementsForType(paymentDataType).ToList();
+        if (paymentDataElements.Count > 1)
+        {
+            // The end stage needs exactly one payment. The task validator already reports a count over maxCount.
+            bool countReported = dataType.IsBoundToTask(taskId) && dataType.MaxCount > 0;
+            return countReported ? [] : [BuiltInValidationIssues.TooManyDataElements(1, paymentDataType)];
+        }
+
+        // The end stage reads the payment as the service owner, so the actor who confirms need not be allowed to.
+        dataAccessor.OverrideAuthenticationMethod(dataType, StorageAuthenticationMethod.ServiceOwner());
+        PaymentStatus status = paymentDataElements is [DataElement paymentDataElement]
+            ? (await PaymentProcessTask.ReadPaymentInformation(dataAccessor, paymentDataElement)).Status
+            : PaymentStatus.Uninitialized;
 
         if (status is PaymentStatus.Paid or PaymentStatus.Skipped)
         {

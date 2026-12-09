@@ -1,7 +1,9 @@
+using System.Net;
 using System.Text.Json;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Features.Validation.Default;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
@@ -19,6 +21,8 @@ public class PaymentTaskValidatorTests
     private readonly Mock<IProcessReader> _processReader = new();
     private readonly Mock<IInstanceDataAccessor> _dataAccessor = new();
     private readonly Instance _instance = new() { Data = [] };
+    private readonly DataType _paymentDataType = new() { Id = PaymentDataType, ActionRequiredToRead = "pay" };
+    private bool _readsAsServiceOwner;
     private readonly PaymentTaskValidator _validator;
 
     public PaymentTaskValidatorTests()
@@ -37,6 +41,15 @@ public class PaymentTaskValidatorTests
                 }
             );
         _dataAccessor.Setup(accessor => accessor.Instance).Returns(_instance);
+        _dataAccessor.Setup(accessor => accessor.DataTypes).Returns([_paymentDataType]);
+        _dataAccessor
+            .Setup(accessor =>
+                accessor.OverrideAuthenticationMethod(
+                    _paymentDataType,
+                    It.Is<StorageAuthenticationMethod>(method => method.Request is AuthenticationMethod.AltinnToken)
+                )
+            )
+            .Callback(() => _readsAsServiceOwner = true);
         _validator = new PaymentTaskValidator(_processReader.Object);
     }
 
@@ -76,6 +89,43 @@ public class PaymentTaskValidatorTests
         ValidationIssue issue = Assert.Single(issues);
         Assert.Equal(ValidationIssueCodes.InstanceCodes.PaymentNotCompleted, issue.Code);
         Assert.Equal("Uninitialized", issue.CustomTextParameters!["status"]);
+    }
+
+    [Fact]
+    public async Task Validate_ReadsThePaymentAsTheServiceOwner()
+    {
+        StorePayment(PaymentStatus.Paid);
+
+        List<ValidationIssue> issues = await _validator.Validate(_dataAccessor.Object, TaskId, language: null);
+
+        Assert.Empty(issues);
+        Assert.True(_readsAsServiceOwner);
+    }
+
+    [Fact]
+    public async Task Validate_SeveralPayments_LeavesTheCountToTheTaskValidator()
+    {
+        _paymentDataType.TaskIds = [TaskId];
+        _paymentDataType.MaxCount = 1;
+        StorePayment(PaymentStatus.Skipped);
+        StorePayment(PaymentStatus.Skipped);
+
+        List<ValidationIssue> issues = await _validator.Validate(_dataAccessor.Object, TaskId, language: null);
+
+        Assert.Empty(issues);
+    }
+
+    [Fact]
+    public async Task Validate_SeveralPaymentsWithoutMaxCount_IsAnError()
+    {
+        StorePayment(PaymentStatus.Paid);
+        StorePayment(PaymentStatus.Paid);
+
+        List<ValidationIssue> issues = await _validator.Validate(_dataAccessor.Object, TaskId, language: null);
+
+        ValidationIssue issue = Assert.Single(issues);
+        Assert.Equal(ValidationIssueSeverity.Error, issue.Severity);
+        Assert.Equal(ValidationIssueCodes.InstanceCodes.TooManyDataElementsOfType, issue.Code);
     }
 
     [Fact]
@@ -121,6 +171,10 @@ public class PaymentTaskValidatorTests
         );
         _dataAccessor
             .Setup(accessor => accessor.GetBinaryData(It.Is<DataElementIdentifier>(id => id.Id == element.Id)))
-            .ReturnsAsync(json);
+            .ReturnsAsync(() =>
+                _readsAsServiceOwner
+                    ? json
+                    : throw new PlatformHttpException(HttpStatusCode.Forbidden, "Only the service owner may read it")
+            );
     }
 }
