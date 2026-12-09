@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.Process.ProcessTasks;
-using Altinn.App.Models.model;
+using Altinn.App.Models.RerunModel;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -51,7 +51,7 @@ public sealed class RerunAfterSaveTask : IProcessTask
         IInstanceDataMutator data = context.InstanceDataMutator;
         data.AddBinaryDataElement(AttachmentDataType, "text/plain", ReplacedFilename, "replaced-v1"u8.ToArray());
         data.AddBinaryDataElement(AttachmentDataType, "text/plain", RemovedFilename, "removed-v1"u8.ToArray());
-        data.AddFormDataElement(ModelDataType, new model { property3 = "model-v1" });
+        data.AddFormDataElement(ModelDataType, new RerunModel { property3 = "model-v1" });
         SnapshotLogger.LogInfo($"StepRerun.StoreFiles.Run{StepRerunState.NextStoreFilesRun()}.Completed");
         return Task.FromResult(StageResult.Completed());
     }
@@ -64,7 +64,7 @@ public sealed class RerunAfterSaveTask : IProcessTask
         DataElement removed = data.Instance.Data.Single(element => element.Filename == RemovedFilename);
         string replacedContent = Encoding.UTF8.GetString((await data.GetBinaryData(replaced)).ToArray());
         string removedContent = Encoding.UTF8.GetString((await data.GetBinaryData(removed)).ToArray());
-        var form = (model)
+        var form = (RerunModel)
             await data.GetFormData(data.Instance.Data.Single(element => element.DataType == ModelDataType));
         string modelContent = form.property3;
 
