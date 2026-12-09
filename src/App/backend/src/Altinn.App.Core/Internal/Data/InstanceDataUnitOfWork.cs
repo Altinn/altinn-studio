@@ -71,9 +71,12 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
     // True for the unit of work of a workflow callback. A binary element is then read by the blob version this unit of
     // work lists for it, which Storage serves to the service owner also after it has deleted or replaced the element.
-    // A form read from Storage then keeps its re-serialized bytes as the baseline for change detection, as a form
-    // restored from the callback state does, so a callback that only reads a form does not see it as changed.
+    // A data model read from Storage is then held as the app serializes it; see NormalizeFormDataBytes.
     private readonly bool _readsCapturedBlobVersions;
+
+    // The model each normalized data model's bytes were serialized from, for the first read of the data model. Reading
+    // it from the bytes again could give another model, since not every model survives a round trip unchanged.
+    private readonly ConcurrentDictionary<DataElementIdentifier, object> _normalizedFormModels = new();
 
     // Data elements to delete (eg RemoveDataElement(dataElementId)), but not yet deleted from instance or storage
     private readonly ConcurrentBag<DataElementChange> _changesForDeletion = [];
@@ -193,22 +196,11 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 }
                 var binaryData = await GetBinaryData(dataElementIdentifier);
                 var dataElement = GetDataElement(dataElementIdentifier);
-                object model = _modelSerializationService.DeserializeFromStorage(
-                    binaryData.Span,
-                    dataType,
-                    dataElement
-                );
-
-                if (_readsCapturedBlobVersions && !_changesForBinaryUpdate.ContainsKey(dataElementIdentifier))
-                {
-                    (ReadOnlyMemory<byte> normalized, _) = _modelSerializationService.SerializeToStorage(
-                        model,
-                        dataType,
-                        dataElement
-                    );
-                    _binaryCache.Set(dataElementIdentifier, normalized);
-                }
-
+                object model =
+                    !_changesForBinaryUpdate.ContainsKey(dataElementIdentifier)
+                    && _normalizedFormModels.TryRemove(dataElementIdentifier, out object? normalizedModel)
+                        ? normalizedModel
+                        : _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement);
                 return FormDataWrapperFactory.Create(model, dataType, dataElement);
             }
         );
@@ -1223,6 +1215,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     {
         _formDataCache.Clear();
         _binaryCache.Clear();
+        _normalizedFormModels.Clear();
         ClearCommittedAggregateState();
     }
 
@@ -1441,6 +1434,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             {
                 _formDataCache.Remove(dataElementIdentifier);
                 _binaryCache.Remove(dataElementIdentifier);
+                _normalizedFormModels.TryRemove(dataElementIdentifier, out _);
             }
         }
 
@@ -1449,6 +1443,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             var dataElementIdentifier = new DataElementIdentifier(dataElementId);
             _formDataCache.Remove(dataElementIdentifier);
             _binaryCache.Remove(dataElementIdentifier);
+            _normalizedFormModels.TryRemove(dataElementIdentifier, out _);
         }
 
         _storageVersions = result.Metadata;
@@ -1611,8 +1606,32 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         return await _binaryCache.GetOrCreate(
             dataElementIdentifier,
-            async () => await GetDataBytes(dataElementIdentifier)
+            async () => NormalizeFormDataBytes(dataElementIdentifier, await GetDataBytes(dataElementIdentifier))
         );
+    }
+
+    /// <summary>
+    /// In a workflow callback, a data model read from Storage is held as the app serializes it, as one restored from
+    /// the callback state is. Reading it then does not count as an edit, and its bytes are the same whether the
+    /// callback reads them before or after the data model.
+    /// </summary>
+    private ReadOnlyMemory<byte> NormalizeFormDataBytes(DataElementIdentifier dataElementIdentifier, byte[] bytes)
+    {
+        DataType dataType = this.GetDataType(dataElementIdentifier);
+        if (!_readsCapturedBlobVersions || dataType.AppLogic?.ClassRef is null)
+        {
+            return bytes;
+        }
+
+        DataElement dataElement = GetDataElement(dataElementIdentifier);
+        object model = _modelSerializationService.DeserializeFromStorage(bytes, dataType, dataElement);
+        (ReadOnlyMemory<byte> normalized, _) = _modelSerializationService.SerializeToStorage(
+            model,
+            dataType,
+            dataElement
+        );
+        _normalizedFormModels[dataElementIdentifier] = model;
+        return normalized;
     }
 
     internal async Task<ReadOnlyMemory<byte>> GetPreviousBinaryData(DataElementIdentifier dataElementIdentifier)

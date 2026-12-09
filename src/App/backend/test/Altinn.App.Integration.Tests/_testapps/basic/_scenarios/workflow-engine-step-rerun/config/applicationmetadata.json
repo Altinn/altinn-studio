@@ -59,7 +59,7 @@
       ],
       "appLogic": {
         "autoCreate": false,
-        "classRef": "Altinn.App.Models.model.model",
+        "classRef": "Altinn.App.Models.RerunModel.RerunModel",
         "allowAnonymousOnStateless": false,
         "autoDeleteOnProcessEnd": false
       },
