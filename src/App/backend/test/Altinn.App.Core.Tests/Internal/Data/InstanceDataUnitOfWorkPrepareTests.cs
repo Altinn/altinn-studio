@@ -290,6 +290,27 @@ public sealed class InstanceDataUnitOfWorkPrepareTests
     }
 
     /// <summary>
+    /// Changes to a data type the app writes as the service owner are prepared as the service owner, as a save would
+    /// write them.
+    /// </summary>
+    [Fact]
+    public async Task Prepare_WithTheTokenASaveWouldUse()
+    {
+        await using Setup setup = await Setup.Create(new GroupModel { Group = [new GroupRow { Value = "a" }] });
+        InstanceDataUnitOfWork data = setup.Data;
+        data.OverrideAuthenticationMethod(
+            setup.Services.AppMetadata.DataTypes.Single(dataType => dataType.Id == "attachment"),
+            StorageAuthenticationMethod.ServiceOwner()
+        );
+        data.AddBinaryDataElement("attachment", "application/pdf", "a.pdf", "%PDF"u8.ToArray());
+
+        await data.Prepare(CancellationToken.None);
+
+        IInvocation prepare = Assert.Single(setup.Services.Mock<IInstanceMutationClient>().Invocations);
+        Assert.Equal(StorageAuthenticationMethod.ServiceOwner(), prepare.Arguments[4]);
+    }
+
+    /// <summary>
     /// An action can write to Storage through the clients too. The unit of work takes on what Storage has now, keeps
     /// its own changes, and reads again what changed.
     /// </summary>
