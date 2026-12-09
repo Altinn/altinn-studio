@@ -53,11 +53,27 @@ public sealed record AppContract
         AppContractParser.Parse(contract, runtimeVersionFiles);
 }
 
-/// <summary>The names of the labels that record a release on its image.</summary>
+/// <summary>The names of the labels that record a release, and how its image was built, on the image.</summary>
 /// <param name="RuntimeVersion">The runtime version, which a release without one does not have.</param>
 /// <param name="FormsAppLibraryVersion">The exact version of the forms app library, for a forms app.</param>
 /// <param name="AppSpec">The <see cref="AppSpec.Record"/> of a release with a runtime version.</param>
-public sealed record ImageLabels(string RuntimeVersion, string FormsAppLibraryVersion, string AppSpec);
+/// <param name="FormsAppPackaging">
+/// <c>default</c> on a forms app's image that Studio built with its default Dockerfile, which no other image has.
+/// </param>
+/// <param name="FormsAppBaseImage">The immutable reference of the forms app base image the image was built on.</param>
+/// <param name="FormsAppBaseImageLine">The tag apps name for that base image, such as <c>9-11.0</c>.</param>
+/// <param name="FormsAppBaseImageRevision">
+/// When that base image's source was committed, in UTC as <c>yyyyMMddHHmmss</c>, which sorts within a line.
+/// </param>
+public sealed record ImageLabels(
+    string RuntimeVersion,
+    string FormsAppLibraryVersion,
+    string AppSpec,
+    string FormsAppPackaging,
+    string FormsAppBaseImage,
+    string FormsAppBaseImageLine,
+    string FormsAppBaseImageRevision
+);
 
 /// <summary>What the runtime gives a deploy of a runtime version.</summary>
 /// <param name="Version">The runtime version.</param>
