@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.App.Core.Configuration;
@@ -781,26 +782,57 @@ public class WorkflowCallbackStateTests
         Assert.Empty(bytesFirst.GetDataElementChanges(false).AllChanges);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestoreState_WithoutCachedFormData_ReadingAnXmlDataModelThatDoesNotRoundTripIsNotAnEdit(
+        bool readBytesFirst
+    )
+    {
+        // XmlSerializer adds the stored item to the list the model starts with, so each read adds one more.
+        byte[] storedBytes = Encoding.UTF8.GetBytes(
+            "<CallbackXmlForm><Items><string>preset</string></Items></CallbackXmlForm>"
+        );
+        (InstanceDataUnitOfWork unitOfWork, DataElement formDataElement) = await RestoreStateWithoutCachedFormData(
+            storedBytes,
+            typeof(CallbackXmlForm),
+            "application/xml"
+        );
+
+        if (readBytesFirst)
+        {
+            await unitOfWork.GetBinaryData(formDataElement);
+        }
+        await unitOfWork.GetFormData(formDataElement);
+
+        Assert.Empty(unitOfWork.GetDataElementChanges(false).AllChanges);
+    }
+
     private static async Task<(
         InstanceDataUnitOfWork UnitOfWork,
         DataElement FormDataElement
-    )> RestoreStateWithoutCachedFormData(byte[] storedBytes)
+    )> RestoreStateWithoutCachedFormData(
+        byte[] storedBytes,
+        Type? modelType = null,
+        string contentType = "application/json"
+    )
     {
+        modelType ??= typeof(CallbackForm);
         const int instanceOwnerPartyId = 1337;
         Guid instanceGuid = Guid.NewGuid();
         Guid formDataGuid = Guid.NewGuid();
         var formDataType = new DataType
         {
             Id = "model",
-            AllowedContentTypes = ["application/json"],
-            AppLogic = new ApplicationLogic { ClassRef = typeof(CallbackForm).FullName },
+            AllowedContentTypes = [contentType],
+            AppLogic = new ApplicationLogic { ClassRef = modelType.FullName },
         };
         var formDataElement = new DataElement
         {
             Id = formDataGuid.ToString(),
             InstanceGuid = instanceGuid.ToString(),
             DataType = formDataType.Id,
-            ContentType = "application/json",
+            ContentType = contentType,
             BlobVersionId = "blob-version-form",
         };
         var instance = new Instance
@@ -833,7 +865,7 @@ public class WorkflowCallbackStateTests
             .Setup(x => x.ApplicationMetadata)
             .Returns(new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] });
         var appModelMock = new Mock<IAppModel>(MockBehavior.Strict);
-        appModelMock.Setup(x => x.GetModelType(typeof(CallbackForm).FullName!)).Returns(typeof(CallbackForm));
+        appModelMock.Setup(x => x.GetModelType(modelType.FullName!)).Returns(modelType);
         var dataClientMock = new Mock<IDataClient>(MockBehavior.Strict);
         Mock<IDataClientWithStorageMetadata> metadataClientMock = dataClientMock.As<IDataClientWithStorageMetadata>();
         metadataClientMock
@@ -1278,6 +1310,11 @@ public class WorkflowCallbackStateTests
         secretProviderMock.Setup(x => x.GetSigningSecret()).Returns(code);
         secretProviderMock.Setup(x => x.GetValidationSecrets()).Returns([code]);
         return new WorkflowStateSigner(secretProviderMock.Object);
+    }
+
+    public sealed class CallbackXmlForm
+    {
+        public List<string> Items { get; set; } = ["preset"];
     }
 
     private sealed class CallbackForm

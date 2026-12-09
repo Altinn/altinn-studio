@@ -74,6 +74,10 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     // A data model read from Storage is then held as the app serializes it; see NormalizeFormDataBytes.
     private readonly bool _readsCapturedBlobVersions;
 
+    // The model each normalized data model's bytes were serialized from, for the first read of the data model. Reading
+    // it from the bytes again could give another model, since not every model survives a round trip unchanged.
+    private readonly ConcurrentDictionary<DataElementIdentifier, object> _normalizedFormModels = new();
+
     // Data elements to delete (eg RemoveDataElement(dataElementId)), but not yet deleted from instance or storage
     private readonly ConcurrentBag<DataElementChange> _changesForDeletion = [];
 
@@ -192,11 +196,12 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 }
                 var binaryData = await GetBinaryData(dataElementIdentifier);
                 var dataElement = GetDataElement(dataElementIdentifier);
-                return FormDataWrapperFactory.Create(
-                    _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement),
-                    dataType,
-                    dataElement
-                );
+                object model =
+                    !_changesForBinaryUpdate.ContainsKey(dataElementIdentifier)
+                    && _normalizedFormModels.TryRemove(dataElementIdentifier, out object? normalizedModel)
+                        ? normalizedModel
+                        : _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement);
+                return FormDataWrapperFactory.Create(model, dataType, dataElement);
             }
         );
     }
@@ -1210,6 +1215,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     {
         _formDataCache.Clear();
         _binaryCache.Clear();
+        _normalizedFormModels.Clear();
         ClearCommittedAggregateState();
     }
 
@@ -1428,6 +1434,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             {
                 _formDataCache.Remove(dataElementIdentifier);
                 _binaryCache.Remove(dataElementIdentifier);
+                _normalizedFormModels.TryRemove(dataElementIdentifier, out _);
             }
         }
 
@@ -1436,6 +1443,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             var dataElementIdentifier = new DataElementIdentifier(dataElementId);
             _formDataCache.Remove(dataElementIdentifier);
             _binaryCache.Remove(dataElementIdentifier);
+            _normalizedFormModels.TryRemove(dataElementIdentifier, out _);
         }
 
         _storageVersions = result.Metadata;
@@ -1622,6 +1630,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             dataType,
             dataElement
         );
+        _normalizedFormModels[dataElementIdentifier] = model;
         return normalized;
     }
 
