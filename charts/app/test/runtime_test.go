@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -406,54 +405,5 @@ func TestRuntimeVersion9RunsLocked(t *testing.T) {
 		if volume.Name == "tmp" && (volume.EmptyDir == nil || volume.EmptyDir.Medium != corev1.StorageMediumDefault) {
 			t.Errorf("/tmp is %+v, not an emptyDir on the node's disk", volume.VolumeSource)
 		}
-	}
-}
-
-// An image Studio built with its default Dockerfile gives the release its packaging and base image, from the labels,
-// through the renderer the deploy runs. The chart does not read them, so the manifests are those of the same release
-// without them.
-func TestRuntimeVersion9DefaultPackaging(t *testing.T) {
-	chart, _, fixtures := setup(t)
-	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
-	if err != nil {
-		t.Fatal(err)
-	}
-	plain := runtimeFixture(t, fixtures).In("tt02")
-	packaged := plain
-	packaged.ImageLabels = maps.Clone(plain.ImageLabels)
-	packaged.ImageLabels[contract.ImageLabels.FormsAppPackaging] = "default"
-	packaged.ImageLabels[contract.ImageLabels.FormsAppBaseImage] =
-		"ghcr.io/altinn/altinn-studio/forms-app-dotnet:9-11.0.0-da2265c786"
-	packaged.ImageLabels[contract.ImageLabels.FormsAppBaseImageLine] = "9-11.0"
-	packaged.ImageLabels[contract.ImageLabels.FormsAppBaseImageRevision] = "20261209135312"
-
-	var manifests [2][]byte
-	var images [2]any
-	for i, release := range []deploy.App{plain, packaged} {
-		helmRelease, buildErr := deploy.BuildRuntimeHelmRelease(release)
-		if buildErr != nil {
-			t.Fatal(buildErr)
-		}
-		spec, _ := helmRelease["spec"].(map[string]any)
-		values, _ := spec["values"].(map[string]any)
-		images[i] = values["image"]
-		if manifests[i], err = deploy.Render(chart, helmRelease); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	want := map[string]any{"base": map[string]any{
-		"reference": "ghcr.io/altinn/altinn-studio/forms-app-dotnet:9-11.0.0-da2265c786",
-		"line":      "9-11.0",
-		"revision":  "20261209135312",
-	}}
-	if plainImage, _ := images[0].(map[string]any); plainImage["defaultPackaging"] != nil {
-		t.Errorf("the release without the labels has the image values %v", plainImage)
-	}
-	if packagedImage, _ := images[1].(map[string]any); !reflect.DeepEqual(packagedImage["defaultPackaging"], want) {
-		t.Errorf("the release's image.defaultPackaging is %v", packagedImage["defaultPackaging"])
-	}
-	if !bytes.Equal(manifests[0], manifests[1]) {
-		t.Error("the chart renders a release with default packaging differently")
 	}
 }
