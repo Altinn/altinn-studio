@@ -37,7 +37,7 @@
     />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(AltinnStudioCommonGracefulShutdown)' == 'true'">
+  <ItemGroup Condition="'$(AltinnStudioCommonHosting)' == 'true'">
     <Compile
       Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/GracefulShutdown.cs"
       LinkBase="AltinnStudioCommon"
