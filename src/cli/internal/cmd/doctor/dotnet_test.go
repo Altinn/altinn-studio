@@ -19,10 +19,21 @@ const (
 	net11        = "net11.0"
 )
 
+// tempDir returns a temporary directory with symbolic links resolved, as dotnet reports the directories it searches
+// on Linux and macOS, where the system's temporary directory can be a link.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve the temporary directory: %v", err)
+	}
+	return dir
+}
+
 // writeTestApp writes a v9 app with one project file targeting net11.0, and returns the app root.
 func writeTestApp(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
+	root := tempDir(t)
 	project := `<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
@@ -134,7 +145,7 @@ func TestReadDotnetRequirement_IgnoresAGlobalJSONWithoutAVersion(t *testing.T) {
 }
 
 func TestReadDotnetRequirement_TakesTheHighestOfSeveralTargetFrameworks(t *testing.T) {
-	root := t.TempDir()
+	root := tempDir(t)
 	writeTestFile(t, filepath.Join(root, "App", "App.csproj"), `<Project>
   <PropertyGroup>
     <TargetFrameworks>net8.0;net11.0;netstandard2.0</TargetFrameworks>
@@ -246,7 +257,7 @@ func TestProbeDotnet_InsideAnApp_DoesNotRunAnSDKFromGlobalJSONPaths(t *testing.T
 	}
 
 	_, requirement, err := svc.probeDotnet(t.Context(), foundApp(root))
-	if !errors.Is(err, ErrDotnetSDKPaths) || !strings.Contains(err.Error(), "lists .dotnet") {
+	if !errors.Is(err, ErrDotnetSDKPaths) || !strings.Contains(err.Error(), `lists ".dotnet"`) {
 		t.Fatalf("probeDotnet() error = %v, want %v naming the path", err, ErrDotnetSDKPaths)
 	}
 	if requirement == nil || requirement.GlobalJSON != filepath.Join(root, "App", "global.json") {
@@ -265,7 +276,7 @@ func TestProbeDotnet_InsideAnApp_RunsDotnetWhenSDKPathsNameOnlyTheInstallation(t
 }
 
 func TestProbeDotnet_OutsideAnApp_DoesNotRunAnSDKFromGlobalJSONPaths(t *testing.T) {
-	dir := t.TempDir()
+	dir := tempDir(t)
 	writeTestFile(t, filepath.Join(dir, "global.json"), `{"sdk":{"version":"11.0.100","paths":["sdk"]}}`)
 	t.Chdir(dir)
 	svc := &Service{
@@ -283,7 +294,7 @@ func TestProbeDotnet_OutsideAnApp_DoesNotRunAnSDKFromGlobalJSONPaths(t *testing.
 }
 
 func TestReadDotnetRequirement_ReadsATargetFrameworkFromDirectoryBuildProps(t *testing.T) {
-	root := t.TempDir()
+	root := tempDir(t)
 	writeTestFile(t, filepath.Join(root, "App", "App.csproj"), `<Project Sdk="Microsoft.NET.Sdk.Web" />`)
 	writeTestFile(t, filepath.Join(root, "Directory.Build.props"), `<Project>
   <PropertyGroup>
@@ -356,6 +367,20 @@ func TestProbeDotnet_InsideAnApp_ReportsAFrameworkDoctorCannotTellAsUnknown(t *t
 			"App/App.csproj":          plainProject,
 			"Directory.Build.targets": `<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>`,
 		}},
+		{name: "Directory.Build.targets sets it for Release only", files: map[string]string{
+			"App/App.csproj": plainProject,
+			"Directory.Build.targets": `<Project>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'"><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+</Project>`,
+		}},
+		{name: "the project's user file sets it", files: map[string]string{
+			"App/App.csproj":      plainProject,
+			"App/App.csproj.user": `<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>`,
+		}},
+		{name: "Directory.Build.rsp adds to the command line", files: map[string]string{
+			"App/App.csproj":      plainProject,
+			"Directory.Build.rsp": "-p:TargetFramework=net11.0",
+		}},
 		{
 			name:  "set nowhere doctor reads",
 			files: map[string]string{"App/App.csproj": `<Project Sdk="Microsoft.NET.Sdk.Web" />`},
@@ -363,7 +388,7 @@ func TestProbeDotnet_InsideAnApp_ReportsAFrameworkDoctorCannotTellAsUnknown(t *t
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			root := t.TempDir()
+			root := tempDir(t)
 			for name, content := range tt.files {
 				writeTestFile(t, filepath.Join(root, filepath.FromSlash(name)), content)
 			}
@@ -381,7 +406,7 @@ func TestProbeDotnet_InsideAnApp_ReportsAFrameworkDoctorCannotTellAsUnknown(t *t
 }
 
 func TestProbeDotnet_InsideAnAppWithAnUnknownFramework_FailsAnSDKOlderThanAnyAppNeeds(t *testing.T) {
-	root := t.TempDir()
+	root := tempDir(t)
 	writeTestFile(t, filepath.Join(root, "App", "App.csproj"), `<Project Sdk="Microsoft.NET.Sdk.Web" />`)
 
 	_, _, err := dotnetService(t, "7.0.410", nil).probeDotnet(t.Context(), foundApp(root))
@@ -404,6 +429,15 @@ func TestReadDotnetRequirement_TakesTheLastValueMSBuildSets(t *testing.T) {
 			"App/App.csproj":        `<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>`,
 			"Directory.Build.props": `<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>`,
 		}},
+		{name: "Directory.Packages.props over Directory.Build.props", want: net11, files: map[string]string{
+			"App/App.csproj":           `<Project Sdk="Microsoft.NET.Sdk.Web" />`,
+			"Directory.Build.props":    `<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>`,
+			"Directory.Packages.props": `<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>`,
+		}},
+		{name: "a user file that leaves the framework alone", want: net11, files: map[string]string{
+			"App/App.csproj":      `<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>`,
+			"App/App.csproj.user": `<Project><PropertyGroup><ActiveDebugProfile>http</ActiveDebugProfile></PropertyGroup></Project>`,
+		}},
 		{
 			name: "TargetFrameworks from Directory.Build.props over TargetFramework",
 			want: net11,
@@ -415,7 +449,7 @@ func TestReadDotnetRequirement_TakesTheLastValueMSBuildSets(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			root := t.TempDir()
+			root := tempDir(t)
 			for name, content := range tt.files {
 				writeTestFile(t, filepath.Join(root, filepath.FromSlash(name)), content)
 			}
@@ -454,6 +488,11 @@ func TestProbeDotnet_InsideAnApp_DoesNotRunDotnetForAGlobalJSONItReadsDifferentl
 		},
 		{name: "other letter case", globalJSON: `{"SDK":{"Paths":[".dotnet"]}}`, wantErr: ErrDotnetSDKPaths},
 		{name: "spaces around $host$", globalJSON: `{"sdk":{"paths":[" $host$ "]}}`, wantErr: ErrDotnetSDKPaths},
+		{
+			name:       "an empty entry, the global.json's own directory",
+			globalJSON: `{"sdk":{"paths":[""]}}`,
+			wantErr:    ErrDotnetSDKPaths,
+		},
 		{name: "an escaped member name", globalJSON: `{"sdk":{"pa\u0074hs":[".dotnet"]}}`, wantErr: ErrDotnetSDKPaths},
 		{
 			name:       "a byte order mark",
@@ -501,8 +540,42 @@ func TestReadDotnetRequirement_ReadsAGlobalJSONWithCommentsAsDotnetDoes(t *testi
 	}
 }
 
+// linkedApp writes an app in a repository whose global.json selects SDKs from sdk.paths, and returns a path to the
+// app through a symbolic link from outside the repository.
+func linkedApp(t *testing.T) string {
+	t.Helper()
+	base := tempDir(t)
+	repo := filepath.Join(base, "repo")
+	writeTestFile(t, filepath.Join(repo, "global.json"), `{"sdk":{"paths":[".dotnet"]}}`)
+	writeTestFile(t, filepath.Join(repo, "app", "App", "App.csproj"), `<Project Sdk="Microsoft.NET.Sdk.Web" />`)
+	link := filepath.Join(base, "links", "app")
+	if err := os.MkdirAll(filepath.Dir(link), 0o750); err != nil {
+		t.Fatalf("create %s: %v", filepath.Dir(link), err)
+	}
+	if err := os.Symlink(filepath.Join(repo, "app"), link); err != nil {
+		t.Skipf("cannot create a symbolic link here: %v", err)
+	}
+	return link
+}
+
+func TestProbeDotnet_InsideAnAppOpenedThroughASymbolicLink_ChecksTheGlobalJSONDotnetFinds(t *testing.T) {
+	_, _, err := noDotnet(t).probeDotnet(t.Context(), foundApp(linkedApp(t)))
+	if !errors.Is(err, ErrDotnetSDKPaths) {
+		t.Fatalf("probeDotnet() error = %v, want %v", err, ErrDotnetSDKPaths)
+	}
+}
+
+func TestProbeDotnet_OutsideAnAppInAFolderOpenedThroughASymbolicLink_ChecksTheGlobalJSONDotnetFinds(t *testing.T) {
+	t.Chdir(linkedApp(t))
+
+	_, _, err := noDotnet(t).probeDotnet(t.Context(), &App{Found: false})
+	if !errors.Is(err, ErrDotnetSDKPaths) {
+		t.Fatalf("probeDotnet() error = %v, want %v", err, ErrDotnetSDKPaths)
+	}
+}
+
 func TestProbeDotnet_OutsideAnApp_DoesNotRunDotnetForAGlobalJSONItCannotRead(t *testing.T) {
-	dir := t.TempDir()
+	dir := tempDir(t)
 	writeTestFile(t, filepath.Join(dir, "global.json"), `{"sdk":{"paths":[".dotnet"],}}`)
 	t.Chdir(dir)
 
@@ -552,7 +625,7 @@ func TestProbeDotnet_OutsideAnApp_ChecksTheLowestSDKAnyAppNeeds(t *testing.T) {
 }
 
 func TestProbeDotnet_InsideAnAppWithoutAReadableProject_FallsBackToTheGeneralCheck(t *testing.T) {
-	root := t.TempDir()
+	root := tempDir(t)
 	svc := &Service{
 		debugf: func(string, ...any) {},
 		versionOutput: func(context.Context, string, ...string) ([]byte, error) {

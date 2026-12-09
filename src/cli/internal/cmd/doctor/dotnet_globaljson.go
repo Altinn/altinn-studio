@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -36,26 +38,55 @@ type globalJSON struct {
 	version     string
 	rollForward string
 	// sdkPaths lists the directories it selects SDKs from other than the dotnet installation itself.
-	sdkPaths string
+	sdkPaths []string
 }
 
 // checkGlobalJSON reads the global.json dotnet uses in dir and returns an error when doctor must not run dotnet
-// there: when the global.json selects SDKs from sdk.paths, or when doctor cannot read it.
+// there: when the global.json selects SDKs from sdk.paths, or when doctor cannot read it. It checks the global.json
+// above dir both as given and with symbolic links resolved, as dotnet searches from the one or the other depending
+// on the operating system.
 func checkGlobalJSON(dir string) (globalJSON, error) {
-	file, err := readGlobalJSON(dir)
-	switch {
-	case err != nil:
-		return file, fmt.Errorf("%w: %w", ErrDotnetGlobalJSONUnreadable, err)
-	case file.sdkPaths != "":
-		return file, fmt.Errorf("%w: %s lists %s", ErrDotnetSDKPaths, file.path, file.sdkPaths)
+	var used globalJSON
+	dirs, err := dotnetSearchDirs(dir)
+	if err != nil {
+		return used, fmt.Errorf("%w: %w", ErrDotnetGlobalJSONUnreadable, err)
 	}
-	return file, nil
+	for i, searchDir := range dirs {
+		file, err := readGlobalJSON(searchDir)
+		switch {
+		case err != nil:
+			return file, fmt.Errorf("%w: %w", ErrDotnetGlobalJSONUnreadable, err)
+		case len(file.sdkPaths) > 0:
+			return file, fmt.Errorf("%w: %s lists %s", ErrDotnetSDKPaths, file.path, strings.Join(file.sdkPaths, ", "))
+		case i == 0:
+			used = file
+		}
+	}
+	return used, nil
 }
 
-// readGlobalJSON reads the global.json dotnet uses in dir, the first one from dir upwards. It returns an empty path
-// when there is none.
+// dotnetSearchDirs returns the directories dotnet may search for global.json when it runs in dir, the one it uses
+// first. dotnet searches from the current directory as the operating system reports it: with symbolic links resolved
+// on Linux and macOS, as given on Windows.
+func dotnetSearchDirs(dir string) ([]string, error) {
+	dir = filepath.Clean(dir)
+	resolved, err := filepath.EvalSymlinks(dir)
+	switch {
+	case err != nil && runtime.GOOS == "windows":
+		return []string{dir}, nil
+	case err != nil:
+		return nil, fmt.Errorf("resolve %s: %w", dir, err)
+	case resolved == dir:
+		return []string{dir}, nil
+	case runtime.GOOS == "windows":
+		return []string{dir, resolved}, nil
+	}
+	return []string{resolved, dir}, nil
+}
+
+// readGlobalJSON reads the first global.json from dir upwards. It returns an empty path when there is none.
 func readGlobalJSON(dir string) (globalJSON, error) {
-	file := globalJSON{path: "", version: "", rollForward: "", sdkPaths: ""}
+	var file globalJSON
 	path, err := findUpwards(dir, globalJSONFileName)
 	if err != nil || path == "" {
 		return file, err
@@ -107,7 +138,7 @@ func parseGlobalJSON(data []byte, file *globalJSON) error {
 		return errGlobalJSONNotAnObject
 	}
 
-	reader := globalJSONReader{file: file, sdkPaths: nil, readFirstSDK: false}
+	reader := globalJSONReader{file: file, readFirstSDK: false}
 	for decoder.More() {
 		key, err := readKey(decoder)
 		if err != nil {
@@ -129,7 +160,6 @@ func parseGlobalJSON(data []byte, file *globalJSON) error {
 		return err
 	}
 
-	file.sdkPaths = strings.Join(reader.sdkPaths, ", ")
 	if file.version != "" && file.rollForward == "" {
 		file.rollForward = defaultRollForward
 	}
@@ -138,7 +168,6 @@ func parseGlobalJSON(data []byte, file *globalJSON) error {
 
 type globalJSONReader struct {
 	file         *globalJSON
-	sdkPaths     []string
 	readFirstSDK bool
 }
 
@@ -178,9 +207,9 @@ func (r *globalJSONReader) readSDK(decoder *json.Decoder, first bool) error {
 	return expectDelim(decoder, '}')
 }
 
-// readPaths collects the entries of an sdk.paths member other than $host$, which the host compares exactly. The host
-// skips entries that are not strings and rejects a member that is not a list, but doctor counts both, so a file it
-// reads differently from the host is never taken as safe.
+// readPaths collects the entries of an sdk.paths member other than $host$, which the host compares exactly. An empty
+// entry is the directory of the global.json. The host skips entries that are not strings and rejects a member that
+// is not a list, but doctor counts both, so a file it reads differently from the host is never taken as safe.
 func (r *globalJSONReader) readPaths(decoder *json.Decoder) error {
 	token, err := decoder.Token()
 	if err != nil {
@@ -190,7 +219,7 @@ func (r *globalJSONReader) readPaths(decoder *json.Decoder) error {
 		return nil
 	}
 	if delim, ok := token.(json.Delim); !ok || delim != '[' {
-		r.sdkPaths = append(r.sdkPaths, "a value that is not a list")
+		r.file.sdkPaths = append(r.file.sdkPaths, "a value that is not a list")
 		return skipRest(decoder, token)
 	}
 
@@ -202,12 +231,12 @@ func (r *globalJSONReader) readPaths(decoder *json.Decoder) error {
 		path, ok := entry.(string)
 		switch {
 		case !ok:
-			r.sdkPaths = append(r.sdkPaths, "an entry that is not a string")
+			r.file.sdkPaths = append(r.file.sdkPaths, "an entry that is not a string")
 			if err := skipRest(decoder, entry); err != nil {
 				return err
 			}
 		case path != hostSDKPath:
-			r.sdkPaths = append(r.sdkPaths, path)
+			r.file.sdkPaths = append(r.file.sdkPaths, strconv.Quote(path))
 		}
 	}
 	return expectDelim(decoder, ']')

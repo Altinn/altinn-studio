@@ -14,8 +14,13 @@ import (
 )
 
 const (
-	directoryBuildPropsName   = "Directory.Build.props"
-	directoryBuildTargetsName = "Directory.Build.targets"
+	directoryBuildPropsName    = "Directory.Build.props"
+	directoryPackagesPropsName = "Directory.Packages.props"
+	directoryBuildTargetsName  = "Directory.Build.targets"
+	directoryBuildRspName      = "Directory.Build.rsp"
+	// userFileExtension ends the name of the file with a developer's own settings for a project, App.csproj.user,
+	// which MSBuild imports after the project.
+	userFileExtension = ".user"
 	// netSDKPrefix starts the names of the MSBuild SDKs that ship with .NET, such as Microsoft.NET.Sdk.Web. They
 	// leave the target framework to the project.
 	netSDKPrefix = "microsoft.net.sdk"
@@ -44,13 +49,20 @@ type msbuildFile struct {
 }
 
 // readTargetFramework returns the framework the project builds for, or the highest of several, or why doctor cannot
-// tell. MSBuild reads Directory.Build.props, then the project file, then Directory.Build.targets. Doctor reads the
-// framework only when those set it plainly: not under a condition, not through a property, and with no other file
-// imported that could set it too.
+// tell. Before the project file, MSBuild reads Directory.Build.props and Directory.Packages.props, and after it
+// App.csproj.user and Directory.Build.targets; Directory.Build.rsp adds to the build's command line. Doctor reads the
+// framework only when these set it plainly: not under a condition, not through a property, not after the project or
+// on the command line, and with no other file imported that could set it too.
 func readTargetFramework(project string) (string, string) {
 	dir := filepath.Dir(project)
+	if rsp, err := findUpwards(dir, directoryBuildRspName); err != nil {
+		return "", err.Error()
+	} else if rsp != "" {
+		return "", directoryBuildRspName + " can change it"
+	}
+
 	var files []msbuildFile
-	for _, name := range []string{directoryBuildPropsName, ""} {
+	for _, name := range []string{directoryBuildPropsName, directoryPackagesPropsName, ""} {
 		path := project
 		if name != "" {
 			found, err := findUpwards(dir, name)
@@ -72,19 +84,36 @@ func readTargetFramework(project string) (string, string) {
 		files = append(files, file)
 	}
 
-	if targets, err := findUpwards(dir, directoryBuildTargetsName); err != nil {
+	targets, err := findUpwards(dir, directoryBuildTargetsName)
+	if err != nil {
 		return "", err.Error()
-	} else if targets != "" {
-		file, err := readMSBuildFile(targets)
-		if err != nil {
-			return "", fmt.Sprintf("could not read %s: %v", directoryBuildTargetsName, err)
-		}
-		if file.setsFramework || file.setsFrameworks || file.importsOtherFiles {
-			return "", directoryBuildTargetsName + " can change it"
+	}
+	for _, path := range []string{project + userFileExtension, targets} {
+		if unknown := laterFileUnknown(path); unknown != "" {
+			return "", unknown
 		}
 	}
 
 	return highestTargetFramework(effectiveTargetFrameworks(files))
+}
+
+// laterFileUnknown says why a file MSBuild reads after the project keeps doctor from telling the framework: it sets
+// the framework in any way, or imports another file. It says nothing when there is no such file.
+func laterFileUnknown(path string) string {
+	if path == "" {
+		return ""
+	}
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	file, err := readMSBuildFile(path)
+	if err != nil {
+		return fmt.Sprintf("could not read %s: %v", filepath.Base(path), err)
+	}
+	if file.setsFramework || file.setsFrameworks || file.conditional || file.throughProperty || file.importsOtherFiles {
+		return filepath.Base(path) + " can change it"
+	}
+	return ""
 }
 
 // effectiveTargetFrameworks returns the frameworks the files set together, the last value of each property counting.
